@@ -1,6 +1,6 @@
-# Elephants
+# ElephantTavern
 
-**Elephants** is a memory-forward narrative engine: Groq or local Ollama for narration, a deterministic Python kernel for HP/CE/commands, optional **hybrid RAG** (Ollama embeddings), and an ensemble **dialogue bank** for multi-character scenes. The UI supports manga-style **panels**, **regular** text mode, and a **systems** diagnostics view.
+**ElephantTavern** is a memory-forward narrative engine: Groq or local Ollama for narration, a deterministic Python kernel for HP/CE/commands, optional **hybrid RAG** (Ollama embeddings), and an ensemble **dialogue bank** for multi-character scenes. The UI supports manga-style **panels**, **regular** text mode, and a **systems** diagnostics view.
 
 ## Quick start
 
@@ -42,4 +42,4 @@
 
 Do **not** commit `node_modules/`, build `dist/`, or personal **`saves/*.json`**. The repo `.gitignore` should exclude them; if history already tracked these, remove them from the index with `git rm -r --cached …` (files stay on disk) and commit.
 
-If you rename the GitHub repository to **Elephants**, update `package.json` `repository` / `homepage` to match.
+If you rename GitHub repository to **ElephantTavern**, update `package.json` `repository` / `homepage` to match.

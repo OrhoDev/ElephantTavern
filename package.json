@@ -1,7 +1,7 @@
 {
-  "name": "elephants",
+  "name": "elephanttavern",
   "version": "1.0.0",
-  "description": "Elephants — memory-forward narrative simulation (RP engine)",
+  "description": "ElephantTavern — memory-forward narrative simulation (RP engine)",
   "main": "index.js",
   "scripts": {
     "api": "uvicorn api:app --port 8000 --reload",

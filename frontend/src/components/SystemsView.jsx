@@ -92,7 +92,7 @@ export default function SystemsView({ turns = [], eventLog = [], loading = false
     return (
         <div style={{ maxWidth: 1160, margin: '0 auto', display: 'grid', gap: '.9rem', paddingBottom: '1rem' }}>
             <div style={{ border: '2px solid #1a1a1a', background: '#0a0a0a', padding: '.9rem 1rem' }}>
-                <div style={{ color: '#9a9a9a', fontSize: '.62rem', letterSpacing: '.14em', textTransform: 'uppercase', marginBottom: '.35rem' }}>Elephants · systems</div>
+                <div style={{ color: '#9a9a9a', fontSize: '.62rem', letterSpacing: '.14em', textTransform: 'uppercase', marginBottom: '.35rem' }}>ElephantTavern · systems</div>
                 <div style={{ color: '#e8e8e8', fontSize: '1.05rem', marginBottom: '.55rem' }}>
                     Scene: <strong>{scene || 'N/A'}</strong> | Turns: <strong>{turns.length}</strong>
                 </div>

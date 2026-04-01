@@ -28,7 +28,7 @@ export default function HUD({ isOpen, characters, scene, isMuted, setIsMuted, tr
         <div className={`hud ${!isOpen ? 'closed' : ''}`}>
             <div className="hud-inner">
             <div className="hud-title">
-                <span>ELEPHANTS</span>
+                <span>ELEPHANTTAVERN</span>
                 <span className="sep">memory-forward simulation</span>
             </div>
             <div className="hud-scene">{scene || 'NO SCENE'} {isDemoMode && <span style={{color: '#d44'}}>(DEMO)</span>}</div>

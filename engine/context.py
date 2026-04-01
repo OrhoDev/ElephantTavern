@@ -181,7 +181,7 @@ def export_session(session_id):
     # Add export metadata
     data["export_info"] = {
         "exported_at": __import__("datetime").datetime.now().isoformat(),
-        "engine": "Elephants",
+        "engine": "ElephantTavern",
         "format_version": "1.0",
         "save_path": str(filepath),
     }

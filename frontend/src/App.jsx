@@ -217,7 +217,7 @@ export default function App() {
     // ══ Sync sessionId to localStorage whenever it changes ══
     useEffect(() => {
         if (sessionId) {
-            localStorage.setItem('ELEPHANTS_SESSION_ID', sessionId);
+            localStorage.setItem('ELEPHANTTAVERN_SESSION_ID', sessionId);
         }
     }, [sessionId]);
 
@@ -362,7 +362,7 @@ export default function App() {
                 setTurnLog([]);
                 setEventLog([]);
                 setSessionId(null);
-                localStorage.removeItem('ELEPHANTS_SESSION_ID');
+                localStorage.removeItem('ELEPHANTTAVERN_SESSION_ID');
             }
         }
     };
@@ -380,7 +380,7 @@ export default function App() {
                 signal: AbortSignal.timeout(180000),
             });
             const data = await res.json();
-            console.log('[Elephants] turn response:', JSON.stringify(data, null, 2));
+            console.log('[ElephantTavern] turn response:', JSON.stringify(data, null, 2));
             if (data.error) { setTurns(prev => [...prev, { isError: true, text: data.error }]); }
             else {
                 // Check if this was a command execution
@@ -498,7 +498,7 @@ export default function App() {
             await fetch(`${API_BASE}/api/sessions/${sid}`, { method: 'DELETE' });
             setSavedSessions(prev => prev.filter(s => s.session_id !== sid));
             if (sid === sessionId) {
-                localStorage.removeItem('ELEPHANTS_SESSION_ID');
+                localStorage.removeItem('ELEPHANTTAVERN_SESSION_ID');
             }
         } catch (err) {
             console.warn('Failed to delete session:', err);
@@ -561,7 +561,7 @@ export default function App() {
         try {
             await fetch(`${API_BASE}/api/reset`, { method: 'POST' });
         } catch {}
-        localStorage.removeItem('ELEPHANTS_SESSION_ID');
+        localStorage.removeItem('ELEPHANTTAVERN_SESSION_ID');
         setIsSetup(false);
         setTurns([]);
         setCharacters([]);
@@ -592,7 +592,7 @@ export default function App() {
     if (!isSetup) return (
         <div className="setup-wrap">
             <div className="setup-card apo">
-                <h1>Elephants</h1>
+                <h1>ElephantTavern</h1>
                 <p className="setup-sub">Memory-forward narrative engine · words, panels, and deterministic state</p>
                 {isDemoMode && <div style={{background: '#622', color: '#fff', textAlign: 'center', padding: '0.4rem', fontSize: '0.7rem', letterSpacing: '.1em', marginBottom: '1rem'}}>⚠️ API OFFLINE — DEMO MODE ACTIVE</div>}
                 <div className="setup-layout">
