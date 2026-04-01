@@ -29,16 +29,24 @@ def ask(prompt, system="", few_shot=None):
             "max_tokens": 1024,
         }
     )
+    if response.status_code == 429:
+        reset_tokens = response.headers.get("x-ratelimit-reset-tokens", "unknown")
+        print(f"\n[GROQ] [WARN] RATE LIMIT REACHED. Reset in {reset_tokens}")
+        return f"ERROR: Rate Limit. Resets in {reset_tokens}.", 0, 0, reset_tokens
+
     response_json = response.json()
     
-    if "choices" not in response_json:
-        print(f"ERROR: Rate Limit or API Error. Full response: {response_json}")
-        return f"API Error: {response_json}", 0, 0
+    if response.status_code != 200 or "choices" not in response_json:
+        print(f"[GROQ] [ERROR] API ERROR ({response.status_code}): {response_json}")
+        return f"API Error: {response_json}", 0, 0, ""
+    
+    # Successful request
+    print(f"[GROQ] [SUCCESS] Success. Remaining Tokens: {response.headers.get('x-ratelimit-remaining-tokens', 'N/A')}")
     
     content = response_json["choices"][0]["message"]["content"]
     usage = response_json.get("usage", {})
     
-    return content, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
+    return content, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0), ""
 
 def validate(response, world_rules, scene, technique_summary):
     prompt = f"""You are a strict logic engine.

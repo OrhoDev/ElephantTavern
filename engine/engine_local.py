@@ -2,8 +2,11 @@ import requests
 
 TEMPERATURE = 0.30
 TOP_K = 40
+REQUEST_TIMEOUT = 20
+_OLLAMA_STATUS = None
 
 def ask(prompt, system="", few_shot=None):
+    global _OLLAMA_STATUS
     if few_shot:
         system += f"\n\nExample Output Pattern:\n{few_shot['output']}"
         prompt = f"Example Action:\n{few_shot['input']}\n\nNow process this action:\n{prompt}"
@@ -23,6 +26,7 @@ def ask(prompt, system="", few_shot=None):
                     "repeat_penalty": 1.1,
                 },
             },
+            timeout=REQUEST_TIMEOUT,
         )
         response.raise_for_status()
         response_data = response.json()
@@ -30,9 +34,15 @@ def ask(prompt, system="", few_shot=None):
         content = response_data["response"]
         p_tokens = response_data.get("prompt_eval_count", 0)
         c_tokens = response_data.get("eval_count", 0)
+        if _OLLAMA_STATUS is not True:
+            print("[LOCAL MODEL] Ollama generation endpoint reachable.")
+            _OLLAMA_STATUS = True
         
         return content, p_tokens, c_tokens
     except requests.exceptions.RequestException as e:
+        if _OLLAMA_STATUS is not False:
+            print("[LOCAL MODEL] Ollama generation endpoint unreachable.")
+            _OLLAMA_STATUS = False
         print(f"\n[ENGINE ERROR]: Local AI failed to respond (Is Ollama running?). Detail: {e}")
         return "(Local engine error.)", 0, 0
 

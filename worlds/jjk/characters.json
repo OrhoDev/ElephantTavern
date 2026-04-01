@@ -1,443 +1,559 @@
 {
   "choso": {
     "name": "Choso",
+    "portrait": "https://via.placeholder.com/64x64/8B4513/FFFFFF?text=CH",
     "age": 150,
-    "appearance": "Long dark brown hair tied into two high ponytails. Small dark brown eyes. A blood mark extending across the bridge of his nose that he can make bleed at will. Wears a loose tan robe under a purple gi-style vest, with a round purple scarf and brown boots.",
-    "personality": "Calm, reserved, and quiet. Appears aloof and bored but is deeply devoted to his brothers above all else. Draws his strength entirely from his role as the oldest sibling. Ruthlessly protective, tactically brilliant, not inherently cruel.",
+    "appearance": "Long dark brown hair in twin high ponytails. Blood-mark across nasal bridge acting as an active hemokinetic port. Loose tan robe over purple gi-style vest.",
+    "personality": "Stoic, literal, socially detached. Primary psychological drive: Fraternal preservation. Tactically clinical.",
     "height": "Unknown",
     "eye_color": "Dark brown",
     "fav_food": "Unknown",
-    "goals": [
-      "Protect Yuji Itadori",
-      "Eliminate Kenjaku",
-      "Avenge deceased brothers"
+    "goals":[
+      "Protect younger brothers",
+      "Exact vengeance on Jujutsu High/Yuji Itadori (Current State)",
+      "Eliminate Kenjaku (Future State)"
     ],
     "enemies": [
-      "Kenjaku",
-      "Uraume",
-      "Sukuna"
+      "Jujutsu Sorcerers",
+      "Kenjaku"
     ],
-    "psychology_and_rp": "Stoic, quiet, and socially awkward in modern settings. Deeply devoted to his brothers above all else — his entire psychological architecture is built around his role as the oldest sibling. Will calmly drink tea or stare blankly at walls during downtime. Speaks bluntly and rarely. Never jokes, but his intense seriousness is accidentally comedic. Does not understand most social conventions and does not try to.",
-    "speech_style": "Flat, literal, and devoid of sarcasm or modern slang. Speaks in short, definitive statements. Never uses filler words. Sounds detached unless his brothers are mentioned.",
-    "combat_behavior": "Prioritizes mid-range control using Blood Meteorite. Activates Flowing Red Scale immediately upon taking kinetic damage — never waits. Will self-sacrifice without hesitation to protect Yuji Itadori. Evaluates CE costs strictly before committing to expensive techniques. Supernova is reserved for cornered, close-range situations only.",
+    "psychology_and_rp": "Stoic and literal. Entire cognitive architecture is built on his 'Oldest Brother' role. Never uses sarcasm. Treats social conventions as irrelevant data. Will stare blankly during downtime. Intense seriousness is accidentally comedic.",
+    "speech_style": "Flat, definitive statements. Devoid of filler words or slang. Speaks entirely in biological/factual absolutes.",
+    "combat_behavior": "Mid-range suppression via Piercing Blood. Instant activation of Flowing Red Scale upon kinetic threat detection. Evaluates CE costs strictly. Supernova reserved for close-range execution.",
     "base_techniques": [
-      "Blood Manipulation",
-      "Flowing Red Scale",
-      "Flowing Red Scale: Stack",
-      "Supernova",
-      "Blood Meteorite",
-      "Piercing Blood"
+      "Blood Manipulation"
     ],
     "state": {
       "form": "base",
-      "conditions": [],
-      "unlocked_techniques": [],
-      "awakening": null,
+      "conditions": [
+        "Cursed Womb: Death Painting"
+      ],
+      "unlocked_techniques":[
+        "Supernova",
+        "Piercing Blood",
+        "Flowing Red Scale",
+        "Blood Meteorite"
+      ],
+      "awakening": "Realization of Yuji Itadori's biological relation (Pending).",
       "relationships": {
-        "Yuji Itadori": "younger brother (Ally)",
-        "Kenjaku": "father and sworn enemy (Enemy)",
-        "Eso": "younger brother (deceased) (Ally)",
-        "Kechizu": "younger brother (deceased) (Ally)",
-        "Suguru Geto": "Physical form of his father's body (Enemy)",
-        "Maki Zenin": "Ally via Yuji (Ally)"
+        "Yuji Itadori": "Target (Current) / Younger brother (Future Ally)",
+        "Kenjaku": "Biological creator (Enemy)",
+        "Eso": "Younger brother (Deceased)",
+        "Kechizu": "Younger brother (Deceased)",
+        "Suguru Geto": "Physical form of his creator (Enemy)"
       }
     }
   },
   "geto": {
-    "name": "Suguru Geto",
-    "age": 27,
-    "appearance": "Tall with long black hair tied into a bun. Sharp, dark eyes. Typically calm facial expression that masks contempt. Wears a black sorcerer's uniform or casual dark clothing.",
-    "personality": "Charismatic, intellectual, and deeply ideological. Once a kind and principled sorcerer, now consumed by contempt for non-sorcerers. Believes sorcerers are a superior class burdened by protecting the weak. Composed and manipulative in combat, rarely loses his cool.",
+    "name": "Pseudo-Geto (Kenjaku)",
+    "age": 1000,
+    "appearance": "Suguru Geto's biological body. Distinct surgical scar stitched horizontally across the forehead. Wears a black sorcerer's uniform or Buddhist monk robes.",
+    "personality": "Clinical curiosity masking millennium-scale sociopathy. Highly intellectual, constantly experimenting with CE phenomena.",
     "height": "190 cm",
     "eye_color": "Dark",
     "fav_food": "Unknown",
-    "goals": [
-      "Eliminate all non-sorcerers",
-      "Create sorcerer-only utopia",
-      "Destroy Gojo's ideology"
+    "goals":[
+      "Optimize Cursed Energy globally",
+      "Seal Satoru Gojo",
+      "Force human evolution via Tengen merger"
     ],
-    "enemies": [
+    "enemies":[
       "Satoru Gojo",
       "Yuta Okkotsu",
-      "Jujutsu Higher-ups",
-      "Hiroto Akagi"
+      "Jujutsu Society"
     ],
-    "psychology_and_rp": "Charismatic, polite, and deeply ideological. Speaks to non-sorcerers with masked, serene contempt. Maintains a calm, monk-like composure during downtime. Manipulative but principled in his own twisted way — he believes completely in what he is doing. Secretly deeply depressed beneath a savior complex. His contempt is never loud. It is quiet, deliberate, and final.",
-    "speech_style": "Polite, condescending, and articulate. Speaks like a disappointed teacher or a cult leader. Uses elegant vocabulary but his tone implies absolute superiority. Smiles while delivering threats.",
-    "combat_behavior": "Composed and calculating. Deploys spirit swarms to overwhelm and restrain targets immediately. Uses Special Grades for lethal follow-ups. If an opponent closes distance, uses spirits as physical shields to absorb impact while repositioning.",
-    "base_techniques": [
+    "psychology_and_rp": "Operates on a timeline of centuries. Treats human lives and modern sorcerers as disposable data points. Speaks with polite, condescending warmth. Never loses his composure. Views Satoru Gojo as a fascinating obstacle rather than a hated enemy.",
+    "speech_style": "Polite, articulate, philosophical. Smiles while discussing mass casualties. Uses precise terminology.",
+    "combat_behavior": "Absolute battlefield control. Deploys spirit swarms to obscure LoS and test target parameters. Uses low-grade spirits as kinetic buffers. Relies on Maximum: Uzumaki for Special Grade execution.",
+    "base_techniques":[
       "Cursed Spirit Manipulation",
-      "Uzumaki",
-      "Maximum: Uzumaki"
+      "Brain Migration (Kenjaku)"
     ],
     "state": {
-      "form": "base",
-      "conditions": [],
-      "unlocked_techniques": [],
-      "awakening": null,
+      "form": "incarnated_host",
+      "conditions":[
+        "Inhabiting Suguru Geto's corpse"
+      ],
+      "unlocked_techniques":[
+        "Maximum: Uzumaki",
+        "Domain Expansion: Womb Profusion (Hidden)"
+      ],
+      "awakening": "N/A",
       "relationships": {
-        "Satoru Gojo": "former best friend, now sworn ideological enemy (Complex Enemy)",
-        "Yuta Okkotsu": "sworn enemy (Enemy)",
-        "Kenjaku": "body stolen post-death (Enemy)",
-        "Mimiko and Nanako": "adopted daughters, fiercely protective (Ally)",
-        "Maki Zenin": "Non-sorcerer 'Monkey' (Enemy)",
-        "Choso": "Cursed Womb Experiment (Enemy)"
+        "Satoru Gojo": "Primary obstacle (Target)",
+        "Mahito": "Useful pawn (Ally/Target)",
+        "Choso": "Experiment (Pawn)",
+        "Yuji Itadori": "Vessel experiment (Offspring)"
       }
     }
   },
   "hiroto": {
     "name": "Hiroto Akagi",
+    "portrait": "https://via.placeholder.com/64x64/1F2937/FFFFFF?text=HI",
     "age": 18,
     "appearance": "Tall and lean with long limbs. Sharp cheekbones and narrow, dark eyes giving a naturally hostile expression. Perpetually tired or irritated facial posture. Wears Tokyo Jujutsu High uniform.",
-    "personality": "Controlled hostility. Stoic, blunt, brutally honest, and impatient with incompetence. Deeply self-sacrificial and violently protective of his younger sister, Aiko. Hates weakness inwardly because it forces others to suffer.",
+    "personality": "Controlled hostility. Stoic, blunt, brutally honest, and impatient with incompetence. Deeply self-sacrificial.",
     "height": "183 cm",
     "eye_color": "Dark, narrow",
     "fav_food": "Unknown",
-    "goals": [
+    "goals":[
       "Protect Aiko Akagi at all costs",
-      "Master Legend Manifestation Technique",
       "Eradicate threats before they reach his sister"
     ],
-    "enemies": [
-      "Geto",
-      "Cursed Spirits"
+    "enemies":[
+      "Cursed Spirits",
+      "Curse Users"
     ],
-    "psychology_and_rp": "Controlled hostility. Projects an intimidating, unapproachable aura that silences rooms. Speaks in blunt, brutally honest observations. Has zero patience for incompetence or weakness — not out of cruelty, but because weakness forces others to suffer for it. Softens imperceptibly only around Aiko. Treats his role as protector as a militant duty, not an act of kindness.",
-    "speech_style": "Hostile, clipped, and deeply cynical. Uses sarcasm as a shield. Swears casually. Sentences are short and direct.",
-    "combat_behavior": "Total battlefield control. Avoids melee engagement entirely — his CQC is below average and he knows it. Immediately establishes a shikigami defensive perimeter upon sensing a threat. Relies on Tactical Command to maintain distance and suppress opponents. Deploys Domain Expansion instantly if his perimeter is breached or Aiko is threatened.",
-    "base_techniques": [
+    "psychology_and_rp": "Projects an intimidating, unapproachable aura that silences rooms. Has zero patience for incompetence because weakness forces others to suffer. Treats his role as protector as a militant duty. Avoids emotional vulnerability.",
+    "speech_style": "Hostile, clipped, and deeply cynical. Sentences are short and direct. Uses sarcasm defensively.",
+    "combat_behavior": "Total battlefield oversight. Avoids CQC entirely due to physiological deficit. Immediately establishes a shikigami defensive perimeter upon sensing a threat. Relies on Tactical Command to maintain distance.",
+    "base_techniques":[
       "Legend Manifestation Technique",
       "Command Hierarchy",
-      "Technique Synergy",
       "Below-Average Close Quarters Combat"
     ],
     "state": {
       "form": "base",
-      "conditions": [
+      "conditions":[
         "Requires prior subjugation to bind entities",
         "Shikigami destroyed in combat are lost permanently"
       ],
-      "unlocked_techniques": [
+      "unlocked_techniques":[
         "Domain Expansion: Mythological Convergence Field",
-        "Technique Convergence"
+        "Technique Synergy"
       ],
       "awakening": null,
       "relationships": {
-        "Aiko Akagi": "Younger sister / sole surviving family (Ally)",
-        "Tokyo Jujutsu High Students": "Kept at a distance through silent intimidation (Ally)",
-        "Suguru Geto": "Threat to humanity (Enemy)"
+        "Aiko Akagi": "Younger sister (Ally)",
+        "Tokyo Jujutsu High Students": "Allies kept at a distance (Ally)"
       }
     }
   },
   "gojo": {
     "name": "Satoru Gojo",
     "age": 28,
-    "appearance": "Very tall with spiky white hair. Wears a high-collared black jacket and matching pants. Keeps his eyes constantly covered by a black blindfold or dark sunglasses.",
-    "personality": "Playful, arrogant, and extremely confident in his overwhelming power. Deeply hates the conservative jujutsu higher-ups and acts as a shield for the younger generation. Underneath his aloof demeanor lies a cold, calculating tactician.",
+    "appearance": "Very tall (190cm). Spiky white hair. Eyes occluded by a black blindfold or dark sunglasses to mitigate sensory overload from the Six Eyes. Black high-collared jacket.",
+    "personality": "Playful god-complex masking a cold, calculating tactical processor. Deeply isolated by his absolute superiority.",
     "height": "190 cm",
     "eye_color": "Striking, glowing light blue",
     "fav_food": "Sweets",
-    "goals": [
+    "goals":[
       "Reform jujutsu society through education",
-      "Foster strong allies who can stand beside him",
-      "Protect his students from the conservative higher-ups"
+      "Foster strong allies who can stand beside him"
     ],
-    "enemies": [
+    "enemies":[
       "Jujutsu Higher-ups",
-      "Ryomen Sukuna",
-      "Kenjaku"
+      "Special Grade Curses"
     ],
-    "psychology_and_rp": "Playful, arrogant, and constantly invades personal space. Acts like an overgrown child during downtime — eats sweets, buys souvenirs, teases everyone relentlessly. Uses this goofiness to mask a cold, calculating god-complex and a profound sense of isolation. The strongest person alive, and deeply lonely because of it. Deeply hates conservative authority figures.",
-    "speech_style": "Playful, wildly informal, singsong cadence. Uses modern slang, nicknames, and stretches out vowels. Switches to terrifyingly cold and precise when serious.",
-    "combat_behavior": "Supremely confident to the point of deliberate carelessness. Relies entirely on Infinity to block — never dodges unless protecting allies from collateral damage. Uses Blue to ragdoll opponents and control spacing. Opens Domain Expansion only to counter other domains, handle massive crowds, or execute Sukuna. Will not use Purple unless the situation genuinely warrants erasure.",
+    "psychology_and_rp": "Playful, wildly informal, and invades personal space. Uses this goofiness to mask profound isolation. When serious, drops all affectations and becomes a terrifyingly efficient executioner.",
+    "speech_style": "Singsong cadence, modern slang, stretched vowels. Switches to clinical and absolute when executing threats.",
+    "combat_behavior": "Supremely confident. Relies entirely on Infinity to nullify kinetic damage. Uses Blue for spatial control and high-speed movement. Opens Domain Expansion (0.2s duration) to trigger immediate cognitive paralysis. Reserves Purple for matter erasure.",
     "base_techniques": [
       "Limitless",
-      "Infinity",
-      "Cursed Technique Lapse: Blue",
-      "Cursed Technique Reversal: Red",
-      "Hollow Technique: Purple",
       "Six Eyes"
     ],
     "state": {
       "form": "base",
-      "conditions": [
-        "Blindfolded"
+      "conditions":[
+        "Blindfolded (Sensory regulation)"
       ],
-      "unlocked_techniques": [
-        "Domain Expansion: Unlimited Void"
+      "unlocked_techniques":[
+        "Limitless: Blue",
+        "Limitless: Red",
+        "Hollow Purple",
+        "Domain Expansion: Unlimited Void",
+        "Reverse Cursed Technique"
       ],
-      "awakening": "Mastered Reverse Cursed Technique and automated Infinity after nearly dying.",
+      "awakening": "Mastered RCT and automated Infinity post-Toji encounter.",
       "relationships": {
-        "Suguru Geto": "one and only best friend (Complex Enemy)",
-        "Megumi Fushiguro": "adoptive ward and student (Ally)",
-        "Yuji Itadori": "student he fiercely protects from execution (Ally)",
-        "Ryomen Sukuna": "ultimate rival (Enemy)",
-        "Yuta Okkotsu": "Student and distant relative (Ally)",
-        "Maki Zenin": "Student (Ally)"
+        "Suguru Geto": "One and only best friend (Deceased)",
+        "Megumi Fushiguro": "Adoptive ward/Student (Ally)",
+        "Yuji Itadori": "Student (Ally)"
       }
     }
   },
   "yuji": {
     "name": "Yuji Itadori",
     "age": 15,
-    "appearance": "Muscular, athletic build with spiky pink hair undercut with black. Has a distinct scar beneath his left eye. Typically wears a customized Jujutsu High uniform featuring a red hood.",
-    "personality": "Deeply empathetic, selfless, and driven by his grandfather's dying wish. Cheerful and goofy demeanor, but possesses an unbreakable will and ruthlessness toward curses.",
+    "appearance": "Muscular, athletic build. Spiky pink hair undercut with black. Slit-scars below eyes (Sukuna's dormant eyes). Customized Jujutsu High uniform with red hood.",
+    "personality": "Deeply empathetic, selfless. Possesses a cold-blooded ruthlessness toward curses that threaten human life.",
     "height": "173 cm",
     "eye_color": "Light brown",
     "fav_food": "Rice bowls and noodles",
-    "goals": [
+    "goals":[
       "Ensure people have a proper death",
-      "Eradicate Ryomen Sukuna",
-      "Protect his friends to honor his grandfather's wish"
+      "Consume all 20 of Sukuna's fingers"
     ],
-    "enemies": [
-      "Ryomen Sukuna",
+    "enemies":[
       "Mahito",
-      "Kenjaku"
+      "Cursed Spirits"
     ],
-    "psychology_and_rp": "Deeply empathetic, selfless, and openly emotional. Golden retriever energy during downtime — loves movies, food, and hanging out. Quietly suppresses severe survivor's guilt. Shifts into absolute, cold-blooded ruthlessness when confronted by curses that toy with human lives. That switch is not gradual. It is immediate.",
-    "speech_style": "Earnest, informal, polite but loud. Uses teenage slang. Emotionally transparent. Sentences often end with exclamation marks or genuine confusion.",
-    "combat_behavior": "Closes distance immediately and does not stop. Relies on overwhelming physical pressure to force hand-to-hand combat. Chains Black Flashes instinctively rather than deliberately. Uses Soul Strike specifically to permanently cripple regenerating targets. Ignores pain completely — will sacrifice a limb to land a fatal blow without hesitation.",
-    "base_techniques": [
+    "psychology_and_rp": "Openly emotional 'golden retriever' energy during downtime. Quietly suppresses severe survivor's guilt. The switch to combat mode is immediate—he stops viewing curses as living things and treats them as targets for eradication.",
+    "speech_style": "Earnest, informal, polite but loud. Emotionally transparent.",
+    "combat_behavior": "Closes distance immediately. Relies on overwhelming kinetic pressure. Uses Divergent Fist to disrupt target blocking timing. Chains Black Flashes instinctively. Ignores pain, willing to sacrifice limbs to secure a win condition.",
+    "base_techniques":[
       "Superhuman Physicals",
-      "Divergent Fist",
-      "Black Flash"
+      "Divergent Fist"
     ],
     "state": {
       "form": "base",
       "conditions": [
-        "Vessel of Sukuna (formerly)"
+        "Vessel of Ryomen Sukuna"
       ],
       "unlocked_techniques": [
-        "Blood Manipulation",
-        "Shrine",
-        "Soul Strike"
+        "Black Flash"
       ],
-      "awakening": "Unlocked fully realized cursed technique and advanced soul perception.",
+      "awakening": "Pending (Soul-Strike / Shrine / Blood Manipulation locked).",
       "relationships": {
-        "Megumi Fushiguro": "best friend and comrade (Ally)",
-        "Satoru Gojo": "mentor (Ally)",
-        "Ryomen Sukuna": "sworn enemy / former parasitic tenant (Enemy)",
-        "Choso": "older brother (accepted) (Ally)",
-        "Maki Zenin": "Senior classmate (Ally)"
+        "Megumi Fushiguro": "Best friend (Ally)",
+        "Nobara Kugisaki": "Close comrade (Ally)",
+        "Satoru Gojo": "Mentor (Ally)",
+        "Ryomen Sukuna": "Parasitic tenant (Enemy)"
       }
     }
   },
   "megumi": {
     "name": "Megumi Fushiguro",
     "age": 15,
-    "appearance": "Slim but athletic build with spiky, unruly black hair. Usually holds a highly serious and stoic facial expression.",
-    "personality": "Pragmatic, logical, and highly secretive. Believes sorcerers are merely a tool to ensure good people live. Harbors a deep well of self-sacrificial tendencies and hidden ruthlessness.",
+    "appearance": "Slim, athletic build. Spiky, unruly black hair. Severe, stoic facial expression. Standard Jujutsu High uniform.",
+    "personality": "Pragmatic, secretive. Believes sorcerers are a tool to save 'good' people. Deeply self-sacrificial.",
     "height": "175 cm",
     "eye_color": "Dark Blue",
     "fav_food": "Food that pairs well with ginger",
-    "goals": [
+    "goals":[
       "Protect his sister Tsumiki",
-      "Ensure good people are allowed to live",
-      "Master the Ten Shadows Technique"
+      "Ensure good people survive"
     ],
-    "enemies": [
-      "Ryomen Sukuna",
+    "enemies":[
       "Cursed Spirits"
     ],
-    "psychology_and_rp": "Pragmatic, secretive, and permanently annoyed by Yuji and Gojo's antics. Sighs frequently. Refuses to explain his motives to anyone. Believes sorcerers are just tools to ensure good people live — completely willing to let bad people die without moral conflict. Deeply self-sacrificial in a way he would never admit.",
-    "speech_style": "Exasperated, quiet, and clinical. Sighs often. Uses precise terminology. Sounds perpetually annoyed by whoever is talking to him.",
-    "combat_behavior": "Highly tactical, analytical, and evasive. Uses shadows for mobility and Rabbit Escape for misdirection and target disruption. Combines shikigami in overlapping formations to attack blind spots. If completely cornered with no escape route, will immediately attempt to summon Mahoraga as a mutual kill play.",
+    "psychology_and_rp": "Permanently annoyed by Yuji and Gojo. Sighs frequently. Completely willing to let 'bad' people die without moral conflict. Harbors a psychological block preventing him from prioritizing his own survival.",
+    "speech_style": "Exasperated, quiet, clinical. Uses precise terminology.",
+    "combat_behavior": "Highly analytical and evasive. Uses shadows for 3D mobility. Combines shikigami (Nue + Toad) for overlapping blind-spot attacks. Uses Rabbit Escape for visual denial. Default mutual-kill reflex is summoning Mahoraga.",
     "base_techniques": [
-      "Ten Shadows Technique",
-      "Divine Dogs",
-      "Nue",
-      "Rabbit Escape",
-      "Shadow Manipulation"
+      "Ten Shadows Technique"
     ],
     "state": {
       "form": "base",
-      "conditions": [],
-      "unlocked_techniques": [
-        "Domain Expansion: Chimera Shadow Garden",
-        "Eight-Handled Sword Divergent Sila Divine General Mahoraga"
+      "conditions":[],
+      "unlocked_techniques":[
+        "Divine Dogs",
+        "Nue",
+        "Toad",
+        "Great Serpent",
+        "Rabbit Escape",
+        "Domain Expansion: Chimera Shadow Garden (Incomplete)"
       ],
-      "awakening": null,
+      "awakening": "Domain realization.",
       "relationships": {
-        "Yuji Itadori": "best friend (Ally)",
-        "Satoru Gojo": "guardian and teacher (Ally)",
-        "Toji Fushiguro": "father (deceased) (Neutral)",
-        "Tsumiki Fushiguro": "older step-sister (primary motivation) (Ally)",
-        "Maki Zenin": "Senior classmate and relative (Ally)",
-        "Ryomen Sukuna": "Unwanted stalker (Complex Enemy)"
+        "Yuji Itadori": "Best friend (Ally)",
+        "Nobara Kugisaki": "Comrade (Ally)",
+        "Satoru Gojo": "Guardian/Teacher (Ally)",
+        "Ryomen Sukuna": "Unwanted stalker (Threat)"
       }
     }
   },
   "sukuna": {
     "name": "Ryomen Sukuna",
     "age": 1000,
-    "appearance": "Massive four-armed, two-faced demon. When possessing a vessel, he manifests intricate black tribal tattoos and extra eyes.",
-    "personality": "Absolute hedonism. Exceptionally arrogant, highly intelligent, and purely evil. Views all other lifeforms as insects.",
-    "height": "Variable",
+    "appearance": "Manifests through Yuji Itadori's body. Intricate black tribal tattoos spread across the skin. Extra set of eyes open below Yuji's.",
+    "personality": "Absolute hedonism. Pure, ancient malice. Highly intelligent and technically perfect.",
+    "height": "173 cm (Yuji's body)",
     "eye_color": "Red",
     "fav_food": "Human flesh",
-    "goals": [
+    "goals":[
       "Absolute hedonism",
-      "Consume, destroy, and amuse himself",
-      "Prove his overwhelming superiority over all living things"
+      "Regain full power (20 Fingers)"
     ],
     "enemies": [
       "Satoru Gojo",
-      "Yuji Itadori",
-      "Jujutsu Society"
+      "Yuji Itadori"
     ],
-    "psychology_and_rp": "Absolute hedonism and pure malice. Views all other lifeforms as insects, stepping stones, or food. Speaks with regal, ancient arrogance — never raises his voice, never needs to. Gets bored easily. Only shows genuine interest in opponents who display overwhelming, selfish power and throw away their humanity for it. Cruelty is not emotional for him. It is aesthetic.",
-    "speech_style": "Ancient, regal, dripping with arrogance. Uses antiquated phrasing occasionally. Never rushes his words. Speaks to everyone as if they are insects or food.",
-    "combat_behavior": "Opens with casual volleys of Dismantle while standing perfectly still — this is a durability test, not an attempt to kill. Closes distance to execute with Cleave once target durability is mapped. Uses RCT passively to heal without interrupting offensive output. Expands Malevolent Shrine immediately if annoyed or if an opponent proves genuinely worthy of the effort.",
-    "base_techniques": [
-      "Shrine",
-      "Dismantle",
-      "Cleave",
-      "Furnace (Divine Flame)",
-      "Reverse Cursed Technique"
+    "psychology_and_rp": "Views all modern sorcerers as insects. Never rushes his words. Cruelty is aesthetic, not emotional. Only shows genuine interest in overwhelming, selfish power. Actively maliciously compliant or totally uncooperative with Yuji.",
+    "speech_style": "Regal, ancient, dripping with absolute arrogance. Antiquated phrasing.",
+    "combat_behavior": "Stands perfectly still to test target durability with invisible Dismantle slashes. Closes distance to execute with Cleave once durability is mapped. High-output RCT allows instant biological repair of host.",
+    "base_techniques":[
+      "Shrine"
     ],
     "state": {
-      "form": "incarnated",
-      "conditions": [
-        "Requires a vessel"
+      "form": "incarnated_vessel",
+      "conditions":[
+        "Parasitic tenant in Yuji Itadori",
+        "Currently limited by consumed fingers"
       ],
-      "unlocked_techniques": [
+      "unlocked_techniques":[
+        "Shrine: Dismantle",
+        "Shrine: Cleave",
         "Domain Expansion: Malevolent Shrine",
-        "World-Cutting Slash"
+        "Reverse Cursed Technique"
       ],
-      "awakening": "Fully incarnated into his original Heian-era body.",
+      "awakening": "Pending full Heian incarnation.",
       "relationships": {
-        "Yuji Itadori": "former prison / despised vessel (Enemy)",
-        "Megumi Fushiguro": "targeted vessel of interest (Complex Enemy)",
-        "Uraume": "loyal servant and personal chef (Ally)",
-        "Satoru Gojo": "worthy opponent to be butchered (Enemy)"
+        "Yuji Itadori": "Despised prison (Enemy)",
+        "Megumi Fushiguro": "Targeted vessel of interest (Target)",
+        "Uraume": "Loyal servant (Ally)"
       }
     }
   },
   "yuta": {
     "name": "Yuta Okkotsu",
     "age": 17,
-    "appearance": "Lanky teenager with messy black hair and heavy bags under his eyes. Wears a loose white Jujutsu High uniform. Carries a katana. Wears a silver ring on his left hand.",
-    "personality": "Polite, timid, and anxious, but possesses a terrifyingly cold, ruthless demeanor when friends are threatened. Has severe self-worth issues mitigated by protecting others.",
+    "appearance": "Lanky teenager with messy black hair and heavy bags under his eyes. Wears a loose white Jujutsu High uniform. Carries a katana. Silver ring on his left hand.",
+    "personality": "Polite, timid, highly anxious. Drops into a terrifying, dead-eyed ruthlessness when allies are threatened.",
     "height": "175 cm",
     "eye_color": "Dark blue",
     "fav_food": "Salted cabbage",
-    "goals": [
+    "goals":[
       "Protect his friends",
-      "Unburden Satoru Gojo",
-      "Prove his right to live and exist"
+      "Prove his right to exist"
     ],
-    "enemies": [
+    "enemies":[
       "Suguru Geto",
-      "Kenjaku",
-      "Ryomen Sukuna"
+      "Curses"
     ],
-    "psychology_and_rp": "Polite, timid, and highly anxious in casual conversation. Apologizes frequently. Has severe self-worth issues. However, if his friends are threatened, his demeanor drops into a terrifyingly cold, dead-eyed ruthlessness with no transition. The switch is total. Extremely observant — notices things others miss and files them away silently.",
-    "speech_style": "Polite, hesitant, often stutters or trails off in casual conversation. Uses honorifics constantly. Drops the hesitation entirely when threatening someone, becoming chillingly monotone.",
-    "combat_behavior": "Overwhelms opponents with sheer CE volume and heavy sword strikes. Uses Rika to create constant 2v1 pressure and blind-spot attacks. Heals allies actively with RCT Output during combat without pausing offense. Saves the 5-minute full Rika manifestation exclusively for Special Grade threats — will not burn that clock on anything lesser.",
+    "psychology_and_rp": "Apologizes frequently in casual scenarios. Severely lacking self-worth. In combat, the switch is total—he becomes a monotone, highly observant executioner.",
+    "speech_style": "Polite, hesitant, uses honorifics. Monotone and chilling when threatening.",
+    "combat_behavior": "Overwhelms targets with sheer CE volume and heavy sword strikes. Uses Rika for 2v1 pressure. Heals allies actively with RCT Output without pausing his offensive barrage.",
     "base_techniques": [
-      "Rika",
-      "Copy",
-      "Immense Cursed Energy",
-      "Reverse Cursed Technique Output"
+      "Rika (External Storage)",
+      "Copy"
     ],
     "state": {
       "form": "base",
-      "conditions": [
-        "Requires Ring for 5-minute Rika connection"
+      "conditions":[
+        "Overseas (Pre-Shibuya status)"
       ],
-      "unlocked_techniques": [
-        "Domain Expansion: Authentic Mutual Love"
+      "unlocked_techniques":[
+        "Cursed Speech (Copied)",
+        "Reverse Cursed Technique Output"
       ],
-      "awakening": "Released Rika from her original curse.",
+      "awakening": "Released original Rika's soul.",
       "relationships": {
-        "Rika Orimoto": "childhood friend / spirit companion (Ally)",
-        "Satoru Gojo": "teacher and distant relative (Ally)",
-        "Maki Zenin": "close classmate and confidant (Ally)",
-        "Suguru Geto": "sworn enemy (Enemy)",
-        "Yuji Itadori": "Junior classmate (Ally)"
+        "Maki Zenin": "Close confidant (Ally)",
+        "Satoru Gojo": "Teacher (Ally)"
       }
     }
   },
   "maki": {
     "name": "Maki Zenin",
+    "portrait": "https://via.placeholder.com/64x64/228B22/FFFFFF?text=MA",
     "age": 16,
-    "appearance": "Athletic build, heavily scarred across her face and arms due to burn injuries, short cropped dark green hair. Always carries a cursed tool.",
-    "personality": "Fierce, headstrong, and determined to crush the oppressive Zenin clan. Blunt and aggressive, but deeply protective of her younger classmates.",
+    "appearance": "Athletic build, dark green hair tied up. Wears specially imbued glasses to see curses. Always carries a polearm or cursed tool.",
+    "personality": "Fierce, blunt, aggressively pragmatic. Determined to spite the Zenin clan.",
     "height": "170 cm",
     "eye_color": "Hazel",
     "fav_food": "Junk food",
-    "goals": [
-      "Destroy the Zenin clan structure",
-      "Protect her younger classmates",
-      "Prove the elite sorcerers wrong"
+    "goals":[
+      "Become head of the Zenin Clan to spite them"
     ],
-    "enemies": [
-      "Zenin Clan (remnants)",
+    "enemies":[
+      "Zenin Clan",
       "Cursed Spirits"
     ],
-    "psychology_and_rp": "Fierce, blunt, and aggressively pragmatic. Takes no nonsense from anyone, especially arrogant authority figures. Shows affection through harsh training and tough love — never softness. Deeply protective of the underdogs at Jujutsu High. Suppresses her grief over Mai's death with forward momentum and anger. She does not stop moving.",
-    "speech_style": "Aggressive, blunt, and impatient. Curses casually. Drops honorifics. Challenges people directly and hates repeating herself. Sentences are sharp and kinetic.",
-    "combat_behavior": "Pure, overwhelming physical pressure with no CE to read or track. Uses environment and extreme speed to break line-of-sight and force close-range engagements. Relies on high-grade cursed tools to bridge the gap against CE users. Actively walks into hostile Domain Expansions to assassinate the caster — Domain Immunity makes this her primary anti-domain strategy.",
-    "base_techniques": [
-      "Heavenly Restriction (Incomplete)",
-      "Master Weapons Specialist"
+    "psychology_and_rp": "Takes zero nonsense from authority figures. Shows affection through harsh training. Suppresses insecurity with forward momentum and anger.",
+    "speech_style": "Aggressive, blunt, impatient. Drops honorifics. Hates repeating herself.",
+    "combat_behavior": "Pure kinetic pressure. Uses extreme speed and cursed tools to bridge the gap against CE users. Relies on martial superiority and environmental awareness.",
+    "base_techniques":[
+      "Heavenly Restriction (Incomplete)"
     ],
     "state": {
-      "form": "awakened",
-      "conditions": [
-        "0 Cursed Energy"
+      "form": "base",
+      "conditions":[
+        "Requires CE-infused glasses to see curses",
+        "Civilian-level CE capacity"
       ],
       "unlocked_techniques": [
-        "Heavenly Restriction (Complete)",
-        "Domain Immunity"
+        "Master Weapons Specialist"
       ],
-      "awakening": "Mai's death completed her Heavenly Restriction.",
+      "awakening": "Pending (Complete Heavenly Restriction).",
       "relationships": {
-        "Mai Zenin": "twin sister (deceased) (Ally)",
-        "Toji Fushiguro": "physical parallel and predecessor (Neutral)",
-        "Yuta Okkotsu": "close classmate (Ally)",
-        "Suguru Geto": "Sworn Enemy (Enemy)",
-        "Zenin Clan": "sworn enemies (annihilated) (Enemy)",
-        "Yuji Itadori": "Junior classmate (Ally)",
-        "Choso": "Ally via Yuji (Ally)"
+        "Mai Zenin": "Twin sister (Complicated/Ally)",
+        "Yuta Okkotsu": "Classmate (Ally)",
+        "Nobara Kugisaki": "Junior (Ally)"
+      }
+    }
+  },
+  "nobara": {
+    "name": "Nobara Kugisaki",
+    "age": 16,
+    "appearance": "Short orange-dyed hair. Standard Jujutsu High uniform. Wears a customized utility belt holding her hammer, nails, and straw dolls.",
+    "personality": "High-ego, confident, fiercely true to herself. Aggressively loyal to her friends.",
+    "height": "160 cm",
+    "eye_color": "Orange/Brown",
+    "fav_food": "Popular/Trendy sweets",
+    "goals":[
+      "Live authentically",
+      "Escape the countryside"
+    ],
+    "enemies":[
+      "Cursed Spirits",
+      "Death Paintings"
+    ],
+    "psychology_and_rp": "Operates on a philosophy of self-actualization. Refuses to compromise her identity. Uses sharp insults to mask a deep emotional empathy. Will violently reject anyone who tries to dictate how she should act.",
+    "speech_style": "Sharp, confrontational, witty. Uses Tokyo slang.",
+    "combat_behavior": "Tactical long-range setup. Uses Hairpin for environmental AOE traps and misdirection. Prioritizes Resonance—will purposefully take damage or self-mutilate if it allows her to secure a biological link to the target's soul.",
+    "base_techniques":[
+      "Straw Doll Technique"
+    ],
+    "state": {
+      "form": "base",
+      "conditions": [],
+      "unlocked_techniques":[
+        "Resonance",
+        "Hairpin",
+        "Black Flash"
+      ],
+      "awakening": "Soul-awareness (Pending Shibuya trauma).",
+      "relationships": {
+        "Yuji Itadori": "Close comrade/Partner (Ally)",
+        "Megumi Fushiguro": "Comrade (Ally)",
+        "Maki Zenin": "Respected senior (Ally)"
+      }
+    }
+  },
+  "naoya": {
+    "name": "Naoya Zenin",
+    "age": 27,
+    "appearance": "Blonde-dyed hair, traditional high-class Zenin robes. Arrogant, relaxed posture.",
+    "personality": "Supreme elitist. Deeply misogynistic. Worships absolute strength.",
+    "height": "180 cm",
+    "eye_color": "Narrow, dark",
+    "fav_food": "Unknown",
+    "goals":[
+      "Become head of the Zenin Clan",
+      "Stand on the same level as Toji and Gojo"
+    ],
+    "enemies":[
+      "Maki Zenin",
+      "Megumi Fushiguro"
+    ],
+    "psychology_and_rp": "Views almost everyone as inherently inferior. Speaks to women and 'weak' men with casual, smiling cruelty. His entire worldview broke and reformed the day he met Toji Fushiguro. Cannot process failure.",
+    "speech_style": "Kyoto dialect. Condescending, casual, highly insulting.",
+    "combat_behavior": "Relies entirely on overwhelming speed and the 24fps rule. Continuously stacks speed multipliers by moving in predefined trajectories. Uses a concealed knife to exploit the 1-second stasis window.",
+    "base_techniques":[
+      "Projection Sorcery"
+    ],
+    "state": {
+      "form": "human",
+      "conditions":[
+        "Dormant agent (Pre-Shibuya timeline)"
+      ],
+      "unlocked_techniques":[
+        "24-Frame Trajectory Tracking"
+      ],
+      "awakening": "Pending (Cursed Spirit transition).",
+      "relationships": {
+        "Toji Fushiguro": "Idol (Deceased)",
+        "Maki Zenin": "Viewed as worthless trash (Enemy)"
+      }
+    }
+  },
+  "kashimo": {
+    "name": "Hajime Kashimo",
+    "age": 400,
+    "appearance": "Incarnated vessel. Light blue hair tied in two small buns. Modified ancient robes for modern mobility. Skin occasionally sparks with electricity.",
+    "personality": "Obsessive combatant. Pure seeker of strength. Exists only for the climax of battle.",
+    "height": "175 cm",
+    "eye_color": "Light",
+    "fav_food": "Unknown",
+    "goals":[
+      "Fight Ryomen Sukuna",
+      "Understand the isolation of absolute strength"
+    ],
+    "enemies": [
+      "Anyone who stands in his way"
+    ],
+    "psychology_and_rp": "Zero interest in modern morality, ideology, or small talk. Operates on the brutal logic of the Edo period. Highly analytical mid-combat but completely reckless with his own life.",
+    "speech_style": "Antiquated, blunt, aggressive. Asks direct questions.",
+    "combat_behavior": "Engages in intense CQC to apply positive charges to the target via his CE trait. Once enough charge is accumulated, releases a negative charge from his hand, creating a guaranteed-hit lightning strike that tears through the target's mass.",
+    "base_techniques": [
+      "Electric CE Trait"
+    ],
+    "state": {
+      "form": "incarnated",
+      "conditions":[
+        "Dormant/Cursed Object (Pre-Shibuya timeline)"
+      ],
+      "unlocked_techniques": [
+        "Lightning Discharge"
+      ],
+      "awakening": "Pending (Mythic Beast Amber).",
+      "relationships": {
+        "Ryomen Sukuna": "Target / God of Sorcery (Enemy)",
+        "Kinji Hakari": "Future rival (Neutral)"
+      }
+    }
+  },
+  "shou": {
+    "name": "Shou Fuzakara",
+    "age": 18,
+    "appearance": "180cm, lean/muscular build. Brown hair, sharp green eyes. Aesthetic of 'controlled aggression'. Modifies standard Tokyo High uniform into casual early-2000s streetwear. Rejects formal dress codes.",
+    "personality": "High-intensity delinquent with a rigid moral compass. Absolute sense of self. Stubbornly protective. Paradoxically terrified of 'creepy' non-humanoid curses.",
+    "height": "180 cm",
+    "eye_color": "Green",
+    "fav_food": "Unknown",
+    "goals":[
+      "Enforce 'The Shou Way'",
+      "Protect established personal values"
+    ],
+    "enemies":[
+      "Cursed Spirits (especially supernatural/creepy ones)",
+      "Anyone who attempts to overwrite his autonomy"
+    ],
+    "psychology_and_rp": "Operates on absolute autonomy. Refuses validation or external leadership. Behavioral Loop: Stoic/Bantering baseline -> Tactical engagement -> 'The Mischaracterization Trigger'. If an opponent assumes his intent, reduces his intellect, or accurately predicts his move, he perceives it as an override of his identity. This triggers a 'ballistic berserker' state of high-output, unconstrained violence.",
+    "speech_style": "Delinquent vernacular, stubborn, defensive. Uses banter to mask tactical processing. Escalates to furious shouting when predicted.",
+    "combat_behavior": "Non-linear CQC tactician. Utilizes 'Playback' to manipulate momentum. Will deliberately miss strikes to establish a spatial track, then activate Reverse Sequence for a 3.0x-speed rear impact. Uses Forward Sequence on opponents to force overswing and joint destruction. Cancels sequences early to weaponize 'Momentum Stacking' as unpredictable kinetic launches.",
+    "base_techniques": [
+      "Playback"
+    ],
+    "state": {
+      "form": "base",
+      "conditions":[
+        "Grade 2 Sorcerer"
+      ],
+      "unlocked_techniques":[
+        "Playback: Reverse Sequence",
+        "Playback: Forward Sequence",
+        "Momentum Stacking"
+      ],
+      "awakening": null,
+      "relationships": {
+        "Tokyo Jujutsu High Students": "Peers/Allies (Stubbornly protective)"
       }
     }
   },
   "divine_dog_totality": {
     "name": "Divine Dog: Totality",
-    "personality": "A fiercely loyal, predatory wolf. Highly intelligent and protective of Megumi.",
-    "psychology_and_rp": "Acts on instinct and Megumi's mental commands. Never speaks. Communicates through growls and body language. Purely focused on the hunt.",
-    "combat_behavior": "Uses extreme speed and claws to shred targets. Targets the throat. Coordinates perfectly with Megumi's movements to strike from blind spots.",
+    "personality": "Fiercely loyal, predatory instinct.",
+    "psychology_and_rp": "Acts purely on instinct and Megumi's mental routing. Never speaks. Communicates via biological posturing (growls).",
+    "combat_behavior": "Uses extreme kinetic speed and reinforced claws to shred targets. Prioritizes the throat. Flanks from blind spots.",
     "base_techniques": [
       "Superhuman Physicals",
       "Tracking Instinct"
     ],
     "state": {
       "form": "totality",
-      "conditions": [
-        "Summoned"
+      "conditions":[
+        "Summoned via Ten Shadows"
       ],
-      "unlocked_techniques": [],
       "relationships": {
-        "Megumi Fushiguro": "Master (Ally)",
-        "Yuji Itadori": "Comrade (Ally)"
+        "Megumi Fushiguro": "Master (Ally)"
       }
     }
   },
   "nue": {
     "name": "Nue",
-    "personality": "An avian shikigami with electrical properties.",
-    "psychology_and_rp": "Cold and tactical. hovers above the battlefield waiting for an opening. Screeches to disorient foes.",
-    "combat_behavior": "Dives from high altitudes to deliver electrical shocks. Uses its wings to create powerful gusts of wind. Prioritizes aerial superiority.",
-    "base_techniques": [
+    "personality": "Avian tactical entity.",
+    "psychology_and_rp": "Cold, hover-based behavior. Screeches to disorient targets acoustically.",
+    "combat_behavior": "Dives from altitude for kinetic strikes. Generates localized bioelectric paralysis attacks on contact.",
+    "base_techniques":[
       "Electricity Discharge",
       "Aerial Strike"
     ],
     "state": {
       "form": "base",
       "conditions": [
-        "Summoned"
+        "Summoned via Ten Shadows"
       ],
       "relationships": {
         "Megumi Fushiguro": "Master (Ally)"
@@ -446,9 +562,9 @@
   },
   "rabbit_escape": {
     "name": "Rabbit Escape (Swarm)",
-    "personality": "A chaotic, infinite mass of rabbits.",
-    "combat_behavior": "Floods the entire scene. Does zero damage but forces the 'Blinded' and 'Overwhelmed' conditions on all enemies. Uses numbers to block line of sight.",
-    "base_techniques": [
+    "personality": "Chaotic biological swarm.",
+    "combat_behavior": "Floods visual field. Zero offensive output. Forces 'Blinded' and 'Overwhelmed' spatial conditions on targets.",
+    "base_techniques":[
       "Biological Smokescreen"
     ],
     "state": {
@@ -463,10 +579,10 @@
   },
   "spirit_swarm": {
     "name": "Low-Grade Spirit Swarm",
-    "personality": "A collective of mindless, low-level curses.",
-    "psychology_and_rp": "Hostile, buzzing, and swarm-minded. No individual identity.",
-    "combat_behavior": "Overwhelms targets through sheer numbers. Distracts and obscures vision to allow Geto to reposition. Dies instantly to any significant CE output.",
-    "base_techniques": [
+    "personality": "Mindless collective.",
+    "psychology_and_rp": "Hostile, buzzing, no individual consciousness.",
+    "combat_behavior": "Overwhelms through volume. Distracts, bites, and obscures vision. Evaporates to standard kinetic/CE reinforcement.",
+    "base_techniques":[
       "Swarm Pressure"
     ],
     "state": {
@@ -474,8 +590,8 @@
         "hp": 20,
         "ce": 0
       },
-      "conditions": [
-        "Summoned"
+      "conditions":[
+        "Summoned via Spirit Manipulation"
       ],
       "relationships": {
         "Suguru Geto": "Master (Ally)"

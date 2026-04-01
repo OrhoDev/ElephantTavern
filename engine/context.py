@@ -1,8 +1,37 @@
 import json
 from pathlib import Path
+import yaml
 
 
 BASE = Path(__file__).parent.parent
+
+def compile_system_prompt(tier: str, user_char: str) -> str:
+    """JIT-compile the system prompt from library.yaml for the given tier."""
+    lib_path = Path(__file__).parent / "prompts" / "library.yaml"
+    with open(lib_path, "r", encoding="utf-8") as f:
+        lib = yaml.safe_load(f)
+
+    kernel = lib["kernel"]["content"].replace("{user_character}", user_char)
+    style = lib["style"]["content"]
+    protocol = lib["social"]["content"] if tier == "tier3" else lib["combat"]["content"]
+
+    output_contract = """<output_contract>
+You MUST respond using this exact XML schema and no additional wrapper text:
+
+<analysis>
+- Intent:
+- Technique/Action validation:
+- Physics/State check:
+- Dialogue Plan:
+- Final Verdict: [VALID / INVALID]
+</analysis>
+
+<narration>
+Write only scene results and NPC reactions according to active protocol.
+</narration>
+</output_contract>"""
+
+    return kernel + "\n" + protocol + "\n" + style + "\n" + output_contract
 
 def load_system_prompts():
     with open(BASE / "system_prompts.json", "r", encoding="utf-8") as f:
@@ -37,7 +66,8 @@ def create_context(state_manager, characters=[], response_length="medium", user_
         "scene": scene,
         "user_character": user_character,
         "seen_techniques": [],
-        "turn_count": 0
+        "turn_count": 0,
+        "event_log": [],
     }
 
 def add_to_history(context, message):
@@ -51,25 +81,163 @@ def add_to_pinned(context, message):
 def unpin(context, message):
     context["important"].remove(message)
 
-def save_session(context, filename="session.json"):
-    with open(filename, "w", encoding="utf-8") as f:
-    
-        save_data = {k: v for k, v in context.items() if k != "state_manager"}
-        json.dump(save_data, f)
+SAVES_DIR = BASE / "saves"
+SAVES_DIR.mkdir(exist_ok=True)
 
-def load_session(filename="session.json"):
-    with open(filename, "r", encoding="utf-8") as f:
+def _generate_session_id(world, scene, label=None):
+    from datetime import datetime
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    if label:
+        safe_label = "".join(c if c.isalnum() or c in "_ -" else "" for c in label).strip().replace(" ", "_")[:30]
+        return f"{world}_{safe_label}_{ts}"
+    safe_scene = "".join(c if c.isalnum() or c in "_ -" else "" for c in scene).strip().replace(" ", "_")[:20]
+    return f"{world}_{safe_scene}_{ts}"
+
+def save_session(context, session_id=None, label=None, turn_log=None):
+    from datetime import datetime
+    
+    if not session_id:
+        session_id = _generate_session_id(
+            context.get("state_manager", {}).world_name if hasattr(context.get("state_manager"), "world_name") else "unknown",
+            context.get("scene", "untitled"),
+            label
+        )
+    
+    save_data = {k: v for k, v in context.items() if k != "state_manager"}
+    
+    # Extract world name safely
+    world_name = "unknown"
+    if hasattr(context.get("state_manager"), "world_name"):
+        world_name = context["state_manager"].world_name
+    
+    session = {
+        "metadata": {
+            "session_id": session_id,
+            "world": world_name,
+            "scene": context.get("scene", ""),
+            "user_character": context.get("user_character", ""),
+            "turn_count": context.get("turn_count", 0),
+            "label": label or context.get("scene", "Untitled"),
+            "created_at": datetime.now().isoformat(),
+            "updated_at": datetime.now().isoformat(),
+            "mode": context.get("mode", "api")
+        },
+        "context": save_data,
+        "turn_log": turn_log or []
+    }
+    
+    filepath = SAVES_DIR / f"{session_id}.json"
+    
+    # Preserve created_at if updating existing session
+    if filepath.exists():
+        try:
+            with open(filepath, "r", encoding="utf-8") as f:
+                old = json.load(f)
+                session["metadata"]["created_at"] = old.get("metadata", {}).get("created_at", session["metadata"]["created_at"])
+        except Exception:
+            pass
+    
+    with open(filepath, "w", encoding="utf-8") as f:
+        json.dump(session, f, indent=2, default=str)
+    
+    return session_id
+
+def load_session(session_id):
+    filepath = SAVES_DIR / f"{session_id}.json"
+    if not filepath.exists():
+        return None
+    with open(filepath, "r", encoding="utf-8") as f:
         return json.load(f)
 
-def _char_to_narrator_block(character):
-    condition_text = ", ".join(character.get('state', {}).get('conditions',[])) or 'none'
-    base_techniques = ", ".join(character.get('base_techniques',[])) or 'none'
-    unlocked_techniques = ", ".join(character.get('state', {}).get('unlocked_techniques',[])) or 'none'
-    return f"""## {character['name']}
+def list_sessions():
+    sessions = []
+    for f in sorted(SAVES_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            with open(f, "r", encoding="utf-8") as fp:
+                data = json.load(fp)
+                meta = data.get("metadata", {})
+                meta["turn_log_count"] = len(data.get("turn_log", []))
+                sessions.append(meta)
+        except Exception:
+            continue
+    return sessions
+
+def delete_session(session_id):
+    filepath = SAVES_DIR / f"{session_id}.json"
+    if filepath.exists():
+        filepath.unlink()
+        return True
+    return False
+
+
+def export_session(session_id):
+    """Package a saved session for download/export."""
+    filepath = SAVES_DIR / f"{session_id}.json"
+    if not filepath.exists():
+        return None
+    with open(filepath, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    
+    # Add export metadata
+    data["export_info"] = {
+        "exported_at": __import__("datetime").datetime.now().isoformat(),
+        "engine": "Elephants",
+        "format_version": "1.0",
+        "save_path": str(filepath),
+    }
+    return data
+
+
+def import_session(session_data):
+    """Import a previously exported session. Returns the session_id."""
+    meta = session_data.get("metadata", {})
+    session_id = meta.get("session_id")
+    if not session_id:
+        from datetime import datetime
+        session_id = f"imported_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+        meta["session_id"] = session_id
+        session_data["metadata"] = meta
+    
+    # Strip export_info before saving
+    session_data.pop("export_info", None)
+    
+    filepath = SAVES_DIR / f"{session_id}.json"
+    with open(filepath, "w", encoding="utf-8") as f:
+        json.dump(session_data, f, indent=2, default=str)
+    return session_id
+
+
+def _char_to_narrator_block(character, turn_count: int = 0):
+    condition_text = ", ".join(character.get('state', {}).get('conditions', [])) or 'none'
+    base_techniques = ", ".join(character.get('base_techniques', [])) or 'none'
+    unlocked_techniques = ", ".join(character.get('state', {}).get('unlocked_techniques', [])) or 'none'
+    form = character.get('state', {}).get('form', 'base')
+    stats = character.get('state', {}).get('stats', {})
+
+    if turn_count == 0:
+        # Full profile on init turn
+        appearance = character.get('appearance', 'none')
+        goals = ", ".join(character.get('goals', [])) or 'none'
+        psychology = character.get('psychology_and_rp', character.get('personality', 'none'))
+        speech = character.get('speech_style', 'none')
+        return f"""## {character['name']}
+**Appearance:** {appearance}
+**Goals:** {goals}
+**Psychology:** {psychology}
+**Speech Style:** {speech}
 **Base Techniques:** {base_techniques}
 **Unlocked Techniques:** {unlocked_techniques}
 **Conditions:** {condition_text}
-**Form:** {character.get('state', {}).get('form', 'base')}"""
+**Form:** {form}
+**Stats:** {stats}"""
+    else:
+        # Pruned profile for subsequent turns
+        return f"""## {character['name']}
+**Base Techniques:** {base_techniques}
+**Unlocked Techniques:** {unlocked_techniques}
+**Conditions:** {condition_text}
+**Form:** {form}
+**Stats:** {stats}"""
 
 
 def _build_combat_status_block(context):
@@ -165,6 +333,12 @@ def build_decision_prompt(context, user_input):
         for name in npc_names
     ]) + "\n}}"
 
+    spawnables = context["state_manager"].config.get(
+        "spawnable_entities",
+        ["spirit_swarm", "divine_dog_totality", "nue", "rabbit_escape"],
+    )
+    spawnables_text = ", ".join(spawnables)
+
     return f"""<scene>
 {context["scene"]}
 </scene>
@@ -181,7 +355,7 @@ def build_decision_prompt(context, user_input):
 
 [SPAWNABLE ENTITIES]
 The following entities exist in the database and can be summoned using [SYS_COMMAND: /spawn "Name"]:
-spirit_swarm, divine_dog_totality, nue, rabbit_escape
+{spawnables_text}
 
 [RELATIONSHIP INSTRUCTIONS]
 - REFER TO <social_map>: Do not attack characters listed as allies, family, or friends unless NPC's Goals/Psychology explicitly demand betrayal.
@@ -208,54 +382,121 @@ def get_active_character(context, name):
             return character
     return None
 
-def build_prompt(context, user_input, npc_decisions=""):
+
+def _canon_id(name: str) -> str:
+    return (name or "").strip().lower().replace(" ", "_")
+
+
+def _dialogue_bank_active_ids(scene_npcs, roster_chars):
+    """
+    Exchange JSONL often uses roster keys (e.g. 'maki', 'yuta') while scene cards use display names
+    ('Maki Zenin' -> maki_zenin). Include both so participant_mode subset/exact can match.
+    """
+    ids = set()
+    roster_chars = roster_chars or {}
+    for c in scene_npcs:
+        name = (c or {}).get("name") or ""
+        if not name:
+            continue
+        ids.add(_canon_id(name))
+        low = name.strip().lower()
+        for key, data in roster_chars.items():
+            dname = (data.get("name") or "").strip().lower()
+            if dname and dname == low:
+                ids.add(_canon_id(key))
+                break
+    return list(ids)
+
+
+def build_prompt(context, user_input, npc_decisions="", tier=None):
     state = context["state_manager"]
     active = context["characters"]
 
-    char_text = "\n\n".join([_char_to_narrator_block(c) for c in active])
+    turn_count = context.get("turn_count", 0)
+    char_text = "\n\n".join([_char_to_narrator_block(c, turn_count) for c in active])
 
-    all_known_techs = set()
-    for c in active:
-        all_known_techs.update(c.get("base_techniques",[]))
-        all_known_techs.update(c.get("state", {}).get("unlocked_techniques",[]))
-        
-    search_text = (user_input + " " + npc_decisions).lower()
-    
-    # Only load mechanics if the name is mentioned in the text
-    active_techs = [t for t in all_known_techs if t.lower() in search_text]
-    
-    # Always load passive traits that change fundamental physics
-    passives =[
-        "Six Eyes", "Limitless", "Immense Cursed Energy", "Soul Strike", 
-        "Heavenly Restriction (Complete)", "Heavenly Restriction (Incomplete)", 
-        "Domain Immunity", "Master Weapons Specialist", "Below-Average Close Quarters Combat"
-    ]
-    active_techs +=[t for t in all_known_techs if t in passives]
-    
-    mechanics_block = state.get_technique_details(list(set(active_techs)))
+    mechanics_block = ""
 
-    # --- THE SEMANTIC RAG FIX ---
-    rule_triggers = {
-        "physics":["ce", "cursed energy", "reinforcement", "output"],
-        "soul":["soul", "incarnation", "vessel", "heal"],
-        "vows":["vow", "binding", "contract", "promise", "pact"],
-        "advanced_operations":["rct", "reverse", "burnout", "brain"],
-        "barriers":["domain", "barrier", "simple domain", "hwb", "sure-hit"],
-        "phenomena":["black flash", "zone", "heavenly restriction", "zero ce"]
-    }
-    
-    world_briefing =[]
-    search_text = (user_input + " " + context['scene'] + " " + npc_decisions).lower()
-    
-    if state.world_rules:
-        if "physics" in state.world_rules:
-            world_briefing.append(state.world_rules["physics"])
-        for key, triggers in rule_triggers.items():
-            if key in state.world_rules and any(t in search_text for t in triggers):
-                if key != "physics":
-                    world_briefing.append(state.world_rules[key])
-                
-    world_text = "\n".join(world_briefing)
+    # Prefer hybrid semantic retrieval with deterministic permission gating.
+    # Fallback to legacy heuristic selection if retriever returns nothing.
+    world_text = ""
+    retrieval_query = (user_input + " " + context["scene"] + " " + npc_decisions).strip()
+    user_char = get_active_character(context, context.get("user_character", ""))
+    allowed_for_user = []
+    if user_char:
+        allowed_for_user = user_char.get("base_techniques", []) + user_char.get("state", {}).get("unlocked_techniques", [])
+
+    retrieved = state.retrieve_knowledge(retrieval_query, allowed_for_user)
+    retrieval_debug = state.get_retrieval_debug()
+    if retrieved:
+        retrieved_tech = [d for d in retrieved if d.get("source_type") == "technique"]
+        retrieved_rules = [d for d in retrieved if d.get("source_type") == "world_rule"]
+
+        if retrieved_tech:
+            mechanics_block = "\n".join([f"**{d['title']}**: {state.techniques.get(d['title'], '')}" for d in retrieved_tech])
+        else:
+            mechanics_block = "No additional technique constraints loaded."
+        if retrieved_rules:
+            world_text = "\n".join([f"[{d['title']}] {d['text'].split(chr(10), 1)[1] if chr(10) in d['text'] else d['text']}" for d in retrieved_rules])
+        if not (world_text or "").strip() and state.world_rules and "physics" in state.world_rules:
+            world_text = state.world_rules["physics"]
+        context["_last_retrieval_debug"] = {
+            **retrieval_debug,
+            "path": "hybrid_retrieval",
+            "fallback_used": bool(retrieval_debug.get("permission_fallback_inject")),
+        }
+    else:
+        # --- Minimal deterministic fallback ---
+        # No legacy keyword retrieval here: keep fallback small and stable.
+        if state.world_rules and "physics" in state.world_rules:
+            world_text = state.world_rules["physics"]
+        else:
+            world_text = "No world-rule context loaded."
+
+        if allowed_for_user:
+            safe_list = ", ".join(sorted(set(allowed_for_user)))
+            mechanics_block = f"Allowed techniques for {context.get('user_character', 'user')}: {safe_list}"
+        else:
+            mechanics_block = "No additional technique constraints loaded."
+
+        context["_last_retrieval_debug"] = {
+            **retrieval_debug,
+            "path": "minimal_deterministic_fallback",
+            "fallback_used": True,
+            "legacy_removed": True,
+            "fallback_world_rules": "physics_only" if state.world_rules and "physics" in state.world_rules else "none",
+            "fallback_allowed_techniques_count": len(set(allowed_for_user)),
+        }
+
+    # --- Ensemble dialogue examples (chemistry bank) ---
+    scene_npcs = [c for c in active if c["name"].lower() != context["user_character"].lower()]
+    active_npc_ids = _dialogue_bank_active_ids(scene_npcs, getattr(state, "characters", None))
+    inferred_state = "combat" if tier in {"tier1", "tier2"} else "downtime"
+    selected_tier = tier or _detect_tier(user_input, context)
+    ex_query = f"{user_input} {context['scene']} {npc_decisions}".strip()
+    exchanges = state.select_dialogue_exchanges(
+        active_ids=active_npc_ids,
+        state=inferred_state,
+        tier=selected_tier,
+        query_text=ex_query,
+    )
+    dialogue_debug = state.get_dialogue_bank_debug()
+    context["_last_dialogue_bank_debug"] = dialogue_debug
+
+    ensemble_block = ""
+    if exchanges:
+        rendered = []
+        for ex in exchanges:
+            lines = "\n".join([f"{ln.get('speaker')}: \"{ln.get('text')}\"" for ln in ex.get("lines", [])])
+            rendered.append(
+                f"[Exchange {ex.get('id')} | participants: {', '.join(ex.get('participants', []))} | state: {ex.get('state')} | tier: {ex.get('tier')}]\n{lines}"
+            )
+        ensemble_block = (
+            "<ensemble_examples>\n"
+            "STYLE REFERENCE ONLY. Preserve interaction dynamics; do not copy lines verbatim.\n\n"
+            + "\n\n".join(rendered)
+            + "\n</ensemble_examples>\n"
+        )
 
     npc_names = [c["name"] for c in active if c["name"].lower() != context["user_character"].lower()]
     npc_string = ", ".join(npc_names) if npc_names else "None"
@@ -269,7 +510,11 @@ def build_prompt(context, user_input, npc_decisions=""):
     if context["important"]:
         pinned_text = "\n<pinned_memory>\n" + "\n".join(context["important"]) + "\n</pinned_memory>\n"
 
-    return f"""<engine_data>
+    return f"""<logic_constraints>
+{mechanics_block}
+</logic_constraints>
+
+<current_state>
 # WORLD RULES
 {world_text}
 
@@ -278,39 +523,32 @@ def build_prompt(context, user_input, npc_decisions=""):
 
 # CURRENT SCENE
 {context['scene']}
+</current_state>
 
-# ACTIVE COMBATANTS
+<active_entities>
 {char_text}
 
 {combat_status_text}
-</engine_data>{pinned_text}
-
+</active_entities>
+{pinned_text}
 <history>
 {chr(10).join(context['history'][-context['max_his_size']:]) or 'No previous actions.'}
 </history>
 
 <user_action>
-{context['user_character']} action: "{user_input}"
+{context['user_character']}: "{user_input}"
 </user_action>
 
 {resolved_block}
+{ensemble_block}
 
-[RELEVANT MECHANICS - MANDATORY ADHERENCE]
-{mechanics_block}
-
+[DIRECTIVE: RESOLVE STATE]
 ALLOWED TO ACT/SPEAK: {npc_string}
 FORBIDDEN TO ACT/SPEAK: {context['user_character']}
-INSTRUCTION: Resolve every action declared in <user_action> and <resolved_npc_actions> to its final physical conclusion. 
-CRITICAL RULES:
-1. NO STALLING: Do not use verbs of 'attempt' or 'beginning'. A projectile must either IMPACT a target, MISS, or be DEFLECTED. 
-2. COLLISION PHYSICS: Use the 'Mechanics' below to determine if a defense stops an attack.
-3. RESULT FIRST: Start each beat with the physical result, then describe the proportional trauma.
-4. NO USER DESCRIPTION: Never describe {context['user_character']}'s body, intent, or speech. 
-AGENTIC HOOKS (MUST USE EXACT BRACKET SYNTAX): 
-- If a hit lands, output EXACTLY: [SYS_COMMAND: /damage 20 CharacterName] (10=light, 30=heavy, 50=massive).
-- SUMMATIVE DAMAGE: Calculate the total HP loss for each character from ALL sources this turn (e.g., User attack + NPC ally follow-up). 
-- Output EXACTLY one [SYS_COMMAND: /damage total_value Target] per wounded character at the end of the narration.
-- If Character A kicks Character C and Character B pierces him, Character C should take the sum of both (e.g., 30 + 10 = 40).
-- If the environment changes, output EXACTLY: <scene_update>New Scene Description</scene_update>
-Task: Start immediately with <analysis>.
+
+1. Plan the exact dialogue for {npc_string} in the <analysis> block under 'Dialogue Plan'.
+2. Execute that dialogue in the <narration> block.
+3. If damage is 0, DO NOT output a /damage command.
+4. Ensure no 'Forbidden Constructs' appear in the prose.
+Start immediately with <analysis>.
 """

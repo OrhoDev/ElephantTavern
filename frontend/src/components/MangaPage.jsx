@@ -1,0 +1,103 @@
+import React from 'react';
+import Panel from './panels/Panel';
+import PortraitUnit from './panels/PortraitUnit';
+import UserAction from './panels/UserAction';
+import { parseNarration } from '../utils/parser';
+
+export default function MangaPage({ turn, idx, scene, portraitMap, userChar, startChapter }) {
+    if (turn.isError) return (
+        <div className="manga-page asl">
+            <div className="p-imp ash flow-clear"><div className="speedlines" /><span style={{ fontSize: '1.4rem' }}>ENGINE ERROR: {turn.text}</span></div>
+        </div>
+    );
+
+    const chN = Math.floor(idx / 20) + 1;
+    const isChStart = idx % 20 === 0;
+    const currentChName = (chN === 1 && startChapter) ? startChapter : null;
+
+    let userActionText = turn.user_input || '';
+    let rawPanels = [];
+    
+    // ... existing parsing logic ...
+    if (turn.panels && turn.panels.length > 0) {
+        turn.panels.forEach(p => {
+            if (p.type === 'user_action') { userActionText = userActionText || p.text; }
+            else if (p.type === 'narration') {
+                const subPanels = parseNarration(p.text);
+                rawPanels.push(...subPanels);
+            }
+            else if (p.type === 'dialogue') rawPanels.push({ type: 'dialogue', speaker: p.speaker, text: p.text, shout: p.text?.endsWith('!') });
+            else if (p.type === 'thought') rawPanels.push({ type: 'thought', speaker: p.speaker, text: p.text });
+            else if (p.type === 'impact') {
+                const cleanText = p.text.replace(/[*💥]/g, '').trim();
+                if (cleanText.includes(' 0 ')) { /* suppress */ }
+                else {
+                    const wordCount = cleanText.split(/\s+/).length;
+                    const hasDigit = /\d/.test(cleanText);
+                    if (wordCount <= 4 && !hasDigit) rawPanels.push({ type: 'impact', text: cleanText });
+                    else rawPanels.push({ type: 'exclamation', text: cleanText });
+                }
+            }
+            else if (p.type === 'system') rawPanels.push({ type: 'sys_event', text: p.text.replace('⚙️', '').trim() });
+        });
+    } else {
+        rawPanels = parseNarration(turn.narration || turn.text || '');
+    }
+
+    const wu = (turn.world_update || '').trim();
+    if (wu && wu.toLowerCase() !== 'none.' && wu !== '') rawPanels.push({ type: 'world_update', text: wu });
+
+    const CLEAR = ['impact', 'announcement', 'exclamation'];
+
+    return (
+        <div className="manga-page">
+            {isChStart && (
+                <div className="chapter-splash apo">
+                    <div className="splash-speed" />
+                    <span className="splash-num">Chapter {chN}</span>
+                    {currentChName && <h1 className="splash-title">{currentChName}</h1>}
+                </div>
+            )}
+            <div className="page-header">
+                <div className="header-left">
+                    <span className="pg-ch">CH.{chN}</span>
+                    {currentChName && <span className="pg-ch-name">: {currentChName}</span>}
+                </div>
+                <div className="header-right">
+                    <span className="pg-s">{scene}</span>
+                    <span className="pg-n">{String(idx + 1).padStart(2, '0')}</span>
+                </div>
+            </div>
+            <div className="page-rule" />
+
+            <div className="manga-canvas">
+                {userActionText && (
+                    <UserAction text={userActionText} userName={userChar} />
+                )}
+                {rawPanels.map((p, pi) => {
+                    const txtLen = (p.text || '').length;
+                    let sizeClass = 'panel-lg';
+                    const roleClass = (p.type === 'dialogue' || p.type === 'thought') ? 'panel-dialogue panel-entry' : 'panel-narration panel-entry';
+                    if (txtLen < 120) sizeClass = 'panel-sm';
+                    else if (txtLen < 240) sizeClass = 'panel-md';
+
+                    if (CLEAR.includes(p.type)) sizeClass = 'panel-clear';
+
+                    if (p.type === 'dialogue' || p.type === 'thought') {
+                        const portrait = portraitMap[(p.speaker || '').toLowerCase()] || null;
+                        return (
+                            <div key={pi} className={`panel-wrap ${sizeClass} ${roleClass}`}>
+                                <PortraitUnit data={p} portrait={portrait} side="left" compact={sizeClass === 'panel-sm'} />
+                            </div>
+                        );
+                    }
+                    return (
+                        <div key={pi} className={`panel-wrap ${sizeClass} ${roleClass}`}>
+                            <Panel data={p} />
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}

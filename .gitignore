@@ -1,5 +1,28 @@
 .env
+.env.*
+!.env.example
 __pycache__/
 *.pyc
+*.pyo
+.Python
+venv/
+.venv/
 session.json
-__pycache__
+
+# Dependencies & build
+node_modules/
+frontend/node_modules/
+frontend/dist/
+dist/
+
+# Local session / export artifacts (keep world JSON in git; keep saves private)
+saves/
+*.local
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo

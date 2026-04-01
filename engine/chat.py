@@ -1,24 +1,36 @@
 import json
 import re
-from context import (add_to_pinned, add_to_history,
-                     build_prompt, build_decision_prompt, get_active_character,
-                     save_session, load_session, unpin, SYSTEM_PROMPTS,
-                     _detect_tier, _update_seen_techniques)
-
 import sys
 import os
-from engine_local import ask as ask_local
 
+# Support both: `python chat.py` (flat) and `from engine.chat import ...` (package)
 try:
-    from engine_groq import ask, validate
-    ENGINE_MODE = "api"
+    from engine.context import (add_to_pinned, add_to_history,
+                         build_prompt, build_decision_prompt, get_active_character,
+                         save_session, load_session, unpin, SYSTEM_PROMPTS,
+                         _detect_tier, _update_seen_techniques, compile_system_prompt)
+    from engine.engine_local import ask as ask_local
+    from engine import engine_groq, engine_local
+    from engine.universe_manager import mark_character_dead
 except ImportError:
-    from engine_local import ask, validate
-    ENGINE_MODE = "local"
+    from context import (add_to_pinned, add_to_history,
+                         build_prompt, build_decision_prompt, get_active_character,
+                         save_session, load_session, unpin, SYSTEM_PROMPTS,
+                         _detect_tier, _update_seen_techniques, compile_system_prompt)
+    from engine_local import ask as ask_local
+    import engine_groq, engine_local
+    from universe_manager import mark_character_dead
+
+
+def get_engine(context):
+    """Return the correct (ask, validate) pair based on context mode. Never fails."""
+    mode = context.get("mode", "api")
+    if mode == "api":
+        return engine_groq.ask, engine_groq.validate
+    return engine_local.ask, engine_local.validate
 
 
 def clean_json_output(raw_string):
-    """Strips markdown formatting and parses JSON safely."""
     clean_str = raw_string.strip()
     if clean_str.startswith("```json"):
         clean_str = clean_str[7:]
@@ -31,10 +43,16 @@ def clean_json_output(raw_string):
     except json.JSONDecodeError:
         return None
 
+
+def _extract_tag_block(text, tag):
+    if not text:
+        return ""
+    m = re.search(rf"<{tag}>(.*?)</{tag}>", text, re.DOTALL)
+    return m.group(1).strip() if m else ""
+
 def is_combat_move(user_input, context):
     state = context["state_manager"]
-    clean_input = user_input.lower().replace("!", "").replace(".", "").strip()
-    clean_input = clean_input.strip("*").strip('"')
+    clean_input = re.sub(r'[*.,!?]', '', user_input.lower()).strip()
 
     quoted_match = re.search(r'"([^"]+)"', user_input)
     if quoted_match:
@@ -57,7 +75,6 @@ def is_technique_allowed(tech_name, character):
     all_allowed = base_techniques + unlocked_techniques
     return any(tech.lower() == tech_name.lower() for tech in all_allowed)
 
-
 def calculate_tech_cost(tech_name, character, config):
     math_cfg = config.get("system_math", {})
     tiers = math_cfg.get("ability_tiers",[])
@@ -76,8 +93,7 @@ def calculate_tech_cost(tech_name, character, config):
             cd = tier.get("cooldown", 0)
             break
             
-    # 2. Apply character-specific trait multipliers (e.g. Six Eyes = 0 cost)
-    all_techs = character.get("base_techniques", []) + character.get("state", {}).get("unlocked_techniques",[])
+    all_techs = character.get("base_techniques",[]) + character.get("state", {}).get("unlocked_techniques",[])
     overrides = math_cfg.get("trait_overrides", {})
     multiplier = 1.0
     for tech in all_techs:
@@ -86,418 +102,432 @@ def calculate_tech_cost(tech_name, character, config):
             
     return int(cost * multiplier), cd
 
-def chat(context):
+
+def _build_validation_rules(state, scene, user_input):
+    """Use a compact rules subset for referee validation to save tokens."""
+    if not state.world_rules:
+        return "{}"
+    rule_triggers = {
+        "physics": ["ce", "cursed energy", "reinforcement", "output"],
+        "soul": ["soul", "incarnation", "vessel", "heal"],
+        "vows": ["vow", "binding", "contract", "promise", "pact"],
+        "advanced_operations": ["rct", "reverse", "burnout", "brain"],
+        "barriers": ["domain", "barrier", "simple domain", "hwb", "sure-hit"],
+        "phenomena": ["black flash", "zone", "heavenly restriction", "zero ce"],
+    }
+    search_text = f"{user_input} {scene}".lower()
+    selected = {}
+    if "physics" in state.world_rules:
+        selected["physics"] = state.world_rules["physics"]
+    for key, triggers in rule_triggers.items():
+        if key in state.world_rules and any(t in search_text for t in triggers):
+            selected[key] = state.world_rules[key]
+    # Fallback guard: never send empty rule map
+    if not selected:
+        for k in list(state.world_rules.keys())[:2]:
+            selected[k] = state.world_rules[k]
+    return json.dumps(selected)
+
+
+def process_turn(user_input, context):
+    """Processes a single turn and returns a structured UI object."""
     state = context["state_manager"]
+    turn_events = []  # Captures math/impacts for the UI panels
+    ask, validate = get_engine(context)  # Runtime dispatch — respects context["mode"]
     
-    while True:
-        user_input = input("\nUser: ")
+    if user_input.startswith("/"):
+        handle_command(user_input, context, turn_events)
+        return {
+            "scene": context["scene"],
+            "panels": [{"type": "system", "text": "Command Executed."}],
+            "characters": context["characters"],
+            "world_state": context["world_state"],
+            "diagnostics": {
+                "command_mode": True,
+                "command_input": user_input,
+                "turn_count_before": context.get("turn_count", 0),
+            },
+        }
 
-        if not user_input.strip():
-            user_input = "[NPC_TURN_TICK]"
+    math_cfg = state.config.get("system_math", {})
+    e_name = math_cfg.get("energy_stat", "MP")
 
-        if user_input.startswith("/"):
-            result = handle_command(user_input, context)
-            if isinstance(result, dict):
-                context = result
-            elif result is True:
-                break
-            continue
-        math_cfg = state.config.get("system_math", {})
-        e_name = math_cfg.get("energy_stat", "MP")
-
-        # --- SAFE COMBAT MATH CHECK ---
-        is_combat, tech_name = is_combat_move(user_input, context)
-        if is_combat:
-            active_char = get_active_character(context, context['user_character'])
+    # --- SAFE COMBAT MATH CHECK ---
+    is_combat, tech_name = is_combat_move(user_input, context)
+    if is_combat:
+        active_char = get_active_character(context, context['user_character'])
+        if active_char is None:
+            return {"error": f"Character '{context['user_character']}' not found in scene."}
             
-            # CRITICAL FIX 1: Check if the character exists BEFORE checking their stats!
-            if active_char is None:
-                print(f"\n[Referee]: Character '{context['user_character']}' not found in scene.")
-                continue
-                
-            if not is_technique_allowed(tech_name, active_char):
-                print(f"\n[Referee]: ACCESS DENIED. {active_char['name']} has not unlocked '{tech_name}'.")
-                continue
+        if not is_technique_allowed(tech_name, active_char):
+            return {"error": f"ACCESS DENIED. {active_char['name']} has not unlocked '{tech_name}'."}
 
-            cost, cd = calculate_tech_cost(tech_name, active_char, state.config)
-            cooldowns = active_char["state"]["cooldowns"]
-            stats = active_char["state"]["stats"]
-            current_statuses = active_char["state"].get("status_effects", {})
-            # Add 'incapacitated' to the blockers list
-            blockers =["stunned", "burnout", "paralyzed", "unconscious", "frozen", "incapacitated"]
-            active_blockers = [s for s in current_statuses if s.lower() in blockers]
+        cost, cd = calculate_tech_cost(tech_name, active_char, state.config)
+        cooldowns = active_char["state"]["cooldowns"]
+        stats = active_char["state"]["stats"]
+        current_statuses = active_char["state"].get("status_effects", {})
+        blockers =["stunned", "burnout", "paralyzed", "unconscious", "frozen", "incapacitated"]
+        active_blockers =[s for s in current_statuses if s.lower() in blockers]
 
-            if active_blockers:
-                print(f"\n[Referee]: ACCESS DENIED. {active_char['name']} is {active_blockers[0]} and cannot act.")
-                continue
+        if active_blockers:
+            return {"error": f"ACCESS DENIED. {active_char['name']} is {active_blockers[0]} and cannot act."}
 
-            if cooldowns.get(tech_name, 0) > 0:
-                print(f"\n[Referee]: ACCESS DENIED. '{tech_name}' is on cooldown for {cooldowns[tech_name]} more turns.")
-                continue
-                
-            if stats["energy"] < cost:
-                print(f"\n[Referee]: ACCESS DENIED. '{tech_name}' requires {cost} {e_name}. You only have {stats['energy']}.")
-                continue
-                
-            # Valid! Deduct cost and apply cooldown
-            stats["energy"] -= cost
-            if cd > 0:
-                cooldowns[tech_name] = cd
-
-        # --- INIT TOKEN TRACKERS ---
-        context.setdefault("total_prompt_tokens", 0)
-        context.setdefault("total_completion_tokens", 0)
-        turn_p_tokens = 0
-        turn_c_tokens = 0
-
-        # --- CRITICAL FIX 3: TOKEN EFFICIENT VALIDATION ---
-        # Instead of sending the 5000-token mechanics block to the Referee, we just send a list of the user's moves!
-        user_char_val = get_active_character(context, context['user_character'])
-        if user_char_val:
-            user_techs = user_char_val.get("base_techniques",[]) + user_char_val.get("state", {}).get("unlocked_techniques",[])
-            user_tech_summary = ", ".join(user_techs) if user_techs else "Basic Melee"
-        else:
-            user_tech_summary = "None"
+        if cooldowns.get(tech_name, 0) > 0:
+            return {"error": f"ACCESS DENIED. '{tech_name}' is on cooldown for {cooldowns[tech_name]} more turns."}
             
-        world_rules_str = json.dumps(state.world_rules)
-
-        # CRITICAL FIX 2: Safely unpack the tuple!
-        verdict, v_p, v_c = validate(user_input, world_rules_str, context["scene"], user_tech_summary)
-        turn_p_tokens += v_p
-        turn_c_tokens += v_c
-
-        if "INVALID" in verdict.upper():
-            failure_prompt = build_prompt(context, user_input) + \
-                f"\n[INSTRUCTION]: The user's action is mechanically impossible. Narrate the attempt and failure only. Technical reason: {verdict}"
-            response, p, c = ask(failure_prompt, context["system"])
-            turn_p_tokens += p; turn_c_tokens += c
+        if stats["energy"] < cost:
+            return {"error": f"ACCESS DENIED. '{tech_name}' requires {cost} {e_name}. You only have {stats['energy']}."}
             
-            npc_decisions = "" # No NPC actions if user failed
-        else:
-            npc_decisions_raw, p, c = ask(
-                build_decision_prompt(context, user_input),
-                SYSTEM_PROMPTS["decision"]
-            )
-            turn_p_tokens += p; turn_c_tokens += c
+        # Valid! Deduct cost and apply cooldown
+        stats["energy"] -= cost
+        if cd > 0:
+            cooldowns[tech_name] = cd
 
-            parsed_decisions = clean_json_output(npc_decisions_raw)
-            if not parsed_decisions:
-                print("\n[SYSTEM WARNING]: Decision Engine output malformed JSON. Defaulting to passive state.")
-                npc_decisions = "NPCs hold their positions and observe."
-            else:
-                npc_decisions = json.dumps(parsed_decisions, indent=2)
-                for npc_name, decision in parsed_decisions.items():
-                    if npc_name == "environment_event": continue
-                    npc_char = get_active_character(context, npc_name)
-                    if npc_char and "action" in decision:
-                        npc_is_combat, npc_tech = is_combat_move(decision["action"], context)
-                        if npc_is_combat and npc_tech:
-                            cost, cd = calculate_tech_cost(npc_tech, npc_char, state.config)
-                            npc_char["state"]["stats"]["energy"] -= cost
-                            if cd > 0:
-                                npc_char["state"]["cooldowns"][npc_tech] = cd
+    # --- INIT TOKEN TRACKERS ---
+    context.setdefault("total_prompt_tokens", 0)
+    context.setdefault("total_completion_tokens", 0)
+    turn_p_tokens = 0
+    turn_c_tokens = 0
 
-            tier = _detect_tier(user_input, context)
-            few_shot = state.examples.get(tier)
-            narration_prompt = build_prompt(context, user_input, npc_decisions=npc_decisions)
-            
-            response, p, c = ask(narration_prompt, context["system"], few_shot=few_shot)
-            turn_p_tokens += p; turn_c_tokens += c
-
-        # --- UPDATE SESSION TOKENS ---
-        context["total_prompt_tokens"] += turn_p_tokens
-        context["total_completion_tokens"] += turn_c_tokens
-        print(f"\n[TOKEN STATS] Turn Cost: {turn_p_tokens} P / {turn_c_tokens} C | Session Total: {context['total_prompt_tokens'] + context['total_completion_tokens']}")
-
-        narration_match = re.search(r"<narration>(.*?)</narration>", response, re.DOTALL)
-        world_update_match = re.search(r"<world_update>(.*?)</world_update>", response, re.DOTALL)
-
-        scene_update_match = re.search(r"<scene_update>(.*?)</scene_update>", response, re.DOTALL)
-        if scene_update_match:
-            new_scene = scene_update_match.group(1).strip()
-            if new_scene and new_scene.lower() != "none":
-                context["scene"] = new_scene
-                print(f"\n[SCENE SHIFT]: {new_scene}")
-
-
-        if world_update_match:
-            world_update_raw = world_update_match.group(1).strip()
-            
-            if world_update_raw and world_update_raw.lower() != "none":
-  
-                context["world_state"] = (context["world_state"] + "\n" + world_update_raw).strip()
-
-      
-                updates = re.split(r'[\n.]', world_update_raw)
-                for update in updates:
-                    if ":" in update:
-                        parts = update.split(":", 1)
-                        char_name = parts[0].strip()
-                        new_condition = parts[1].strip()
-
-                        if char_name and len(new_condition) > 1: # Ignore '0' or 'x' hallucinations
-                            target_char = get_active_character(context, char_name)
-                            if target_char:
-                                if new_condition not in target_char["state"]["conditions"]:
-                                    target_char["state"]["conditions"].append(new_condition)
-                                    print(f"  [+] MEMORY INJECTED: {target_char['name']} -> '{new_condition}'")
-
+    user_char_val = get_active_character(context, context['user_character'])
+    if user_char_val:
+        user_techs = user_char_val.get("base_techniques",[]) + user_char_val.get("state", {}).get("unlocked_techniques",[])
+        user_tech_summary = ", ".join(user_techs) if user_techs else "Basic Melee"
+    else:
+        user_tech_summary = "None"
         
+    world_rules_str = _build_validation_rules(state, context["scene"], user_input)
 
+    verdict, v_p, v_c, v_status = validate(user_input, world_rules_str, context["scene"], user_tech_summary)
+    turn_p_tokens += v_p
+    turn_c_tokens += v_c
 
+    # JIT modular brain: choose social vs combat protocol per turn.
+    tier = _detect_tier(user_input, context)
+    context["system"] = compile_system_prompt(tier, context["user_character"])
+    diagnostics = {
+        "command_mode": False,
+        "user_input": user_input,
+        "tier": tier,
+        "validation_verdict": verdict,
+        "validation_tokens": {"prompt": v_p, "completion": v_c},
+        "user_tech_summary": user_tech_summary,
+        "turn_count_before": context.get("turn_count", 0),
+        "system_prompt": context.get("system", ""),
+        "prompt_blocks": {},
+    }
+
+    if "INVALID" in verdict.upper():
+        failure_prompt = build_prompt(context, user_input, tier=tier) + f"\n[INSTRUCTION]: The user's action is mechanically impossible. Narrate the attempt and failure only. Technical reason: {verdict}"
+        response, p, c, status = ask(failure_prompt, context["system"])
+        turn_p_tokens += p; turn_c_tokens += c
+        npc_decisions = ""
+        npc_decisions_raw = ""
+        parsed_decisions = None
+        narration_prompt = failure_prompt
+    else:
+        decision_prompt = build_decision_prompt(context, user_input)
+        npc_decisions_raw, p, c, status = ask(decision_prompt, SYSTEM_PROMPTS["decision"])
+        turn_p_tokens += p; turn_c_tokens += c
+
+        parsed_decisions = clean_json_output(npc_decisions_raw)
+        if not parsed_decisions:
+            turn_events.append({"type": "system", "text": "SYSTEM WARNING: Decision Engine malformed. Defaulting to passive."})
+            npc_decisions = "NPCs hold their positions and observe."
+        else:
+            npc_decisions = json.dumps(parsed_decisions, indent=2)
+            for npc_name, decision in parsed_decisions.items():
+                if npc_name == "environment_event": continue
+                npc_char = get_active_character(context, npc_name)
+                if npc_char and "action" in decision:
+                    npc_is_combat, npc_tech = is_combat_move(decision["action"], context)
+                    if npc_is_combat and npc_tech:
+                        cost, cd = calculate_tech_cost(npc_tech, npc_char, state.config)
+                        npc_char["state"]["stats"]["energy"] -= cost
+                        if cd > 0:
+                            npc_char["state"]["cooldowns"][npc_tech] = cd
+
+        few_shot = state.examples.get(tier)
+        if not few_shot and tier == "tier3":
+            few_shot = state.examples.get("downtime")
+        narration_prompt = build_prompt(context, user_input, npc_decisions=npc_decisions, tier=tier)
+        
+        response, p, c, status = ask(narration_prompt, context["system"], few_shot=few_shot)
+        turn_p_tokens += p; turn_c_tokens += c
+
+    diagnostics["decision_prompt"] = decision_prompt if "decision_prompt" in locals() else ""
+    diagnostics["npc_decisions_raw"] = npc_decisions_raw if "npc_decisions_raw" in locals() else ""
+    diagnostics["npc_decisions_parsed"] = parsed_decisions if "parsed_decisions" in locals() else None
+    diagnostics["narration_prompt"] = narration_prompt if "narration_prompt" in locals() else ""
+    diagnostics["raw_response"] = response
+    diagnostics["retrieval"] = context.get("_last_retrieval_debug", {})
+    diagnostics["dialogue_bank"] = context.get("_last_dialogue_bank_debug", {})
+    diagnostics["prompt_blocks"] = {
+        "logic_constraints": _extract_tag_block(diagnostics["narration_prompt"], "logic_constraints"),
+        "current_state": _extract_tag_block(diagnostics["narration_prompt"], "current_state"),
+        "active_entities": _extract_tag_block(diagnostics["narration_prompt"], "active_entities"),
+        "history": _extract_tag_block(diagnostics["narration_prompt"], "history"),
+        "user_action": _extract_tag_block(diagnostics["narration_prompt"], "user_action"),
+        "resolved_npc_actions": _extract_tag_block(diagnostics["narration_prompt"], "resolved_npc_actions"),
+        "ensemble_examples": _extract_tag_block(diagnostics["narration_prompt"], "ensemble_examples"),
+    }
+
+    # RAW OUTPUT LOGGING (Requested by USER)
+    print("\n" + "="*50)
+    print("--- [RAW AI RESPONSE] ---")
+    print(response)
+    print("="*50 + "\n")
+
+    context["total_prompt_tokens"] += turn_p_tokens
+    context["total_completion_tokens"] += turn_c_tokens
+    diagnostics["token_totals_this_turn"] = {"prompt": turn_p_tokens, "completion": turn_c_tokens}
+    diagnostics["token_totals_session"] = {
+        "prompt": context["total_prompt_tokens"],
+        "completion": context["total_completion_tokens"],
+    }
+
+    # Regex Parsing
+    narration_match = re.search(r"<narration>(.*?)</narration>", response, re.DOTALL)
+    world_update_match = re.search(r"<world_update>(.*?)</world_update>", response, re.DOTALL)
+    scene_update_match = re.search(r"<scene_update>(.*?)</scene_update>", response, re.DOTALL)
+    music_mood_match = re.search(r"<music_mood>(.*?)</music_mood>", response, re.DOTALL)
+
+    music_mood = music_mood_match.group(1).strip() if music_mood_match else "downtime"
+
+    if scene_update_match:
+        new_scene = scene_update_match.group(1).strip()
+        if new_scene and new_scene.lower() != "none":
+            context["scene"] = new_scene
+            turn_events.append({"type": "system", "text": f"SCENE SHIFT: {new_scene}"})
+
+    if world_update_match:
+        world_update_raw = world_update_match.group(1).strip()
+        if world_update_raw and world_update_raw.lower() != "none":
+            context["world_state"] = (context["world_state"] + "\n" + world_update_raw).strip()
+            for update in re.split(r'[\n.]', world_update_raw):
+                if ":" in update:
+                    parts = update.split(":", 1)
+                    char_name = parts[0].strip()
+                    new_condition = parts[1].strip()
+                    if char_name and len(new_condition) > 1: 
+                        target_char = get_active_character(context, char_name)
+                        if target_char and new_condition not in target_char["state"]["conditions"]:
+                            target_char["state"]["conditions"].append(new_condition)
     
-        context["turn_count"] += 1
-        
-        if context["turn_count"] % 4 == 0 and len(context["world_state"].split('\n')) > 3:
-            print("\n[SYSTEM LOG]: World State bloated. Triggering Local Memory Compactor...")
+    context["turn_count"] += 1
+    diagnostics["turn_count_after"] = context["turn_count"]
+    
+    runtime_cfg = state.config.get("system_runtime", {})
+    enable_compactor = runtime_cfg.get("enable_compactor", False)
+    if enable_compactor and context["turn_count"] % 4 == 0 and len(context["world_state"].split('\n')) > 3:
+        compactor_system = "You are a background data-compression engine for a simulation. Compress the world updates into a single, dense, factual paragraph. Output ONLY the compressed summary."
+        compactor_prompt = f"CURRENT RAW STATE LOG:\n{context['world_state']}\n\nCompress this data."
+        try:
+            compressed_state, p, c = ask_local(compactor_prompt, compactor_system)
+            context["total_prompt_tokens"] += p; context["total_completion_tokens"] += c
+            if compressed_state and "error" not in compressed_state.lower():
+                context["world_state"] = compressed_state.strip()
+        except Exception:
+            pass
+
+    sys_command_matches = re.findall(r"\[SYS_COMMAND:\s*(.*?)\]", response)
+    rogue_matches = re.findall(r"(/(?:damage|heal|spawn|condition|dead)\s+[0-9a-zA-Z_: \-]+)", response)
+    all_commands = list(set(sys_command_matches + rogue_matches))
+    
+    if all_commands:
+        for cmd in all_commands:
+            clean_cmd = cmd.strip(' .,"\'')
             
-            compactor_system = """You are a background data-compression engine for a simulation. 
-Your job is to read a list of world updates and compress them into a single, dense, factual paragraph.
-RULES:
-1. Remove redundancies.
-2. Consolidate character statuses.
-3. Do not write a story. Write a clinical status report.
-4. Output ONLY the compressed summary."""
-
-            compactor_prompt = f"CURRENT RAW STATE LOG:\n{context['world_state']}\n\nCompress this data."
-            
-            try:
-                compressed_state, p, c = ask_local(compactor_prompt, compactor_system)
-                context["total_prompt_tokens"] += p
-                context["total_completion_tokens"] += c
-                if compressed_state and "error" not in compressed_state.lower():
-                    context["world_state"] = compressed_state.strip()
-            except Exception as e:
-                print(f"  >[SYSTEM LOG]: Local compactor unavailable, skipping compression. Error: {e}")
-
-        # --- AGENTIC COMMANDS (UNIQUE CATCH) ---
-        sys_command_matches = re.findall(r"\[SYS_COMMAND:\s*(.*?)\]", response)
-        rogue_matches = re.findall(r"(/(?:damage|heal|spawn|condition|scene|add|remove)\s+[0-9a-zA-Z_: ]+)", response)
-        
-        # Use a SET to ensure we never run the same command string twice in one turn
-        all_commands = list(set(sys_command_matches + rogue_matches))
-        
-        if all_commands:
-            print("\n[AI SYSTEM EVENT DETECTED]")
-            for cmd in all_commands:
-                # Clean up any trailing punctuation from rogue matches
-                clean_cmd = cmd.strip(' .,"\'')
-                print(f"  > Executing Agent Command: {clean_cmd}")
-                handle_command(clean_cmd, context)
-
-        final_output = narration_match.group(1).strip() if narration_match else "(No narration block returned.)"
-
-        # --- THE LOOPBACK GLITCH FIX ---
-        # Scrub both formats from the final narration so they don't print or enter history
-        final_output = re.sub(r"\[SYS_COMMAND:\s*.*?\]", "", final_output)
-        final_output = re.sub(r"/(?:damage|heal|spawn|condition|scene|add|remove)\s+[^\n<\[]+", "", final_output).strip()
-
-        clean_lines = []
-        for line in final_output.split('\n'):
-            line = line.strip()
-            if line:
-                clean_line = re.sub(r"^BEAT\s*\d+:\s*", "", line)
-                clean_lines.append(clean_line)
-        
-        formatted_output = "\n\n".join(clean_lines)
-
-        print(f"\n[NARRATION]:\n{formatted_output}")
-
-        _update_seen_techniques(user_input, context)
-        add_to_history(context, user_input)
-        add_to_history(context, formatted_output)
-
-        for char in context["characters"]:
-            # 1. Tick Cooldowns (already have this)
-            cds = char["state"].get("cooldowns", {})
-            for tech in list(cds.keys()):
-                cds[tech] -= 1
-                if cds[tech] <= 0: del cds[tech]
-
-            # 2. Tick Status Effects
-            statuses = char["state"].get("status_effects", {})
-            for effect in list(statuses.keys()):
-                # Apply Tick Damage (Modular)
-                dot_effects = {"bleeding": 5, "poisoned": 10, "burning": 15}
-                if effect.lower() in dot_effects:
-                    dmg = dot_effects[effect.lower()]
-                    char["state"]["stats"]["hp"] -= dmg
-                    print(f"  [STATUS DMG] {char['name']} takes {dmg} from {effect}! (HP: {char['state']['stats']['hp']})")
+            # FILTER: Ignore 0 damage commands
+            if clean_cmd.startswith("/damage") and " 0 " in clean_cmd:
+                continue
                 
-                # Lower duration
-                statuses[effect] -= 1
-                if statuses[effect] <= 0:
-                    print(f"  [STATUS END] {char['name']} is no longer {effect}.")
-                    del statuses[effect]
+            handle_command(clean_cmd, context, turn_events)
 
-def handle_command(user_input, context):
+    final_output = narration_match.group(1).strip() if narration_match else "(No narration block returned.)"
+    final_output = re.sub(r"\[SYS_COMMAND:\s*.*?\]", "", final_output)
+    final_output = re.sub(r"/(?:damage|heal|spawn|condition|dead)\s+[^\n<\[]+", "", final_output).strip()
+
+    # --- UI PANEL SLICER ---
+    panels = [{"type": "user_action", "text": f"{context['user_character']}: {user_input}"}]
+    
+    for paragraph in final_output.split('\n'):
+        paragraph = paragraph.strip()
+        paragraph = re.sub(r"^BEAT\s*\d+:\s*", "", paragraph)
+        if not paragraph: continue
+        
+        dialogue_match = re.match(r"^([^:]+):\s*\"(.*)\"$", paragraph)
+        if dialogue_match:
+            panels.append({"type": "dialogue", "speaker": dialogue_match.group(1).strip(), "text": dialogue_match.group(2).strip()})
+        else:
+            panels.append({"type": "narration", "text": paragraph})
+
+    # Attach all the math/damage events to the bottom of the panels
+    panels.extend(turn_events)
+
+    _update_seen_techniques(user_input, context)
+    add_to_history(context, user_input)
+    add_to_history(context, final_output)
+
+    # --- EVENT LOG: Track progression events ---
+    event_log = context.setdefault("event_log", [])
+    turn_num = context["turn_count"]
+    
+    # Log technique usage
+    if is_combat:
+        event_log.append({
+            "turn": turn_num,
+            "type": "technique_used",
+            "character": context["user_character"],
+            "detail": tech_name,
+            "timestamp": __import__("datetime").datetime.now().isoformat()
+        })
+    
+    # Log significant turn events (damage, defeats, spawns)
+    for evt in turn_events:
+        if evt.get("type") == "impact":
+            event_log.append({
+                "turn": turn_num,
+                "type": "combat_impact",
+                "detail": evt["text"],
+                "timestamp": __import__("datetime").datetime.now().isoformat()
+            })
+        elif evt.get("type") == "system" and "SUMMONED" in evt.get("text", ""):
+            event_log.append({
+                "turn": turn_num,
+                "type": "spawn",
+                "detail": evt["text"],
+                "timestamp": __import__("datetime").datetime.now().isoformat()
+            })
+    
+    # Cap event log at 500 entries
+    context["event_log"] = event_log[-500:]
+
+    # TICK EFFECTS
+    for char in context["characters"]:
+        cds = char["state"].get("cooldowns", {})
+        for tech in list(cds.keys()):
+            cds[tech] -= 1
+            if cds[tech] <= 0: del cds[tech]
+
+        statuses = char["state"].get("status_effects", {})
+        for effect in list(statuses.keys()):
+            dot_effects = {"bleeding": 5, "poisoned": 10, "burning": 15}
+            if effect.lower() in dot_effects:
+                dmg = dot_effects[effect.lower()]
+                char["state"]["stats"]["hp"] -= dmg
+            statuses[effect] -= 1
+            if statuses[effect] <= 0: del statuses[effect]
+
+    # Send state to UI
+    return {
+        "scene": context["scene"],
+        "panels": panels,
+        "narration_text": final_output,
+        "characters": context["characters"],
+        "world_state": context["world_state"],
+        "music_mood": music_mood,
+        "api_status": status if status else "ACTIVE",
+        "tokens": f"{turn_p_tokens} P / {turn_c_tokens} C",
+        "turn_count": context["turn_count"],
+        "event_log": context.get("event_log", []),
+        "diagnostics": diagnostics,
+    }
+
+
+def handle_command(cmd_input, context, turn_events=None):
+    """Processes commands and optionally appends UI events"""
     state = context["state_manager"]
-    parts = user_input.split(" ", 1)
+    parts = cmd_input.split(" ", 1)
     command = parts[0]
     rest = parts[1].strip() if len(parts) > 1 else ""
-    arg_parts = rest.rsplit(" ", 1)
-    arg1 = arg_parts[0] if arg_parts else None
-    arg2 = arg_parts[1] if len(arg_parts) > 1 else None
 
-    if command == "/add":
-        char = state.get_character(rest)
-        if char is None:
-            print(f"Unknown character: {rest} in world '{state.world_name}'")
-            return
-
-        if any(c["name"].lower() == char["name"].lower() for c in context["characters"]):
-            print(f"{char['name']} is already in the scene.")
-            return
-            
-        context["characters"].append(char)
-        print(f"Added {char['name']} to the scene.")
-        return
-        
-    elif command == "/remove":
-        char = state.get_character(rest)
-        if char is None:
-            print(f"Unknown character: {rest}")
-            return
-            
-        for c in context["characters"]:
-            if c["name"].lower() == char["name"].lower():
-                context["characters"].remove(c)
-                print(f"Removed {char['name']} from the scene.")
-                return
-        print(f"{char['name']} is not in the scene.")
-        return
-        
-    elif command == "/scene":
-        context["scene"] = rest or ""
-        print("Scene updated.")
-        return
-        
-    elif command == "/unlock":
-        character = get_active_character(context, arg2)
-        if character:
-            if arg1 not in character["state"]["unlocked_techniques"]:
-                character["state"]["unlocked_techniques"].append(arg1)
-                print(f"Unlocked {arg1} for {character['name']}!")
-            else:
-                print(f"{character['name']} already has that technique.")
-        else:
-            print(f"Character '{arg2}' not in scene.")
-            
-    elif command == "/condition":
-        character = get_active_character(context, arg2)
-        if character:
-            character["state"]["conditions"].append(arg1)
-            print(f"Added condition '{arg1}' to {character['name']}.")
-                    
-    elif command == "/length":
-        context["response_length"] = arg1
-        print(f"Response length set to: {arg1}")
-        
-    elif command == "/exit":
-        print("Shutting down engine...")
-        return True
-        
-    elif command == "/save":
-        save_session(context)
-        print("Session saved.")
-        
-    elif command == "/load":
-        print("Session loaded.")
-        loaded_context = load_session()
-
-        loaded_context["state_manager"] = context["state_manager"] 
-        return loaded_context
-
-    elif command in ["/damage", "/heal"]:
+    if command in ["/damage", "/heal"]:
         math_parts = rest.split(" ", 1)
         if len(math_parts) == 2:
             try:
                 amt = int(math_parts[0])
                 target = get_active_character(context, math_parts[1])
                 if target:
-                    if "Incapacitated" in target["state"]["conditions"]:
-                        return # Stop hitting dead bodies
+                    if "Incapacitated" in target["state"].get("conditions",[]): return
                     
                     stats = target["state"]["stats"]
                     h_name = state.config.get("system_math", {}).get("health_stat", "HP")
                     
                     if command == "/damage":
                         stats["hp"] -= amt
+                        if turn_events is not None: turn_events.append({"type": "impact", "text": f"{target['name']} took {amt} DAMAGE!"})
                         if stats["hp"] <= 0:
                             stats["hp"] = 0
-                            # Automatically add the 'Incapacitated' condition
-                            if "Incapacitated" not in target["state"]["conditions"]:
-                                target["state"]["conditions"].append("Incapacitated")
-                            print(f"  [!] CRITICAL: {target['name']} has been defeated.")
+                            target["state"].setdefault("conditions",[]).append("Incapacitated")
+                            if turn_events is not None: turn_events.append({"type": "impact", "text": f"CRITICAL: {target['name']} DEFEATED!"})
                     else:
                         stats["hp"] = min(stats["max_hp"], stats["hp"] + amt)
+                        if turn_events is not None: turn_events.append({"type": "system", "text": f"{target['name']} healed {amt} {h_name}."})
             except ValueError:
                 pass
-        return
-    
-    elif command == "/remove":
-        char = state.get_character(rest)
-        if char is None:
-            print(f"Unknown character: {rest}")
-            return
-            
-        for c in context["characters"]:
-            if c["name"].lower() == char["name"].lower():
-                context["characters"].remove(c)
-                print(f"Removed {char['name']} from the scene.")
-                return
-        print(f"{char['name']} is not in the scene.")
-        return
-        
-
     elif command == "/spawn":
-
         match = re.search(r'"([^"]+)"', rest)
-        if match:
-            char_name = match.group(1)
-        else:
-            char_name = rest.strip()
-            
+        char_name = match.group(1) if match else rest.strip()
         char = state.get_character(char_name)
-        if char:
-    
-            if not any(c["name"].lower() == char["name"].lower() for c in context["characters"]):
-                context["characters"].append(char)
-                # Silent success - no debug output
-            else:
-                # Silent failure - no debug output
-                pass
-        return
-
-    elif command == "/damage_all":
-   
-        try:
-            amt = int(rest.strip())
-            h_name = state.config.get("system_math", {}).get("health_stat", "HP")
-            for target in context["characters"]:
+        if char and not any(c["name"].lower() == char["name"].lower() for c in context["characters"]):
+            context["characters"].append(char)
+            if turn_events is not None: turn_events.append({"type": "system", "text": f"SUMMONED: {char['name']}"})
+    elif command in ["/remove", "/dead"]:
+        target_name = rest.strip()
+        # Find character in current scene
+        target_char = None
+        for i, char in enumerate(context["characters"]):
+            if char["name"].lower() == target_name.lower():
+                target_char = char
+                if command == "/dead":
+                    # Dead: enforce terminal state before removal.
+                    target_char["state"].setdefault("stats", {}).setdefault("hp", 0)
+                    target_char["state"]["stats"]["hp"] = 0
+                    target_char["state"].setdefault("conditions", [])
+                    if "Incapacitated" not in target_char["state"]["conditions"]:
+                        target_char["state"]["conditions"].append("Incapacitated")
+                context["characters"].pop(i)
+                break
         
-                if target["name"].lower() != context["user_character"].lower():
-                    stats = target["state"]["stats"]
-                    stats["hp"] -= amt
-                    print(f"  [AOE MATH] {target['name']} took {amt} damage! ({h_name}: {stats['hp']})")
-        except ValueError:
-            pass
-        return
-
+        if target_char:
+            if turn_events is not None:
+                if command == "/dead":
+                    turn_events.append({"type": "system", "text": f"DEFEATED: {target_char['name']} removed from scene"})
+                else:
+                    turn_events.append({"type": "system", "text": f"REMOVED: {target_char['name']} from scene"})
+            if command == "/dead":
+                try:
+                    world_name = state.world_name if hasattr(state, "world_name") else "jjk"
+                    mark_character_dead(world_name, target_char["name"], session_id=context.get("session_id"))
+                except Exception:
+                    pass
     elif command == "/condition":
         match = re.search(r'"([^"]+)"\s+(\d+)\s+(.+)', rest)
         if match:
-            effect_name = match.group(1)
-            duration = int(match.group(2))
-            target_name = match.group(3)
-            
+            effect_name, duration, target_name = match.group(1), int(match.group(2)), match.group(3)
             target = get_active_character(context, target_name)
             if target:
-                # Store as a dict with a timer
-                target["state"].setdefault("status_effects", {})
-                target["state"]["status_effects"][effect_name] = duration
-                print(f"  [STATUS] {target['name']} afflicted with {effect_name} for {duration} turns.")
-        return
+                target["state"].setdefault("status_effects", {})[effect_name] = duration
+                if turn_events is not None: turn_events.append({"type": "system", "text": f"{target['name']} afflicted with {effect_name} ({duration}T)"})
 
 
+# --- TERMINAL WRAPPER (Preserves your CLI functionality!) ---
+def chat(context):
+    while True:
+        user_input = input("\nUser: ")
+        if user_input.startswith("/exit"): break
         
+        result = process_turn(user_input, context)
+        
+        if "error" in result:
+            print(f"\n[Referee]: {result['error']}")
+            continue
+            
+        print("\n[NARRATION]:")
+        for p in result["panels"]:
+            if p["type"] == "narration": print(f"\n{p['text']}")
+            elif p["type"] == "dialogue": print(f"\n{p['speaker']}: \"{p['text']}\"")
+            elif p["type"] == "impact": print(f"\n💥 {p['text']}")
+            elif p["type"] == "system": print(f"\n⚙️ {p['text']}")
+        print(f"\n[TOKENS]: {result.get('tokens', '')}")

@@ -1,13 +1,21 @@
 
-
 import json
 from pathlib import Path
+
+try:
+    from engine.universe_manager import apply_universe_to_character, get_universe_state
+    from engine.retrieval import HybridRetriever
+    from engine.dialogue_bank import DialogueExchangeBank
+except ImportError:
+    from universe_manager import apply_universe_to_character, get_universe_state
+    from retrieval import HybridRetriever
+    from dialogue_bank import DialogueExchangeBank
 
 
 ROOT_DIR = Path(__file__).parent.parent
 
 class StateManager:
-    def __init__(self, world_name="jjk"):
+    def __init__(self, world_name="jjk", enable_retriever=True):
         self.world_name = world_name
         self.world_path = ROOT_DIR / "worlds" / world_name
         
@@ -16,6 +24,9 @@ class StateManager:
         self.world_rules = self._load_json("world.json")
         self.examples = self._load_json("examples.json")
         self.config = self._load_json("config.json")
+        self.universe = get_universe_state(world_name)
+        self.retriever = HybridRetriever(self.techniques, self.world_rules, self.config) if enable_retriever else None
+        self.dialogue_bank = DialogueExchangeBank(self.world_path, self.characters, self.config)
 
     def _load_json(self, filename):
         file_path = self.world_path / filename
@@ -57,13 +68,48 @@ class StateManager:
                 }
                 found_char["state"]["cooldowns"] = {}
                 
+            # Apply universe-level progression overrides
+            found_char = apply_universe_to_character(self.world_name, found_char)
+                
         return found_char
 
     def get_technique_details(self, technique_list):
-        """Fetch mechanics for a list of techniques, ignoring missing ones."""
-        details =[]
-        for name in technique_list:
-            tech_d = self.techniques.get(name, None)
-            if tech_d:
-                details.append(f"**{name}**: {tech_d}")
+        """
+        Fetch technique descriptions using prefix matching logic.
+        For each Root technique, also fetch all sub-techniques that start with "Root:".
+        """
+        details = []
+        
+        for root_name in technique_list:
+            # Add the Root technique itself
+            root_desc = self.techniques.get(root_name)
+            if root_desc:
+                details.append(f"**{root_name}**: {root_desc}")
+            
+            # Add all sub-techniques with this Root prefix
+            for tech_key, tech_desc in self.techniques.items():
+                if tech_key.startswith(f"{root_name}:"):
+                    details.append(f"**{tech_key}**: {tech_desc}")
+        
         return "\n".join(details)
+
+    def retrieve_knowledge(self, query_text, allowed_techniques):
+        """Return ranked knowledge snippets for prompt injection."""
+        if not self.retriever:
+            return []
+        return self.retriever.retrieve(query_text, allowed_techniques)
+
+    def get_retrieval_debug(self):
+        if not self.retriever:
+            return {}
+        return self.retriever.last_debug
+
+    def select_dialogue_exchanges(self, active_ids, state, tier, query_text):
+        if not self.dialogue_bank:
+            return []
+        return self.dialogue_bank.select(active_ids, state, tier, query_text)
+
+    def get_dialogue_bank_debug(self):
+        if not self.dialogue_bank:
+            return {}
+        return self.dialogue_bank.last_debug

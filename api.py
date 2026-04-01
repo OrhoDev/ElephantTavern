@@ -1,0 +1,339 @@
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+from fastapi.middleware.cors import CORSMiddleware
+from typing import Optional
+from datetime import datetime
+import os
+import sys
+import json
+
+# Ensure engine is in path
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "engine"))
+
+from engine.state_manager import StateManager
+from engine.context import create_context, save_session, load_session, list_sessions, delete_session, export_session, import_session
+from engine.chat import process_turn
+from engine.universe_manager import sync_character_progression, record_global_event, get_universe_state
+
+app = FastAPI()
+
+# Allow frontend to talk to backend
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5173",
+        "http://127.0.0.1:5174",
+        "http://localhost:8080",
+    ], 
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Global session — fine for single-player local use.
+GAME_SESSION = {}
+GLOBAL_STATUS = {"groq": "ACTIVE", "reset_time": ""}
+
+class InitRequest(BaseModel):
+    world: str = "jjk"
+    mode: str = "api"
+    characters: list[str]
+    user_character: str
+    scene: str
+    session_label: Optional[str] = None
+
+class TurnRequest(BaseModel):
+    user_input: str
+
+class SaveRequest(BaseModel):
+    label: Optional[str] = None
+
+class LoadRequest(BaseModel):
+    session_id: str
+
+@app.post("/api/reset")
+def reset_game():
+    """Wipe the current session so the frontend can start fresh."""
+    GAME_SESSION.clear()
+    return {"status": "reset"}
+
+@app.post("/api/init")
+def init_game(req: InitRequest):
+    state = StateManager(world_name=req.world)
+    if not state.world_rules:
+        raise HTTPException(status_code=404, detail="World not found")
+
+    active_chars =[]
+    for name in req.characters:
+        char_data = state.get_character(name)
+        if char_data: active_chars.append(char_data)
+
+    user_char_data = state.get_character(req.user_character)
+    if user_char_data and user_char_data not in active_chars:
+        active_chars.append(user_char_data)
+
+    GAME_SESSION["context"] = create_context(
+        state_manager=state,
+        characters=active_chars,
+        user_character=req.user_character,
+        scene=req.scene,
+        mode=req.mode
+    )
+    GAME_SESSION["turn_log"] = []
+    GAME_SESSION["session_id"] = None
+    GAME_SESSION["session_label"] = req.session_label or None
+    
+    return {
+        "status": "success",
+        "message": "Engine initialized",
+        "characters": active_chars,
+        "config": state.config,
+        "turn_count": 0
+    }
+
+
+@app.get("/api/world_config")
+def get_world_config(world: str = "jjk"):
+    """Returns the world's config.json for frontend UI configuration."""
+    config_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "worlds", world, "config.json")
+    if os.path.exists(config_path):
+        try:
+            with open(config_path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception as e:
+            print(f"[API] Error loading world config: {e}")
+            return {}
+    return {}
+
+
+@app.get("/api/roster")
+def get_roster(world: str = "jjk"):
+    """Dynamically fetches the available characters from the requested world's JSON."""
+    # Setup roster must stay instant and should not depend on retriever bootstrap.
+    state = StateManager(world_name=world, enable_retriever=False)
+    if not state.characters:
+        raise HTTPException(status_code=404, detail=f"No characters found for world '{world}'")
+    
+    roster_names = [char_data["name"] for char_data in state.characters.values()]
+    return {"roster": roster_names}
+
+
+@app.get("/api/tracks")
+def get_tracks(world: str = "jjk"):
+    """Fetches a list of available music tracks for the requested world."""
+    tracks_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "worlds", world, "tracks")
+    if not os.path.exists(tracks_dir):
+        return {"tracks": []}
+    
+    valid_extensions = {".mp3", ".wav", ".ogg", ".flac"}
+    tracks = []
+    for f in os.listdir(tracks_dir):
+        if os.path.isfile(os.path.join(tracks_dir, f)):
+            if any(f.lower().endswith(ext) for ext in valid_extensions):
+                tracks.append(f)
+    return {"tracks": tracks}
+
+
+@app.get("/api/music_metadata")
+def get_music_metadata(world: str = "jjk"):
+    """Fetches the metadata mapping for music tracks."""
+    meta_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "worlds", world, "tracks", "metadata.json")
+    if os.path.exists(meta_path):
+        try:
+            with open(meta_path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception as e:
+            print(f"[API] Error loading music metadata: {e}")
+            return {}
+    return {}
+
+
+@app.get("/api/api_status")
+def get_api_status():
+    """Returns the current status of the AI API (Groq)."""
+    return GLOBAL_STATUS
+
+
+@app.post("/api/turn")
+def play_turn(req: TurnRequest):
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+        
+    turn_data = process_turn(req.user_input, GAME_SESSION["context"])
+    
+    # Update global API status
+    if "api_status" in turn_data:
+        GLOBAL_STATUS["groq"] = turn_data["api_status"]
+
+    if "error" in turn_data:
+        return {"error": turn_data["error"]}
+    
+    # Append to turn log for persistence & history
+    turn_entry = {
+        "turn": GAME_SESSION["context"].get("turn_count", 0),
+        "user_input": req.user_input,
+        "panels": turn_data.get("panels", []),
+        "scene": turn_data.get("scene", ""),
+        "timestamp": datetime.now().isoformat()
+    }
+    GAME_SESSION.setdefault("turn_log", []).append(turn_entry)
+    
+    # Auto-save after every turn
+    try:
+        sid = save_session(
+            GAME_SESSION["context"],
+            session_id=GAME_SESSION.get("session_id"),
+            label=GAME_SESSION.get("session_label"),
+            turn_log=GAME_SESSION.get("turn_log", [])
+        )
+        if not GAME_SESSION.get("session_id"):
+            GAME_SESSION["session_id"] = sid
+        turn_data["session_id"] = sid
+    except Exception as e:
+        print(f"[API] Auto-save error: {e}")
+        
+    return turn_data
+
+
+# ══ SESSION MANAGEMENT ENDPOINTS ══════════════════════
+
+@app.get("/api/sessions")
+def get_sessions():
+    """List all saved sessions with metadata."""
+    return {"sessions": list_sessions()}
+
+
+@app.post("/api/save")
+def manual_save(req: SaveRequest):
+    """Manual save with optional label update."""
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="No active session")
+    
+    if req.label:
+        GAME_SESSION["session_label"] = req.label
+    
+    sid = save_session(
+        GAME_SESSION["context"],
+        session_id=GAME_SESSION.get("session_id"),
+        label=GAME_SESSION.get("session_label"),
+        turn_log=GAME_SESSION.get("turn_log", [])
+    )
+    if not GAME_SESSION.get("session_id"):
+        GAME_SESSION["session_id"] = sid
+    
+    return {"status": "saved", "session_id": sid}
+
+
+@app.post("/api/load")
+def load_game(req: LoadRequest):
+    """Load a saved session and rebuild the engine context."""
+    session_data = load_session(req.session_id)
+    if not session_data:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    meta = session_data.get("metadata", {})
+    ctx_data = session_data.get("context", {})
+    
+    # Rebuild state manager from the saved world
+    state = StateManager(world_name=meta.get("world", "jjk"))
+    
+    # Rebuild context
+    context = create_context(
+        state_manager=state,
+        characters=ctx_data.get("characters", []),
+        user_character=ctx_data.get("user_character", ""),
+        scene=ctx_data.get("scene", ""),
+        mode=ctx_data.get("mode", "api")
+    )
+    
+    # Restore saved state into context
+    context["history"] = ctx_data.get("history", [])
+    context["important"] = ctx_data.get("important", [])
+    context["world_state"] = ctx_data.get("world_state", "")
+    context["turn_count"] = ctx_data.get("turn_count", 0)
+    context["seen_techniques"] = ctx_data.get("seen_techniques", [])
+    context["characters"] = ctx_data.get("characters", [])
+    context["event_log"] = ctx_data.get("event_log", [])
+    
+    GAME_SESSION["context"] = context
+    GAME_SESSION["turn_log"] = session_data.get("turn_log", [])
+    GAME_SESSION["session_id"] = req.session_id
+    GAME_SESSION["session_label"] = meta.get("label", "")
+    
+    return {
+        "status": "loaded",
+        "metadata": meta,
+        "characters": context["characters"],
+        "scene": context["scene"],
+        "turn_count": context["turn_count"],
+        "turn_log": GAME_SESSION["turn_log"],
+        "config": state.config
+    }
+
+
+@app.delete("/api/sessions/{session_id}")
+def remove_session(session_id: str):
+    """Delete a saved session."""
+    if delete_session(session_id):
+        return {"status": "deleted"}
+    raise HTTPException(status_code=404, detail="Session not found")
+
+
+# ══ EXPORT / IMPORT ENDPOINTS ══════════════════════
+
+@app.get("/api/export/{session_id}")
+def export_game(session_id: str):
+    """Export a session as a downloadable JSON payload."""
+    data = export_session(session_id)
+    if not data:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return data
+
+
+class ImportRequest(BaseModel):
+    session_data: dict
+
+@app.post("/api/import")
+def import_game(req: ImportRequest):
+    """Import a previously exported session."""
+    try:
+        sid = import_session(req.session_data)
+        return {"status": "imported", "session_id": sid}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Import failed: {str(e)}")
+
+
+# ══ PROGRESSION SYNC ENDPOINTS ══════════════════════
+
+@app.post("/api/sync_progression")
+def sync_progression():
+    """Push current session character state into the universe layer."""
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="No active session")
+    
+    ctx = GAME_SESSION["context"]
+    world_name = "unknown"
+    if hasattr(ctx.get("state_manager"), "world_name"):
+        world_name = ctx["state_manager"].world_name
+    
+    synced = sync_character_progression(
+        world_name,
+        ctx.get("characters", []),
+        session_id=GAME_SESSION.get("session_id")
+    )
+    return {"status": "synced", "changes": synced}
+
+
+@app.get("/api/universe")
+def get_universe(world: str = "jjk"):
+    """Get the current universe state for a world."""
+    return get_universe_state(world)
+
+
+@app.post("/api/universe/event")
+def add_universe_event(description: str, world: str = "jjk"):
+    """Record a global event in the universe timeline."""
+    record_global_event(world, description, session_id=GAME_SESSION.get("session_id"))
+    return {"status": "recorded"}

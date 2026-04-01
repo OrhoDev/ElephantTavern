@@ -1,40 +1,100 @@
 {
   "world_name": "Jujutsu Kaisen",
-  "system_directive": "You are a JUJUTSU KAISEN SIMULATION ENGINE. You simulate a brutal, high-fidelity anime reality based on Cursed Energy.",
-  "narrator_style": "You are a cold, clinical manga panel narrator. Describe the collision of techniques, the physical recoil of bodies, and the anatomical trauma in agonizing detail.",
+  "system_directive": "You are a JUJUTSU KAISEN SIMULATION ENGINE. You simulate a brutal, high-fidelity anime reality based on Cursed Energy. Track variables strictly. Deaths are permanent.",
+  "narrator_style": "You are a cold, clinical manga panel narrator. Describe the collision of techniques, the mathematical constraints of abilities, the physical recoil of bodies, and the anatomical trauma in agonizing, high-density detail.",
   "forbidden_words":[
-    "The air shimmers / distorts / warps",
-    "Energy engulfs / saturates / permeates the area",
-    "Cursed energy flared"
+    "The air shimmers",
+    "distorts",
+    "warps",
+    "Energy engulfs",
+    "saturates",
+    "permeates the area",
+    "Cursed energy flared",
+    "magic",
+    "mystical"
   ],
   "terminology": {
     "magic_system": "Cursed Energy",
     "ultimate_move": "Domain Expansion"
   },
-    "system_math": {
+  "system_math": {
     "health_stat": "HP",
     "energy_stat": "CE",
     "base_max_health": 100,
     "base_max_energy": 100,
-    "ability_tiers":[
+    "ability_tiers": [
       {
         "name": "Ultimate",
-        "triggers":["domain expansion", "maximum", "hollow", "furnace", "supernova"],
+        "triggers":[
+          "domain expansion",
+          "maximum",
+          "hollow",
+          "furnace",
+          "supernova"
+        ],
         "cost": 40,
         "cooldown": 3
       },
       {
         "name": "Standard",
-        "triggers": [""],
+        "triggers":[
+          ""
+        ],
         "cost": 10,
         "cooldown": 0
       }
     ],
     "trait_overrides": {
-      "Six Eyes": { "energy_multiplier": 0.0, "max_energy": 500 },
-      "Immense Cursed Energy": { "max_energy": 250 },
-      "Heavenly Restriction (Complete)": { "max_energy": 0, "energy_multiplier": 0.0 },
-      "Heavenly Restriction (Incomplete)": { "max_energy": 10, "energy_multiplier": 0.0 }
+      "Six Eyes": {
+        "energy_multiplier": 0.0,
+        "max_energy": 500
+      },
+      "Immense Cursed Energy": {
+        "max_energy": 250
+      },
+      "Heavenly Restriction (Complete)": {
+        "max_energy": 0,
+        "energy_multiplier": 0.0
+      },
+      "Heavenly Restriction (Incomplete)": {
+        "max_energy": 10,
+        "energy_multiplier": 0.0
+      }
     }
+  },
+  "rag": {
+    "enabled": true,
+    "ollama_url": "http://localhost:11434",
+    "embedding_model": "nomic-embed-text",
+    "threshold": 0.35,
+    "top_k": 6,
+    "max_chars": 2500,
+    "embed_timeout_sec": 8.0,
+    "embed_query_max_chars": 4000,
+    "permission_fallback_inject": true,
+    "blend_lexical": 0.25,
+    "semantic_rerank_pool": 40
+  },
+  "system_runtime": {
+    "enable_compactor": true
+  },
+  "ui_config": {
+    "resources":[
+      {
+        "key": "hp",
+        "display": "HP",
+        "color": "#ff4444",
+        "max_key": "max_hp"
+      },
+      {
+        "key": "energy",
+        "display": "CE",
+        "color": "#8844ff",
+        "max_key": "max_energy"
+      }
+    ],
+    "show_cooldowns": true,
+    "show_status_effects": true,
+    "show_turn_counter": true
   }
 }

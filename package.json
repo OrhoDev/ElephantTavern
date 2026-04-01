@@ -1,0 +1,26 @@
+{
+  "name": "elephants",
+  "version": "1.0.0",
+  "description": "Elephants — memory-forward narrative simulation (RP engine)",
+  "main": "index.js",
+  "scripts": {
+    "api": "uvicorn api:app --port 8000 --reload",
+    "ui": "npm run dev --prefix frontend",
+    "start": "concurrently \"npm run api\" \"npm run ui\""
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OrhoDev/OrhoRPEngine.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/OrhoDev/OrhoRPEngine/issues"
+  },
+  "homepage": "https://github.com/OrhoDev/OrhoRPEngine#readme",
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
