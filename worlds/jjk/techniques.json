@@ -38,7 +38,7 @@
   "Superhuman Physicals": "ROOT. Abnormal dense physiological development independent of CE. Generates extreme kinetic force.",
   "Divergent Fist": "OFFENSE. Dual kinetic impact. CE application lags behind physical impact. Bypasses standard kinetic defense timing.",
   "Black Flash": "OFFENSE. Spatial distortion strike. CE applied within 0.000001 seconds of impact. Scales output by Force^2.5. Induces 'The Zone'.[LETHALITY: LETHAL]",
-  "Soul Strike": "OFFENSE. Direct soul boundary targeting. Bypasses physical CE reinforcement. Requires Soul-Perception RCT to heal.",
+  "Soul Strike": "OFFENSE. Direct soul boundary targeting. Bypasses physical CE reinforcement.",
   
   "Ten Shadows Technique": "ROOT. Shadow-based shikigami storage system (max 10). Destroyed shikigami CE is inherited by survivors (Totality).",
   "Ten Shadows Technique: Divine Dogs": "OFFENSE. Twin wolf tracking entities. High-speed kinetic assault. Merges into Totality if one is destroyed.",
@@ -57,6 +57,6 @@
   
   "Heavenly Restriction (Incomplete)": "ROOT. Congenital binding vow. Reduces CE to civilian levels for enhanced physical output. Requires CE-infused lenses for curse perception.",
   "Master Weapons Specialist": "ROOT. Perfect kinesthetic alignment to maximize cursed tool kinetic delivery.",
+  "Kinetic Venting": "ROOT. Biological CE compression and discharge. MECHANISM: Utilizes reinforced biological 'valves' at elbows, knees, shoulders, ankles, soles, palms, and neck. Detonates compressed CE through these ports for directed thrust. PROPULSION: Jet-logic bursts allowing mid-air course corrections and 'double jumps'. PNEUMATIC STRIKES: Back-venting CE during a blow ('Rocket Punch') to add massive kinetic overpressure. EXHAUST SLUGS: Concentrated palm detonations firing vibrating slugs of heat/kinetic energy for mid-range blunt trauma. LIMITATION (The Redline): Continuous use raises core temperature. Overheating causes muscular necrosis, biological 'cooking', and CE leakage. Requires 'Idling' to dissipate thermal energy. [LETHALITY: HIGH (Thermal/Kinetic)]"
 
-  "Playback": "ROOT. Temporal kinematic manipulation. MECHANISM: Treats physical motion as a linear track. Alters spatial coordinates and velocity without affecting biological state (wounds/CE status remain constant). CONDITION: Requires continuous LoS (3s occlusion collapse window). MODE 1 (Reverse Sequence): Forces target to re-enact up to 10.0s of previous movement in reverse at 3.0x speed. Target remains physically tangible, creating high-velocity collisions with environmental intercepts. MODE 2 (Forward Sequence): Identifies a committed kinetic vector and forces completion up to 5.0s into the future at 1.5x speed. Bypasses autonomic deceleration to cause 'Overswing Phenomenon' (joint trauma and absolute balance loss). SECONDARY EFFECT (Causality Friction): Generates intense heat, G-force stress, and capillary rupture due to forced atmospheric resistance. CANCELLATION: Early sequence termination transfers accumulated momentum directly to the target's frame. [LETHALITY: HIGH (Kinetic/Environmental)]"
 }

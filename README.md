@@ -1,45 +1,96 @@
 # ElephantTavern
 
-**ElephantTavern** is a memory-forward narrative engine: Groq or local Ollama for narration, a deterministic Python kernel for HP/CE/commands, optional **hybrid RAG** (Ollama embeddings), and an ensemble **dialogue bank** for multi-character scenes. The UI supports manga-style **panels**, **regular** text mode, and a **systems** diagnostics view.
+Narrative RP engine with a **Python state kernel** (HP, commands, scene rules), **Groq** or **local Ollama** for narration, optional **hybrid RAG** when Ollama embeddings are available, and a **dialogue bank** for multi-character scenes. The UI supports manga-style **panels**, plain text mode, and a **systems** diagnostics view.
 
-## Quick start
+## Prerequisites
 
-1. **Python 3.10+** — install deps (from repo root):
+- **Python 3.10+**
+- **Node.js 18+** (for the Vite UI)
+- A **Groq API key** ([console.groq.com](https://console.groq.com)) — used by default for chat
 
-   ```bash
-   pip install fastapi uvicorn requests pyyaml
-   ```
+## One-time setup
 
-   Add any other imports your `api.py` / `engine` need if the server errors on startup.
+From the repository root:
 
-2. **Node** — root scripts use `concurrently`; frontend uses Vite:
-
-   ```bash
-   npm install
-   cd frontend && npm install && cd ..
-   ```
-
-3. **Run** (API + UI):
+1. **Virtual environment (recommended)**
 
    ```bash
-   npm run start
+   python -m venv .venv
    ```
 
-   Open the URL Vite prints (typically `http://127.0.0.1:5173`). The API expects `http://127.0.0.1:8000`.
+   Activate it:
 
-4. **Optional — RAG / embeddings:** run [Ollama](https://ollama.com) and `ollama pull nomic-embed-text`. **Local narration:** `ollama pull qwen2.5:7b` (or change the model in `engine/engine_local.py`).
+   - **Windows (PowerShell):** `.\.venv\Scripts\Activate.ps1`
+   - **Windows (cmd):** `.venv\Scripts\activate.bat`
+   - **macOS / Linux:** `source .venv/bin/activate`
 
-5. **Groq:** set your API key in environment (e.g. `.env` — see `engine` / Groq client usage in-repo).
+2. **Python dependencies**
 
-## Project layout (short)
+   ```bash
+   pip install -r requirements.txt
+   ```
 
-- `api.py` — FastAPI session and routes  
-- `engine/` — turns, prompts, RAG, dialogue bank, state  
-- `worlds/<world>/` — config, characters, techniques, rules, tracks, saves (local)  
-- `frontend/` — React UI  
+3. **JavaScript dependencies**
+
+   ```bash
+   npm run setup
+   ```
+
+   (Same as `npm install` at the root and inside `frontend/`.)
+
+4. **Environment**
+
+   Copy `.env.example` to `.env` and set `GROQ_API_KEY`. The API loads this via `python-dotenv`.
+
+## Run
+
+```bash
+npm start
+```
+
+This runs the FastAPI server on **http://127.0.0.1:8000** and the Vite dev UI (URL printed in the terminal, usually **http://127.0.0.1:5173**).
+
+In the app, use the **setup hub**: **New run** to start a session, **Worlds & cast** to edit bundled worlds, **Saved sessions** to load or import saves.
+
+### Saving tokens (free-tier APIs)
+
+Under **New run → Advanced → Token budget**, choose **Moderate** or **Aggressive** to shrink prompts and cap completion length. **Aggressive** also skips the separate pre-turn **validation** LLM call (one fewer request per turn); combat/technique checks in Python still apply.
+
+You can also set defaults in a world’s `config.json` under `system_runtime.token_economy`, for example:
+
+```json
+"system_runtime": {
+  "enable_compactor": true,
+  "token_economy": {
+    "preset": "moderate",
+    "skip_validation_llm": false
+  }
+}
+```
+
+Optional keys override the preset (same names as in `engine/context.py` → `TOKEN_ECONOMY_PRESETS`). The UI preset passed at session start overrides `preset` from the file for that run only.
+
+## Optional
+
+- **RAG / embeddings:** install [Ollama](https://ollama.com), then `ollama pull nomic-embed-text`. Retrieval is used when the stack can reach Ollama; the app stays usable if it cannot.
+- **Local narration (no Groq):** e.g. `ollama pull qwen2.5:7b` and select the local inference path in the UI where offered; model name is configurable in `engine/engine_local.py`.
+- **Background music:** the HUD can load tracks from `http://127.0.0.1:8080/worlds/<world>/tracks/...`. From the repo root, in a second terminal:
+
+  ```bash
+  npx --yes serve -l 8080 .
+  ```
+
+  If you skip this, audio may fail silently or stay muted — gameplay does not depend on it.
+
+## Project layout
+
+| Path | Role |
+|------|------|
+| `api.py` | FastAPI routes and session lifecycle |
+| `engine/` | Turns, prompts, RAG, dialogue bank, state |
+| `worlds/<world>/` | World JSON, characters, techniques, rules, tracks |
+| `frontend/` | React + Vite UI |
 
 ## Git hygiene
 
-Do **not** commit `node_modules/`, build `dist/`, or personal **`saves/*.json`**. The repo `.gitignore` should exclude them; if history already tracked these, remove them from the index with `git rm -r --cached …` (files stay on disk) and commit.
-
-If you rename GitHub repository to **ElephantTavern**, update `package.json` `repository` / `homepage` to match.
+Do not commit `node_modules/`, `frontend/dist/`, or personal **`saves/`**. `.env` is ignored; use `.env.example` as the template only.

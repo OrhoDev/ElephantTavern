@@ -7,7 +7,7 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 
 TEMPERATURE = 0.4
 
-def ask(prompt, system="", few_shot=None):
+def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None):
     messages =[{"role": "system", "content": system}]
 
     if few_shot:
@@ -15,6 +15,9 @@ def ask(prompt, system="", few_shot=None):
         messages.append({"role": "assistant", "content": few_shot["output"]})
 
     messages.append({"role": "user", "content": prompt})
+
+    temp = TEMPERATURE if temperature is None else float(temperature)
+    mt = 1024 if max_tokens is None else int(max_tokens)
 
     response = requests.post(
         "https://api.groq.com/openai/v1/chat/completions",
@@ -25,8 +28,8 @@ def ask(prompt, system="", few_shot=None):
         json={
             "model": "llama-3.3-70b-versatile",  
             "messages": messages,
-            "temperature": TEMPERATURE,
-            "max_tokens": 1024,
+            "temperature": temp,
+            "max_tokens": mt,
         }
     )
     if response.status_code == 429:
@@ -63,4 +66,9 @@ User Action: {response}"""
     
     # Because ask() returns (content, p_tokens, c_tokens), 
     # validate() will seamlessly return that same tuple back to chat.py!
-    return ask(prompt, system="You are a strict referee. Output only VALID or INVALID: [reason].")
+    return ask(
+        prompt,
+        system="You are a strict referee. Output only VALID or INVALID: [reason].",
+        temperature=0.0,
+        max_tokens=128,
+    )

@@ -157,7 +157,13 @@ class HybridRetriever:
             return True
         return False
 
-    def retrieve(self, query_text: str, allowed_techniques: List[str], top_k: int = None) -> List[Dict]:
+    def retrieve(
+        self,
+        query_text: str,
+        allowed_techniques: List[str],
+        top_k: int = None,
+        max_chars: int = None,
+    ) -> List[Dict]:
         if not self.enabled:
             self.last_debug = {
                 "enabled": False,
@@ -186,6 +192,7 @@ class HybridRetriever:
 
         allowed = set(allowed_techniques or [])
         k = top_k if top_k is not None else self.top_k
+        mc_limit = int(max_chars) if max_chars is not None else self.max_chars
         blend_lex = float(self.rag_cfg.get("blend_lexical", 0.25))
         rerank_pool = int(self.rag_cfg.get("semantic_rerank_pool", 40))
 
@@ -264,7 +271,7 @@ class HybridRetriever:
             block = d.get("text", "")
             if not block:
                 continue
-            if used_chars + len(block) > self.max_chars:
+            if used_chars + len(block) > mc_limit:
                 continue
             selected.append(d)
             used_chars += len(block)
@@ -285,7 +292,7 @@ class HybridRetriever:
             "query_preview": query_text[:180],
             "threshold": self.threshold,
             "top_k": k,
-            "max_chars": self.max_chars,
+            "max_chars": mc_limit,
             "documents_total": len(self.documents),
             "allowed_techniques_count": len(allowed),
             "permission_rejections": rejected_by_permission,

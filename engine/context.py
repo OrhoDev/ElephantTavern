@@ -1,21 +1,78 @@
 import json
+from functools import lru_cache
 from pathlib import Path
+from typing import Optional
 import yaml
 
 
 BASE = Path(__file__).parent.parent
 
-def compile_system_prompt(tier: str, user_char: str) -> str:
-    """JIT-compile the system prompt from library.yaml for the given tier."""
+# Bumped when user-message layout changes (diagnostics / cache behavior).
+ENGINE_USER_PROMPT_FORMAT = "2026.04"
+
+# Presets reduce prompt/output size for free-tier API limits. Override any key in
+# config system_runtime.token_economy (merged on top of the chosen preset).
+TOKEN_ECONOMY_PRESETS = {
+    "off": {},
+    "moderate": {
+        "compact_narration_system": True,
+        "max_history_turns": 3,
+        "rag_top_k": 3,
+        "rag_max_chars": 1200,
+        "dialogue_bank_top_k": 1,
+        "dialogue_bank_max_chars": 600,
+        "world_rules_max_chars": 8000,
+        "technique_text_max_chars": 400,
+        "narration_max_tokens": 768,
+        "decision_max_tokens": 512,
+    },
+    "aggressive": {
+        "skip_validation_llm": True,
+        "compact_narration_system": True,
+        "skip_narration_few_shot": True,
+        "always_pruned_character_profiles": True,
+        "max_history_turns": 2,
+        "rag_top_k": 2,
+        "rag_max_chars": 800,
+        "dialogue_bank_top_k": 0,
+        "dialogue_bank_max_chars": 0,
+        "world_rules_max_chars": 5000,
+        "technique_text_max_chars": 280,
+        "narration_max_tokens": 640,
+        "decision_max_tokens": 384,
+    },
+}
+
+
+def resolve_token_economy(config: dict, init_preset: Optional[str] = None) -> dict:
+    """
+    Merge preset + config overrides. init_preset (from UI /api/init) wins over config preset.
+    """
+    raw = (config.get("system_runtime") or {}).get("token_economy") or {}
+    if init_preset is not None and str(init_preset).strip():
+        preset_name = str(init_preset).strip().lower()
+    else:
+        preset_name = str(raw.get("preset") or "off").strip().lower()
+    merged: dict = {"preset": preset_name}
+    bundle = TOKEN_ECONOMY_PRESETS.get(preset_name) or TOKEN_ECONOMY_PRESETS["off"]
+    merged.update(bundle)
+    for k, v in raw.items():
+        if k == "preset":
+            continue
+        if v is not None:
+            merged[k] = v
+    return merged
+
+
+@lru_cache(maxsize=1)
+def _load_prompt_library():
     lib_path = Path(__file__).parent / "prompts" / "library.yaml"
     with open(lib_path, "r", encoding="utf-8") as f:
-        lib = yaml.safe_load(f)
+        return yaml.safe_load(f)
 
-    kernel = lib["kernel"]["content"].replace("{user_character}", user_char)
-    style = lib["style"]["content"]
-    protocol = lib["social"]["content"] if tier == "tier3" else lib["combat"]["content"]
 
-    output_contract = """<output_contract>
+def _output_contract_narration() -> str:
+    return """<output_contract>
 You MUST respond using this exact XML schema and no additional wrapper text:
 
 <analysis>
@@ -31,7 +88,80 @@ Write only scene results and NPC reactions according to active protocol.
 </narration>
 </output_contract>"""
 
-    return kernel + "\n" + protocol + "\n" + style + "\n" + output_contract
+
+def _compile_system_prompt_dual(tier: str, user_char: str) -> str:
+    """Full dual-protocol system text (stable prefix; only active_protocol toggles)."""
+    lib = _load_prompt_library()
+    kernel = lib["kernel"]["content"].replace("{user_character}", user_char)
+    style = lib["style"]["content"]
+    combat = lib["combat"]["content"]
+    social = lib["social"]["content"]
+    active = "social" if tier == "tier3" else "combat"
+    oc = _output_contract_narration().replace(
+        "according to active protocol.",
+        "according to ACTIVE_PROTOCOL below.",
+    )
+    return f"""{kernel}
+<protocols_reference>
+Both protocols are included for stable context. For this turn, obey ONLY the rules in <active_protocol>.
+<combat_protocol>
+{combat}
+</combat_protocol>
+<social_protocol>
+{social}
+</social_protocol>
+<active_protocol>{active}</active_protocol>
+</protocols_reference>
+{style}
+{oc}"""
+
+
+def _compile_system_prompt_compact(tier: str, user_char: str) -> str:
+    """Smaller system text: single protocol only (saves tokens on free APIs)."""
+    lib = _load_prompt_library()
+    kernel = lib["kernel"]["content"].replace("{user_character}", user_char)
+    style = lib["style"]["content"]
+    protocol = lib["social"]["content"] if tier == "tier3" else lib["combat"]["content"]
+    return kernel + "\n" + protocol + "\n" + style + "\n" + _output_contract_narration()
+
+
+def compile_system_prompt(tier: str, user_char: str, economy: Optional[dict] = None) -> str:
+    economy = economy or {}
+    if economy.get("compact_narration_system"):
+        return _compile_system_prompt_compact(tier, user_char)
+    return _compile_system_prompt_dual(tier, user_char)
+
+
+def _sort_scene_characters(characters):
+    """Deterministic roster order across turns (stable prompts, reproducible combat lines)."""
+    if not characters:
+        return []
+    return sorted(characters, key=lambda c: (c.get("name") or "").lower())
+
+
+def _baseline_world_rules_text(state, max_chars: Optional[int] = None) -> str:
+    """Full static world.json string fields in sorted key order (deterministic baseline)."""
+    rules = getattr(state, "world_rules", None) or {}
+    if not rules:
+        return "No world-rule context loaded."
+    chunks = []
+    for key in sorted(rules.keys()):
+        val = rules[key]
+        if isinstance(val, str) and val.strip():
+            chunks.append(f"## {key}\n{val.strip()}")
+    text = "\n\n".join(chunks) if chunks else "No world-rule context loaded."
+    if max_chars is not None and len(text) > max_chars:
+        return text[: max_chars - 40].rstrip() + "\n\n[… world rules truncated …]"
+    return text
+
+
+def _clamp_plain_text(text: str, max_chars: Optional[int]) -> str:
+    if max_chars is None or text is None or max_chars <= 0:
+        return text or ""
+    if len(text) <= max_chars:
+        return text
+    return text[: max_chars - 28].rstrip() + "\n[… truncated …]"
+
 
 def load_system_prompts():
     with open(BASE / "system_prompts.json", "r", encoding="utf-8") as f:
@@ -39,7 +169,15 @@ def load_system_prompts():
 
 SYSTEM_PROMPTS = load_system_prompts()
 
-def create_context(state_manager, characters=[], response_length="medium", user_character="", scene="", mode="api"):
+def create_context(
+    state_manager,
+    characters=[],
+    response_length="medium",
+    user_character="",
+    scene="",
+    mode="api",
+    token_economy_preset: Optional[str] = None,
+):
     system = SYSTEM_PROMPTS.get(mode, SYSTEM_PROMPTS.get("api"))
     
     config = state_manager.config
@@ -52,13 +190,17 @@ def create_context(state_manager, characters=[], response_length="medium", user_
     
     system = system.replace("{magic_system}", config.get("terminology", {}).get("magic_system", "magic"))
     system = system.replace("{ultimate_move}", config.get("terminology", {}).get("ultimate_move", "ultimate attack"))
+
+    token_economy = resolve_token_economy(config, token_economy_preset)
+    max_hist = token_economy.get("max_history_turns")
+    max_his_size = int(max_hist) if max_hist is not None else 5
     
     return {
         "state_manager": state_manager,
         "system": system,
         "mode": mode,
         "history": [],
-        "max_his_size": 5,
+        "max_his_size": max_his_size,
         "important":[],
         "characters": characters,
         "response_length": response_length,
@@ -68,6 +210,7 @@ def create_context(state_manager, characters=[], response_length="medium", user_
         "seen_techniques": [],
         "turn_count": 0,
         "event_log": [],
+        "token_economy": token_economy,
     }
 
 def add_to_history(context, message):
@@ -207,20 +350,57 @@ def import_session(session_data):
     return session_id
 
 
-def _char_to_narrator_block(character, turn_count: int = 0):
+def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_pruned: bool = False):
+    try:
+        from engine.authoring import expand_authoring_placeholders
+    except ImportError:
+        from authoring import expand_authoring_placeholders
+
     condition_text = ", ".join(character.get('state', {}).get('conditions', [])) or 'none'
     base_techniques = ", ".join(character.get('base_techniques', [])) or 'none'
     unlocked_techniques = ", ".join(character.get('state', {}).get('unlocked_techniques', [])) or 'none'
     form = character.get('state', {}).get('form', 'base')
     stats = character.get('state', {}).get('stats', {})
 
-    if turn_count == 0:
+    ctx = context or {}
+    user = ctx.get("user_character") or ""
+    world = ""
+    sm = ctx.get("state_manager")
+    if sm is not None and hasattr(sm, "world_name"):
+        world = sm.world_name or ""
+
+    profile_bits = []
+    for label, fld in (
+        ("Gender", "gender"),
+        ("Height", "height"),
+        ("Species", "species"),
+        ("Eyes", "eye_color"),
+        ("Favorite food", "fav_food"),
+    ):
+        v = character.get(fld)
+        if v is not None and str(v).strip():
+            profile_bits.append(f"**{label}:** {v}")
+
+    tmpl_raw = (character.get("dialogue_templates") or "").strip()
+    tmpl_block = ""
+    if tmpl_raw:
+        expanded = expand_authoring_placeholders(
+            tmpl_raw,
+            user=user,
+            character_name=character.get("name", ""),
+            world=world,
+        )
+        tmpl_block = f"\n**Example phrasing (expanded for this session):**\n{expanded}\n"
+
+    extra = ("\n" + "\n".join(profile_bits)) if profile_bits else ""
+
+    if turn_count == 0 and not force_pruned:
         # Full profile on init turn
         appearance = character.get('appearance', 'none')
         goals = ", ".join(character.get('goals', [])) or 'none'
         psychology = character.get('psychology_and_rp', character.get('personality', 'none'))
         speech = character.get('speech_style', 'none')
-        return f"""## {character['name']}
+        return f"""## {character['name']}{extra}
 **Appearance:** {appearance}
 **Goals:** {goals}
 **Psychology:** {psychology}
@@ -229,7 +409,7 @@ def _char_to_narrator_block(character, turn_count: int = 0):
 **Unlocked Techniques:** {unlocked_techniques}
 **Conditions:** {condition_text}
 **Form:** {form}
-**Stats:** {stats}"""
+**Stats:** {stats}{tmpl_block}"""
     else:
         # Pruned profile for subsequent turns
         return f"""## {character['name']}
@@ -240,13 +420,14 @@ def _char_to_narrator_block(character, turn_count: int = 0):
 **Stats:** {stats}"""
 
 
-def _build_combat_status_block(context):
+def _build_combat_status_block(context, characters=None):
     math_cfg = context["state_manager"].config.get("system_math", {})
     h_name = math_cfg.get("health_stat", "HP")
     e_name = math_cfg.get("energy_stat", "MP")
-    
+
+    chars = _sort_scene_characters(characters if characters is not None else context["characters"])
     res_blocks = []
-    for c in context["characters"]:
+    for c in chars:
         stats = c.get("state", {}).get("stats", {"hp": 100, "energy": 100})
         cds = c.get("state", {}).get("cooldowns", {})
         
@@ -292,7 +473,10 @@ def _update_seen_techniques(user_input, context):
 
 def build_decision_prompt(context, user_input):
     user = context["user_character"].lower()
-    npcs =[c for c in context["characters"] if c["name"].lower() != user]
+    npcs = sorted(
+        [c for c in context["characters"] if c["name"].lower() != user],
+        key=lambda c: c["name"].lower(),
+    )
 
     if not npcs:
         return ""
@@ -411,14 +595,22 @@ def _dialogue_bank_active_ids(scene_npcs, roster_chars):
 def build_prompt(context, user_input, npc_decisions="", tier=None):
     state = context["state_manager"]
     active = context["characters"]
+    active_sorted = _sort_scene_characters(active)
+    te = context.get("token_economy") or {}
+    wrmc = te.get("world_rules_max_chars")
+    wrmc_i = int(wrmc) if wrmc is not None else None
+    force_pruned = bool(te.get("always_pruned_character_profiles"))
+    tech_cap = te.get("technique_text_max_chars")
+    tech_cap_i = int(tech_cap) if tech_cap is not None else None
 
     turn_count = context.get("turn_count", 0)
-    char_text = "\n\n".join([_char_to_narrator_block(c, turn_count) for c in active])
+    char_text = "\n\n".join(
+        [_char_to_narrator_block(c, turn_count, context, force_pruned=force_pruned) for c in active_sorted]
+    )
 
     mechanics_block = ""
 
     # Prefer hybrid semantic retrieval with deterministic permission gating.
-    # Fallback to legacy heuristic selection if retriever returns nothing.
     world_text = ""
     retrieval_query = (user_input + " " + context["scene"] + " " + npc_decisions).strip()
     user_char = get_active_character(context, context.get("user_character", ""))
@@ -426,32 +618,54 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     if user_char:
         allowed_for_user = user_char.get("base_techniques", []) + user_char.get("state", {}).get("unlocked_techniques", [])
 
-    retrieved = state.retrieve_knowledge(retrieval_query, allowed_for_user)
+    rag_k = te.get("rag_top_k")
+    rag_mc = te.get("rag_max_chars")
+    retrieved = state.retrieve_knowledge(
+        retrieval_query,
+        allowed_for_user,
+        top_k=int(rag_k) if rag_k is not None else None,
+        max_chars=int(rag_mc) if rag_mc is not None else None,
+    )
     retrieval_debug = state.get_retrieval_debug()
     if retrieved:
         retrieved_tech = [d for d in retrieved if d.get("source_type") == "technique"]
         retrieved_rules = [d for d in retrieved if d.get("source_type") == "world_rule"]
+        retrieved_rules.sort(key=lambda d: (d.get("title") or "").lower())
 
         if retrieved_tech:
-            mechanics_block = "\n".join([f"**{d['title']}**: {state.techniques.get(d['title'], '')}" for d in retrieved_tech])
+            seen_titles = set()
+            tech_lines = []
+            for d in retrieved_tech:
+                t = d.get("title")
+                if not t or t in seen_titles:
+                    continue
+                seen_titles.add(t)
+                body = state.techniques.get(t, "") or ""
+                body = _clamp_plain_text(body, tech_cap_i)
+                tech_lines.append(f"**{t}**: {body}")
+            mechanics_block = "\n".join(tech_lines) if tech_lines else "No additional technique constraints loaded."
         else:
             mechanics_block = "No additional technique constraints loaded."
         if retrieved_rules:
-            world_text = "\n".join([f"[{d['title']}] {d['text'].split(chr(10), 1)[1] if chr(10) in d['text'] else d['text']}" for d in retrieved_rules])
-        if not (world_text or "").strip() and state.world_rules and "physics" in state.world_rules:
-            world_text = state.world_rules["physics"]
+            world_text = "\n".join(
+                [
+                    f"[{d['title']}] {d['text'].split(chr(10), 1)[1] if chr(10) in d['text'] else d['text']}"
+                    for d in retrieved_rules
+                ]
+            )
+        if not (world_text or "").strip():
+            world_text = (
+                _baseline_world_rules_text(state) if state.world_rules else "No world-rule context loaded."
+            )
         context["_last_retrieval_debug"] = {
             **retrieval_debug,
             "path": "hybrid_retrieval",
             "fallback_used": bool(retrieval_debug.get("permission_fallback_inject")),
         }
     else:
-        # --- Minimal deterministic fallback ---
-        # No legacy keyword retrieval here: keep fallback small and stable.
-        if state.world_rules and "physics" in state.world_rules:
-            world_text = state.world_rules["physics"]
-        else:
-            world_text = "No world-rule context loaded."
+        world_text = (
+            _baseline_world_rules_text(state) if state.world_rules else "No world-rule context loaded."
+        )
 
         if allowed_for_user:
             safe_list = ", ".join(sorted(set(allowed_for_user)))
@@ -464,12 +678,15 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             "path": "minimal_deterministic_fallback",
             "fallback_used": True,
             "legacy_removed": True,
-            "fallback_world_rules": "physics_only" if state.world_rules and "physics" in state.world_rules else "none",
+            "fallback_world_rules": "baseline_sorted_keys",
             "fallback_allowed_techniques_count": len(set(allowed_for_user)),
         }
 
+    if wrmc_i is not None and (world_text or "").strip():
+        world_text = _clamp_plain_text(world_text, wrmc_i)
+
     # --- Ensemble dialogue examples (chemistry bank) ---
-    scene_npcs = [c for c in active if c["name"].lower() != context["user_character"].lower()]
+    scene_npcs = [c for c in active_sorted if c["name"].lower() != context["user_character"].lower()]
     active_npc_ids = _dialogue_bank_active_ids(scene_npcs, getattr(state, "characters", None))
     inferred_state = "combat" if tier in {"tier1", "tier2"} else "downtime"
     selected_tier = tier or _detect_tier(user_input, context)
@@ -479,6 +696,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         state=inferred_state,
         tier=selected_tier,
         query_text=ex_query,
+        economy=te,
     )
     dialogue_debug = state.get_dialogue_bank_debug()
     context["_last_dialogue_bank_debug"] = dialogue_debug
@@ -498,19 +716,32 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             + "\n</ensemble_examples>\n"
         )
 
-    npc_names = [c["name"] for c in active if c["name"].lower() != context["user_character"].lower()]
+    npc_names = sorted(
+        [c["name"] for c in active_sorted if c["name"].lower() != context["user_character"].lower()],
+        key=str.lower,
+    )
     npc_string = ", ".join(npc_names) if npc_names else "None"
 
     resolved_block = f"""<resolved_npc_actions>\n{npc_decisions}\n</resolved_npc_actions>""" if npc_decisions else ""
-    
-    # GET COMBAT STATUS
-    combat_status_text = _build_combat_status_block(context)
-    
+
+    combat_status_text = _build_combat_status_block(context, active_sorted)
+
     pinned_text = ""
     if context["important"]:
         pinned_text = "\n<pinned_memory>\n" + "\n".join(context["important"]) + "\n</pinned_memory>\n"
 
-    return f"""<logic_constraints>
+    world_name = getattr(state, "world_name", "") or ""
+    user_cn = context.get("user_character", "") or ""
+    manifest = f"""<context_manifest>
+format={ENGINE_USER_PROMPT_FORMAT}
+world={world_name}
+turn={turn_count}
+user_character={user_cn}
+</context_manifest>
+
+"""
+
+    return f"""{manifest}<logic_constraints>
 {mechanics_block}
 </logic_constraints>
 

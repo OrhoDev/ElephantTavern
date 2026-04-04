@@ -1198,6 +1198,157 @@
             filter: brightness(1.2);
         }
 
+        .sf textarea {
+            width: 100%;
+            border: var(--BORDER);
+            font-family: var(--FM);
+            font-weight: 600;
+            font-size: 0.95rem;
+            padding: .55rem .75rem;
+            outline: none;
+            background: var(--W);
+            margin-top: .4rem;
+            resize: vertical;
+            min-height: 4rem;
+        }
+
+        .sf textarea:focus {
+            border-color: #555;
+        }
+
+        .setup-card--hub {
+            max-width: 720px;
+        }
+
+        .setup-card--screen {
+            max-width: 640px;
+        }
+
+        .setup-card--wide {
+            max-width: 960px;
+        }
+
+        .setup-screen-title {
+            font-family: var(--FH);
+            font-weight: 800;
+            font-size: clamp(1.6rem, 4vw, 2.4rem);
+            letter-spacing: -.02em;
+            margin: 0.5rem 0 0;
+            text-transform: uppercase;
+        }
+
+        .setup-sub--muted {
+            margin-bottom: 1.75rem !important;
+            opacity: 0.85;
+        }
+
+        .setup-demo-banner {
+            background: #622;
+            color: #fff;
+            text-align: center;
+            padding: 0.45rem 0.6rem;
+            font-size: 0.65rem;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            margin-bottom: 1.25rem;
+            border: var(--BORDER);
+        }
+
+        .setup-back {
+            display: inline-block;
+            font-family: var(--FS);
+            font-size: 0.58rem;
+            letter-spacing: 0.2em;
+            text-transform: uppercase;
+            background: none;
+            border: none;
+            color: #666;
+            cursor: pointer;
+            padding: 0.25rem 0;
+            margin-bottom: 0.25rem;
+        }
+
+        .setup-back:hover {
+            color: var(--K);
+        }
+
+        .setup-hub-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 1rem;
+            margin-top: 0.5rem;
+        }
+
+        @media (min-width: 640px) {
+            .setup-hub-grid {
+                grid-template-columns: repeat(3, 1fr);
+            }
+        }
+
+        .setup-hub-tile {
+            text-align: left;
+            padding: 1.25rem 1.35rem;
+            background: var(--W);
+            border: var(--THICK);
+            box-shadow: 6px 6px 0 var(--K);
+            cursor: pointer;
+            transition: transform .08s ease, box-shadow .08s ease;
+        }
+
+        .setup-hub-tile:hover {
+            transform: translate(-2px, -2px);
+            box-shadow: 8px 8px 0 var(--K);
+        }
+
+        .setup-hub-tile__title {
+            display: block;
+            font-family: var(--FM);
+            font-weight: 800;
+            font-size: 1.05rem;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            margin-bottom: 0.35rem;
+        }
+
+        .setup-hub-tile__desc {
+            display: block;
+            font-family: var(--FS);
+            font-size: 0.58rem;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: #777;
+            line-height: 1.45;
+        }
+
+        .setup-advanced {
+            margin-top: 1rem;
+            padding: 0.5rem 0;
+            border-top: 1px solid #ddd;
+        }
+
+        .setup-advanced summary {
+            cursor: pointer;
+            font-family: var(--FS);
+            font-size: 0.55rem;
+            letter-spacing: 0.22em;
+            text-transform: uppercase;
+            color: #888;
+        }
+
+        .authoring-root--page {
+            margin-top: 1rem;
+        }
+
+        .setup-authoring-lede {
+            font-family: var(--FS);
+            font-size: 0.62rem;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: #777;
+            line-height: 1.5;
+            margin: 0 0 1rem;
+        }
+
 
         /* Tactical Grid additions */
         .char-grid {

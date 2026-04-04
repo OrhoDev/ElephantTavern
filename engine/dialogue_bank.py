@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 
 def _canon_id(name: str) -> str:
@@ -110,10 +110,35 @@ class DialogueExchangeBank:
         self.entries = parsed
         self.errors = errors
 
-    def select(self, active_ids: List[str], state: str, tier: str, query_text: str) -> List[Dict]:
+    def select(
+        self,
+        active_ids: List[str],
+        state: str,
+        tier: str,
+        query_text: str,
+        economy: Optional[Dict] = None,
+    ) -> List[Dict]:
         cfg = self.config.get("dialogue_bank", {})
         top_k = int(cfg.get("top_k", 2))
         max_chars = int(cfg.get("max_chars", 1200))
+        economy = economy or {}
+        if economy.get("dialogue_bank_top_k") is not None:
+            top_k = int(economy["dialogue_bank_top_k"])
+        if economy.get("dialogue_bank_max_chars") is not None:
+            max_chars = int(economy["dialogue_bank_max_chars"])
+        if top_k <= 0:
+            self.last_debug = {
+                "entries_loaded": len(self.entries),
+                "validation_errors": self.errors[:20],
+                "active_ids": sorted({_canon_id(a) for a in active_ids if a}),
+                "requested_state": state,
+                "requested_tier": tier,
+                "query_preview": (query_text or "")[:180],
+                "selected_count": 0,
+                "selected": [],
+                "skipped_reason": "token_economy_dialogue_bank_top_k_zero",
+            }
+            return []
 
         active = {_canon_id(a) for a in active_ids if a}
         q_tokens = _tokenize(query_text)

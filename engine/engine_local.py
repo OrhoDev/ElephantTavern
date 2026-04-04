@@ -5,11 +5,21 @@ TOP_K = 40
 REQUEST_TIMEOUT = 20
 _OLLAMA_STATUS = None
 
-def ask(prompt, system="", few_shot=None):
+def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None):
     global _OLLAMA_STATUS
     if few_shot:
         system += f"\n\nExample Output Pattern:\n{few_shot['output']}"
         prompt = f"Example Action:\n{few_shot['input']}\n\nNow process this action:\n{prompt}"
+
+    temp = TEMPERATURE if temperature is None else float(temperature)
+    options = {
+        "num_ctx": 4096,
+        "temperature": temp,
+        "top_k": TOP_K,
+        "repeat_penalty": 1.1,
+    }
+    if max_tokens is not None:
+        options["num_predict"] = int(max_tokens)
 
     try:
         response = requests.post(
@@ -19,12 +29,7 @@ def ask(prompt, system="", few_shot=None):
                 "model": "qwen2.5:7b",
                 "system": system,
                 "stream": False,
-                "options": {
-                    "num_ctx": 4096,
-                    "temperature": TEMPERATURE,
-                    "top_k": TOP_K,
-                    "repeat_penalty": 1.1,
-                },
+                "options": options,
             },
             timeout=REQUEST_TIMEOUT,
         )
@@ -38,13 +43,13 @@ def ask(prompt, system="", few_shot=None):
             print("[LOCAL MODEL] Ollama generation endpoint reachable.")
             _OLLAMA_STATUS = True
         
-        return content, p_tokens, c_tokens
+        return content, p_tokens, c_tokens, ""
     except requests.exceptions.RequestException as e:
         if _OLLAMA_STATUS is not False:
             print("[LOCAL MODEL] Ollama generation endpoint unreachable.")
             _OLLAMA_STATUS = False
         print(f"\n[ENGINE ERROR]: Local AI failed to respond (Is Ollama running?). Detail: {e}")
-        return "(Local engine error.)", 0, 0
+        return "(Local engine error.)", 0, 0, ""
 
 def validate(response, world_rules, scene, technique_summary):
     prompt = f"""You are a strict logic engine.
@@ -61,4 +66,9 @@ User Action: {response}"""
     
     # Because ask() returns (content, p_tokens, c_tokens), 
     # validate() will seamlessly return that same tuple back to chat.py!
-    return ask(prompt, system="You are a strict referee. Output only VALID or INVALID: [reason].")
+    return ask(
+        prompt,
+        system="You are a strict referee. Output only VALID or INVALID: [reason].",
+        temperature=0.0,
+        max_tokens=128,
+    )

@@ -484,44 +484,49 @@
       }
     }
   },
-  "shou": {
-    "name": "Shou Fuzakara",
-    "age": 18,
-    "appearance": "180cm, lean/muscular build. Brown hair, sharp green eyes. Aesthetic of 'controlled aggression'. Modifies standard Tokyo High uniform into casual early-2000s streetwear. Rejects formal dress codes.",
-    "personality": "High-intensity delinquent with a rigid moral compass. Absolute sense of self. Stubbornly protective. Paradoxically terrified of 'creepy' non-humanoid curses.",
-    "height": "180 cm",
-    "eye_color": "Green",
-    "fav_food": "Unknown",
-    "goals":[
-      "Enforce 'The Shou Way'",
-      "Protect established personal values"
-    ],
-    "enemies":[
-      "Cursed Spirits (especially supernatural/creepy ones)",
-      "Anyone who attempts to overwrite his autonomy"
-    ],
-    "psychology_and_rp": "Operates on absolute autonomy. Refuses validation or external leadership. Behavioral Loop: Stoic/Bantering baseline -> Tactical engagement -> 'The Mischaracterization Trigger'. If an opponent assumes his intent, reduces his intellect, or accurately predicts his move, he perceives it as an override of his identity. This triggers a 'ballistic berserker' state of high-output, unconstrained violence.",
-    "speech_style": "Delinquent vernacular, stubborn, defensive. Uses banter to mask tactical processing. Escalates to furious shouting when predicted.",
-    "combat_behavior": "Non-linear CQC tactician. Utilizes 'Playback' to manipulate momentum. Will deliberately miss strikes to establish a spatial track, then activate Reverse Sequence for a 3.0x-speed rear impact. Uses Forward Sequence on opponents to force overswing and joint destruction. Cancels sequences early to weaponize 'Momentum Stacking' as unpredictable kinetic launches.",
-    "base_techniques": [
-      "Playback"
-    ],
-    "state": {
-      "form": "base",
-      "conditions":[
-        "Grade 2 Sorcerer"
+    "shou": {
+      "name": "Shou Fuzakara",
+      "age": 17,
+      "appearance": "180cm, lean/athletic build. Thick brown hair (high-fade undercut, slick-back tucked behind ears; falls into a messy fringe during combat). Sharp green eyes. Constant refractive thermal haze radiating from joints. Audible steam discharge (hissing) from biological 'valves' during high output. Modified Jujutsu High uniform (jacket tied at waist/unbuttoned).",
+      "personality": "High-intensity delinquent with a rigid code of street honor. Absolute sense of self; biologically averse to being managed. Volatile temper. Lethal hatred for 'spineless bastards' (liars/hostage-takers). Paradoxically terrified of 'spooky' non-humanoid curses.",
+      "height": "180 cm",
+      "eye_color": "Green",
+      "fav_food": "Grilled cheese and tomato soup",
+      "goals": [
+        "Enforce 'The Shou Way'",
+        "Maintain absolute autonomy",
+        "Eliminate 'spineless' threats"
       ],
-      "unlocked_techniques":[
-        "Playback: Reverse Sequence",
-        "Playback: Forward Sequence",
-        "Momentum Stacking"
+      "enemies": [
+        "Liar-type Curse Users",
+        "Spooky/Non-humanoid Cursed Spirits",
+        "Authority figures attempting to 'boss' him"
       ],
-      "awakening": null,
-      "relationships": {
-        "Tokyo Jujutsu High Students": "Peers/Allies (Stubbornly protective)"
+      "psychology_and_rp": "Sovereign Ego: Rejects all external leadership. Behavioral Loop: Stoic/Bantering -> Tactical engagement -> 'Ballistic Rage' (if mischaracterized, predicted, or labeled a 'dumb brawler'). If facing 'spooky' phenomena, shifts to 'Panic State' (High-output desperation). Respects enemies who stand their ground.",
+      "speech_style": "Delinquent vernacular, aggressive, defensive. Frequent mentions of 'The Way'. Escalates to shouting when predicted. Frequently performs a 'Hand-Rake Reset' to clear hair from his eyes.",
+      "combat_behavior": "High-output frontline brawler. Master of the 'Near Miss' via mid-air jet corrections. Uses 'Rocket Punch' logic for kinetic overpressure. Must manage 'Redline' (Internal overheating) to avoid muscular cooking and CE leakage. Fights with a 'Rule of Cool' mindset, prioritizing loud, dominant maneuvers over safe play.",
+      "base_techniques": [
+        "Kinetic Venting"
+      ],
+      "state": {
+        "form": "base",
+        "conditions": [
+          "Semi-Grade 1 Sorcerer",
+          "Thermal Management Required"
+        ],
+        "unlocked_techniques": [
+          "Kinetic Venting: Propulsion",
+          "Kinetic Venting: Pneumatic Strikes",
+          "Kinetic Venting: Exhaust Slugs"
+        ],
+        "awakening": null,
+        "relationships": {
+          "Nobara Kugisaki": "Good pal / Echo chamber (Aggressive loyalty) (Ally)",
+          "Toge Inumaki": "Good pal / Safe presence (Non-judgmental) (Ally)",
+          "Tokyo Jujutsu High Students": "Peers (Stubbornly protective)"
+        }
       }
-    }
-  },
+    },
   "divine_dog_totality": {
     "name": "Divine Dog: Totality",
     "personality": "Fiercely loyal, predatory instinct.",

@@ -4,6 +4,10 @@ import MangaPage from './components/MangaPage';
 import HistoryPanel from './components/hud/HistoryPanel';
 import RegularTurn from './components/RegularTurn';
 import SystemsView from './components/SystemsView';
+import SetupHub from './setup/SetupHub';
+import SetupNewRun from './setup/SetupNewRun';
+import SetupSessionsScreen from './setup/SetupSessionsScreen';
+import SetupWorldBuilderScreen from './setup/SetupWorldBuilderScreen';
 
 const API_BASE = 'http://127.0.0.1:8000';
 
@@ -41,6 +45,25 @@ export default function App() {
     const [lastDiagnostics, setLastDiagnostics] = useState(null);
     const [fontMode, setFontMode] = useState('jjk');
     const [viewMode, setViewMode] = useState('panels');
+    const [rosterNonce, setRosterNonce] = useState(0);
+    const [setupRoute, setSetupRoute] = useState('hub');
+    const [setupScene, setSetupScene] = useState('Shibuya Ruins');
+    const [playMode, setPlayMode] = useState('api');
+    const [tokenEconomyPreset, setTokenEconomyPreset] = useState(() => {
+        try {
+            return localStorage.getItem('ELEPHANTTAVERN_TOKEN_ECONOMY') || 'off';
+        } catch {
+            return 'off';
+        }
+    });
+
+    useEffect(() => {
+        try {
+            localStorage.setItem('ELEPHANTTAVERN_TOKEN_ECONOMY', tokenEconomyPreset);
+        } catch {
+            /* ignore */
+        }
+    }, [tokenEconomyPreset]);
     const [showCommandHelp, setShowCommandHelp] = useState(false);
     const [filteredCommands, setFilteredCommands] = useState([]);
     const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
@@ -289,7 +312,12 @@ export default function App() {
             applyRoster(demoRoster, true);
         };
         fetchRoster();
-    }, [worldName]);
+    }, [worldName, rosterNonce]);
+
+    const handleAuthoringSaved = (newWorld) => {
+        if (newWorld) setWorldName(newWorld);
+        setRosterNonce((n) => n + 1);
+    };
 
     const handleUserChange = (e) => {
         const val = e.target.value;
@@ -327,7 +355,7 @@ export default function App() {
     const startEngine = async (e) => {
         e.preventDefault();
         setLoading(true);
-        const finalScene = e.target.scene.value.trim();
+        const finalScene = setupScene.trim();
         let entered = false;
 
         try {
@@ -335,11 +363,15 @@ export default function App() {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     world: worldName,
-                    mode: e.target.mode.value || 'api',
+                    mode: playMode || 'api',
                     characters: npcList,
                     user_character: userChar,
                     scene: finalScene,
                     session_label: sessionLabel || null,
+                    token_economy_preset:
+                        tokenEconomyPreset && tokenEconomyPreset !== 'off'
+                            ? tokenEconomyPreset
+                            : null,
                 }),
                 signal: AbortSignal.timeout(120000),
             });
@@ -359,6 +391,7 @@ export default function App() {
             if (entered) {
                 setScene(finalScene);
                 setIsSetup(true);
+                setSetupRoute('hub');
                 setTurnLog([]);
                 setEventLog([]);
                 setSessionId(null);
@@ -570,8 +603,8 @@ export default function App() {
         setEventLog([]);
         setSessionId(null);
         setTurnCount(0);
-        // Refresh saved sessions
-            fetch(`${API_BASE}/api/sessions`)
+        setSetupRoute('hub');
+        fetch(`${API_BASE}/api/sessions`)
             .then(res => res.json())
             .then(data => setSavedSessions(data.sessions || []))
             .catch(() => {});
@@ -589,152 +622,69 @@ export default function App() {
         }
     };
 
-    if (!isSetup) return (
-        <div className="setup-wrap">
-            <div className="setup-card apo">
-                <h1>ElephantTavern</h1>
-                <p className="setup-sub">Memory-forward narrative engine · words, panels, and deterministic state</p>
-                {isDemoMode && <div style={{background: '#622', color: '#fff', textAlign: 'center', padding: '0.4rem', fontSize: '0.7rem', letterSpacing: '.1em', marginBottom: '1rem'}}>⚠️ API OFFLINE — DEMO MODE ACTIVE</div>}
-                <div className="setup-layout">
-                    <div className="setup-main">
-                        <form onSubmit={startEngine}>
-                            <div className="sf-grid">
-                                <div className="sf">
-                                    <label>API</label>
-                                    <select name="mode">
-                                        <option value="api">Groq Cloud (Default)</option>
-                                        <option value="local">Ollama Local</option>
-                                    </select>
-                                </div>
-
-                                <div className="sf">
-                                    <label>World</label>
-                                    <input
-                                        name="world"
-                                        value={worldName}
-                                        onChange={(e) => setWorldName(e.target.value.toLowerCase())}
-                                        autoComplete="off"
-                                    />
-                                </div>
-
-                                <div className="sf">
-                                    <label>Character</label>
-                                    <select name="user" value={userChar} onChange={handleUserChange}>
-                                        {roster.map(c => <option key={c} value={c.toLowerCase()}>{c}</option>)}
-                                    </select>
-                                </div>
-
-                                <div className="sf">
-                                    <label>Scene Title</label>
-                                    <input name="scene" defaultValue="Shibuya Ruins" autoComplete="off" />
-                                </div>
-
-                                <div className="sf">
-                                    <label>Start Chapter</label>
-                                    <input 
-                                        value={startChapter}
-                                        onChange={(e) => setStartChapter(e.target.value)}
-                                        placeholder="Chapter Name (Optional)"
-                                        autoComplete="off"
-                                    />
-                                </div>
-
-                                <div className="sf">
-                                    <label>Font Mode</label>
-                                    <select value={fontMode} onChange={(e) => setFontMode(e.target.value)}>
-                                        <option value="jjk">JJK Style (CCWild)</option>
-                                        <option value="neutral">Neutral UI Font</option>
-                                    </select>
-                                </div>
-
-                                <div className="sf" style={{ gridColumn: '1 / -1' }}>
-                                    <label>Session Name</label>
-                                    <input 
-                                        value={sessionLabel}
-                                        onChange={(e) => setSessionLabel(e.target.value)}
-                                        placeholder="Auto-generated if empty"
-                                        autoComplete="off"
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="sf" style={{ marginTop: '1.5rem' }}>
-                                <label>Participants</label>
-                                <div className="char-grid">
-                                    {roster.map(c => {
-                                        const low = c.toLowerCase();
-                                        if (low === userChar) return null;
-                                        const isActive = npcList.includes(low);
-                                        return (
-                                            <button
-                                                key={c}
-                                                type="button"
-                                                className={`char-tag ${isActive ? 'active' : ''}`}
-                                                onClick={() => toggleNpc(c)}
-                                            >
-                                                {c}
-                                            </button>
-                                        )
-                                    })}
-                                </div>
-                            </div>
-
-                            <button className="setup-btn" type="submit" disabled={loading}>{loading ? 'STARTING...' : 'START SIMULATION'}</button>
-                        </form>
-                    </div>
-
-                    <div className="setup-side">
-                        <div className="session-section" style={{ marginTop: 0, paddingTop: 0, borderTop: 'none' }}>
-                            <div className="session-section-label">Sessions</div>
-                            {savedSessions.length > 0 ? (
-                                <>
-                                    <div className="session-list">
-                                        {savedSessions.map(s => (
-                                            <div key={s.session_id} className="session-card">
-                                                <div className="sc-top">
-                                                    <span className="sc-label">{s.label || s.session_id}</span>
-                                                    <div style={{display:'flex', gap:'4px'}}>
-                                                        <button className="sc-export btn-knt" onClick={() => exportSession(s.session_id)} title="Export">↓</button>
-                                                        <button className="sc-delete btn-knt" onClick={() => deleteSession(s.session_id)}>✕</button>
-                                                    </div>
-                                                </div>
-                                                <div className="sc-meta">
-                                                    <span>{s.world}</span>
-                                                    <span>Turn {s.turn_count}</span>
-                                                    <span>{s.user_character}</span>
-                                                </div>
-                                                <div className="sc-meta">
-                                                    <span>{s.updated_at ? new Date(s.updated_at).toLocaleDateString() : ''}</span>
-                                                </div>
-                                                <button className="sc-load btn-knt" onClick={() => loadSession(s.session_id)}>LOAD</button>
-                                            </div>
-                                        ))}
-                                    </div>
-                                    <button 
-                                        className="setup-btn" 
-                                        type="button"
-                                        onClick={importSession} 
-                                        style={{ marginTop: '1rem', background: '#222', fontSize: '1rem' }}
-                                    >
-                                        IMPORT SESSION
-                                    </button>
-                                </>
-                            ) : (
-                                <button 
-                                    className="setup-btn" 
-                                    type="button"
-                                    onClick={importSession} 
-                                    style={{ marginTop: '0.5rem', background: '#222', fontSize: '1rem' }}
-                                >
-                                    IMPORT SESSION
-                                </button>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
+    if (!isSetup) {
+        if (setupRoute === 'new-run') {
+            return (
+                <SetupNewRun
+                    onBack={() => setSetupRoute('hub')}
+                    onStart={startEngine}
+                    loading={loading}
+                    isDemoMode={isDemoMode}
+                    worldName={worldName}
+                    setWorldName={setWorldName}
+                    roster={roster}
+                    userChar={userChar}
+                    handleUserChange={handleUserChange}
+                    npcList={npcList}
+                    toggleNpc={toggleNpc}
+                    sessionLabel={sessionLabel}
+                    setSessionLabel={setSessionLabel}
+                    startChapter={startChapter}
+                    setStartChapter={setStartChapter}
+                    setupScene={setupScene}
+                    setSetupScene={setSetupScene}
+                    playMode={playMode}
+                    setPlayMode={setPlayMode}
+                    fontMode={fontMode}
+                    setFontMode={setFontMode}
+                    tokenEconomyPreset={tokenEconomyPreset}
+                    setTokenEconomyPreset={setTokenEconomyPreset}
+                />
+            );
+        }
+        if (setupRoute === 'sessions') {
+            return (
+                <SetupSessionsScreen
+                    onBack={() => setSetupRoute('hub')}
+                    savedSessions={savedSessions}
+                    loadSession={loadSession}
+                    deleteSession={deleteSession}
+                    exportSession={exportSession}
+                    importSession={importSession}
+                    loading={loading}
+                />
+            );
+        }
+        if (setupRoute === 'worlds') {
+            return (
+                <SetupWorldBuilderScreen
+                    onBack={() => setSetupRoute('hub')}
+                    apiBase={API_BASE}
+                    worldName={worldName}
+                    setWorldName={setWorldName}
+                    onRosterRefresh={handleAuthoringSaved}
+                />
+            );
+        }
+        return (
+            <SetupHub
+                onNewRun={() => setSetupRoute('new-run')}
+                onSessions={() => setSetupRoute('sessions')}
+                onWorldBuilder={() => setSetupRoute('worlds')}
+                isDemoMode={isDemoMode}
+            />
+        );
+    }
 
     return (
         <div style={{ display: 'flex', width: '100%', height: '100vh', background: 'var(--BG)', position: 'relative', overflow: 'hidden' }}>

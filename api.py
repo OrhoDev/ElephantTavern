@@ -1,7 +1,7 @@
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
-from typing import Optional
+from typing import Any, Optional
 from datetime import datetime
 import os
 import sys
@@ -14,6 +14,7 @@ from engine.state_manager import StateManager
 from engine.context import create_context, save_session, load_session, list_sessions, delete_session, export_session, import_session
 from engine.chat import process_turn
 from engine.universe_manager import sync_character_progression, record_global_event, get_universe_state
+from engine import authoring as world_authoring
 
 app = FastAPI()
 
@@ -43,6 +44,8 @@ class InitRequest(BaseModel):
     user_character: str
     scene: str
     session_label: Optional[str] = None
+    # off | moderate | aggressive — saves prompt tokens (see system_runtime.token_economy in config)
+    token_economy_preset: Optional[str] = None
 
 class TurnRequest(BaseModel):
     user_input: str
@@ -52,6 +55,55 @@ class SaveRequest(BaseModel):
 
 class LoadRequest(BaseModel):
     session_id: str
+
+
+class AuthoringCreateWorld(BaseModel):
+    world_slug: str
+    display_name: str
+    system_directive: str = ""
+    narrator_style: str = ""
+    setting_blob: str = ""
+    world_json_key: str = "setting"
+    magic_system_label: str = "special ability"
+    ultimate_label: str = "ultimate move"
+    health_label: str = "HP"
+    resource_label: str = "Stamina"
+    include_second_resource: bool = True
+    overwrite: bool = False
+
+
+class AuthoringCharacterBody(BaseModel):
+    world: str
+    name: str
+    slug: Optional[str] = None
+    portrait: Optional[str] = None
+    age: Optional[Any] = None
+    gender: Optional[str] = None
+    height: Optional[str] = None
+    species: Optional[str] = None
+    eye_color: Optional[str] = None
+    fav_food: Optional[str] = None
+    appearance: Optional[str] = None
+    personality: Optional[str] = None
+    psychology_and_rp: Optional[str] = None
+    speech_style: Optional[str] = None
+    combat_behavior: Optional[str] = None
+    activity_style: Optional[str] = None
+    goals: Optional[str] = None
+    enemies: Optional[str] = None
+    relationships: Optional[str] = None
+    conditions: Optional[str] = None
+    base_techniques: Optional[str] = None
+    unlocked_techniques: Optional[str] = None
+    form: Optional[str] = None
+    dialogue_templates: Optional[str] = None
+
+
+class AuthoringTechniquesBody(BaseModel):
+    world: str
+    text: str
+    replace: bool = False
+
 
 @app.post("/api/reset")
 def reset_game():
@@ -79,7 +131,8 @@ def init_game(req: InitRequest):
         characters=active_chars,
         user_character=req.user_character,
         scene=req.scene,
-        mode=req.mode
+        mode=req.mode,
+        token_economy_preset=req.token_economy_preset,
     )
     GAME_SESSION["turn_log"] = []
     GAME_SESSION["session_id"] = None
@@ -92,6 +145,71 @@ def init_game(req: InitRequest):
         "config": state.config,
         "turn_count": 0
     }
+
+
+@app.get("/api/worlds")
+def list_worlds():
+    """World folders that have a config.json (playable or authorable)."""
+    return {"worlds": world_authoring.list_world_ids()}
+
+
+@app.post("/api/authoring/create-world")
+def authoring_create_world(body: AuthoringCreateWorld):
+    """
+    Create worlds/<slug>/ with config.json, world.json, empty characters/techniques,
+    starter examples.json, and universe.json. Pure JSON — no LLM.
+    """
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "worlds", body.world_slug)
+    cfg = os.path.join(root, "config.json")
+    if os.path.exists(cfg) and not body.overwrite:
+        raise HTTPException(
+            status_code=409,
+            detail="That world id already exists. Choose another id or pass overwrite=true (rewrites core files).",
+        )
+    try:
+        world_authoring.create_world_bundle(
+            body.world_slug.strip().lower(),
+            body.display_name.strip(),
+            system_directive=body.system_directive,
+            narrator_style=body.narrator_style,
+            setting_blob=body.setting_blob,
+            world_json_key=body.world_json_key or "setting",
+            magic_system_label=body.magic_system_label,
+            ultimate_label=body.ultimate_label,
+            health_label=body.health_label,
+            resource_label=body.resource_label,
+            include_second_resource=body.include_second_resource,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"status": "created", "world": body.world_slug.strip().lower()}
+
+
+@app.post("/api/authoring/character")
+def authoring_upsert_character(body: AuthoringCharacterBody):
+    """Merge one character into worlds/<world>/characters.json from form-shaped fields."""
+    data = body.model_dump(exclude={"world"})
+    try:
+        key, char = world_authoring.build_character_record(data)
+        world_authoring.merge_character_into_file(body.world.strip().lower(), key, char)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"status": "saved", "world": body.world, "key": key, "name": char["name"]}
+
+
+@app.post("/api/authoring/techniques")
+def authoring_merge_techniques(body: AuthoringTechniquesBody):
+    """Parse free text into techniques.json entries."""
+    try:
+        parsed = world_authoring.parse_techniques_blob(body.text)
+        if not parsed:
+            raise HTTPException(status_code=400, detail="No techniques parsed. Use 'Name | description' per line or blocks separated by blank lines.")
+        n = world_authoring.merge_techniques_into_file(body.world.strip().lower(), parsed, replace=body.replace)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"status": "saved", "world": body.world, "count": n}
 
 
 @app.get("/api/world_config")
@@ -245,9 +363,10 @@ def load_game(req: LoadRequest):
         characters=ctx_data.get("characters", []),
         user_character=ctx_data.get("user_character", ""),
         scene=ctx_data.get("scene", ""),
-        mode=ctx_data.get("mode", "api")
+        mode=ctx_data.get("mode", "api"),
+        token_economy_preset=None,
     )
-    
+
     # Restore saved state into context
     context["history"] = ctx_data.get("history", [])
     context["important"] = ctx_data.get("important", [])
@@ -256,7 +375,11 @@ def load_game(req: LoadRequest):
     context["seen_techniques"] = ctx_data.get("seen_techniques", [])
     context["characters"] = ctx_data.get("characters", [])
     context["event_log"] = ctx_data.get("event_log", [])
-    
+    if ctx_data.get("max_his_size") is not None:
+        context["max_his_size"] = int(ctx_data["max_his_size"])
+    if ctx_data.get("token_economy") and isinstance(ctx_data["token_economy"], dict):
+        context["token_economy"] = ctx_data["token_economy"]
+
     GAME_SESSION["context"] = context
     GAME_SESSION["turn_log"] = session_data.get("turn_log", [])
     GAME_SESSION["session_id"] = req.session_id

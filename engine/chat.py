@@ -38,10 +38,46 @@ def clean_json_output(raw_string):
         clean_str = clean_str[3:]
     if clean_str.endswith("```"):
         clean_str = clean_str[:-3]
+    clean_str = clean_str.strip()
     try:
-        return json.loads(clean_str.strip())
+        return json.loads(clean_str)
     except json.JSONDecodeError:
+        return extract_json_object(clean_str)
+
+
+def extract_json_object(text):
+    """Pull the outermost JSON object from noisy model output (preamble, markdown)."""
+    if not text:
         return None
+    start = text.find("{")
+    if start < 0:
+        return None
+    depth = 0
+    in_str = False
+    esc = False
+    for i in range(start, len(text)):
+        ch = text[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                try:
+                    return json.loads(text[start : i + 1])
+                except json.JSONDecodeError:
+                    return None
+    return None
 
 
 def _extract_tag_block(text, tag):
@@ -126,7 +162,7 @@ def _build_validation_rules(state, scene, user_input):
     if not selected:
         for k in list(state.world_rules.keys())[:2]:
             selected[k] = state.world_rules[k]
-    return json.dumps(selected)
+    return json.dumps(selected, sort_keys=True)
 
 
 def process_turn(user_input, context):
@@ -197,14 +233,20 @@ def process_turn(user_input, context):
         user_tech_summary = "None"
         
     world_rules_str = _build_validation_rules(state, context["scene"], user_input)
+    te = context.get("token_economy") or {}
 
-    verdict, v_p, v_c, v_status = validate(user_input, world_rules_str, context["scene"], user_tech_summary)
+    if te.get("skip_validation_llm"):
+        verdict, v_p, v_c, v_status = "VALID", 0, 0, ""
+    else:
+        verdict, v_p, v_c, v_status = validate(
+            user_input, world_rules_str, context["scene"], user_tech_summary
+        )
     turn_p_tokens += v_p
     turn_c_tokens += v_c
 
     # JIT modular brain: choose social vs combat protocol per turn.
     tier = _detect_tier(user_input, context)
-    context["system"] = compile_system_prompt(tier, context["user_character"])
+    context["system"] = compile_system_prompt(tier, context["user_character"], te)
     diagnostics = {
         "command_mode": False,
         "user_input": user_input,
@@ -215,11 +257,26 @@ def process_turn(user_input, context):
         "turn_count_before": context.get("turn_count", 0),
         "system_prompt": context.get("system", ""),
         "prompt_blocks": {},
+        "token_economy": {
+            "preset": te.get("preset"),
+            "skip_validation_llm": bool(te.get("skip_validation_llm")),
+            "compact_narration_system": bool(te.get("compact_narration_system")),
+        },
     }
+
+    dec_max = te.get("decision_max_tokens")
+    dec_max_i = int(dec_max) if dec_max is not None else 768
+    nar_max = te.get("narration_max_tokens")
+    nar_max_i = int(nar_max) if nar_max is not None else None
 
     if "INVALID" in verdict.upper():
         failure_prompt = build_prompt(context, user_input, tier=tier) + f"\n[INSTRUCTION]: The user's action is mechanically impossible. Narrate the attempt and failure only. Technical reason: {verdict}"
-        response, p, c, status = ask(failure_prompt, context["system"])
+        response, p, c, status = ask(
+            failure_prompt,
+            context["system"],
+            temperature=0.25,
+            max_tokens=nar_max_i,
+        )
         turn_p_tokens += p; turn_c_tokens += c
         npc_decisions = ""
         npc_decisions_raw = ""
@@ -227,32 +284,51 @@ def process_turn(user_input, context):
         narration_prompt = failure_prompt
     else:
         decision_prompt = build_decision_prompt(context, user_input)
-        npc_decisions_raw, p, c, status = ask(decision_prompt, SYSTEM_PROMPTS["decision"])
-        turn_p_tokens += p; turn_c_tokens += c
+        npc_decisions_raw = ""
+        parsed_decisions = None
+        npc_decisions = ""
 
-        parsed_decisions = clean_json_output(npc_decisions_raw)
-        if not parsed_decisions:
-            turn_events.append({"type": "system", "text": "SYSTEM WARNING: Decision Engine malformed. Defaulting to passive."})
-            npc_decisions = "NPCs hold their positions and observe."
-        else:
-            npc_decisions = json.dumps(parsed_decisions, indent=2)
-            for npc_name, decision in parsed_decisions.items():
-                if npc_name == "environment_event": continue
-                npc_char = get_active_character(context, npc_name)
-                if npc_char and "action" in decision:
-                    npc_is_combat, npc_tech = is_combat_move(decision["action"], context)
-                    if npc_is_combat and npc_tech:
-                        cost, cd = calculate_tech_cost(npc_tech, npc_char, state.config)
-                        npc_char["state"]["stats"]["energy"] -= cost
-                        if cd > 0:
-                            npc_char["state"]["cooldowns"][npc_tech] = cd
+        # No NPCs in scene → decision engine has nothing to plan; skip an entire API call.
+        if decision_prompt.strip():
+            npc_decisions_raw, p, c, status = ask(
+                decision_prompt,
+                SYSTEM_PROMPTS["decision"],
+                temperature=0.15,
+                max_tokens=dec_max_i,
+            )
+            turn_p_tokens += p; turn_c_tokens += c
 
-        few_shot = state.examples.get(tier)
-        if not few_shot and tier == "tier3":
-            few_shot = state.examples.get("downtime")
+            parsed_decisions = clean_json_output(npc_decisions_raw)
+            if not parsed_decisions:
+                turn_events.append({"type": "system", "text": "SYSTEM WARNING: Decision Engine malformed. Defaulting to passive."})
+                npc_decisions = "NPCs hold their positions and observe."
+            else:
+                npc_decisions = json.dumps(parsed_decisions, indent=2)
+                for npc_name, decision in parsed_decisions.items():
+                    if npc_name == "environment_event": continue
+                    npc_char = get_active_character(context, npc_name)
+                    if npc_char and "action" in decision:
+                        npc_is_combat, npc_tech = is_combat_move(decision["action"], context)
+                        if npc_is_combat and npc_tech:
+                            cost, cd = calculate_tech_cost(npc_tech, npc_char, state.config)
+                            npc_char["state"]["stats"]["energy"] -= cost
+                            if cd > 0:
+                                npc_char["state"]["cooldowns"][npc_tech] = cd
+
+        few_shot = None
+        if not te.get("skip_narration_few_shot"):
+            few_shot = state.examples.get(tier)
+            if not few_shot and tier == "tier3":
+                few_shot = state.examples.get("downtime")
         narration_prompt = build_prompt(context, user_input, npc_decisions=npc_decisions, tier=tier)
         
-        response, p, c, status = ask(narration_prompt, context["system"], few_shot=few_shot)
+        response, p, c, status = ask(
+            narration_prompt,
+            context["system"],
+            few_shot=few_shot,
+            temperature=0.35,
+            max_tokens=nar_max_i,
+        )
         turn_p_tokens += p; turn_c_tokens += c
 
     diagnostics["decision_prompt"] = decision_prompt if "decision_prompt" in locals() else ""
@@ -263,6 +339,7 @@ def process_turn(user_input, context):
     diagnostics["retrieval"] = context.get("_last_retrieval_debug", {})
     diagnostics["dialogue_bank"] = context.get("_last_dialogue_bank_debug", {})
     diagnostics["prompt_blocks"] = {
+        "context_manifest": _extract_tag_block(diagnostics["narration_prompt"], "context_manifest"),
         "logic_constraints": _extract_tag_block(diagnostics["narration_prompt"], "logic_constraints"),
         "current_state": _extract_tag_block(diagnostics["narration_prompt"], "current_state"),
         "active_entities": _extract_tag_block(diagnostics["narration_prompt"], "active_entities"),
@@ -323,7 +400,7 @@ def process_turn(user_input, context):
         compactor_system = "You are a background data-compression engine for a simulation. Compress the world updates into a single, dense, factual paragraph. Output ONLY the compressed summary."
         compactor_prompt = f"CURRENT RAW STATE LOG:\n{context['world_state']}\n\nCompress this data."
         try:
-            compressed_state, p, c = ask_local(compactor_prompt, compactor_system)
+            compressed_state, p, c, _ = ask_local(compactor_prompt, compactor_system)
             context["total_prompt_tokens"] += p; context["total_completion_tokens"] += c
             if compressed_state and "error" not in compressed_state.lower():
                 context["world_state"] = compressed_state.strip()

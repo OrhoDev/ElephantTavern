@@ -93,21 +93,31 @@ class StateManager:
         
         return "\n".join(details)
 
-    def retrieve_knowledge(self, query_text, allowed_techniques):
+    def retrieve_knowledge(self, query_text, allowed_techniques, top_k=None, max_chars=None):
         """Return ranked knowledge snippets for prompt injection."""
         if not self.retriever:
             return []
-        return self.retriever.retrieve(query_text, allowed_techniques)
+        if top_k is not None and int(top_k) <= 0:
+            if self.retriever:
+                self.retriever.last_debug = {
+                    "enabled": True,
+                    "reason": "token_economy_rag_top_k_zero",
+                    "top_k": int(top_k),
+                }
+            return []
+        return self.retriever.retrieve(
+            query_text, allowed_techniques, top_k=top_k, max_chars=max_chars
+        )
 
     def get_retrieval_debug(self):
         if not self.retriever:
             return {}
         return self.retriever.last_debug
 
-    def select_dialogue_exchanges(self, active_ids, state, tier, query_text):
+    def select_dialogue_exchanges(self, active_ids, state, tier, query_text, economy=None):
         if not self.dialogue_bank:
             return []
-        return self.dialogue_bank.select(active_ids, state, tier, query_text)
+        return self.dialogue_bank.select(active_ids, state, tier, query_text, economy=economy)
 
     def get_dialogue_bank_debug(self):
         if not self.dialogue_bank:

@@ -1,0 +1,153 @@
+export default function SetupNewRun({
+    onBack,
+    onStart,
+    loading,
+    isDemoMode,
+    worldName,
+    setWorldName,
+    roster,
+    userChar,
+    handleUserChange,
+    npcList,
+    toggleNpc,
+    sessionLabel,
+    setSessionLabel,
+    startChapter,
+    setStartChapter,
+    setupScene,
+    setSetupScene,
+    playMode,
+    setPlayMode,
+    fontMode,
+    setFontMode,
+    tokenEconomyPreset,
+    setTokenEconomyPreset,
+}) {
+    return (
+        <div className="setup-wrap">
+            <div className="setup-card setup-card--screen">
+                <button type="button" className="setup-back" onClick={onBack}>
+                    ← Back
+                </button>
+                <h1 className="setup-screen-title">New run</h1>
+                <p className="setup-sub setup-sub--muted">Cloud inference by default · expand Advanced if you use Ollama</p>
+
+                {isDemoMode && (
+                    <div className="setup-demo-banner">
+                        Backend unreachable — demo roster only.
+                    </div>
+                )}
+
+                <form onSubmit={onStart}>
+                    <div className="sf-grid">
+                        <div className="sf">
+                            <label>World</label>
+                            <input
+                                value={worldName}
+                                onChange={(e) => setWorldName(e.target.value.toLowerCase())}
+                                autoComplete="off"
+                            />
+                        </div>
+                        <div className="sf">
+                            <label>You play as</label>
+                            <select value={userChar} onChange={handleUserChange}>
+                                {roster.map((c) => (
+                                    <option key={c} value={c.toLowerCase()}>
+                                        {c}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <div className="sf" style={{ gridColumn: '1 / -1' }}>
+                            <label>Scene</label>
+                            <input
+                                value={setupScene}
+                                onChange={(e) => setSetupScene(e.target.value)}
+                                autoComplete="off"
+                            />
+                        </div>
+                        <div className="sf">
+                            <label>Chapter label (optional)</label>
+                            <input
+                                value={startChapter}
+                                onChange={(e) => setStartChapter(e.target.value)}
+                                placeholder="Optional"
+                                autoComplete="off"
+                            />
+                        </div>
+                        <div className="sf">
+                            <label>Session name (optional)</label>
+                            <input
+                                value={sessionLabel}
+                                onChange={(e) => setSessionLabel(e.target.value)}
+                                placeholder="Auto if empty"
+                                autoComplete="off"
+                            />
+                        </div>
+                    </div>
+
+                    <details className="setup-advanced">
+                        <summary>Advanced</summary>
+                        <div className="sf-grid" style={{ marginTop: '0.75rem' }}>
+                            <div className="sf">
+                                <label>Inference</label>
+                                <select value={playMode} onChange={(e) => setPlayMode(e.target.value)}>
+                                    <option value="api">Cloud (Groq)</option>
+                                    <option value="local">This PC (Ollama)</option>
+                                </select>
+                            </div>
+                            <div className="sf">
+                                <label>Font</label>
+                                <select value={fontMode} onChange={(e) => setFontMode(e.target.value)}>
+                                    <option value="jjk">Themed</option>
+                                    <option value="neutral">Neutral</option>
+                                </select>
+                            </div>
+                            <div className="sf" style={{ gridColumn: '1 / -1' }}>
+                                <label>Token budget (free APIs)</label>
+                                <select
+                                    value={tokenEconomyPreset}
+                                    onChange={(e) => setTokenEconomyPreset(e.target.value)}
+                                >
+                                    <option value="off">Off — full prompts</option>
+                                    <option value="moderate">Moderate — smaller context</option>
+                                    <option value="aggressive">Aggressive — minimal (skips referee LLM)</option>
+                                </select>
+                                <p className="setup-sub setup-sub--muted" style={{ marginTop: '0.35rem' }}>
+                                    Moderate trims history, RAG, dialogue examples, and caps output length.
+                                    Aggressive also skips the pre-turn validation API call — use when you trust
+                                    your own inputs.
+                                </p>
+                            </div>
+                        </div>
+                    </details>
+
+                    <div className="sf" style={{ marginTop: '1.5rem' }}>
+                        <label>In scene</label>
+                        <div className="char-grid">
+                            {roster.map((c) => {
+                                const low = c.toLowerCase();
+                                if (low === userChar) return null;
+                                const isActive = npcList.includes(low);
+                                return (
+                                    <button
+                                        key={c}
+                                        type="button"
+                                        className={`char-tag ${isActive ? 'active' : ''}`}
+                                        onClick={() => toggleNpc(c)}
+                                    >
+                                        {c}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+
+                    <button className="setup-btn" type="submit" disabled={loading}>
+                        {loading ? 'Starting…' : 'Enter'}
+                    </button>
+                </form>
+            </div>
+        </div>
+    );
+}
