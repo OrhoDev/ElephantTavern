@@ -22,6 +22,10 @@ export default function SetupNewRun({
     setFontMode,
     tokenEconomyPreset,
     setTokenEconomyPreset,
+    rpStyle,
+    setRpStyle,
+    useInventory,
+    setUseInventory,
 }) {
     return (
         <div className="setup-wrap">
@@ -118,6 +122,25 @@ export default function SetupNewRun({
                                     Aggressive also skips the pre-turn validation API call — use when you trust
                                     your own inputs.
                                 </p>
+                            </div>
+                            <div className="sf">
+                                <label>RP style</label>
+                                <select value={rpStyle} onChange={(e) => setRpStyle(e.target.value)}>
+                                    <option value="balanced">Balanced</option>
+                                    <option value="romance">Romance / character-first</option>
+                                    <option value="slice">Slice of life</option>
+                                    <option value="tactical">Tactical / systems-heavy</option>
+                                </select>
+                            </div>
+                            <div className="sf">
+                                <label>Inventory system</label>
+                                <select
+                                    value={useInventory ? 'on' : 'off'}
+                                    onChange={(e) => setUseInventory(e.target.value === 'on')}
+                                >
+                                    <option value="on">Enabled</option>
+                                    <option value="off">Disabled</option>
+                                </select>
                             </div>
                         </div>
                     </details>

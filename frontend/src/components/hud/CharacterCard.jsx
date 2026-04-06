@@ -21,11 +21,13 @@ function ConditionIcon({ name }) {
     );
 }
 
-function SegmentedMeter({ label, current, max, color, segments = 10 }) {
+function SegmentedMeter({ label, current, max, color, segments = 10, statKey, onCommit, godMode }) {
     const safeMax = Math.max(1, Number(max || 1));
     const now = Math.max(0, Math.min(safeMax, Number(current || 0)));
     const [displayValue, setDisplayValue] = useState(now);
     const [phantomValue, setPhantomValue] = useState(now);
+    const [editing, setEditing] = useState(false);
+    const [draft, setDraft] = useState(String(now));
 
     useEffect(() => {
         if (now < displayValue) {
@@ -39,11 +41,47 @@ function SegmentedMeter({ label, current, max, color, segments = 10 }) {
         setPhantomValue(now);
     }, [now]);
 
+    useEffect(() => {
+        setDraft(String(displayValue));
+    }, [displayValue, editing]);
+
+    const submitDraft = () => {
+        const n = parseInt(draft, 10);
+        if (Number.isNaN(n) || !onCommit || !statKey) {
+            setEditing(false);
+            return;
+        }
+        onCommit(statKey, Math.max(0, Math.min(safeMax, n)));
+        setEditing(false);
+    };
+
     return (
         <div className="seg-wrap">
             <div className="seg-head">
                 <span className="seg-label">{label}</span>
-                <span className="seg-val">{displayValue}/{safeMax}</span>
+                {editing && godMode ? (
+                    <input
+                        className="seg-input"
+                        value={draft}
+                        onChange={(e) => setDraft(e.target.value)}
+                        onBlur={submitDraft}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter') submitDraft();
+                            if (e.key === 'Escape') setEditing(false);
+                        }}
+                        autoFocus
+                        aria-label={`Edit ${label}`}
+                    />
+                ) : (
+                    <span
+                        className={`seg-val ${godMode && onCommit && statKey ? 'seg-val--editable' : ''}`}
+                        onClick={() => godMode && onCommit && statKey && setEditing(true)}
+                        title={godMode && onCommit ? 'Click to edit (source of truth)' : undefined}
+                        role={godMode && onCommit ? 'button' : undefined}
+                    >
+                        {displayValue}/{safeMax}
+                    </span>
+                )}
             </div>
             <div className="seg-track">
                 {Array.from({ length: segments }).map((_, idx) => {
@@ -63,7 +101,7 @@ function SegmentedMeter({ label, current, max, color, segments = 10 }) {
     );
 }
 
-export default function CharacterCard({ character, resourceConfig, showCooldowns, showStatusEffects, index }) {
+export default function CharacterCard({ character, resourceConfig, showCooldowns, showStatusEffects, index, onPatch, godMode, userCharacterName }) {
     const stats = character.state?.stats || {};
     const cooldowns = character.state?.cooldowns || {};
     const statusEffects = character.state?.status_effects || {};
@@ -87,6 +125,20 @@ export default function CharacterCard({ character, resourceConfig, showCooldowns
         ...conditions.map((c) => ({ name: c, turns: null })),
         ...seEntries.map(([effect, turns]) => ({ name: effect, turns })),
     ];
+
+    const isUser = userCharacterName && character.name?.toLowerCase() === String(userCharacterName).toLowerCase();
+    const handleStat = (key, value) => {
+        if (!onPatch) return;
+        const payload = { name: character.name };
+        if (key === 'hp') payload.hp = value;
+        if (key === 'energy') payload.energy = value;
+        onPatch(payload);
+    };
+
+    const handlePresenceOff = () => {
+        if (!onPatch || isUser) return;
+        onPatch({ name: character.name, present: false });
+    };
 
     return (
         <div className={`char-card asl ${damaged ? 'char-card-hit' : ''}`} style={{ animationDelay: `${index * .06}s` }}>
@@ -112,8 +164,27 @@ export default function CharacterCard({ character, resourceConfig, showCooldowns
                         const current = stats[res.key];
                         const max = stats[res.max_key];
                         if (current === undefined || max === undefined) return null;
-                        return <SegmentedMeter key={res.key} label={res.display} current={current} max={max} color={res.color} />;
+                        return (
+                            <SegmentedMeter
+                                key={res.key}
+                                label={res.display}
+                                current={current}
+                                max={max}
+                                color={res.color}
+                                statKey={res.key}
+                                onCommit={handleStat}
+                                godMode={godMode && !!onPatch}
+                            />
+                        );
                     })}
+                </div>
+            )}
+
+            {godMode && onPatch && !isUser && (
+                <div className="cc-god-row">
+                    <button type="button" className="cc-presence-off" onClick={handlePresenceOff} title="Remove from active scene (engine truth)">
+                        Leave scene
+                    </button>
                 </div>
             )}
 

@@ -11,12 +11,34 @@ import json
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "engine"))
 
 from engine.state_manager import StateManager
-from engine.context import create_context, save_session, load_session, list_sessions, delete_session, export_session, import_session
+from engine.context import (
+    create_context,
+    save_session,
+    load_session,
+    list_sessions,
+    delete_session,
+    export_session,
+    import_session,
+    get_active_character,
+)
 from engine.chat import process_turn
 from engine.universe_manager import sync_character_progression, record_global_event, get_universe_state
 from engine import authoring as world_authoring
 
 app = FastAPI()
+
+
+@app.on_event("startup")
+def _migrate_legacy_saves_to_sqlite():
+    try:
+        from engine.session_store import import_legacy_json_files
+
+        n = import_legacy_json_files()
+        if n:
+            print(f"[sessions] Imported {n} legacy JSON save(s) into SQLite ({n} new row(s)).")
+    except Exception as ex:
+        print(f"[sessions] Legacy import skipped: {ex}")
+
 
 # Allow frontend to talk to backend
 app.add_middleware(
@@ -46,9 +68,23 @@ class InitRequest(BaseModel):
     session_label: Optional[str] = None
     # off | moderate | aggressive — saves prompt tokens (see system_runtime.token_economy in config)
     token_economy_preset: Optional[str] = None
+    # balanced | romance | slice | tactical
+    rp_style: Optional[str] = "balanced"
+    use_inventory: Optional[bool] = None
 
 class TurnRequest(BaseModel):
     user_input: str
+
+
+class CharacterPatchBody(BaseModel):
+    """Direct edits to simulation truth (HP/CE/presence)."""
+
+    name: str
+    hp: Optional[int] = None
+    max_hp: Optional[int] = None
+    energy: Optional[int] = None
+    max_energy: Optional[int] = None
+    present: Optional[bool] = None
 
 class SaveRequest(BaseModel):
     label: Optional[str] = None
@@ -133,6 +169,8 @@ def init_game(req: InitRequest):
         scene=req.scene,
         mode=req.mode,
         token_economy_preset=req.token_economy_preset,
+        rp_style=req.rp_style or "balanced",
+        use_inventory=req.use_inventory,
     )
     GAME_SESSION["turn_log"] = []
     GAME_SESSION["session_id"] = None
@@ -143,7 +181,10 @@ def init_game(req: InitRequest):
         "message": "Engine initialized",
         "characters": active_chars,
         "config": state.config,
-        "turn_count": 0
+        "turn_count": 0,
+        "world_state": GAME_SESSION["context"].get("world_state") or "",
+        "chrono": GAME_SESSION["context"].get("chrono") or {},
+        "global_inventory": GAME_SESSION["context"].get("global_inventory") or [],
     }
 
 
@@ -274,6 +315,65 @@ def get_api_status():
     return GLOBAL_STATUS
 
 
+@app.post("/api/context/patch_character")
+def patch_character_state(body: CharacterPatchBody):
+    """
+    God-mode: mutate authoritative character stats or scene roster.
+    Single-player session only (GAME_SESSION).
+    """
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+
+    ctx = GAME_SESSION["context"]
+    sm = ctx.get("state_manager")
+    if sm is None:
+        raise HTTPException(status_code=400, detail="Invalid session context")
+
+    key = (body.name or "").strip()
+    if not key:
+        raise HTTPException(status_code=400, detail="Character name required")
+
+    if body.present is False:
+        ctx["characters"] = [c for c in ctx["characters"] if c.get("name", "").lower() != key.lower()]
+    elif body.present is True:
+        if not any(c.get("name", "").lower() == key.lower() for c in ctx["characters"]):
+            ch = sm.get_character(key)
+            if ch:
+                ctx["characters"].append(ch)
+    else:
+        target = get_active_character(ctx, key)
+        if not target:
+            raise HTTPException(status_code=404, detail=f"Character not in scene: {key}")
+        st = target.setdefault("state", {})
+        stats = st.setdefault("stats", {})
+        if body.hp is not None:
+            stats["hp"] = int(body.hp)
+        if body.max_hp is not None:
+            stats["max_hp"] = int(body.max_hp)
+        if body.energy is not None:
+            stats["energy"] = int(body.energy)
+        if body.max_energy is not None:
+            stats["max_energy"] = int(body.max_energy)
+
+    try:
+        sid = save_session(
+            ctx,
+            session_id=GAME_SESSION.get("session_id"),
+            label=GAME_SESSION.get("session_label"),
+            turn_log=GAME_SESSION.get("turn_log", []),
+        )
+        if not GAME_SESSION.get("session_id"):
+            GAME_SESSION["session_id"] = sid
+    except Exception as ex:
+        print(f"[API] patch_character save warning: {ex}")
+
+    return {
+        "status": "patched",
+        "characters": ctx["characters"],
+        "world_state": ctx.get("world_state") or "",
+    }
+
+
 @app.post("/api/turn")
 def play_turn(req: TurnRequest):
     if "context" not in GAME_SESSION:
@@ -323,6 +423,18 @@ def get_sessions():
     return {"sessions": list_sessions()}
 
 
+@app.get("/api/sessions/search")
+def search_session_turns(q: str = "", limit: int = 30):
+    """Full-text search over stored turn text (user input + narration)."""
+    from engine.session_store import search_turns
+
+    q = (q or "").strip()
+    if not q:
+        return {"results": []}
+    lim = max(1, min(int(limit), 100))
+    return {"results": search_turns(q, limit=lim)}
+
+
 @app.post("/api/save")
 def manual_save(req: SaveRequest):
     """Manual save with optional label update."""
@@ -365,6 +477,8 @@ def load_game(req: LoadRequest):
         scene=ctx_data.get("scene", ""),
         mode=ctx_data.get("mode", "api"),
         token_economy_preset=None,
+        rp_style=ctx_data.get("rp_style", "balanced"),
+        use_inventory=ctx_data.get("use_inventory"),
     )
 
     # Restore saved state into context
@@ -374,11 +488,16 @@ def load_game(req: LoadRequest):
     context["turn_count"] = ctx_data.get("turn_count", 0)
     context["seen_techniques"] = ctx_data.get("seen_techniques", [])
     context["characters"] = ctx_data.get("characters", [])
-    context["event_log"] = ctx_data.get("event_log", [])
+    event_log_restored = ctx_data.get("event_log", [])
+    context["event_log"] = event_log_restored
     if ctx_data.get("max_his_size") is not None:
         context["max_his_size"] = int(ctx_data["max_his_size"])
     if ctx_data.get("token_economy") and isinstance(ctx_data["token_economy"], dict):
         context["token_economy"] = ctx_data["token_economy"]
+    if isinstance(ctx_data.get("global_inventory"), list):
+        context["global_inventory"] = ctx_data["global_inventory"]
+    if isinstance(ctx_data.get("chrono"), dict):
+        context["chrono"] = ctx_data["chrono"]
 
     GAME_SESSION["context"] = context
     GAME_SESSION["turn_log"] = session_data.get("turn_log", [])
@@ -392,7 +511,11 @@ def load_game(req: LoadRequest):
         "scene": context["scene"],
         "turn_count": context["turn_count"],
         "turn_log": GAME_SESSION["turn_log"],
-        "config": state.config
+        "config": state.config,
+        "world_state": context.get("world_state") or "",
+        "event_log": event_log_restored,
+        "chrono": context.get("chrono") or {},
+        "global_inventory": context.get("global_inventory") or [],
     }
 
 
@@ -460,3 +583,60 @@ def add_universe_event(description: str, world: str = "jjk"):
     """Record a global event in the universe timeline."""
     record_global_event(world, description, session_id=GAME_SESSION.get("session_id"))
     return {"status": "recorded"}
+
+
+@app.get("/api/world_web")
+def get_world_web():
+    """
+    Lightweight world-web graph from current context + universe metadata.
+    """
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+    ctx = GAME_SESSION["context"]
+    sm = ctx.get("state_manager")
+    world = getattr(sm, "world_name", "jjk")
+    uni = get_universe_state(world)
+
+    chars = ctx.get("characters", []) or []
+    nodes = []
+    edges = []
+    seen = set()
+
+    scene_name = ctx.get("scene") or "Current scene"
+    nodes.append({"id": "scene:current", "label": scene_name, "kind": "scene"})
+    seen.add("scene:current")
+
+    for c in chars:
+        nm = c.get("name") or "Unknown"
+        cid = f"char:{nm.lower().replace(' ', '_')}"
+        if cid not in seen:
+            nodes.append({"id": cid, "label": nm, "kind": "character"})
+            seen.add(cid)
+        edges.append({"id": f"e:{cid}:scene", "source": cid, "target": "scene:current", "label": "present"})
+        rels = (c.get("state", {}).get("relationships") or {})
+        for target, status in rels.items():
+            tid = f"char:{str(target).lower().replace(' ', '_')}"
+            if tid not in seen:
+                nodes.append({"id": tid, "label": str(target), "kind": "character"})
+                seen.add(tid)
+            edges.append({
+                "id": f"e:{cid}:{tid}:{status}",
+                "source": cid,
+                "target": tid,
+                "label": str(status)[:48] or "relationship",
+            })
+
+    for i, ev in enumerate((uni.get("global_events") or [])[-20:]):
+        eid = f"event:{i}"
+        if isinstance(ev, dict):
+            label = str(ev.get("description") or "event")[:80]
+        else:
+            label = str(ev)[:80] if ev is not None else "event"
+        nodes.append({"id": eid, "label": label, "kind": "event"})
+        edges.append({"id": f"e:scene:{eid}", "source": "scene:current", "target": eid, "label": "timeline"})
+
+    return {
+        "world": world,
+        "nodes": nodes,
+        "edges": edges,
+    }

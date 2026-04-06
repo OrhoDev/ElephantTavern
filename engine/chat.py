@@ -8,18 +8,24 @@ try:
     from engine.context import (add_to_pinned, add_to_history,
                          build_prompt, build_decision_prompt, get_active_character,
                          save_session, load_session, unpin, SYSTEM_PROMPTS,
-                         _detect_tier, _update_seen_techniques, compile_system_prompt)
+                         _detect_tier, _update_seen_techniques, compile_system_prompt,
+                         record_narration_feedback, advance_chrono, should_surface_time)
     from engine.engine_local import ask as ask_local
     from engine import engine_groq, engine_local
     from engine.universe_manager import mark_character_dead
+    from engine.inventory import add_item, remove_item, ensure_state_inventory, format_inventory_for_prompt
+    from engine.narration_checks import run_post_narration_checks
 except ImportError:
     from context import (add_to_pinned, add_to_history,
                          build_prompt, build_decision_prompt, get_active_character,
                          save_session, load_session, unpin, SYSTEM_PROMPTS,
-                         _detect_tier, _update_seen_techniques, compile_system_prompt)
+                         _detect_tier, _update_seen_techniques, compile_system_prompt,
+                         record_narration_feedback, advance_chrono, should_surface_time)
     from engine_local import ask as ask_local
     import engine_groq, engine_local
     from universe_manager import mark_character_dead
+    from inventory import add_item, remove_item, ensure_state_inventory, format_inventory_for_prompt
+    from narration_checks import run_post_narration_checks
 
 
 def get_engine(context):
@@ -165,6 +171,37 @@ def _build_validation_rules(state, scene, user_input):
     return json.dumps(selected, sort_keys=True)
 
 
+def _parse_quoted_target_payload(rest: str):
+    """
+    Parse ``rest`` into (target_name, payload).
+
+    Supported forms:
+    - ``"Full Name" item text`` or ``"Full Name" "quoted item"``
+    - ``OneWordTarget item text`` (first token = target, rest = payload)
+    """
+    rest = (rest or "").strip()
+    if not rest:
+        return None, None
+    if not rest.startswith('"'):
+        parts = rest.split(None, 1)
+        if len(parts) == 2:
+            return parts[0], parts[1].strip().strip('"')
+        return None, None
+    end = rest.find('"', 1)
+    if end < 1:
+        return None, None
+    target = rest[1:end]
+    tail = rest[end + 1 :].strip()
+    if not tail:
+        return target, None
+    if tail.startswith('"'):
+        end2 = tail.find('"', 1)
+        if end2 > 0:
+            return target, tail[1:end2]
+        return target, tail[1:].strip()
+    return target, tail
+
+
 def process_turn(user_input, context):
     """Processes a single turn and returns a structured UI object."""
     state = context["state_manager"]
@@ -172,10 +209,13 @@ def process_turn(user_input, context):
     ask, validate = get_engine(context)  # Runtime dispatch — respects context["mode"]
     
     if user_input.startswith("/"):
-        handle_command(user_input, context, turn_events)
+        cmd_events = []
+        handle_command(user_input, context, cmd_events)
+        panels = [{"type": "system", "text": "Command Executed."}]
+        panels.extend(cmd_events)
         return {
             "scene": context["scene"],
-            "panels": [{"type": "system", "text": "Command Executed."}],
+            "panels": panels,
             "characters": context["characters"],
             "world_state": context["world_state"],
             "diagnostics": {
@@ -239,7 +279,11 @@ def process_turn(user_input, context):
         verdict, v_p, v_c, v_status = "VALID", 0, 0, ""
     else:
         verdict, v_p, v_c, v_status = validate(
-            user_input, world_rules_str, context["scene"], user_tech_summary
+            user_input,
+            world_rules_str,
+            context["scene"],
+            user_tech_summary,
+            context.get("user_character") or "",
         )
     turn_p_tokens += v_p
     turn_c_tokens += v_c
@@ -338,15 +382,20 @@ def process_turn(user_input, context):
     diagnostics["raw_response"] = response
     diagnostics["retrieval"] = context.get("_last_retrieval_debug", {})
     diagnostics["dialogue_bank"] = context.get("_last_dialogue_bank_debug", {})
+    np = diagnostics["narration_prompt"]
     diagnostics["prompt_blocks"] = {
-        "context_manifest": _extract_tag_block(diagnostics["narration_prompt"], "context_manifest"),
-        "logic_constraints": _extract_tag_block(diagnostics["narration_prompt"], "logic_constraints"),
-        "current_state": _extract_tag_block(diagnostics["narration_prompt"], "current_state"),
-        "active_entities": _extract_tag_block(diagnostics["narration_prompt"], "active_entities"),
-        "history": _extract_tag_block(diagnostics["narration_prompt"], "history"),
-        "user_action": _extract_tag_block(diagnostics["narration_prompt"], "user_action"),
-        "resolved_npc_actions": _extract_tag_block(diagnostics["narration_prompt"], "resolved_npc_actions"),
-        "ensemble_examples": _extract_tag_block(diagnostics["narration_prompt"], "ensemble_examples"),
+        "context_manifest": _extract_tag_block(np, "context_manifest"),
+        "world_context": _extract_tag_block(np, "world_context"),
+        "logic_constraints": _extract_tag_block(np, "logic_constraints"),
+        "session_snapshot": _extract_tag_block(np, "session_snapshot"),
+        "current_state": _extract_tag_block(np, "session_snapshot") or _extract_tag_block(np, "current_state"),
+        "active_entities": _extract_tag_block(np, "active_entities"),
+        "player_feedback": _extract_tag_block(np, "player_feedback"),
+        "history": _extract_tag_block(np, "history"),
+        "user_action": _extract_tag_block(np, "user_action"),
+        "turn_frame": _extract_tag_block(np, "turn_frame"),
+        "resolved_npc_actions": _extract_tag_block(np, "resolved_npc_actions"),
+        "ensemble_examples": _extract_tag_block(np, "ensemble_examples"),
     }
 
     # RAW OUTPUT LOGGING (Requested by USER)
@@ -425,6 +474,10 @@ def process_turn(user_input, context):
     final_output = re.sub(r"\[SYS_COMMAND:\s*.*?\]", "", final_output)
     final_output = re.sub(r"/(?:damage|heal|spawn|condition|dead)\s+[^\n<\[]+", "", final_output).strip()
 
+    rtc_checks = state.config.get("system_runtime", {}).get("post_narration_checks", {})
+    truth = run_post_narration_checks(final_output, context["characters"], rtc_checks)
+    diagnostics["truth_checks"] = truth
+
     # --- UI PANEL SLICER ---
     panels = [{"type": "user_action", "text": f"{context['user_character']}: {user_input}"}]
     
@@ -441,6 +494,12 @@ def process_turn(user_input, context):
 
     # Attach all the math/damage events to the bottom of the panels
     panels.extend(turn_events)
+
+    if truth.get("enabled") and not truth.get("ok"):
+        bits = []
+        for v in truth.get("violations", []):
+            bits.append(f"{v.get('character', '?')}: matched {v.get('match', '')!r} (state disallows this weapon class)")
+        panels.append({"type": "system", "text": "⚠ GROUNDING CHECK: " + " | ".join(bits)})
 
     _update_seen_techniques(user_input, context)
     add_to_history(context, user_input)
@@ -476,7 +535,17 @@ def process_turn(user_input, context):
                 "detail": evt["text"],
                 "timestamp": __import__("datetime").datetime.now().isoformat()
             })
-    
+
+    if truth.get("enabled") and not truth.get("ok"):
+        ts = __import__("datetime").datetime.now().isoformat()
+        for v in truth.get("violations", []):
+            event_log.append({
+                "turn": turn_num,
+                "type": "truth_violation",
+                "detail": f"{v.get('type', 'check')} · {v.get('character', '?')}: {v.get('match', '')}",
+                "timestamp": ts,
+            })
+
     # Cap event log at 500 entries
     context["event_log"] = event_log[-500:]
 
@@ -496,6 +565,25 @@ def process_turn(user_input, context):
             statuses[effect] -= 1
             if statuses[effect] <= 0: del statuses[effect]
 
+    context["_feedback_snapshot"] = {
+        "user_input": user_input,
+        "narration_text": final_output,
+    }
+
+    # Deterministic chrono tick after a completed turn.
+    before_time = dict(context.get("chrono") or {})
+    after_time = advance_chrono(context, turns=1)
+    use_time = should_surface_time(user_input, npc_decisions if "npc_decisions" in locals() else "", final_output)
+    diagnostics["chrono"] = {
+        "used_in_turn": use_time,
+        "before": before_time,
+        "after": dict(after_time or {}),
+    }
+    if use_time:
+        hh = int((after_time or {}).get("minutes", 0)) // 60
+        mm = int((after_time or {}).get("minutes", 0)) % 60
+        turn_events.append({"type": "system", "text": f"Clock: Day {(after_time or {}).get('day', 1)} · {hh:02d}:{mm:02d}"})
+
     # Send state to UI
     return {
         "scene": context["scene"],
@@ -509,6 +597,8 @@ def process_turn(user_input, context):
         "turn_count": context["turn_count"],
         "event_log": context.get("event_log", []),
         "diagnostics": diagnostics,
+        "chrono": context.get("chrono", {}),
+        "global_inventory": context.get("global_inventory", []),
     }
 
 
@@ -587,6 +677,171 @@ def handle_command(cmd_input, context, turn_events=None):
             if target:
                 target["state"].setdefault("status_effects", {})[effect_name] = duration
                 if turn_events is not None: turn_events.append({"type": "system", "text": f"{target['name']} afflicted with {effect_name} ({duration}T)"})
+    elif command == "/good":
+        snap = context.get("_feedback_snapshot") or {}
+        ui = snap.get("user_input") or ""
+        nar = (snap.get("narration_text") or "").strip()
+        world = getattr(state, "world_name", None) or "jjk"
+        if not nar:
+            if turn_events is not None:
+                turn_events.append({
+                    "type": "system",
+                    "text": "No narration to save — play a normal turn first, then /good.",
+                })
+        else:
+            record_narration_feedback(world, "good", ui, nar, rest)
+            if turn_events is not None:
+                turn_events.append({
+                    "type": "system",
+                    "text": "Saved liked style for this world (injected into prompts; not fine-tuning).",
+                })
+    elif command == "/bad":
+        snap = context.get("_feedback_snapshot") or {}
+        ui = snap.get("user_input") or ""
+        nar = (snap.get("narration_text") or "").strip()
+        world = getattr(state, "world_name", None) or "jjk"
+        if not nar:
+            if turn_events is not None:
+                turn_events.append({
+                    "type": "system",
+                    "text": "No narration to flag — play a normal turn first, then /bad.",
+                })
+        else:
+            record_narration_feedback(world, "bad", ui, nar, rest)
+            if turn_events is not None:
+                turn_events.append({
+                    "type": "system",
+                    "text": "Saved disliked pattern for this world (steers away in prompts; not fine-tuning).",
+                })
+    elif command == "/give":
+        target_name, item_payload = _parse_quoted_target_payload(rest)
+        if not target_name or not item_payload:
+            if turn_events is not None:
+                turn_events.append({
+                    "type": "system",
+                    "text": 'Usage: /give "Character Name" "Item name"  (or /give OneWordName Item name)',
+                })
+        else:
+            who = get_active_character(context, target_name)
+            if not who:
+                if turn_events is not None:
+                    turn_events.append({"type": "system", "text": f"No character in scene matching '{target_name}'."})
+            else:
+                add_item(who, item_payload)
+                if turn_events is not None:
+                    inv = format_inventory_for_prompt(who["state"]["inventory"], max_chars=300)
+                    turn_events.append({
+                        "type": "system",
+                        "text": f"GAVE to {who['name']}: {item_payload.strip()}. Inventory: {inv}",
+                    })
+    elif command == "/take":
+        target_name, spec = _parse_quoted_target_payload(rest)
+        if not target_name or not spec:
+            if turn_events is not None:
+                turn_events.append({
+                    "type": "system",
+                    "text": 'Usage: /take "Character Name" item_id_or_name  (match is case-insensitive)',
+                })
+        else:
+            who = get_active_character(context, target_name)
+            if not who:
+                if turn_events is not None:
+                    turn_events.append({"type": "system", "text": f"No character in scene matching '{target_name}'."})
+            else:
+                n, snap = remove_item(who, spec)
+                if n <= 0:
+                    if turn_events is not None:
+                        turn_events.append({
+                            "type": "system",
+                            "text": f"No stack matched '{spec}' on {who['name']} (use /inv to see ids and names).",
+                        })
+                else:
+                    if turn_events is not None:
+                        label = (snap or {}).get("name") or spec
+                        inv = format_inventory_for_prompt(who["state"]["inventory"], max_chars=300)
+                        turn_events.append({
+                            "type": "system",
+                            "text": f"TOOK ×{n} {label} from {who['name']}. Inventory: {inv}",
+                        })
+    elif command == "/inv":
+        q = rest.strip().strip('"')
+        if not q:
+            lines = []
+            for c in context["characters"]:
+                ensure_state_inventory(c)
+                inv = format_inventory_for_prompt(c["state"]["inventory"], max_chars=400)
+                lines.append(f"{c['name']}: {inv}")
+            msg = "\n".join(lines) if lines else "No characters in scene."
+            if turn_events is not None:
+                turn_events.append({"type": "system", "text": msg})
+        else:
+            who = get_active_character(context, q)
+            if not who:
+                if turn_events is not None:
+                    turn_events.append({"type": "system", "text": f"No character in scene matching '{q}'."})
+            else:
+                ensure_state_inventory(who)
+                inv = format_inventory_for_prompt(who["state"]["inventory"], max_chars=500)
+                if turn_events is not None:
+                    turn_events.append({"type": "system", "text": f"{who['name']}: {inv}"})
+    elif command == "/ginv":
+        inv = context.setdefault("global_inventory", [])
+        if not inv:
+            msg = "Global inventory is empty."
+        else:
+            parts = []
+            for it in inv:
+                if isinstance(it, dict):
+                    name = str(it.get("name") or it.get("id") or "?")
+                    qty = int(it.get("qty", 1) or 1)
+                    parts.append(f"{name} ×{qty}" if qty != 1 else name)
+                else:
+                    parts.append(str(it))
+            msg = "Global inventory: " + ", ".join(parts[:30])
+        if turn_events is not None:
+            turn_events.append({"type": "system", "text": msg})
+    elif command == "/gadd":
+        item_name = rest.strip().strip('"')
+        if not item_name:
+            if turn_events is not None:
+                turn_events.append({"type": "system", "text": 'Usage: /gadd "Item name"'})
+        else:
+            inv = context.setdefault("global_inventory", [])
+            matched = None
+            for it in inv:
+                if isinstance(it, dict) and str(it.get("name", "")).lower() == item_name.lower():
+                    matched = it
+                    break
+            if matched:
+                matched["qty"] = int(matched.get("qty", 1) or 1) + 1
+            else:
+                inv.append({"id": item_name.lower().replace(" ", "_")[:64], "name": item_name, "qty": 1})
+            if turn_events is not None:
+                turn_events.append({"type": "system", "text": f"Added to global inventory: {item_name}"})
+    elif command == "/guse":
+        item_name = rest.strip().strip('"')
+        if not item_name:
+            if turn_events is not None:
+                turn_events.append({"type": "system", "text": 'Usage: /guse "Item name"'})
+        else:
+            inv = context.setdefault("global_inventory", [])
+            idx = -1
+            for i, it in enumerate(inv):
+                if isinstance(it, dict) and str(it.get("name", "")).lower() == item_name.lower():
+                    idx = i
+                    break
+            if idx < 0:
+                if turn_events is not None:
+                    turn_events.append({"type": "system", "text": f"Global inventory has no '{item_name}'."})
+            else:
+                it = inv[idx]
+                qty = int(it.get("qty", 1) or 1) - 1
+                if qty <= 0:
+                    inv.pop(idx)
+                else:
+                    it["qty"] = qty
+                if turn_events is not None:
+                    turn_events.append({"type": "system", "text": f"Used global item: {item_name}"})
 
 
 # --- TERMINAL WRAPPER (Preserves your CLI functionality!) ---

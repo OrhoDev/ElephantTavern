@@ -169,19 +169,18 @@ export default function AuthoringPanel({ apiBase, worldName, setWorldName, onRos
 
     const core = (
         <>
-            {msg && <div style={{ color: '#8fd3a8', fontSize: '0.7rem', marginBottom: '0.5rem' }}>{msg}</div>}
-            {err && <div style={{ color: '#f88', fontSize: '0.7rem', marginBottom: '0.5rem' }}>{err}</div>}
+            {msg && <div className="authoring-flash authoring-flash--ok">{msg}</div>}
+            {err && <div className="authoring-flash authoring-flash--err">{err}</div>}
 
             <div style={{ display: 'flex', gap: '0.35rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
                 {['world', 'character', 'techniques'].map((t) => (
                     <button
                         key={t}
                         type="button"
-                        className={`btn-knt ${tab === t ? '' : ''}`}
+                        className={`btn-knt authoring-tab ${tab === t ? 'authoring-tab--active' : ''}`}
                         onClick={() => setTab(t)}
                         style={{
-                            opacity: tab === t ? 1 : 0.55,
-                            fontSize: '0.65rem',
+                            opacity: tab === t ? 1 : 0.65,
                             textTransform: 'uppercase',
                             letterSpacing: '0.06em',
                         }}

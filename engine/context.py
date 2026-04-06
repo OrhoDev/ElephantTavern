@@ -4,11 +4,43 @@ from pathlib import Path
 from typing import Optional
 import yaml
 
+try:
+    from engine.session_store import (
+        add_narration_feedback,
+        delete_legacy_json_file,
+        delete_session as db_delete_session,
+        import_legacy_json_files,
+        list_sessions_meta,
+        load_legacy_json_file,
+        load_session as db_load_session,
+        persist_session,
+        recent_bad_feedback_notes,
+        recent_good_feedback_excerpts,
+    )
+except ImportError:
+    from session_store import (
+        add_narration_feedback,
+        delete_legacy_json_file,
+        delete_session as db_delete_session,
+        import_legacy_json_files,
+        list_sessions_meta,
+        load_legacy_json_file,
+        load_session as db_load_session,
+        persist_session,
+        recent_bad_feedback_notes,
+        recent_good_feedback_excerpts,
+    )
+
+try:
+    from engine.inventory import ensure_state_inventory, format_inventory_for_prompt
+except ImportError:
+    from inventory import ensure_state_inventory, format_inventory_for_prompt
+
 
 BASE = Path(__file__).parent.parent
 
 # Bumped when user-message layout changes (diagnostics / cache behavior).
-ENGINE_USER_PROMPT_FORMAT = "2026.04"
+ENGINE_USER_PROMPT_FORMAT = "2026.05"
 
 # Presets reduce prompt/output size for free-tier API limits. Override any key in
 # config system_runtime.token_economy (merged on top of the chosen preset).
@@ -76,15 +108,14 @@ def _output_contract_narration() -> str:
 You MUST respond using this exact XML schema and no additional wrapper text:
 
 <analysis>
-- Intent:
-- Technique/Action validation:
-- Physics/State check:
-- Dialogue Plan:
-- Final Verdict: [VALID / INVALID]
+- Intent: (what the player aimed to do)
+- Abilities/techniques involved: (none, or names from context only)
+- NPC beat plan: (who does or says what — must follow <resolved_npc_actions> when present)
 </analysis>
 
 <narration>
-Write only scene results and NPC reactions according to active protocol.
+Write only scene results and NPC reactions according to active protocol. Never put words in the player character's mouth; they already spoke in <user_action>.
+Props and weapons must match each NPC's **Inventory** and **Appearance** in <active_entities> — if <history> mentions gear that contradicts them, ignore the history and follow Inventory + Appearance.
 </narration>
 </output_contract>"""
 
@@ -177,6 +208,8 @@ def create_context(
     scene="",
     mode="api",
     token_economy_preset: Optional[str] = None,
+    rp_style: str = "balanced",
+    use_inventory: Optional[bool] = None,
 ):
     system = SYSTEM_PROMPTS.get(mode, SYSTEM_PROMPTS.get("api"))
     
@@ -195,6 +228,19 @@ def create_context(
     max_hist = token_economy.get("max_history_turns")
     max_his_size = int(max_hist) if max_hist is not None else 5
     
+    runtime_cfg = (config.get("system_runtime") or {})
+    chrono_cfg = runtime_cfg.get("chrono_tracker") or {}
+    start_minutes = int(chrono_cfg.get("start_minutes", 9 * 60))
+    day_start = int(chrono_cfg.get("start_day", 1))
+
+    if use_inventory is None:
+        # Romance / slice style defaults to lower mechanical friction.
+        use_inventory = rp_style not in {"romance", "slice", "slice_of_life"}
+
+    global_inv_seed = runtime_cfg.get("global_inventory") or []
+    if not isinstance(global_inv_seed, list):
+        global_inv_seed = []
+
     return {
         "state_manager": state_manager,
         "system": system,
@@ -211,6 +257,16 @@ def create_context(
         "turn_count": 0,
         "event_log": [],
         "token_economy": token_economy,
+        "rp_style": rp_style,
+        "use_inventory": bool(use_inventory),
+        "global_inventory": list(global_inv_seed),
+        "chrono": {
+            "enabled": bool(chrono_cfg.get("enabled", True)),
+            "minutes_per_turn": int(chrono_cfg.get("minutes_per_turn", 5)),
+            "day": day_start,
+            "minutes": max(0, min(24 * 60 - 1, start_minutes)),
+            "last_tick_turn": 0,
+        },
     }
 
 def add_to_history(context, message):
@@ -223,6 +279,44 @@ def add_to_pinned(context, message):
 
 def unpin(context, message):
     context["important"].remove(message)
+
+
+def _format_clock(minutes: int) -> str:
+    m = int(minutes) % (24 * 60)
+    hh = m // 60
+    mm = m % 60
+    return f"{hh:02d}:{mm:02d}"
+
+
+def advance_chrono(context, turns: int = 1) -> dict:
+    """
+    Deterministic chrono tick. Called once per completed turn.
+    """
+    ch = context.setdefault("chrono", {})
+    if not ch.get("enabled", False):
+        return ch
+    per_turn = int(ch.get("minutes_per_turn", 5))
+    add = max(0, int(turns)) * max(0, per_turn)
+    cur = int(ch.get("minutes", 0)) + add
+    day = int(ch.get("day", 1))
+    while cur >= 24 * 60:
+        cur -= 24 * 60
+        day += 1
+    ch["minutes"] = cur
+    ch["day"] = day
+    return ch
+
+
+_TIME_HINT_TOKENS = {
+    "time", "clock", "noon", "midnight", "sunrise", "sunset", "morning", "evening",
+    "night", "tomorrow", "today", "yesterday", "later", "schedule", "appointment",
+    "train", "bus", "deadline", "curfew", "open", "closed",
+}
+
+
+def should_surface_time(user_input: str, npc_decisions: str = "", narration: str = "") -> bool:
+    blob = f"{user_input} {npc_decisions} {narration}".lower()
+    return any(tok in blob for tok in _TIME_HINT_TOKENS)
 
 SAVES_DIR = BASE / "saves"
 SAVES_DIR.mkdir(exist_ok=True)
@@ -268,65 +362,68 @@ def save_session(context, session_id=None, label=None, turn_log=None):
         "context": save_data,
         "turn_log": turn_log or []
     }
-    
-    filepath = SAVES_DIR / f"{session_id}.json"
-    
-    # Preserve created_at if updating existing session
-    if filepath.exists():
-        try:
-            with open(filepath, "r", encoding="utf-8") as f:
-                old = json.load(f)
-                session["metadata"]["created_at"] = old.get("metadata", {}).get("created_at", session["metadata"]["created_at"])
-        except Exception:
-            pass
-    
-    with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(session, f, indent=2, default=str)
-    
+
+    old = db_load_session(session_id) if session_id else None
+    if not old:
+        old = load_legacy_json_file(session_id) if session_id else None
+    if old and (old.get("metadata") or {}).get("created_at"):
+        session["metadata"]["created_at"] = old["metadata"]["created_at"]
+
+    persist_session(session)
     return session_id
 
+
 def load_session(session_id):
-    filepath = SAVES_DIR / f"{session_id}.json"
-    if not filepath.exists():
-        return None
-    with open(filepath, "r", encoding="utf-8") as f:
-        return json.load(f)
+    data = db_load_session(session_id)
+    if data is not None:
+        return data
+    return load_legacy_json_file(session_id)
+
 
 def list_sessions():
-    sessions = []
-    for f in sorted(SAVES_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+    """Merge SQLite sessions with any legacy JSON not yet imported (import runs on API startup)."""
+    by_id = {}
+    for meta in list_sessions_meta():
+        sid = meta.get("session_id")
+        if sid:
+            by_id[sid] = meta
+    for fp in sorted(SAVES_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
         try:
-            with open(f, "r", encoding="utf-8") as fp:
-                data = json.load(fp)
-                meta = data.get("metadata", {})
-                meta["turn_log_count"] = len(data.get("turn_log", []))
-                sessions.append(meta)
+            with open(fp, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            sid = (data.get("metadata") or {}).get("session_id")
+            if not sid or sid in by_id:
+                continue
+            meta = data.get("metadata", {})
+            meta["turn_log_count"] = len(data.get("turn_log", []))
+            meta.setdefault("session_id", sid)
+            by_id[sid] = meta
         except Exception:
             continue
-    return sessions
+    return sorted(
+        by_id.values(),
+        key=lambda m: m.get("updated_at") or m.get("created_at") or "",
+        reverse=True,
+    )
+
 
 def delete_session(session_id):
-    filepath = SAVES_DIR / f"{session_id}.json"
-    if filepath.exists():
-        filepath.unlink()
-        return True
-    return False
+    had_json = (SAVES_DIR / f"{session_id}.json").is_file()
+    ok = db_delete_session(session_id)
+    delete_legacy_json_file(session_id)
+    return ok or had_json
 
 
 def export_session(session_id):
     """Package a saved session for download/export."""
-    filepath = SAVES_DIR / f"{session_id}.json"
-    if not filepath.exists():
+    data = load_session(session_id)
+    if not data:
         return None
-    with open(filepath, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    
-    # Add export metadata
     data["export_info"] = {
         "exported_at": __import__("datetime").datetime.now().isoformat(),
         "engine": "ElephantTavern",
-        "format_version": "1.0",
-        "save_path": str(filepath),
+        "format_version": "1.1",
+        "storage": "sqlite",
     }
     return data
 
@@ -340,14 +437,14 @@ def import_session(session_data):
         session_id = f"imported_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
         meta["session_id"] = session_id
         session_data["metadata"] = meta
-    
-    # Strip export_info before saving
     session_data.pop("export_info", None)
-    
-    filepath = SAVES_DIR / f"{session_id}.json"
-    with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(session_data, f, indent=2, default=str)
+    persist_session(session_data)
     return session_id
+
+
+def record_narration_feedback(world: str, sentiment: str, user_input: str, narration: str, note: str = "") -> int:
+    """Persist /good or /bad preference (not model training — prompt steering only)."""
+    return add_narration_feedback(world, sentiment, user_input, narration, note)
 
 
 def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_pruned: bool = False):
@@ -394,6 +491,20 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
 
     extra = ("\n" + "\n".join(profile_bits)) if profile_bits else ""
 
+    use_inventory = bool(ctx.get("use_inventory", True))
+    rp_style = str(ctx.get("rp_style") or "balanced").strip().lower()
+    inventory_enabled = use_inventory and rp_style not in {"romance", "slice", "slice_of_life"}
+    inv_full = (
+        format_inventory_for_prompt(character.get("state", {}).get("inventory") or [], max_chars=320)
+        if inventory_enabled
+        else "suppressed for this RP style"
+    )
+    inv_pruned = (
+        format_inventory_for_prompt(character.get("state", {}).get("inventory") or [], max_chars=200)
+        if inventory_enabled
+        else "suppressed for this RP style"
+    )
+
     if turn_count == 0 and not force_pruned:
         # Full profile on init turn
         appearance = character.get('appearance', 'none')
@@ -402,6 +513,7 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
         speech = character.get('speech_style', 'none')
         return f"""## {character['name']}{extra}
 **Appearance:** {appearance}
+**Inventory:** {inv_full}
 **Goals:** {goals}
 **Psychology:** {psychology}
 **Speech Style:** {speech}
@@ -411,8 +523,15 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
 **Form:** {form}
 **Stats:** {stats}{tmpl_block}"""
     else:
-        # Pruned profile for subsequent turns
+        # Pruned profile — keep Appearance + combat summary every turn so the model cannot "forget" gear.
+        appearance = character.get("appearance", "none")
+        combat_b = (character.get("combat_behavior") or "none").strip()
+        if len(combat_b) > 240:
+            combat_b = combat_b[:237].rstrip() + "…"
         return f"""## {character['name']}
+**Appearance:** {appearance}
+**Inventory:** {inv_pruned}
+**Combat behavior:** {combat_b}
 **Base Techniques:** {base_techniques}
 **Unlocked Techniques:** {unlocked_techniques}
 **Conditions:** {condition_text}
@@ -592,6 +711,47 @@ def _dialogue_bank_active_ids(scene_npcs, roster_chars):
     return list(ids)
 
 
+def _chrono_prompt_block(context, user_input: str, npc_decisions: str) -> str:
+    ch = context.get("chrono") or {}
+    if not ch.get("enabled", False):
+        return ""
+    if not should_surface_time(user_input, npc_decisions, ""):
+        return ""
+    day = int(ch.get("day", 1))
+    minutes = int(ch.get("minutes", 0))
+    return f"""<chrono>
+Day: {day}
+Time: {_format_clock(minutes)}
+Use this only when timing matters for narrative accuracy (appointments, day/night, opening hours, urgency).
+</chrono>
+"""
+
+
+def _global_inventory_prompt_block(context) -> str:
+    if not bool(context.get("use_inventory", True)):
+        return ""
+    rp_style = str(context.get("rp_style") or "balanced").strip().lower()
+    if rp_style in {"romance", "slice", "slice_of_life"}:
+        return ""
+    inv = context.get("global_inventory") or []
+    if not inv:
+        rendered = "none"
+    else:
+        parts = []
+        for it in inv[:30]:
+            if isinstance(it, dict):
+                nm = str(it.get("name") or it.get("id") or "?")
+                qty = int(it.get("qty", 1) or 1)
+                parts.append(f"{nm} ×{qty}" if qty != 1 else nm)
+            else:
+                parts.append(str(it))
+        rendered = ", ".join(parts) if parts else "none"
+    return f"""<global_inventory>
+{rendered}
+</global_inventory>
+"""
+
+
 def build_prompt(context, user_input, npc_decisions="", tier=None):
     state = context["state_manager"]
     active = context["characters"]
@@ -604,6 +764,8 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     tech_cap_i = int(tech_cap) if tech_cap is not None else None
 
     turn_count = context.get("turn_count", 0)
+    for c in active_sorted:
+        ensure_state_inventory(c)
     char_text = "\n\n".join(
         [_char_to_narrator_block(c, turn_count, context, force_pruned=force_pruned) for c in active_sorted]
     )
@@ -732,54 +894,89 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
 
     world_name = getattr(state, "world_name", "") or ""
     user_cn = context.get("user_character", "") or ""
+
+    good_lines = recent_good_feedback_excerpts(world_name, limit=3)
+    bad_lines = recent_bad_feedback_notes(world_name, limit=2)
+    feedback_block = ""
+    if good_lines or bad_lines:
+        fb_chunks = []
+        if good_lines:
+            fb_chunks.append(
+                "PLAYER-LIKED SNIPPETS (match energy and voice; do not copy verbatim):\n" + "\n---\n".join(good_lines)
+            )
+        if bad_lines:
+            fb_chunks.append(
+                "PLAYER-DISLIKED PATTERNS (avoid):\n" + "\n---\n".join(bad_lines)
+            )
+        feedback_block = "<player_feedback>\n" + "\n\n".join(fb_chunks) + "\n</player_feedback>\n\n"
+
+    # Cache-friendly order: large stable slices first (rules + cast), volatile session + history last,
+    # turn-specific tail at the very end (so growing history does not shift earlier prefixes).
     manifest = f"""<context_manifest>
 format={ENGINE_USER_PROMPT_FORMAT}
 world={world_name}
-turn={turn_count}
 user_character={user_cn}
 </context_manifest>
 
 """
 
-    return f"""{manifest}<logic_constraints>
-{mechanics_block}
-</logic_constraints>
+    hist = chr(10).join(context["history"][-context["max_his_size"] :]) or "No previous actions."
+    chrono_block = _chrono_prompt_block(context, user_input, npc_decisions)
+    global_inv_block = _global_inventory_prompt_block(context)
+    rp_style = str(context.get("rp_style") or "balanced").strip().lower()
+    style_hint = (
+        "Prioritize emotional continuity and interpersonal detail; use mechanics only when explicitly relevant."
+        if rp_style in {"romance", "slice", "slice_of_life"}
+        else "Balance narrative flow with mechanics when relevant."
+    )
 
-<current_state>
+    return f"""{manifest}<world_context>
 # WORLD RULES
 {world_text}
-
-# WORLD STATE
-{context['world_state'] or 'Nominal'}
-
-# CURRENT SCENE
-{context['scene']}
-</current_state>
+</world_context>
 
 <active_entities>
 {char_text}
 
 {combat_status_text}
 </active_entities>
-{pinned_text}
+
+<logic_constraints>
+{mechanics_block}
+</logic_constraints>
+
+<session_snapshot>
+# WORLD STATE
+{context['world_state'] or 'Nominal'}
+
+# CURRENT SCENE
+{context['scene']}
+</session_snapshot>
+{chrono_block}{global_inv_block}
+{feedback_block}{pinned_text}
 <history>
-{chr(10).join(context['history'][-context['max_his_size']:]) or 'No previous actions.'}
+{hist}
 </history>
 
+<turn_frame>
+turn={turn_count}
+rp_style={rp_style}
 <user_action>
 {context['user_character']}: "{user_input}"
 </user_action>
 
-{resolved_block}
-{ensemble_block}
+{resolved_block}{ensemble_block}
 
 [DIRECTIVE: RESOLVE STATE]
 ALLOWED TO ACT/SPEAK: {npc_string}
 FORBIDDEN TO ACT/SPEAK: {context['user_character']}
 
-1. Plan the exact dialogue for {npc_string} in the <analysis> block under 'Dialogue Plan'.
-2. Execute that dialogue in the <narration> block.
-3. If damage is 0, DO NOT output a /damage command.
-4. Ensure no 'Forbidden Constructs' appear in the prose.
+1. NPC lines must respond to the player's actual words in <user_action> and each NPC's psychology/goals — not generic interchangeable banter.
+2. Plan NPC beats under 'NPC beat plan' in <analysis>; execute in <narration>. If <resolved_npc_actions> is present, follow it for who says/does what.
+3. **Gear lock:** Use only props listed in each NPC's **Inventory** and **Appearance** (and innate techniques). Do not invent carried items; do not copy mistaken props from <history> if they contradict Inventory or Appearance.
+4. If damage is 0, DO NOT output a /damage command.
+5. Ensure no 'Forbidden Constructs' appear in the prose.
+6. Style intent: {style_hint}
 Start immediately with <analysis>.
+</turn_frame>
 """

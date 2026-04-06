@@ -1,13 +1,15 @@
-import { useState, useEffect, useRef } from 'react';
-import HUD from './components/HUD';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import MangaPage from './components/MangaPage';
-import HistoryPanel from './components/hud/HistoryPanel';
 import RegularTurn from './components/RegularTurn';
-import SystemsView from './components/SystemsView';
 import SetupHub from './setup/SetupHub';
 import SetupNewRun from './setup/SetupNewRun';
 import SetupSessionsScreen from './setup/SetupSessionsScreen';
 import SetupWorldBuilderScreen from './setup/SetupWorldBuilderScreen';
+import AnalystPulse from './components/AnalystPulse';
+import AdvancedPanel, { loadDirectStatPref, loadPlayMood, persistPlayMood } from './components/play/AdvancedPanel';
+import CharacterCard from './components/hud/CharacterCard';
+import { buildMemoryFacts } from './utils/memoryFacts';
+import WorldGraph from './components/WorldGraph';
 
 const API_BASE = 'http://127.0.0.1:8000';
 
@@ -41,9 +43,15 @@ export default function App() {
     const [historyOpen, setHistoryOpen] = useState(true);
     const [hudOpen, setHudOpen] = useState(true);
     const [eventLog, setEventLog] = useState([]);
-    const [debugOpen, setDebugOpen] = useState(false);
     const [lastDiagnostics, setLastDiagnostics] = useState(null);
-    const [fontMode, setFontMode] = useState('jjk');
+    /** Top-level play screen: browser-style tab, not a modal */
+    const [playTopTab, setPlayTopTab] = useState('chat');
+    const [leftDrawerPanel, setLeftDrawerPanel] = useState(null); // characters | notes
+    const [rightDrawerPanel, setRightDrawerPanel] = useState(null); // engine | context | graph
+    const [worldWeb, setWorldWeb] = useState({ loading: false, error: '', nodes: [], edges: [] });
+    const [directStatEdit, setDirectStatEdit] = useState(() => loadDirectStatPref());
+    const [visualMood, setVisualMood] = useState(() => loadPlayMood());
+    const [fontMode, setFontMode] = useState('neutral');
     const [viewMode, setViewMode] = useState('panels');
     const [rosterNonce, setRosterNonce] = useState(0);
     const [setupRoute, setSetupRoute] = useState('hub');
@@ -56,6 +64,10 @@ export default function App() {
             return 'off';
         }
     });
+    const [rpStyle, setRpStyle] = useState('balanced');
+    const [useInventory, setUseInventory] = useState(true);
+    const [chronoState, setChronoState] = useState(null);
+    const [globalInventory, setGlobalInventory] = useState([]);
 
     useEffect(() => {
         try {
@@ -64,6 +76,56 @@ export default function App() {
             /* ignore */
         }
     }, [tokenEconomyPreset]);
+
+    useEffect(() => {
+        if (isSetup) document.body.setAttribute('data-ui-theme', 'accuracy');
+        else document.body.removeAttribute('data-ui-theme');
+    }, [isSetup]);
+
+    useEffect(() => {
+        document.body.setAttribute('data-play-mood', visualMood);
+        persistPlayMood(visualMood);
+    }, [visualMood]);
+
+    useEffect(() => {
+        setViewMode((v) => (v === 'systems' ? 'panels' : v));
+    }, []);
+
+    useEffect(() => {
+        if (playTopTab !== 'settings') return;
+        const onKey = (e) => {
+            if (e.key === 'Escape') setPlayTopTab('chat');
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [playTopTab]);
+
+    const jumpToEngineTurn = useCallback((engineTurn) => {
+        if (engineTurn == null) return;
+        const idx = turns.findIndex((t) => (t.turn_count ?? t.turn) === engineTurn);
+        if (idx < 0) return;
+        const el = document.getElementById(`et-turn-${idx}`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        setFlashTurnIdx(idx);
+        if (flashTurnTimerRef.current) window.clearTimeout(flashTurnTimerRef.current);
+        flashTurnTimerRef.current = window.setTimeout(() => setFlashTurnIdx(null), 1200);
+    }, [turns]);
+
+    const patchCharacter = useCallback(async (payload) => {
+        try {
+            const res = await fetch(`${API_BASE}/api/context/patch_character`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            if (!res.ok) return;
+            const d = await res.json();
+            if (d.characters) setCharacters(d.characters);
+            if (typeof d.world_state === 'string') setWorldState(d.world_state);
+        } catch {
+            /* ignore */
+        }
+    }, []);
     const [showCommandHelp, setShowCommandHelp] = useState(false);
     const [filteredCommands, setFilteredCommands] = useState([]);
     const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
@@ -79,6 +141,9 @@ export default function App() {
     const audioRef = useRef(null);
 
     const scrollRef = useRef(null);
+    const flashTurnTimerRef = useRef(null);
+    const [worldState, setWorldState] = useState('');
+    const [flashTurnIdx, setFlashTurnIdx] = useState(null);
 
     // Available slash commands
     const slashCommands = [
@@ -88,7 +153,57 @@ export default function App() {
         { command: '/condition', description: 'Apply status effect', syntax: '/condition "effect" duration character' },
         { command: '/remove', description: 'Remove character from scene', syntax: '/remove character' },
         { command: '/dead', description: 'Remove character from scene', syntax: '/dead character' },
+        { command: '/good', description: 'Save last narration as preferred style (this world)', syntax: '/good optional note' },
+        { command: '/bad', description: 'Flag last narration as unwanted pattern', syntax: '/bad optional note' },
+        { command: '/give', description: 'Add item to a character’s runtime inventory', syntax: '/give "Character Name" "Item name"' },
+        { command: '/take', description: 'Remove item stack (by id or name) from a character', syntax: '/take "Character Name" item_id_or_name' },
+        { command: '/inv', description: 'List inventories (all in scene, or one character)', syntax: '/inv  or  /inv CharacterName' },
+        { command: '/ginv', description: 'List global inventory', syntax: '/ginv' },
+        { command: '/gadd', description: 'Add item to global inventory', syntax: '/gadd "Item name"' },
+        { command: '/guse', description: 'Use/remove one global item', syntax: '/guse "Item name"' },
     ];
+
+    const memoryFacts = useMemo(
+        () => buildMemoryFacts({ worldState, eventLog, characters }),
+        [worldState, eventLog, characters],
+    );
+    const playerCharacter = useMemo(
+        () => characters.find((c) => (c.name || '').toLowerCase() === (userChar || '').toLowerCase()) || null,
+        [characters, userChar],
+    );
+    const npcCharacters = useMemo(
+        () => characters.filter((c) => (c.name || '').toLowerCase() !== (userChar || '').toLowerCase()),
+        [characters, userChar],
+    );
+
+    const toggleLeftPanel = (panelId) => {
+        setLeftDrawerPanel((prev) => (prev === panelId ? null : panelId));
+    };
+
+    const toggleRightPanel = (panelId) => {
+        setRightDrawerPanel((prev) => (prev === panelId ? null : panelId));
+    };
+
+    const fetchWorldWeb = useCallback(async () => {
+        try {
+            setWorldWeb((w) => ({ ...w, loading: true, error: '' }));
+            const res = await fetch(`${API_BASE}/api/world_web`);
+            const data = await res.json();
+            if (!res.ok) throw new Error(data?.detail || 'Failed to load world web');
+            setWorldWeb({
+                loading: false,
+                error: '',
+                nodes: Array.isArray(data.nodes) ? data.nodes : [],
+                edges: Array.isArray(data.edges) ? data.edges : [],
+            });
+        } catch (err) {
+            setWorldWeb({ loading: false, error: String(err), nodes: [], edges: [] });
+        }
+    }, []);
+
+    useEffect(() => {
+        if (playTopTab === 'graph') fetchWorldWeb();
+    }, [playTopTab, fetchWorldWeb]);
 
     // Handle input changes with autocomplete
     const handleInputChange = (e) => {
@@ -125,7 +240,7 @@ export default function App() {
                     setParameterSuggestions(filteredChars);
                     setShowParamSuggestions(true);
                 } 
-                else if (command === '/damage' || command === '/heal' || command === '/remove' || command === '/dead') {
+                else if (command === '/damage' || command === '/heal' || command === '/remove' || command === '/dead' || command === '/give' || command === '/take' || command === '/inv') {
                     // Show current characters in scene for damage/heal/remove/dead
                     const currentChars = characters.map(char => char.name);
                     const filteredChars = currentChars.filter(name => 
@@ -372,6 +487,8 @@ export default function App() {
                         tokenEconomyPreset && tokenEconomyPreset !== 'off'
                             ? tokenEconomyPreset
                             : null,
+                    rp_style: rpStyle,
+                    use_inventory: useInventory,
                 }),
                 signal: AbortSignal.timeout(120000),
             });
@@ -380,6 +497,10 @@ export default function App() {
                 if (d.characters) setCharacters(d.characters);
                 if (d.config) setWorldConfig(d.config);
                 if (d.turn_count !== undefined) setTurnCount(d.turn_count);
+                if (typeof d.world_state === 'string') setWorldState(d.world_state);
+                else setWorldState('');
+                setChronoState(d.chrono || null);
+                setGlobalInventory(Array.isArray(d.global_inventory) ? d.global_inventory : []);
                 entered = true;
             } else {
                 console.warn('Init failed:', res.status, await res.text().catch(() => ''));
@@ -416,6 +537,8 @@ export default function App() {
             console.log('[ElephantTavern] turn response:', JSON.stringify(data, null, 2));
             if (data.error) { setTurns(prev => [...prev, { isError: true, text: data.error }]); }
             else {
+                if (data.chrono) setChronoState(data.chrono);
+                if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
                 // Check if this was a command execution
                 const isCommand = cur.startsWith('/');
                 const turnData = { ...data };
@@ -432,6 +555,7 @@ export default function App() {
                 if (data.turn_count !== undefined) setTurnCount(data.turn_count);
                 if (data.session_id) setSessionId(data.session_id);
                 if (data.event_log) setEventLog(data.event_log);
+                if (typeof data.world_state === 'string') setWorldState(data.world_state);
 
                 // Append to local turn log for history search
                 setTurnLog(prev => [...prev, {
@@ -507,6 +631,10 @@ export default function App() {
                 setTurnCount(data.turn_count || 0);
                 setSessionId(sid);
                 setTurnLog(data.turn_log || []);
+                setWorldState(typeof data.world_state === 'string' ? data.world_state : '');
+                if (Array.isArray(data.event_log)) setEventLog(data.event_log);
+                if (data.chrono) setChronoState(data.chrono);
+                if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
                 if (data.config) setWorldConfig(data.config);
                 setWorldName(data.metadata?.world || 'jjk');
                 setUserChar(data.metadata?.user_character || '');
@@ -649,6 +777,10 @@ export default function App() {
                     setFontMode={setFontMode}
                     tokenEconomyPreset={tokenEconomyPreset}
                     setTokenEconomyPreset={setTokenEconomyPreset}
+                    rpStyle={rpStyle}
+                    setRpStyle={setRpStyle}
+                    useInventory={useInventory}
+                    setUseInventory={setUseInventory}
                 />
             );
         }
@@ -687,139 +819,281 @@ export default function App() {
     }
 
     return (
-        <div style={{ display: 'flex', width: '100%', height: '100vh', background: 'var(--BG)', position: 'relative', overflow: 'hidden' }}>
+        <div className="app-shell app-shell--play">
             <audio ref={audioRef} loop />
-            <HUD
-                isOpen={hudOpen}
-                characters={characters}
-                scene={scene}
-                isMuted={isMuted}
-                setIsMuted={setIsMuted}
-                tracks={tracks}
-                currentTrack={currentTrack}
-                setCurrentTrack={setCurrentTrack}
-                isDemoMode={isDemoMode}
-                smartBgm={smartBgm}
-                setSmartBgm={setSmartBgm}
-                fontMode={fontMode}
-                setFontMode={setFontMode}
-                viewMode={viewMode}
-                setViewMode={setViewMode}
-                apiStatus={apiStatus}
-                worldConfig={worldConfig}
-                turnCount={turnCount}
-                onHistoryToggle={() => setHistoryOpen(!historyOpen)}
-                sessionId={sessionId}
-            />
-
-            <div className="pullbar" onClick={() => setHudOpen(!hudOpen)} title={hudOpen ? "Collapse HUD" : "Expand HUD"}>
-                <div className="pullbar-pattern" />
-                <span className="pb-icon">{hudOpen ? '‹' : '›'}</span>
+            <div className="global-topbar">
+                <button type="button" className={`gtab ${playTopTab === 'chat' ? 'active' : ''}`} onClick={() => setPlayTopTab('chat')}>Chat</button>
+                <button type="button" className={`gtab ${playTopTab === 'graph' ? 'active' : ''}`} onClick={() => setPlayTopTab('graph')}>Graph</button>
+                <button type="button" className={`gtab ${playTopTab === 'settings' ? 'active' : ''}`} onClick={() => setPlayTopTab('settings')}>Settings</button>
             </div>
 
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', position: 'relative', minWidth: 0 }}>
-                <div ref={scrollRef} className="scroll-host" style={{ flex: 1, overflowY: 'auto', padding: '1rem 1.5rem', paddingBottom: 110 }}>
-                    {turns.length === 0 && (
-                        <div style={{ minHeight: '62vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                            <p className="empty">AWAITING ACTION</p>
-                        </div>
-                    )}
-                    {viewMode === 'panels' ? (
-                        turns.map((t, i) => <MangaPage key={i} turn={t} idx={i} scene={scene} portraitMap={portraitMap} userChar={userChar} startChapter={startChapter} />)
-                    ) : viewMode === 'regular' ? (
-                        turns.map((t, i) => (
-                            <RegularTurn
-                                key={i}
-                                turn={t}
-                                idx={i}
-                                userChar={userChar}
-                                isLatest={i === turns.length - 1}
-                                loading={loading}
-                                portraitMap={portraitMap}
-                            />
-                        ))
-                    ) : (
-                        <SystemsView
-                            turns={turns}
-                            eventLog={eventLog}
-                            loading={loading}
-                            scene={scene}
-                        />
-                    )}
+            {playTopTab === 'chat' && (
+                <div
+                    className="workspace-shell"
+                    style={{
+                        gridTemplateColumns: `50px ${leftDrawerPanel ? '320px' : '0px'} 1fr ${rightDrawerPanel ? '320px' : '0px'} 50px`,
+                    }}
+                >
+                    <div className="workspace-rail left">
+                        <button type="button" className={`rail-btn ${leftDrawerPanel === 'characters' ? 'active' : ''}`} onClick={() => toggleLeftPanel('characters')} title="Characters">Char</button>
+                        <button type="button" className={`rail-btn ${leftDrawerPanel === 'music' ? 'active' : ''}`} onClick={() => toggleLeftPanel('music')} title="Music">Music</button>
+                        <button type="button" className={`rail-btn ${leftDrawerPanel === 'lore' ? 'active' : ''}`} onClick={() => toggleLeftPanel('lore')} title="Lore">Lore</button>
+                        <button type="button" className={`rail-btn ${leftDrawerPanel === 'style' ? 'active' : ''}`} onClick={() => toggleLeftPanel('style')} title="Style">Style</button>
+                        <button type="button" className="rail-btn rail-btn--bottom" onClick={() => newSimulation()} title="New chat">New</button>
+                    </div>
 
-                    {loading && <p className="loading-p">RECALLING THE SCENE</p>}
-                </div>
-                <div className="input-zone">
-                    {(input.startsWith('/') && filteredCommands.length > 0) && (
-                        <div className="command-autocomplete">
-                            {filteredCommands.map((cmd, i) => (
-                                <div 
-                                    key={cmd.command}
-                                    className={`command-autocomplete-item ${i === selectedCommandIndex ? 'selected' : ''}`}
-                                    onClick={() => selectCommand(cmd.command)}
-                                >
-                                    <code>{cmd.command}</code>
-                                    <span>{cmd.description}</span>
+                    <aside className={`workspace-drawer left ${leftDrawerPanel ? 'open' : ''}`}>
+                        {leftDrawerPanel === 'characters' && (
+                            <div className="wing-panel">
+                                <h3 className="wing-title">Active NPCs</h3>
+                                {npcCharacters.map((c, i) => (
+                                    <CharacterCard
+                                        key={`${c.name}-${i}`}
+                                        character={c}
+                                        resourceConfig={(worldConfig?.ui_config?.resources || []).length ? worldConfig.ui_config.resources : [{ key: 'hp', display: 'HP', color: '#ef4444', max_key: 'max_hp' }, { key: 'energy', display: 'Energy', color: '#6366f1', max_key: 'max_energy' }]}
+                                        showCooldowns
+                                        showStatusEffects
+                                        index={i}
+                                        onPatch={directStatEdit ? patchCharacter : undefined}
+                                        godMode={!!directStatEdit}
+                                        userCharacterName={userChar}
+                                    />
+                                ))}
+                            </div>
+                        )}
+                        {leftDrawerPanel === 'music' && (
+                            <div className="wing-panel">
+                                <h3 className="wing-title">Music Management</h3>
+                                <label className="wing-row"><input type="checkbox" checked={!isMuted} onChange={(e) => setIsMuted(!e.target.checked)} /> Audio enabled</label>
+                                {tracks.length > 0 ? (
+                                    <select className="adv-select" value={currentTrack} onChange={(e) => setCurrentTrack(e.target.value)}>
+                                        {tracks.map((t) => (
+                                            <option key={t} value={t}>{t}</option>
+                                        ))}
+                                    </select>
+                                ) : (
+                                    <div className="wing-row">No tracks in this world.</div>
+                                )}
+                                <label className="wing-row"><input type="checkbox" checked={smartBgm} onChange={(e) => setSmartBgm(e.target.checked)} /> Smart BGM</label>
+                            </div>
+                        )}
+                        {leftDrawerPanel === 'lore' && (
+                            <div className="wing-panel">
+                                <h3 className="wing-title">Lore</h3>
+                                <div className="wing-scroll">
+                                    {memoryFacts.slice(0, 80).map((f) => (
+                                        <div key={f.id} className="note-row">
+                                            <div className="note-k">[{f.tag}]</div>
+                                            <div className="note-v">{f.label}</div>
+                                        </div>
+                                    ))}
                                 </div>
-                            ))}
-                        </div>
-                    )}
-                    {(input.startsWith('/') && showParamSuggestions && parameterSuggestions.length > 0) && (
-                        <div className="parameter-autocomplete">
-                            {parameterSuggestions.map((param, i) => (
-                                <div 
-                                    key={param}
-                                    className={`parameter-autocomplete-item ${i === selectedParamIndex ? 'selected' : ''}`}
-                                    onClick={() => selectParameter(param)}
-                                >
-                                    <code>{param}</code>
-                                    {input.trim().split(' ')[0] === '/spawn' && <span className="param-type">Character</span>}
-                                    {(input.trim().split(' ')[0] === '/damage' || input.trim().split(' ')[0] === '/heal' || input.trim().split(' ')[0] === '/remove' || input.trim().split(' ')[0] === '/dead') && <span className="param-type">Target</span>}
-                                    {input.trim().split(' ')[0] === '/condition' && <span className="param-type">Status Effect</span>}
+                                <button type="button" className="adv-btn" onClick={() => setPlayTopTab('graph')}>
+                                    Open World Graph
+                                </button>
+                            </div>
+                        )}
+                        {leftDrawerPanel === 'style' && (
+                            <div className="wing-panel">
+                                <h3 className="wing-title">Style Customization</h3>
+                                <label className="wing-row">Color scheme</label>
+                                <div className="adv-actions">
+                                    {['dusk', 'paper', 'noir'].map((m) => (
+                                        <button key={m} type="button" className="adv-btn" onClick={() => setVisualMood(m)}>{m}</button>
+                                    ))}
                                 </div>
-                            ))}
+                                <label className="wing-row">Mode</label>
+                                <div className="adv-actions">
+                                    <button type="button" className="adv-btn" onClick={() => setViewMode('panels')}>Manga</button>
+                                    <button type="button" className="adv-btn" onClick={() => setViewMode('regular')}>Text</button>
+                                </div>
+                            </div>
+                        )}
+                        {!leftDrawerPanel && (
+                            <div className="wing-panel">
+                                <h3 className="wing-title">Story Content</h3>
+                                <div className="wing-row">Choose a section from the left rail.</div>
+                            </div>
+                        )}
+                    </aside>
+
+                    <main className="workspace-stage">
+                        <div className="stage-scroll" ref={scrollRef}>
+                            <div className="stage-inner">
+                                {turns.length === 0 && (
+                                    <div className="play-empty-wrap">
+                                        <p className="empty empty--play">Say something to begin.</p>
+                                    </div>
+                                )}
+                                {viewMode === 'panels'
+                                    ? turns.map((t, i) => (
+                                          <div key={i} id={`et-turn-${i}`} className={`et-turn-wrap ${flashTurnIdx === i ? 'et-turn-wrap--flash' : ''}`}>
+                                              <MangaPage turn={t} idx={i} scene={scene} portraitMap={portraitMap} userChar={userChar} startChapter={startChapter} characters={characters} />
+                                          </div>
+                                      ))
+                                    : turns.map((t, i) => (
+                                          <div key={i} id={`et-turn-${i}`} className={`et-turn-wrap ${flashTurnIdx === i ? 'et-turn-wrap--flash' : ''}`}>
+                                              <RegularTurn turn={t} idx={i} userChar={userChar} isLatest={i === turns.length - 1} loading={loading} portraitMap={portraitMap} characters={characters} />
+                                          </div>
+                                      ))}
+                            </div>
                         </div>
-                    )}
-                    <form className="input-form" onSubmit={submitTurn}>
-                        <textarea
-                            value={input}
-                            onChange={handleInputChange}
-                            onKeyDown={handleInputKeyDown}
-                            placeholder={input.startsWith('/') ? "Enter slash command..." : "Declare your action… (Shift+Enter new line)"}
-                            disabled={loading}
-                            autoFocus
-                            autoComplete="off"
-                            rows={2}
-                            className={`input-field ${input.startsWith('/') ? 'command-input' : ''}`}
-                            title="Enter sends. Shift+Enter adds a new line."
-                        />
-                        <button className="input-btn" type="submit" disabled={loading}>{loading ? '···' : 'STRIKE'}</button>
-                    </form>
+                        <div className="input-zone">
+                            <AnalystPulse active={loading} />
+                            {input.startsWith('/') && filteredCommands.length > 0 && (
+                                <div className="command-autocomplete">
+                                    {filteredCommands.map((cmd, i) => (
+                                        <div key={cmd.command} className={`command-autocomplete-item ${i === selectedCommandIndex ? 'selected' : ''}`} onClick={() => selectCommand(cmd.command)}>
+                                            <code>{cmd.command}</code>
+                                            <span>{cmd.description}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                            {input.startsWith('/') && showParamSuggestions && parameterSuggestions.length > 0 && (
+                                <div className="parameter-autocomplete">
+                                    {parameterSuggestions.map((param, i) => (
+                                        <div key={param} className={`parameter-autocomplete-item ${i === selectedParamIndex ? 'selected' : ''}`} onClick={() => selectParameter(param)}>
+                                            <code>{param}</code>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                            <form className="input-form" onSubmit={submitTurn}>
+                                <textarea
+                                    value={input}
+                                    onChange={handleInputChange}
+                                    onKeyDown={handleInputKeyDown}
+                                    placeholder={input.startsWith('/') ? 'Enter slash command...' : 'Declare your action… (Shift+Enter new line)'}
+                                    disabled={loading}
+                                    autoFocus
+                                    autoComplete="off"
+                                    rows={2}
+                                    className={`input-field ${input.startsWith('/') ? 'command-input' : ''}`}
+                                />
+                                <button className="input-btn" type="submit" disabled={loading}>{loading ? '···' : 'Send'}</button>
+                            </form>
+                        </div>
+                    </main>
+
+                    <aside className={`workspace-drawer right ${rightDrawerPanel ? 'open' : ''}`}>
+                        {rightDrawerPanel === 'player' && (
+                            <div className="wing-panel">
+                                <h3 className="wing-title">Player</h3>
+                                {playerCharacter && (
+                                    <CharacterCard
+                                        key={`${playerCharacter.name}-player`}
+                                        character={playerCharacter}
+                                        resourceConfig={(worldConfig?.ui_config?.resources || []).length ? worldConfig.ui_config.resources : [{ key: 'hp', display: 'HP', color: '#ef4444', max_key: 'max_hp' }, { key: 'energy', display: 'Energy', color: '#6366f1', max_key: 'max_energy' }]}
+                                        showCooldowns
+                                        showStatusEffects
+                                        index={0}
+                                        onPatch={directStatEdit ? patchCharacter : undefined}
+                                        godMode={!!directStatEdit}
+                                        userCharacterName={userChar}
+                                    />
+                                )}
+                                <div className="wing-row mono">Turns: {turnCount}</div>
+                                <div className="wing-row mono">Day: {chronoState?.day ?? 1} · {String(Math.floor((chronoState?.minutes || 0) / 60)).padStart(2, '0')}:{String((chronoState?.minutes || 0) % 60).padStart(2, '0')}</div>
+                                <div className="wing-row mono">Inventory items: {(playerCharacter?.state?.inventory || []).length} | Global: {globalInventory.length}</div>
+                                <label className="wing-row">
+                                    <input type="checkbox" checked={directStatEdit} onChange={(e) => setDirectStatEdit(e.target.checked)} />
+                                    Enable direct stat editing
+                                </label>
+                            </div>
+                        )}
+                        {rightDrawerPanel === 'quick' && (
+                            <div className="wing-panel">
+                                <h3 className="wing-title">Quick Settings</h3>
+                                <label className="wing-row"><input type="checkbox" checked={smartBgm} onChange={(e) => setSmartBgm(e.target.checked)} /> Smart BGM</label>
+                                <label className="wing-row">Font
+                                    <select className="adv-select" value={fontMode} onChange={(e) => setFontMode(e.target.value)}>
+                                        <option value="neutral">Neutral</option>
+                                        <option value="jjk">Themed</option>
+                                    </select>
+                                </label>
+                                <label className="wing-row">Token budget
+                                    <select className="adv-select" value={tokenEconomyPreset} onChange={(e) => setTokenEconomyPreset(e.target.value)}>
+                                        <option value="off">Off</option>
+                                        <option value="moderate">Moderate</option>
+                                        <option value="aggressive">Aggressive</option>
+                                    </select>
+                                </label>
+                            </div>
+                        )}
+                        {rightDrawerPanel === 'diagnostics' && (
+                            <div className="wing-panel">
+                                <h3 className="wing-title">Diagnostics</h3>
+                                <div className="wing-row mono">Validation: {lastDiagnostics?.validation_verdict || '—'}</div>
+                                <div className="wing-row mono">Tier: {lastDiagnostics?.tier || '—'}</div>
+                                <div className="wing-row mono">RAG path: {lastDiagnostics?.retrieval?.path || '—'}</div>
+                                <div className="wing-row mono">Session tokens: {Number(lastDiagnostics?.token_totals_session?.prompt || 0) + Number(lastDiagnostics?.token_totals_session?.completion || 0)}</div>
+                            </div>
+                        )}
+                        {rightDrawerPanel === 'context' && (
+                            <div className="wing-panel">
+                                <h3 className="wing-title">Context</h3>
+                                <div className="wing-scroll">
+                                    {memoryFacts.slice(0, 80).map((f) => (
+                                        <div key={f.id} className="note-row">
+                                            <div className="note-k">[{f.tag}]</div>
+                                            <div className="note-v">{f.label}</div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                    </aside>
+
+                    <div className="workspace-rail right">
+                        <button type="button" className={`rail-btn ${rightDrawerPanel === 'player' ? 'active' : ''}`} onClick={() => toggleRightPanel('player')} title="Player">Ply</button>
+                        <button type="button" className={`rail-btn ${rightDrawerPanel === 'quick' ? 'active' : ''}`} onClick={() => toggleRightPanel('quick')} title="Quick settings">Qck</button>
+                        <button type="button" className={`rail-btn ${rightDrawerPanel === 'diagnostics' ? 'active' : ''}`} onClick={() => toggleRightPanel('diagnostics')} title="Diagnostics">Diag</button>
+                        <button type="button" className={`rail-btn ${rightDrawerPanel === 'context' ? 'active' : ''}`} onClick={() => toggleRightPanel('context')} title="Context">Ctx</button>
+                    </div>
                 </div>
-            </div>
+            )}
 
-            <div
-                className="pullbar"
-                onClick={() => setHistoryOpen(!historyOpen)}
-                title={historyOpen ? "Collapse Session Log" : "Expand Session Log"}
-                style={{ position: 'fixed', right: historyOpen ? 380 : 0, top: 0, height: '100vh', zIndex: 140 }}
-            >
-                <div className="pullbar-pattern" />
-                <span className="pb-icon">{historyOpen ? '›' : '‹'}</span>
-            </div>
+            {playTopTab === 'graph' && (
+                <div className="lore-stage">
+                    <div className="lore-inner">
+                        <h2>World Graph</h2>
+                        <div className="adv-actions">
+                            <button type="button" className="adv-btn" onClick={fetchWorldWeb}>Refresh graph</button>
+                        </div>
+                        {worldWeb.error && <p className="wing-row mono">{worldWeb.error}</p>}
+                        <p className="wing-row mono">Nodes: {worldWeb.nodes.length} · Edges: {worldWeb.edges.length}</p>
+                        <WorldGraph nodes={worldWeb.nodes} edges={worldWeb.edges} />
+                    </div>
+                </div>
+            )}
 
-            <HistoryPanel 
-                isOpen={historyOpen} 
-                onClose={() => setHistoryOpen(false)} 
-                turnLog={turnLog} 
-                eventLog={eventLog}
-                onExport={() => exportSession()}
-                onNewSimulation={newSimulation}
-                onSyncProgression={syncProgression}
-                debugOpen={debugOpen}
-                setDebugOpen={setDebugOpen}
-                diagnostics={lastDiagnostics}
-            />
+            {playTopTab === 'settings' && (
+                <AdvancedPanel
+                    diagnostics={lastDiagnostics}
+                    turns={turns}
+                    eventLog={eventLog}
+                    loading={loading}
+                    scene={scene}
+                    apiStatus={apiStatus}
+                    sessionId={sessionId}
+                    onExport={() => exportSession()}
+                    onSyncProgression={syncProgression}
+                    onNewSimulation={newSimulation}
+                    tokenEconomyPreset={tokenEconomyPreset}
+                    setTokenEconomyPreset={setTokenEconomyPreset}
+                    smartBgm={smartBgm}
+                    setSmartBgm={setSmartBgm}
+                    fontMode={fontMode}
+                    setFontMode={setFontMode}
+                    playMode={playMode}
+                    directStatEdit={directStatEdit}
+                    setDirectStatEdit={setDirectStatEdit}
+                    worldName={worldName}
+                    chronoState={chronoState}
+                    globalInventory={globalInventory}
+                />
+            )}
         </div>
     );
 }

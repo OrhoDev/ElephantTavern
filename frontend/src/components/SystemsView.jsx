@@ -101,6 +101,13 @@ export default function SystemsView({ turns = [], eventLog = [], loading = false
                     {pill(`RAG MODE: ${lastD?.retrieval?.mode || 'N/A'}`, 'info')}
                     {pill(`DIALOGUE BANK: ${lastD?.dialogue_bank?.selected_count ?? 0} selected`, 'warn')}
                     {pill(`TOKENS (SESSION): ${sessionPrompt + sessionCompletion}`, 'neutral')}
+                    {lastD?.truth_checks?.enabled === false
+                        ? pill('TRUTH CHECKS: OFF', 'neutral')
+                        : lastD?.truth_checks && !lastD.truth_checks.ok
+                          ? pill(`GROUNDING: ${lastD.truth_checks.violations?.length || 0} ISSUE(S)`, 'bad')
+                          : lastD?.truth_checks
+                            ? pill('GROUNDING: OK', 'good')
+                            : null}
                     {loading ? pill('TURN IN PROGRESS', 'warn') : pill('IDLE', 'good')}
                 </div>
             </div>
@@ -122,6 +129,13 @@ export default function SystemsView({ turns = [], eventLog = [], loading = false
                             {pill(`decision:${statuses[1]}`, statuses[1] === 'ok' ? 'good' : 'warn')}
                             {pill(`retrieval:${statuses[2]}`, statuses[2].includes('fallback') ? 'warn' : 'info')}
                             {pill(`narration:${statuses[3]}`, statuses[3] === 'ok' ? 'good' : 'bad')}
+                            {d?.truth_checks?.enabled === false
+                                ? pill('truth:off', 'neutral')
+                                : d?.truth_checks && !d.truth_checks.ok
+                                  ? pill(`truth:${d.truth_checks.violations?.length || 0}`, 'bad')
+                                  : d?.truth_checks
+                                    ? pill('truth:ok', 'good')
+                                    : null}
                         </div>
                     </div>
 

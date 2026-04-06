@@ -1,3 +1,11 @@
+"""
+Engine core: authoritative world/character state for ElephantTavern.
+
+Design wedge (vs. prose-only chat UIs): HP, CE, techniques, cooldowns, and world
+JSON are loaded here and enforced in Python (see chat.process_turn). The LLM
+narrates; it does not own the save file. HybridRetriever adds optional semantic
+ranking with permission gating on technique docs.
+"""
 
 import json
 from pathlib import Path
@@ -6,10 +14,12 @@ try:
     from engine.universe_manager import apply_universe_to_character, get_universe_state
     from engine.retrieval import HybridRetriever
     from engine.dialogue_bank import DialogueExchangeBank
+    from engine.inventory import ensure_state_inventory
 except ImportError:
     from universe_manager import apply_universe_to_character, get_universe_state
     from retrieval import HybridRetriever
     from dialogue_bank import DialogueExchangeBank
+    from inventory import ensure_state_inventory
 
 
 ROOT_DIR = Path(__file__).parent.parent
@@ -70,7 +80,8 @@ class StateManager:
                 
             # Apply universe-level progression overrides
             found_char = apply_universe_to_character(self.world_name, found_char)
-                
+            ensure_state_inventory(found_char)
+
         return found_char
 
     def get_technique_details(self, technique_list):

@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import GroundedText from './GroundedText';
 
 function parseInline(text) {
     const src = String(text || '');
@@ -83,7 +84,7 @@ function Portrait({ speaker, portraitMap }) {
     );
 }
 
-export default function RegularTurn({ turn, idx, userChar, loading, portraitMap }) {
+export default function RegularTurn({ turn, idx, userChar, loading, portraitMap, characters = [] }) {
     const blocks = useMemo(() => toBlocks(turn), [turn]);
     const userInput = turn?.user_input || '';
 
@@ -123,7 +124,9 @@ export default function RegularTurn({ turn, idx, userChar, loading, portraitMap 
                                     <div style={{ color: '#9ec7ff', fontSize: '.72rem', letterSpacing: '.08em', textTransform: 'uppercase', marginBottom: '.1rem' }}>
                                         {b.speaker}
                                     </div>
-                                    <div><InlineStyled text={b.text} /></div>
+                                    <div>
+                                        <GroundedText text={b.text} characters={characters} as="span" />
+                                    </div>
                                 </div>
                             </div>
                         );
@@ -141,7 +144,7 @@ export default function RegularTurn({ turn, idx, userChar, loading, portraitMap 
                     }
                     return (
                         <div key={i}>
-                            <InlineStyled text={b.text} />
+                            <GroundedText text={b.text} characters={characters} as="span" />
                         </div>
                     );
                 })}

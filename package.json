@@ -1,7 +1,7 @@
 {
   "name": "elephanttavern",
   "version": "1.0.0",
-  "description": "ElephantTavern — memory-forward narrative simulation (RP engine)",
+  "description": "ElephantTavern — rules-first RP engine (Python state kernel + LLM narrator, not a SillyTavern clone)",
   "main": "index.js",
   "scripts": {
     "api": "uvicorn api:app --port 8000 --reload",

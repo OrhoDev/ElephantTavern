@@ -76,7 +76,11 @@
     "semantic_rerank_pool": 40
   },
   "system_runtime": {
-    "enable_compactor": true
+    "enable_compactor": true,
+    "post_narration_checks": {
+      "enabled": true,
+      "weapon_proximity_chars": 160
+    }
   },
   "ui_config": {
     "resources":[

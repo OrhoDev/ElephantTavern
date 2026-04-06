@@ -146,6 +146,7 @@ def build_character_record(form: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
 
     char: Dict[str, Any] = {
         "name": name,
+        "inventory": [],
         "appearance": (form.get("appearance") or "Not specified.").strip(),
         "personality": (form.get("personality") or "Not specified.").strip(),
         "psychology_and_rp": (form.get("psychology_and_rp") or form.get("personality") or "Not specified.").strip(),
@@ -254,6 +255,12 @@ def create_world_bundle(
             "show_cooldowns": True,
             "show_status_effects": True,
             "show_turn_counter": True,
+        },
+        "system_runtime": {
+            "post_narration_checks": {
+                "enabled": True,
+                "weapon_proximity_chars": 160,
+            },
         },
     }
     if include_second_resource:

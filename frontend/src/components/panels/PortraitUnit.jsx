@@ -1,4 +1,6 @@
-export default function PortraitUnit({ data, portrait, side, compact }) {
+import GroundedText from '../GroundedText';
+
+export default function PortraitUnit({ data, portrait, side, compact, characters = [] }) {
     const init = (data.speaker || '?').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
     const isThought = data.type === 'thought';
     
@@ -11,7 +13,9 @@ export default function PortraitUnit({ data, portrait, side, compact }) {
                 ) : (
                     <span className="spk">{data.speaker}</span>
                 )}
-                <p style={isThought ? { fontStyle: 'italic', fontSize: 'clamp(.85rem, 1.25vw, 1rem)' } : {}}>{data.text}</p>
+                <p style={isThought ? { fontStyle: 'italic', fontSize: 'clamp(.85rem, 1.25vw, 1rem)' } : {}}>
+                    <GroundedText text={data.text} characters={characters} as="span" />
+                </p>
             </div>
             <div className="portrait-head">
                 {portrait

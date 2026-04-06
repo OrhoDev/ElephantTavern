@@ -51,24 +51,37 @@ def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None):
     
     return content, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0), ""
 
-def validate(response, world_rules, scene, technique_summary):
-    prompt = f"""You are a strict logic engine.
+REF_VALIDATE_SYSTEM = """You are a pre-narration referee for a roleplay engine.
+Output only VALID or INVALID: [reason].
+
+ALWAYS VALID:
+- The player declares their character spoke, moved, gestured, looked, walked, or gave orders.
+- Mundane social interaction that does not invoke a named superhuman ability.
+
+INVALID only when:
+- They explicitly name or clearly use a technique/ability NOT listed in <available_abilities>, OR
+- The action flatly contradicts <world_rules> or an impossible physical state in <scene>.
+
+Never mark INVALID because "the narrator must not voice the player" — that is a narration rule, not a validity rule."""
+
+
+def validate(response, world_rules, scene, technique_summary, player_character: str = ""):
+    who = (player_character or "the player character").strip()
+    prompt = f"""Player character: {who}
 <world_rules>\n{world_rules}\n</world_rules>
 <scene>\n{scene}\n</scene>
 <available_abilities>\n{technique_summary}\n</available_abilities>
 
-Evaluate the user's intended action. Does it violate physics, or use a technique they do not possess?
+Does this action violate world mechanics or use a forbidden ability?
 Output EXACTLY one of these two formats. No other text:
 VALID
 INVALID: [State the exact mechanical reason why it fails]
 
 User Action: {response}"""
-    
-    # Because ask() returns (content, p_tokens, c_tokens), 
-    # validate() will seamlessly return that same tuple back to chat.py!
+
     return ask(
         prompt,
-        system="You are a strict referee. Output only VALID or INVALID: [reason].",
+        system=REF_VALIDATE_SYSTEM,
         temperature=0.0,
         max_tokens=128,
     )

@@ -4,7 +4,7 @@ import PortraitUnit from './panels/PortraitUnit';
 import UserAction from './panels/UserAction';
 import { parseNarration } from '../utils/parser';
 
-export default function MangaPage({ turn, idx, scene, portraitMap, userChar, startChapter }) {
+export default function MangaPage({ turn, idx, scene, portraitMap, userChar, startChapter, characters = [] }) {
     if (turn.isError) return (
         <div className="manga-page asl">
             <div className="p-imp ash flow-clear"><div className="speedlines" /><span style={{ fontSize: '1.4rem' }}>ENGINE ERROR: {turn.text}</span></div>
@@ -50,7 +50,7 @@ export default function MangaPage({ turn, idx, scene, portraitMap, userChar, sta
     const CLEAR = ['impact', 'announcement', 'exclamation'];
 
     return (
-        <div className="manga-page">
+        <div className={`manga-page ${characters.length ? 'manga-grounded' : ''}`}>
             {isChStart && (
                 <div className="chapter-splash apo">
                     <div className="splash-speed" />
@@ -87,13 +87,13 @@ export default function MangaPage({ turn, idx, scene, portraitMap, userChar, sta
                         const portrait = portraitMap[(p.speaker || '').toLowerCase()] || null;
                         return (
                             <div key={pi} className={`panel-wrap ${sizeClass} ${roleClass}`}>
-                                <PortraitUnit data={p} portrait={portrait} side="left" compact={sizeClass === 'panel-sm'} />
+                                <PortraitUnit data={p} portrait={portrait} side="left" compact={sizeClass === 'panel-sm'} characters={characters} />
                             </div>
                         );
                     }
                     return (
                         <div key={pi} className={`panel-wrap ${sizeClass} ${roleClass}`}>
-                            <Panel data={p} />
+                            <Panel data={p} characters={characters} />
                         </div>
                     );
                 })}
