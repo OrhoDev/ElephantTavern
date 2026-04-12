@@ -5,7 +5,7 @@ TOP_K = 40
 REQUEST_TIMEOUT = 20
 _OLLAMA_STATUS = None
 
-def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None):
+def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None, **kwargs):
     global _OLLAMA_STATUS
     if few_shot:
         system += f"\n\nExample Output Pattern:\n{few_shot['output']}"

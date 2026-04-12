@@ -1,17 +1,43 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import MangaPage from './components/MangaPage';
+import PlayChatChrome from './components/play/PlayChatChrome';
 import RegularTurn from './components/RegularTurn';
 import SetupHub from './setup/SetupHub';
+import HomeScreen from './home/HomeScreen';
 import SetupNewRun from './setup/SetupNewRun';
 import SetupSessionsScreen from './setup/SetupSessionsScreen';
 import SetupWorldBuilderScreen from './setup/SetupWorldBuilderScreen';
+import FirstRunChooser from './setup/FirstRunChooser';
+import BackendSetupModal from './components/BackendSetupModal';
 import AnalystPulse from './components/AnalystPulse';
-import AdvancedPanel, { loadDirectStatPref, loadPlayMood, persistPlayMood } from './components/play/AdvancedPanel';
-import CharacterCard from './components/hud/CharacterCard';
-import { buildMemoryFacts } from './utils/memoryFacts';
-import WorldGraph from './components/WorldGraph';
+import AdvancedPanel, { loadDirectStatPref } from './components/play/AdvancedPanel';
+import GlobalNavbar from './components/nav/GlobalNavbar';
+import { ChatGateView, SettingsView } from './views/NavViews';
+import Studio from './studio/Studio';
 
 const API_BASE = 'http://127.0.0.1:8000';
+const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
+const LS_ET_WORLD_SELECTED = 'et_world_selected';
+
+async function parseApiErrorMessage(res) {
+    const t = await res.text();
+    try {
+        const j = JSON.parse(t);
+        if (typeof j.detail === 'string') return j.detail;
+        if (Array.isArray(j.detail)) return j.detail.map((x) => x.msg || JSON.stringify(x)).join(' ');
+        return t || `Error ${res.status}`;
+    } catch {
+        return t || `Error ${res.status}`;
+    }
+}
+
+function loadPlayBackground() {
+    try {
+        return localStorage.getItem(LS_PLAY_BG) || '';
+    } catch {
+        return '';
+    }
+}
 
 export default function App() {
     const [isSetup, setIsSetup] = useState(false);
@@ -40,21 +66,19 @@ export default function App() {
     const [savedSessions, setSavedSessions] = useState([]);
     const [sessionId, setSessionId] = useState(null);
     const [turnLog, setTurnLog] = useState([]);
-    const [historyOpen, setHistoryOpen] = useState(true);
-    const [hudOpen, setHudOpen] = useState(true);
+    const [leftWingOpen, setLeftWingOpen] = useState(true);
+    const [leftWingTab, setLeftWingTab] = useState('social');
+    const [rightWingOpen, setRightWingOpen] = useState(true);
+    const [rightWingTab, setRightWingTab] = useState('memory');
     const [eventLog, setEventLog] = useState([]);
     const [lastDiagnostics, setLastDiagnostics] = useState(null);
     /** Top-level play screen: browser-style tab, not a modal */
     const [playTopTab, setPlayTopTab] = useState('chat');
-    const [leftDrawerPanel, setLeftDrawerPanel] = useState(null); // characters | notes
-    const [rightDrawerPanel, setRightDrawerPanel] = useState(null); // engine | context | graph
-    const [worldWeb, setWorldWeb] = useState({ loading: false, error: '', nodes: [], edges: [] });
     const [directStatEdit, setDirectStatEdit] = useState(() => loadDirectStatPref());
-    const [visualMood, setVisualMood] = useState(() => loadPlayMood());
     const [fontMode, setFontMode] = useState('neutral');
     const [viewMode, setViewMode] = useState('panels');
     const [rosterNonce, setRosterNonce] = useState(0);
-    const [setupRoute, setSetupRoute] = useState('hub');
+    const [setupRoute, setSetupRoute] = useState('home');
     const [setupScene, setSetupScene] = useState('Shibuya Ruins');
     const [playMode, setPlayMode] = useState('api');
     const [tokenEconomyPreset, setTokenEconomyPreset] = useState(() => {
@@ -68,6 +92,73 @@ export default function App() {
     const [useInventory, setUseInventory] = useState(true);
     const [chronoState, setChronoState] = useState(null);
     const [globalInventory, setGlobalInventory] = useState([]);
+    const [playBackgroundDataUrl, setPlayBackgroundDataUrl] = useState(() => loadPlayBackground());
+
+    const [health, setHealth] = useState(null);
+    const [serverUnreachable, setServerUnreachable] = useState(false);
+    const [bootstrapDone, setBootstrapDone] = useState(false);
+    const [initError, setInitError] = useState('');
+    const [degradedHealthDismissed, setDegradedHealthDismissed] = useState(false);
+    const [rosterFetchFailed, setRosterFetchFailed] = useState(false);
+    const [sessionsLoaded, setSessionsLoaded] = useState(false);
+
+    const [navActiveView, setNavActiveView] = useState('HOME');
+    const [isForgeMenuOpen, setIsForgeMenuOpen] = useState(false);
+    const [studioCreationType, setStudioCreationType] = useState(null);
+    const [studioOpenTarget, setStudioOpenTarget] = useState(null);
+
+    const initialHealthDoneRef = useRef(false);
+
+    const loadHealth = useCallback(async () => {
+        if (!initialHealthDoneRef.current) {
+            setBootstrapDone(false);
+        }
+        try {
+            const r = await fetch(`${API_BASE}/api/health`, { signal: AbortSignal.timeout(5000) });
+            if (!r.ok) throw new Error('bad status');
+            setHealth(await r.json());
+            setServerUnreachable(false);
+        } catch {
+            setServerUnreachable(true);
+            if (!initialHealthDoneRef.current) {
+                setHealth(null);
+            }
+        } finally {
+            initialHealthDoneRef.current = true;
+            setBootstrapDone(true);
+        }
+    }, []);
+
+    useEffect(() => {
+        loadHealth();
+    }, [loadHealth]);
+
+    useEffect(() => {
+        if (!sessionsLoaded || !bootstrapDone || !health?.has_any_backend || serverUnreachable) return;
+        try {
+            if (localStorage.getItem(LS_ET_WORLD_SELECTED)) return;
+        } catch {
+            /* ignore */
+        }
+        if (savedSessions.length > 0) return;
+        setSetupRoute('first-run');
+    }, [sessionsLoaded, bootstrapDone, health, savedSessions.length, serverUnreachable]);
+
+    useEffect(() => {
+        if (!sessionsLoaded) return;
+        if (savedSessions.length > 0) {
+            setSetupRoute((r) => (r === 'first-run' ? 'home' : r));
+        }
+    }, [savedSessions.length, sessionsLoaded]);
+
+    useEffect(() => {
+        try {
+            if (playBackgroundDataUrl) localStorage.setItem(LS_PLAY_BG, playBackgroundDataUrl);
+            else localStorage.removeItem(LS_PLAY_BG);
+        } catch {
+            /* quota or private mode */
+        }
+    }, [playBackgroundDataUrl]);
 
     useEffect(() => {
         try {
@@ -83,16 +174,11 @@ export default function App() {
     }, [isSetup]);
 
     useEffect(() => {
-        document.body.setAttribute('data-play-mood', visualMood);
-        persistPlayMood(visualMood);
-    }, [visualMood]);
-
-    useEffect(() => {
         setViewMode((v) => (v === 'systems' ? 'panels' : v));
     }, []);
 
     useEffect(() => {
-        if (playTopTab !== 'settings') return;
+        if (playTopTab !== 'advanced') return;
         const onKey = (e) => {
             if (e.key === 'Escape') setPlayTopTab('chat');
         };
@@ -141,9 +227,27 @@ export default function App() {
     const audioRef = useRef(null);
 
     const scrollRef = useRef(null);
+    const commandMenuRef = useRef(null);
+    const paramMenuRef = useRef(null);
     const flashTurnTimerRef = useRef(null);
     const [worldState, setWorldState] = useState('');
     const [flashTurnIdx, setFlashTurnIdx] = useState(null);
+
+    useEffect(() => {
+        if (!input.startsWith('/') || filteredCommands.length === 0) return;
+        const root = commandMenuRef.current;
+        if (!root) return;
+        const el = root.querySelector(`[data-ac-index="${selectedCommandIndex}"]`);
+        el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }, [selectedCommandIndex, filteredCommands, input]);
+
+    useEffect(() => {
+        if (!showParamSuggestions || parameterSuggestions.length === 0) return;
+        const root = paramMenuRef.current;
+        if (!root) return;
+        const el = root.querySelector(`[data-ac-index="${selectedParamIndex}"]`);
+        el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }, [selectedParamIndex, parameterSuggestions, showParamSuggestions]);
 
     // Available slash commands
     const slashCommands = [
@@ -162,48 +266,6 @@ export default function App() {
         { command: '/gadd', description: 'Add item to global inventory', syntax: '/gadd "Item name"' },
         { command: '/guse', description: 'Use/remove one global item', syntax: '/guse "Item name"' },
     ];
-
-    const memoryFacts = useMemo(
-        () => buildMemoryFacts({ worldState, eventLog, characters }),
-        [worldState, eventLog, characters],
-    );
-    const playerCharacter = useMemo(
-        () => characters.find((c) => (c.name || '').toLowerCase() === (userChar || '').toLowerCase()) || null,
-        [characters, userChar],
-    );
-    const npcCharacters = useMemo(
-        () => characters.filter((c) => (c.name || '').toLowerCase() !== (userChar || '').toLowerCase()),
-        [characters, userChar],
-    );
-
-    const toggleLeftPanel = (panelId) => {
-        setLeftDrawerPanel((prev) => (prev === panelId ? null : panelId));
-    };
-
-    const toggleRightPanel = (panelId) => {
-        setRightDrawerPanel((prev) => (prev === panelId ? null : panelId));
-    };
-
-    const fetchWorldWeb = useCallback(async () => {
-        try {
-            setWorldWeb((w) => ({ ...w, loading: true, error: '' }));
-            const res = await fetch(`${API_BASE}/api/world_web`);
-            const data = await res.json();
-            if (!res.ok) throw new Error(data?.detail || 'Failed to load world web');
-            setWorldWeb({
-                loading: false,
-                error: '',
-                nodes: Array.isArray(data.nodes) ? data.nodes : [],
-                edges: Array.isArray(data.edges) ? data.edges : [],
-            });
-        } catch (err) {
-            setWorldWeb({ loading: false, error: String(err), nodes: [], edges: [] });
-        }
-    }, []);
-
-    useEffect(() => {
-        if (playTopTab === 'graph') fetchWorldWeb();
-    }, [playTopTab, fetchWorldWeb]);
 
     // Handle input changes with autocomplete
     const handleInputChange = (e) => {
@@ -401,30 +463,52 @@ export default function App() {
 
     useEffect(() => {
         const fetchRoster = async () => {
+            if (!worldName.trim()) {
+                setRoster([]);
+                setRosterFetchFailed(false);
+                setIsDemoMode(false);
+                setUserChar('');
+                return;
+            }
             const applyRoster = (names, demo) => {
                 if (demo) setIsDemoMode(true);
                 else setIsDemoMode(false);
                 setRoster(names);
                 if (names.length > 0) {
                     setUserChar((u) => u || names[0].toLowerCase());
+                } else {
+                    setUserChar('');
                 }
             };
             try {
-                const res = await fetch(`${API_BASE}/api/roster?world=${worldName}`, {
+                const res = await fetch(`${API_BASE}/api/roster?world=${encodeURIComponent(worldName)}`, {
                     signal: AbortSignal.timeout(8000),
                 });
                 const data = await res.json().catch(() => ({}));
                 const names = Array.isArray(data.roster) ? data.roster : [];
                 if (res.ok && names.length > 0) {
+                    setRosterFetchFailed(false);
                     applyRoster(names, false);
                     return;
                 }
-                console.warn('Roster empty or error:', res.status, data);
+                if (worldName.trim().toLowerCase() === 'jjk') {
+                    setRosterFetchFailed(!res.ok);
+                    const demoRoster = ['Choso', 'Suguru Geto', 'Mahito'];
+                    applyRoster(demoRoster, true);
+                    return;
+                }
+                setRosterFetchFailed(!res.ok);
+                applyRoster([], false);
             } catch (err) {
                 console.warn('Roster fetch failed:', err);
+                if (worldName.trim().toLowerCase() === 'jjk') {
+                    setRosterFetchFailed(true);
+                    applyRoster(['Choso', 'Suguru Geto', 'Mahito'], true);
+                } else {
+                    setRosterFetchFailed(true);
+                    applyRoster([], false);
+                }
             }
-            const demoRoster = ['Choso', 'Suguru Geto', 'Mahito'];
-            applyRoster(demoRoster, true);
         };
         fetchRoster();
     }, [worldName, rosterNonce]);
@@ -467,28 +551,54 @@ export default function App() {
         }
     }, [isSetup]);
 
-    const startEngine = async (e) => {
-        e.preventDefault();
-        setLoading(true);
-        const finalScene = setupScene.trim();
-        let entered = false;
+    const performInit = async (e, overrides = {}) => {
+        if (e?.preventDefault) e.preventDefault();
+        setInitError('');
+        const skipRosterCheck = Boolean(overrides.skipRosterCheck);
+        const w = (overrides.world ?? worldName).trim().toLowerCase();
+        const finalScene = (overrides.scene ?? setupScene).trim() || 'Open scene';
+        const ucRaw = (overrides.user_character ?? userChar).trim().toLowerCase();
+        const npcs = overrides.characters !== undefined ? overrides.characters : npcList;
 
+        if (!skipRosterCheck) {
+            if (!w) {
+                setInitError('Enter a world id before starting.');
+                return;
+            }
+            if (!roster.length) {
+                setInitError('This world has no characters yet. Add one before starting.');
+                return;
+            }
+            if (!ucRaw) {
+                setInitError('Choose who you play as.');
+                return;
+            }
+        } else if (!ucRaw) {
+            setInitError('Could not determine which character you play. Try importing again.');
+            return;
+        }
+
+        setLoading(true);
+        let entered = false;
         try {
             const res = await fetch(`${API_BASE}/api/init`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    world: worldName,
+                    world: w,
                     mode: playMode || 'api',
-                    characters: npcList,
-                    user_character: userChar,
+                    characters: npcs,
+                    user_character: ucRaw,
                     scene: finalScene,
-                    session_label: sessionLabel || null,
+                    session_label:
+                        overrides.session_label !== undefined ? overrides.session_label : sessionLabel || null,
                     token_economy_preset:
                         tokenEconomyPreset && tokenEconomyPreset !== 'off'
                             ? tokenEconomyPreset
                             : null,
                     rp_style: rpStyle,
                     use_inventory: useInventory,
+                    ...(overrides.persona_only ? { persona_only: true } : {}),
                 }),
                 signal: AbortSignal.timeout(120000),
             });
@@ -501,23 +611,67 @@ export default function App() {
                 else setWorldState('');
                 setChronoState(d.chrono || null);
                 setGlobalInventory(Array.isArray(d.global_inventory) ? d.global_inventory : []);
+                setWorldName(w);
+                setUserChar(ucRaw);
+                setNavActiveView('CHAT');
                 entered = true;
             } else {
-                console.warn('Init failed:', res.status, await res.text().catch(() => ''));
+                const msg = await parseApiErrorMessage(res);
+                console.warn('Init failed:', res.status, msg);
+                if (res.status === 404) {
+                    setInitError(`World '${w}' wasn't found. Check the name or create a new world.`);
+                } else if (res.status >= 500) {
+                    setInitError('Something went wrong on startup. Check the console for details.');
+                } else {
+                    setInitError(msg || "Couldn't start — check your world name and try again.");
+                }
             }
         } catch (err) {
             console.warn('Backend offline or init timed out:', err);
+            setInitError("Couldn't reach the backend. Is the server running?");
         } finally {
             setLoading(false);
             if (entered) {
+                try {
+                    localStorage.setItem(LS_ET_WORLD_SELECTED, '1');
+                } catch {
+                    /* ignore */
+                }
                 setScene(finalScene);
                 setIsSetup(true);
-                setSetupRoute('hub');
+                setSetupRoute('home');
                 setTurnLog([]);
                 setEventLog([]);
                 setSessionId(null);
                 localStorage.removeItem('ELEPHANTTAVERN_SESSION_ID');
             }
+        }
+    };
+
+    const startEngine = (e) => performInit(e, {});
+
+    const handleFirstRunImportComplete = async (payload) => {
+        const { world, char_id, character, warnings } = payload;
+        const scene =
+            (character?.scenario && String(character.scenario).trim()) || 'Open scene';
+        const uc = String(char_id || character?.name || 'character')
+            .trim()
+            .toLowerCase();
+        setWorldName(world);
+        setUserChar(uc);
+        setSetupScene(scene);
+        setNpcList([]);
+        setPlayMode('api');
+        setRosterNonce((n) => n + 1);
+        await performInit(null, {
+            world,
+            user_character: uc,
+            scene,
+            characters: [],
+            skipRosterCheck: true,
+        });
+        if (warnings?.length) {
+            console.warn('[import]', warnings);
         }
     };
 
@@ -611,9 +765,10 @@ export default function App() {
     // Fetch saved sessions on mount
     useEffect(() => {
         fetch(`${API_BASE}/api/sessions`)
-            .then(res => res.json())
-            .then(data => setSavedSessions(data.sessions || []))
-            .catch(() => {});
+            .then((res) => res.json())
+            .then((data) => setSavedSessions(data.sessions || []))
+            .catch(() => {})
+            .finally(() => setSessionsLoaded(true));
     }, []);
 
     const loadSession = async (sid) => {
@@ -626,6 +781,11 @@ export default function App() {
             });
             const data = await res.json();
             if (data.status === 'loaded') {
+                try {
+                    localStorage.setItem(LS_ET_WORLD_SELECTED, '1');
+                } catch {
+                    /* ignore */
+                }
                 setCharacters(data.characters || []);
                 setScene(data.scene || '');
                 setTurnCount(data.turn_count || 0);
@@ -646,6 +806,7 @@ export default function App() {
                 }));
                 setTurns(reconstructed);
                 setIsSetup(true);
+                setNavActiveView('CHAT');
             }
         } catch (err) {
             console.warn('Failed to load session:', err);
@@ -731,11 +892,19 @@ export default function App() {
         setEventLog([]);
         setSessionId(null);
         setTurnCount(0);
-        setSetupRoute('hub');
+        setInitError('');
+        setSetupRoute('home');
+        setNavActiveView('HOME');
         fetch(`${API_BASE}/api/sessions`)
             .then(res => res.json())
             .then(data => setSavedSessions(data.sessions || []))
             .catch(() => {});
+    };
+
+    const requestNewChat = () => {
+        if (window.confirm('Start over? This clears the current session and returns to setup.')) {
+            newSimulation();
+        }
     };
 
     // ══ SYNC PROGRESSION ══
@@ -750,11 +919,128 @@ export default function App() {
         }
     };
 
+    useEffect(() => {
+        if (health?.status !== 'degraded') {
+            setDegradedHealthDismissed(false);
+        }
+    }, [health?.status]);
+
+    const showGlobalNav = bootstrapDone && !serverUnreachable && Boolean(health?.has_any_backend);
+
+    const navigateView = (view) => {
+        setIsForgeMenuOpen(false);
+        if (view === 'HOME') {
+            setStudioOpenTarget(null);
+            if (isSetup) {
+                newSimulation();
+            } else {
+                setSetupRoute('home');
+            }
+            setNavActiveView('HOME');
+            return;
+        }
+        if (view === 'CHAT') {
+            setNavActiveView('CHAT');
+            return;
+        }
+        if (view === 'STUDIO') {
+            setStudioCreationType(null);
+            setStudioOpenTarget(null);
+            if (isSetup) {
+                newSimulation();
+            }
+            setNavActiveView('STUDIO');
+            return;
+        }
+        if (view === 'SETTINGS') {
+            if (isSetup) {
+                newSimulation();
+            }
+            setNavActiveView('SETTINGS');
+        }
+    };
+
+    const forgePick = (creationType) => {
+        setIsForgeMenuOpen(false);
+        setStudioOpenTarget(null);
+        setStudioCreationType(creationType);
+        if (isSetup) {
+            newSimulation();
+        }
+        setNavActiveView('STUDIO');
+    };
+
+    const openStudioFromHome = useCallback((target) => {
+        setIsForgeMenuOpen(false);
+        setStudioCreationType(null);
+        setStudioOpenTarget(target);
+        if (isSetup) {
+            newSimulation();
+        }
+        setNavActiveView('STUDIO');
+    }, [isSetup]);
+
+    const toggleForgeMenu = (forced) => {
+        if (typeof forced === 'boolean') {
+            setIsForgeMenuOpen(forced);
+        } else {
+            setIsForgeMenuOpen((o) => !o);
+        }
+    };
+
     if (!isSetup) {
-        if (setupRoute === 'new-run') {
+        if (!bootstrapDone && !serverUnreachable) {
             return (
+                <div className="app-shell app-shell--setup">
+                    <div className="et-bootstrap-loading">Connecting…</div>
+                </div>
+            );
+        }
+        if (serverUnreachable) {
+            return (
+                <div className="app-shell app-shell--setup et-server-down">
+                    <div className="setup-card et-server-down__panel">
+                        <h1 className="setup-screen-title">Can't reach the server</h1>
+                        <p>
+                            Start the API from the project folder, then retry. Usually:{' '}
+                            <code className="et-backend-gate__code">npm start</code>
+                        </p>
+                        <button type="button" className="setup-btn" onClick={() => loadHealth()}>
+                            Retry
+                        </button>
+                    </div>
+                </div>
+            );
+        }
+        if (health && !health.has_any_backend) {
+            return (
+                <div className="app-shell app-shell--setup">
+                    <BackendSetupModal apiBase={API_BASE} onContinue={loadHealth} />
+                </div>
+            );
+        }
+
+        let setupInner = null;
+        if (setupRoute === 'first-run') {
+            setupInner = (
+                <FirstRunChooser
+                    apiBase={API_BASE}
+                    onBrowseWorlds={() => {
+                        try {
+                            localStorage.setItem(LS_ET_WORLD_SELECTED, '1');
+                        } catch {
+                            /* ignore */
+                        }
+                        setSetupRoute('home');
+                    }}
+                    onImportComplete={handleFirstRunImportComplete}
+                    loading={loading}
+                />
+            );
+        } else if (setupRoute === 'new-run') {
+            setupInner = (
                 <SetupNewRun
-                    onBack={() => setSetupRoute('hub')}
+                    onBack={() => setSetupRoute('home')}
                     onStart={startEngine}
                     loading={loading}
                     isDemoMode={isDemoMode}
@@ -781,13 +1067,15 @@ export default function App() {
                     setRpStyle={setRpStyle}
                     useInventory={useInventory}
                     setUseInventory={setUseInventory}
+                    initError={initError}
+                    onDismissInitError={() => setInitError('')}
+                    rosterFetchFailed={rosterFetchFailed}
                 />
             );
-        }
-        if (setupRoute === 'sessions') {
-            return (
+        } else if (setupRoute === 'sessions') {
+            setupInner = (
                 <SetupSessionsScreen
-                    onBack={() => setSetupRoute('hub')}
+                    onBack={() => setSetupRoute('home')}
                     savedSessions={savedSessions}
                     loadSession={loadSession}
                     deleteSession={deleteSession}
@@ -796,280 +1084,72 @@ export default function App() {
                     loading={loading}
                 />
             );
-        }
-        if (setupRoute === 'worlds') {
-            return (
+        } else if (setupRoute === 'worlds') {
+            setupInner = (
                 <SetupWorldBuilderScreen
-                    onBack={() => setSetupRoute('hub')}
+                    onBack={() => setSetupRoute('home')}
                     apiBase={API_BASE}
                     worldName={worldName}
                     setWorldName={setWorldName}
                     onRosterRefresh={handleAuthoringSaved}
                 />
             );
+        } else if (setupRoute === 'hub') {
+            setupInner = (
+                <SetupHub
+                    onNewRun={() => setSetupRoute('new-run')}
+                    onSessions={() => setSetupRoute('sessions')}
+                    onWorldBuilder={() => openStudioFromHome({ type: 'section', section: 'worlds' })}
+                    isDemoMode={isDemoMode}
+                    degradedHealthMessage={
+                        health?.status === 'degraded' && !degradedHealthDismissed ? health.message : null
+                    }
+                    onDismissDegradedHealth={() => setDegradedHealthDismissed(true)}
+                />
+            );
+        } else {
+            setupInner = (
+                <HomeScreen
+                    apiBase={API_BASE}
+                    savedSessions={savedSessions}
+                    loadSession={loadSession}
+                    launchFromHome={(overrides) => performInit(null, overrides)}
+                    setSetupRoute={setSetupRoute}
+                    setWorldName={setWorldName}
+                    setRosterNonce={setRosterNonce}
+                    isDemoMode={isDemoMode}
+                    degradedHealthMessage={
+                        health?.status === 'degraded' && !degradedHealthDismissed ? health.message : null
+                    }
+                    onDismissDegradedHealth={() => setDegradedHealthDismissed(true)}
+                    initError={initError}
+                    onDismissInitError={() => setInitError('')}
+                    loading={loading}
+                    onStudioOpenWorld={(worldId) => openStudioFromHome({ type: 'world', worldId })}
+                    onStudioOpenCharacter={(worldId, charId) =>
+                        openStudioFromHome({ type: 'character', worldId, charId })
+                    }
+                    onStudioOpenSection={(section) => openStudioFromHome({ type: 'section', section })}
+                    onStudioForgeWorld={() => forgePick('world')}
+                    onStudioForgeCharacter={() => forgePick('character')}
+                />
+            );
         }
-        return (
-            <SetupHub
-                onNewRun={() => setSetupRoute('new-run')}
-                onSessions={() => setSetupRoute('sessions')}
-                onWorldBuilder={() => setSetupRoute('worlds')}
-                isDemoMode={isDemoMode}
-            />
-        );
-    }
 
-    return (
-        <div className="app-shell app-shell--play">
-            <audio ref={audioRef} loop />
-            <div className="global-topbar">
-                <button type="button" className={`gtab ${playTopTab === 'chat' ? 'active' : ''}`} onClick={() => setPlayTopTab('chat')}>Chat</button>
-                <button type="button" className={`gtab ${playTopTab === 'graph' ? 'active' : ''}`} onClick={() => setPlayTopTab('graph')}>Graph</button>
-                <button type="button" className={`gtab ${playTopTab === 'settings' ? 'active' : ''}`} onClick={() => setPlayTopTab('settings')}>Settings</button>
-            </div>
-
-            {playTopTab === 'chat' && (
-                <div
-                    className="workspace-shell"
-                    style={{
-                        gridTemplateColumns: `50px ${leftDrawerPanel ? '320px' : '0px'} 1fr ${rightDrawerPanel ? '320px' : '0px'} 50px`,
-                    }}
-                >
-                    <div className="workspace-rail left">
-                        <button type="button" className={`rail-btn ${leftDrawerPanel === 'characters' ? 'active' : ''}`} onClick={() => toggleLeftPanel('characters')} title="Characters">Char</button>
-                        <button type="button" className={`rail-btn ${leftDrawerPanel === 'music' ? 'active' : ''}`} onClick={() => toggleLeftPanel('music')} title="Music">Music</button>
-                        <button type="button" className={`rail-btn ${leftDrawerPanel === 'lore' ? 'active' : ''}`} onClick={() => toggleLeftPanel('lore')} title="Lore">Lore</button>
-                        <button type="button" className={`rail-btn ${leftDrawerPanel === 'style' ? 'active' : ''}`} onClick={() => toggleLeftPanel('style')} title="Style">Style</button>
-                        <button type="button" className="rail-btn rail-btn--bottom" onClick={() => newSimulation()} title="New chat">New</button>
-                    </div>
-
-                    <aside className={`workspace-drawer left ${leftDrawerPanel ? 'open' : ''}`}>
-                        {leftDrawerPanel === 'characters' && (
-                            <div className="wing-panel">
-                                <h3 className="wing-title">Active NPCs</h3>
-                                {npcCharacters.map((c, i) => (
-                                    <CharacterCard
-                                        key={`${c.name}-${i}`}
-                                        character={c}
-                                        resourceConfig={(worldConfig?.ui_config?.resources || []).length ? worldConfig.ui_config.resources : [{ key: 'hp', display: 'HP', color: '#ef4444', max_key: 'max_hp' }, { key: 'energy', display: 'Energy', color: '#6366f1', max_key: 'max_energy' }]}
-                                        showCooldowns
-                                        showStatusEffects
-                                        index={i}
-                                        onPatch={directStatEdit ? patchCharacter : undefined}
-                                        godMode={!!directStatEdit}
-                                        userCharacterName={userChar}
-                                    />
-                                ))}
-                            </div>
-                        )}
-                        {leftDrawerPanel === 'music' && (
-                            <div className="wing-panel">
-                                <h3 className="wing-title">Music Management</h3>
-                                <label className="wing-row"><input type="checkbox" checked={!isMuted} onChange={(e) => setIsMuted(!e.target.checked)} /> Audio enabled</label>
-                                {tracks.length > 0 ? (
-                                    <select className="adv-select" value={currentTrack} onChange={(e) => setCurrentTrack(e.target.value)}>
-                                        {tracks.map((t) => (
-                                            <option key={t} value={t}>{t}</option>
-                                        ))}
-                                    </select>
-                                ) : (
-                                    <div className="wing-row">No tracks in this world.</div>
-                                )}
-                                <label className="wing-row"><input type="checkbox" checked={smartBgm} onChange={(e) => setSmartBgm(e.target.checked)} /> Smart BGM</label>
-                            </div>
-                        )}
-                        {leftDrawerPanel === 'lore' && (
-                            <div className="wing-panel">
-                                <h3 className="wing-title">Lore</h3>
-                                <div className="wing-scroll">
-                                    {memoryFacts.slice(0, 80).map((f) => (
-                                        <div key={f.id} className="note-row">
-                                            <div className="note-k">[{f.tag}]</div>
-                                            <div className="note-v">{f.label}</div>
-                                        </div>
-                                    ))}
-                                </div>
-                                <button type="button" className="adv-btn" onClick={() => setPlayTopTab('graph')}>
-                                    Open World Graph
-                                </button>
-                            </div>
-                        )}
-                        {leftDrawerPanel === 'style' && (
-                            <div className="wing-panel">
-                                <h3 className="wing-title">Style Customization</h3>
-                                <label className="wing-row">Color scheme</label>
-                                <div className="adv-actions">
-                                    {['dusk', 'paper', 'noir'].map((m) => (
-                                        <button key={m} type="button" className="adv-btn" onClick={() => setVisualMood(m)}>{m}</button>
-                                    ))}
-                                </div>
-                                <label className="wing-row">Mode</label>
-                                <div className="adv-actions">
-                                    <button type="button" className="adv-btn" onClick={() => setViewMode('panels')}>Manga</button>
-                                    <button type="button" className="adv-btn" onClick={() => setViewMode('regular')}>Text</button>
-                                </div>
-                            </div>
-                        )}
-                        {!leftDrawerPanel && (
-                            <div className="wing-panel">
-                                <h3 className="wing-title">Story Content</h3>
-                                <div className="wing-row">Choose a section from the left rail.</div>
-                            </div>
-                        )}
-                    </aside>
-
-                    <main className="workspace-stage">
-                        <div className="stage-scroll" ref={scrollRef}>
-                            <div className="stage-inner">
-                                {turns.length === 0 && (
-                                    <div className="play-empty-wrap">
-                                        <p className="empty empty--play">Say something to begin.</p>
-                                    </div>
-                                )}
-                                {viewMode === 'panels'
-                                    ? turns.map((t, i) => (
-                                          <div key={i} id={`et-turn-${i}`} className={`et-turn-wrap ${flashTurnIdx === i ? 'et-turn-wrap--flash' : ''}`}>
-                                              <MangaPage turn={t} idx={i} scene={scene} portraitMap={portraitMap} userChar={userChar} startChapter={startChapter} characters={characters} />
-                                          </div>
-                                      ))
-                                    : turns.map((t, i) => (
-                                          <div key={i} id={`et-turn-${i}`} className={`et-turn-wrap ${flashTurnIdx === i ? 'et-turn-wrap--flash' : ''}`}>
-                                              <RegularTurn turn={t} idx={i} userChar={userChar} isLatest={i === turns.length - 1} loading={loading} portraitMap={portraitMap} characters={characters} />
-                                          </div>
-                                      ))}
-                            </div>
-                        </div>
-                        <div className="input-zone">
-                            <AnalystPulse active={loading} />
-                            {input.startsWith('/') && filteredCommands.length > 0 && (
-                                <div className="command-autocomplete">
-                                    {filteredCommands.map((cmd, i) => (
-                                        <div key={cmd.command} className={`command-autocomplete-item ${i === selectedCommandIndex ? 'selected' : ''}`} onClick={() => selectCommand(cmd.command)}>
-                                            <code>{cmd.command}</code>
-                                            <span>{cmd.description}</span>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                            {input.startsWith('/') && showParamSuggestions && parameterSuggestions.length > 0 && (
-                                <div className="parameter-autocomplete">
-                                    {parameterSuggestions.map((param, i) => (
-                                        <div key={param} className={`parameter-autocomplete-item ${i === selectedParamIndex ? 'selected' : ''}`} onClick={() => selectParameter(param)}>
-                                            <code>{param}</code>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                            <form className="input-form" onSubmit={submitTurn}>
-                                <textarea
-                                    value={input}
-                                    onChange={handleInputChange}
-                                    onKeyDown={handleInputKeyDown}
-                                    placeholder={input.startsWith('/') ? 'Enter slash command...' : 'Declare your action… (Shift+Enter new line)'}
-                                    disabled={loading}
-                                    autoFocus
-                                    autoComplete="off"
-                                    rows={2}
-                                    className={`input-field ${input.startsWith('/') ? 'command-input' : ''}`}
-                                />
-                                <button className="input-btn" type="submit" disabled={loading}>{loading ? '···' : 'Send'}</button>
-                            </form>
-                        </div>
-                    </main>
-
-                    <aside className={`workspace-drawer right ${rightDrawerPanel ? 'open' : ''}`}>
-                        {rightDrawerPanel === 'player' && (
-                            <div className="wing-panel">
-                                <h3 className="wing-title">Player</h3>
-                                {playerCharacter && (
-                                    <CharacterCard
-                                        key={`${playerCharacter.name}-player`}
-                                        character={playerCharacter}
-                                        resourceConfig={(worldConfig?.ui_config?.resources || []).length ? worldConfig.ui_config.resources : [{ key: 'hp', display: 'HP', color: '#ef4444', max_key: 'max_hp' }, { key: 'energy', display: 'Energy', color: '#6366f1', max_key: 'max_energy' }]}
-                                        showCooldowns
-                                        showStatusEffects
-                                        index={0}
-                                        onPatch={directStatEdit ? patchCharacter : undefined}
-                                        godMode={!!directStatEdit}
-                                        userCharacterName={userChar}
-                                    />
-                                )}
-                                <div className="wing-row mono">Turns: {turnCount}</div>
-                                <div className="wing-row mono">Day: {chronoState?.day ?? 1} · {String(Math.floor((chronoState?.minutes || 0) / 60)).padStart(2, '0')}:{String((chronoState?.minutes || 0) % 60).padStart(2, '0')}</div>
-                                <div className="wing-row mono">Inventory items: {(playerCharacter?.state?.inventory || []).length} | Global: {globalInventory.length}</div>
-                                <label className="wing-row">
-                                    <input type="checkbox" checked={directStatEdit} onChange={(e) => setDirectStatEdit(e.target.checked)} />
-                                    Enable direct stat editing
-                                </label>
-                            </div>
-                        )}
-                        {rightDrawerPanel === 'quick' && (
-                            <div className="wing-panel">
-                                <h3 className="wing-title">Quick Settings</h3>
-                                <label className="wing-row"><input type="checkbox" checked={smartBgm} onChange={(e) => setSmartBgm(e.target.checked)} /> Smart BGM</label>
-                                <label className="wing-row">Font
-                                    <select className="adv-select" value={fontMode} onChange={(e) => setFontMode(e.target.value)}>
-                                        <option value="neutral">Neutral</option>
-                                        <option value="jjk">Themed</option>
-                                    </select>
-                                </label>
-                                <label className="wing-row">Token budget
-                                    <select className="adv-select" value={tokenEconomyPreset} onChange={(e) => setTokenEconomyPreset(e.target.value)}>
-                                        <option value="off">Off</option>
-                                        <option value="moderate">Moderate</option>
-                                        <option value="aggressive">Aggressive</option>
-                                    </select>
-                                </label>
-                            </div>
-                        )}
-                        {rightDrawerPanel === 'diagnostics' && (
-                            <div className="wing-panel">
-                                <h3 className="wing-title">Diagnostics</h3>
-                                <div className="wing-row mono">Validation: {lastDiagnostics?.validation_verdict || '—'}</div>
-                                <div className="wing-row mono">Tier: {lastDiagnostics?.tier || '—'}</div>
-                                <div className="wing-row mono">RAG path: {lastDiagnostics?.retrieval?.path || '—'}</div>
-                                <div className="wing-row mono">Session tokens: {Number(lastDiagnostics?.token_totals_session?.prompt || 0) + Number(lastDiagnostics?.token_totals_session?.completion || 0)}</div>
-                            </div>
-                        )}
-                        {rightDrawerPanel === 'context' && (
-                            <div className="wing-panel">
-                                <h3 className="wing-title">Context</h3>
-                                <div className="wing-scroll">
-                                    {memoryFacts.slice(0, 80).map((f) => (
-                                        <div key={f.id} className="note-row">
-                                            <div className="note-k">[{f.tag}]</div>
-                                            <div className="note-v">{f.label}</div>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-                    </aside>
-
-                    <div className="workspace-rail right">
-                        <button type="button" className={`rail-btn ${rightDrawerPanel === 'player' ? 'active' : ''}`} onClick={() => toggleRightPanel('player')} title="Player">Ply</button>
-                        <button type="button" className={`rail-btn ${rightDrawerPanel === 'quick' ? 'active' : ''}`} onClick={() => toggleRightPanel('quick')} title="Quick settings">Qck</button>
-                        <button type="button" className={`rail-btn ${rightDrawerPanel === 'diagnostics' ? 'active' : ''}`} onClick={() => toggleRightPanel('diagnostics')} title="Diagnostics">Diag</button>
-                        <button type="button" className={`rail-btn ${rightDrawerPanel === 'context' ? 'active' : ''}`} onClick={() => toggleRightPanel('context')} title="Context">Ctx</button>
-                    </div>
-                </div>
-            )}
-
-            {playTopTab === 'graph' && (
-                <div className="lore-stage">
-                    <div className="lore-inner">
-                        <h2>World Graph</h2>
-                        <div className="adv-actions">
-                            <button type="button" className="adv-btn" onClick={fetchWorldWeb}>Refresh graph</button>
-                        </div>
-                        {worldWeb.error && <p className="wing-row mono">{worldWeb.error}</p>}
-                        <p className="wing-row mono">Nodes: {worldWeb.nodes.length} · Edges: {worldWeb.edges.length}</p>
-                        <WorldGraph nodes={worldWeb.nodes} edges={worldWeb.edges} />
-                    </div>
-                </div>
-            )}
-
-            {playTopTab === 'settings' && (
-                <AdvancedPanel
+        const setupBody =
+            navActiveView === 'CHAT' ? (
+                <ChatGateView onGoHome={() => navigateView('HOME')} />
+            ) : navActiveView === 'STUDIO' ? (
+                <Studio
+                    apiBase={API_BASE}
+                    forgeIntent={studioCreationType}
+                    onClearForgeIntent={() => setStudioCreationType(null)}
+                    openTarget={studioOpenTarget}
+                    onClearOpenTarget={() => setStudioOpenTarget(null)}
+                />
+            ) : navActiveView === 'SETTINGS' ? (
+                <SettingsView
+                    apiBase={API_BASE}
                     diagnostics={lastDiagnostics}
                     turns={turns}
                     eventLog={eventLog}
@@ -1093,7 +1173,289 @@ export default function App() {
                     chronoState={chronoState}
                     globalInventory={globalInventory}
                 />
-            )}
+            ) : (
+                setupInner
+            );
+
+        return (
+            <div className={`app-shell app-shell--setup ${showGlobalNav ? 'et-has-global-nav' : ''}`}>
+                {showGlobalNav ? (
+                    <GlobalNavbar
+                        activeView={navActiveView}
+                        onNavigate={navigateView}
+                        isForgeMenuOpen={isForgeMenuOpen}
+                        onForgeMenuToggle={toggleForgeMenu}
+                        onForgePick={forgePick}
+                    />
+                ) : null}
+                {setupBody}
+            </div>
+        );
+    }
+
+    return (
+        <div
+            className={`app-shell app-shell--play ${showGlobalNav ? 'et-has-global-nav' : ''}`}
+            data-rp-open={rightWingOpen ? 'true' : 'false'}
+            data-view-mode={viewMode}
+        >
+            {playBackgroundDataUrl ? (
+                <div
+                    className="play-ambient-bg"
+                    style={{ backgroundImage: `url(${playBackgroundDataUrl})` }}
+                    aria-hidden
+                />
+            ) : null}
+            {showGlobalNav ? (
+                <GlobalNavbar
+                    activeView={navActiveView}
+                    onNavigate={navigateView}
+                    isForgeMenuOpen={isForgeMenuOpen}
+                    onForgeMenuToggle={toggleForgeMenu}
+                    onForgePick={forgePick}
+                />
+            ) : null}
+            <audio ref={audioRef} loop />
+            <div className="play-chrome">
+                <div className="play-tab-strip glass specular-edge" role="tablist" aria-label="Play screens">
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={playTopTab === 'chat'}
+                        id="play-tab-chat"
+                        className={`play-tab ${playTopTab === 'chat' ? 'play-tab--active' : ''}`}
+                        onClick={() => setPlayTopTab('chat')}
+                    >
+                        CHAT
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={playTopTab === 'advanced'}
+                        id="play-tab-advanced"
+                        className={`play-tab ${playTopTab === 'advanced' ? 'play-tab--active' : ''}`}
+                        onClick={() => setPlayTopTab('advanced')}
+                    >
+                        ADVANCED
+                    </button>
+                </div>
+
+                <div className="play-chrome-body">
+                    <div
+                        className="play-panel play-panel--chat"
+                        role="tabpanel"
+                        id="play-panel-chat"
+                        aria-labelledby="play-tab-chat"
+                        hidden={playTopTab !== 'chat'}
+                    >
+                        <PlayChatChrome
+                            worldName={worldName}
+                            worldConfig={worldConfig}
+                            characters={characters}
+                            scene={scene}
+                            userChar={userChar}
+                            turnCount={turnCount}
+                            patchCharacter={patchCharacter}
+                            directStatEdit={directStatEdit}
+                            fontMode={fontMode}
+                            setFontMode={setFontMode}
+                            viewMode={viewMode}
+                            setViewMode={setViewMode}
+                            isMuted={isMuted}
+                            setIsMuted={setIsMuted}
+                            tracks={tracks}
+                            currentTrack={currentTrack}
+                            setCurrentTrack={setCurrentTrack}
+                            isDemoMode={isDemoMode}
+                            turnLog={turnLog}
+                            eventLog={eventLog}
+                            worldState={worldState}
+                            turns={turns}
+                            sessionId={sessionId}
+                            onMemoryHoverEngineTurn={jumpToEngineTurn}
+                            savedSessions={savedSessions}
+                            loadSession={loadSession}
+                            deleteSession={deleteSession}
+                            chronoState={chronoState}
+                            playMode={playMode}
+                            tokenEconomyPreset={tokenEconomyPreset}
+                            setTokenEconomyPreset={setTokenEconomyPreset}
+                            setPlayTopTab={setPlayTopTab}
+                            diagnostics={lastDiagnostics}
+                            leftWingOpen={leftWingOpen}
+                            leftWingTab={leftWingTab}
+                            setLeftWingOpen={setLeftWingOpen}
+                            setLeftWingTab={setLeftWingTab}
+                            rightWingOpen={rightWingOpen}
+                            rightWingTab={rightWingTab}
+                            setRightWingOpen={setRightWingOpen}
+                            setRightWingTab={setRightWingTab}
+                            onNewChat={requestNewChat}
+                            playBackgroundDataUrl={playBackgroundDataUrl}
+                            setPlayBackgroundDataUrl={setPlayBackgroundDataUrl}
+                            narrative={
+                                <div className="play-main-column">
+                                    <div ref={scrollRef} className="scroll-host">
+                                        {turns.length === 0 && !loading && (
+                                            <div className="play-empty-wrap">
+                                                <p className="empty empty--play">Say something to begin.</p>
+                                            </div>
+                                        )}
+                                        {turns.length === 0 && loading && (
+                                            <div className="play-empty-wrap">
+                                                <AnalystPulse active centered />
+                                            </div>
+                                        )}
+                                        {viewMode === 'panels'
+                                            ? turns.map((t, i) => (
+                                                  <div
+                                                      key={i}
+                                                      id={`et-turn-${i}`}
+                                                      className={`et-turn-wrap ${flashTurnIdx === i ? 'et-turn-wrap--flash' : ''}`}
+                                                  >
+                                                      <MangaPage
+                                                          turn={t}
+                                                          idx={i}
+                                                          scene={scene}
+                                                          portraitMap={portraitMap}
+                                                          userChar={userChar}
+                                                          startChapter={startChapter}
+                                                          characters={characters}
+                                                      />
+                                                  </div>
+                                              ))
+                                            : turns.map((t, i) => (
+                                                  <div
+                                                      key={i}
+                                                      id={`et-turn-${i}`}
+                                                      className={`et-turn-wrap ${flashTurnIdx === i ? 'et-turn-wrap--flash' : ''}`}
+                                                  >
+                                                      <RegularTurn
+                                                          turn={t}
+                                                          idx={i}
+                                                          userChar={userChar}
+                                                          isLatest={i === turns.length - 1}
+                                                          loading={loading}
+                                                          portraitMap={portraitMap}
+                                                          characters={characters}
+                                                          inPlay
+                                                      />
+                                                  </div>
+                                              ))}
+                                        {turns.length > 0 && loading && (
+                                            <div className="play-loading-overlay" aria-live="polite">
+                                                <AnalystPulse active centered />
+                                            </div>
+                                        )}
+                                    </div>
+                                    <div className="input-zone">
+                                        {input.startsWith('/') && filteredCommands.length > 0 && (
+                                            <div ref={commandMenuRef} className="command-autocomplete">
+                                                {filteredCommands.map((cmd, i) => (
+                                                    <div
+                                                        key={cmd.command}
+                                                        data-ac-index={i}
+                                                        className={`command-autocomplete-item ${i === selectedCommandIndex ? 'selected' : ''}`}
+                                                        onClick={() => selectCommand(cmd.command)}
+                                                    >
+                                                        <code>{cmd.command}</code>
+                                                        <span>{cmd.description}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                        {input.startsWith('/') && showParamSuggestions && parameterSuggestions.length > 0 && (
+                                            <div ref={paramMenuRef} className="parameter-autocomplete">
+                                                {parameterSuggestions.map((param, i) => (
+                                                    <div
+                                                        key={param}
+                                                        data-ac-index={i}
+                                                        className={`parameter-autocomplete-item ${i === selectedParamIndex ? 'selected' : ''}`}
+                                                        onClick={() => selectParameter(param)}
+                                                    >
+                                                        <code>{param}</code>
+                                                        {input.trim().split(' ')[0] === '/spawn' && <span className="param-type">Character</span>}
+                                                        {(input.trim().split(' ')[0] === '/damage' ||
+                                                            input.trim().split(' ')[0] === '/heal' ||
+                                                            input.trim().split(' ')[0] === '/remove' ||
+                                                            input.trim().split(' ')[0] === '/dead') && <span className="param-type">Target</span>}
+                                                        {input.trim().split(' ')[0] === '/condition' && (
+                                                            <span className="param-type">Status Effect</span>
+                                                        )}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                        <form className="input-form glass specular-edge" onSubmit={submitTurn}>
+                                            <textarea
+                                                value={input}
+                                                onChange={handleInputChange}
+                                                onKeyDown={handleInputKeyDown}
+                                                placeholder={
+                                                    input.startsWith('/')
+                                                        ? 'Enter slash command...'
+                                                        : 'Declare your action… (Shift+Enter new line)'
+                                                }
+                                                disabled={loading}
+                                                autoFocus
+                                                autoComplete="off"
+                                                rows={2}
+                                                className={`input-field ${input.startsWith('/') ? 'command-input' : ''}`}
+                                                title="Enter sends. Shift+Enter adds a new line."
+                                            />
+                                            <button
+                                                className="input-btn play-input-send"
+                                                type="submit"
+                                                disabled={loading}
+                                                aria-label={loading ? 'Sending…' : 'Send message'}
+                                                title={loading ? 'Sending…' : 'Send'}
+                                            >
+                                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                                                    <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" strokeLinecap="round" strokeLinejoin="round" />
+                                                </svg>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </div>
+                            }
+                        />
+                    </div>
+
+                    <div
+                        className="play-panel play-panel--advanced"
+                        role="tabpanel"
+                        id="play-panel-advanced"
+                        aria-labelledby="play-tab-advanced"
+                        hidden={playTopTab !== 'advanced'}
+                    >
+                        <AdvancedPanel
+                            apiBase={API_BASE}
+                            diagnostics={lastDiagnostics}
+                            turns={turns}
+                            eventLog={eventLog}
+                            loading={loading}
+                            scene={scene}
+                            apiStatus={apiStatus}
+                            sessionId={sessionId}
+                            onExport={() => exportSession()}
+                            onSyncProgression={syncProgression}
+                            onNewSimulation={newSimulation}
+                            tokenEconomyPreset={tokenEconomyPreset}
+                            setTokenEconomyPreset={setTokenEconomyPreset}
+                            smartBgm={smartBgm}
+                            setSmartBgm={setSmartBgm}
+                            fontMode={fontMode}
+                            setFontMode={setFontMode}
+                            playMode={playMode}
+                            directStatEdit={directStatEdit}
+                            setDirectStatEdit={setDirectStatEdit}
+                            worldName={worldName}
+                            chronoState={chronoState}
+                            globalInventory={globalInventory}
+                        />
+                    </div>
+                </div>
+            </div>
         </div>
     );
 }

@@ -1,0 +1,94 @@
+import { useState, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+
+export function findCharacterByName(characters, name) {
+    const l = String(name || '').toLowerCase();
+    return (characters || []).find((c) => (c.name || '').toLowerCase() === l);
+}
+
+function inventoryPreview(c) {
+    const inv = c?.state?.inventory;
+    if (!Array.isArray(inv) || !inv.length) return 'Inventory: (empty)';
+    const bits = inv.slice(0, 4).map((it) => {
+        const n = it.name || it.id || '?';
+        const q = it.qty && it.qty !== 1 ? ` ×${it.qty}` : '';
+        return `${n}${q}`;
+    });
+    const more = inv.length > 4 ? ` +${inv.length - 4} more` : '';
+    return `Inventory: ${bits.join(', ')}${more}`;
+}
+
+export default function CharacterHoverTip({ character, children, className = '', rootClassName = '' }) {
+    const [open, setOpen] = useState(false);
+    const [pos, setPos] = useState({ top: 0, left: 0 });
+    const wrapRef = useRef(null);
+
+    useLayoutEffect(() => {
+        if (!open || !wrapRef.current) return;
+        const r = wrapRef.current.getBoundingClientRect();
+        setPos({
+            left: Math.min(window.innerWidth - 268, Math.max(6, r.left + r.width / 2 - 130)),
+            top: Math.max(6, r.top - 8),
+        });
+    }, [open]);
+
+    if (!character) {
+        return <span className={className}>{children}</span>;
+    }
+
+    const st = character.state?.stats || {};
+    const conds = [...(character.state?.conditions || [])].slice(0, 4).join(', ') || '—';
+
+    const popover =
+        open &&
+        createPortal(
+            <div
+                className="grounding-popover grounding-popover--play"
+                style={{
+                    position: 'fixed',
+                    left: pos.left,
+                    top: pos.top,
+                    transform: 'translateY(-100%)',
+                    zIndex: 9999,
+                }}
+                role="tooltip"
+            >
+                <div className="gp-title">{character.name}</div>
+                <div className="gp-row">
+                    <span className="gp-k">HP</span>
+                    <span className="gp-v">
+                        {st.hp ?? '—'} / {st.max_hp ?? '—'}
+                    </span>
+                </div>
+                <div className="gp-row">
+                    <span className="gp-k">Resource</span>
+                    <span className="gp-v">
+                        {st.energy ?? st.ce ?? '—'} / {st.max_energy ?? st.max_ce ?? '—'}
+                    </span>
+                </div>
+                <div className="gp-row gp-conds">
+                    <span className="gp-k">Conditions</span>
+                    <span className="gp-v">{conds}</span>
+                </div>
+                <div className="gp-inv">{inventoryPreview(character)}</div>
+                <div className="gp-hint">Session state</div>
+            </div>,
+            document.body,
+        );
+
+    return (
+        <span
+            ref={wrapRef}
+            className={`grounded-entity character-hover-tip ${rootClassName}`.trim()}
+            onMouseEnter={() => setOpen(true)}
+            onMouseLeave={() => setOpen(false)}
+            onFocus={() => setOpen(true)}
+            onBlur={() => setOpen(false)}
+            role="button"
+            tabIndex={0}
+        >
+            <span className={className}>{children}</span>
+            {popover}
+        </span>
+    );
+}

@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react';
 import SystemsView from '../SystemsView';
+import WorldWebGraph from './WorldWebGraph';
 
 const LS_DIRECT_STATS = 'ET_ADV_DIRECT_STATS';
-const LS_MOOD = 'ET_PLAY_MOOD';
-
 export function loadDirectStatPref() {
     try {
         return localStorage.getItem(LS_DIRECT_STATS) === '1';
@@ -15,24 +14,6 @@ export function loadDirectStatPref() {
 export function persistDirectStatPref(v) {
     try {
         localStorage.setItem(LS_DIRECT_STATS, v ? '1' : '0');
-    } catch {
-        /* ignore */
-    }
-}
-
-export function loadPlayMood() {
-    try {
-        const m = localStorage.getItem(LS_MOOD);
-        if (m === 'noir' || m === 'paper' || m === 'dusk') return m;
-    } catch {
-        /* ignore */
-    }
-    return 'dusk';
-}
-
-export function persistPlayMood(m) {
-    try {
-        localStorage.setItem(LS_MOOD, m);
     } catch {
         /* ignore */
     }
@@ -61,6 +42,9 @@ export default function AdvancedPanel({
     worldName,
     chronoState,
     globalInventory,
+    /** 'play' = in-session Advanced tab; 'settings' = global Settings (same panels) */
+    variant = 'play',
+    apiBase = 'http://127.0.0.1:8000',
 }) {
     const [tab, setTab] = useState('diagnostics');
     const [web, setWeb] = useState({ loading: false, error: '', nodes: [], edges: [] });
@@ -95,19 +79,35 @@ export default function AdvancedPanel({
         }
     };
 
+    const isSettings = variant === 'settings';
+
     return (
-        <div className="adv-screen" role="region" aria-label="Advanced simulation controls">
+        <div
+            className="adv-screen"
+            role="region"
+            aria-label={isSettings ? 'Settings' : 'Advanced simulation controls'}
+        >
             <header className="adv-screen-head">
                 <div className="adv-screen-head-main">
                     <div className="adv-screen-title-row">
                         <span className="adv-screen-prompt" aria-hidden>
                             {'>'}
                         </span>
-                        <h1 className="adv-screen-title">Advanced</h1>
+                        <h1 className="adv-screen-title">{isSettings ? 'Settings' : 'Advanced'}</h1>
                     </div>
                     <p className="adv-screen-sub">
-                        Engine diagnostics, your preferences, and session tools. Press <kbd className="adv-kbd">Esc</kbd>{' '}
-                        to return to Chat.
+                        {isSettings ? (
+                            <>
+                                Diagnostics, preferences, session tools, systems trace, and world web — the same panels
+                                as the in-session <strong>Advanced</strong> tab. Use the top bar to switch to{' '}
+                                <strong>Chat</strong> when you have a run open.
+                            </>
+                        ) : (
+                            <>
+                                Engine diagnostics, your preferences, and session tools. Press{' '}
+                                <kbd className="adv-kbd">Esc</kbd> to return to Chat.
+                            </>
+                        )}
                     </p>
                 </div>
             </header>
@@ -274,6 +274,10 @@ export default function AdvancedPanel({
                                 />
                                 Enable direct stat editing & “leave scene” on roster cards (god-mode)
                             </label>
+                            <p className="adv-muted">
+                                Applies immediately to the Player drawer and Social roster. When off, stats are read-only and
+                                “Leave scene” is hidden.
+                            </p>
 
                             <p className="adv-muted">
                                 Inference mode ({playMode === 'local' ? 'Ollama on this PC' : 'Groq cloud'}) is chosen in
@@ -363,7 +367,7 @@ export default function AdvancedPanel({
                                         onClick={async () => {
                                             try {
                                                 setWeb((w) => ({ ...w, loading: true, error: '' }));
-                                                const res = await fetch('http://127.0.0.1:8000/api/world_web');
+                                                const res = await fetch(`${apiBase.replace(/\/$/, '')}/api/world_web`);
                                                 const data = await res.json();
                                                 if (!res.ok) throw new Error(data?.detail || 'Failed to load world web');
                                                 setWeb({ loading: false, error: '', nodes: data.nodes || [], edges: data.edges || [] });
@@ -382,18 +386,11 @@ export default function AdvancedPanel({
                                         <p className="adv-muted">
                                             World: {worldName || '—'} · Nodes: {web.nodes.length} · Edges: {web.edges.length}
                                         </p>
-                                        <div className="adv-pre" style={{ maxHeight: 360 }}>
-                                            {web.nodes.length === 0 && web.edges.length === 0
-                                                ? 'Graph is empty. Click Refresh graph.'
-                                                : JSON.stringify(
-                                                      {
-                                                          nodes: web.nodes.slice(0, 80),
-                                                          edges: web.edges.slice(0, 120),
-                                                      },
-                                                      null,
-                                                      2,
-                                                  )}
-                                        </div>
+                                        {web.nodes.length === 0 && web.edges.length === 0 ? (
+                                            <div className="adv-pre" style={{ maxHeight: 360 }}>Graph is empty. Click Refresh graph.</div>
+                                        ) : (
+                                            <WorldWebGraph nodes={web.nodes} edges={web.edges} />
+                                        )}
                                     </>
                                 )}
                             </div>

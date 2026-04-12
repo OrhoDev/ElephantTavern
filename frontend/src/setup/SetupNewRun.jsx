@@ -26,6 +26,9 @@ export default function SetupNewRun({
     setRpStyle,
     useInventory,
     setUseInventory,
+    initError = '',
+    onDismissInitError = () => {},
+    rosterFetchFailed = false,
 }) {
     return (
         <div className="setup-wrap">
@@ -42,6 +45,12 @@ export default function SetupNewRun({
                     </div>
                 )}
 
+                {rosterFetchFailed && !isDemoMode && worldName.trim() ? (
+                    <div className="setup-demo-banner">
+                        Couldn&apos;t load the roster for this world. Check the world id and that the API is running.
+                    </div>
+                ) : null}
+
                 <form onSubmit={onStart}>
                     <div className="sf-grid">
                         <div className="sf">
@@ -54,7 +63,10 @@ export default function SetupNewRun({
                         </div>
                         <div className="sf">
                             <label>You play as</label>
-                            <select value={userChar} onChange={handleUserChange}>
+                            <select value={userChar} onChange={handleUserChange} disabled={!roster.length}>
+                                {!roster.length ? (
+                                    <option value="">No characters — pick another world or add one</option>
+                                ) : null}
                                 {roster.map((c) => (
                                     <option key={c} value={c.toLowerCase()}>
                                         {c}
@@ -169,6 +181,19 @@ export default function SetupNewRun({
                     <button className="setup-btn" type="submit" disabled={loading}>
                         {loading ? 'Starting…' : 'Enter'}
                     </button>
+                    {initError ? (
+                        <div className="setup-init-error" role="alert">
+                            {initError}
+                            <button
+                                type="button"
+                                className="setup-init-error__dismiss"
+                                aria-label="Dismiss"
+                                onClick={onDismissInitError}
+                            >
+                                ×
+                            </button>
+                        </div>
+                    ) : null}
                 </form>
             </div>
         </div>

@@ -14,6 +14,10 @@ export default function HistoryPanel({
     turns = [],
     sessionId = null,
     onMemoryHoverEngineTurn,
+    /** When true, panel fills a parent drawer (no fixed overlay). */
+    embedInDrawer = false,
+    /** Story-only: hide context facts tab (Chronicles drawer). */
+    dialogueOnly = false,
 }) {
     const [query, setQuery] = useState('');
     const [activeTab, setActiveTab] = useState('dialogue');
@@ -128,30 +132,40 @@ export default function HistoryPanel({
             : { type: 'action', text: entry.user_input || '' };
     };
 
+    const effectiveTab = dialogueOnly ? 'dialogue' : activeTab;
+
     return (
-        <div className={`right-panel right-panel--play ${isOpen ? 'open' : ''}`}>
+        <div
+            className={`right-panel right-panel--play ${embedInDrawer ? 'drawer-history-embed open' : ''} ${!embedInDrawer && isOpen ? 'open' : ''}`}
+        >
             <div className="rp-inner">
                 <div className="rp-header">
-                    <span className="rp-title">Story &amp; memory</span>
-                    <span className="rp-sub">Search the thread · peek what the world remembers</span>
+                    <span className="rp-title">{dialogueOnly ? 'Chronicles' : 'Story & memory'}</span>
+                    <span className="rp-sub">
+                        {dialogueOnly
+                            ? 'Search this timeline’s turns'
+                            : 'Search the thread · peek what the world remembers'}
+                    </span>
                 </div>
 
-                <div className="hp-tabs hp-tabs--two">
-                    <button
-                        type="button"
-                        className={`hp-tab ${activeTab === 'dialogue' ? 'active' : ''}`}
-                        onClick={() => setActiveTab('dialogue')}
-                    >
-                        Story
-                    </button>
-                    <button
-                        type="button"
-                        className={`hp-tab ${activeTab === 'context' ? 'active' : ''}`}
-                        onClick={() => setActiveTab('context')}
-                    >
-                        Context
-                    </button>
-                </div>
+                {!dialogueOnly && (
+                    <div className="hp-tabs hp-tabs--two">
+                        <button
+                            type="button"
+                            className={`hp-tab ${activeTab === 'dialogue' ? 'active' : ''}`}
+                            onClick={() => setActiveTab('dialogue')}
+                        >
+                            Story
+                        </button>
+                        <button
+                            type="button"
+                            className={`hp-tab ${activeTab === 'context' ? 'active' : ''}`}
+                            onClick={() => setActiveTab('context')}
+                        >
+                            Context
+                        </button>
+                    </div>
+                )}
 
                 <div className="hp-search-wrap">
                     <input
@@ -159,13 +173,13 @@ export default function HistoryPanel({
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         placeholder={
-                            activeTab === 'dialogue' ? 'Search your story…' : 'Filter context lines…'
+                            effectiveTab === 'dialogue' ? 'Search your story…' : 'Filter context lines…'
                         }
                     />
                 </div>
 
                 <div className="hp-results">
-                    {activeTab === 'context' && (
+                    {effectiveTab === 'context' && (
                         <>
                             <div className="ctx-rail-hint ctx-rail-hint--soft">
                                 Hover a fact with a turn number to jump there in the main view. Pin or dismiss is
@@ -219,7 +233,7 @@ export default function HistoryPanel({
                         </>
                     )}
 
-                    {activeTab === 'dialogue' && (
+                    {effectiveTab === 'dialogue' && (
                         <>
                             {dialogueResults.length === 0 && (
                                 <div className="hp-empty">{query ? 'No matches.' : 'Your turns will show up here.'}</div>

@@ -230,6 +230,17 @@ def delete_session(session_id: str) -> bool:
     conn = _connect()
     try:
         _ensure_schema(conn)
+        try:
+            from engine.memory_store import delete_session_memory
+
+            delete_session_memory(session_id)
+        except Exception:
+            try:
+                from memory_store import delete_session_memory  # type: ignore
+
+                delete_session_memory(session_id)
+            except Exception:
+                pass
         conn.execute("DELETE FROM turns_fts WHERE session_id = ?", (session_id,))
         conn.execute("DELETE FROM session_turns WHERE session_id = ?", (session_id,))
         cur = conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))

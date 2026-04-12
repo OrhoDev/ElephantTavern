@@ -1,0 +1,66 @@
+export default function PortraitUpload({
+    apiBase,
+    worldId,
+    charId,
+    portraitUrl,
+    name,
+    isCardPortrait,
+    onPortraitSaved,
+}) {
+    const initials = (name || '?')
+        .split(/\s+/)
+        .map((s) => s[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase();
+
+    const src =
+        portraitUrl && (portraitUrl.startsWith('http') || portraitUrl.startsWith('data:'))
+            ? portraitUrl
+            : portraitUrl
+              ? `${apiBase.replace(/\/$/, '')}${portraitUrl.startsWith('/') ? '' : '/'}${portraitUrl}`
+              : '';
+
+    if (isCardPortrait && src) {
+        return (
+            <div className="et-studio-portrait et-studio-portrait--card">
+                <img src={src} alt="" className="et-studio-portrait__img" />
+                <span className="et-studio-portrait__note">Portrait from imported card</span>
+            </div>
+        );
+    }
+
+    return (
+        <div className="et-studio-portrait">
+            <label className="et-studio-portrait__drop">
+                {src ? (
+                    <img src={src} alt="" className="et-studio-portrait__img" />
+                ) : (
+                    <span className="et-studio-portrait__initials">{initials}</span>
+                )}
+                <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="et-studio-portrait__input"
+                    onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!f || !worldId || !charId) return;
+                        const fd = new FormData();
+                        fd.append('file', f);
+                        fd.append('world_id', worldId);
+                        fd.append('char_id', charId);
+                        const res = await fetch(`${apiBase.replace(/\/$/, '')}/api/studio/portrait`, {
+                            method: 'POST',
+                            body: fd,
+                        });
+                        if (!res.ok) return;
+                        const d = await res.json();
+                        if (d.portrait_url) onPortraitSaved?.(d.portrait_url);
+                    }}
+                />
+            </label>
+            <span className="et-studio-portrait__hint">PNG, JPG, WEBP · click to upload</span>
+        </div>
+    );
+}

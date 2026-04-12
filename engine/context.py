@@ -1,4 +1,5 @@
 import json
+import uuid
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
@@ -40,7 +41,7 @@ except ImportError:
 BASE = Path(__file__).parent.parent
 
 # Bumped when user-message layout changes (diagnostics / cache behavior).
-ENGINE_USER_PROMPT_FORMAT = "2026.05"
+ENGINE_USER_PROMPT_FORMAT = "2026.06"
 
 # Presets reduce prompt/output size for free-tier API limits. Override any key in
 # config system_runtime.token_economy (merged on top of the chosen preset).
@@ -49,6 +50,8 @@ TOKEN_ECONOMY_PRESETS = {
     "moderate": {
         "compact_narration_system": True,
         "max_history_turns": 3,
+        "memory_context_max_tokens": 300,
+        "memory_top_k": 5,
         "rag_top_k": 3,
         "rag_max_chars": 1200,
         "dialogue_bank_top_k": 1,
@@ -267,7 +270,25 @@ def create_context(
             "minutes": max(0, min(24 * 60 - 1, start_minutes)),
             "last_tick_turn": 0,
         },
+        "inference": {},
+        "memory_session_id": str(uuid.uuid4()),
+        "memory_migrated": False,
+        "style_sample": "",
+        "memory_router_tier": "B",
+        "memory_embeddings_enabled": False,
     }
+
+
+def prepend_style_reference(system: str, style_sample: str) -> str:
+    s = (style_sample or "").strip()
+    if not s:
+        return system
+    excerpt = s[:900].replace('"', "'")
+    block = (
+        f'<style_reference>\nExample of this character\'s voice:\n"{excerpt}"\n</style_reference>\n\n'
+    )
+    return block + (system or "")
+
 
 def add_to_history(context, message):
     context["history"].append(message)
@@ -847,6 +868,40 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     if wrmc_i is not None and (world_text or "").strip():
         world_text = _clamp_plain_text(world_text, wrmc_i)
 
+    try:
+        from engine.memory_retrieval import retrieve_memory_context
+    except ImportError:
+        from memory_retrieval import retrieve_memory_context  # type: ignore
+
+    _wn = getattr(state, "world_name", "") or ""
+    _mem_session = (context.get("memory_session_id") or "").strip()
+    _mem_tok = te.get("memory_context_max_tokens")
+    _mem_tok_i = int(_mem_tok) if _mem_tok is not None else 300
+    _mem_k = te.get("memory_top_k")
+    _mem_k_i = int(_mem_k) if _mem_k is not None else 5
+    _rag_cfg = (state.config.get("rag") or {})
+    _embed_url = str(_rag_cfg.get("ollama_url") or "http://127.0.0.1:11434")
+    _embed_model = str(_rag_cfg.get("embedding_model") or "nomic-embed-text")
+
+    memory_block, mech_proc_extra, mem_dbg = retrieve_memory_context(
+        session_id=_mem_session or None,
+        world_id=_wn or "unknown",
+        user_input=user_input,
+        scene=context.get("scene") or "",
+        characters=list(active_sorted),
+        history=list(context.get("history") or []),
+        npc_decisions=npc_decisions or "",
+        turn_number=turn_count,
+        max_tokens_budget=_mem_tok_i,
+        top_k_per_type=_mem_k_i,
+        use_embeddings=bool(context.get("memory_embeddings_enabled")),
+        embed_model=_embed_model,
+        embed_url=_embed_url,
+    )
+    context["_last_memory_retrieval_debug"] = mem_dbg
+    if (mech_proc_extra or "").strip():
+        mechanics_block = (mechanics_block or "").rstrip() + "\n\n" + mech_proc_extra.strip()
+
     # --- Ensemble dialogue examples (chemistry bank) ---
     scene_npcs = [c for c in active_sorted if c["name"].lower() != context["user_character"].lower()]
     active_npc_ids = _dialogue_bank_active_ids(scene_npcs, getattr(state, "characters", None))
@@ -944,11 +999,7 @@ user_character={user_cn}
 <logic_constraints>
 {mechanics_block}
 </logic_constraints>
-
-<session_snapshot>
-# WORLD STATE
-{context['world_state'] or 'Nominal'}
-
+{memory_block}<session_snapshot>
 # CURRENT SCENE
 {context['scene']}
 </session_snapshot>

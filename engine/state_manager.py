@@ -24,14 +24,56 @@ except ImportError:
 
 ROOT_DIR = Path(__file__).parent.parent
 
+
+def _normalize_techniques_dict(raw: dict) -> dict:
+    """Studio may store structured technique objects; engine RAG expects name -> description string."""
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for name, val in raw.items():
+        if isinstance(val, str):
+            out[name] = val
+        elif isinstance(val, dict):
+            desc = (val.get("description") or "").strip()
+            cost = (val.get("cost") or "").strip()
+            req = (val.get("requirements") or "").strip()
+            parts = [desc]
+            if cost:
+                parts.append(f"Cost: {cost}")
+            if req:
+                parts.append(f"Requirements: {req}")
+            out[name] = "\n".join(p for p in parts if p)
+        else:
+            out[name] = str(val)
+    return out
+
+
+def _flatten_world_json_sections(wr: dict) -> dict:
+    """Merge nested `sections` from Studio/RAG saves into flat string fields for retrieval."""
+    if not isinstance(wr, dict):
+        return {}
+    merged = dict(wr)
+    sec = merged.pop("sections", None)
+    if isinstance(sec, dict):
+        for sk, sv in sec.items():
+            if isinstance(sv, str) and sv.strip():
+                key = sk if str(sk).startswith("chunk_") or str(sk).startswith("studio_") else f"section_{sk}"
+                merged[key] = sv
+    return merged
+
+
 class StateManager:
     def __init__(self, world_name="jjk", enable_retriever=True):
         self.world_name = world_name
         self.world_path = ROOT_DIR / "worlds" / world_name
         
         self.characters = self._load_json("characters.json")
-        self.techniques = self._load_json("techniques.json")
-        self.world_rules = self._load_json("world.json")
+        self.techniques = _normalize_techniques_dict(self._load_json("techniques.json"))
+        wr = self._load_json("world.json")
+        if not isinstance(wr, dict):
+            wr = {}
+        wr = _flatten_world_json_sections(wr)
+        self.world_rules = self._merge_lorebooks_into_world_rules(wr)
         self.examples = self._load_json("examples.json")
         self.config = self._load_json("config.json")
         self.universe = get_universe_state(world_name)
@@ -44,6 +86,48 @@ class StateManager:
             return {}
         with open(file_path, "r", encoding="utf-8") as f:
             return json.load(f)
+
+    def _merge_lorebooks_into_world_rules(self, world_rules: dict) -> dict:
+        """
+        Append character card lorebooks (worlds/<id>/lorebooks/*.json) as extra
+        world_rule sections for HybridRetriever — additive to world.json.
+        """
+        merged = dict(world_rules)
+        lb_dir = self.world_path / "lorebooks"
+        if not lb_dir.is_dir():
+            return merged
+        for path in sorted(lb_dir.glob("*.json")):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            entries = data.get("entries")
+            if not isinstance(entries, list) or not entries:
+                continue
+            blocks = []
+            for ent in entries:
+                if not isinstance(ent, dict):
+                    continue
+                if not ent.get("enabled", True):
+                    continue
+                keys = ent.get("keys")
+                if keys is None and ent.get("key") is not None:
+                    keys = [ent["key"]]
+                if not isinstance(keys, list):
+                    keys = []
+                keys = [str(k).strip() for k in keys if str(k).strip()]
+                content = (ent.get("content") or "").strip()
+                if not content:
+                    continue
+                key_line = ", ".join(keys) if keys else "(no keys)"
+                blocks.append(f"[Keywords: {key_line}]\n{content}")
+            if blocks:
+                section_key = f"lorebook:{path.stem}"
+                merged[section_key] = "\n\n---\n\n".join(blocks)
+        return merged
 
     def get_character(self, name):
         """Retrieve a character by exact or partial name."""

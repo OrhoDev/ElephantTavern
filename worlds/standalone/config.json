@@ -1,0 +1,20 @@
+{
+  "world_name": "Standalone",
+  "system_directive": "Standalone characters not bound to a specific world.",
+  "narrator_style": "Clear, adaptable narrator.",
+  "mechanics": false,
+  "lore": false,
+  "forbidden_words": [],
+  "terminology": {
+    "magic_system": "Abilities",
+    "ultimate_move": "Ultimate"
+  },
+  "system_math": {
+    "health_stat": "HP",
+    "energy_stat": "Energy",
+    "base_max_health": 100,
+    "base_max_energy": 100,
+    "ability_tiers": [],
+    "trait_overrides": {}
+  }
+}

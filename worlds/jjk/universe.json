@@ -1,6 +1,6 @@
 {
   "created_at": "2026-03-31T14:17:00",
-  "updated_at": "2026-03-31T22:12:57.719389",
+  "updated_at": "2026-04-06T21:08:47.725816",
   "global_events": [
     "Death Painting Arc Active",
     "Origin of Obedience Investigation"
@@ -25,6 +25,14 @@
         "Momentum Stacking",
         "Playback: Reverse Sequence"
       ]
+    },
+    "choso": {
+      "unlocked_techniques": [
+        "Blood Meteorite",
+        "Supernova",
+        "Piercing Blood",
+        "Flowing Red Scale"
+      ]
     }
   },
   "relationship_updates": {
@@ -37,12 +45,11 @@
       "Choso": "Cursed Womb Experiment (Enemy)"
     },
     "choso": {
-      "Yuji Itadori": "Target (Current) / younger brother (Future Ally)",
-      "Kenjaku": "father and sworn enemy (Enemy)",
-      "Eso": "younger brother (deceased) (Ally)",
-      "Kechizu": "younger brother (deceased) (Ally)",
-      "Suguru Geto": "Physical form of his father's body (Enemy)",
-      "Maki Zenin": "Ally via Yuji (Ally)"
+      "Yuji Itadori": "Target (Current) / Younger brother (Future Ally)",
+      "Kenjaku": "Biological creator (Enemy)",
+      "Eso": "Younger brother (Deceased)",
+      "Kechizu": "Younger brother (Deceased)",
+      "Suguru Geto": "Physical form of his creator (Enemy)"
     },
     "naoya_zenin": {
       "Toji Fushiguro": "Idol (Deceased)",

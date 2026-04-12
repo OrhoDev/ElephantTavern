@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import GroundedText from './GroundedText';
+import CharacterHoverTip, { findCharacterByName } from './CharacterHoverTip';
 
 function parseInline(text) {
     const src = String(text || '');
@@ -27,14 +28,22 @@ function InlineStyled({ text }) {
             {parts.map((p, i) => {
                 if (p.type === 'impact') {
                     return (
-                        <span key={i} style={{ fontWeight: 800, fontSize: '1.08em', letterSpacing: '.02em', textTransform: 'uppercase' }}>
+                        <span
+                            key={i}
+                            style={{
+                                fontWeight: 800,
+                                fontSize: '1.08em',
+                                letterSpacing: '.02em',
+                                textTransform: 'uppercase',
+                            }}
+                        >
                             {p.text}
                         </span>
                     );
                 }
                 if (p.type === 'thought') {
                     return (
-                        <span key={i} style={{ fontStyle: 'italic', color: '#b8b8b8' }}>
+                        <span key={i} className="rt-inline-thought">
                             {p.text}
                         </span>
                     );
@@ -62,11 +71,14 @@ function toBlocks(turn) {
         return blocks;
     }
 
-    // Fallback path for older entries
     if (turn.narration_text) {
-        turn.narration_text.split('\n').map(s => s.trim()).filter(Boolean).forEach(line => {
-            blocks.push({ kind: 'narration', text: line });
-        });
+        turn.narration_text
+            .split('\n')
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .forEach((line) => {
+                blocks.push({ kind: 'narration', text: line });
+            });
     }
     return blocks;
 }
@@ -74,81 +86,109 @@ function toBlocks(turn) {
 function Portrait({ speaker, portraitMap }) {
     const url = portraitMap?.[(speaker || '').toLowerCase()] || null;
     if (url) {
-        return <img src={url} alt={speaker} style={{ width: 30, height: 30, borderRadius: '50%', objectFit: 'cover', border: '1px solid #333' }} />;
+        return (
+            <img
+                src={url}
+                alt=""
+                className="rt-portrait-img"
+            />
+        );
     }
-    const init = (speaker || '?').slice(0, 2).toUpperCase();
-    return (
-        <div style={{ width: 30, height: 30, borderRadius: '50%', border: '1px solid #333', background: '#1a1a1a', color: '#ddd', display: 'grid', placeItems: 'center', fontSize: '.65rem' }}>
-            {init}
-        </div>
-    );
+    const init = (speaker || '?')
+        .split(/\s+/)
+        .map((w) => w[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase();
+    return <span className="rt-portrait-fallback">{init}</span>;
 }
 
-export default function RegularTurn({ turn, idx, userChar, loading, portraitMap, characters = [] }) {
+export default function RegularTurn({
+    turn,
+    idx,
+    userChar,
+    loading,
+    portraitMap,
+    characters = [],
+    inPlay = false,
+    isLatest = false,
+}) {
     const blocks = useMemo(() => toBlocks(turn), [turn]);
     const userInput = turn?.user_input || '';
 
     return (
-        <div className="regular-turn" style={{ marginBottom: '1rem', border: '2px solid #1a1a1a', background: '#0a0a0a', padding: '1rem' }}>
-            <div style={{ color: '#8e8e8e', fontSize: '.68rem', marginBottom: '.45rem', letterSpacing: '.08em' }}>
-                TURN {idx + 1}
-            </div>
+        <div className={`regular-turn ${inPlay ? 'regular-turn--play' : ''}`}>
+            <div className="rt-turn-label">TURN {idx + 1}</div>
 
             {!!userInput && (
-                <div style={{ color: '#d2d2d2', fontSize: '1rem', marginBottom: '.75rem', lineHeight: 1.55 }}>
+                <div className="rt-user-line">
                     <strong>{userChar || 'You'}:</strong> <InlineStyled text={userInput} />
                 </div>
             )}
 
-            <div style={{ display: 'grid', gap: '.55rem', color: '#f2f2f2', lineHeight: 1.65, fontSize: '1.02rem' }}>
+            <div className="rt-blocks">
                 {blocks.map((b, i) => {
                     if (b.kind === 'impact') {
                         return (
-                            <div key={i} style={{ borderLeft: '4px solid #fff', padding: '.35rem .6rem', background: '#111' }}>
+                            <div key={i} className="rt-impact">
                                 <InlineStyled text={`**${b.text}**`} />
                             </div>
                         );
                     }
                     if (b.kind === 'system') {
                         return (
-                            <div key={i} style={{ color: '#a5a5a5', fontSize: '.88rem', borderLeft: '2px solid #666', paddingLeft: '.5rem' }}>
+                            <div key={i} className="rt-system">
                                 {b.text}
                             </div>
                         );
                     }
                     if (b.kind === 'dialogue') {
-                        return (
-                            <div key={i} style={{ display: 'grid', gridTemplateColumns: '30px 1fr', gap: '.55rem', alignItems: 'start', background: '#0f0f0f', border: '1px solid #202020', padding: '.5rem .55rem' }}>
+                        const ch = findCharacterByName(characters, b.speaker);
+                        const ident = (
+                            <div className="rt-dialogue-ident">
                                 <Portrait speaker={b.speaker} portraitMap={portraitMap} />
-                                <div>
-                                    <div style={{ color: '#9ec7ff', fontSize: '.72rem', letterSpacing: '.08em', textTransform: 'uppercase', marginBottom: '.1rem' }}>
-                                        {b.speaker}
-                                    </div>
-                                    <div>
-                                        <GroundedText text={b.text} characters={characters} as="span" />
-                                    </div>
+                                <span className="rt-dialogue-speaker">{b.speaker}</span>
+                            </div>
+                        );
+                        return (
+                            <div key={i} className="rt-dialogue-row">
+                                {ch ? <CharacterHoverTip character={ch}>{ident}</CharacterHoverTip> : ident}
+                                <div className="rt-dialogue-body">
+                                    <GroundedText text={b.text} characters={characters} as="span" />
                                 </div>
                             </div>
                         );
                     }
                     if (b.kind === 'thought') {
+                        const ch = b.speaker ? findCharacterByName(characters, b.speaker) : null;
+                        const ident = b.speaker ? (
+                            <div className="rt-thought-ident">
+                                <Portrait speaker={b.speaker} portraitMap={portraitMap} />
+                                <span className="rt-thought-speaker">{b.speaker}</span>
+                            </div>
+                        ) : null;
                         return (
-                            <div key={i} style={{ display: 'grid', gridTemplateColumns: b.speaker ? '30px 1fr' : '1fr', gap: '.55rem', alignItems: 'start', color: '#b8b8b8' }}>
-                                {b.speaker ? <Portrait speaker={b.speaker} portraitMap={portraitMap} /> : null}
-                                <div style={{ fontStyle: 'italic' }}>
-                                    {b.speaker ? <span style={{ color: '#9a9a9a' }}>{b.speaker}: </span> : null}
+                            <div key={i} className={`rt-thought-row ${b.speaker ? 'rt-thought-row--with-speaker' : ''}`}>
+                                {b.speaker ? (
+                                    ch ? (
+                                        <CharacterHoverTip character={ch}>{ident}</CharacterHoverTip>
+                                    ) : (
+                                        ident
+                                    )
+                                ) : null}
+                                <div className="rt-thought-body">
                                     <InlineStyled text={`*${b.text}*`} />
                                 </div>
                             </div>
                         );
                     }
                     return (
-                        <div key={i}>
+                        <div key={i} className="rt-narration">
                             <GroundedText text={b.text} characters={characters} as="span" />
                         </div>
                     );
                 })}
-                {loading && <span style={{ opacity: 0.7 }}>▌</span>}
+                {loading && isLatest && <span className="rt-loading-caret">▌</span>}
             </div>
         </div>
     );

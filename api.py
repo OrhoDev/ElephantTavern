@@ -1,11 +1,14 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, File, Form, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
-from typing import Any, Optional
+from typing import Any, Dict, List, Optional, Union
 from datetime import datetime
 import os
 import sys
 import json
+
+import requests
 
 # Ensure engine is in path
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "engine"))
@@ -38,6 +41,16 @@ def _migrate_legacy_saves_to_sqlite():
             print(f"[sessions] Imported {n} legacy JSON save(s) into SQLite ({n} new row(s)).")
     except Exception as ex:
         print(f"[sessions] Legacy import skipped: {ex}")
+    try:
+        from engine.memory_store import _connect, ensure_memory_schema
+
+        _mc = _connect()
+        try:
+            ensure_memory_schema(_mc)
+        finally:
+            _mc.close()
+    except Exception as ex:
+        print(f"[memory] schema init: {ex}")
 
 
 # Allow frontend to talk to backend
@@ -59,6 +72,81 @@ app.add_middleware(
 GAME_SESSION = {}
 GLOBAL_STATUS = {"groq": "ACTIVE", "reset_time": ""}
 
+_OLLAMA_TAGS_URL = "http://127.0.0.1:11434/api/tags"
+
+
+def _form_bool(v: Any) -> bool:
+    if v is None:
+        return False
+    if isinstance(v, bool):
+        return v
+    return str(v).strip().lower() in ("1", "true", "yes", "on")
+
+
+@app.get("/api/health")
+def api_health() -> Dict[str, Any]:
+    """
+    Lightweight inference readiness: env API key presence + optional Groq override in session,
+    and Ollama reachability (no LLM calls).
+    """
+    groq_env = bool((os.getenv("GROQ_API_KEY") or "").strip())
+    groq_sess = bool((str(GAME_SESSION.get("groq_api_key_override") or "").strip()))
+    groq = groq_env or groq_sess
+
+    openai = bool((os.getenv("OPENAI_API_KEY") or "").strip())
+    openrouter = bool((os.getenv("OPENROUTER_API_KEY") or "").strip())
+    anthropic = bool((os.getenv("ANTHROPIC_API_KEY") or "").strip())
+
+    ollama = False
+    try:
+        r = requests.get(_OLLAMA_TAGS_URL, timeout=2.0)
+        ollama = bool(r.ok)
+    except Exception:
+        ollama = False
+
+    has_cloud = groq or openai or openrouter or anthropic
+    has_any = has_cloud or ollama
+
+    if not has_any:
+        status = "no_backend"
+        message = "No AI backend detected. Add an API key (e.g. Groq) or start Ollama on localhost:11434."
+    elif has_cloud and ollama:
+        status = "ok"
+        message = "Cloud API key(s) configured; Ollama is reachable."
+    elif has_cloud:
+        status = "ok"
+        message = "Cloud API key(s) configured."
+    else:
+        status = "degraded"
+        message = "Groq key missing — using Ollama only."
+
+    return {
+        "status": status,
+        "backends": {
+            "groq": groq,
+            "ollama": ollama,
+            "openai": openai,
+            "openrouter": openrouter,
+            "anthropic": anthropic,
+        },
+        "has_any_backend": has_any,
+        "message": message,
+    }
+
+
+def _sync_ui_prefs_into_context() -> None:
+    """Merge runtime UI inference prefs + optional API key override into active context."""
+    ctx = GAME_SESSION.get("context")
+    if not ctx:
+        return
+    base = dict(ctx.get("inference") or {})
+    overlay = GAME_SESSION.get("inference")
+    if overlay:
+        base.update(overlay)
+    ctx["inference"] = base
+    if "groq_api_key_override" in GAME_SESSION:
+        ctx["groq_api_key_override"] = GAME_SESSION["groq_api_key_override"]
+
 class InitRequest(BaseModel):
     world: str = "jjk"
     mode: str = "api"
@@ -71,6 +159,8 @@ class InitRequest(BaseModel):
     # balanced | romance | slice | tactical
     rp_style: Optional[str] = "balanced"
     use_inventory: Optional[bool] = None
+    # Strip RAG / dialogue bank / heavy world rules for 1:1 persona-focused runs
+    persona_only: Optional[bool] = None
 
 class TurnRequest(BaseModel):
     user_input: str
@@ -85,6 +175,26 @@ class CharacterPatchBody(BaseModel):
     energy: Optional[int] = None
     max_energy: Optional[int] = None
     present: Optional[bool] = None
+    stats_patch: Optional[Dict[str, int]] = None
+
+
+class ImportTextBody(BaseModel):
+    description: str
+    world_id: str
+    char_id: Optional[str] = None
+
+
+class InferencePrefsBody(BaseModel):
+    narration_temperature: Optional[float] = None
+    decision_temperature: Optional[float] = None
+    failure_temperature: Optional[float] = None
+    top_p: Optional[float] = None
+    model: Optional[str] = None
+
+
+class SessionUIPrefsBody(BaseModel):
+    inference: Optional[InferencePrefsBody] = None
+    groq_api_key: Optional[str] = None
 
 class SaveRequest(BaseModel):
     label: Optional[str] = None
@@ -141,6 +251,46 @@ class AuthoringTechniquesBody(BaseModel):
     replace: bool = False
 
 
+class StudioAnalystCharacterBody(BaseModel):
+    seed: str = ""
+    world_id: Optional[str] = None
+    schema_fields: List[str] = []
+
+
+class StudioAnalystWorldBody(BaseModel):
+    seed: str = ""
+    world_id: str
+
+
+class StudioWorldConfigBody(BaseModel):
+    world_id: str
+    mechanics: bool = False
+    lore: bool = False
+
+
+class StudioWorldSchemaBody(BaseModel):
+    world_id: str
+    character_schema: List[Dict[str, Any]] = []
+
+
+class StudioWorldTechniquesBody(BaseModel):
+    world_id: str
+    techniques: Dict[str, Any] = {}
+
+
+class StudioWorldSaveBody(BaseModel):
+    world_id: str
+    lore_chunks: List[str] = []
+    name: Optional[str] = None
+
+
+class StudioCharacterSaveBody(BaseModel):
+    world_id: str
+    char_key: str
+    character: Dict[str, Any]
+    persist_semantic: bool = True
+
+
 @app.post("/api/reset")
 def reset_game():
     """Wipe the current session so the frontend can start fresh."""
@@ -172,10 +322,32 @@ def init_game(req: InitRequest):
         rp_style=req.rp_style or "balanced",
         use_inventory=req.use_inventory,
     )
+    if req.persona_only:
+        ctx = GAME_SESSION["context"]
+        te = ctx.setdefault("token_economy", {})
+        te["rag_top_k"] = 0
+        te["rag_max_chars"] = 0
+        te["dialogue_bank_top_k"] = 0
+        te["dialogue_bank_max_chars"] = 0
+        cur_wr = te.get("world_rules_max_chars")
+        cur_i = int(cur_wr) if cur_wr is not None else 8000
+        te["world_rules_max_chars"] = min(cur_i, 900)
+        te["technique_text_max_chars"] = min(int(te.get("technique_text_max_chars") or 400), 200)
+        ctx["persona_only_mode"] = True
     GAME_SESSION["turn_log"] = []
     GAME_SESSION["session_id"] = None
     GAME_SESSION["session_label"] = req.session_label or None
-    
+    _sync_ui_prefs_into_context()
+    try:
+        from engine.memory_router import resolve_memory_router_tier, resolve_memory_embeddings_enabled
+
+        GAME_SESSION["context"]["memory_router_tier"] = resolve_memory_router_tier(
+            req.mode, os.getenv("MEMORY_ROUTER_TIER")
+        )
+        GAME_SESSION["context"]["memory_embeddings_enabled"] = resolve_memory_embeddings_enabled(state.config)
+    except Exception:
+        pass
+
     return {
         "status": "success",
         "message": "Engine initialized",
@@ -192,6 +364,17 @@ def init_game(req: InitRequest):
 def list_worlds():
     """World folders that have a config.json (playable or authorable)."""
     return {"worlds": world_authoring.list_world_ids()}
+
+
+@app.get("/api/home/catalog")
+def home_catalog():
+    """Worlds, personas, and resume snapshot for the Home / Library UI."""
+    try:
+        from engine.home_catalog import build_home_catalog
+
+        return build_home_catalog()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @app.post("/api/authoring/create-world")
@@ -237,6 +420,12 @@ def authoring_upsert_character(body: AuthoringCharacterBody):
         raise HTTPException(status_code=400, detail=str(e))
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    try:
+        from engine.studio_ops import mark_studio_dirty_if_active
+
+        mark_studio_dirty_if_active(GAME_SESSION, body.world.strip().lower())
+    except Exception:
+        pass
     return {"status": "saved", "world": body.world, "key": key, "name": char["name"]}
 
 
@@ -250,7 +439,172 @@ def authoring_merge_techniques(body: AuthoringTechniquesBody):
         n = world_authoring.merge_techniques_into_file(body.world.strip().lower(), parsed, replace=body.replace)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    try:
+        from engine.studio_ops import mark_studio_dirty_if_active
+
+        mark_studio_dirty_if_active(GAME_SESSION, body.world.strip().lower())
+    except Exception:
+        pass
     return {"status": "saved", "world": body.world, "count": n}
+
+
+@app.post("/api/import/card")
+async def import_character_card(
+    file: UploadFile = File(...),
+    world_id: str = Form(...),
+    char_id: Optional[str] = Form(None),
+    overwrite: Union[bool, str] = Form(False),
+):
+    """Ingest a SillyTavern V1 JSON or V2/V3 PNG character card into worlds/<world_id>/."""
+    from engine.card_ingestor import CharacterExistsError, ingest_card
+    from engine.card_parser import CardParseError
+
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Empty upload — choose a PNG or JSON card file.")
+    wid = world_id.strip().lower()
+    cid = (char_id or "").strip().lower() or None
+    try:
+        out = ingest_card(raw, wid, char_id=cid, overwrite=_form_bool(overwrite))
+    except CardParseError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except CharacterExistsError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {
+        "success": True,
+        "char_id": out["char_id"],
+        "character": out["character"],
+        "warnings": out.get("warnings") or [],
+    }
+
+
+@app.post("/api/import/text")
+def import_character_text(body: ImportTextBody):
+    """LLM-structured plain text → same pipeline as /api/import/card."""
+    from engine.card_ingestor import CharacterExistsError, LLMIngestionError, ingest_from_text
+    from engine.card_parser import CardParseError
+
+    api_key = GAME_SESSION.get("groq_api_key_override")
+    if isinstance(api_key, str):
+        api_key = api_key.strip() or None
+    else:
+        api_key = None
+    wid = body.world_id.strip().lower()
+    cid = (body.char_id or "").strip().lower() or None
+    try:
+        out = ingest_from_text(
+            body.description,
+            wid,
+            char_id=cid,
+            api_key=api_key,
+        )
+    except LLMIngestionError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    except CardParseError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except CharacterExistsError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {
+        "success": True,
+        "char_id": out["char_id"],
+        "character": out["character"],
+        "warnings": out.get("warnings") or [],
+    }
+
+
+@app.post("/api/import/preview")
+async def import_character_preview(file: UploadFile = File(...)):
+    """Parse a card file without writing; for UI confirmation before import."""
+    from engine.card_ingestor import preview_card
+    from engine.card_parser import CardParseError
+
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Empty upload — choose a PNG or JSON card file.")
+    try:
+        return preview_card(raw)
+    except CardParseError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+_LORE_CATEGORY = {
+    "physics": "Lore",
+    "soul": "Religion & soul",
+    "vows": "Religion & vows",
+    "advanced_operations": "History & ops",
+    "barriers": "Locations & barriers",
+    "phenomena": "History & phenomena",
+    "locations": "Locations",
+}
+
+
+@app.get("/api/world_lore")
+def get_world_lore(world: str = "jjk"):
+    """Browsable encyclopedia entries from worlds/<world>/world.json (string fields)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "worlds", world.strip().lower(), "world.json")
+    if not os.path.isfile(path):
+        return {"entries": [], "world": world}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return {"entries": [], "world": world, "error": "unreadable"}
+    if not isinstance(data, dict):
+        return {"entries": [], "world": world}
+    entries = []
+    for key, val in data.items():
+        if not isinstance(val, str):
+            continue
+        title = str(key).replace("_", " ").strip() or key
+        cat = _LORE_CATEGORY.get(str(key), "Lore")
+        body = val.strip()
+        preview = body if len(body) <= 400 else body[:397] + "…"
+        entries.append(
+            {
+                "id": str(key),
+                "title": title,
+                "category": cat,
+                "body": body,
+                "preview": preview,
+            }
+        )
+    chars_path = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "worlds", world.strip().lower(), "characters.json"
+    )
+    if os.path.isfile(chars_path):
+        try:
+            with open(chars_path, "r", encoding="utf-8") as cf:
+                roster = json.load(cf)
+        except Exception:
+            roster = {}
+        if isinstance(roster, dict):
+            for key, cdata in roster.items():
+                if not isinstance(cdata, dict):
+                    continue
+                display = (cdata.get("name") or str(key) or "?").strip()
+                bits = []
+                for field in ("appearance", "personality", "psychology_and_rp", "speech_style", "combat_behavior"):
+                    val = cdata.get(field)
+                    if isinstance(val, str) and val.strip():
+                        label = str(field).replace("_", " ").title()
+                        bits.append(f"{label}: {val.strip()}")
+                body = "\n\n".join(bits) if bits else "No written bio fields on this character."
+                preview = body if len(body) <= 400 else body[:397] + "…"
+                entries.append(
+                    {
+                        "id": f"person:{key}",
+                        "title": display,
+                        "category": "People",
+                        "body": body,
+                        "preview": preview,
+                    }
+                )
+    entries.sort(key=lambda e: (e["category"], e["title"].lower()))
+    return {"entries": entries, "world": world}
 
 
 @app.get("/api/world_config")
@@ -354,8 +708,18 @@ def patch_character_state(body: CharacterPatchBody):
             stats["energy"] = int(body.energy)
         if body.max_energy is not None:
             stats["max_energy"] = int(body.max_energy)
+        if body.stats_patch:
+            for raw_k, raw_v in body.stats_patch.items():
+                k = str(raw_k).strip()
+                if not k:
+                    continue
+                try:
+                    stats[k] = int(raw_v)
+                except (TypeError, ValueError):
+                    continue
 
     try:
+        prev_mem = ctx.get("memory_session_id")
         sid = save_session(
             ctx,
             session_id=GAME_SESSION.get("session_id"),
@@ -364,6 +728,14 @@ def patch_character_state(body: CharacterPatchBody):
         )
         if not GAME_SESSION.get("session_id"):
             GAME_SESSION["session_id"] = sid
+        if prev_mem and sid and str(prev_mem) != str(sid):
+            try:
+                from engine.memory_store import rebind_session_memory
+
+                rebind_session_memory(str(prev_mem), str(sid))
+            except Exception as ex:
+                print(f"[memory] rebind: {ex}")
+        ctx["memory_session_id"] = sid
     except Exception as ex:
         print(f"[API] patch_character save warning: {ex}")
 
@@ -374,11 +746,47 @@ def patch_character_state(body: CharacterPatchBody):
     }
 
 
+@app.get("/api/session_ui_prefs")
+def get_session_ui_prefs():
+    inf = GAME_SESSION.get("inference") or {}
+    return {
+        "inference": inf,
+        "has_groq_override": bool(GAME_SESSION.get("groq_api_key_override")),
+    }
+
+
+@app.post("/api/session_ui_prefs")
+def post_session_ui_prefs(body: SessionUIPrefsBody):
+    if body.inference is not None:
+        cur = dict(GAME_SESSION.get("inference") or {})
+        patch = body.inference.model_dump(exclude_none=True)
+        cur.update(patch)
+        GAME_SESSION["inference"] = cur
+    if body.groq_api_key is not None:
+        s = (body.groq_api_key or "").strip()
+        GAME_SESSION["groq_api_key_override"] = s or None
+    _sync_ui_prefs_into_context()
+    return {
+        "status": "ok",
+        "inference": GAME_SESSION.get("inference") or {},
+        "has_groq_override": bool(GAME_SESSION.get("groq_api_key_override")),
+    }
+
+
 @app.post("/api/turn")
 def play_turn(req: TurnRequest):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
-        
+
+    if GAME_SESSION.get("studio_dirty"):
+        try:
+            from engine.studio_ops import reload_game_session_state_from_disk
+
+            reload_game_session_state_from_disk(GAME_SESSION)
+        except Exception as ex:
+            print(f"[studio] reload after disk edit failed: {ex}")
+
+    _sync_ui_prefs_into_context()
     turn_data = process_turn(req.user_input, GAME_SESSION["context"])
     
     # Update global API status
@@ -400,14 +808,24 @@ def play_turn(req: TurnRequest):
     
     # Auto-save after every turn
     try:
+        ctx = GAME_SESSION["context"]
+        prev_mem = ctx.get("memory_session_id")
         sid = save_session(
-            GAME_SESSION["context"],
+            ctx,
             session_id=GAME_SESSION.get("session_id"),
             label=GAME_SESSION.get("session_label"),
             turn_log=GAME_SESSION.get("turn_log", [])
         )
         if not GAME_SESSION.get("session_id"):
             GAME_SESSION["session_id"] = sid
+        if prev_mem and sid and str(prev_mem) != str(sid):
+            try:
+                from engine.memory_store import rebind_session_memory
+
+                rebind_session_memory(str(prev_mem), str(sid))
+            except Exception as ex:
+                print(f"[memory] rebind: {ex}")
+        ctx["memory_session_id"] = sid
         turn_data["session_id"] = sid
     except Exception as e:
         print(f"[API] Auto-save error: {e}")
@@ -444,15 +862,25 @@ def manual_save(req: SaveRequest):
     if req.label:
         GAME_SESSION["session_label"] = req.label
     
+    ctx = GAME_SESSION["context"]
+    prev_mem = ctx.get("memory_session_id")
     sid = save_session(
-        GAME_SESSION["context"],
+        ctx,
         session_id=GAME_SESSION.get("session_id"),
         label=GAME_SESSION.get("session_label"),
         turn_log=GAME_SESSION.get("turn_log", [])
     )
     if not GAME_SESSION.get("session_id"):
         GAME_SESSION["session_id"] = sid
-    
+    if prev_mem and sid and str(prev_mem) != str(sid):
+        try:
+            from engine.memory_store import rebind_session_memory
+
+            rebind_session_memory(str(prev_mem), str(sid))
+        except Exception as ex:
+            print(f"[memory] rebind: {ex}")
+    ctx["memory_session_id"] = sid
+
     return {"status": "saved", "session_id": sid}
 
 
@@ -498,12 +926,42 @@ def load_game(req: LoadRequest):
         context["global_inventory"] = ctx_data["global_inventory"]
     if isinstance(ctx_data.get("chrono"), dict):
         context["chrono"] = ctx_data["chrono"]
+    if isinstance(ctx_data.get("inference"), dict):
+        context["inference"] = ctx_data["inference"]
+
+    context["memory_session_id"] = ctx_data.get("memory_session_id") or req.session_id
+    context["memory_migrated"] = bool(ctx_data.get("memory_migrated"))
+    context["style_sample"] = (ctx_data.get("style_sample") or "").strip() or context.get("style_sample", "")
+    context["memory_router_tier"] = ctx_data.get("memory_router_tier") or (
+        "A" if context.get("mode") == "api" else "B"
+    )
+    if "memory_embeddings_enabled" in ctx_data:
+        context["memory_embeddings_enabled"] = bool(ctx_data["memory_embeddings_enabled"])
+    else:
+        try:
+            from engine.memory_router import resolve_memory_embeddings_enabled
+
+            context["memory_embeddings_enabled"] = resolve_memory_embeddings_enabled(state.config)
+        except Exception:
+            context["memory_embeddings_enabled"] = bool(context.get("memory_embeddings_enabled"))
+
+    try:
+        from engine.memory_store import backfill_episodic_from_event_log, count_episodic_for_session
+
+        if not context.get("memory_migrated"):
+            msid = (context.get("memory_session_id") or "").strip()
+            if msid and count_episodic_for_session(msid) == 0 and event_log_restored:
+                backfill_episodic_from_event_log(msid, event_log_restored)
+            context["memory_migrated"] = True
+    except Exception as ex:
+        print(f"[memory] migration skip: {ex}")
 
     GAME_SESSION["context"] = context
     GAME_SESSION["turn_log"] = session_data.get("turn_log", [])
     GAME_SESSION["session_id"] = req.session_id
     GAME_SESSION["session_label"] = meta.get("label", "")
-    
+    _sync_ui_prefs_into_context()
+
     return {
         "status": "loaded",
         "metadata": meta,
@@ -614,6 +1072,8 @@ def get_world_web():
             seen.add(cid)
         edges.append({"id": f"e:{cid}:scene", "source": cid, "target": "scene:current", "label": "present"})
         rels = (c.get("state", {}).get("relationships") or {})
+        if not isinstance(rels, dict):
+            rels = {}
         for target, status in rels.items():
             tid = f"char:{str(target).lower().replace(' ', '_')}"
             if tid not in seen:
@@ -629,10 +1089,10 @@ def get_world_web():
     for i, ev in enumerate((uni.get("global_events") or [])[-20:]):
         eid = f"event:{i}"
         if isinstance(ev, dict):
-            label = str(ev.get("description") or "event")[:80]
+            label = str(ev.get("description") or "event")
         else:
-            label = str(ev)[:80] if ev is not None else "event"
-        nodes.append({"id": eid, "label": label, "kind": "event"})
+            label = str(ev or "event")
+        nodes.append({"id": eid, "label": label[:80], "kind": "event"})
         edges.append({"id": f"e:scene:{eid}", "source": "scene:current", "target": eid, "label": "timeline"})
 
     return {
@@ -640,3 +1100,234 @@ def get_world_web():
         "nodes": nodes,
         "edges": edges,
     }
+
+
+def _studio_groq_override() -> Optional[str]:
+    v = GAME_SESSION.get("groq_api_key_override")
+    return str(v).strip() if isinstance(v, str) and str(v).strip() else None
+
+
+def _persist_studio_relationship_semantics(character: Dict[str, Any]) -> None:
+    ctx = GAME_SESSION.get("context") or {}
+    sid = str(ctx.get("memory_session_id") or GAME_SESSION.get("session_id") or "").strip()
+    if not sid:
+        return
+    name = (character.get("name") or "").strip()
+    if not name:
+        return
+    triples = character.get("relationship_triples")
+    if not isinstance(triples, list):
+        return
+    try:
+        from engine.memory_store import insert_semantic
+    except ImportError:
+        from memory_store import insert_semantic  # type: ignore
+
+    tn = int(ctx.get("turn_count", 0) or 0)
+    for t in triples:
+        if not isinstance(t, dict):
+            continue
+        pred = str(t.get("predicate") or "").strip()
+        obj = str(t.get("object") or "").strip()
+        if pred and obj:
+            try:
+                insert_semantic(sid, name, pred, obj, tn, keywords="source:studio")
+            except Exception as ex:
+                print(f"[studio] semantic triple: {ex}")
+
+
+@app.get("/api/studio/characters")
+def studio_list_characters():
+    from engine.studio_ops import ensure_standalone_world, list_studio_characters
+
+    ensure_standalone_world()
+    return list_studio_characters()
+
+
+@app.get("/api/studio/character")
+def studio_get_character(world_id: str, char_id: str):
+    from engine.studio_ops import load_character, world_exists
+
+    w = (world_id or "").strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{world_id}' not found")
+    c = load_character(w, char_id)
+    if not c:
+        raise HTTPException(status_code=404, detail="Character not found")
+    return {"world_id": w, "char_id": char_id, "character": c}
+
+
+@app.post("/api/studio/character/save")
+def studio_save_character(body: StudioCharacterSaveBody):
+    from engine.studio_ops import mark_studio_dirty_if_active, save_studio_character, world_exists
+
+    w = body.world_id.strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{body.world_id}' not found")
+    key = (body.char_key or "").strip()
+    if not key:
+        raise HTTPException(status_code=400, detail="char_key required")
+    try:
+        save_studio_character(w, key, dict(body.character))
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="World folder missing")
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    if body.persist_semantic:
+        _persist_studio_relationship_semantics(dict(body.character))
+    return {"status": "saved", "world_id": w, "char_key": key}
+
+
+@app.post("/api/studio/analyst/character")
+def studio_analyst_character(body: StudioAnalystCharacterBody):
+    from engine.studio_analyst import run_character_analyst
+
+    api_key = _studio_groq_override()
+    return run_character_analyst(
+        body.seed or "",
+        (body.world_id or "").strip().lower() or None,
+        list(body.schema_fields or []),
+        api_key_override=api_key,
+    )
+
+
+@app.post("/api/studio/analyst/world")
+def studio_analyst_world(body: StudioAnalystWorldBody):
+    from engine.studio_analyst import run_world_analyst
+
+    w = (body.world_id or "").strip().lower()
+    if not w:
+        raise HTTPException(status_code=400, detail="world_id required")
+    from engine.studio_ops import world_exists
+
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    api_key = _studio_groq_override()
+    return run_world_analyst(body.seed or "", w, api_key_override=api_key)
+
+
+@app.post("/api/studio/portrait")
+async def studio_post_portrait(
+    file: UploadFile = File(...),
+    world_id: str = Form(...),
+    char_id: str = Form(...),
+):
+    from engine.studio_ops import mark_studio_dirty_if_active, portrait_dir, world_exists
+
+    w = (world_id or "").strip().lower()
+    cid = (char_id or "").strip()
+    if not w or not cid:
+        raise HTTPException(status_code=400, detail="world_id and char_id required")
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    fn = (file.filename or "portrait.png").rsplit("/")[-1]
+    ext = ".png"
+    if "." in fn:
+        ext = "." + fn.rsplit(".", 1)[-1].lower()
+        if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+            ext = ".png"
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Empty file")
+    pd = portrait_dir(w)
+    for old in pd.glob(f"{cid}.*"):
+        try:
+            old.unlink()
+        except OSError:
+            pass
+    dest = pd / f"{cid}{ext}"
+    with open(dest, "wb") as out:
+        out.write(raw)
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"portrait_url": f"/api/studio/portrait?world_id={w}&char_id={cid}"}
+
+
+@app.get("/api/studio/portrait")
+def studio_get_portrait(world_id: str, char_id: str):
+    from engine.studio_ops import find_portrait_path, world_exists
+
+    w = (world_id or "").strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail="World not found")
+    p = find_portrait_path(w, char_id)
+    if not p or not p.is_file():
+        raise HTTPException(status_code=404, detail="Portrait not found")
+    ext = p.suffix.lower()
+    media = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+    }.get(ext, "application/octet-stream")
+    return FileResponse(str(p), media_type=media)
+
+
+@app.post("/api/studio/world/config")
+def studio_world_config(body: StudioWorldConfigBody):
+    from engine.studio_ops import load_config, mark_studio_dirty_if_active, save_config, world_exists
+
+    w = body.world_id.strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    cfg = load_config(w)
+    cfg["mechanics"] = bool(body.mechanics)
+    cfg["lore"] = bool(body.lore)
+    save_config(w, cfg)
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "ok", "config": cfg}
+
+
+@app.post("/api/studio/world/schema")
+def studio_world_schema(body: StudioWorldSchemaBody):
+    from engine.studio_ops import load_config, mark_studio_dirty_if_active, save_config, world_exists
+
+    w = body.world_id.strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    cfg = load_config(w)
+    cfg["character_schema"] = list(body.character_schema or [])
+    save_config(w, cfg)
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "ok", "character_schema": cfg["character_schema"]}
+
+
+@app.post("/api/studio/world/techniques")
+def studio_world_techniques(body: StudioWorldTechniquesBody):
+    from engine.studio_ops import mark_studio_dirty_if_active, world_exists, write_techniques_file
+
+    w = body.world_id.strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    tech = body.techniques if isinstance(body.techniques, dict) else {}
+    write_techniques_file(w, tech)
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "saved", "count": len(tech)}
+
+
+@app.post("/api/studio/world/save")
+def studio_world_save(body: StudioWorldSaveBody):
+    from engine.studio_ops import load_config, mark_studio_dirty_if_active, merge_world_lore_chunks, save_config, world_exists
+
+    w = body.world_id.strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    if body.lore_chunks:
+        merge_world_lore_chunks(w, list(body.lore_chunks))
+    if body.name and str(body.name).strip():
+        cfg = load_config(w)
+        cfg["world_name"] = str(body.name).strip()
+        save_config(w, cfg)
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "saved"}
+
+
+@app.get("/api/studio/world/{world_id}")
+def studio_get_world(world_id: str):
+    from engine.studio_ops import studio_world_payload, world_exists
+
+    w = (world_id or "").strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    try:
+        return studio_world_payload(w)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="World not found")

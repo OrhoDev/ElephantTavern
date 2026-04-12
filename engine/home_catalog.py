@@ -1,0 +1,185 @@
+"""
+Aggregated data for the Home / Library UI: worlds, personas, resume snapshot.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+try:
+    from engine.authoring import WORLDS_DIR, list_world_ids
+    from engine.context import list_sessions, load_session
+except ImportError:
+    from authoring import WORLDS_DIR, list_world_ids  # type: ignore
+    from context import list_sessions, load_session  # type: ignore
+
+
+def _load_json(path: Path) -> Any:
+    if not path.is_file():
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _count_lore_entries(world_dir: Path) -> int:
+    n = 0
+    wj = world_dir / "world.json"
+    data = _load_json(wj)
+    if isinstance(data, dict):
+        for _k, v in data.items():
+            if isinstance(v, str) and v.strip():
+                n += 1
+            elif isinstance(v, (list, dict)) and v:
+                n += 1
+    lb = world_dir / "lorebooks"
+    if lb.is_dir():
+        for p in lb.glob("*.json"):
+            obj = _load_json(p)
+            if not isinstance(obj, dict):
+                continue
+            ent = obj.get("entries")
+            if isinstance(ent, list):
+                n += len([e for e in ent if isinstance(e, dict) and (e.get("content") or "").strip()])
+    return n
+
+
+def _infer_persona_badge(char: Dict[str, Any], char_key: str) -> str:
+    tags = [str(t).lower() for t in (char.get("tags") or [])]
+    if "protagonist" in tags:
+        return "Protagonist"
+    if char_key.lower() in ("protagonist", "player", "user", "hero"):
+        return "Protagonist"
+    blob = (
+        f"{char.get('species', '')} {char.get('appearance', '')} "
+        f"{char.get('personality', '')} {' '.join(tags)}"
+    ).lower()
+    for tok in ("spirit", "curse", "beast", "dragon", "demon", "monster", "entity"):
+        if tok in blob:
+            return "Creature"
+    return "NPC"
+
+
+def _resume_readout_from_session(data: Dict[str, Any]) -> Dict[str, str]:
+    meta = data.get("metadata") or {}
+    ctx = data.get("context") or {}
+    chrono = ctx.get("chrono") or {}
+    day = chrono.get("day", 1)
+    scene = (ctx.get("scene") or meta.get("scene") or "—") or "—"
+    uc = (ctx.get("user_character") or meta.get("user_character") or "").strip()
+    hp_line = "—"
+    for c in ctx.get("characters") or []:
+        if not isinstance(c, dict):
+            continue
+        nm = (c.get("name") or "").strip().lower()
+        if uc and nm != uc.lower() and uc.lower() not in nm and nm not in uc.lower():
+            continue
+        st = c.get("state") or {}
+        stats = st.get("stats") or {}
+        hp = stats.get("hp")
+        mhp = stats.get("max_hp")
+        if hp is not None and mhp is not None:
+            hp_line = f"{hp}/{mhp}"
+            break
+        if hp is not None:
+            hp_line = str(hp)
+            break
+    turn_c = ctx.get("turn_count")
+    if turn_c is None:
+        turn_c = meta.get("turn_count", 0)
+    return {
+        "DAY_COUNT": str(day),
+        "CURRENT_LOCATION": str(scene)[:120],
+        "VITALS_HP": hp_line,
+        "TURN_COUNT": str(int(turn_c or 0)),
+    }
+
+
+def build_home_resume_snapshot() -> Optional[Dict[str, Any]]:
+    sessions = list_sessions()
+    if not sessions:
+        return None
+    top = sessions[0]
+    sid = top.get("session_id")
+    if not sid:
+        return None
+    data = load_session(sid)
+    title = (top.get("label") or top.get("scene") or "Untitled run").strip() or "Untitled run"
+    if not data:
+        return {
+            "session_id": sid,
+            "title": title,
+            "world": top.get("world") or "",
+            "user_character": top.get("user_character") or "",
+            "updated_at": top.get("updated_at") or top.get("created_at") or "",
+            "readout": {
+                "DAY_COUNT": "—",
+                "CURRENT_LOCATION": "—",
+                "VITALS_HP": "—",
+                "TURN_COUNT": str(int(top.get("turn_log_count") or 0)),
+            },
+        }
+    meta = data.get("metadata") or {}
+    readout = _resume_readout_from_session(data)
+    return {
+        "session_id": sid,
+        "title": (meta.get("label") or meta.get("scene") or title)[:200],
+        "world": meta.get("world") or top.get("world") or "",
+        "user_character": meta.get("user_character") or top.get("user_character") or "",
+        "updated_at": meta.get("updated_at") or top.get("updated_at") or "",
+        "readout": readout,
+    }
+
+
+def build_home_catalog() -> Dict[str, Any]:
+    worlds_out: List[Dict[str, Any]] = []
+    personas_out: List[Dict[str, Any]] = []
+
+    for wid in list_world_ids():
+        wdir = WORLDS_DIR / wid
+        cfg = _load_json(wdir / "config.json") or {}
+        display = (cfg.get("world_name") or wid.replace("-", " ").title()).strip()
+
+        techs = _load_json(wdir / "techniques.json")
+        tech_n = len(techs) if isinstance(techs, dict) else 0
+
+        chars = _load_json(wdir / "characters.json")
+        char_n = len(chars) if isinstance(chars, dict) else 0
+
+        lore_n = _count_lore_entries(wdir)
+
+        worlds_out.append(
+            {
+                "id": wid,
+                "display_name": display,
+                "technique_count": tech_n,
+                "lore_entry_count": lore_n,
+                "entity_count": char_n,
+            }
+        )
+
+        if isinstance(chars, dict):
+            for char_key, cdata in chars.items():
+                if not isinstance(cdata, dict):
+                    continue
+                name = (cdata.get("name") or str(char_key) or "?").strip()
+                personas_out.append(
+                    {
+                        "world_id": wid,
+                        "char_key": str(char_key),
+                        "name": name,
+                        "type_badge": _infer_persona_badge(cdata, str(char_key)),
+                    }
+                )
+
+    resume = build_home_resume_snapshot()
+
+    return {
+        "worlds": worlds_out,
+        "personas": personas_out,
+        "resume": resume,
+    }

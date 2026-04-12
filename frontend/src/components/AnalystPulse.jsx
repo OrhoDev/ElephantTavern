@@ -6,7 +6,7 @@ const PHASES = [
     { key: 'narr', label: 'Narrating…' },
 ];
 
-export default function AnalystPulse({ active }) {
+export default function AnalystPulse({ active, centered }) {
     const [i, setI] = useState(0);
 
     useEffect(() => {
@@ -28,7 +28,7 @@ export default function AnalystPulse({ active }) {
     const cur = PHASES[Math.min(i, PHASES.length - 1)];
 
     return (
-        <div className="analyst-pulse" aria-live="polite">
+        <div className={`analyst-pulse${centered ? ' analyst-pulse--center' : ''}`} aria-live="polite">
             <span className="analyst-dot" />
             <span className="analyst-label">{cur.label}</span>
         </div>

@@ -55,6 +55,26 @@ export function buildMemoryFacts({ worldState, eventLog, characters, maxWorldLin
     return facts;
 }
 
+/**
+ * Present memory facts as (subject, predicate, object) rows for the engine “pulse” rail.
+ */
+export function factsAsTriples(facts) {
+    if (!Array.isArray(facts)) return [];
+    return facts.map((f) => {
+        if (f.kind === 'state') {
+            return { id: f.id, subj: 'World', pred: 'snapshot', obj: f.label };
+        }
+        if (f.kind === 'event') {
+            const turn = f.engineTurn != null ? `T${f.engineTurn}` : 'log';
+            return { id: f.id, subj: 'Event', pred: turn, obj: f.label };
+        }
+        if (f.kind === 'condition') {
+            return { id: f.id, subj: 'Entity', pred: 'status', obj: f.label };
+        }
+        return { id: f.id, subj: f.tag || 'Fact', pred: '·', obj: f.label };
+    });
+}
+
 export function resolveTurnScrollIndex(turns, engineTurn) {
     if (engineTurn == null || !Array.isArray(turns)) return -1;
     return turns.findIndex((t) => (t.turn_count ?? t.turn) === engineTurn);

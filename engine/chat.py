@@ -9,23 +9,28 @@ try:
                          build_prompt, build_decision_prompt, get_active_character,
                          save_session, load_session, unpin, SYSTEM_PROMPTS,
                          _detect_tier, _update_seen_techniques, compile_system_prompt,
-                         record_narration_feedback, advance_chrono, should_surface_time)
-    from engine.engine_local import ask as ask_local
+                         record_narration_feedback, advance_chrono, should_surface_time,
+                         prepend_style_reference)
     from engine import engine_groq, engine_local
     from engine.universe_manager import mark_character_dead
     from engine.inventory import add_item, remove_item, ensure_state_inventory, format_inventory_for_prompt
     from engine.narration_checks import run_post_narration_checks
+    from engine.memory_router import run_post_turn_memory
 except ImportError:
     from context import (add_to_pinned, add_to_history,
                          build_prompt, build_decision_prompt, get_active_character,
                          save_session, load_session, unpin, SYSTEM_PROMPTS,
                          _detect_tier, _update_seen_techniques, compile_system_prompt,
-                         record_narration_feedback, advance_chrono, should_surface_time)
-    from engine_local import ask as ask_local
+                         record_narration_feedback, advance_chrono, should_surface_time,
+                         prepend_style_reference)
     import engine_groq, engine_local
     from universe_manager import mark_character_dead
     from inventory import add_item, remove_item, ensure_state_inventory, format_inventory_for_prompt
     from narration_checks import run_post_narration_checks
+    try:
+        from memory_router import run_post_turn_memory
+    except ImportError:
+        run_post_turn_memory = None  # type: ignore
 
 
 def get_engine(context):
@@ -211,8 +216,10 @@ def process_turn(user_input, context):
     if user_input.startswith("/"):
         cmd_events = []
         handle_command(user_input, context, cmd_events)
-        panels = [{"type": "system", "text": "Command Executed."}]
-        panels.extend(cmd_events)
+        if cmd_events:
+            panels = list(cmd_events)
+        else:
+            panels = [{"type": "system", "text": "Command executed (no output)."}]
         return {
             "scene": context["scene"],
             "panels": panels,
@@ -290,7 +297,10 @@ def process_turn(user_input, context):
 
     # JIT modular brain: choose social vs combat protocol per turn.
     tier = _detect_tier(user_input, context)
-    context["system"] = compile_system_prompt(tier, context["user_character"], te)
+    context["system"] = prepend_style_reference(
+        compile_system_prompt(tier, context["user_character"], te),
+        context.get("style_sample") or "",
+    )
     diagnostics = {
         "command_mode": False,
         "user_input": user_input,
@@ -313,13 +323,34 @@ def process_turn(user_input, context):
     nar_max = te.get("narration_max_tokens")
     nar_max_i = int(nar_max) if nar_max is not None else None
 
+    inf = context.get("inference") or {}
+    api_key_ov = context.get("groq_api_key_override")
+
+    def _infer_temp(key, default):
+        v = inf.get(key)
+        try:
+            return float(v) if v is not None else default
+        except (TypeError, ValueError):
+            return default
+
+    top_p_raw = inf.get("top_p")
+    try:
+        top_p_f = float(top_p_raw) if top_p_raw is not None else None
+    except (TypeError, ValueError):
+        top_p_f = None
+    model_raw = inf.get("model")
+    model_s = str(model_raw).strip() if model_raw else None
+
     if "INVALID" in verdict.upper():
         failure_prompt = build_prompt(context, user_input, tier=tier) + f"\n[INSTRUCTION]: The user's action is mechanically impossible. Narrate the attempt and failure only. Technical reason: {verdict}"
         response, p, c, status = ask(
             failure_prompt,
             context["system"],
-            temperature=0.25,
+            temperature=_infer_temp("failure_temperature", 0.25),
             max_tokens=nar_max_i,
+            top_p=top_p_f,
+            model=model_s,
+            api_key=api_key_ov,
         )
         turn_p_tokens += p; turn_c_tokens += c
         npc_decisions = ""
@@ -337,8 +368,11 @@ def process_turn(user_input, context):
             npc_decisions_raw, p, c, status = ask(
                 decision_prompt,
                 SYSTEM_PROMPTS["decision"],
-                temperature=0.15,
+                temperature=_infer_temp("decision_temperature", 0.15),
                 max_tokens=dec_max_i,
+                top_p=top_p_f,
+                model=model_s,
+                api_key=api_key_ov,
             )
             turn_p_tokens += p; turn_c_tokens += c
 
@@ -370,8 +404,11 @@ def process_turn(user_input, context):
             narration_prompt,
             context["system"],
             few_shot=few_shot,
-            temperature=0.35,
+            temperature=_infer_temp("narration_temperature", 0.35),
             max_tokens=nar_max_i,
+            top_p=top_p_f,
+            model=model_s,
+            api_key=api_key_ov,
         )
         turn_p_tokens += p; turn_c_tokens += c
 
@@ -396,7 +433,9 @@ def process_turn(user_input, context):
         "turn_frame": _extract_tag_block(np, "turn_frame"),
         "resolved_npc_actions": _extract_tag_block(np, "resolved_npc_actions"),
         "ensemble_examples": _extract_tag_block(np, "ensemble_examples"),
+        "memory_context": _extract_tag_block(np, "memory_context"),
     }
+    diagnostics["memory_retrieval"] = context.get("_last_memory_retrieval_debug", {})
 
     # RAW OUTPUT LOGGING (Requested by USER)
     print("\n" + "="*50)
@@ -442,19 +481,6 @@ def process_turn(user_input, context):
     
     context["turn_count"] += 1
     diagnostics["turn_count_after"] = context["turn_count"]
-    
-    runtime_cfg = state.config.get("system_runtime", {})
-    enable_compactor = runtime_cfg.get("enable_compactor", False)
-    if enable_compactor and context["turn_count"] % 4 == 0 and len(context["world_state"].split('\n')) > 3:
-        compactor_system = "You are a background data-compression engine for a simulation. Compress the world updates into a single, dense, factual paragraph. Output ONLY the compressed summary."
-        compactor_prompt = f"CURRENT RAW STATE LOG:\n{context['world_state']}\n\nCompress this data."
-        try:
-            compressed_state, p, c, _ = ask_local(compactor_prompt, compactor_system)
-            context["total_prompt_tokens"] += p; context["total_completion_tokens"] += c
-            if compressed_state and "error" not in compressed_state.lower():
-                context["world_state"] = compressed_state.strip()
-        except Exception:
-            pass
 
     sys_command_matches = re.findall(r"\[SYS_COMMAND:\s*(.*?)\]", response)
     rogue_matches = re.findall(r"(/(?:damage|heal|spawn|condition|dead)\s+[0-9a-zA-Z_: \-]+)", response)
@@ -473,6 +499,10 @@ def process_turn(user_input, context):
     final_output = narration_match.group(1).strip() if narration_match else "(No narration block returned.)"
     final_output = re.sub(r"\[SYS_COMMAND:\s*.*?\]", "", final_output)
     final_output = re.sub(r"/(?:damage|heal|spawn|condition|dead)\s+[^\n<\[]+", "", final_output).strip()
+
+    if final_output and not (context.get("style_sample") or "").strip():
+        _sents = re.split(r"(?<=[.!?])\s+", final_output.strip())
+        context["style_sample"] = " ".join(_sents[:3]).strip()[:1200]
 
     rtc_checks = state.config.get("system_runtime", {}).get("post_narration_checks", {})
     truth = run_post_narration_checks(final_output, context["characters"], rtc_checks)
@@ -548,6 +578,23 @@ def process_turn(user_input, context):
 
     # Cap event log at 500 entries
     context["event_log"] = event_log[-500:]
+
+    _mem_sid = (context.get("memory_session_id") or "").strip()
+    _wname = getattr(state, "world_name", "") or "unknown"
+    if run_post_turn_memory and _mem_sid:
+        ask_fn, _val_fn = get_engine(context)
+        diagnostics["memory_router"] = run_post_turn_memory(
+            context,
+            user_input,
+            final_output,
+            ask_fn,
+            session_id=_mem_sid,
+            world_id=_wname,
+            turn_number=int(context.get("turn_count") or 0),
+            user_character=str(context.get("user_character") or ""),
+        )
+    else:
+        diagnostics["memory_router"] = {"skipped": True}
 
     # TICK EFFECTS
     for char in context["characters"]:
@@ -641,34 +688,38 @@ def handle_command(cmd_input, context, turn_events=None):
             context["characters"].append(char)
             if turn_events is not None: turn_events.append({"type": "system", "text": f"SUMMONED: {char['name']}"})
     elif command in ["/remove", "/dead"]:
-        target_name = rest.strip()
-        # Find character in current scene
-        target_char = None
-        for i, char in enumerate(context["characters"]):
-            if char["name"].lower() == target_name.lower():
-                target_char = char
-                if command == "/dead":
-                    # Dead: enforce terminal state before removal.
-                    target_char["state"].setdefault("stats", {}).setdefault("hp", 0)
-                    target_char["state"]["stats"]["hp"] = 0
-                    target_char["state"].setdefault("conditions", [])
-                    if "Incapacitated" not in target_char["state"]["conditions"]:
-                        target_char["state"]["conditions"].append("Incapacitated")
-                context["characters"].pop(i)
-                break
-        
+        raw = rest.strip()
+        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
+            raw = raw[1:-1].strip()
+        target_char = get_active_character(context, raw)
+        idx = None
         if target_char:
+            idx = next((i for i, c in enumerate(context["characters"]) if c is target_char), None)
+        if idx is not None:
+            char = context["characters"][idx]
+            if command == "/dead":
+                char["state"].setdefault("stats", {}).setdefault("hp", 0)
+                char["state"]["stats"]["hp"] = 0
+                char["state"].setdefault("conditions", [])
+                if "Incapacitated" not in char["state"]["conditions"]:
+                    char["state"]["conditions"].append("Incapacitated")
+            removed = context["characters"].pop(idx)
             if turn_events is not None:
                 if command == "/dead":
-                    turn_events.append({"type": "system", "text": f"DEFEATED: {target_char['name']} removed from scene"})
+                    turn_events.append({"type": "system", "text": f"DEFEATED: {removed['name']} removed from scene"})
                 else:
-                    turn_events.append({"type": "system", "text": f"REMOVED: {target_char['name']} from scene"})
+                    turn_events.append({"type": "system", "text": f"REMOVED: {removed['name']} from scene"})
             if command == "/dead":
                 try:
                     world_name = state.world_name if hasattr(state, "world_name") else "jjk"
-                    mark_character_dead(world_name, target_char["name"], session_id=context.get("session_id"))
+                    mark_character_dead(world_name, removed["name"], session_id=context.get("session_id"))
                 except Exception:
                     pass
+        elif turn_events is not None and raw:
+            turn_events.append({
+                "type": "system",
+                "text": f"No one in scene matches {raw!r}. Try the exact name or a shorter substring.",
+            })
     elif command == "/condition":
         match = re.search(r'"([^"]+)"\s+(\d+)\s+(.+)', rest)
         if match:

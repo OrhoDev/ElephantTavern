@@ -7,8 +7,17 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 
 TEMPERATURE = 0.4
 
-def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None):
-    messages =[{"role": "system", "content": system}]
+def ask(
+    prompt,
+    system="",
+    few_shot=None,
+    temperature=None,
+    max_tokens=None,
+    top_p=None,
+    model=None,
+    api_key=None,
+):
+    messages = [{"role": "system", "content": system}]
 
     if few_shot:
         messages.append({"role": "user", "content": few_shot["input"]})
@@ -18,19 +27,30 @@ def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None):
 
     temp = TEMPERATURE if temperature is None else float(temperature)
     mt = 1024 if max_tokens is None else int(max_tokens)
+    key = (api_key or "").strip() or GROQ_API_KEY
+    if not key:
+        return "API Error: No GROQ_API_KEY configured.", 0, 0, ""
+
+    model_id = (model or "").strip() or "llama-3.3-70b-versatile"
+    payload = {
+        "model": model_id,
+        "messages": messages,
+        "temperature": temp,
+        "max_tokens": mt,
+    }
+    if top_p is not None:
+        try:
+            payload["top_p"] = float(top_p)
+        except (TypeError, ValueError):
+            pass
 
     response = requests.post(
         "https://api.groq.com/openai/v1/chat/completions",
         headers={
-            "Authorization": f"Bearer {GROQ_API_KEY}",
-            "Content-Type": "application/json"
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
         },
-        json={
-            "model": "llama-3.3-70b-versatile",  
-            "messages": messages,
-            "temperature": temp,
-            "max_tokens": mt,
-        }
+        json=payload,
     )
     if response.status_code == 429:
         reset_tokens = response.headers.get("x-ratelimit-reset-tokens", "unknown")
