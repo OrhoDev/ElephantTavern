@@ -7,8 +7,13 @@ const PrimaryButton = forwardRef(function PrimaryButton(
     ref,
 ) {
     const [pressed, setPressed] = useState(false);
+    const [hovered, setHovered] = useState(false);
+
     const springs = useSpring({
-        transform: disabled ? 'scale(1)' : pressed ? 'scale(0.96)' : 'scale(1)',
+        transform: disabled ? 'scale(1)' : pressed ? 'scale(0.96)' : hovered ? 'scale(1.02)' : 'scale(1)',
+        boxShadow: hovered && !disabled 
+            ? '0 0 15px hsla(var(--hue-accent), var(--sat-accent), var(--lit-accent), 0.4), inset 0 1px 0 rgba(255,255,255,0.2)' 
+            : '0 0 0px hsla(var(--hue-accent), var(--sat-accent), var(--lit-accent), 0), inset 0 1px 0 rgba(255,255,255,0.1)',
         config: SPRING_SNAPPY,
     });
 
@@ -21,7 +26,8 @@ const PrimaryButton = forwardRef(function PrimaryButton(
             style={{ ...style, ...springs }}
             onMouseDown={() => !disabled && setPressed(true)}
             onMouseUp={() => setPressed(false)}
-            onMouseLeave={() => setPressed(false)}
+            onMouseEnter={() => !disabled && setHovered(true)}
+            onMouseLeave={() => { setPressed(false); setHovered(false); }}
             onTouchStart={() => !disabled && setPressed(true)}
             onTouchEnd={() => setPressed(false)}
             onClick={disabled ? undefined : onClick}

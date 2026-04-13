@@ -1,3 +1,5 @@
+import { useSpring, animated } from '@react-spring/web';
+import { SPRING_SNAPPY } from '../../springs';
 import CharacterCard from './hud/CharacterCard';
 import TurnTracker from './hud/TurnTracker';
 
@@ -35,6 +37,12 @@ export default function HUD({
     const showStatusEffects = uiCfg.show_status_effects !== false;
     const showTurnCounter = uiCfg.show_turn_counter !== false;
 
+    const drawerSpring = useSpring({
+        transform: isOpen ? 'translateX(0%)' : 'translateX(-100%)',
+        opacity: isOpen ? 1 : 0.4,
+        config: SPRING_SNAPPY,
+    });
+
     const fallbackResources =
         resourceConfig.length > 0
             ? resourceConfig
@@ -52,7 +60,7 @@ export default function HUD({
 
     return (
         <div className={`hud hud--play ${!isOpen ? 'closed' : ''}`}>
-            <div className="hud-inner">
+            <animated.div className="hud-inner glass-panel" style={drawerSpring}>
                 <div className="hud-title">
                     <span className="hud-brand">ElephantTavern</span>
                     <span className="hud-tagline">Your story, grounded</span>
@@ -138,7 +146,7 @@ export default function HUD({
                     )}
                 </div>
 
-            </div>
+            </animated.div>
         </div>
     );
 }

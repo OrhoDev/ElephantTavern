@@ -2,48 +2,66 @@
 @tailwind components;
 @tailwind utilities;
 
-        :root {
-  --bg: #020202;
-  --surface: #141414;
+:root {
+  /* Core HSL Palette - Liquid Glass Base */
+  --hue-accent: 22;
+  --sat-accent: 64%;
+  --lit-accent: 63%;
+  
+  --bg: hsl(0 0% 2%);
+  --surface: rgba(20, 20, 20, 0.55);
   --page-gutter: 12px;
-  --border: rgba(255, 255, 255, 0.08);
-  --border-active: rgba(255, 255, 255, 0.18);
-  --text: #e8e8e8;
-  --text-secondary: #666666;
-  --text-muted: #3a3a3a;
-  --accent: #DB9065;
+  
+  /* Glass System Tokens */
+  --glass-blur-sm: blur(8px);
+  --glass-blur-md: blur(16px);
+  --glass-blur-lg: blur(32px);
+  --glass-border: rgba(255, 255, 255, 0.08);
+  --glass-border-active: rgba(255, 255, 255, 0.22);
+  --specular-hl: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  
+  --border: var(--glass-border);
+  --border-active: var(--glass-border-active);
+  --text: #f0f0f0;
+  --text-secondary: #888888;
+  --text-muted: #4a4a4a;
+  
+  --accent: hsl(var(--hue-accent) var(--sat-accent) var(--lit-accent));
+  --accent-light: hsl(var(--hue-accent) var(--sat-accent) 75%);
   --accent-text: #ffffff;
-  --radius: 2px;
-  --radius-lg: 4px;
-  --focus-ring: 0 0 0 2px rgba(219, 144, 101, 0.2);
-  --danger: #e24b4a;
+  
+  --radius: 4px;
+  --radius-lg: 8px;
+  --focus-ring: 0 0 0 2px hsla(var(--hue-accent), var(--sat-accent), var(--lit-accent), 0.3);
+  --danger: #ef4444;
   --resource-hp: #ff4444;
-  --resource-energy: #8844ff;
-  --font-ui: 'Arimo', sans-serif;
-  --font-sans: 'Arimo', sans-serif;
+  --resource-energy: #8b5cf6;
+  
+  /* Premium Typography */
+  --font-ui: 'Inter', sans-serif;
+  --font-sans: 'Inter', sans-serif;
+  --font-heading: 'Outfit', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
-  /* Legacy aliases — map existing rules to the new system */
-  --font-serif: 'Arimo', sans-serif;
+  /* Legacy aliases mapped to new system */
+  --font-serif: var(--font-heading);
   --color-black: #020202;
   --color-white: #ffffff;
   --color-bg: var(--bg);
   --color-hud: var(--surface);
   --space-gap: 6px;
   --border-default: 1px solid var(--border);
-  --border-thick: 1px solid var(--border);
-  --shadow-comic: none;
-  --shadow-comic-sm: none;
+  --border-thick: 1.5px solid var(--border);
+  --shadow-comic: 0 8px 32px rgba(0, 0, 0, 0.4);
+  --shadow-comic-sm: 0 4px 16px rgba(0, 0, 0, 0.3);
   --font-body-manga: var(--font-sans);
   --font-caption-manga: var(--font-sans);
-  --font-heading-manga: var(--font-sans);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-mono);
-  --nav-height: 52px;
+  --font-heading-manga: var(--font-heading);
+  --nav-height: 56px;
   --play-surface: var(--bg);
   --play-accent: var(--accent);
   --play-accent-dim: var(--accent);
-  --play-accent-soft: var(--surface);
+  --play-accent-soft: hsla(var(--hue-accent), var(--sat-accent), var(--lit-accent), 0.1);
   --play-fg: var(--text);
   --play-fg-dim: var(--text-secondary);
   --play-chat-max: min(calc(100vw - 100px), max(22rem, calc(100vw - 740px)));
@@ -54,4 +72,23 @@
   --setup-border: var(--border);
   --setup-surface: var(--surface);
   --setup-muted: var(--text-muted);
+}
+
+/* Animations */
+@keyframes slideUpFade {
+  0% { opacity: 0; transform: translateY(20px) scale(0.98); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes liquidPulse {
+  0% { box-shadow: 0 0 0 0 hsla(var(--hue-accent), var(--sat-accent), var(--lit-accent), 0.4); }
+  70% { box-shadow: 0 0 0 10px hsla(var(--hue-accent), var(--sat-accent), var(--lit-accent), 0); }
+  100% { box-shadow: 0 0 0 0 hsla(var(--hue-accent), var(--sat-accent), var(--lit-accent), 0); }
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }

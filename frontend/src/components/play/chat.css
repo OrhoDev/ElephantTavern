@@ -978,11 +978,11 @@
       --play-tab-h: 40px;
       --term-fg: var(--text);
       --term-dim: var(--text-secondary);
-      background-color: var(--bg);
+      background-color: transparent;
       position: relative;
       overflow: hidden;
       color: var(--text);
-    padding: var(--page-gutter);
+    padding: 0;
   }
 
   .play-ambient-bg {
@@ -993,7 +993,7 @@
       background-position: center center;
       background-repeat: no-repeat;
       pointer-events: none;
-      opacity: 0.4;
+      opacity: 0.5;
   }
 
   .play-chrome {
@@ -1010,7 +1010,7 @@
       display: flex;
       align-items: flex-end;
       height: var(--play-tab-h);
-      background: var(--bg);
+      background: transparent;
       border-bottom: 1px solid var(--border);
       padding: 0 0 0 2px;
       font-family: var(--font-ui);
@@ -1025,7 +1025,8 @@
       font-weight: 500;
       letter-spacing: 0.08em;
       text-transform: uppercase;
-      background: var(--surface);
+      background: rgba(0, 0, 0, 0.4);
+      backdrop-filter: var(--glass-blur-sm);
       color: var(--text-secondary);
       border: 1px solid var(--border);
       border-bottom: none;
@@ -1044,13 +1045,13 @@
 
   .play-tab:hover {
       color: var(--text);
-      background: var(--surface);
+      background: rgba(0, 0, 0, 0.6);
       border-color: var(--border-active);
   }
 
   .play-tab--active {
       color: var(--accent);
-      background: var(--bg);
+      background: rgba(0, 0, 0, 0.2);
       border-color: var(--border-active);
       border-bottom: 2px solid var(--accent);
       z-index: 2;

@@ -340,6 +340,13 @@
       padding: 0.1rem 0.75rem 0.1rem 0;
   }
 
+  .et-home-shelf__strip::after {
+      content: "";
+      flex: 0 0 1px;
+      width: 1px;
+      padding-right: 0.75rem;
+  }
+
   .et-home-shelf__rail--tall {
       --et-shelf-h: 220px;
   }
@@ -356,9 +363,11 @@
       background: var(--surface);
       cursor: pointer;
       padding: 0.65rem 0.75rem;
-      transition: border-color 0.15s;
+      transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
       color: inherit;
       font: inherit;
+      backdrop-filter: var(--glass-blur-sm);
+      will-change: transform, box-shadow;
   }
 
   .et-home-card--recent {
@@ -380,7 +389,10 @@
   }
 
   .et-home-card:hover {
-      border-color: #DB9065;
+      border-color: var(--accent);
+      background: rgba(20, 20, 20, 0.7);
+      transform: translateY(-4px) scale(1.02);
+      box-shadow: 0 16px 32px -10px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.1);
   }
 
   .et-home-card--world {

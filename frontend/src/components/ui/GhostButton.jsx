@@ -7,8 +7,11 @@ const GhostButton = forwardRef(function GhostButton(
     ref,
 ) {
     const [pressed, setPressed] = useState(false);
+    const [hovered, setHovered] = useState(false);
+
     const springs = useSpring({
-        transform: disabled ? 'scale(1)' : pressed ? 'scale(0.96)' : 'scale(1)',
+        transform: disabled ? 'scale(1)' : pressed ? 'scale(0.96)' : hovered ? 'scale(1.05)' : 'scale(1)',
+        opacity: disabled ? 0.5 : hovered ? 1 : 0.8,
         config: SPRING_SNAPPY,
     });
 
@@ -21,7 +24,8 @@ const GhostButton = forwardRef(function GhostButton(
             style={{ ...style, ...springs }}
             onMouseDown={() => !disabled && setPressed(true)}
             onMouseUp={() => setPressed(false)}
-            onMouseLeave={() => setPressed(false)}
+            onMouseEnter={() => !disabled && setHovered(true)}
+            onMouseLeave={() => { setPressed(false); setHovered(false); }}
             onTouchStart={() => !disabled && setPressed(true)}
             onTouchEnd={() => setPressed(false)}
             onClick={disabled ? undefined : onClick}

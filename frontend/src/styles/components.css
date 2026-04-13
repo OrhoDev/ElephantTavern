@@ -101,7 +101,7 @@
   }
 
   .app-shell--play .adv-screen-head {
-    background: var(--surface);
+    background: transparent;
     border-bottom: 1px solid var(--border);
   }
 
@@ -112,7 +112,7 @@
   .app-shell--play .adv-tabs {
       justify-content: center;
       flex-wrap: wrap;
-    background: var(--surface);
+    background: transparent;
     border-bottom: 1px solid var(--border);
       padding: 0.35rem 0.5rem 0;
   }
@@ -126,17 +126,18 @@
       border: 1px solid rgba(255, 255, 255, 0.1) /* TODO: token */;
       border-bottom: none;
       border-radius: 0;
-      background: #2a242c /* TODO: token */;
+      background: rgba(0, 0, 0, 0.4);
+      backdrop-filter: var(--glass-blur-sm);
       color: var(--play-fg-dim);
   }
 
   .app-shell--play .adv-tab:hover {
-      background: #332d35 /* TODO: token */;
+      background: rgba(0, 0, 0, 0.6);
       color: var(--play-fg);
   }
 
   .app-shell--play .adv-tab.active {
-      background: #252028 /* TODO: token */;
+      background: rgba(0, 0, 0, 0.2);
       color: var(--play-fg);
       border-color: var(--play-accent-dim);
       border-bottom: 2px solid var(--play-accent);
@@ -544,6 +545,7 @@
       border-bottom: 1px solid var(--border);
       border-left: none;
       border-right: none;
+      background: transparent;
   }
 
   .app-shell--play .play-tab-strip.specular-edge {

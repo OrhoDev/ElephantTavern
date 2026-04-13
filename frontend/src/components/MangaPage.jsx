@@ -86,13 +86,13 @@ export default function MangaPage({ turn, idx, scene, portraitMap, userChar, sta
                     if (p.type === 'dialogue' || p.type === 'thought') {
                         const portrait = portraitMap[(p.speaker || '').toLowerCase()] || null;
                         return (
-                            <div key={pi} className={`panel-wrap ${sizeClass} ${roleClass}`}>
+                            <div key={pi} className={`panel-wrap ${sizeClass} ${roleClass}`} style={{ animation: 'slideUpFade 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards', animationDelay: `${pi * 0.08}s`, opacity: 0, willChange: 'transform, opacity' }}>
                                 <PortraitUnit data={p} portrait={portrait} side="left" compact={sizeClass === 'panel-sm'} characters={characters} />
                             </div>
                         );
                     }
                     return (
-                        <div key={pi} className={`panel-wrap ${sizeClass} ${roleClass}`}>
+                        <div key={pi} className={`panel-wrap ${sizeClass} ${roleClass}`} style={{ animation: 'slideUpFade 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards', animationDelay: `${pi * 0.08}s`, opacity: 0, willChange: 'transform, opacity' }}>
                             <Panel data={p} characters={characters} />
                         </div>
                     );
