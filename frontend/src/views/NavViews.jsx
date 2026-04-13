@@ -1,4 +1,5 @@
 import AdvancedPanel from '../components/play/AdvancedPanel';
+import PrimaryButton from '../components/ui/PrimaryButton';
 
 export function ChatGateView({ onGoHome }) {
     return (
@@ -6,9 +7,9 @@ export function ChatGateView({ onGoHome }) {
             <div className="setup-card setup-card--screen et-nav-view__card">
                 <h1 className="setup-screen-title">Chat</h1>
                 <p className="setup-sub setup-sub--muted">No active simulation. Start or load a run from Home.</p>
-                <button type="button" className="setup-btn" onClick={onGoHome}>
+                <PrimaryButton type="button" className="setup-btn" onClick={onGoHome}>
                     Go to Home
-                </button>
+                </PrimaryButton>
             </div>
         </div>
     );

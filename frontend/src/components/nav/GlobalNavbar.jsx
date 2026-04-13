@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import ForgeMenu from './ForgeMenu';
+import GhostButton from '../ui/GhostButton';
 
 function IconHome() {
     return (
@@ -44,7 +45,7 @@ export default function GlobalNavbar({ activeView, onNavigate, isForgeMenuOpen, 
         <header className="et-global-nav" role="banner">
             <nav className="et-global-nav__inner" aria-label="Main">
                 <div className="et-global-nav__tabs">
-                    <button
+                    <GhostButton
                         type="button"
                         className={`et-global-nav__tab ${activeView === 'HOME' ? 'et-global-nav__tab--active' : ''}`}
                         aria-label="Home"
@@ -52,8 +53,8 @@ export default function GlobalNavbar({ activeView, onNavigate, isForgeMenuOpen, 
                         onClick={() => onNavigate('HOME')}
                     >
                         <IconHome />
-                    </button>
-                    <button
+                    </GhostButton>
+                    <GhostButton
                         type="button"
                         className={`et-global-nav__tab ${activeView === 'CHAT' ? 'et-global-nav__tab--active' : ''}`}
                         aria-label="Chat"
@@ -61,10 +62,10 @@ export default function GlobalNavbar({ activeView, onNavigate, isForgeMenuOpen, 
                         onClick={() => onNavigate('CHAT')}
                     >
                         <IconChat />
-                    </button>
+                    </GhostButton>
 
                     <div className="et-global-nav__forge-wrap">
-                        <button
+                        <GhostButton
                             ref={forgeAnchorRef}
                             type="button"
                             className={`et-global-nav__forge ${isForgeMenuOpen ? 'et-global-nav__forge--open' : ''}`}
@@ -76,7 +77,7 @@ export default function GlobalNavbar({ activeView, onNavigate, isForgeMenuOpen, 
                             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden>
                                 <path d="M12 5v14M5 12h14" strokeLinecap="round" />
                             </svg>
-                        </button>
+                        </GhostButton>
                         <ForgeMenu
                             open={isForgeMenuOpen}
                             anchorRef={forgeAnchorRef}
@@ -87,7 +88,7 @@ export default function GlobalNavbar({ activeView, onNavigate, isForgeMenuOpen, 
                         />
                     </div>
 
-                    <button
+                    <GhostButton
                         type="button"
                         className={`et-global-nav__tab ${activeView === 'STUDIO' ? 'et-global-nav__tab--active' : ''}`}
                         aria-label="Studio"
@@ -95,8 +96,8 @@ export default function GlobalNavbar({ activeView, onNavigate, isForgeMenuOpen, 
                         onClick={() => onNavigate('STUDIO')}
                     >
                         <IconStudio />
-                    </button>
-                    <button
+                    </GhostButton>
+                    <GhostButton
                         type="button"
                         className={`et-global-nav__tab ${activeView === 'SETTINGS' ? 'et-global-nav__tab--active' : ''}`}
                         aria-label="Settings"
@@ -104,7 +105,7 @@ export default function GlobalNavbar({ activeView, onNavigate, isForgeMenuOpen, 
                         onClick={() => onNavigate('SETTINGS')}
                     >
                         <IconSettings />
-                    </button>
+                    </GhostButton>
                 </div>
             </nav>
         </header>

@@ -156,6 +156,7 @@ def list_studio_characters() -> List[Dict[str, Any]]:
                 {
                     "char_id": str(char_key),
                     "name": name,
+                    "type": str(cdata.get("type") or "character"),
                     "world_id": wid,
                     "portrait_url": pu,
                     "last_modified": mtime,
@@ -163,6 +164,57 @@ def list_studio_characters() -> List[Dict[str, Any]]:
             )
     rows.sort(key=lambda r: r.get("last_modified") or "", reverse=True)
     return rows
+
+
+def list_personas() -> List[Dict[str, Any]]:
+    """All characters explicitly marked as type=persona across worlds."""
+    ensure_standalone_world()
+    out: List[Dict[str, Any]] = []
+    for wid in list_world_ids():
+        path = WORLDS_DIR / wid / "characters.json"
+        if not path.is_file():
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception:
+            continue
+        if not isinstance(data, dict):
+            continue
+        for char_key, cdata in data.items():
+            if not isinstance(cdata, dict):
+                continue
+            if str(cdata.get("type") or "").strip().lower() != "persona":
+                continue
+            out.append(
+                {
+                    "char_id": str(char_key),
+                    "name": str(cdata.get("name") or char_key or "").strip() or str(char_key),
+                    "type": "persona",
+                    "world_id": wid,
+                    "portrait_url": f"/api/studio/portrait?world_id={wid}&char_id={char_key}",
+                    "background": str(cdata.get("background") or "").strip(),
+                }
+            )
+    out.sort(key=lambda r: (r.get("name") or "").lower())
+    return out
+
+
+def find_persona_by_id(persona_id: str) -> Optional[Dict[str, Any]]:
+    """Locate a persona by char_id across all worlds."""
+    pid = (persona_id or "").strip()
+    if not pid:
+        return None
+    for p in list_personas():
+        if str(p.get("char_id") or "").strip() == pid:
+            world_id = str(p.get("world_id") or "").strip().lower()
+            char_id = str(p.get("char_id") or "").strip()
+            if not world_id or not char_id:
+                continue
+            c = load_character(world_id, char_id)
+            if isinstance(c, dict):
+                return {"world_id": world_id, "char_id": char_id, "character": c}
+    return None
 
 
 def load_character(world_id: str, char_id: str) -> Optional[Dict[str, Any]]:

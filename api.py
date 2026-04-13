@@ -161,6 +161,10 @@ class InitRequest(BaseModel):
     use_inventory: Optional[bool] = None
     # Strip RAG / dialogue bank / heavy world rules for 1:1 persona-focused runs
     persona_only: Optional[bool] = None
+    # Optional persona to seed into semantic memory.
+    persona_id: Optional[str] = None
+    # Standalone sessions do not load authored world rules.
+    standalone: Optional[bool] = False
 
 class TurnRequest(BaseModel):
     user_input: str
@@ -297,11 +301,67 @@ def reset_game():
     GAME_SESSION.clear()
     return {"status": "reset"}
 
+
+def _inject_persona_bootstrap(context: Dict[str, Any], persona: Dict[str, Any]) -> None:
+    """Persist persona facts into typed memory stores at session start."""
+    sid = str(context.get("memory_session_id") or "").strip()
+    if not sid:
+        return
+    turn_number = int(context.get("turn_count") or 0)
+    name = str(persona.get("name") or "").strip()
+    background = str(persona.get("background") or "").strip()
+    personality = str(persona.get("personality") or "").strip()
+    appearance = str(persona.get("appearance") or "").strip()
+    keywords = "source:persona"
+    try:
+        from engine.memory_store import insert_episodic, insert_semantic
+    except Exception:
+        return
+
+    semantic_rows = [
+        ("User", "name", name),
+        ("User", "background", background),
+        ("User", "personality", personality),
+        ("User", "appearance", appearance),
+    ]
+    for subj, pred, obj in semantic_rows:
+        if not obj:
+            continue
+        try:
+            insert_semantic(sid, subj, pred, obj, turn_number, keywords=keywords)
+        except Exception as ex:
+            print(f"[persona] semantic bootstrap skipped: {ex}")
+
+    if name:
+        bg_sentence = background.split(".", 1)[0].strip()
+        if bg_sentence and not bg_sentence.endswith("."):
+            bg_sentence = f"{bg_sentence}."
+        note = f"Session started with persona: {name}."
+        if bg_sentence:
+            note = f"{note} {bg_sentence}"
+        try:
+            insert_episodic(sid, note, turn_number, keywords=keywords)
+        except Exception as ex:
+            print(f"[persona] episodic bootstrap skipped: {ex}")
+
 @app.post("/api/init")
 def init_game(req: InitRequest):
-    state = StateManager(world_name=req.world)
-    if not state.world_rules:
+    standalone_mode = bool(req.standalone)
+    target_world = (req.world or "standalone").strip().lower() or "standalone"
+    if standalone_mode:
+        target_world = "standalone"
+        try:
+            from engine.studio_ops import ensure_standalone_world
+
+            ensure_standalone_world()
+        except Exception:
+            pass
+
+    state = StateManager(world_name=target_world)
+    if not standalone_mode and not state.world_rules:
         raise HTTPException(status_code=404, detail="World not found")
+    if standalone_mode:
+        state.world_rules = {}
 
     active_chars =[]
     for name in req.characters:
@@ -322,6 +382,21 @@ def init_game(req: InitRequest):
         rp_style=req.rp_style or "balanced",
         use_inventory=req.use_inventory,
     )
+    if standalone_mode:
+        GAME_SESSION["context"]["standalone"] = True
+        GAME_SESSION["context"]["standalone_world_context"] = (
+            "No world defined. The world and its rules emerge naturally from conversation."
+        )
+        GAME_SESSION["context"]["world_state"] = ""
+
+    if req.persona_id:
+        from engine.studio_ops import find_persona_by_id
+
+        found = find_persona_by_id(req.persona_id)
+        if not found:
+            raise HTTPException(status_code=404, detail=f"Persona '{req.persona_id}' not found")
+        GAME_SESSION["context"]["persona_id"] = str(req.persona_id)
+        _inject_persona_bootstrap(GAME_SESSION["context"], found.get("character") or {})
     if req.persona_only:
         ctx = GAME_SESSION["context"]
         te = ctx.setdefault("token_economy", {})
@@ -928,6 +1003,12 @@ def load_game(req: LoadRequest):
         context["chrono"] = ctx_data["chrono"]
     if isinstance(ctx_data.get("inference"), dict):
         context["inference"] = ctx_data["inference"]
+    if "persona_id" in ctx_data:
+        context["persona_id"] = ctx_data.get("persona_id")
+    if "standalone" in ctx_data:
+        context["standalone"] = bool(ctx_data.get("standalone"))
+    if "standalone_world_context" in ctx_data:
+        context["standalone_world_context"] = ctx_data.get("standalone_world_context")
 
     context["memory_session_id"] = ctx_data.get("memory_session_id") or req.session_id
     context["memory_migrated"] = bool(ctx_data.get("memory_migrated"))
@@ -1142,6 +1223,14 @@ def studio_list_characters():
 
     ensure_standalone_world()
     return list_studio_characters()
+
+
+@app.get("/api/studio/personas")
+def studio_list_personas():
+    from engine.studio_ops import ensure_standalone_world, list_personas
+
+    ensure_standalone_world()
+    return list_personas()
 
 
 @app.get("/api/studio/character")

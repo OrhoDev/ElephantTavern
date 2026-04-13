@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "lint": "eslint .",
+    "lint": "eslint . && npm run css:lint",
+    "css:lint": "stylelint \"src/**/*.css\"",
+    "css:purge-report": "node scripts/css-purge-report.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -25,10 +27,14 @@
     "@vitejs/plugin-react": "^6.0.1",
     "autoprefixer": "^10.4.27",
     "eslint": "^9.39.4",
+    "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.5.2",
     "globals": "^17.4.0",
     "postcss": "^8.5.8",
+    "purgecss": "^8.0.0",
+    "stylelint": "^17.7.0",
+    "stylelint-config-standard": "^40.0.0",
     "tailwindcss": "^4.2.2",
     "vite": "^8.0.1"
   }

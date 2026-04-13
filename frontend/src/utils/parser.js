@@ -28,7 +28,7 @@ export function parseNarration(raw) {
         if (!working) return null;
 
         let speakerPrefix = null;
-        const speakerMatch = working.match(/^([A-Za-z][A-Za-zÀ-ÿ\s\-]{1,30}):\s*/);
+        const speakerMatch = working.match(/^([A-Za-z][A-Za-zÀ-ÿ\s-]{1,30}):\s*/);
         if (speakerMatch) {
             speakerPrefix = speakerMatch[1].trim();
             working = working.slice(speakerMatch[0].length).trim();
@@ -101,7 +101,7 @@ export function parseNarration(raw) {
 
         // 2. Thought: Name: *text* OR *text*
         // Match Speaker: *Thought*
-        const sthm = t.match(/^([A-Za-z][A-Za-zÀ-ÿ\s\-]{1,30}):\s*\*([^*]+)\*$/i);
+        const sthm = t.match(/^([A-Za-z][A-Za-zÀ-ÿ\s-]{1,30}):\s*\*([^*]+)\*$/i);
         if (sthm) {
             panels.push({ type: 'thought', speaker: sthm[1].trim(), text: sthm[2].trim() });
             return;
@@ -114,7 +114,7 @@ export function parseNarration(raw) {
 
         // 3. Dialogue: Name: "text" OR "text"
         // Match Speaker: "Dialogue"
-        const dm = t.match(/^([A-Za-z][A-Za-zÀ-ÿ\s\-]{1,30}):\s*["“«''](.+?)["”»'']$/i);
+        const dm = t.match(/^([A-Za-z][A-Za-zÀ-ÿ\s-]{1,30}):\s*["“«''](.+?)["”»'']$/i);
         if (dm) {
             const txt = dm[2].trim();
             panels.push({ type: 'dialogue', speaker: dm[1].trim(), text: txt, shout: txt.endsWith('!') });
@@ -140,7 +140,7 @@ export function parseNarration(raw) {
 
         // 5. Action (Default Fallback)
         // Checks if it's a very short ALL CAPS line (legacy exclamation)
-        if (/^[A-Z\s!?\.…]{3,30}$/.test(t) && t.replace(/[^A-Z]/g, '').length > 2) { 
+        if (/^[A-Z\s!?.…]{3,30}$/.test(t) && t.replace(/[^A-Z]/g, '').length > 2) { 
             panels.push({ type: 'exclamation', text: t }); 
             return; 
         }

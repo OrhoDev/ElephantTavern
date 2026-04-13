@@ -14,6 +14,8 @@ import AdvancedPanel, { loadDirectStatPref } from './components/play/AdvancedPan
 import GlobalNavbar from './components/nav/GlobalNavbar';
 import { ChatGateView, SettingsView } from './views/NavViews';
 import Studio from './studio/Studio';
+import GhostButton from './components/ui/GhostButton';
+import PrimaryButton from './components/ui/PrimaryButton';
 
 const API_BASE = 'http://127.0.0.1:8000';
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
@@ -212,7 +214,8 @@ export default function App() {
             /* ignore */
         }
     }, []);
-    const [showCommandHelp, setShowCommandHelp] = useState(false);
+    // TODO: wire UI to show slash-command help (setShowCommandHelp is toggled from input handlers)
+    const [, setShowCommandHelp] = useState(false);
     const [filteredCommands, setFilteredCommands] = useState([]);
     const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
     const [parameterSuggestions, setParameterSuggestions] = useState([]);
@@ -431,8 +434,7 @@ export default function App() {
                         setCurrentTrack(data.tracks[0]);
                     }
                 })
-                .catch(err => {
-                    console.warn('Failed to fetch tracks. Falling back to DEMO.');
+                .catch(() => {
                     setIsDemoMode(true);
                     setTracks(['test_track.mp3']);
                     setCurrentTrack('test_track.mp3');
@@ -442,7 +444,7 @@ export default function App() {
             fetch(`${API_BASE}/api/music_metadata?world=${worldName}`)
                 .then(res => res.json())
                 .then(data => setMusicMeta(data))
-                .catch(err => console.warn('Failed to fetch music metadata'));
+                .catch(() => {});
         }
     }, [isSetup, worldName]);
 
@@ -450,7 +452,7 @@ export default function App() {
         if (audioRef.current && currentTrack) {
             audioRef.current.src = `http://127.0.0.1:8080/worlds/${worldName}/tracks/${currentTrack}`; 
             if (!isMuted) {
-                audioRef.current.play().catch(e => console.warn('Audio auto-play blocked', e));
+                audioRef.current.play().catch(() => {});
             }
         }
     }, [currentTrack, worldName]);
@@ -499,8 +501,7 @@ export default function App() {
                 }
                 setRosterFetchFailed(!res.ok);
                 applyRoster([], false);
-            } catch (err) {
-                console.warn('Roster fetch failed:', err);
+            } catch {
                 if (worldName.trim().toLowerCase() === 'jjk') {
                     setRosterFetchFailed(true);
                     applyRoster(['Choso', 'Suguru Geto', 'Mahito'], true);
@@ -599,6 +600,8 @@ export default function App() {
                     rp_style: rpStyle,
                     use_inventory: useInventory,
                     ...(overrides.persona_only ? { persona_only: true } : {}),
+                    ...(overrides.persona_id ? { persona_id: overrides.persona_id } : {}),
+                    ...(overrides.standalone ? { standalone: true } : {}),
                 }),
                 signal: AbortSignal.timeout(120000),
             });
@@ -617,17 +620,15 @@ export default function App() {
                 entered = true;
             } else {
                 const msg = await parseApiErrorMessage(res);
-                console.warn('Init failed:', res.status, msg);
                 if (res.status === 404) {
                     setInitError(`World '${w}' wasn't found. Check the name or create a new world.`);
                 } else if (res.status >= 500) {
-                    setInitError('Something went wrong on startup. Check the console for details.');
+                    setInitError('Something went wrong on startup. Try again or check the server.');
                 } else {
                     setInitError(msg || "Couldn't start — check your world name and try again.");
                 }
             }
-        } catch (err) {
-            console.warn('Backend offline or init timed out:', err);
+        } catch {
             setInitError("Couldn't reach the backend. Is the server running?");
         } finally {
             setLoading(false);
@@ -651,7 +652,7 @@ export default function App() {
     const startEngine = (e) => performInit(e, {});
 
     const handleFirstRunImportComplete = async (payload) => {
-        const { world, char_id, character, warnings } = payload;
+        const { world, char_id, character } = payload;
         const scene =
             (character?.scenario && String(character.scenario).trim()) || 'Open scene';
         const uc = String(char_id || character?.name || 'character')
@@ -670,9 +671,6 @@ export default function App() {
             characters: [],
             skipRosterCheck: true,
         });
-        if (warnings?.length) {
-            console.warn('[import]', warnings);
-        }
     };
 
     const submitTurn = async (e) => {
@@ -688,7 +686,6 @@ export default function App() {
                 signal: AbortSignal.timeout(180000),
             });
             const data = await res.json();
-            console.log('[ElephantTavern] turn response:', JSON.stringify(data, null, 2));
             if (data.error) { setTurns(prev => [...prev, { isError: true, text: data.error }]); }
             else {
                 if (data.chrono) setChronoState(data.chrono);
@@ -744,12 +741,11 @@ export default function App() {
                     });
 
                     if (bestTrack && bestTrack !== currentTrack && bestScore > 0) {
-                        console.log(`[SmartBGM] Switching to ${bestTrack} based on mood: ${mood}`);
                         setCurrentTrack(bestTrack);
                     }
                 }
             }
-        } catch (err) {
+        } catch (_err) {
             setTurns(prev => [...prev, {
                 isError: true,
                 text: "Neural Link Lost! Please check if your engine backend is running (npm start)."
@@ -808,8 +804,8 @@ export default function App() {
                 setIsSetup(true);
                 setNavActiveView('CHAT');
             }
-        } catch (err) {
-            console.warn('Failed to load session:', err);
+        } catch {
+            /* session load failed */
         } finally {
             setLoading(false);
         }
@@ -822,8 +818,8 @@ export default function App() {
             if (sid === sessionId) {
                 localStorage.removeItem('ELEPHANTTAVERN_SESSION_ID');
             }
-        } catch (err) {
-            console.warn('Failed to delete session:', err);
+        } catch {
+            /* delete failed */
         }
     };
 
@@ -843,8 +839,8 @@ export default function App() {
             a.click();
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
-        } catch (err) {
-            console.warn('Export failed:', err);
+        } catch {
+            /* export failed */
         }
     };
 
@@ -871,8 +867,8 @@ export default function App() {
                     setSavedSessions(listData.sessions || []);
                     loadSession(result.session_id);
                 }
-            } catch (err) {
-                console.warn('Import failed:', err);
+            } catch {
+                /* import failed */
             }
         };
         fileInput.click();
@@ -912,10 +908,9 @@ export default function App() {
         try {
             const res = await fetch(`${API_BASE}/api/sync_progression`, { method: 'POST' });
             const data = await res.json();
-            console.log('[Progression] Synced:', data);
             return data;
-        } catch (err) {
-            console.warn('Progression sync failed:', err);
+        } catch {
+            /* progression sync failed */
         }
     };
 
@@ -1005,9 +1000,9 @@ export default function App() {
                             Start the API from the project folder, then retry. Usually:{' '}
                             <code className="et-backend-gate__code">npm start</code>
                         </p>
-                        <button type="button" className="setup-btn" onClick={() => loadHealth()}>
+                        <PrimaryButton type="button" className="setup-btn" onClick={() => loadHealth()}>
                             Retry
-                        </button>
+                        </PrimaryButton>
                     </div>
                 </div>
             );
@@ -1132,6 +1127,7 @@ export default function App() {
                     onStudioOpenSection={(section) => openStudioFromHome({ type: 'section', section })}
                     onStudioForgeWorld={() => forgePick('world')}
                     onStudioForgeCharacter={() => forgePick('character')}
+                    onStudioForgePersona={() => forgePick('persona')}
                 />
             );
         }
@@ -1188,7 +1184,9 @@ export default function App() {
                         onForgePick={forgePick}
                     />
                 ) : null}
-                {setupBody}
+                <div key={navActiveView} className="et-nav-screen screen-enter">
+                    {setupBody}
+                </div>
             </div>
         );
     }
@@ -1218,7 +1216,7 @@ export default function App() {
             <audio ref={audioRef} loop />
             <div className="play-chrome">
                 <div className="play-tab-strip glass specular-edge" role="tablist" aria-label="Play screens">
-                    <button
+                    <GhostButton
                         type="button"
                         role="tab"
                         aria-selected={playTopTab === 'chat'}
@@ -1227,8 +1225,8 @@ export default function App() {
                         onClick={() => setPlayTopTab('chat')}
                     >
                         CHAT
-                    </button>
-                    <button
+                    </GhostButton>
+                    <GhostButton
                         type="button"
                         role="tab"
                         aria-selected={playTopTab === 'advanced'}
@@ -1237,7 +1235,7 @@ export default function App() {
                         onClick={() => setPlayTopTab('advanced')}
                     >
                         ADVANCED
-                    </button>
+                    </GhostButton>
                 </div>
 
                 <div className="play-chrome-body">
@@ -1403,7 +1401,7 @@ export default function App() {
                                                 className={`input-field ${input.startsWith('/') ? 'command-input' : ''}`}
                                                 title="Enter sends. Shift+Enter adds a new line."
                                             />
-                                            <button
+                                            <PrimaryButton
                                                 className="input-btn play-input-send"
                                                 type="submit"
                                                 disabled={loading}
@@ -1413,7 +1411,7 @@ export default function App() {
                                                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
                                                     <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" strokeLinecap="round" strokeLinejoin="round" />
                                                 </svg>
-                                            </button>
+                                            </PrimaryButton>
                                         </form>
                                     </div>
                                 </div>

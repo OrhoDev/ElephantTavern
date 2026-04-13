@@ -1,42 +1,48 @@
+import './forge.css';
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useSpring, animated } from '@react-spring/web';
+import GhostButton from '../ui/GhostButton';
+import { SPRING_SNAPPY } from '../../springs';
 
 const ITEMS = [
     { creationType: 'character', label: 'Character' },
+    { creationType: 'persona', label: 'New persona' },
     { creationType: 'world', label: 'World' },
     { creationType: 'technique', label: 'Technique' },
     { creationType: 'other', label: 'Other' },
 ];
 
 export default function ForgeMenu({ open, anchorRef, onClose, onPick }) {
-    const bubbleRef = useRef(null);
+    const wrapRef = useRef(null);
+
+    const spring = useSpring({
+        opacity: open ? 1 : 0,
+        transform: open ? 'translateY(0px)' : 'translateY(-6px)',
+        config: SPRING_SNAPPY,
+    });
 
     useLayoutEffect(() => {
-        if (!open || !anchorRef?.current || !bubbleRef.current) return;
+        if (!open || !anchorRef?.current || !wrapRef.current) return;
         const anchor = anchorRef.current;
-        const bubble = bubbleRef.current;
+        const wrap = wrapRef.current;
+        const menu = wrap.firstElementChild;
+        if (!menu) return;
         const r = anchor.getBoundingClientRect();
         const margin = 8;
-        bubble.style.position = 'fixed';
-        bubble.style.top = `${r.bottom + margin}px`;
-        bubble.style.left = `${r.left + r.width / 2}px`;
-        bubble.style.transform = 'translateX(-50%)';
-        bubble.style.zIndex = '6500';
-
+        wrap.style.top = `${r.bottom + margin}px`;
+        const menuRect = menu.getBoundingClientRect();
+        const menuWidth = menuRect.width || 192;
         const pad = 12;
-        const rect = bubble.getBoundingClientRect();
-        if (rect.right > window.innerWidth - pad) {
-            bubble.style.left = `${window.innerWidth - pad - rect.width / 2}px`;
-        }
-        if (rect.left < pad) {
-            bubble.style.left = `${pad + rect.width / 2}px`;
-        }
+        const centeredLeft = r.left + r.width / 2 - menuWidth / 2;
+        const clampedLeft = Math.max(pad, Math.min(centeredLeft, window.innerWidth - pad - menuWidth));
+        wrap.style.left = `${Math.round(clampedLeft)}px`;
     }, [open, anchorRef]);
 
     useEffect(() => {
         if (!open) return;
         const onDoc = (e) => {
             const t = e.target;
-            if (bubbleRef.current?.contains(t)) return;
+            if (wrapRef.current?.contains(t)) return;
             if (anchorRef?.current?.contains(t)) return;
             onClose();
         };
@@ -51,24 +57,32 @@ export default function ForgeMenu({ open, anchorRef, onClose, onPick }) {
         };
     }, [open, onClose, anchorRef]);
 
-    if (!open) return null;
-
     return (
-        <div ref={bubbleRef} className="et-forge-menu" role="menu" aria-label="Forge quick menu">
-            <ul className="et-forge-menu__list">
-                {ITEMS.map(({ creationType, label }) => (
-                    <li key={creationType} className="et-forge-menu__item">
-                        <button
-                            type="button"
-                            role="menuitem"
-                            className="et-forge-menu__btn"
-                            onClick={() => onPick(creationType)}
-                        >
-                            {label}
-                        </button>
-                    </li>
-                ))}
-            </ul>
+        <div
+            ref={wrapRef}
+            className="et-forge-menu-wrap"
+            aria-hidden={!open}
+            style={{
+                pointerEvents: open ? 'auto' : 'none',
+                visibility: open ? 'visible' : 'hidden',
+            }}
+        >
+            <animated.div className="et-forge-menu" role="menu" aria-label="Forge quick menu" style={spring}>
+                <ul className="et-forge-menu__list">
+                    {ITEMS.map(({ creationType, label }) => (
+                        <li key={creationType} className="et-forge-menu__item">
+                            <GhostButton
+                                type="button"
+                                role="menuitem"
+                                className="et-forge-menu__btn"
+                                onClick={() => onPick(creationType)}
+                            >
+                                {label}
+                            </GhostButton>
+                        </li>
+                    ))}
+                </ul>
+            </animated.div>
         </div>
     );
 }

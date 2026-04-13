@@ -52,7 +52,7 @@ export default function FirstRunChooser({ apiBase, onBrowseWorlds, onImportCompl
                 return;
             }
             setCardPreview(data);
-        } catch (err) {
+        } catch (_err) {
             setCardError("Couldn't reach the server.");
             setCardFile(null);
         } finally {
@@ -94,7 +94,7 @@ export default function FirstRunChooser({ apiBase, onBrowseWorlds, onImportCompl
                 character: data.character,
                 warnings: data.warnings || [],
             });
-        } catch (err) {
+        } catch (_err) {
             setCardError("Couldn't reach the server.");
         } finally {
             setCardBusy(false);
@@ -125,7 +125,7 @@ export default function FirstRunChooser({ apiBase, onBrowseWorlds, onImportCompl
                 return;
             }
             setDescribeResult(data);
-        } catch (err) {
+        } catch (_err) {
             setDescribeError("Couldn't reach the server.");
         } finally {
             setDescribeBusy(false);

@@ -73,7 +73,7 @@ export default function UserAction({ text, userName }) {
     }
 
     // "quoted text" or «guillemets» → speech bubble (right side, user)
-    const quotedMatch = raw.match(/^["«](.+?)["»]$/) || raw.match(/^([A-Za-z][A-Za-zÀ-ÿ\s\-]+):\s*["«](.+?)["»]$/);
+    const quotedMatch = raw.match(/^["«](.+?)["»]$/) || raw.match(/^([A-Za-z][A-Za-zÀ-ÿ\s-]+):\s*["«](.+?)["»]$/);
     if (quotedMatch) {
         const speech = quotedMatch[2] || quotedMatch[1];
         const init = (userName || 'U').slice(0, 2).toUpperCase();

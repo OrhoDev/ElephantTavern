@@ -1,0 +1,35 @@
+  *,
+  *::before,
+  *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+  }
+
+  html,
+  body {
+      height: 100%;
+      overflow: hidden;
+  }
+
+  body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-ui);
+      font-size: 13px;
+      font-weight: 400;
+      -webkit-font-smoothing: antialiased;
+  }
+
+  :where(input:not([type='range']):not([type='checkbox']):not([type='radio']), textarea, select):focus-visible {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: var(--focus-ring);
+  }
+
+  body[data-font-mode="neutral"],
+  body[data-font-mode="readable"] {
+      --font-body-manga: var(--font-ui);
+      --font-caption-manga: var(--font-ui);
+      --font-heading-manga: var(--font-ui);
+  }

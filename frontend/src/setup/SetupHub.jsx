@@ -1,3 +1,5 @@
+import GhostButton from '../components/ui/GhostButton';
+
 export default function SetupHub({
     onNewRun,
     onSessions,
@@ -15,14 +17,14 @@ export default function SetupHub({
                 {degradedHealthMessage ? (
                     <div className="setup-health-banner" role="status">
                         {degradedHealthMessage}
-                        <button
+                        <GhostButton
                             type="button"
                             className="setup-health-banner__dismiss"
                             aria-label="Dismiss"
                             onClick={onDismissDegradedHealth}
                         >
                             ×
-                        </button>
+                        </GhostButton>
                     </div>
                 ) : null}
 
@@ -33,18 +35,18 @@ export default function SetupHub({
                 )}
 
                 <nav className="setup-hub-grid" aria-label="Setup choices">
-                    <button type="button" className="setup-hub-tile" onClick={onNewRun}>
+                    <GhostButton type="button" className="setup-hub-tile" onClick={onNewRun}>
                         <span className="setup-hub-tile__title">New run</span>
                         <span className="setup-hub-tile__desc">World, character, scene, cast</span>
-                    </button>
-                    <button type="button" className="setup-hub-tile" onClick={onWorldBuilder}>
+                    </GhostButton>
+                    <GhostButton type="button" className="setup-hub-tile" onClick={onWorldBuilder}>
                         <span className="setup-hub-tile__title">Studio</span>
                         <span className="setup-hub-tile__desc">Worlds, characters, techniques — authoring workspace</span>
-                    </button>
-                    <button type="button" className="setup-hub-tile" onClick={onSessions}>
+                    </GhostButton>
+                    <GhostButton type="button" className="setup-hub-tile" onClick={onSessions}>
                         <span className="setup-hub-tile__title">Saved sessions</span>
                         <span className="setup-hub-tile__desc">Load, export, or import</span>
-                    </button>
+                    </GhostButton>
                 </nav>
             </div>
         </div>

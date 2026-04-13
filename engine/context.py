@@ -865,6 +865,10 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             "fallback_allowed_techniques_count": len(set(allowed_for_user)),
         }
 
+    standalone_world_text = (context.get("standalone_world_context") or "").strip()
+    if standalone_world_text:
+        world_text = standalone_world_text
+
     if wrmc_i is not None and (world_text or "").strip():
         world_text = _clamp_plain_text(world_text, wrmc_i)
 

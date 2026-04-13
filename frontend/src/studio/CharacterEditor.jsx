@@ -20,6 +20,7 @@ function stripPersistChar(c) {
 
 function emptyCharacter() {
     return {
+        type: 'character',
         name: '',
         personality: '',
         speech_style: '',
@@ -42,6 +43,7 @@ export default function CharacterEditor({
     allCharacters,
     onDirtyChange,
     onSaved,
+    defaultType = 'character',
 }) {
     const base = apiBase.replace(/\/$/, '');
     const [seed, setSeed] = useState('');
@@ -55,7 +57,8 @@ export default function CharacterEditor({
     const [baselineSnap, setBaselineSnap] = useState(null);
     const [hydrating, setHydrating] = useState(false);
 
-    const effectiveWorld = assignWorld === 'standalone' ? 'standalone' : assignWorld;
+    const isPersona = String(char.type || '').toLowerCase() === 'persona';
+    const effectiveWorld = isPersona ? 'standalone' : assignWorld === 'standalone' ? 'standalone' : assignWorld;
     const [liveConfig, setLiveConfig] = useState({ mechanics: false, character_schema: [] });
 
     useEffect(() => {
@@ -87,8 +90,8 @@ export default function CharacterEditor({
 
     const load = useCallback(async () => {
         if (!worldId || !charId || isNew) {
-            const empty = emptyCharacter();
-            const aw = worldId || 'standalone';
+            const empty = { ...emptyCharacter(), type: defaultType === 'persona' ? 'persona' : 'character' };
+            const aw = defaultType === 'persona' ? 'standalone' : worldId || 'standalone';
             setHydrating(false);
             setChar(empty);
             setAssignWorld(aw);
@@ -113,6 +116,7 @@ export default function CharacterEditor({
             object: String(object || ''),
         }));
         const next = {
+            type: c.type || 'character',
             name: c.name || '',
             personality: c.personality || '',
             speech_style: c.speech_style || '',
@@ -131,7 +135,7 @@ export default function CharacterEditor({
         setAssignWorld(worldId);
         setBaselineSnap(JSON.stringify({ seed: '', assignWorld: worldId, char: stripPersistChar(next) }));
         setHydrating(false);
-    }, [base, worldId, charId, isNew]);
+    }, [base, worldId, charId, isNew, defaultType]);
 
     useEffect(() => {
         load();
@@ -237,6 +241,7 @@ export default function CharacterEditor({
         );
         const body = {
             ...base,
+            type: isPersona ? 'persona' : base.type || 'character',
             name: char.name.trim(),
             appearance,
             personality: char.personality || 'Not specified.',
@@ -259,6 +264,16 @@ export default function CharacterEditor({
         if (!body.inventory) body.inventory = [];
         if (!body.enemies) body.enemies = [];
         if (!body.base_techniques) body.base_techniques = [];
+        if (isPersona) {
+            delete body.world_fields;
+            delete body.relationship_triples;
+            delete body.state;
+            delete body.base_techniques;
+            delete body.unlocked_techniques;
+            delete body.goals;
+            delete body.enemies;
+            delete body.inventory;
+        }
         delete body._base;
         return { key, body };
     };
@@ -318,6 +333,7 @@ export default function CharacterEditor({
                         {saveState === 'saving' ? 'Saving…' : saveState === 'ok' ? 'Saved' : 'Save'}
                     </button>
                 </div>
+                {isPersona ? <div className="et-studio-persona-tag">PERSONA</div> : null}
                 {analystBanner ? <div className="et-studio-banner et-studio-banner--ok">{analystBanner}</div> : null}
                 {analystErr ? <div className="et-studio-banner et-studio-banner--err">{analystErr}</div> : null}
                 {saveState.startsWith('err') ? (
@@ -347,6 +363,17 @@ export default function CharacterEditor({
                         value={char.name}
                         onChange={(e) => setChar((c) => ({ ...c, name: e.target.value }))}
                     />
+                </label>
+                <label className="et-studio-field">
+                    <span className="et-studio-field__l">Type</span>
+                    <select
+                        className="et-studio-input"
+                        value={char.type || 'character'}
+                        onChange={(e) => setChar((c) => ({ ...c, type: e.target.value }))}
+                    >
+                        <option value="character">character</option>
+                        <option value="persona">persona</option>
+                    </select>
                 </label>
                 <label className="et-studio-field">
                     <span className="et-studio-field__l">Personality</span>
@@ -394,39 +421,47 @@ export default function CharacterEditor({
                     />
                 </label>
 
-                <label className="et-studio-field">
-                    <span className="et-studio-field__l">Belongs to world</span>
-                    <select
-                        className="et-studio-input"
-                        value={assignWorld}
-                        onChange={(e) => setAssignWorld(e.target.value)}
-                    >
-                        <option value="standalone">Standalone (no world)</option>
-                        {(allWorlds || []).map((w) => (
-                            <option key={w} value={w}>
-                                {w}
-                            </option>
-                        ))}
-                    </select>
-                </label>
+                {!isPersona ? (
+                    <>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">Belongs to world</span>
+                            <select
+                                className="et-studio-input"
+                                value={assignWorld}
+                                onChange={(e) => setAssignWorld(e.target.value)}
+                            >
+                                <option value="standalone">Standalone (no world)</option>
+                                {(allWorlds || []).map((w) => (
+                                    <option key={w} value={w}>
+                                        {w}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
 
-                <WorldFields schemaDefs={schemaDefs} values={char.world_fields} onChange={(wf) => setChar((c) => ({ ...c, world_fields: wf }))} />
+                        <WorldFields
+                            schemaDefs={schemaDefs}
+                            values={char.world_fields}
+                            onChange={(wf) => setChar((c) => ({ ...c, world_fields: wf }))}
+                        />
 
-                <RelationshipList
-                    subjectName={char.name}
-                    triples={char.relationship_triples}
-                    onChange={(triples) => setChar((c) => ({ ...c, relationship_triples: triples }))}
-                    suggestionChips={relSuggestions}
-                    onAddSuggestion={(s) => {
-                        setChar((c) => ({
-                            ...c,
-                            relationship_triples: [...c.relationship_triples, { predicate: s.predicate, object: s.object }],
-                        }));
-                        setRelSuggestions((prev) => prev.filter((x) => x !== s));
-                    }}
-                    onDismissSuggestion={(i) => setRelSuggestions((prev) => prev.filter((_, j) => j !== i))}
-                    otherNames={otherNames}
-                />
+                        <RelationshipList
+                            subjectName={char.name}
+                            triples={char.relationship_triples}
+                            onChange={(triples) => setChar((c) => ({ ...c, relationship_triples: triples }))}
+                            suggestionChips={relSuggestions}
+                            onAddSuggestion={(s) => {
+                                setChar((c) => ({
+                                    ...c,
+                                    relationship_triples: [...c.relationship_triples, { predicate: s.predicate, object: s.object }],
+                                }));
+                                setRelSuggestions((prev) => prev.filter((x) => x !== s));
+                            }}
+                            onDismissSuggestion={(i) => setRelSuggestions((prev) => prev.filter((_, j) => j !== i))}
+                            otherNames={otherNames}
+                        />
+                    </>
+                ) : null}
             </div>
         </div>
     );

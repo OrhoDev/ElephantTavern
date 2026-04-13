@@ -1,3 +1,4 @@
+import './studio.css';
 import { useCallback, useEffect, useState } from 'react';
 import StudioSidebar from './StudioSidebar';
 import CharacterEditor from './CharacterEditor';
@@ -10,6 +11,8 @@ export default function Studio({ apiBase, forgeIntent, onClearForgeIntent, openT
     const [charPick, setCharPick] = useState(null);
     const [worldPick, setWorldPick] = useState(null);
     const [isNewChar, setIsNewChar] = useState(false);
+    const [defaultType, setDefaultType] = useState('character');
+    const [characterFilter, setCharacterFilter] = useState('all');
     const [characters, setCharacters] = useState([]);
     const [worlds, setWorlds] = useState([]);
     const [dirty, setDirty] = useState(false);
@@ -41,6 +44,15 @@ export default function Studio({ apiBase, forgeIntent, onClearForgeIntent, openT
             setCharPick({ worldId: 'standalone', charId: null });
             setIsNewChar(true);
             setSelectedKey('new:char');
+            setDefaultType('character');
+            setCharacterFilter('all');
+        } else if (forgeIntent === 'persona') {
+            setSection('characters');
+            setCharPick({ worldId: 'standalone', charId: null });
+            setIsNewChar(true);
+            setSelectedKey('new:persona');
+            setDefaultType('persona');
+            setCharacterFilter('personas');
         } else if (forgeIntent === 'world') {
             setSection('worlds');
             setWorldPick(null);
@@ -68,12 +80,22 @@ export default function Studio({ apiBase, forgeIntent, onClearForgeIntent, openT
             setIsNewChar(false);
             setSelectedKey(`c:${t.worldId}:${t.charId}`);
             setWorldPick(null);
+            setDefaultType('character');
+            setCharacterFilter('all');
+        } else if (t.type === 'persona') {
+            setSection('characters');
+            setCharPick({ worldId: 'standalone', charId: null });
+            setIsNewChar(true);
+            setSelectedKey('new:persona');
+            setDefaultType('persona');
+            setCharacterFilter('personas');
         } else if (t.type === 'section' && (t.section === 'characters' || t.section === 'worlds')) {
             setSection(t.section);
             setSelectedKey(null);
             setWorldPick(null);
             setCharPick(null);
             setIsNewChar(false);
+            if (t.section === 'characters') setCharacterFilter('all');
         }
         onClearOpenTarget?.();
     }, [openTarget, onClearOpenTarget]);
@@ -91,6 +113,7 @@ export default function Studio({ apiBase, forgeIntent, onClearForgeIntent, openT
             setIsNewChar(isNew);
             setSelectedKey(isNew ? 'new:char' : `c:${worldId}:${charId}`);
             setWorldPick(null);
+            setDefaultType('character');
         });
     };
 
@@ -105,6 +128,17 @@ export default function Studio({ apiBase, forgeIntent, onClearForgeIntent, openT
     };
 
     const onNewCharacter = () => onSelectCharacter('standalone', null, true);
+
+    const onNewPersona = () =>
+        guard(() => {
+            setSection('characters');
+            setCharacterFilter('personas');
+            setCharPick({ worldId: 'standalone', charId: null });
+            setIsNewChar(true);
+            setSelectedKey('new:persona');
+            setWorldPick(null);
+            setDefaultType('persona');
+        });
 
     const onNewWorld = async () => {
         const slug = window.prompt('World id (lowercase, e.g. my_world):', '');
@@ -148,7 +182,11 @@ export default function Studio({ apiBase, forgeIntent, onClearForgeIntent, openT
                 allWorlds={worlds}
                 allCharacters={characters}
                 onDirtyChange={setDirty}
-                onSaved={() => refreshLists()}
+                defaultType={defaultType}
+                onSaved={() => {
+                    refreshLists();
+                    setDefaultType('character');
+                }}
             />
         );
     } else if (section === 'worlds' && worldPick) {
@@ -169,13 +207,21 @@ export default function Studio({ apiBase, forgeIntent, onClearForgeIntent, openT
         <div className="et-studio">
             <StudioSidebar
                 section={section}
-                onSection={(s) => guard(() => setSection(s))}
+                onSection={(s) =>
+                    guard(() => {
+                        setSection(s);
+                        if (s === 'characters') setCharacterFilter('all');
+                    })
+                }
                 characters={characters}
                 worlds={worlds}
+                characterFilter={characterFilter}
+                onCharacterFilter={setCharacterFilter}
                 selectedKey={selectedKey}
                 onSelectCharacter={(wid, cid, isNew) => onSelectCharacter(wid, cid, isNew)}
                 onSelectWorld={onSelectWorld}
                 onNewCharacter={onNewCharacter}
+                onNewPersona={onNewPersona}
                 onNewWorld={onNewWorld}
             />
             <main className="et-studio-main">{main}</main>

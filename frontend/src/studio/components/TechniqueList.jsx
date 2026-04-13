@@ -1,8 +1,20 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { animated, useSpring, useTrail } from '@react-spring/web';
+import GhostButton from '../../components/ui/GhostButton';
+import SpringScrollList from '../../components/ui/SpringScrollList';
+import { SPRING_SNAPPY } from '../../springs';
 
 export default function TechniqueList({ techniques, onChange, suggestionChips, onAddSuggestion, onDismissSuggestion }) {
     const names = Object.keys(techniques || {});
     const [open, setOpen] = useState(() => new Set(names));
+    const chipCount = suggestionChips?.length ?? 0;
+
+    const chipTrail = useTrail(chipCount, {
+        from: { opacity: 0, transform: 'translateY(6px)' },
+        to: { opacity: 1, transform: 'translateY(0px)' },
+        config: SPRING_SNAPPY,
+        trail: 40,
+    });
 
     const normEntry = (v) => {
         if (typeof v === 'string') return { description: v, cost: '', requirements: '' };
@@ -61,98 +73,127 @@ export default function TechniqueList({ techniques, onChange, suggestionChips, o
         <section className="et-studio-section">
             <h3 className="et-studio-h3">Techniques</h3>
 
-            {suggestionChips?.length ? (
+            {chipCount ? (
                 <div className="et-studio-chips">
-                    {suggestionChips.map((s, i) => (
-                        <div key={`${s.name}-${i}`} className="et-studio-chip">
-                            <span>{s.name}</span>
-                            <button type="button" className="et-studio-chip__btn" onClick={() => onAddSuggestion(s)}>
-                                Add
-                            </button>
-                            <button type="button" className="et-studio-chip__x" onClick={() => onDismissSuggestion(i)}>
-                                ×
-                            </button>
-                        </div>
-                    ))}
+                    {chipTrail.map((style, i) => {
+                        const s = suggestionChips[i];
+                        return (
+                            <animated.div key={`${s.name}-${i}`} className="et-studio-chip" style={style}>
+                                <span>{s.name}</span>
+                                <GhostButton type="button" className="et-studio-chip__btn" onClick={() => onAddSuggestion(s)}>
+                                    Add
+                                </GhostButton>
+                                <GhostButton type="button" className="et-studio-chip__x" onClick={() => onDismissSuggestion(i)}>
+                                    ×
+                                </GhostButton>
+                            </animated.div>
+                        );
+                    })}
                 </div>
             ) : null}
 
-            <div className="et-studio-nav-scroll et-studio-nav-scroll--in-pane">
+            <SpringScrollList axis="y" className="et-studio-nav-scroll et-studio-nav-scroll--in-pane et-studio-nav-scroll--spring">
                 <ul className="et-studio-tech-list">
-                    {names.map((name) => {
-                    const ent = normEntry(techniques[name]);
-                    const isOpen = open.has(name);
-                    const preview = (ent.description || '').split('\n')[0].slice(0, 72);
-                    return (
-                        <li key={name} className="et-studio-tech">
-                            <button
-                                type="button"
-                                className="et-studio-tech-head"
-                                onClick={() =>
-                                    setOpen((s) => {
-                                        const n = new Set(s);
-                                        if (n.has(name)) n.delete(name);
-                                        else n.add(name);
-                                        return n;
-                                    })
-                                }
-                            >
-                                <span className="et-studio-tech-name">{name}</span>
-                                <span className="et-studio-tech-preview">{preview || '—'}</span>
-                            </button>
-                            {isOpen ? (
-                                <div className="et-studio-tech-body">
-                                    <label className="et-studio-field">
-                                        <span className="et-studio-field__l">Name</span>
-                                        <input
-                                            type="text"
-                                            className="et-studio-input"
-                                            defaultValue={name}
-                                            onBlur={(e) => renameTech(name, e.target.value)}
-                                        />
-                                    </label>
-                                    <label className="et-studio-field">
-                                        <span className="et-studio-field__l">Description</span>
-                                        <textarea
-                                            className="et-studio-textarea"
-                                            rows={3}
-                                            value={ent.description}
-                                            onChange={(e) => setTech(name, { description: e.target.value })}
-                                        />
-                                    </label>
-                                    <label className="et-studio-field">
-                                        <span className="et-studio-field__l">Cost</span>
-                                        <input
-                                            type="text"
-                                            className="et-studio-input"
-                                            value={ent.cost}
-                                            onChange={(e) => setTech(name, { cost: e.target.value })}
-                                        />
-                                    </label>
-                                    <label className="et-studio-field">
-                                        <span className="et-studio-field__l">Requirements</span>
-                                        <input
-                                            type="text"
-                                            className="et-studio-input"
-                                            value={ent.requirements}
-                                            onChange={(e) => setTech(name, { requirements: e.target.value })}
-                                        />
-                                    </label>
-                                    <div className="et-studio-row-btns">
-                                        <button type="button" className="et-studio-btn et-studio-btn--danger" onClick={() => removeTech(name)}>
-                                            Delete
-                                        </button>
-                                    </div>
-                                </div>
-                            ) : null}
-                        </li>
-                    );
-                    })}
+                    {names.map((name) => (
+                        <TechniqueRow
+                            key={name}
+                            name={name}
+                            ent={normEntry(techniques[name])}
+                            isOpen={open.has(name)}
+                            onToggle={() =>
+                                setOpen((s) => {
+                                    const n = new Set(s);
+                                    if (n.has(name)) n.delete(name);
+                                    else n.add(name);
+                                    return n;
+                                })
+                            }
+                            onRename={(newName) => renameTech(name, newName)}
+                            onPatch={(patch) => setTech(name, patch)}
+                            onRemove={() => removeTech(name)}
+                        />
+                    ))}
                 </ul>
-            </div>
-            <button type="button" className="et-studio-btn et-studio-btn--ghost" onClick={addBlank}>
+            </SpringScrollList>
+            <GhostButton type="button" className="et-studio-btn et-studio-btn--ghost" onClick={addBlank}>
                 + Add technique
-            </button>
+            </GhostButton>
         </section>
+    );
+}
+
+function TechniqueRow({ name, ent, isOpen, onToggle, onRename, onPatch, onRemove }) {
+    const innerRef = useRef(null);
+    const [measured, setMeasured] = useState(0);
+
+    useLayoutEffect(() => {
+        if (!isOpen) {
+            setMeasured(0);
+            return;
+        }
+        const el = innerRef.current;
+        if (el) setMeasured(el.scrollHeight);
+    }, [isOpen, name, ent.description, ent.cost, ent.requirements]);
+
+    const bodySpring = useSpring({
+        maxHeight: isOpen ? measured : 0,
+        opacity: isOpen ? 1 : 0,
+        config: SPRING_SNAPPY,
+    });
+
+    const preview = (ent.description || '').split('\n')[0].slice(0, 72);
+
+    return (
+        <li className="et-studio-tech">
+            <GhostButton type="button" className="et-studio-tech-head" onClick={onToggle}>
+                <span className="et-studio-tech-name">{name}</span>
+                <span className="et-studio-tech-preview">{preview || '—'}</span>
+            </GhostButton>
+            <animated.div className="et-studio-tech-body-wrap et-studio-tech-body-wrap--spring" style={bodySpring}>
+                <div ref={innerRef} className="et-studio-tech-body">
+                    <label className="et-studio-field">
+                        <span className="et-studio-field__l">Name</span>
+                        <input
+                            type="text"
+                            className="et-studio-input"
+                            defaultValue={name}
+                            onBlur={(e) => onRename(e.target.value)}
+                        />
+                    </label>
+                    <label className="et-studio-field">
+                        <span className="et-studio-field__l">Description</span>
+                        <textarea
+                            className="et-studio-textarea"
+                            rows={3}
+                            value={ent.description}
+                            onChange={(e) => onPatch({ description: e.target.value })}
+                        />
+                    </label>
+                    <label className="et-studio-field">
+                        <span className="et-studio-field__l">Cost</span>
+                        <input
+                            type="text"
+                            className="et-studio-input"
+                            value={ent.cost}
+                            onChange={(e) => onPatch({ cost: e.target.value })}
+                        />
+                    </label>
+                    <label className="et-studio-field">
+                        <span className="et-studio-field__l">Requirements</span>
+                        <input
+                            type="text"
+                            className="et-studio-input"
+                            value={ent.requirements}
+                            onChange={(e) => onPatch({ requirements: e.target.value })}
+                        />
+                    </label>
+                    <div className="et-studio-row-btns">
+                        <GhostButton type="button" className="et-studio-btn et-studio-btn--danger" onClick={onRemove}>
+                            Delete
+                        </GhostButton>
+                    </div>
+                </div>
+            </animated.div>
+        </li>
     );
 }

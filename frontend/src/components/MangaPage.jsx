@@ -29,7 +29,7 @@ export default function MangaPage({ turn, idx, scene, portraitMap, userChar, sta
             else if (p.type === 'dialogue') rawPanels.push({ type: 'dialogue', speaker: p.speaker, text: p.text, shout: p.text?.endsWith('!') });
             else if (p.type === 'thought') rawPanels.push({ type: 'thought', speaker: p.speaker, text: p.text });
             else if (p.type === 'impact') {
-                const cleanText = p.text.replace(/[*💥]/g, '').trim();
+                const cleanText = p.text.replace(/[*💥]/gu, '').trim();
                 if (cleanText.includes(' 0 ')) { /* suppress */ }
                 else {
                     const wordCount = cleanText.split(/\s+/).length;

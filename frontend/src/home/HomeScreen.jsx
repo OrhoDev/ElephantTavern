@@ -1,5 +1,10 @@
+import './home.css';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import DeploymentPanel from './DeploymentPanel';
+import GhostButton from '../components/ui/GhostButton';
+import HomeCardButton from '../components/ui/HomeCardButton';
+import PrimaryButton from '../components/ui/PrimaryButton';
+import SpringScrollList from '../components/ui/SpringScrollList';
 
 const LS_MRU_WORLDS = 'et_home_mru_worlds';
 const LS_MRU_PERSONAS = 'et_home_mru_personas';
@@ -41,20 +46,14 @@ function sortPersonasByMru(personas, order) {
     return [...(personas || [])].sort((a, b) => pos(a) - pos(b));
 }
 
-function shelfWheelScroll(e) {
-    if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
-    e.preventDefault();
-    e.currentTarget.scrollLeft += e.deltaY;
-}
-
 export default function HomeScreen({
     apiBase,
     savedSessions,
     loadSession,
     launchFromHome,
     setSetupRoute,
-    setWorldName,
-    setRosterNonce,
+    setWorldName: _setWorldName,
+    setRosterNonce: _setRosterNonce,
     isDemoMode,
     degradedHealthMessage = null,
     onDismissDegradedHealth = () => {},
@@ -66,6 +65,7 @@ export default function HomeScreen({
     onStudioOpenSection,
     onStudioForgeWorld,
     onStudioForgeCharacter,
+    onStudioForgePersona,
 }) {
     const [catalog, setCatalog] = useState({ worlds: [], personas: [], resume: null });
     const [catalogError, setCatalogError] = useState('');
@@ -86,8 +86,7 @@ export default function HomeScreen({
                 personas: Array.isArray(d.personas) ? d.personas : [],
                 resume: d.resume || null,
             });
-        } catch (e) {
-            console.warn('[HomeScreen] catalog:', e);
+        } catch {
             setCatalogError("Couldn’t load the library catalog. Is the API running?");
         }
     }, [apiBase]);
@@ -137,7 +136,7 @@ export default function HomeScreen({
     };
 
     const emptyWorldSlot = (
-        <button
+        <HomeCardButton
             type="button"
             className="et-home-card et-home-card--world et-home-card--empty"
             onClick={() => onStudioForgeWorld?.()}
@@ -146,11 +145,11 @@ export default function HomeScreen({
                 +
             </span>
             <span className="et-home-card__empty-label">New world</span>
-        </button>
+        </HomeCardButton>
     );
 
     const emptyPersonaSlot = (
-        <button
+        <HomeCardButton
             type="button"
             className="et-home-card et-home-card--persona et-home-card--empty"
             onClick={() => onStudioForgeCharacter?.()}
@@ -159,7 +158,7 @@ export default function HomeScreen({
                 +
             </span>
             <span className="et-home-card__empty-label">Add character</span>
-        </button>
+        </HomeCardButton>
     );
 
     return (
@@ -168,14 +167,14 @@ export default function HomeScreen({
                 {degradedHealthMessage ? (
                     <div className="setup-health-banner" role="status">
                         {degradedHealthMessage}
-                        <button
+                        <GhostButton
                             type="button"
                             className="setup-health-banner__dismiss"
                             aria-label="Dismiss"
                             onClick={onDismissDegradedHealth}
                         >
                             ×
-                        </button>
+                        </GhostButton>
                     </div>
                 ) : null}
 
@@ -190,9 +189,9 @@ export default function HomeScreen({
                 {initError ? (
                     <div className="et-home-banner et-home-banner--err">
                         {initError}
-                        <button type="button" className="et-home-banner__dismiss" onClick={onDismissInitError}>
+                        <GhostButton type="button" className="et-home-banner__dismiss" onClick={onDismissInitError}>
                             ×
-                        </button>
+                        </GhostButton>
                     </div>
                 ) : null}
 
@@ -210,14 +209,14 @@ CURRENT_LOCATION=${resumeSnapshot.readout?.CURRENT_LOCATION ?? '—'}
 VITALS_HP=${resumeSnapshot.readout?.VITALS_HP ?? '—'}
 TURN_COUNT=${resumeSnapshot.readout?.TURN_COUNT ?? '—'}`}
                             </pre>
-                            <button
+                            <PrimaryButton
                                 type="button"
                                 className="et-home-deck__resume setup-btn"
                                 disabled={loading}
                                 onClick={onResumeDeck}
                             >
                                 Resume simulation
-                            </button>
+                            </PrimaryButton>
                         </>
                     ) : (
                         <div className="et-home-deck__cta">
@@ -226,33 +225,41 @@ TURN_COUNT=${resumeSnapshot.readout?.TURN_COUNT ?? '—'}`}
                                 No saved sessions yet. Create a world and cast, or start a structured new run.
                             </p>
                             <div className="et-home-deck__cta-row">
-                                <button type="button" className="setup-btn" onClick={() => onStudioOpenSection?.('worlds')}>
+                                <PrimaryButton type="button" className="setup-btn" onClick={() => onStudioOpenSection?.('worlds')}>
                                     Studio · worlds &amp; cast
-                                </button>
-                                <button type="button" className="et-home-deck__ghost" onClick={() => setSetupRoute('new-run')}>
+                                </PrimaryButton>
+                                <GhostButton type="button" className="et-home-deck__ghost" onClick={() => setSetupRoute('new-run')}>
                                     New run
-                                </button>
+                                </GhostButton>
                             </div>
                         </div>
                     )}
                 </header>
 
                 <div className="et-home-toolbar">
-                    <button type="button" className="et-home-toolbar__link" onClick={() => setSetupRoute('sessions')}>
+                    <GhostButton type="button" className="et-home-toolbar__link" onClick={() => setSetupRoute('sessions')}>
                         Saved sessions
-                    </button>
-                    <button type="button" className="et-home-toolbar__link" onClick={() => setSetupRoute('new-run')}>
+                    </GhostButton>
+                    <GhostButton type="button" className="et-home-toolbar__link" onClick={() => setSetupRoute('new-run')}>
                         New run
-                    </button>
-                    <button type="button" className="et-home-toolbar__link" onClick={() => onStudioOpenSection?.('worlds')}>
+                    </GhostButton>
+                    <GhostButton type="button" className="et-home-toolbar__link" onClick={() => onStudioOpenSection?.('worlds')}>
                         Studio
-                    </button>
-                    <button type="button" className="et-home-toolbar__link et-home-toolbar__link--muted" onClick={() => setSetupRoute('worlds')}>
+                    </GhostButton>
+                    <GhostButton
+                        type="button"
+                        className="et-home-toolbar__link et-home-toolbar__link--muted"
+                        onClick={() => setSetupRoute('worlds')}
+                    >
                         Legacy roster
-                    </button>
-                    <button type="button" className="et-home-toolbar__link et-home-toolbar__link--muted" onClick={() => setSetupRoute('hub')}>
+                    </GhostButton>
+                    <GhostButton
+                        type="button"
+                        className="et-home-toolbar__link et-home-toolbar__link--muted"
+                        onClick={() => setSetupRoute('hub')}
+                    >
                         Classic hub
-                    </button>
+                    </GhostButton>
                 </div>
 
                 <section className="et-home-shelf" aria-labelledby="et-shelf-worlds">
@@ -262,26 +269,28 @@ TURN_COUNT=${resumeSnapshot.readout?.TURN_COUNT ?? '—'}`}
                         </h2>
                         <span className="et-home-shelf__hint">Scroll horizontally · click for resume, new run, or Studio</span>
                     </div>
-                    <div className="et-home-shelf__rail" onWheel={shelfWheelScroll}>
-                        {sortedWorlds.length ? (
-                            sortedWorlds.map((w) => (
-                                <button
-                                    key={w.id}
-                                    type="button"
-                                    className="et-home-card et-home-card--world"
-                                    onClick={() => openWorldDeploy(w)}
-                                >
-                                    <span className="et-home-card__title">{w.display_name}</span>
-                                    <span className="et-home-card__meta">
-                                        Techniques {w.technique_count ?? 0} · Lore {w.lore_entry_count ?? 0} · Entities{' '}
-                                        {w.entity_count ?? 0}
-                                    </span>
-                                </button>
-                            ))
-                        ) : (
-                            emptyWorldSlot
-                        )}
-                    </div>
+                    <SpringScrollList axis="x" className="et-home-shelf__rail et-home-shelf__rail--spring">
+                        <div className="et-home-shelf__strip">
+                            {sortedWorlds.length ? (
+                                sortedWorlds.map((w) => (
+                                    <HomeCardButton
+                                        key={w.id}
+                                        type="button"
+                                        className="et-home-card et-home-card--world"
+                                        onClick={() => openWorldDeploy(w)}
+                                    >
+                                        <span className="et-home-card__title">{w.display_name}</span>
+                                        <span className="et-home-card__meta">
+                                            Techniques {w.technique_count ?? 0} · Lore {w.lore_entry_count ?? 0} · Entities{' '}
+                                            {w.entity_count ?? 0}
+                                        </span>
+                                    </HomeCardButton>
+                                ))
+                            ) : (
+                                emptyWorldSlot
+                            )}
+                        </div>
+                    </SpringScrollList>
                 </section>
 
                 <section className="et-home-shelf" aria-labelledby="et-shelf-personas">
@@ -291,29 +300,35 @@ TURN_COUNT=${resumeSnapshot.readout?.TURN_COUNT ?? '—'}`}
                         </h2>
                         <span className="et-home-shelf__hint">Scroll horizontally · click for quick session, deploy, or Studio</span>
                     </div>
-                    <div className="et-home-shelf__rail et-home-shelf__rail--tall" onWheel={shelfWheelScroll}>
-                        {sortedPersonas.length ? (
-                            sortedPersonas.map((p) => (
-                                <button
-                                    key={`${p.world_id}::${p.char_key}`}
-                                    type="button"
-                                    className="et-home-card et-home-card--persona"
-                                    onClick={() => openPersonaDeploy(p)}
-                                >
-                                    <span className="et-home-persona-badge">{p.type_badge}</span>
-                                    <span className="et-home-card__title">{p.name}</span>
-                                    <span className="et-home-card__sub">{p.world_id}</span>
-                                </button>
-                            ))
-                        ) : (
-                            emptyPersonaSlot
-                        )}
-                    </div>
+                    <SpringScrollList
+                        axis="x"
+                        className="et-home-shelf__rail et-home-shelf__rail--tall et-home-shelf__rail--spring"
+                    >
+                        <div className="et-home-shelf__strip">
+                            {sortedPersonas.length ? (
+                                sortedPersonas.map((p) => (
+                                    <HomeCardButton
+                                        key={`${p.world_id}::${p.char_key}`}
+                                        type="button"
+                                        className="et-home-card et-home-card--persona"
+                                        onClick={() => openPersonaDeploy(p)}
+                                    >
+                                        <span className="et-home-persona-badge">{p.type_badge}</span>
+                                        <span className="et-home-card__title">{p.name}</span>
+                                        <span className="et-home-card__sub">{p.world_id}</span>
+                                    </HomeCardButton>
+                                ))
+                            ) : (
+                                emptyPersonaSlot
+                            )}
+                        </div>
+                    </SpringScrollList>
                 </section>
             </div>
 
             {deploy?.mode === 'world' ? (
                 <DeploymentPanel
+                    apiBase={apiBase}
                     mode="world"
                     world={deploy.world}
                     catalog={catalog}
@@ -325,10 +340,12 @@ TURN_COUNT=${resumeSnapshot.readout?.TURN_COUNT ?? '—'}`}
                     }}
                     onEditWorld={onEditWorldInStudio}
                     onEditPersona={onEditPersonaInStudio}
+                    onCreatePersona={onStudioForgePersona}
                 />
             ) : null}
             {deploy?.mode === 'persona' ? (
                 <DeploymentPanel
+                    apiBase={apiBase}
                     mode="persona"
                     persona={deploy.persona}
                     catalog={catalog}
@@ -340,6 +357,7 @@ TURN_COUNT=${resumeSnapshot.readout?.TURN_COUNT ?? '—'}`}
                     }}
                     onEditWorld={onEditWorldInStudio}
                     onEditPersona={onEditPersonaInStudio}
+                    onCreatePersona={onStudioForgePersona}
                 />
             ) : null}
         </div>

@@ -186,14 +186,21 @@ def insert_semantic(
     try:
         ensure_memory_schema(conn)
         sj, pj = _norm_key(subject), _norm_key(predicate)
-        # Do not supersede rows authored from Studio — runtime extraction must not replace them.
+        # Do not supersede rows authored from Studio/Persona bootstrap —
+        # runtime extraction must not replace them.
         conn.execute(
             """
             UPDATE semantic_store
             SET superseded = 1, superseded_at_turn = ?
             WHERE session_id = ? AND superseded = 0
               AND lower(trim(subject)) = ? AND lower(trim(predicate)) = ?
-              AND (keywords IS NULL OR instr(keywords, 'source:studio') = 0)
+              AND (
+                  keywords IS NULL
+                  OR (
+                      instr(keywords, 'source:studio') = 0
+                      AND instr(keywords, 'source:persona') = 0
+                  )
+              )
             """,
             (int(turn_number), session_id, sj, pj),
         )

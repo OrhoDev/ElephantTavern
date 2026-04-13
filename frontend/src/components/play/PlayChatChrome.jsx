@@ -1,6 +1,11 @@
+import './chat.css';
+import { useSpring, animated } from '@react-spring/web';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CharacterCard from '../hud/CharacterCard';
 import HistoryPanel from '../hud/HistoryPanel';
+import GhostButton from '../ui/GhostButton';
+import PrimaryButton from '../ui/PrimaryButton';
+import { SPRING_SNAPPY } from '../../springs';
 import { buildMemoryFacts, factsAsTriples } from '../../utils/memoryFacts';
 
 const API_BASE = 'http://127.0.0.1:8000';
@@ -21,7 +26,7 @@ function inventoryItemLabel(it) {
 
 function RailIcon({ label, active, onClick, children }) {
     return (
-        <button
+        <GhostButton
             type="button"
             className={`play-rail-icon ${active ? 'active' : ''}`}
             onClick={onClick}
@@ -30,7 +35,7 @@ function RailIcon({ label, active, onClick, children }) {
             aria-pressed={active}
         >
             <span className="play-rail-icon-sq">{children}</span>
-        </button>
+        </GhostButton>
     );
 }
 
@@ -113,7 +118,7 @@ export default function PlayChatChrome({
     chronoState,
     playMode,
     tokenEconomyPreset,
-    setTokenEconomyPreset,
+    setTokenEconomyPreset: _setTokenEconomyPreset,
     setPlayTopTab,
     /** Last engine diagnostics (prompt_blocks ≈ injected prompt sections). */
     diagnostics = null,
@@ -148,18 +153,36 @@ export default function PlayChatChrome({
         setRightWingOpen(true);
     };
 
+    const leftDrawerSpring = useSpring({
+        transform: leftWingOpen ? 'translateX(0px)' : 'translateX(-320px)',
+        opacity: leftWingOpen ? 1 : 0,
+        config: SPRING_SNAPPY,
+    });
+
+    const rightDrawerSpring = useSpring({
+        transform: rightWingOpen ? 'translateX(0px)' : 'translateX(320px)',
+        opacity: rightWingOpen ? 1 : 0,
+        config: SPRING_SNAPPY,
+    });
+
     const uiCfg = worldConfig?.ui_config || {};
     const resourceConfig = uiCfg.resources || [];
     const showCooldowns = uiCfg.show_cooldowns !== false;
-    const showStatusEffects = uiCfg.show_status_effects !== false;
     const fallbackResources =
         resourceConfig.length > 0
             ? resourceConfig
             : (() => {
                   const math = worldConfig?.system_math || {};
                   const res = [];
-                  if (math.health_stat) res.push({ key: 'hp', display: math.health_stat, color: '#ff4444', max_key: 'max_hp' });
-                  if (math.energy_stat) res.push({ key: 'energy', display: math.energy_stat, color: '#8844ff', max_key: 'max_energy' });
+                  if (math.health_stat)
+                      res.push({ key: 'hp', display: math.health_stat, color: 'var(--resource-hp)', max_key: 'max_hp' });
+                  if (math.energy_stat)
+                      res.push({
+                          key: 'energy',
+                          display: math.energy_stat,
+                          color: 'var(--resource-energy)',
+                          max_key: 'max_energy',
+                      });
                   return res;
               })();
 
@@ -396,9 +419,13 @@ export default function PlayChatChrome({
                 </RailIcon>
             </aside>
 
-            <aside
-                className={`play-drawer play-drawer--dock-left glass specular-edge ${leftWingOpen ? '' : 'drawer-closed-left'}`}
+            <animated.aside
+                className="play-drawer play-drawer--dock-left glass specular-edge"
                 aria-hidden={!leftWingOpen}
+                style={{
+                    ...leftDrawerSpring,
+                    pointerEvents: leftWingOpen ? 'auto' : 'none',
+                }}
             >
                     <div className="play-drawer-inner">
                         <header className="play-drawer-head">
@@ -462,13 +489,13 @@ export default function PlayChatChrome({
                                                 ) : (
                                                     lorePeopleFiltered.map((e) => (
                                                         <li key={e.id}>
-                                                            <button
+                                                            <GhostButton
                                                                 type="button"
                                                                 className={`wing-lore-item ${loreSelPerson?.id === e.id ? 'active' : ''}`}
                                                                 onClick={() => setLoreSelPerson(e)}
                                                             >
                                                                 <span className="wing-lore-name">{e.title}</span>
-                                                            </button>
+                                                            </GhostButton>
                                                         </li>
                                                     ))
                                                 )}
@@ -504,14 +531,14 @@ export default function PlayChatChrome({
                                                 ) : (
                                                     loreWorldFiltered.map((e) => (
                                                         <li key={e.id}>
-                                                            <button
+                                                            <GhostButton
                                                                 type="button"
                                                                 className={`wing-lore-item ${loreSelWorld?.id === e.id ? 'active' : ''}`}
                                                                 onClick={() => setLoreSelWorld(e)}
                                                             >
                                                                 <span className="wing-lore-cat">{e.category}</span>
                                                                 <span className="wing-lore-name">{e.title}</span>
-                                                            </button>
+                                                            </GhostButton>
                                                         </li>
                                                     ))
                                                 )}
@@ -539,24 +566,24 @@ export default function PlayChatChrome({
                                         <ul className="wing-session-list">
                                             {(savedSessions || []).slice(0, 40).map((s) => (
                                                 <li key={s.session_id} className="wing-session-row">
-                                                    <button
+                                                    <GhostButton
                                                         type="button"
                                                         className="wing-session-load"
                                                         onClick={() => loadSession(s.session_id)}
                                                     >
                                                         {s.label || s.scene || s.session_id}
-                                                    </button>
+                                                    </GhostButton>
                                                     <span className="wing-session-meta">
                                                         {s.world} · {s.turn_log_count ?? s.turn_count ?? '—'} turns
                                                     </span>
-                                                    <button
+                                                    <GhostButton
                                                         type="button"
                                                         className="wing-session-del"
                                                         onClick={() => deleteSession(s.session_id)}
                                                         title="Delete save"
                                                     >
                                                         ×
-                                                    </button>
+                                                    </GhostButton>
                                                 </li>
                                             ))}
                                         </ul>
@@ -589,25 +616,25 @@ export default function PlayChatChrome({
                                     <div className="hud-look">
                                         <div className="hud-look-label">Layout & type</div>
                                         <div className="hud-look-row">
-                                            <button type="button" className="hud-look-btn" onClick={toggleView} title="Layout">
+                                            <GhostButton type="button" className="hud-look-btn" onClick={toggleView} title="Layout">
                                                 {viewMode === 'panels' ? 'Storybook layout' : 'Reader layout'}
-                                            </button>
-                                            <button
+                                            </GhostButton>
+                                            <GhostButton
                                                 type="button"
                                                 className="hud-look-btn"
                                                 onClick={() => setFontMode(fontMode === 'jjk' ? 'neutral' : 'jjk')}
                                                 title="Typography"
                                             >
                                                 {fontMode === 'jjk' ? 'Themed type' : 'Clean type'}
-                                            </button>
+                                            </GhostButton>
                                         </div>
                                     </div>
                                     <div className="hud-audio">
                                         <div className="hud-audio-label">Sound</div>
                                         <div className="hud-audio-row">
-                                            <button type="button" className="hud-icon-btn" onClick={() => setIsMuted(!isMuted)}>
+                                            <GhostButton type="button" className="hud-icon-btn" onClick={() => setIsMuted(!isMuted)}>
                                                 {isMuted ? 'Unmute' : 'Mute'}
-                                            </button>
+                                            </GhostButton>
                                         </div>
                                         {tracks.length > 0 ? (
                                             <select
@@ -651,21 +678,21 @@ export default function PlayChatChrome({
                                                 }}
                                             />
                                             <div className="wing-bg-actions">
-                                                <button
+                                                <GhostButton
                                                     type="button"
                                                     className="hud-look-btn"
                                                     onClick={() => bgFileRef.current?.click()}
                                                 >
                                                     Choose image…
-                                                </button>
+                                                </GhostButton>
                                                 {playBackgroundDataUrl ? (
-                                                    <button
+                                                    <GhostButton
                                                         type="button"
                                                         className="hud-look-btn"
                                                         onClick={() => setPlayBackgroundDataUrl('')}
                                                     >
                                                         Remove
-                                                    </button>
+                                                    </GhostButton>
                                                 ) : null}
                                             </div>
                                         </div>
@@ -674,11 +701,15 @@ export default function PlayChatChrome({
                             )}
                         </div>
                     </div>
-            </aside>
+            </animated.aside>
 
-            <aside
-                className={`play-drawer play-drawer--dock-right glass specular-edge ${rightWingOpen ? '' : 'drawer-closed-right'}`}
+            <animated.aside
+                className="play-drawer play-drawer--dock-right glass specular-edge"
                 aria-hidden={!rightWingOpen}
+                style={{
+                    ...rightDrawerSpring,
+                    pointerEvents: rightWingOpen ? 'auto' : 'none',
+                }}
             >
                     <div className="play-drawer-inner">
                         <header className="play-drawer-head">
@@ -785,11 +816,11 @@ export default function PlayChatChrome({
                                             value={groqDraft}
                                             onChange={(e) => setGroqDraft(e.target.value)}
                                         />
-                                        <button type="button" className="wing-btn" onClick={submitGroqKey}>
+                                        <PrimaryButton type="button" className="wing-btn" onClick={submitGroqKey}>
                                             Apply
-                                        </button>
+                                        </PrimaryButton>
                                     </div>
-                                    <button
+                                    <GhostButton
                                         type="button"
                                         className="wing-linkish"
                                         onClick={() =>
@@ -803,7 +834,7 @@ export default function PlayChatChrome({
                                         }
                                     >
                                         Clear override (use .env)
-                                    </button>
+                                    </GhostButton>
 
                                     <label className="wing-set-label">Model</label>
                                     <input
@@ -862,14 +893,14 @@ export default function PlayChatChrome({
                                         Mode: <strong className="font-mono">{playMode}</strong> · Token economy:{' '}
                                         <strong className="font-mono">{tokenEconomyPreset}</strong>
                                     </p>
-                                    <button type="button" className="wing-btn wing-btn--ghost" onClick={() => setPlayTopTab('advanced')}>
+                                    <GhostButton type="button" className="wing-btn wing-btn--ghost" onClick={() => setPlayTopTab('advanced')}>
                                         Open Advanced tab
-                                    </button>
+                                    </GhostButton>
                                 </>
                             )}
                         </div>
                     </div>
-            </aside>
+            </animated.aside>
         </div>
     );
 }

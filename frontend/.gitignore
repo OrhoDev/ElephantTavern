@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# PurgeCSS report (npm run css:purge-report)
+.purgecss-report
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

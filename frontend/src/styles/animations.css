@@ -1,0 +1,121 @@
+  @keyframes fadeInUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes damageFlash {
+      0% { background: rgba(255, 40, 40, .25); transform: translateX(0); }
+      15% { transform: translateX(-3px); }
+      30% { transform: translateX(3px); }
+      45% { transform: translateX(-2px); }
+      60% { transform: translateX(1px); }
+      100% { background: #0a0a0a; transform: translateX(0); }
+  }
+  @keyframes damageShake {
+      0% { transform: translateX(0); }
+      20% { transform: translateX(-3px); }
+      40% { transform: translateX(3px); }
+      60% { transform: translateX(-2px); }
+      80% { transform: translateX(2px); }
+      100% { transform: translateX(0); }
+  }
+  @keyframes barPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: .6; }
+  }
+  @keyframes blink {
+
+      0%,
+      100% {
+          opacity: .15
+      }
+
+      50% {
+          opacity: .7
+      }
+  }
+  @keyframes slideUp {
+      from {
+          opacity: 0;
+          transform: translateY(7px)
+      }
+
+      to {
+          opacity: 1;
+          transform: translateY(0)
+      }
+  }
+  @keyframes popIn {
+      from {
+          opacity: 0;
+          transform: scale(.93)
+      }
+
+      to {
+          opacity: 1;
+          transform: scale(1)
+      }
+  }
+  @keyframes shakeOnce {
+
+      0%,
+      100% {
+          transform: translateX(0)
+      }
+
+      20% {
+          transform: translateX(-7px) rotate(-1deg)
+      }
+
+      40% {
+          transform: translateX(7px) rotate(1deg)
+      }
+
+      60% {
+          transform: translateX(-5px)
+      }
+
+      80% {
+          transform: translateX(4px)
+      }
+  }
+  @keyframes analyst-pulse-anim {
+      0%,
+      100% {
+          opacity: 0.35;
+          transform: scale(0.9);
+      }
+      50% {
+          opacity: 1;
+          transform: scale(1.05);
+      }
+  }
+  @keyframes rt-blink {
+      50% {
+          opacity: 0.15;
+      }
+  }
+  @keyframes et-studio-pulse {
+      0%,
+      100% {
+          opacity: 0.35;
+      }
+      50% {
+          opacity: 1;
+      }
+  }
+
+  @keyframes screenIn {
+      from {
+          opacity: 0;
+          transform: translateY(8px);
+      }
+
+      to {
+          opacity: 1;
+          transform: translateY(0);
+      }
+  }
+
+  .et-nav-screen.screen-enter {
+      animation: screenIn 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }

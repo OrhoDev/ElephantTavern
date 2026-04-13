@@ -39,7 +39,7 @@ export default function BackendSetupModal({ apiBase, onContinue }) {
                         ' If Ollama is running, ensure it responds at http://127.0.0.1:11434/api/tags',
                 );
             }
-        } catch (e) {
+        } catch (_e) {
             setCheckMessage("Couldn't reach the ElephantTavern API. Is the server running (npm start)?");
             setCheckOk(false);
         } finally {

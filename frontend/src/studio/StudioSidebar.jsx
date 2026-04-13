@@ -1,84 +1,114 @@
+import GhostButton from '../components/ui/GhostButton';
+import SpringScrollList from '../components/ui/SpringScrollList';
+
 export default function StudioSidebar({
     section,
     onSection,
     characters,
     worlds,
+    characterFilter,
+    onCharacterFilter,
     selectedKey,
     onSelectCharacter,
     onSelectWorld,
     onNewCharacter,
+    onNewPersona,
     onNewWorld,
 }) {
     const sortedChars = [...(characters || [])].sort((a, b) =>
         String(b.last_modified || '').localeCompare(String(a.last_modified || '')),
     );
+    const visibleChars = sortedChars.filter((c) =>
+        characterFilter === 'personas' ? String(c.type || '').toLowerCase() === 'persona' : true,
+    );
 
     return (
         <aside className="et-studio-sidebar">
             <div className="et-studio-sidebar__actions">
-                <button type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewCharacter}>
+                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewCharacter}>
                     + New character
-                </button>
-                <button type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewWorld}>
+                </GhostButton>
+                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewPersona}>
+                    + New persona
+                </GhostButton>
+                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewWorld}>
                     + New world
-                </button>
+                </GhostButton>
             </div>
 
             <nav className="et-studio-nav" aria-label="Studio">
-                <button
+                <GhostButton
                     type="button"
                     className={`et-studio-nav-h ${section === 'characters' ? 'active' : ''}`}
                     onClick={() => onSection('characters')}
                 >
                     CHARACTERS
-                </button>
+                </GhostButton>
                 {section === 'characters' ? (
-                    <div className="et-studio-nav-scroll">
-                        <ul className="et-studio-nav-list">
-                            {sortedChars.map((c) => {
-                                const k = `c:${c.world_id}:${c.char_id}`;
-                                return (
-                                    <li key={k}>
-                                        <button
-                                            type="button"
-                                            className={selectedKey === k ? 'active' : ''}
-                                            onClick={() => onSelectCharacter(c.world_id, c.char_id, false)}
-                                        >
-                                            {c.name}
-                                        </button>
-                                    </li>
-                                );
-                            })}
-                        </ul>
-                    </div>
+                    <>
+                        <div className="et-studio-subtabs">
+                            <GhostButton
+                                type="button"
+                                className={`et-studio-subtab ${characterFilter === 'all' ? 'active' : ''}`}
+                                onClick={() => onCharacterFilter?.('all')}
+                            >
+                                All characters
+                            </GhostButton>
+                            <GhostButton
+                                type="button"
+                                className={`et-studio-subtab ${characterFilter === 'personas' ? 'active' : ''}`}
+                                onClick={() => onCharacterFilter?.('personas')}
+                            >
+                                Personas
+                            </GhostButton>
+                        </div>
+                        <SpringScrollList axis="y" className="et-studio-nav-scroll et-studio-nav-scroll--spring">
+                            <ul className="et-studio-nav-list">
+                                {visibleChars.map((c) => {
+                                    const k = `c:${c.world_id}:${c.char_id}`;
+                                    return (
+                                        <li key={k}>
+                                            <GhostButton
+                                                type="button"
+                                                className={selectedKey === k ? 'active' : ''}
+                                                onClick={() => onSelectCharacter(c.world_id, c.char_id, false)}
+                                            >
+                                                {c.name}
+                                            </GhostButton>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </SpringScrollList>
+                    </>
                 ) : null}
 
-                <button
+                <GhostButton
                     type="button"
                     className={`et-studio-nav-h ${section === 'worlds' ? 'active' : ''}`}
                     onClick={() => onSection('worlds')}
                 >
                     WORLDS
-                </button>
+                </GhostButton>
                 {section === 'worlds' ? (
-                    <div className="et-studio-nav-scroll">
+                    <SpringScrollList axis="y" className="et-studio-nav-scroll et-studio-nav-scroll--spring">
                         <ul className="et-studio-nav-list">
                             {(worlds || []).map((w) => {
                                 const k = `w:${w}`;
                                 return (
                                     <li key={k}>
-                                        <button
+                                        <GhostButton
                                             type="button"
                                             className={selectedKey === k ? 'active' : ''}
                                             onClick={() => onSelectWorld(w)}
                                         >
                                             {w}
-                                        </button>
+                                        </GhostButton>
                                     </li>
                                 );
                             })}
                         </ul>
-                    </div>
+                    </SpringScrollList>
                 ) : null}
             </nav>
         </aside>

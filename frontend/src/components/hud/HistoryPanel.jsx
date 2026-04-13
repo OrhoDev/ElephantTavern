@@ -11,7 +11,7 @@ export default function HistoryPanel({
     eventLog,
     worldState = '',
     characters = [],
-    turns = [],
+    turns: _turns = [],
     sessionId = null,
     onMemoryHoverEngineTurn,
     /** When true, panel fills a parent drawer (no fixed overlay). */
