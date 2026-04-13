@@ -36,7 +36,7 @@ export default function StudioSidebar({
                 </GhostButton>
             </div>
 
-            <nav className="et-studio-nav" aria-label="Studio">
+            <nav className="et-studio-nav">
                 <GhostButton
                     type="button"
                     className={`et-studio-nav-h ${section === 'characters' ? 'active' : ''}`}

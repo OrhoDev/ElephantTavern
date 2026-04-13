@@ -191,7 +191,6 @@ export default function FirstRunChooser({ apiBase, onBrowseWorlds, onImportCompl
                             rows={5}
                             value={describeText}
                             onChange={(e) => setDescribeText(e.target.value)}
-                            placeholder="A brooding sorcerer who…"
                             disabled={busy}
                         />
                         <button type="button" className="setup-btn" onClick={runDescribe} disabled={busy || !describeText.trim()}>

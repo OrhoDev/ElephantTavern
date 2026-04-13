@@ -320,9 +320,8 @@
       text-align: center;
       padding: 4rem 0;
       margin-bottom: 3rem;
-      border-bottom: 4px solid var(--color-black);
       position: relative;
-      background: #000 /* TODO: token */;
+      background: transparent /* TODO: token */;
       color: #fff /* TODO: token */;
       overflow: hidden;
   }
@@ -656,7 +655,7 @@
       display: grid;
       grid-template-columns: repeat(10, minmax(0, 1fr));
       gap: 2px;
-      background: #0a0a0a /* TODO: token */;
+      background: #16161d /* TODO: token */;
       border: 1px solid #222 /* TODO: token */;
       padding: 2px;
   }
@@ -983,6 +982,7 @@
       position: relative;
       overflow: hidden;
       color: var(--text);
+    padding: var(--page-gutter);
   }
 
   .play-ambient-bg {
@@ -1211,7 +1211,7 @@
       justify-content: center;
       align-self: stretch;
       background: transparent;
-      color: var(--play-accent, #0e8268) /* TODO: token */;
+      color: var(--play-accent, #DB9065) /* TODO: token */;
       border: none;
       border-left: 1px solid rgba(255, 255, 255, 0.1) /* TODO: token */;
       box-sizing: border-box;
@@ -1369,7 +1369,7 @@
       font-size: 0.58rem;
       padding: 0.12rem 0.38rem;
       border-radius: 0;
-      background: #0a0a0a /* TODO: token */;
+      background: #16161d /* TODO: token */;
       color: var(--play-accent);
       border: 1px solid var(--term-border);
       letter-spacing: 0.06em;

@@ -4,7 +4,7 @@
       min-height: 0;
       display: flex;
       flex-direction: column;
-      background: #000 /* TODO: token */;
+    background: var(--surface);
       border-top: 1px solid var(--term-border);
       font-family: var(--font-sans);
   }
@@ -13,7 +13,7 @@
       flex-shrink: 0;
       padding: 0.85rem 1.25rem;
       border-bottom: 1px solid var(--term-border);
-      background: #080808 /* TODO: token */;
+    background: var(--surface);
   }
 
   .adv-screen-head-main {
@@ -61,7 +61,7 @@
       gap: 0;
       flex-shrink: 0;
       border-bottom: 1px solid var(--term-border);
-      background: #000 /* TODO: token */;
+    background: var(--surface);
   }
 
   .adv-tabs--sub .adv-tab {
@@ -85,13 +85,13 @@
 
   .adv-tab:hover {
       color: var(--term-fg, #e8e8e8) /* TODO: token */;
-      background: #0a0a0a /* TODO: token */;
+    background: var(--surface);
   }
 
   .adv-tab.active {
       color: var(--term-fg, #e8e8e8) /* TODO: token */;
       border-bottom-color: var(--play-accent, #c8c8c8) /* TODO: token */;
-      background: #0a0a0a /* TODO: token */;
+    background: var(--surface);
   }
 
   /* Advanced panel inside play: same matte + tab treatment as CHAT / ADVANCED strip */
@@ -101,8 +101,8 @@
   }
 
   .app-shell--play .adv-screen-head {
-      background: rgba(29, 24, 30, 0.96) /* TODO: token */;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.07) /* TODO: token */;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
   }
 
   .app-shell--play .adv-screen-prompt {
@@ -112,8 +112,8 @@
   .app-shell--play .adv-tabs {
       justify-content: center;
       flex-wrap: wrap;
-      background: rgba(29, 24, 30, 0.94) /* TODO: token */;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.06) /* TODO: token */;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
       padding: 0.35rem 0.5rem 0;
   }
 
@@ -220,7 +220,7 @@
   }
 
   .adv-diag-cell {
-      background: #080808 /* TODO: token */;
+      background: #1a1a1d /* TODO: token */;
       border: 1px solid var(--term-border);
       border-radius: 0;
       padding: 0.65rem 0.75rem;
@@ -289,7 +289,7 @@
       font-size: 0.88rem;
       line-height: 1.4;
       padding: 0.55rem 0.65rem;
-      background: #080808 /* TODO: token */;
+      background: #1a1a1d /* TODO: token */;
       border-radius: 0;
       border: 1px solid var(--term-border);
   }
@@ -356,7 +356,7 @@
   }
 
   .adv-select {
-      background: #000 /* TODO: token */;
+      background: #16161d /* TODO: token */;
       border: 1px solid var(--term-border);
       color: var(--term-fg, #e8e8e8) /* TODO: token */;
       padding: 0.55rem 0.65rem;
@@ -393,7 +393,7 @@
       font-weight: 700;
       letter-spacing: 0.04em;
       text-transform: uppercase;
-      background: #0a0a0a /* TODO: token */;
+      background: #16161d /* TODO: token */;
       border: 1px solid var(--term-border);
       color: var(--term-fg, #e8e8e8) /* TODO: token */;
       border-radius: 0;
@@ -419,7 +419,7 @@
   }
 
   .adv-api {
-      background: #080808 /* TODO: token */;
+      background: #1a1a1d /* TODO: token */;
       border: 1px solid var(--term-border);
       border-radius: 0;
       padding: 0.85rem 1rem;
@@ -1203,7 +1203,7 @@
       justify-content: center;
       gap: 0.06em;
       padding: 0.45rem 0.55rem;
-      background: #000 /* TODO: token */;
+      background: #16161d /* TODO: token */;
       border: 1px solid rgba(255, 255, 255, 0.14) /* TODO: token */;
       box-sizing: border-box;
       font-family: 'DSEG7 Classic', 'Segoe UI', ui-monospace, monospace;
@@ -1425,7 +1425,7 @@
 
   .wing-inv-slot-qty {
       font-size: 0.55rem;
-      color: var(--play-accent, #0e8268) /* TODO: token */;
+      color: var(--play-accent, #DB9065) /* TODO: token */;
   }
 
   .wing-bg-panel {

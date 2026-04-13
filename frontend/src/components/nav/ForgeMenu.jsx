@@ -9,7 +9,6 @@ const ITEMS = [
     { creationType: 'persona', label: 'New persona' },
     { creationType: 'world', label: 'World' },
     { creationType: 'technique', label: 'Technique' },
-    { creationType: 'other', label: 'Other' },
 ];
 
 export default function ForgeMenu({ open, anchorRef, onClose, onPick }) {

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { animated, useSpring, useTrail } from '@react-spring/web';
 import GhostButton from '../../components/ui/GhostButton';
 import SpringScrollList from '../../components/ui/SpringScrollList';
@@ -6,8 +6,14 @@ import { SPRING_SNAPPY } from '../../springs';
 
 export default function TechniqueList({ techniques, onChange, suggestionChips, onAddSuggestion, onDismissSuggestion }) {
     const names = Object.keys(techniques || {});
+    const [query, setQuery] = useState('');
     const [open, setOpen] = useState(() => new Set(names));
     const chipCount = suggestionChips?.length ?? 0;
+    const filteredNames = useMemo(() => {
+        const q = query.trim().toLowerCase();
+        if (!q) return names;
+        return names.filter((name) => String(name || '').toLowerCase().includes(q));
+    }, [names, query]);
 
     const chipTrail = useTrail(chipCount, {
         from: { opacity: 0, transform: 'translateY(6px)' },
@@ -72,6 +78,16 @@ export default function TechniqueList({ techniques, onChange, suggestionChips, o
     return (
         <section className="et-studio-section">
             <h3 className="et-studio-h3">Techniques</h3>
+            <label className="et-studio-field">
+                <span className="et-studio-field__l">Search techniques</span>
+                <input
+                    type="text"
+                    className="et-studio-input"
+                    value={query}
+                    placeholder="Filter by technique name..."
+                    onChange={(e) => setQuery(e.target.value)}
+                />
+            </label>
 
             {chipCount ? (
                 <div className="et-studio-chips">
@@ -94,7 +110,7 @@ export default function TechniqueList({ techniques, onChange, suggestionChips, o
 
             <SpringScrollList axis="y" className="et-studio-nav-scroll et-studio-nav-scroll--in-pane et-studio-nav-scroll--spring">
                 <ul className="et-studio-tech-list">
-                    {names.map((name) => (
+                    {filteredNames.map((name) => (
                         <TechniqueRow
                             key={name}
                             name={name}
@@ -113,6 +129,9 @@ export default function TechniqueList({ techniques, onChange, suggestionChips, o
                             onRemove={() => removeTech(name)}
                         />
                     ))}
+                    {filteredNames.length === 0 ? (
+                        <li className="et-studio-muted">No techniques match this search.</li>
+                    ) : null}
                 </ul>
             </SpringScrollList>
             <GhostButton type="button" className="et-studio-btn et-studio-btn--ghost" onClick={addBlank}>

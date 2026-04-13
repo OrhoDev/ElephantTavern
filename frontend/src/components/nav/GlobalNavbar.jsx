@@ -38,7 +38,14 @@ function IconSettings() {
     );
 }
 
-export default function GlobalNavbar({ activeView, onNavigate, isForgeMenuOpen, onForgeMenuToggle, onForgePick }) {
+export default function GlobalNavbar({
+    activeView,
+    onNavigate,
+    isForgeMenuOpen,
+    onForgeMenuToggle,
+    onForgePick,
+    canOpenChat = true,
+}) {
     const forgeAnchorRef = useRef(null);
 
     return (
@@ -56,10 +63,11 @@ export default function GlobalNavbar({ activeView, onNavigate, isForgeMenuOpen, 
                     </GhostButton>
                     <GhostButton
                         type="button"
-                        className={`et-global-nav__tab ${activeView === 'CHAT' ? 'et-global-nav__tab--active' : ''}`}
+                        className={`et-global-nav__tab ${activeView === 'CHAT' ? 'et-global-nav__tab--active' : ''} ${!canOpenChat ? 'et-global-nav__tab--disabled' : ''}`}
                         aria-label="Chat"
+                        disabled={!canOpenChat}
                         aria-current={activeView === 'CHAT' ? 'page' : undefined}
-                        onClick={() => onNavigate('CHAT')}
+                        onClick={() => canOpenChat && onNavigate('CHAT')}
                     >
                         <IconChat />
                     </GhostButton>

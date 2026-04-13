@@ -5,20 +5,20 @@
       display: flex;
       width: 100%;
       font-family: var(--font-sans);
-      background: #0a0a0a /* TODO: token */;
-      color: #e8e6ea /* TODO: token */;
-      border-top: 1px solid rgba(255, 255, 255, 0.06) /* TODO: token */;
+    background: var(--surface);
+    color: var(--text);
+    border-top: 1px solid var(--border);
   }
 
   .et-studio-sidebar {
-      width: 220px;
+    width: 280px;
       flex-shrink: 0;
       display: flex;
       flex-direction: column;
       gap: 0.75rem;
       padding: 0.75rem 0.65rem;
-      border-right: 1px solid rgba(255, 255, 255, 0.08) /* TODO: token */;
-      background: rgba(0, 0, 0, 0.35) /* TODO: token */;
+    border-right: 1px solid var(--border);
+    background: var(--bg);
       min-height: 0;
       overflow-y: auto;
   }
@@ -74,9 +74,9 @@
   }
 
   .et-studio-nav-h.active {
-      color: #0e8268 /* TODO: token */;
-      border-color: rgba(14, 130, 104, 0.35) /* TODO: token */;
-      background: rgba(14, 130, 104, 0.08) /* TODO: token */;
+      color: #DB9065 /* TODO: token */;
+      border-color: rgba(219, 145, 101, 0.35) /* TODO: token */;
+      background: rgba(219, 145, 101, 0.08) /* TODO: token */;
   }
 
   .et-studio-nav-list {
@@ -106,7 +106,7 @@
   }
 
   .et-studio-nav-list button.active {
-      border-color: rgba(14, 130, 104, 0.45) /* TODO: token */;
+      border-color: #DB9065 /* TODO: token */;
       background: rgba(14, 130, 104, 0.12) /* TODO: token */;
       color: #fff /* TODO: token */;
   }
@@ -237,7 +237,7 @@
 
   .et-studio-btn--primary {
       background: rgba(14, 130, 104, 0.22) /* TODO: token */;
-      border-color: rgba(14, 130, 104, 0.55) /* TODO: token */;
+      border-color: #DB9065 /* TODO: token */;
       color: #dff5ef /* TODO: token */;
   }
 
@@ -279,7 +279,7 @@
   .et-studio-input:focus,
   .et-studio-textarea:focus {
       outline: none;
-      border-color: rgba(14, 130, 104, 0.55) /* TODO: token */;
+      border-color: #DB9065 /* TODO: token */;
   }
 
   .et-studio-input--sm {
@@ -317,7 +317,7 @@
 
   .et-studio-banner--ok {
       background: rgba(14, 130, 104, 0.12) /* TODO: token */;
-      border-color: rgba(14, 130, 104, 0.35) /* TODO: token */;
+      border-color: #DB9065 /* TODO: token */;
       color: #b8ebe0 /* TODO: token */;
   }
 
@@ -346,7 +346,7 @@
       height: 6px;
       margin-right: 0.35rem;
       border-radius: 50%;
-      background: #0e8268 /* TODO: token */;
+      background: #DB9065 /* TODO: token */;
       vertical-align: middle;
       animation: et-studio-pulse 1s ease-in-out infinite;
   }
@@ -371,7 +371,7 @@
   }
 
   .et-studio-portrait__drop:hover {
-      border-color: rgba(14, 130, 104, 0.45) /* TODO: token */;
+      border-color: #DB9065 /* TODO: token */;
   }
 
   .et-studio-portrait__input {
@@ -431,8 +431,8 @@
       padding: 0.2rem 0.5rem;
       font-size: 0.72rem;
       font-weight: 600;
-      background: rgba(14, 130, 104, 0.25) /* TODO: token */;
-      border: 1px solid rgba(14, 130, 104, 0.45) /* TODO: token */;
+      background: #DB9065 /* TODO: token */;
+      border: 1px solid #DB9065 /* TODO: token */;
       border-radius: 2px;
       color: #dff5ef /* TODO: token */;
       cursor: pointer;
@@ -485,7 +485,7 @@
 
   .et-studio-rel-subj {
       font-size: 0.72rem;
-      color: rgba(14, 130, 104, 0.85) /* TODO: token */;
+      color: #DB9065 /* TODO: token */;
       min-width: 4rem;
   }
 
@@ -523,7 +523,7 @@
   }
 
   .et-studio-check input {
-      accent-color: #0e8268 /* TODO: token */;
+      accent-color: #DB9065 /* TODO: token */;
   }
 
   .et-studio-schema-row {
@@ -564,7 +564,7 @@
   .et-studio-pending {
       margin-top: 0.65rem;
       padding: 0.55rem;
-      border: 1px solid rgba(14, 130, 104, 0.25) /* TODO: token */;
+      border: 1px solid #DB9065 /* TODO: token */;
       border-radius: 2px;
       background: rgba(14, 130, 104, 0.06) /* TODO: token */;
   }

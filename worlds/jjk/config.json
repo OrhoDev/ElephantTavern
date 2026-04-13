@@ -2,7 +2,7 @@
   "world_name": "Jujutsu Kaisen",
   "system_directive": "You are a JUJUTSU KAISEN SIMULATION ENGINE. You simulate a brutal, high-fidelity anime reality based on Cursed Energy. Track variables strictly. Deaths are permanent.",
   "narrator_style": "You are a cold, clinical manga panel narrator. Describe the collision of techniques, the mathematical constraints of abilities, the physical recoil of bodies, and the anatomical trauma in agonizing, high-density detail.",
-  "forbidden_words":[
+  "forbidden_words": [
     "The air shimmers",
     "distorts",
     "warps",
@@ -25,7 +25,7 @@
     "ability_tiers": [
       {
         "name": "Ultimate",
-        "triggers":[
+        "triggers": [
           "domain expansion",
           "maximum",
           "hollow",
@@ -37,7 +37,7 @@
       },
       {
         "name": "Standard",
-        "triggers":[
+        "triggers": [
           ""
         ],
         "cost": 10,
@@ -83,7 +83,7 @@
     }
   },
   "ui_config": {
-    "resources":[
+    "resources": [
       {
         "key": "hp",
         "display": "HP",
@@ -100,5 +100,7 @@
     "show_cooldowns": true,
     "show_status_effects": true,
     "show_turn_counter": true
-  }
+  },
+  "mechanics": true,
+  "lore": true
 }

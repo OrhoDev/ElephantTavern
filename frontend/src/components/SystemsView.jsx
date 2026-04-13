@@ -91,7 +91,7 @@ export default function SystemsView({ turns = [], eventLog = [], loading = false
 
     return (
         <div style={{ maxWidth: 1160, margin: '0 auto', display: 'grid', gap: '.9rem', paddingBottom: '1rem' }}>
-            <div style={{ border: '2px solid #1a1a1a', background: '#0a0a0a', padding: '.9rem 1rem' }}>
+            <div style={{ border: '2px solid #3a3a3a', background: '#16161d', padding: '.9rem 1rem' }}>
                 <div style={{ color: '#9a9a9a', fontSize: '.62rem', letterSpacing: '.14em', textTransform: 'uppercase', marginBottom: '.35rem' }}>ElephantTavern · systems</div>
                 <div style={{ color: '#e8e8e8', fontSize: '1.05rem', marginBottom: '.55rem' }}>
                     Scene: <strong>{scene || 'N/A'}</strong> | Turns: <strong>{turns.length}</strong>
@@ -205,7 +205,7 @@ export default function SystemsView({ turns = [], eventLog = [], loading = false
                 </div>
             ))}
 
-            <div style={{ border: '1px solid #1a1a1a', background: '#0c0c0c', padding: '.75rem .9rem' }}>
+            <div style={{ border: '1px solid #3a3a3a', background: '#1a1a1d', padding: '.75rem .9rem' }}>
                 <div style={{ color: '#9e9e9e', fontSize: '.62rem', textTransform: 'uppercase', letterSpacing: '.12em', marginBottom: '.3rem' }}>Event Log Snapshot</div>
                 <div style={{ color: '#cfcfcf', fontSize: '.82rem', maxHeight: 180, overflowY: 'auto' }}>
                     {(eventLog || []).slice(-12).reverse().map((e, i) => (

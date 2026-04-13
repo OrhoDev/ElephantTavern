@@ -2,26 +2,30 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --bg: #0a0a0a;
-  --surface: #111111;
+        :root {
+  --bg: #020202;
+  --surface: #141414;
+  --page-gutter: 12px;
   --border: rgba(255, 255, 255, 0.08);
   --border-active: rgba(255, 255, 255, 0.18);
   --text: #e8e8e8;
   --text-secondary: #666666;
   --text-muted: #3a3a3a;
-  --accent: #0e8268;
+  --accent: #DB9065;
   --accent-text: #ffffff;
   --radius: 2px;
   --radius-lg: 4px;
-  --focus-ring: 0 0 0 2px rgba(14, 130, 104, 0.2);
+  --focus-ring: 0 0 0 2px rgba(219, 144, 101, 0.2);
   --danger: #e24b4a;
   --resource-hp: #ff4444;
   --resource-energy: #8844ff;
-  --font-ui: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-ui: 'Arimo', sans-serif;
+  --font-sans: 'Arimo', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
   /* Legacy aliases — map existing rules to the new system */
-  --color-black: #000000;
+  --font-serif: 'Arimo', sans-serif;
+  --color-black: #020202;
   --color-white: #ffffff;
   --color-bg: var(--bg);
   --color-hud: var(--surface);
@@ -30,11 +34,11 @@
   --border-thick: 1px solid var(--border);
   --shadow-comic: none;
   --shadow-comic-sm: none;
-  --font-body-manga: var(--font-ui);
-  --font-caption-manga: var(--font-ui);
-  --font-heading-manga: var(--font-ui);
-  --font-sans: var(--font-ui);
-  --font-mono: var(--font-ui);
+  --font-body-manga: var(--font-sans);
+  --font-caption-manga: var(--font-sans);
+  --font-heading-manga: var(--font-sans);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
   --nav-height: 52px;
   --play-surface: var(--bg);
   --play-accent: var(--accent);

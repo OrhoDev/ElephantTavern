@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useSpring, animated } from '@react-spring/web';
 import { useDrag } from '@use-gesture/react';
 import { SPRING_SNAPPY } from '../../springs';
@@ -46,9 +46,17 @@ export default function SpringScrollList({
     const handleWheel = useCallback(
         (e) => {
             onWheel?.(e);
-            if (axis === 'x' && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+            if (axis === 'x') {
+                const el = containerRef.current;
+                const inner = el?.firstElementChild;
+                const max = el && inner ? Math.max(0, inner.scrollWidth - el.clientWidth) : 0;
+                if (max <= 0) return;
+                const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+                if (Math.abs(delta) < 0.01) return;
+                const next = clampPos(scrollRef.current + delta);
+                if (next === scrollRef.current) return;
                 e.preventDefault();
-                const next = clampPos(scrollRef.current + e.deltaY);
+                e.stopPropagation();
                 scrollRef.current = next;
                 storePos(next);
                 api.start({ pos: next });
@@ -56,6 +64,7 @@ export default function SpringScrollList({
             }
             if (axis === 'y') {
                 e.preventDefault();
+                e.stopPropagation();
                 const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
                 const next = clampPos(scrollRef.current + delta);
                 scrollRef.current = next;
@@ -65,6 +74,19 @@ export default function SpringScrollList({
         },
         [axis, api, clampPos, onWheel, storePos],
     );
+
+    useEffect(() => {
+        const el = containerRef.current;
+        if (!el) return undefined;
+        const nativeWheel = (evt) => {
+            handleWheel(evt);
+        };
+        // Capture + passive:false guarantees preventDefault works before parent scroll hosts.
+        el.addEventListener('wheel', nativeWheel, { passive: false, capture: true });
+        return () => {
+            el.removeEventListener('wheel', nativeWheel, { capture: true });
+        };
+    }, [handleWheel]);
 
     const bind = useDrag(
         ({ delta, last, memo = scrollRef.current }) => {
@@ -91,12 +113,12 @@ export default function SpringScrollList({
             {...(dragEnabled ? bind() : {})}
             ref={containerRef}
             className={className}
-            onWheel={handleWheel}
             style={{
                 ...style,
                 overflow: 'hidden',
                 cursor: dragEnabled ? 'grab' : 'default',
                 touchAction: dragEnabled ? 'none' : 'auto',
+                overscrollBehavior: 'contain',
             }}
         >
             <animated.div style={{ transform, willChange: 'transform' }}>{children}</animated.div>

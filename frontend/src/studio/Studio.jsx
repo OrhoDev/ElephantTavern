@@ -16,6 +16,7 @@ export default function Studio({ apiBase, forgeIntent, onClearForgeIntent, openT
     const [characters, setCharacters] = useState([]);
     const [worlds, setWorlds] = useState([]);
     const [dirty, setDirty] = useState(false);
+    const [focusTechniquesToken, setFocusTechniquesToken] = useState(0);
 
     const refreshLists = useCallback(async () => {
         try {
@@ -57,13 +58,20 @@ export default function Studio({ apiBase, forgeIntent, onClearForgeIntent, openT
             setSection('worlds');
             setWorldPick(null);
             setSelectedKey(null);
-        } else if (forgeIntent === 'technique' || forgeIntent === 'other') {
+        } else if (forgeIntent === 'technique') {
+            const targetWorld = worlds.find((w) => w !== 'standalone') || worlds[0] || null;
             setSection('worlds');
-            setWorldPick(null);
-            setSelectedKey(null);
+            if (targetWorld) {
+                setWorldPick(targetWorld);
+                setSelectedKey(`w:${targetWorld}`);
+                setFocusTechniquesToken((n) => n + 1);
+            } else {
+                setWorldPick(null);
+                setSelectedKey(null);
+            }
         }
         onClearForgeIntent?.();
-    }, [forgeIntent, onClearForgeIntent]);
+    }, [forgeIntent, onClearForgeIntent, worlds]);
 
     useEffect(() => {
         if (!openTarget) return;
@@ -199,6 +207,7 @@ export default function Studio({ apiBase, forgeIntent, onClearForgeIntent, openT
                 onSelectCharacter={(wid, cid) => onSelectCharacter(wid, cid, false)}
                 onDirtyChange={setDirty}
                 onSchemaSaved={() => refreshLists()}
+                focusTechniquesToken={focusTechniquesToken}
             />
         );
     }

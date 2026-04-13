@@ -37,7 +37,6 @@ export default function SetupNewRun({
                     ← Back
                 </button>
                 <h1 className="setup-screen-title">New run</h1>
-                <p className="setup-sub setup-sub--muted">Cloud inference by default · expand Advanced if you use Ollama</p>
 
                 {isDemoMode && (
                     <div className="setup-demo-banner">
@@ -87,7 +86,6 @@ export default function SetupNewRun({
                             <input
                                 value={startChapter}
                                 onChange={(e) => setStartChapter(e.target.value)}
-                                placeholder="Optional"
                                 autoComplete="off"
                             />
                         </div>
@@ -96,7 +94,6 @@ export default function SetupNewRun({
                             <input
                                 value={sessionLabel}
                                 onChange={(e) => setSessionLabel(e.target.value)}
-                                placeholder="Auto if empty"
                                 autoComplete="off"
                             />
                         </div>
@@ -131,8 +128,7 @@ export default function SetupNewRun({
                                 </select>
                                 <p className="setup-sub setup-sub--muted" style={{ marginTop: '0.35rem' }}>
                                     Moderate trims history, RAG, dialogue examples, and caps output length.
-                                    Aggressive also skips the pre-turn validation API call — use when you trust
-                                    your own inputs.
+                                    Aggressive also skips the pre-turn validation API call.
                                 </p>
                             </div>
                             <div className="sf">
@@ -184,14 +180,9 @@ export default function SetupNewRun({
                     {initError ? (
                         <div className="setup-init-error" role="alert">
                             {initError}
-                            <button
-                                type="button"
-                                className="setup-init-error__dismiss"
-                                aria-label="Dismiss"
-                                onClick={onDismissInitError}
-                            >
-                                ×
-                            </button>
+                        <button type="button" className="setup-init-error__dismiss" onClick={onDismissInitError}>
+                            ×
+                        </button>
                         </div>
                     ) : null}
                 </form>

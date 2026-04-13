@@ -16,7 +16,6 @@ export default function SchemaEditor({ rows, onChange }) {
                         <input
                             type="text"
                             className="et-studio-input et-studio-input--sm"
-                            placeholder="field name"
                             value={row.name}
                             onChange={(e) => update(i, { name: e.target.value })}
                         />
@@ -34,7 +33,6 @@ export default function SchemaEditor({ rows, onChange }) {
                             <input
                                 type="text"
                                 className="et-studio-input et-studio-input--grow"
-                                placeholder="a, b, c"
                                 value={Array.isArray(row.values) ? row.values.join(', ') : ''}
                                 onChange={(e) =>
                                     update(i, {
@@ -48,7 +46,7 @@ export default function SchemaEditor({ rows, onChange }) {
                         ) : (
                             <span className="et-studio-schema-spacer" />
                         )}
-                        <button type="button" className="et-studio-icon-btn" onClick={() => remove(i)} aria-label="Remove">
+                        <button type="button" className="et-studio-icon-btn" onClick={() => remove(i)}>
                             ×
                         </button>
                         </li>

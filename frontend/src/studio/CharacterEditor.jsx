@@ -266,8 +266,6 @@ export default function CharacterEditor({
         if (!body.base_techniques) body.base_techniques = [];
         if (isPersona) {
             delete body.world_fields;
-            delete body.relationship_triples;
-            delete body.state;
             delete body.base_techniques;
             delete body.unlocked_techniques;
             delete body.goals;
@@ -319,6 +317,21 @@ export default function CharacterEditor({
                     onChange={setSeed}
                     onRunAnalyst={runAnalyst}
                     analystBusy={analystBusy}
+                />
+                <RelationshipList
+                    subjectName={char.name}
+                    triples={char.relationship_triples}
+                    onChange={(triples) => setChar((c) => ({ ...c, relationship_triples: triples }))}
+                    suggestionChips={relSuggestions}
+                    onAddSuggestion={(s) => {
+                        setChar((c) => ({
+                            ...c,
+                            relationship_triples: [...c.relationship_triples, { predicate: s.predicate, object: s.object }],
+                        }));
+                        setRelSuggestions((prev) => prev.filter((x) => x !== s));
+                    }}
+                    onDismissSuggestion={(i) => setRelSuggestions((prev) => prev.filter((_, j) => j !== i))}
+                    otherNames={otherNames}
                 />
             </div>
             <div className="et-studio-editor__col et-studio-editor__col--fields">
@@ -445,21 +458,6 @@ export default function CharacterEditor({
                             onChange={(wf) => setChar((c) => ({ ...c, world_fields: wf }))}
                         />
 
-                        <RelationshipList
-                            subjectName={char.name}
-                            triples={char.relationship_triples}
-                            onChange={(triples) => setChar((c) => ({ ...c, relationship_triples: triples }))}
-                            suggestionChips={relSuggestions}
-                            onAddSuggestion={(s) => {
-                                setChar((c) => ({
-                                    ...c,
-                                    relationship_triples: [...c.relationship_triples, { predicate: s.predicate, object: s.object }],
-                                }));
-                                setRelSuggestions((prev) => prev.filter((x) => x !== s));
-                            }}
-                            onDismissSuggestion={(i) => setRelSuggestions((prev) => prev.filter((_, j) => j !== i))}
-                            otherNames={otherNames}
-                        />
                     </>
                 ) : null}
             </div>

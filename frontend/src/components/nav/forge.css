@@ -43,7 +43,7 @@
   }
 
   .et-global-nav__tabs .et-btn.et-global-nav__tab--active {
-      color: var(--accent);
+      color: #DB9065;
   }
 
   .et-global-nav__tabs .et-btn.et-global-nav__forge {
@@ -52,9 +52,9 @@
       width: 46px;
       height: 46px;
       border-radius: 50%;
-      border: 1px solid var(--accent);
+      border: 1px solid #DB9065;
       background: transparent;
-      color: var(--accent);
+      color: #DB9065;
   }
 
   .et-global-nav__tab {
@@ -77,13 +77,27 @@
       background: var(--surface);
   }
 
-  .et-global-nav__tab--active {
-      color: var(--accent);
+  .et-global-nav__tab.et-global-nav__tab--disabled,
+  .et-global-nav__tab:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+      color: var(--text-muted);
       background: transparent;
   }
 
+  .et-global-nav__tab.et-global-nav__tab--disabled:hover,
+  .et-global-nav__tab:disabled:hover {
+      color: var(--text-muted);
+      background: transparent;
+  }
+
+  .et-global-nav__tab--active {
+      color: #fff;
+      background: #DB9065;
+  }
+
   .et-global-nav__tab--active:hover {
-      color: var(--accent);
+      color: #DB9065;
   }
 
   .et-global-nav__forge-wrap {
@@ -102,23 +116,23 @@
       height: 46px;
       padding: 0;
       border-radius: 50%;
-      border: 1px solid var(--accent);
-      background: transparent;
-      color: var(--accent);
+      border: 1px solid #DB9065;
+      background: #DB9065;
+      color: #fff;
       cursor: pointer;
       transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
   }
 
   .et-global-nav__forge:hover {
       background: var(--surface);
-      border-color: var(--accent);
-      color: var(--accent);
+      border-color: #DB9065;
+      color: #DB9065;
   }
 
   .et-global-nav__forge--open {
       background: var(--surface);
-      border-color: var(--accent);
-      color: var(--accent);
+      border-color: #DB9065;
+      color: #DB9065;
   }
 
   .et-forge-menu-wrap {
@@ -179,7 +193,7 @@
 
   .et-forge-menu__btn:hover {
       background: var(--surface);
-      color: var(--accent);
+      color: #DB9065;
   }
 
   .app-shell--setup.et-has-global-nav,
@@ -220,72 +234,14 @@
       display: flex;
       flex-direction: column;
       width: 100%;
-      max-height: calc(100vh - var(--nav-height));
-      --term-border: rgba(255, 255, 255, 0.1) /* TODO: token */;
-      --term-fg: #f5f5f5 /* TODO: token */;
-      --term-dim: #b4afb6 /* TODO: token */;
-      --play-accent: #0e8268 /* TODO: token */;
-      --play-accent-dim: rgba(14, 130, 104, 0.45) /* TODO: token */;
-      --play-fg: #f5f5f5 /* TODO: token */;
-      --play-fg-dim: #b4afb6 /* TODO: token */;
+    max-height: calc(100vh - var(--nav-height));
+    background: var(--bg);
   }
 
   .app-shell--setup .et-settings-advanced .adv-screen {
       flex: 1;
       min-height: 0;
-      background: transparent;
+    background: var(--bg);
       border-top: none;
-  }
-
-  .app-shell--setup .et-settings-advanced .adv-screen-head {
-      background: rgba(29, 24, 30, 0.96) /* TODO: token */;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.07) /* TODO: token */;
-  }
-
-  .app-shell--setup .et-settings-advanced .adv-screen-prompt {
-      color: var(--play-accent);
-  }
-
-  .app-shell--setup .et-settings-advanced .adv-tabs {
-      justify-content: center;
-      flex-wrap: wrap;
-      background: rgba(29, 24, 30, 0.94) /* TODO: token */;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.06) /* TODO: token */;
-      padding: 0.35rem 0.5rem 0;
-  }
-
-  .app-shell--setup .et-settings-advanced .adv-tabs--sub .adv-tab {
-      flex: 0 1 auto;
-      margin: 0 2px;
-      padding: 0.45rem 1rem 0.5rem;
-      font-size: 0.72rem;
-      letter-spacing: 0.08em;
-      border: 1px solid rgba(255, 255, 255, 0.1) /* TODO: token */;
-      border-bottom: none;
-      border-radius: 0;
-      background: #2a242c /* TODO: token */;
-      color: var(--play-fg-dim);
-  }
-
-  .app-shell--setup .et-settings-advanced .adv-tab:hover {
-      background: #332d35 /* TODO: token */;
-      color: var(--play-fg);
-  }
-
-  .app-shell--setup .et-settings-advanced .adv-tab.active {
-      background: #252028 /* TODO: token */;
-      color: var(--play-fg);
-      border-color: var(--play-accent-dim);
-      border-bottom: 2px solid var(--play-accent);
-      margin-bottom: -1px;
-  }
-
-  .app-shell--setup .et-settings-advanced .adv-body {
-      background: transparent;
-  }
-
-  .app-shell--setup .et-settings-advanced .adv-diag-cell {
-      background: #252028 /* TODO: token */;
-      border-color: rgba(255, 255, 255, 0.08) /* TODO: token */;
   }
 

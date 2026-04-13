@@ -5,6 +5,7 @@
       display: flex;
       flex-direction: column;
       background-color: var(--bg);
+    padding: var(--page-gutter);
   }
 
   .et-nav-screen {
@@ -23,8 +24,8 @@
   }
 
   .app-shell--setup .setup-card {
-      background: rgba(29, 24, 30, 0.96) /* TODO: token */;
-      border: 1px solid rgba(255, 255, 255, 0.08) /* TODO: token */;
+    background: var(--surface);
+    border: 1px solid var(--border);
   }
 
   .app-shell--setup .setup-hub-tile {
@@ -50,38 +51,45 @@
   }
 
   .app-shell--setup .setup-btn {
-      background: #0e8268 /* TODO: token */;
-      border-color: rgba(14, 130, 104, 0.6) /* TODO: token */;
+      background: #DB9065 /* TODO: token */;
+      border-color: rgba(219, 145, 101, 0.6) /* TODO: token */;
       color: #f5f5f5 /* TODO: token */;
   }
 
   .app-shell--setup .setup-btn:hover {
-      background: #0f9a7a /* TODO: token */;
-      border-color: #0e8268 /* TODO: token */;
+      background: #DB9065 /* TODO: token */;
+      border-color: #DB9065 /* TODO: token */;
   }
 
   .app-shell--setup .sf input,
   .app-shell--setup .sf select,
   .app-shell--setup .sf textarea {
-      background: rgba(0, 0, 0, 0.45) /* TODO: token */;
-      border-color: rgba(255, 255, 255, 0.1) /* TODO: token */;
-      color: var(--play-fg, #f5f5f5) /* TODO: token */;
+    background: var(--surface);
+    border-color: var(--border);
+    color: var(--text);
   }
 
   .setup-wrap {
       width: 100%;
       min-height: 100%;
-      background: #020202 /* TODO: token */;
+    background: var(--bg);
       display: flex;
       align-items: flex-start;
       justify-content: center;
-      padding: 2rem;
+    padding: max(1rem, var(--page-gutter));
       overflow-y: auto;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
       font-family: var(--font-sans);
-      color: #e6e6e6 /* TODO: token */;
-      --setup-border: #2a2a2a /* TODO: token */;
-      --setup-surface: #080808 /* TODO: token */;
-      --setup-muted: #9a9a9a /* TODO: token */;
+    color: var(--text);
+    --setup-border: var(--border);
+    --setup-surface: var(--surface);
+    --setup-muted: var(--text-secondary);
+  }
+
+  .setup-wrap::-webkit-scrollbar {
+      width: 0;
+      height: 0;
   }
 
   .setup-card {
@@ -89,11 +97,18 @@
       border: 1px solid var(--setup-border);
       padding: 2.8rem 3rem;
       width: 100%;
-      max-width: 1120px;
+    max-width: 1440px;
       max-height: calc(100vh - 4rem);
       overflow-y: auto;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
       margin: 0 auto;
-      color: #e8e8e8 /* TODO: token */;
+    color: var(--text);
+  }
+
+  .setup-card::-webkit-scrollbar {
+      width: 0;
+      height: 0;
   }
 
   .setup-layout {
@@ -169,21 +184,21 @@
       font-size: 1rem;
       padding: 0.65rem 0.85rem;
       outline: none;
-      background: #000 /* TODO: token */;
-      color: #eee /* TODO: token */;
+    background: var(--surface);
+    color: var(--text);
       transition: border-color 0.2s;
       margin-top: 0.4rem;
   }
 
   .sf input:focus,
   .sf select:focus {
-      border-color: #666 /* TODO: token */;
+      border-color: #6a6a6a /* TODO: token */;
   }
 
   .setup-btn {
       width: 100%;
       margin-top: 1.4rem;
-      background: #111 /* TODO: token */;
+      background: #1a1a1d /* TODO: token */;
       color: #f0f0f0 /* TODO: token */;
       font-family: var(--font-sans);
       font-weight: 700;
@@ -197,8 +212,8 @@
   }
 
   .setup-btn:hover {
-      background: #1a1a1a /* TODO: token */;
-      border-color: #444 /* TODO: token */;
+      background: #2a2a2a /* TODO: token */;
+      border-color: #6a6a6a /* TODO: token */;
   }
 
   .setup-btn:active {
@@ -213,7 +228,7 @@
       font-size: 0.95rem;
       padding: 0.55rem 0.75rem;
       outline: none;
-      background: #000 /* TODO: token */;
+      background: #16161d /* TODO: token */;
       color: #eee /* TODO: token */;
       margin-top: 0.4rem;
       resize: vertical;
@@ -221,7 +236,7 @@
   }
 
   .sf textarea:focus {
-      border-color: #666 /* TODO: token */;
+      border-color: #6a6a6a /* TODO: token */;
   }
 
   .setup-card--hub {
@@ -355,7 +370,7 @@
   .et-backend-gate__card {
       border: 1px solid var(--setup-border);
       padding: 1rem 1.1rem;
-      background: #000 /* TODO: token */;
+      background: #16161d /* TODO: token */;
   }
 
   .et-backend-gate__card-title {
@@ -381,7 +396,7 @@
       width: 100%;
       box-sizing: border-box;
       padding: 0.5rem 0.65rem;
-      background: #0a0a0a /* TODO: token */;
+      background: #16161d /* TODO: token */;
       border: 1px solid var(--setup-border);
       color: #eee /* TODO: token */;
       font-family: ui-monospace, monospace;
@@ -476,7 +491,7 @@
   .et-first-run-panel {
       border: 1px solid var(--setup-border);
       padding: 1rem 1.1rem;
-      background: #000 /* TODO: token */;
+      background: #16161d /* TODO: token */;
       display: flex;
       flex-direction: column;
       gap: 0.65rem;
@@ -515,7 +530,7 @@
       box-sizing: border-box;
       min-height: 6rem;
       padding: 0.55rem 0.65rem;
-      background: #0a0a0a /* TODO: token */;
+      background: #16161d /* TODO: token */;
       border: 1px solid var(--setup-border);
       color: #eee /* TODO: token */;
       font-family: var(--font-sans);
@@ -570,15 +585,15 @@
   .setup-hub-tile {
       text-align: left;
       padding: 1.25rem 1.35rem;
-      background: #000 /* TODO: token */;
+      background: #16161d /* TODO: token */;
       border: 1px solid var(--setup-border);
       cursor: pointer;
       transition: background 0.12s, border-color 0.12s;
   }
 
   .setup-hub-tile:hover {
-      background: #0c0c0c /* TODO: token */;
-      border-color: #505050 /* TODO: token */;
+      background: #1a1a1d /* TODO: token */;
+      border-color: #6a6a6a /* TODO: token */;
   }
 
   .setup-hub-tile__title {
@@ -668,7 +683,7 @@
   .setup-wrap .char-tag {
       font-family: var(--font-sans);
       font-weight: 600;
-      background: #111 /* TODO: token */;
+      background: #1a1a1d /* TODO: token */;
       color: #ddd /* TODO: token */;
       border: 1px solid var(--setup-border);
   }
@@ -679,7 +694,7 @@
 
   .setup-wrap .char-tag.active {
       background: #e8e8e8 /* TODO: token */;
-      color: #111 /* TODO: token */;
+      color: #1a1a1d /* TODO: token */;
       border-color: #e8e8e8 /* TODO: token */;
   }
 
@@ -696,7 +711,7 @@
 
   .setup-wrap .btn-knt:hover {
       background: #1c1c1c /* TODO: token */;
-      border-color: #555 /* TODO: token */;
+      border-color: #6a6a6a /* TODO: token */;
   }
 
   .setup-wrap .sc-delete.btn-knt {
@@ -839,12 +854,12 @@
 
   .setup-wrap .session-card {
       border: 1px solid var(--setup-border);
-      background: #000 /* TODO: token */;
+      background: #16161d /* TODO: token */;
       color: #e4e4e4 /* TODO: token */;
   }
 
   .setup-wrap .session-card:hover {
-      background: #0a0a0a /* TODO: token */;
+      background: #16161d /* TODO: token */;
   }
 
   .sc-top {
@@ -972,7 +987,7 @@
       grid-template-columns: 1fr 1fr;
       gap: 8px;
       border-bottom: 2px solid #111 /* TODO: token */;
-      background: #080808 /* TODO: token */;
+      background: #1a1a1d /* TODO: token */;
   }
 
   .hp-controls .hp-ctrl-btn {
@@ -987,7 +1002,7 @@
 
   .hp-controls .hp-ctrl-btn:nth-child(3) {
       grid-column: 1 / -1;
-      background: #200 /* TODO: token */;
+      background: #1a1a1d /* TODO: token */;
   }
 
   .hp-controls .hp-ctrl-btn:hover {
@@ -1228,7 +1243,7 @@
   .hp-tech-bar-wrap {
       width: 100%;
       height: 3px;
-      background: #111 /* TODO: token */;
+      background: #1a1a1d /* TODO: token */;
       overflow: hidden;
   }
 
@@ -1241,7 +1256,7 @@
   /* ══ PULLBAR SYSTEM ════════════════════════════════════════ */
   .pullbar {
       width: 24px;
-      background: #080808 /* TODO: token */;
+      background: #1a1a1d /* TODO: token */;
       border-left: 2px solid #1a1a1a /* TODO: token */;
       border-right: 2px solid #1a1a1a /* TODO: token */;
       display: flex;
@@ -1476,7 +1491,7 @@
   }
 
   .grounding-popover.grounding-popover--play .gp-title {
-      color: var(--play-accent, #0e8268) /* TODO: token */;
+      color: var(--play-accent, #DB9065) /* TODO: token */;
       letter-spacing: 0.04em;
       text-transform: uppercase;
       font-size: 0.62rem;
@@ -1549,7 +1564,7 @@
   .app-shell--play[data-view-mode='panels'] .manga-page .p-tho,
   .app-shell--play[data-view-mode='panels'] .manga-page .p-tho p,
   .app-shell--play[data-view-mode='panels'] .manga-page .portrait-bubble p {
-      color: #111 /* TODO: token */;
+      color: #1a1a1d /* TODO: token */;
   }
 
   .app-shell--play[data-view-mode='panels'] .manga-page .p-tho .tl {
@@ -1577,7 +1592,7 @@
   }
 
   .portrait-head-tip.character-hover-tip:focus-visible {
-      outline: 2px solid var(--play-accent, #0e8268) /* TODO: token */;
+      outline: 2px solid var(--play-accent, #DB9065) /* TODO: token */;
       outline-offset: 2px;
   }
 

@@ -46,12 +46,19 @@ function sortPersonasByMru(personas, order) {
     return [...(personas || [])].sort((a, b) => pos(a) - pos(b));
 }
 
+function portraitUrl(worldId, charKey) {
+    const w = String(worldId || '').trim();
+    const c = String(charKey || '').trim();
+    if (!w || !c) return '';
+    return `/api/studio/portrait?world_id=${encodeURIComponent(w)}&char_id=${encodeURIComponent(c)}`;
+}
+
 export default function HomeScreen({
     apiBase,
     savedSessions,
     loadSession,
     launchFromHome,
-    setSetupRoute,
+    setSetupRoute: _setSetupRoute,
     setWorldName: _setWorldName,
     setRosterNonce: _setRosterNonce,
     isDemoMode,
@@ -62,7 +69,7 @@ export default function HomeScreen({
     loading,
     onStudioOpenWorld,
     onStudioOpenCharacter,
-    onStudioOpenSection,
+    onStudioOpenSection: _onStudioOpenSection,
     onStudioForgeWorld,
     onStudioForgeCharacter,
     onStudioForgePersona,
@@ -70,7 +77,7 @@ export default function HomeScreen({
     const [catalog, setCatalog] = useState({ worlds: [], personas: [], resume: null });
     const [catalogError, setCatalogError] = useState('');
     const [deploy, setDeploy] = useState(null);
-    const [mruTick, setMruTick] = useState(0);
+    const [activePersonaWorld, setActivePersonaWorld] = useState('all');
 
     const fetchCatalog = useCallback(async () => {
         setCatalogError('');
@@ -100,22 +107,48 @@ export default function HomeScreen({
 
     const sortedWorlds = useMemo(
         () => sortWorldsByMru(catalog.worlds, mruW),
-        [catalog.worlds, mruW, mruTick],
+        [catalog.worlds, mruW],
     );
     const sortedPersonas = useMemo(
         () => sortPersonasByMru(catalog.personas, mruP),
-        [catalog.personas, mruP, mruTick],
+        [catalog.personas, mruP],
     );
+    const personaWorldFilters = useMemo(() => {
+        const counts = new Map();
+        for (const p of sortedPersonas) {
+            const worldId = String(p?.world_id || '').trim();
+            if (!worldId) continue;
+            counts.set(worldId, (counts.get(worldId) || 0) + 1);
+        }
+        const labels = new Map((catalog.worlds || []).map((w) => [String(w.id || '').trim(), String(w.display_name || w.id || '').trim()]));
+        const orderedWorldIds = [
+            ...sortedWorlds.map((w) => String(w.id || '').trim()).filter(Boolean),
+            ...Array.from(counts.keys()).filter((id) => !labels.has(id)),
+        ];
+        return orderedWorldIds
+            .filter((id, idx) => orderedWorldIds.indexOf(id) === idx)
+            .map((id) => ({ id, label: labels.get(id) || id, count: counts.get(id) || 0 }))
+            .filter((x) => x.count > 0);
+    }, [catalog.worlds, sortedPersonas, sortedWorlds]);
+    const visiblePersonas = useMemo(() => {
+        if (activePersonaWorld === 'all') return sortedPersonas;
+        return sortedPersonas.filter((p) => String(p.world_id || '').trim() === activePersonaWorld);
+    }, [activePersonaWorld, sortedPersonas]);
+
+    useEffect(() => {
+        if (activePersonaWorld === 'all') return;
+        if (!personaWorldFilters.some((f) => f.id === activePersonaWorld)) {
+            setActivePersonaWorld('all');
+        }
+    }, [activePersonaWorld, personaWorldFilters]);
 
     const openWorldDeploy = (w) => {
         bumpMru(LS_MRU_WORLDS, w.id);
-        setMruTick((t) => t + 1);
         setDeploy({ mode: 'world', world: w });
     };
 
     const openPersonaDeploy = (p) => {
         bumpMru(LS_MRU_PERSONAS, `${p.world_id}::${p.char_key}`);
-        setMruTick((t) => t + 1);
         setDeploy({ mode: 'persona', persona: p });
     };
 
@@ -129,11 +162,43 @@ export default function HomeScreen({
     };
 
     const resumeSnapshot = catalog.resume;
+    const resumePersona = useMemo(() => {
+        if (!resumeSnapshot) return null;
+        const targetWorld = String(resumeSnapshot.world || '').toLowerCase();
+        const targetUser = String(resumeSnapshot.user_character || '').toLowerCase().trim();
+        if (!targetWorld || !targetUser) return null;
+        return (catalog.personas || []).find((p) => {
+            if (String(p.world_id || '').toLowerCase() !== targetWorld) return false;
+            const key = String(p.char_key || '').toLowerCase();
+            const nm = String(p.name || '').toLowerCase();
+            return targetUser === key || targetUser === nm || (nm && (targetUser.includes(nm) || nm.includes(targetUser)));
+        });
+    }, [catalog.personas, resumeSnapshot]);
+    const resumePortrait = resumePersona ? portraitUrl(resumePersona.world_id, resumePersona.char_key) : '';
 
     const onResumeDeck = () => {
         if (!resumeSnapshot?.session_id) return;
         loadSession(resumeSnapshot.session_id);
     };
+    const recentChats = useMemo(() => {
+        const rows = Array.isArray(savedSessions) ? savedSessions : [];
+        const seen = new Set();
+        const out = [];
+        for (const s of rows) {
+            const sid = String(s?.session_id || '').trim();
+            if (!sid || seen.has(sid)) continue;
+            seen.add(sid);
+            out.push({
+                session_id: sid,
+                title: String(s?.label || s?.scene || sid),
+                world: String(s?.world || ''),
+                user_character: String(s?.user_character || ''),
+                turn_count: s?.turn_log_count ?? s?.turn_count ?? 0,
+            });
+            if (out.length >= 24) break;
+        }
+        return out;
+    }, [savedSessions]);
 
     const emptyWorldSlot = (
         <HomeCardButton
@@ -170,7 +235,6 @@ export default function HomeScreen({
                         <GhostButton
                             type="button"
                             className="setup-health-banner__dismiss"
-                            aria-label="Dismiss"
                             onClick={onDismissDegradedHealth}
                         >
                             ×
@@ -197,77 +261,80 @@ export default function HomeScreen({
 
                 <header
                     className={`et-home-deck ${resumeSnapshot ? '' : 'et-home-deck--collapsed'}`}
-                    aria-label="Observation deck"
                 >
                     {resumeSnapshot ? (
-                        <>
-                            <p className="et-home-deck__eyebrow">Most recent simulation</p>
-                            <h1 className="et-home-deck__title">{resumeSnapshot.title}</h1>
-                            <pre className="et-home-deck__readout" aria-label="World state readout">
-                                {`DAY_COUNT=${resumeSnapshot.readout?.DAY_COUNT ?? '—'}
-CURRENT_LOCATION=${resumeSnapshot.readout?.CURRENT_LOCATION ?? '—'}
-VITALS_HP=${resumeSnapshot.readout?.VITALS_HP ?? '—'}
-TURN_COUNT=${resumeSnapshot.readout?.TURN_COUNT ?? '—'}`}
-                            </pre>
+                        <div className="et-home-deck__resume-shell">
+                            <div className="et-home-deck__resume-media">
+                                {resumePortrait ? (
+                                    <img src={resumePortrait} alt="" className="et-home-deck__resume-image" />
+                                ) : (
+                                    <div className="et-home-deck__resume-image et-home-deck__resume-image--fallback" />
+                                )}
+                            </div>
                             <PrimaryButton
                                 type="button"
-                                className="et-home-deck__resume setup-btn"
+                                className="et-home-deck__continue setup-btn"
                                 disabled={loading}
                                 onClick={onResumeDeck}
                             >
-                                Resume simulation
+                                Continue chat
                             </PrimaryButton>
-                        </>
+                        </div>
                     ) : (
                         <div className="et-home-deck__cta">
-                            <h1 className="et-home-deck__title et-home-deck__title--sm">New project</h1>
+                            <h1 className="et-home-deck__title et-home-deck__title--sm">Welcome back</h1>
                             <p className="et-home-deck__cta-text">
-                                No saved sessions yet. Create a world and cast, or start a structured new run.
+                                Your recent sessions and worlds are ready when you are.
                             </p>
-                            <div className="et-home-deck__cta-row">
-                                <PrimaryButton type="button" className="setup-btn" onClick={() => onStudioOpenSection?.('worlds')}>
-                                    Studio · worlds &amp; cast
-                                </PrimaryButton>
-                                <GhostButton type="button" className="et-home-deck__ghost" onClick={() => setSetupRoute('new-run')}>
-                                    New run
-                                </GhostButton>
-                            </div>
                         </div>
                     )}
                 </header>
 
-                <div className="et-home-toolbar">
-                    <GhostButton type="button" className="et-home-toolbar__link" onClick={() => setSetupRoute('sessions')}>
-                        Saved sessions
-                    </GhostButton>
-                    <GhostButton type="button" className="et-home-toolbar__link" onClick={() => setSetupRoute('new-run')}>
-                        New run
-                    </GhostButton>
-                    <GhostButton type="button" className="et-home-toolbar__link" onClick={() => onStudioOpenSection?.('worlds')}>
-                        Studio
-                    </GhostButton>
-                    <GhostButton
-                        type="button"
-                        className="et-home-toolbar__link et-home-toolbar__link--muted"
-                        onClick={() => setSetupRoute('worlds')}
-                    >
-                        Legacy roster
-                    </GhostButton>
-                    <GhostButton
-                        type="button"
-                        className="et-home-toolbar__link et-home-toolbar__link--muted"
-                        onClick={() => setSetupRoute('hub')}
-                    >
-                        Classic hub
-                    </GhostButton>
-                </div>
+                {recentChats.length ? (
+                    <section className="et-home-shelf" aria-labelledby="et-shelf-recent">
+                        <div className="et-home-shelf__head">
+                            <h2 id="et-shelf-recent" className="et-home-shelf__title">
+                                Recent chats
+                            </h2>
+                        </div>
+                        <SpringScrollList axis="x" className="et-home-shelf__rail et-home-shelf__rail--spring">
+                            <div className="et-home-shelf__strip">
+                                {recentChats.map((chat) => {
+                                    const match = (catalog.personas || []).find((p) => {
+                                        if (String(p.world_id || '').toLowerCase() !== chat.world.toLowerCase()) return false;
+                                        const key = String(p.char_key || '').toLowerCase();
+                                        const nm = String(p.name || '').toLowerCase();
+                                        const u = chat.user_character.toLowerCase();
+                                        return u === key || u === nm || (nm && (u.includes(nm) || nm.includes(u)));
+                                    });
+                                    const kind = match ? 'character' : 'world';
+                                    return (
+                                        <HomeCardButton
+                                            key={chat.session_id}
+                                            type="button"
+                                            className={`et-home-card et-home-card--recent ${kind === 'character' ? 'et-home-card--recent-character' : 'et-home-card--recent-world'}`}
+                                            onClick={() => loadSession(chat.session_id)}
+                                        >
+                                            <span className="et-home-persona-badge">
+                                                {kind === 'character' ? 'Character' : 'World'}
+                                            </span>
+                                            <span className="et-home-card__title">{chat.title}</span>
+                                            <span className="et-home-card__meta">
+                                                {chat.world || 'standalone'} · {chat.turn_count} turns
+                                            </span>
+                                        </HomeCardButton>
+                                    );
+                                })}
+                            </div>
+                        </SpringScrollList>
+                    </section>
+                ) : null}
 
                 <section className="et-home-shelf" aria-labelledby="et-shelf-worlds">
                     <div className="et-home-shelf__head">
                         <h2 id="et-shelf-worlds" className="et-home-shelf__title">
-                            World blueprints
+                            Worlds
                         </h2>
-                        <span className="et-home-shelf__hint">Scroll horizontally · click for resume, new run, or Studio</span>
                     </div>
                     <SpringScrollList axis="x" className="et-home-shelf__rail et-home-shelf__rail--spring">
                         <div className="et-home-shelf__strip">
@@ -296,17 +363,35 @@ TURN_COUNT=${resumeSnapshot.readout?.TURN_COUNT ?? '—'}`}
                 <section className="et-home-shelf" aria-labelledby="et-shelf-personas">
                     <div className="et-home-shelf__head">
                         <h2 id="et-shelf-personas" className="et-home-shelf__title">
-                            Persona blueprints
+                            Characters
                         </h2>
-                        <span className="et-home-shelf__hint">Scroll horizontally · click for quick session, deploy, or Studio</span>
+                        <div className="et-home-shelf__filters" role="tablist" aria-label="Character world filters">
+                            <GhostButton
+                                type="button"
+                                className={`et-home-filter ${activePersonaWorld === 'all' ? 'et-home-filter--active' : ''}`}
+                                onClick={() => setActivePersonaWorld('all')}
+                            >
+                                All ({sortedPersonas.length})
+                            </GhostButton>
+                            {personaWorldFilters.map((f) => (
+                                <GhostButton
+                                    key={f.id}
+                                    type="button"
+                                    className={`et-home-filter ${activePersonaWorld === f.id ? 'et-home-filter--active' : ''}`}
+                                    onClick={() => setActivePersonaWorld(f.id)}
+                                >
+                                    {f.label} ({f.count})
+                                </GhostButton>
+                            ))}
+                        </div>
                     </div>
                     <SpringScrollList
                         axis="x"
                         className="et-home-shelf__rail et-home-shelf__rail--tall et-home-shelf__rail--spring"
                     >
                         <div className="et-home-shelf__strip">
-                            {sortedPersonas.length ? (
-                                sortedPersonas.map((p) => (
+                            {visiblePersonas.length ? (
+                                visiblePersonas.map((p) => (
                                     <HomeCardButton
                                         key={`${p.world_id}::${p.char_key}`}
                                         type="button"

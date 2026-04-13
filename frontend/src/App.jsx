@@ -136,15 +136,10 @@ export default function App() {
     }, [loadHealth]);
 
     useEffect(() => {
+        // Legacy first-run route retired: default to modern Home.
         if (!sessionsLoaded || !bootstrapDone || !health?.has_any_backend || serverUnreachable) return;
-        try {
-            if (localStorage.getItem(LS_ET_WORLD_SELECTED)) return;
-        } catch {
-            /* ignore */
-        }
-        if (savedSessions.length > 0) return;
-        setSetupRoute('first-run');
-    }, [sessionsLoaded, bootstrapDone, health, savedSessions.length, serverUnreachable]);
+        setSetupRoute((r) => (r === 'sessions' ? 'sessions' : 'home'));
+    }, [sessionsLoaded, bootstrapDone, health, serverUnreachable]);
 
     useEffect(() => {
         if (!sessionsLoaded) return;
@@ -152,6 +147,13 @@ export default function App() {
             setSetupRoute((r) => (r === 'first-run' ? 'home' : r));
         }
     }, [savedSessions.length, sessionsLoaded]);
+
+    useEffect(() => {
+        // Collapse all legacy setup routes to Home.
+        if (['first-run', 'new-run', 'worlds', 'hub'].includes(setupRoute)) {
+            setSetupRoute('home');
+        }
+    }, [setupRoute]);
 
     useEffect(() => {
         try {
@@ -921,6 +923,10 @@ export default function App() {
     }, [health?.status]);
 
     const showGlobalNav = bootstrapDone && !serverUnreachable && Boolean(health?.has_any_backend);
+    const hasResumableChat = savedSessions.some((s) => Boolean(s?.session_id));
+    const canOpenChat = isSetup || hasResumableChat;
+    const latestResumableSessionId =
+        savedSessions.find((s) => Boolean(s?.session_id))?.session_id || null;
 
     const navigateView = (view) => {
         setIsForgeMenuOpen(false);
@@ -935,6 +941,11 @@ export default function App() {
             return;
         }
         if (view === 'CHAT') {
+            if (!canOpenChat) return;
+            if (!isSetup && latestResumableSessionId) {
+                loadSession(latestResumableSessionId);
+                return;
+            }
             setNavActiveView('CHAT');
             return;
         }
@@ -1182,6 +1193,7 @@ export default function App() {
                         isForgeMenuOpen={isForgeMenuOpen}
                         onForgeMenuToggle={toggleForgeMenu}
                         onForgePick={forgePick}
+                        canOpenChat={canOpenChat}
                     />
                 ) : null}
                 <div key={navActiveView} className="et-nav-screen screen-enter">
@@ -1211,6 +1223,7 @@ export default function App() {
                     isForgeMenuOpen={isForgeMenuOpen}
                     onForgeMenuToggle={toggleForgeMenu}
                     onForgePick={forgePick}
+                    canOpenChat={canOpenChat}
                 />
             ) : null}
             <audio ref={audioRef} loop />

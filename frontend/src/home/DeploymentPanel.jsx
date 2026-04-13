@@ -175,15 +175,15 @@ export default function DeploymentPanel({
     };
 
     return (
-        <div className="et-home-deploy-overlay" role="dialog" aria-modal="true" aria-labelledby="et-home-deploy-title">
-            <GhostButton type="button" className="et-home-deploy-backdrop" aria-label="Close" onClick={onClose} />
+        <div className="et-home-deploy-overlay" role="dialog" aria-modal="true">
+            <GhostButton type="button" className="et-home-deploy-backdrop" onClick={onClose} />
             <div className={`et-home-deploy-panel et-home-deploy-panel--${mode}`}>
                 <div className="et-home-deploy-head">
-                    <h2 id="et-home-deploy-title" className="et-home-deploy-title">
+                    <h2 className="et-home-deploy-title">
                         {mode === 'world' ? world?.display_name || world?.id || 'World' : charLabel(persona)}
                     </h2>
                     <span className="et-home-deploy-step">{step} / 2</span>
-                    <GhostButton type="button" className="et-home-deploy-close" onClick={onClose} aria-label="Close">
+                    <GhostButton type="button" className="et-home-deploy-close" onClick={onClose}>
                         ×
                     </GhostButton>
                 </div>
@@ -196,7 +196,6 @@ export default function DeploymentPanel({
                                 <input
                                     type="text"
                                     className="et-home-deploy-search"
-                                    placeholder="Search character..."
                                     value={pcQuery}
                                     onChange={(e) => setPcQuery(e.target.value)}
                                 />

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import NarrativeSeed from './components/NarrativeSeed';
 import SchemaEditor from './components/SchemaEditor';
 import TechniqueList from './components/TechniqueList';
@@ -25,6 +25,7 @@ export default function WorldEditor({
     onSelectCharacter,
     onDirtyChange,
     onSchemaSaved,
+    focusTechniquesToken = 0,
 }) {
     const base = apiBase.replace(/\/$/, '');
     const [seed, setSeed] = useState('');
@@ -39,6 +40,12 @@ export default function WorldEditor({
     const [schemaSuggest, setSchemaSuggest] = useState([]);
     const [techSuggest, setTechSuggest] = useState([]);
     const [schemaBanner, setSchemaBanner] = useState('');
+    const techniquesRef = useRef(null);
+
+    useEffect(() => {
+        if (!focusTechniquesToken) return;
+        techniquesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, [focusTechniquesToken, worldId, mechanics]);
 
     const load = useCallback(async () => {
         if (!worldId) return;
@@ -271,25 +278,27 @@ export default function WorldEditor({
                             Save schema
                         </button>
 
-                        <TechniqueList
-                            techniques={techniques}
-                            onChange={(t) => {
-                                setTechniques(t);
-                                onDirtyChange?.(true);
-                            }}
-                            suggestionChips={techSuggest}
-                            onAddSuggestion={(s) => {
-                                setTechniques((prev) => ({
-                                    ...prev,
-                                    [s.name]: { description: s.description || '', cost: '', requirements: '' },
-                                }));
-                                setTechSuggest((x) => x.filter((y) => y.name !== s.name));
-                            }}
-                            onDismissSuggestion={(i) => setTechSuggest((x) => x.filter((_, j) => j !== i))}
-                        />
-                        <button type="button" className="et-studio-btn" onClick={saveTechniques}>
-                            Save techniques
-                        </button>
+                        <div ref={techniquesRef}>
+                            <TechniqueList
+                                techniques={techniques}
+                                onChange={(t) => {
+                                    setTechniques(t);
+                                    onDirtyChange?.(true);
+                                }}
+                                suggestionChips={techSuggest}
+                                onAddSuggestion={(s) => {
+                                    setTechniques((prev) => ({
+                                        ...prev,
+                                        [s.name]: { description: s.description || '', cost: '', requirements: '' },
+                                    }));
+                                    setTechSuggest((x) => x.filter((y) => y.name !== s.name));
+                                }}
+                                onDismissSuggestion={(i) => setTechSuggest((x) => x.filter((_, j) => j !== i))}
+                            />
+                            <button type="button" className="et-studio-btn" onClick={saveTechniques}>
+                                Save techniques
+                            </button>
+                        </div>
                     </>
                 ) : null}
 

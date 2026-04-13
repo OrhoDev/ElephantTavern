@@ -1,8 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import SystemsView from '../SystemsView';
-import WorldWebGraph from './WorldWebGraph';
+import GhostButton from '../ui/GhostButton';
+import PrimaryButton from '../ui/PrimaryButton';
 
 const LS_DIRECT_STATS = 'ET_ADV_DIRECT_STATS';
+const LS_ADV_TAB = 'ET_ADV_PANEL_TAB';
+const TAB_KEYS = ['diagnostics', 'preferences', 'session', 'trace'];
 export function loadDirectStatPref() {
     try {
         return localStorage.getItem(LS_DIRECT_STATS) === '1';
@@ -36,18 +39,22 @@ export default function AdvancedPanel({
     setSmartBgm,
     fontMode,
     setFontMode,
-    playMode,
     directStatEdit,
     setDirectStatEdit,
-    worldName,
     chronoState,
     globalInventory,
     /** 'play' = in-session Advanced tab; 'settings' = global Settings (same panels) */
     variant = 'play',
-    apiBase = 'http://127.0.0.1:8000',
 }) {
-    const [tab, setTab] = useState('diagnostics');
-    const [web, setWeb] = useState({ loading: false, error: '', nodes: [], edges: [] });
+    const [tab, setTab] = useState(() => {
+        try {
+            const raw = localStorage.getItem(LS_ADV_TAB);
+            return TAB_KEYS.includes(raw) ? raw : 'diagnostics';
+        } catch {
+            return 'diagnostics';
+        }
+    });
+    const [sessionActionMsg, setSessionActionMsg] = useState('');
     const diag = diagnostics || {};
 
     const filteredEvents = useMemo(() => eventLog || [], [eventLog]);
@@ -81,40 +88,46 @@ export default function AdvancedPanel({
 
     const isSettings = variant === 'settings';
 
+    useEffect(() => {
+        try {
+            localStorage.setItem(LS_ADV_TAB, tab);
+        } catch {
+            /* ignore */
+        }
+    }, [tab]);
+
+    useEffect(() => {
+        if (!sessionActionMsg) return;
+        const t = setTimeout(() => setSessionActionMsg(''), 3000);
+        return () => clearTimeout(t);
+    }, [sessionActionMsg]);
+
     return (
         <div
-            className="adv-screen"
+            className={`adv-screen ${isSettings ? 'adv-screen--settings' : ''}`}
             role="region"
             aria-label={isSettings ? 'Settings' : 'Advanced simulation controls'}
         >
-            <header className="adv-screen-head">
-                <div className="adv-screen-head-main">
-                    <div className="adv-screen-title-row">
-                        <span className="adv-screen-prompt" aria-hidden>
-                            {'>'}
-                        </span>
-                        <h1 className="adv-screen-title">{isSettings ? 'Settings' : 'Advanced'}</h1>
+            {!isSettings ? (
+                <header className="adv-screen-head">
+                    <div className="adv-screen-head-main">
+                        <div className="adv-screen-title-row">
+                            <span className="adv-screen-prompt" aria-hidden>
+                                {'>'}
+                            </span>
+                            <h1 className="adv-screen-title">Advanced</h1>
+                        </div>
+                        <p className="adv-screen-sub">
+                            Engine diagnostics, your preferences, and session tools. Press{' '}
+                            <kbd className="adv-kbd">Esc</kbd> to return to Chat.
+                        </p>
                     </div>
-                    <p className="adv-screen-sub">
-                        {isSettings ? (
-                            <>
-                                Diagnostics, preferences, session tools, systems trace, and world web — the same panels
-                                as the in-session <strong>Advanced</strong> tab. Use the top bar to switch to{' '}
-                                <strong>Chat</strong> when you have a run open.
-                            </>
-                        ) : (
-                            <>
-                                Engine diagnostics, your preferences, and session tools. Press{' '}
-                                <kbd className="adv-kbd">Esc</kbd> to return to Chat.
-                            </>
-                        )}
-                    </p>
-                </div>
-            </header>
+                </header>
+            ) : null}
 
             <div className="adv-tabs adv-tabs--sub" role="tablist" aria-label="Advanced sections">
-                {['diagnostics', 'preferences', 'session', 'trace', 'web'].map((k) => (
-                    <button
+                {TAB_KEYS.map((k) => (
+                    <GhostButton
                         key={k}
                         type="button"
                         role="tab"
@@ -126,8 +139,7 @@ export default function AdvancedPanel({
                         {k === 'preferences' && 'Preferences'}
                         {k === 'session' && 'Session'}
                         {k === 'trace' && 'Systems trace'}
-                        {k === 'web' && 'World web'}
-                    </button>
+                    </GhostButton>
                 ))}
             </div>
 
@@ -136,10 +148,6 @@ export default function AdvancedPanel({
                     {tab === 'diagnostics' && (
                         <div className="adv-section">
                             <div className="adv-block">
-                                <p className="adv-hint">
-                                    Snapshot from the last engine response: tokens, validation, retrieval, and grounding.
-                                    Expand raw JSON when you need the full payload.
-                                </p>
                                 <div className="adv-diag-grid">
                                 <div className="adv-diag-cell">
                                     <span className="adv-dk">Turn tokens</span>
@@ -191,7 +199,6 @@ export default function AdvancedPanel({
 
                             <div className="adv-block">
                             <h3 className="adv-h3">Event log</h3>
-                            <p className="adv-muted adv-muted--tight">Recent simulation events (last 80).</p>
                             <div className="adv-events">
                                 {filteredEvents.length === 0 && <p className="adv-muted">No events yet.</p>}
                                 {filteredEvents.slice(-80).map((evt, i) => (
@@ -230,10 +237,6 @@ export default function AdvancedPanel({
                     {tab === 'preferences' && (
                         <div className="adv-section">
                             <div className="adv-block">
-                                <p className="adv-hint">
-                                    These settings are saved on this browser. Token budget applies the next time you start
-                                    a run from setup.
-                                </p>
                             <label className="adv-label">
                                 Token budget preset
                                 <select
@@ -246,10 +249,6 @@ export default function AdvancedPanel({
                                     <option value="aggressive">Aggressive — minimal (skips referee LLM)</option>
                                 </select>
                             </label>
-                            <p className="adv-muted">
-                                Saved automatically. Applies the next time you start a run from setup (init payload).
-                            </p>
-
                             <label className="adv-check">
                                 <input type="checkbox" checked={smartBgm} onChange={(e) => setSmartBgm(e.target.checked)} />
                                 Smart BGM (pick track from narration mood)
@@ -274,15 +273,6 @@ export default function AdvancedPanel({
                                 />
                                 Enable direct stat editing & “leave scene” on roster cards (god-mode)
                             </label>
-                            <p className="adv-muted">
-                                Applies immediately to the Player drawer and Social roster. When off, stats are read-only and
-                                “Leave scene” is hidden.
-                            </p>
-
-                            <p className="adv-muted">
-                                Inference mode ({playMode === 'local' ? 'Ollama on this PC' : 'Groq cloud'}) is chosen in
-                                New run → Advanced. Switching requires a new session.
-                            </p>
                             </div>
                         </div>
                     )}
@@ -290,10 +280,6 @@ export default function AdvancedPanel({
                     {tab === 'session' && (
                         <div className="adv-section">
                             <div className="adv-block">
-                                <p className="adv-hint">
-                                    Export or sync your session, or return to setup for a new simulation. “New simulation”
-                                    clears the current run.
-                                </p>
                             <h3 className="adv-h3">Chrono tracker</h3>
                             <p className="adv-muted">
                                 {chronoState?.enabled
@@ -314,16 +300,49 @@ export default function AdvancedPanel({
                                     : 'No global items yet. Use /gadd and /guse.'}
                             </p>
                             <div className="adv-actions">
-                                <button type="button" className="adv-btn" onClick={onExport}>
+                                <PrimaryButton
+                                    type="button"
+                                    className="adv-btn"
+                                    disabled={!sessionId}
+                                    onClick={() => {
+                                        if (!sessionId) {
+                                            setSessionActionMsg('No active session to export yet.');
+                                            return;
+                                        }
+                                        onExport?.();
+                                        setSessionActionMsg('Export started.');
+                                    }}
+                                >
                                     Export session
-                                </button>
-                                <button type="button" className="adv-btn" onClick={onSyncProgression}>
+                                </PrimaryButton>
+                                <GhostButton
+                                    type="button"
+                                    className="adv-btn"
+                                    disabled={!sessionId}
+                                    onClick={async () => {
+                                        if (!sessionId) {
+                                            setSessionActionMsg('No active session to sync yet.');
+                                            return;
+                                        }
+                                        try {
+                                            const result = await onSyncProgression?.();
+                                            if (result?.ok === false) {
+                                                setSessionActionMsg('Progression sync failed.');
+                                                return;
+                                            }
+                                            setSessionActionMsg('Progression synced.');
+                                        } catch {
+                                            setSessionActionMsg('Progression sync failed.');
+                                        }
+                                    }}
+                                >
                                     Sync progression
-                                </button>
-                                <button type="button" className="adv-btn adv-btn--danger" onClick={onNewSimulation}>
+                                </GhostButton>
+                                <GhostButton type="button" className="adv-btn adv-btn--danger" onClick={onNewSimulation}>
                                     New simulation (setup)
-                                </button>
+                                </GhostButton>
                             </div>
+                            {sessionActionMsg ? <p className="adv-muted adv-muted--tight">{sessionActionMsg}</p> : null}
                             <div className="adv-api">
                                 <div className="adv-api-row">
                                     <span>API status</span>
@@ -345,54 +364,7 @@ export default function AdvancedPanel({
                     {tab === 'trace' && (
                         <div className="adv-section adv-trace-wrap">
                             <div className="adv-block">
-                            <p className="adv-hint">
-                                Turn-by-turn breakdown: retrieval, dialogue bank, validation, and state deltas. Scroll inside
-                                the panel if the list is long.
-                            </p>
                             <SystemsView turns={turns} eventLog={eventLog} loading={loading} scene={scene} />
-                            </div>
-                        </div>
-                    )}
-                    {tab === 'web' && (
-                        <div className="adv-section">
-                            <div className="adv-block">
-                                <p className="adv-hint">
-                                    Relationship and scene graph from current runtime state. Useful for cleaning up
-                                    context and spotting incorrect links.
-                                </p>
-                                <div className="adv-actions">
-                                    <button
-                                        type="button"
-                                        className="adv-btn"
-                                        onClick={async () => {
-                                            try {
-                                                setWeb((w) => ({ ...w, loading: true, error: '' }));
-                                                const res = await fetch(`${apiBase.replace(/\/$/, '')}/api/world_web`);
-                                                const data = await res.json();
-                                                if (!res.ok) throw new Error(data?.detail || 'Failed to load world web');
-                                                setWeb({ loading: false, error: '', nodes: data.nodes || [], edges: data.edges || [] });
-                                            } catch (e) {
-                                                setWeb({ loading: false, error: String(e), nodes: [], edges: [] });
-                                            }
-                                        }}
-                                    >
-                                        Refresh graph
-                                    </button>
-                                </div>
-                                {web.error && <p className="adv-muted">{web.error}</p>}
-                                {web.loading && <p className="adv-muted">Loading world web…</p>}
-                                {!web.loading && !web.error && (
-                                    <>
-                                        <p className="adv-muted">
-                                            World: {worldName || '—'} · Nodes: {web.nodes.length} · Edges: {web.edges.length}
-                                        </p>
-                                        {web.nodes.length === 0 && web.edges.length === 0 ? (
-                                            <div className="adv-pre" style={{ maxHeight: 360 }}>Graph is empty. Click Refresh graph.</div>
-                                        ) : (
-                                            <WorldWebGraph nodes={web.nodes} edges={web.edges} />
-                                        )}
-                                    </>
-                                )}
                             </div>
                         </div>
                     )}

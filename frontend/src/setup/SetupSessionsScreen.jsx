@@ -29,7 +29,6 @@ export default function SetupSessionsScreen({
                                                     type="button"
                                                     className="sc-export btn-knt"
                                                     onClick={() => exportSession(s.session_id)}
-                                                    title="Export"
                                                 >
                                                     ↓
                                                 </button>
