@@ -877,7 +877,7 @@ export default function App() {
     };
 
     // ══ NEW SIMULATION (clear localStorage and return to setup) ══
-    const newSimulation = async () => {
+    const newSimulation = async (targetView = 'HOME') => {
         try {
             await fetch(`${API_BASE}/api/reset`, { method: 'POST' });
         } catch {}
@@ -892,7 +892,7 @@ export default function App() {
         setTurnCount(0);
         setInitError('');
         setSetupRoute('home');
-        setNavActiveView('HOME');
+        setNavActiveView(targetView);
         fetch(`${API_BASE}/api/sessions`)
             .then(res => res.json())
             .then(data => setSavedSessions(data.sessions || []))
@@ -953,14 +953,16 @@ export default function App() {
             setStudioCreationType(null);
             setStudioOpenTarget(null);
             if (isSetup) {
-                newSimulation();
+                newSimulation('STUDIO');
+                return;
             }
             setNavActiveView('STUDIO');
             return;
         }
         if (view === 'SETTINGS') {
             if (isSetup) {
-                newSimulation();
+                newSimulation('SETTINGS');
+                return;
             }
             setNavActiveView('SETTINGS');
         }
@@ -971,7 +973,8 @@ export default function App() {
         setStudioOpenTarget(null);
         setStudioCreationType(creationType);
         if (isSetup) {
-            newSimulation();
+            newSimulation('STUDIO');
+            return;
         }
         setNavActiveView('STUDIO');
     };
@@ -981,7 +984,8 @@ export default function App() {
         setStudioCreationType(null);
         setStudioOpenTarget(target);
         if (isSetup) {
-            newSimulation();
+            newSimulation('STUDIO');
+            return;
         }
         setNavActiveView('STUDIO');
     }, [isSetup]);
