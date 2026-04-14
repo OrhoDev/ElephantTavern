@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import GroundedText from './GroundedText';
 import CharacterHoverTip, { findCharacterByName } from './CharacterHoverTip';
 
@@ -103,6 +103,22 @@ function Portrait({ speaker, portraitMap }) {
     return <span className="rt-portrait-fallback">{init}</span>;
 }
 
+function streamBlocks(blocks, totalLen) {
+    let budget = totalLen;
+    const finalBlocks = [];
+    for (const b of blocks) {
+        if (budget <= 0) break;
+        if (b.text.length <= budget) {
+            finalBlocks.push(b);
+            budget -= b.text.length;
+        } else {
+            finalBlocks.push({ ...b, text: b.text.slice(0, budget) });
+            break;
+        }
+    }
+    return finalBlocks;
+}
+
 export default function RegularTurn({
     turn,
     idx,
@@ -115,6 +131,32 @@ export default function RegularTurn({
 }) {
     const blocks = useMemo(() => toBlocks(turn), [turn]);
     const userInput = turn?.user_input || '';
+    
+    // Typewriter streaming effect for the latest turn
+    const totalChars = useMemo(() => blocks.reduce((acc, b) => acc + (b.text?.length || 0), 0), [blocks]);
+    const [revealed, setRevealed] = useState(isLatest && !loading ? 0 : totalChars);
+
+    useEffect(() => {
+        if (isLatest && !loading && revealed < totalChars) {
+            // Speed calculation: Faster string chunks for longer text
+            const chunk = Math.max(1, Math.floor(totalChars / 90));
+            const t = setInterval(() => {
+                setRevealed(v => {
+                    const next = v + chunk;
+                    if (next >= totalChars) {
+                        clearInterval(t);
+                        return totalChars;
+                    }
+                    return next;
+                });
+            }, 10);
+            return () => clearInterval(t);
+        } else if (!isLatest || loading) {
+            setRevealed(totalChars);
+        }
+    }, [isLatest, loading, revealed, totalChars]);
+
+    const displayBlocks = isLatest && !loading && revealed < totalChars ? streamBlocks(blocks, revealed) : blocks;
 
     return (
         <div className={`regular-turn ${inPlay ? 'regular-turn--play' : ''}`}>
@@ -127,7 +169,7 @@ export default function RegularTurn({
             )}
 
             <div className="rt-blocks">
-                {blocks.map((b, i) => {
+                {displayBlocks.map((b, i) => {
                     if (b.kind === 'impact') {
                         return (
                             <div key={i} className="rt-impact">

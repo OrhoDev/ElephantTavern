@@ -19,6 +19,8 @@ except ImportError:
 
 STANDALONE_SLUG = "standalone"
 PORTRAIT_EXT_RE = re.compile(r"\.(png|jpg|jpeg|webp)$", re.I)
+TRACK_AUDIO_EXT = {".mp3", ".wav", ".ogg", ".flac"}
+TRACK_NAME_SAFE_RE = re.compile(r"[^a-zA-Z0-9._-]+")
 
 
 def ensure_standalone_world() -> None:
@@ -116,6 +118,112 @@ def portrait_dir(world_id: str) -> Path:
     d = WORLDS_DIR / world_id / "portraits"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def world_tracks_dir(world_id: str) -> Path:
+    d = WORLDS_DIR / world_id / "tracks"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def list_world_track_files(world_id: str) -> List[str]:
+    td = world_tracks_dir(world_id)
+    if not td.is_dir():
+        return []
+    out: List[str] = []
+    for p in sorted(td.iterdir()):
+        if not p.is_file():
+            continue
+        if p.name.lower() == "metadata.json":
+            continue
+        if p.suffix.lower() in TRACK_AUDIO_EXT:
+            out.append(p.name)
+    return out
+
+
+def load_music_metadata_file(world_id: str) -> Dict[str, Any]:
+    p = world_tracks_dir(world_id) / "metadata.json"
+    if not p.is_file():
+        return {}
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_music_metadata_file(world_id: str, meta: Dict[str, Any]) -> None:
+    p = world_tracks_dir(world_id) / "metadata.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=2, ensure_ascii=False)
+
+
+def sanitize_track_filename(raw_name: str) -> tuple[str, str]:
+    """Return (safe_basename_with_ext, error_or_empty)."""
+    name = (raw_name or "track").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    if not name or name in (".", ".."):
+        return "", "invalid filename"
+    if "\x00" in name:
+        return "", "invalid filename"
+    stem = Path(name).stem
+    ext = Path(name).suffix.lower()
+    if ext not in TRACK_AUDIO_EXT:
+        return "", f"allowed types: {', '.join(sorted(TRACK_AUDIO_EXT))}"
+    stem_clean = TRACK_NAME_SAFE_RE.sub("_", stem).strip("._-")
+    if not stem_clean:
+        stem_clean = "track"
+    safe = f"{stem_clean}{ext}"
+    return safe, ""
+
+
+def write_world_track_file(world_id: str, safe_filename: str, data: bytes) -> Path:
+    td = world_tracks_dir(world_id)
+    dest = (td / safe_filename).resolve()
+    if not str(dest).startswith(str(td.resolve())):
+        raise ValueError("path escape")
+    with open(dest, "wb") as out:
+        out.write(data)
+    return dest
+
+
+def delete_world_track_file(world_id: str, filename: str) -> bool:
+    name = (filename or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    if not name or name.lower() == "metadata.json":
+        return False
+    allowed = set(list_world_track_files(world_id))
+    if name not in allowed:
+        return False
+    td = world_tracks_dir(world_id)
+    p = (td / name).resolve()
+    if not str(p).startswith(str(td.resolve())) or not p.is_file():
+        return False
+    try:
+        p.unlink()
+    except OSError:
+        return False
+    meta = load_music_metadata_file(world_id)
+    if name in meta:
+        del meta[name]
+        save_music_metadata_file(world_id, meta)
+    return True
+
+
+def set_track_mood_tags(world_id: str, filename: str, tags: List[str]) -> None:
+    name = (filename or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    if not name or name.lower() == "metadata.json":
+        raise ValueError("invalid filename")
+    allowed = set(list_world_track_files(world_id))
+    if name not in allowed:
+        raise FileNotFoundError(name)
+    meta = load_music_metadata_file(world_id)
+    cleaned = [str(t).strip().lower() for t in (tags or []) if str(t).strip()]
+    if cleaned:
+        meta[name] = cleaned
+    else:
+        meta.pop(name, None)
+    save_music_metadata_file(world_id, meta)
 
 
 def find_portrait_path(world_id: str, char_id: str) -> Optional[Path]:
@@ -257,14 +365,34 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
     if not wdir.is_dir():
         raise FileNotFoundError(world_id)
     cfg = load_config(world_id)
-    tech_path = wdir / "techniques.json"
+
+    # Resolve techniques from global library
+    technique_ids = cfg.get("techniques")
     tech: Dict[str, Any] = {}
-    if tech_path.is_file():
-        try:
-            with open(tech_path, "r", encoding="utf-8") as f:
-                tech = json.load(f)
-        except Exception:
-            tech = {}
+    if isinstance(technique_ids, list):
+        # New style: resolve from library
+        lib_path = Path(__file__).parent.parent / "library" / "techniques.json"
+        all_lib: Dict[str, Any] = {}
+        if lib_path.is_file():
+            try:
+                with open(lib_path, "r", encoding="utf-8") as f:
+                    all_lib = json.load(f)
+            except Exception:
+                all_lib = {}
+        for tid in technique_ids:
+            entry = all_lib.get(tid)
+            if isinstance(entry, dict):
+                tech[tid] = entry
+    else:
+        # Legacy: read world-scoped file
+        tech_path = wdir / "techniques.json"
+        if tech_path.is_file():
+            try:
+                with open(tech_path, "r", encoding="utf-8") as f:
+                    tech = json.load(f)
+            except Exception:
+                tech = {}
+
     world_path = wdir / "world.json"
     wr: Dict[str, Any] = {}
     if world_path.is_file():
@@ -283,12 +411,22 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
                 char_keys = sorted(ch.keys())
         except Exception:
             pass
+    track_files = list_world_track_files(world_id)
+    music_meta = load_music_metadata_file(world_id)
+
+    # Resolve track IDs from config
+    track_ids = cfg.get("tracks")
+
     return {
         "world_id": world_id,
         "config": cfg,
         "techniques": tech if isinstance(tech, dict) else {},
+        "technique_ids": list(technique_ids) if isinstance(technique_ids, list) else [],
+        "track_ids": list(track_ids) if isinstance(track_ids, list) else [],
         "world_rules": wr if isinstance(wr, dict) else {},
         "characters": char_keys,
+        "tracks": track_files,
+        "music_metadata": music_meta if isinstance(music_meta, dict) else {},
     }
 
 

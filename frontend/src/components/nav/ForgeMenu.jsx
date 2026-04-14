@@ -9,6 +9,7 @@ const ITEMS = [
     { creationType: 'persona', label: 'New persona' },
     { creationType: 'world', label: 'World' },
     { creationType: 'technique', label: 'Technique' },
+    { creationType: 'track', label: 'Track' },
 ];
 
 export default function ForgeMenu({ open, anchorRef, onClose, onPick }) {

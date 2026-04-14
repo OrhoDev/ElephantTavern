@@ -470,7 +470,7 @@ export default function App() {
             if (!worldName.trim()) {
                 setRoster([]);
                 setRosterFetchFailed(false);
-                setIsDemoMode(false);
+                        setIsDemoMode(false);
                 setUserChar('');
                 return;
             }
@@ -640,12 +640,12 @@ export default function App() {
                 } catch {
                     /* ignore */
                 }
-                setScene(finalScene);
-                setIsSetup(true);
+        setScene(finalScene);
+        setIsSetup(true);
                 setSetupRoute('home');
-                setTurnLog([]);
-                setEventLog([]);
-                setSessionId(null);
+        setTurnLog([]);
+        setEventLog([]);
+        setSessionId(null);
                 localStorage.removeItem('ELEPHANTTAVERN_SESSION_ID');
             }
         }
@@ -753,7 +753,7 @@ export default function App() {
                 text: "Neural Link Lost! Please check if your engine backend is running (npm start)."
             }]);
         } finally {
-            setLoading(false);
+        setLoading(false);
         }
     };
 
@@ -809,7 +809,7 @@ export default function App() {
         } catch {
             /* session load failed */
         } finally {
-            setLoading(false);
+        setLoading(false);
         }
     };
 
@@ -952,18 +952,10 @@ export default function App() {
         if (view === 'STUDIO') {
             setStudioCreationType(null);
             setStudioOpenTarget(null);
-            if (isSetup) {
-                newSimulation('STUDIO');
-                return;
-            }
             setNavActiveView('STUDIO');
             return;
         }
         if (view === 'SETTINGS') {
-            if (isSetup) {
-                newSimulation('SETTINGS');
-                return;
-            }
             setNavActiveView('SETTINGS');
         }
     };
@@ -972,10 +964,6 @@ export default function App() {
         setIsForgeMenuOpen(false);
         setStudioOpenTarget(null);
         setStudioCreationType(creationType);
-        if (isSetup) {
-            newSimulation('STUDIO');
-            return;
-        }
         setNavActiveView('STUDIO');
     };
 
@@ -983,12 +971,8 @@ export default function App() {
         setIsForgeMenuOpen(false);
         setStudioCreationType(null);
         setStudioOpenTarget(target);
-        if (isSetup) {
-            newSimulation('STUDIO');
-            return;
-        }
         setNavActiveView('STUDIO');
-    }, [isSetup]);
+    }, []);
 
     const toggleForgeMenu = (forced) => {
         if (typeof forced === 'boolean') {
@@ -1000,10 +984,10 @@ export default function App() {
 
     if (!isSetup) {
         if (!bootstrapDone && !serverUnreachable) {
-            return (
+                                return (
                 <div className="app-shell app-shell--setup">
                     <div className="et-bootstrap-loading">Connecting…</div>
-                </div>
+                        </div>
             );
         }
         if (serverUnreachable) {
@@ -1019,14 +1003,14 @@ export default function App() {
                             Retry
                         </PrimaryButton>
                     </div>
-                </div>
+                                        </div>
             );
         }
         if (health && !health.has_any_backend) {
             return (
                 <div className="app-shell app-shell--setup">
                     <BackendSetupModal apiBase={API_BASE} onContinue={loadHealth} />
-                </div>
+                                    </div>
             );
         }
 
@@ -1202,9 +1186,9 @@ export default function App() {
                 ) : null}
                 <div key={navActiveView} className="et-nav-screen screen-enter">
                     {setupBody}
-                </div>
             </div>
-        );
+        </div>
+    );
     }
 
     return (
@@ -1231,28 +1215,48 @@ export default function App() {
                 />
             ) : null}
             <audio ref={audioRef} loop />
+            {navActiveView === 'STUDIO' ? (
+                <div key="play-studio" className="et-play-nav-fill et-nav-screen screen-enter">
+                    <Studio
+                        apiBase={API_BASE}
+                        forgeIntent={studioCreationType}
+                        onClearForgeIntent={() => setStudioCreationType(null)}
+                        openTarget={studioOpenTarget}
+                        onClearOpenTarget={() => setStudioOpenTarget(null)}
+                        preferredWorldId={worldName || null}
+                    />
+                </div>
+            ) : navActiveView === 'SETTINGS' ? (
+                <div key="play-settings" className="et-play-nav-fill et-nav-screen screen-enter">
+                    <SettingsView
+                        apiBase={API_BASE}
+                        diagnostics={lastDiagnostics}
+                        turns={turns}
+                        eventLog={eventLog}
+                        loading={loading}
+                        scene={scene}
+                        apiStatus={apiStatus}
+                        sessionId={sessionId}
+                        onExport={() => exportSession()}
+                        onSyncProgression={syncProgression}
+                        onNewSimulation={newSimulation}
+                        tokenEconomyPreset={tokenEconomyPreset}
+                        setTokenEconomyPreset={setTokenEconomyPreset}
+                        smartBgm={smartBgm}
+                        setSmartBgm={setSmartBgm}
+                        fontMode={fontMode}
+                        setFontMode={setFontMode}
+                        playMode={playMode}
+                        directStatEdit={directStatEdit}
+                        setDirectStatEdit={setDirectStatEdit}
+                        worldName={worldName}
+                        chronoState={chronoState}
+                        globalInventory={globalInventory}
+                    />
+                </div>
+            ) : (
             <div className="play-chrome">
                 <div className="play-tab-strip glass specular-edge" role="tablist" aria-label="Play screens">
-                    <GhostButton
-                        type="button"
-                        role="tab"
-                        aria-selected={playTopTab === 'chat'}
-                        id="play-tab-chat"
-                        className={`play-tab ${playTopTab === 'chat' ? 'play-tab--active' : ''}`}
-                        onClick={() => setPlayTopTab('chat')}
-                    >
-                        CHAT
-                    </GhostButton>
-                    <GhostButton
-                        type="button"
-                        role="tab"
-                        aria-selected={playTopTab === 'advanced'}
-                        id="play-tab-advanced"
-                        className={`play-tab ${playTopTab === 'advanced' ? 'play-tab--active' : ''}`}
-                        onClick={() => setPlayTopTab('advanced')}
-                    >
-                        ADVANCED
-                    </GhostButton>
                 </div>
 
                 <div className="play-chrome-body">
@@ -1266,8 +1270,8 @@ export default function App() {
                         <PlayChatChrome
                             worldName={worldName}
                             worldConfig={worldConfig}
-                            characters={characters}
-                            scene={scene}
+                characters={characters}
+                scene={scene}
                             userChar={userChar}
                             turnCount={turnCount}
                             patchCharacter={patchCharacter}
@@ -1276,17 +1280,17 @@ export default function App() {
                             setFontMode={setFontMode}
                             viewMode={viewMode}
                             setViewMode={setViewMode}
-                            isMuted={isMuted}
-                            setIsMuted={setIsMuted}
-                            tracks={tracks}
-                            currentTrack={currentTrack}
-                            setCurrentTrack={setCurrentTrack}
-                            isDemoMode={isDemoMode}
+                isMuted={isMuted}
+                setIsMuted={setIsMuted}
+                tracks={tracks}
+                currentTrack={currentTrack}
+                setCurrentTrack={setCurrentTrack}
+                isDemoMode={isDemoMode}
                             turnLog={turnLog}
                             eventLog={eventLog}
                             worldState={worldState}
                             turns={turns}
-                            sessionId={sessionId}
+                sessionId={sessionId}
                             onMemoryHoverEngineTurn={jumpToEngineTurn}
                             savedSessions={savedSessions}
                             loadSession={loadSession}
@@ -1337,7 +1341,7 @@ export default function App() {
                                                           startChapter={startChapter}
                                                           characters={characters}
                                                       />
-                                                  </div>
+            </div>
                                               ))
                                             : turns.map((t, i) => (
                                                   <div
@@ -1360,10 +1364,10 @@ export default function App() {
                                         {turns.length > 0 && loading && (
                                             <div className="play-loading-overlay" aria-live="polite">
                                                 <AnalystPulse active centered />
-                                            </div>
-                                        )}
-                                    </div>
-                                    <div className="input-zone">
+                        </div>
+                    )}
+                </div>
+                <div className="input-zone">
                                         {input.startsWith('/') && filteredCommands.length > 0 && (
                                             <div ref={commandMenuRef} className="command-autocomplete">
                                                 {filteredCommands.map((cmd, i) => (
@@ -1429,12 +1433,12 @@ export default function App() {
                                                     <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" strokeLinecap="round" strokeLinejoin="round" />
                                                 </svg>
                                             </PrimaryButton>
-                                        </form>
-                                    </div>
-                                </div>
+                    </form>
+                </div>
+            </div>
                             }
                         />
-                    </div>
+            </div>
 
                     <div
                         className="play-panel play-panel--advanced"
@@ -1447,13 +1451,13 @@ export default function App() {
                             apiBase={API_BASE}
                             diagnostics={lastDiagnostics}
                             turns={turns}
-                            eventLog={eventLog}
+                eventLog={eventLog}
                             loading={loading}
                             scene={scene}
                             apiStatus={apiStatus}
                             sessionId={sessionId}
-                            onExport={() => exportSession()}
-                            onSyncProgression={syncProgression}
+                onExport={() => exportSession()}
+                onSyncProgression={syncProgression}
                             onNewSimulation={newSimulation}
                             tokenEconomyPreset={tokenEconomyPreset}
                             setTokenEconomyPreset={setTokenEconomyPreset}
@@ -1471,6 +1475,7 @@ export default function App() {
                     </div>
                 </div>
             </div>
+            )}
         </div>
     );
 }

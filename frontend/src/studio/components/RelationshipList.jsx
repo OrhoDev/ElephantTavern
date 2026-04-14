@@ -1,3 +1,8 @@
+const COMMON_PREDICATES = [
+    'friend', 'enemy', 'rival', 'sibling', 'parent', 'child', 
+    'lover', 'mentor', 'student', 'boss', 'employee', 'ally'
+];
+
 export default function RelationshipList({
     subjectName,
     triples,
@@ -47,7 +52,8 @@ export default function RelationshipList({
                             className="et-studio-input et-studio-input--sm"
                             value={row.predicate}
                             onChange={(e) => update(i, 'predicate', e.target.value)}
-                            list={`rel-pred-${i}`}
+                            list="studio-predicates"
+                            placeholder="e.g. friend"
                         />
                         <input
                             type="text"
@@ -55,6 +61,7 @@ export default function RelationshipList({
                             value={row.object}
                             onChange={(e) => update(i, 'object', e.target.value)}
                             list="studio-entity-names"
+                            placeholder="Name"
                         />
                         <button type="button" className="et-studio-icon-btn" onClick={() => remove(i)}>
                             ×
@@ -63,6 +70,11 @@ export default function RelationshipList({
                     ))}
                 </ul>
             </div>
+            <datalist id="studio-predicates">
+                {COMMON_PREDICATES.map((p) => (
+                    <option key={p} value={p} />
+                ))}
+            </datalist>
             <datalist id="studio-entity-names">
                 {(otherNames || []).map((n) => (
                     <option key={n} value={n} />

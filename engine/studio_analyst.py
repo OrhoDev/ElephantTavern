@@ -236,3 +236,45 @@ Rules:
         empty["suggested_techniques"] = trows
 
     return empty
+
+
+def run_technique_analyst(description: str, *, api_key_override: Optional[str] = None) -> Dict[str, Any]:
+    """Extract structured technique fields from a free-text description."""
+    tier = resolve_studio_tier(api_key_override)
+    empty: Dict[str, Any] = {"name": "", "cost": "", "requirements": "", "tags": []}
+    if tier == "C":
+        return empty
+
+    system = """You are a technique extraction system for a roleplay engine.
+Return JSON only, no markdown fences, no commentary."""
+
+    user = f'''Given this technique description:
+"{(description or "")[:6000]}"
+
+Extract technique data. Return JSON only:
+{{
+  "name": "...",
+  "cost": "...",
+  "requirements": "...",
+  "tags": ["..."]
+}}'''
+
+    raw = ""
+    if tier == "A":
+        raw = _ask_groq(system, user, max_tokens=512, api_key_override=api_key_override)
+    else:
+        raw = _ask_ollama(system, user[:4000], max_tokens=400)
+
+    parsed = _parse_json_response(raw)
+    if not parsed:
+        return empty
+
+    out = dict(empty)
+    for k in ("name", "cost", "requirements"):
+        v = parsed.get(k)
+        if v is not None and str(v).strip():
+            out[k] = str(v).strip()
+    tags = parsed.get("tags")
+    if isinstance(tags, list):
+        out["tags"] = [str(t).strip() for t in tags if str(t).strip()]
+    return out

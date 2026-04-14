@@ -202,6 +202,19 @@
       box-sizing: border-box;
   }
 
+  /* Studio / Settings when embedded under global nav during an active play session */
+  .app-shell--play .et-play-nav-fill {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      z-index: 1;
+      overflow: hidden;
+      background: var(--bg);
+  }
+
   .et-nav-view {
       flex: 1;
       min-height: calc(100vh - var(--nav-height));
@@ -227,8 +240,9 @@
       text-transform: lowercase;
   }
 
-  /* Settings (setup shell): AdvancedPanel — match play Advanced look + scroll */
-  .app-shell--setup .et-settings-advanced {
+  /* Settings (global nav): AdvancedPanel — match play Advanced look + scroll */
+  .app-shell--setup .et-settings-advanced,
+  .app-shell--play .et-settings-advanced {
       flex: 1;
       min-height: 0;
       display: flex;
@@ -238,7 +252,8 @@
     background: var(--bg);
   }
 
-  .app-shell--setup .et-settings-advanced .adv-screen {
+  .app-shell--setup .et-settings-advanced .adv-screen,
+  .app-shell--play .et-settings-advanced .adv-screen {
       flex: 1;
       min-height: 0;
     background: var(--bg);

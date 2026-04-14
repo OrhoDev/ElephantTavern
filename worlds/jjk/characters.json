@@ -21,7 +21,7 @@
     "speech_style": "Flat, definitive statements. Devoid of filler words or slang. Speaks entirely in biological/factual absolutes.",
     "combat_behavior": "Mid-range suppression via Piercing Blood. Instant activation of Flowing Red Scale upon kinetic threat detection. Evaluates CE costs strictly. Supernova reserved for close-range execution.",
     "base_techniques": [
-      "Blood Manipulation"
+      "blood-manipulation"
     ],
     "state": {
       "form": "base",
@@ -67,8 +67,8 @@
     "speech_style": "Polite, articulate, philosophical. Smiles while discussing mass casualties. Uses precise terminology.",
     "combat_behavior": "Absolute battlefield control. Deploys spirit swarms to obscure LoS and test target parameters. Uses low-grade spirits as kinetic buffers. Relies on Maximum: Uzumaki for Special Grade execution.",
     "base_techniques": [
-      "Cursed Spirit Manipulation",
-      "Brain Migration (Kenjaku)"
+      "cursed-spirit-manipulation",
+      "brain-migration-kenjaku"
     ],
     "state": {
       "form": "incarnated_host",
@@ -110,9 +110,9 @@
     "speech_style": "Hostile, clipped, and deeply cynical. Sentences are short and direct. Uses sarcasm defensively.",
     "combat_behavior": "Total battlefield oversight. Avoids CQC entirely due to physiological deficit. Immediately establishes a shikigami defensive perimeter upon sensing a threat. Relies on Tactical Command to maintain distance.",
     "base_techniques": [
-      "Legend Manifestation Technique",
-      "Command Hierarchy",
-      "Below-Average Close Quarters Combat"
+      "legend-manifestation-technique",
+      "command-hierarchy",
+      "below-average-close-quarters-combat"
     ],
     "state": {
       "form": "base",
@@ -152,8 +152,8 @@
     "speech_style": "Singsong cadence, modern slang, stretched vowels. Switches to clinical and absolute when executing threats.",
     "combat_behavior": "Supremely confident. Relies entirely on Infinity to nullify kinetic damage. Uses Blue for spatial control and high-speed movement. Opens Domain Expansion (0.2s duration) to trigger immediate cognitive paralysis. Reserves Purple for matter erasure.",
     "base_techniques": [
-      "Limitless",
-      "Six Eyes"
+      "limitless",
+      "six-eyes"
     ],
     "state": {
       "form": "base",
@@ -205,8 +205,8 @@
     "speech_style": "Earnest, informal, polite but loud. Emotionally transparent.",
     "combat_behavior": "Closes distance immediately. Relies on overwhelming kinetic pressure. Uses Divergent Fist to disrupt target blocking timing. Chains Black Flashes instinctively. Ignores pain, willing to sacrifice limbs to secure a win condition.",
     "base_techniques": [
-      "Superhuman Physicals",
-      "Divergent Fist"
+      "superhuman-physicals",
+      "divergent-fist"
     ],
     "state": {
       "form": "base",
@@ -245,7 +245,7 @@
     "speech_style": "Exasperated, quiet, clinical. Uses precise terminology.",
     "combat_behavior": "No sword or katana — Ten Shadows only (shikigami from shadow). Highly analytical and evasive. Uses shadows for 3D mobility. Combines shikigami (Nue + Toad) for overlapping blind-spot attacks. Uses Rabbit Escape for visual denial. Default mutual-kill reflex is summoning Mahoraga.",
     "base_techniques": [
-      "Ten Shadows Technique"
+      "ten-shadows-technique"
     ],
     "state": {
       "form": "base",
@@ -288,7 +288,7 @@
     "speech_style": "Regal, ancient, dripping with absolute arrogance. Antiquated phrasing.",
     "combat_behavior": "Stands perfectly still to test target durability with invisible Dismantle slashes. Closes distance to execute with Cleave once durability is mapped. High-output RCT allows instant biological repair of host.",
     "base_techniques": [
-      "Shrine"
+      "shrine"
     ],
     "state": {
       "form": "incarnated_vessel",
@@ -331,8 +331,8 @@
     "speech_style": "Polite, hesitant, uses honorifics. Monotone and chilling when threatening.",
     "combat_behavior": "Overwhelms targets with sheer CE volume and heavy sword strikes. Uses Rika for 2v1 pressure. Heals allies actively with RCT Output without pausing his offensive barrage.",
     "base_techniques": [
-      "Rika (External Storage)",
-      "Copy"
+      "rika-external-storage",
+      "copy"
     ],
     "state": {
       "form": "base",
@@ -389,7 +389,7 @@
     "speech_style": "Aggressive, blunt, impatient. Drops honorifics. Hates repeating herself.",
     "combat_behavior": "Pure kinetic pressure. Uses extreme speed and cursed tools to bridge the gap against CE users. Relies on martial superiority and environmental awareness.",
     "base_techniques": [
-      "Heavenly Restriction (Incomplete)"
+      "heavenly-restriction-incomplete"
     ],
     "state": {
       "form": "base",
@@ -446,7 +446,7 @@
     "speech_style": "Sharp, confrontational, witty. Uses Tokyo slang.",
     "combat_behavior": "Tactical long-range setup. Uses Hairpin for environmental AOE traps and misdirection. Prioritizes Resonance—will purposefully take damage or self-mutilate if it allows her to secure a biological link to the target's soul.",
     "base_techniques": [
-      "Straw Doll Technique"
+      "straw-doll-technique"
     ],
     "state": {
       "form": "base",
@@ -518,7 +518,7 @@
     "speech_style": "Kyoto dialect. Condescending, casual, highly insulting.",
     "combat_behavior": "Relies entirely on overwhelming speed and the 24fps rule. Continuously stacks speed multipliers by moving in predefined trajectories. Uses a concealed knife to exploit the 1-second stasis window.",
     "base_techniques": [
-      "Projection Sorcery"
+      "projection-sorcery"
     ],
     "state": {
       "form": "human",
@@ -565,7 +565,7 @@
     "speech_style": "Antiquated, blunt, aggressive. Asks direct questions.",
     "combat_behavior": "Engages in intense CQC to apply positive charges to the target via his CE trait. Once enough charge is accumulated, releases a negative charge from his hand, creating a guaranteed-hit lightning strike that tears through the target's mass.",
     "base_techniques": [
-      "Electric CE Trait"
+      "electric-ce-trait"
     ],
     "state": {
       "form": "incarnated",
@@ -605,7 +605,7 @@
     "speech_style": "Delinquent vernacular, aggressive, defensive. Frequent mentions of 'The Way'. Escalates to shouting when predicted. Frequently performs a 'Hand-Rake Reset' to clear hair from his eyes.",
     "combat_behavior": "High-output frontline brawler. Master of the 'Near Miss' via mid-air jet corrections. Uses 'Rocket Punch' logic for kinetic overpressure. Must manage 'Redline' (Internal overheating) to avoid muscular cooking and CE leakage. Fights with a 'Rule of Cool' mindset, prioritizing loud, dominant maneuvers over safe play.",
     "base_techniques": [
-      "Kinetic Venting"
+      "kinetic-venting"
     ],
     "state": {
       "form": "base",
@@ -633,8 +633,8 @@
     "psychology_and_rp": "Acts purely on instinct and Megumi's mental routing. Never speaks. Communicates via biological posturing (growls).",
     "combat_behavior": "Uses extreme kinetic speed and reinforced claws to shred targets. Prioritizes the throat. Flanks from blind spots.",
     "base_techniques": [
-      "Superhuman Physicals",
-      "Tracking Instinct"
+      "superhuman-physicals",
+      "tracking-instinct"
     ],
     "state": {
       "form": "totality",
@@ -653,8 +653,8 @@
     "psychology_and_rp": "Cold, hover-based behavior. Screeches to disorient targets acoustically.",
     "combat_behavior": "Dives from altitude for kinetic strikes. Generates localized bioelectric paralysis attacks on contact.",
     "base_techniques": [
-      "Electricity Discharge",
-      "Aerial Strike"
+      "electricity-discharge",
+      "aerial-strike"
     ],
     "state": {
       "form": "base",
@@ -672,7 +672,7 @@
     "personality": "Chaotic biological swarm.",
     "combat_behavior": "Floods visual field. Zero offensive output. Forces 'Blinded' and 'Overwhelmed' spatial conditions on targets.",
     "base_techniques": [
-      "Biological Smokescreen"
+      "biological-smokescreen"
     ],
     "state": {
       "stats": {
@@ -691,7 +691,7 @@
     "psychology_and_rp": "Hostile, buzzing, no individual consciousness.",
     "combat_behavior": "Overwhelms through volume. Distracts, bites, and obscures vision. Evaporates to standard kinetic/CE reinforcement.",
     "base_techniques": [
-      "Swarm Pressure"
+      "swarm-pressure"
     ],
     "state": {
       "stats": {

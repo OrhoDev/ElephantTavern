@@ -46,7 +46,8 @@
   }
 
   body[data-font-mode="neutral"],
-  body[data-font-mode="readable"] {
+  body[data-font-mode="readable"],
+  body[data-font-mode="jjk"] {
       --font-body-manga: var(--font-ui);
       --font-caption-manga: var(--font-ui);
       --font-heading-manga: var(--font-ui);

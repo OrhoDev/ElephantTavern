@@ -445,9 +445,6 @@ export default function PlayChatChrome({
                                         <span className="wing-turn-pill font-mono">T{turnCount}</span>
                                         {isDemoMode && <span className="hud-demo-pill">demo</span>}
                                     </div>
-                                    <p className="wing-hint">
-                                        NPCs and other cast in the scene (engine truth). Your character is in the Player drawer.
-                                    </p>
                                     <div className="wing-char-stack">
                                         {rosterWithoutPlayer.length === 0 && (
                                             <p className="hud-no-chars">No other characters in view yet.</p>
@@ -562,7 +559,6 @@ export default function PlayChatChrome({
                                 <>
                                     <div className="wing-sessions-block">
                                         <div className="wing-subhead">Saved sessions</div>
-                                        <p className="wing-hint">Load a timeline from SQLite. Export/import lives in Advanced → Session.</p>
                                         <ul className="wing-session-list">
                                             {(savedSessions || []).slice(0, 40).map((s) => (
                                                 <li key={s.session_id} className="wing-session-row">
@@ -587,15 +583,6 @@ export default function PlayChatChrome({
                                                 </li>
                                             ))}
                                         </ul>
-                                    </div>
-                                    <div className="wing-branches-block">
-                                        <div className="wing-subhead">Alternate branches</div>
-                                        <p className="wing-muted">
-                                            Branching timelines are not stored separately yet — use saved sessions as forks. Chrono:{' '}
-                                            {chronoState?.enabled
-                                                ? `Day ${chronoState.day} · ${String(Math.floor((chronoState.minutes || 0) / 60)).padStart(2, '0')}:${String((chronoState.minutes || 0) % 60).padStart(2, '0')}`
-                                                : 'off'}
-                                        </p>
                                     </div>
                                     <HistoryPanel
                                         isOpen
@@ -655,15 +642,12 @@ export default function PlayChatChrome({
                                     {setPlayBackgroundDataUrl && (
                                         <div className="wing-bg-panel">
                                             <div className="hud-audio-label">Stage background</div>
-                                            <p className="wing-muted wing-bg-hint">
-                                                Full-screen image behind the glass UI. Saved in this browser only (large files may not
-                                                persist).
-                                            </p>
                                             <input
                                                 ref={bgFileRef}
                                                 type="file"
                                                 accept="image/*"
                                                 className="wing-bg-file-input"
+                                                style={{ display: 'none' }}
                                                 aria-label="Choose background image"
                                                 onChange={(e) => {
                                                     const f = e.target.files?.[0];
@@ -725,11 +709,6 @@ export default function PlayChatChrome({
                                     {!player && <p className="wing-muted">No player character in scene.</p>}
                                     {player && (
                                         <>
-                                            <p className="wing-hint">
-                                                {directStatEdit && patchCharacter
-                                                    ? 'God-mode: click bar values to edit. Same card as roster.'
-                                                    : 'Enable direct stat editing in Advanced → Preferences to edit bars.'}
-                                            </p>
                                             <CharacterCard
                                                 character={player}
                                                 resourceConfig={fallbackResources}
@@ -786,10 +765,6 @@ export default function PlayChatChrome({
                             )}
                             {rightWingTab === 'memory' && (
                                 <>
-                                    <p className="wing-hint">
-                                        Fact-shaped view of state, events, and conditions that feed the prompt builder (same source as
-                                        Advanced trace).
-                                    </p>
                                     <div className="wing-triple-feed font-mono" ref={pulseRef} tabIndex={0}>
                                         {triples.map((t) => (
                                             <div key={t.id} className="wing-triple-row">
@@ -803,10 +778,6 @@ export default function PlayChatChrome({
                             )}
                             {rightWingTab === 'settings' && (
                                 <>
-                                    <p className="wing-hint">
-                                        Groq chat/completions. Values apply on the next turn. Keys stay in this Python process only
-                                        (local use).
-                                    </p>
                                     <label className="wing-set-label">Groq API key</label>
                                     <div className="wing-key-row">
                                         <input
@@ -893,9 +864,6 @@ export default function PlayChatChrome({
                                         Mode: <strong className="font-mono">{playMode}</strong> · Token economy:{' '}
                                         <strong className="font-mono">{tokenEconomyPreset}</strong>
                                     </p>
-                                    <GhostButton type="button" className="wing-btn wing-btn--ghost" onClick={() => setPlayTopTab('advanced')}>
-                                        Open Advanced tab
-                                    </GhostButton>
                                 </>
                             )}
                         </div>

@@ -14,6 +14,8 @@ export default function StudioSidebar({
     onNewCharacter,
     onNewPersona,
     onNewWorld,
+    onNewTechnique,
+    onNewTrack,
 }) {
     const sortedChars = [...(characters || [])].sort((a, b) =>
         String(b.last_modified || '').localeCompare(String(a.last_modified || '')),
@@ -33,6 +35,12 @@ export default function StudioSidebar({
                 </GhostButton>
                 <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewWorld}>
                     + New world
+                </GhostButton>
+                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewTechnique}>
+                    + New technique
+                </GhostButton>
+                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewTrack}>
+                    + New track
                 </GhostButton>
             </div>
 
@@ -110,6 +118,22 @@ export default function StudioSidebar({
                         </ul>
                     </SpringScrollList>
                 ) : null}
+
+                <GhostButton
+                    type="button"
+                    className={`et-studio-nav-h ${section === 'techniques' ? 'active' : ''}`}
+                    onClick={() => onSection('techniques')}
+                >
+                    TECHNIQUES
+                </GhostButton>
+
+                <GhostButton
+                    type="button"
+                    className={`et-studio-nav-h ${section === 'tracks' ? 'active' : ''}`}
+                    onClick={() => onSection('tracks')}
+                >
+                    TRACKS
+                </GhostButton>
             </nav>
         </aside>
     );

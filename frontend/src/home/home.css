@@ -74,7 +74,7 @@
       width: 100%;
       height: 100%;
       display: grid;
-    grid-template-columns: minmax(220px, 52%) minmax(220px, 1fr);
+    grid-template-columns: minmax(180px, 45%) minmax(180px, 1fr);
       align-items: stretch;
       gap: 1.1rem;
       padding: 0;
@@ -94,8 +94,10 @@
   .et-home-deck__resume-image {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
+      object-position: center;
       display: block;
+      border-radius: 0;
   }
 
   .et-home-deck__resume-image--fallback {

@@ -1,7 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { animated, useSpring, useTrail } from '@react-spring/web';
 import GhostButton from '../../components/ui/GhostButton';
-import SpringScrollList from '../../components/ui/SpringScrollList';
 import { SPRING_SNAPPY } from '../../springs';
 
 export default function TechniqueList({ techniques, onChange, suggestionChips, onAddSuggestion, onDismissSuggestion }) {
@@ -108,7 +107,7 @@ export default function TechniqueList({ techniques, onChange, suggestionChips, o
                 </div>
             ) : null}
 
-            <SpringScrollList axis="y" className="et-studio-nav-scroll et-studio-nav-scroll--in-pane et-studio-nav-scroll--spring">
+            <div className="et-studio-nav-scroll et-studio-nav-scroll--in-pane et-studio-nav-scroll--native-hide-bar">
                 <ul className="et-studio-tech-list">
                     {filteredNames.map((name) => (
                         <TechniqueRow
@@ -133,7 +132,7 @@ export default function TechniqueList({ techniques, onChange, suggestionChips, o
                         <li className="et-studio-muted">No techniques match this search.</li>
                     ) : null}
                 </ul>
-            </SpringScrollList>
+            </div>
             <GhostButton type="button" className="et-studio-btn et-studio-btn--ghost" onClick={addBlank}>
                 + Add technique
             </GhostButton>

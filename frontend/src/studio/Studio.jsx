@@ -3,8 +3,20 @@ import { useCallback, useEffect, useState } from 'react';
 import StudioSidebar from './StudioSidebar';
 import CharacterEditor from './CharacterEditor';
 import WorldEditor from './WorldEditor';
+import TechniqueLibrary from './TechniqueLibrary';
+import TrackLibrary from './TrackLibrary';
+import TechniqueModal from './components/TechniqueModal';
+import TrackModal from './components/TrackModal';
 
-export default function Studio({ apiBase, forgeIntent, onClearForgeIntent, openTarget, onClearOpenTarget }) {
+export default function Studio({
+    apiBase,
+    forgeIntent,
+    onClearForgeIntent,
+    openTarget,
+    onClearOpenTarget,
+    /** When set and present in `worlds`, used for forge Technique/Track instead of first non-standalone. */
+    preferredWorldId = null,
+}) {
     const base = apiBase.replace(/\/$/, '');
     const [section, setSection] = useState('characters');
     const [selectedKey, setSelectedKey] = useState(null);
@@ -17,6 +29,9 @@ export default function Studio({ apiBase, forgeIntent, onClearForgeIntent, openT
     const [worlds, setWorlds] = useState([]);
     const [dirty, setDirty] = useState(false);
     const [focusTechniquesToken, setFocusTechniquesToken] = useState(0);
+    const [focusTracksToken, setFocusTracksToken] = useState(0);
+    const [modalTarget, setModalTarget] = useState(null);
+    const [refreshToken, setRefreshToken] = useState(0);
 
     const refreshLists = useCallback(async () => {
         try {
@@ -59,19 +74,30 @@ export default function Studio({ apiBase, forgeIntent, onClearForgeIntent, openT
             setWorldPick(null);
             setSelectedKey(null);
         } else if (forgeIntent === 'technique') {
-            const targetWorld = worlds.find((w) => w !== 'standalone') || worlds[0] || null;
-            setSection('worlds');
-            if (targetWorld) {
-                setWorldPick(targetWorld);
-                setSelectedKey(`w:${targetWorld}`);
-                setFocusTechniquesToken((n) => n + 1);
-            } else {
-                setWorldPick(null);
-                setSelectedKey(null);
-            }
+            const targetWorld =
+                (preferredWorldId && worlds.includes(preferredWorldId) ? preferredWorldId : null) ||
+                worlds.find((w) => w !== 'standalone') ||
+                worlds[0] ||
+                null;
+            setSection('techniques');
+            setModalTarget({ type: 'technique', existing: null, linkContext: targetWorld ? { worldId: targetWorld } : null });
+            setSelectedKey(null);
+            setWorldPick(null);
+            setCharPick(null);
+        } else if (forgeIntent === 'track') {
+            const targetWorld =
+                (preferredWorldId && worlds.includes(preferredWorldId) ? preferredWorldId : null) ||
+                worlds.find((w) => w !== 'standalone') ||
+                worlds[0] ||
+                null;
+            setSection('tracks');
+            setModalTarget({ type: 'track', existing: null, linkContext: targetWorld ? { worldId: targetWorld } : null });
+            setSelectedKey(null);
+            setWorldPick(null);
+            setCharPick(null);
         }
         onClearForgeIntent?.();
-    }, [forgeIntent, onClearForgeIntent, worlds]);
+    }, [forgeIntent, onClearForgeIntent, worlds, preferredWorldId]);
 
     useEffect(() => {
         if (!openTarget) return;
@@ -173,6 +199,24 @@ export default function Studio({ apiBase, forgeIntent, onClearForgeIntent, openT
         onSelectWorld(j.world || slug.trim().toLowerCase());
     };
 
+    const onNewTechnique = () => {
+        const targetWorld = worlds.find((w) => w !== 'standalone') || worlds[0] || null;
+        setSection('techniques');
+        setModalTarget({ type: 'technique', existing: null, linkContext: targetWorld ? { worldId: targetWorld } : null });
+        setSelectedKey(null);
+        setWorldPick(null);
+        setCharPick(null);
+    };
+
+    const onNewTrack = () => {
+        const targetWorld = worlds.find((w) => w !== 'standalone') || worlds[0] || null;
+        setSection('tracks');
+        setModalTarget({ type: 'track', existing: null, linkContext: targetWorld ? { worldId: targetWorld } : null });
+        setSelectedKey(null);
+        setWorldPick(null);
+        setCharPick(null);
+    };
+
     let main = (
         <div className="et-studio-empty">
             <p>Select a character or world to edit.</p>
@@ -208,8 +252,21 @@ export default function Studio({ apiBase, forgeIntent, onClearForgeIntent, openT
                 onDirtyChange={setDirty}
                 onSchemaSaved={() => refreshLists()}
                 focusTechniquesToken={focusTechniquesToken}
+                focusTracksToken={focusTracksToken}
             />
         );
+    } else if (section === 'techniques') {
+        const handleOpenParams = (type, existing = null) => {
+            const targetWorld = worlds.find((w) => w !== 'standalone') || worlds[0] || null;
+            setModalTarget({ type, existing, linkContext: targetWorld ? { worldId: targetWorld } : null });
+        };
+        main = <TechniqueLibrary apiBase={apiBase} onOpenModal={(t, existing) => handleOpenParams(t, existing)} onRefreshToken={refreshToken} />;
+    } else if (section === 'tracks') {
+        const handleOpenParams = (type, existing = null) => {
+            const targetWorld = worlds.find((w) => w !== 'standalone') || worlds[0] || null;
+            setModalTarget({ type, existing, linkContext: targetWorld ? { worldId: targetWorld } : null });
+        };
+        main = <TrackLibrary apiBase={apiBase} onOpenModal={(t, existing) => handleOpenParams(t, existing)} onRefreshToken={refreshToken} />;
     }
 
     return (
@@ -232,8 +289,31 @@ export default function Studio({ apiBase, forgeIntent, onClearForgeIntent, openT
                 onNewCharacter={onNewCharacter}
                 onNewPersona={onNewPersona}
                 onNewWorld={onNewWorld}
+                onNewTechnique={onNewTechnique}
+                onNewTrack={onNewTrack}
             />
             <main className="et-studio-main">{main}</main>
+
+            {modalTarget?.type === 'technique' && (
+                <TechniqueModal
+                    key={modalTarget.existing?.id || 'new'}
+                    apiBase={apiBase}
+                    existing={modalTarget.existing}
+                    linkContext={modalTarget.linkContext}
+                    onClose={() => setModalTarget(null)}
+                    onCreated={() => setRefreshToken((n) => n + 1)}
+                />
+            )}
+            {modalTarget?.type === 'track' && (
+                <TrackModal
+                    key={modalTarget.existing?.id || 'new'}
+                    apiBase={apiBase}
+                    existing={modalTarget.existing}
+                    linkContext={modalTarget.linkContext}
+                    onClose={() => setModalTarget(null)}
+                    onCreated={() => setRefreshToken((n) => n + 1)}
+                />
+            )}
         </div>
     );
 }

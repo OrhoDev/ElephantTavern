@@ -53,6 +53,17 @@ def _migrate_legacy_saves_to_sqlite():
         print(f"[memory] schema init: {ex}")
 
 
+@app.on_event("startup")
+def _migrate_library():
+    try:
+        from engine.library_ops import ensure_library, run_library_migration
+
+        ensure_library()
+        run_library_migration()
+    except Exception as ex:
+        print(f"[library] migration error: {ex}")
+
+
 # Allow frontend to talk to backend
 app.add_middleware(
     CORSMiddleware,
@@ -286,6 +297,12 @@ class StudioWorldSaveBody(BaseModel):
     world_id: str
     lore_chunks: List[str] = []
     name: Optional[str] = None
+
+
+class StudioWorldTrackMetaBody(BaseModel):
+    world_id: str
+    filename: str
+    mood_tags: List[str] = []
 
 
 class StudioCharacterSaveBody(BaseModel):
@@ -1409,6 +1426,63 @@ def studio_world_save(body: StudioWorldSaveBody):
     return {"status": "saved"}
 
 
+@app.post("/api/studio/world/track/upload")
+async def studio_world_track_upload(
+    file: UploadFile = File(...),
+    world_id: str = Form(...),
+):
+    from engine.studio_ops import mark_studio_dirty_if_active, sanitize_track_filename, world_exists, write_world_track_file
+
+    w = (world_id or "").strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    raw_name = file.filename or "track.mp3"
+    safe, err = sanitize_track_filename(raw_name)
+    if err or not safe:
+        raise HTTPException(status_code=400, detail=err or "invalid filename")
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Empty file")
+    if len(raw) > 80 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large (max 80MB)")
+    try:
+        write_world_track_file(w, safe, raw)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "ok", "filename": safe}
+
+
+@app.delete("/api/studio/world/track")
+def studio_world_track_delete(world_id: str, filename: str):
+    from engine.studio_ops import delete_world_track_file, mark_studio_dirty_if_active, world_exists
+
+    w = (world_id or "").strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    if not delete_world_track_file(w, filename):
+        raise HTTPException(status_code=404, detail="Track not found")
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "deleted"}
+
+
+@app.post("/api/studio/world/track/metadata")
+def studio_world_track_metadata(body: StudioWorldTrackMetaBody):
+    from engine.studio_ops import mark_studio_dirty_if_active, set_track_mood_tags, world_exists
+
+    w = (body.world_id or "").strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    try:
+        set_track_mood_tags(w, body.filename, list(body.mood_tags or []))
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Track not found") from None
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "ok"}
+
+
 @app.get("/api/studio/world/{world_id}")
 def studio_get_world(world_id: str):
     from engine.studio_ops import studio_world_payload, world_exists
@@ -1420,3 +1494,167 @@ def studio_get_world(world_id: str):
         return studio_world_payload(w)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="World not found")
+
+
+# ══ GLOBAL LIBRARY ENDPOINTS ══════════════════════════════════════════════
+
+class LibraryTechniqueBody(BaseModel):
+    name: str
+    description: str = ""
+    cost: str = ""
+    requirements: str = ""
+    tags: List[str] = []
+
+
+class LibraryTechniquePatchBody(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    cost: Optional[str] = None
+    requirements: Optional[str] = None
+    tags: Optional[List[str]] = None
+
+
+class LibraryLinkBody(BaseModel):
+    world_id: Optional[str] = None
+    char_id: Optional[str] = None
+    char_world: Optional[str] = None
+
+
+class LibraryTrackPatchBody(BaseModel):
+    name: Optional[str] = None
+    tags: Optional[List[str]] = None
+
+
+class StudioAnalystTechniqueBody(BaseModel):
+    description: str = ""
+
+
+@app.get("/api/library/techniques")
+def library_list_techniques():
+    from engine.library_ops import list_techniques
+    return list_techniques()
+
+
+@app.post("/api/library/techniques")
+def library_create_technique(body: LibraryTechniqueBody):
+    from engine.library_ops import create_technique
+    try:
+        return create_technique(body.model_dump())
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.patch("/api/library/techniques/{technique_id}")
+def library_update_technique(technique_id: str, body: LibraryTechniquePatchBody):
+    from engine.library_ops import update_technique
+    try:
+        return update_technique(technique_id, body.model_dump(exclude_none=True))
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.delete("/api/library/techniques/{technique_id}")
+def library_delete_technique(technique_id: str, force: bool = False):
+    from engine.library_ops import delete_technique
+    try:
+        return delete_technique(technique_id, force=force)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/library/techniques/{technique_id}/link")
+def library_link_technique(technique_id: str, body: LibraryLinkBody):
+    from engine.library_ops import link_technique
+    try:
+        return link_technique(
+            technique_id,
+            world_id=(body.world_id or "").strip().lower() or None,
+            char_id=(body.char_id or "").strip() or None,
+            char_world=(body.char_world or "").strip().lower() or None,
+        )
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/library/techniques/{technique_id}/unlink")
+def library_unlink_technique(technique_id: str, body: LibraryLinkBody):
+    from engine.library_ops import unlink_technique
+    try:
+        return unlink_technique(
+            technique_id,
+            world_id=(body.world_id or "").strip().lower() or None,
+            char_id=(body.char_id or "").strip() or None,
+            char_world=(body.char_world or "").strip().lower() or None,
+        )
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/library/tracks")
+def library_list_tracks():
+    from engine.library_ops import list_tracks
+    return list_tracks()
+
+
+@app.post("/api/library/tracks")
+async def library_create_track(
+    file: UploadFile = File(...),
+    name: str = Form(...),
+    tags: str = Form(""),
+):
+    from engine.library_ops import create_track
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Empty audio file")
+    if len(raw) > 80 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large (max 80MB)")
+    tag_list = [t.strip() for t in (tags or "").split(",") if t.strip()]
+    try:
+        return create_track(name, raw, file.filename or "track.mp3", tag_list)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.patch("/api/library/tracks/{track_id}")
+def library_update_track(track_id: str, body: LibraryTrackPatchBody):
+    from engine.library_ops import update_track
+    try:
+        return update_track(track_id, body.model_dump(exclude_none=True))
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.delete("/api/library/tracks/{track_id}")
+def library_delete_track(track_id: str, force: bool = False):
+    from engine.library_ops import delete_track
+    try:
+        return delete_track(track_id, force=force)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/library/tracks/{track_id}/link")
+def library_link_track(track_id: str, body: LibraryLinkBody):
+    from engine.library_ops import link_track
+    try:
+        return link_track(track_id, world_id=(body.world_id or "").strip().lower() or None)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/library/tracks/{track_id}/unlink")
+def library_unlink_track(track_id: str, body: LibraryLinkBody):
+    from engine.library_ops import unlink_track
+    try:
+        return unlink_track(track_id, world_id=(body.world_id or "").strip().lower() or None)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/studio/analyst/technique")
+def studio_analyst_technique(body: StudioAnalystTechniqueBody):
+    """Use AI to extract structured technique fields from a description."""
+    from engine.studio_analyst import run_technique_analyst
+
+    api_key = _studio_groq_override()
+    return run_technique_analyst(body.description or "", api_key_override=api_key)

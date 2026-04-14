@@ -3,6 +3,8 @@ import NarrativeSeed from './components/NarrativeSeed';
 import PortraitUpload from './components/PortraitUpload';
 import WorldFields from './components/WorldFields';
 import RelationshipList from './components/RelationshipList';
+import EntityCombobox from '../components/ui/EntityCombobox';
+import GhostButton from '../components/ui/GhostButton';
 
 function slugify(name) {
     return (name || '')
@@ -30,6 +32,7 @@ function emptyCharacter() {
         portrait: '',
         world_fields: {},
         relationship_triples: [],
+        base_techniques: [],
         _base: null,
     };
 }
@@ -125,6 +128,7 @@ export default function CharacterEditor({
             mes_example: c.mes_example || c.example_dialogue || '',
             portrait: c.portrait || '',
             world_fields: typeof c.world_fields === 'object' && c.world_fields ? c.world_fields : {},
+            base_techniques: Array.isArray(c.base_techniques) ? c.base_techniques : [],
             relationship_triples:
                 Array.isArray(c.relationship_triples) && c.relationship_triples.length
                     ? c.relationship_triples.map((t) => ({ predicate: t.predicate || '', object: t.object || '' }))
@@ -248,6 +252,7 @@ export default function CharacterEditor({
             speech_style: char.speech_style || 'Natural speech.',
             psychology_and_rp: char.personality || 'Not specified.',
             portrait: char.portrait || base.portrait,
+            base_techniques: char.base_techniques || [],
             first_message: char.first_message || undefined,
             mes_example: char.mes_example || undefined,
             example_dialogue: char.mes_example || undefined,
@@ -458,6 +463,46 @@ export default function CharacterEditor({
                             onChange={(wf) => setChar((c) => ({ ...c, world_fields: wf }))}
                         />
 
+                        <div className="et-studio-section mt-4 mb-2">
+                            <h3 className="et-studio-h3 mb-2">Techniques</h3>
+                            <p className="et-studio-muted mb-2">
+                                Link combat techniques from the global library to this character.
+                            </p>
+                            <EntityCombobox
+                                apiBase={apiBase}
+                                endpoint="/api/library/techniques"
+                                placeholder="Search library to link technique..."
+                                onSelect={(t) => {
+                                    if (!char.base_techniques?.includes(t.id)) {
+                                        setChar((c) => ({ ...c, base_techniques: [...(c.base_techniques || []), t.id] }));
+                                    }
+                                }}
+                                onCreatenew={() => window.dispatchEvent(new CustomEvent('forge', { detail: 'technique' }))}
+                            />
+                            <ul className="et-library-list mt-3">
+                                {(char.base_techniques || []).map((tid) => (
+                                    <li key={tid} className="et-library-row et-library-row--sm">
+                                        <div className="et-library-row__info">
+                                            <div className="et-library-row__main-content">
+                                                <span className="et-library-row__name">{tid}</span>
+                                            </div>
+                                        </div>
+                                        <div className="et-library-row__actions">
+                                            <GhostButton
+                                                type="button"
+                                                className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
+                                                onClick={() => setChar((c) => ({
+                                                    ...c,
+                                                    base_techniques: (c.base_techniques || []).filter(x => x !== tid)
+                                                }))}
+                                            >
+                                                Unlink
+                                            </GhostButton>
+                                        </div>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
                     </>
                 ) : null}
             </div>

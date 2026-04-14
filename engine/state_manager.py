@@ -68,7 +68,7 @@ class StateManager:
         self.world_path = ROOT_DIR / "worlds" / world_name
         
         self.characters = self._load_json("characters.json")
-        self.techniques = _normalize_techniques_dict(self._load_json("techniques.json"))
+        self.techniques = self._load_techniques()
         wr = self._load_json("world.json")
         if not isinstance(wr, dict):
             wr = {}
@@ -86,6 +86,34 @@ class StateManager:
             return {}
         with open(file_path, "r", encoding="utf-8") as f:
             return json.load(f)
+
+    def _load_techniques(self) -> dict:
+        """Resolve techniques from global library, falling back to legacy world file."""
+        library_path = ROOT_DIR / "library" / "techniques.json"
+        config = self._load_json("config.json")
+        technique_ids = config.get("techniques")
+
+        # New style: config has a list of library IDs
+        if isinstance(technique_ids, list) and library_path.is_file():
+            try:
+                with open(library_path, "r", encoding="utf-8") as f:
+                    all_techniques = json.load(f)
+            except Exception:
+                all_techniques = {}
+            resolved = {}
+            for tid in technique_ids:
+                entry = all_techniques.get(tid)
+                if entry is None:
+                    print(f"[state] technique '{tid}' not found in library, skipping")
+                    continue
+                if isinstance(entry, dict):
+                    resolved[tid] = entry
+                else:
+                    resolved[tid] = str(entry)
+            return _normalize_techniques_dict(resolved)
+
+        # Legacy fallback: world-scoped techniques.json
+        return _normalize_techniques_dict(self._load_json("techniques.json"))
 
     def _merge_lorebooks_into_world_rules(self, world_rules: dict) -> dict:
         """

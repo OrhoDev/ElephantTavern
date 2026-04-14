@@ -1643,12 +1643,28 @@
       line-height: 1.55;
   }
 
-  .rt-dialogue-row,
+  .rt-dialogue-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 0.5rem 0.65rem;
+      background: rgba(255, 255, 255, 0.03);
+      border-left: 2px solid var(--play-accent, #DB9065);
+      border-radius: 0 8px 8px 0;
+      padding: 0.6rem 0.8rem;
+  }
+
+  .regular-turn--play .rt-dialogue-row {
+      background: rgba(0, 0, 0, 0.25);
+  }
+
   .rt-thought-row {
       display: flex;
       flex-wrap: wrap;
       align-items: flex-start;
       gap: 0.5rem 0.65rem;
+      padding: 0.25rem 0.8rem;
+      color: rgba(255, 255, 255, 0.5) /* TODO: token */;
   }
 
   .rt-dialogue-ident,

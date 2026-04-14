@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import GhostButton from '../components/ui/GhostButton';
+import PrimaryButton from '../components/ui/PrimaryButton';
 import NarrativeSeed from './components/NarrativeSeed';
 import SchemaEditor from './components/SchemaEditor';
-import TechniqueList from './components/TechniqueList';
+import EntityCombobox from '../components/ui/EntityCombobox';
 
 function worldSeedFromRules(wr) {
     if (!wr || typeof wr !== 'object') return '';
@@ -26,6 +28,7 @@ export default function WorldEditor({
     onDirtyChange,
     onSchemaSaved,
     focusTechniquesToken = 0,
+    focusTracksToken = 0,
 }) {
     const base = apiBase.replace(/\/$/, '');
     const [seed, setSeed] = useState('');
@@ -34,18 +37,26 @@ export default function WorldEditor({
     const [lore, setLore] = useState(false);
     const [schemaRows, setSchemaRows] = useState([]);
     const [techniques, setTechniques] = useState({});
+    const [techniqueIds, setTechniqueIds] = useState([]);
     const [analystBusy, setAnalystBusy] = useState(false);
     const [analystErr, setAnalystErr] = useState('');
     const [pendingLoreChunks, setPendingLoreChunks] = useState(null);
     const [schemaSuggest, setSchemaSuggest] = useState([]);
-    const [techSuggest, setTechSuggest] = useState([]);
     const [schemaBanner, setSchemaBanner] = useState('');
     const techniquesRef = useRef(null);
+    const tracksSectionRef = useRef(null);
+    const [tracks, setTracks] = useState([]);
+    const [trackIds, setTrackIds] = useState([]);
 
     useEffect(() => {
         if (!focusTechniquesToken) return;
         techniquesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, [focusTechniquesToken, worldId, mechanics]);
+
+    useEffect(() => {
+        if (!focusTracksToken) return;
+        tracksSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, [focusTracksToken, worldId]);
 
     const load = useCallback(async () => {
         if (!worldId) return;
@@ -56,14 +67,11 @@ export default function WorldEditor({
         setMechanics(d.config?.mechanics === true);
         setLore(d.config?.lore === true);
         setSchemaRows(Array.isArray(d.config?.character_schema) ? d.config.character_schema : []);
-        const tech = d.techniques && typeof d.techniques === 'object' ? d.techniques : {};
-        const normalized = {};
-        for (const [k, v] of Object.entries(tech)) {
-            if (typeof v === 'string') normalized[k] = { description: v, cost: '', requirements: '' };
-            else if (v && typeof v === 'object') normalized[k] = v;
-        }
-        setTechniques(normalized);
+        setTechniques(d.techniques && typeof d.techniques === 'object' ? d.techniques : {});
+        setTechniqueIds(Array.isArray(d.technique_ids) ? d.technique_ids : []);
         setSeed(worldSeedFromRules(d.world_rules));
+        setTracks(Array.isArray(d.tracks) ? d.tracks : []); // Legacy tracks
+        setTrackIds(Array.isArray(d.track_ids) ? d.track_ids : []);
     }, [base, worldId]);
 
     useEffect(() => {
@@ -144,6 +152,54 @@ export default function WorldEditor({
 
     const inWorldChars = (allCharacters || []).filter((c) => c.world_id === worldId);
 
+    const linkTechnique = async (technique) => {
+        try {
+            await fetch(`${base}/api/library/techniques/${encodeURIComponent(technique.id)}/link`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ world_id: worldId }),
+            });
+            load();
+            onDirtyChange?.(true);
+        } catch { /* */ }
+    };
+
+    const unlinkTechnique = async (tid) => {
+        try {
+            await fetch(`${base}/api/library/techniques/${encodeURIComponent(tid)}/unlink`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ world_id: worldId }),
+            });
+            load();
+            onDirtyChange?.(true);
+        } catch { /* */ }
+    };
+
+    const linkTrack = async (track) => {
+        try {
+            await fetch(`${base}/api/library/tracks/${encodeURIComponent(track.id)}/link`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ world_id: worldId }),
+            });
+            load();
+            onDirtyChange?.(true);
+        } catch { /* */ }
+    };
+
+    const unlinkTrack = async (tid) => {
+        try {
+            await fetch(`${base}/api/library/tracks/${encodeURIComponent(tid)}/unlink`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ world_id: worldId }),
+            });
+            load();
+            onDirtyChange?.(true);
+        } catch { /* */ }
+    };
+
     return (
         <div className="et-studio-editor et-studio-editor--world">
             <div className="et-studio-editor__col et-studio-editor__col--seed">
@@ -157,6 +213,24 @@ export default function WorldEditor({
                     onRunAnalyst={runAnalyst}
                     analystBusy={analystBusy}
                 />
+                <section className="et-studio-section">
+                    <h3 className="et-studio-h3">Characters in this world</h3>
+                    <div className="et-studio-nav-scroll et-studio-nav-scroll--in-pane">
+                        <div className="et-studio-char-list">
+                            {inWorldChars.length === 0 ? <p className="et-studio-muted">None</p> : null}
+                            {inWorldChars.map((c) => (
+                                <button
+                                    key={`${c.world_id}:${c.char_id}`}
+                                    type="button"
+                                    className="et-studio-char-list-item"
+                                    onClick={() => onSelectCharacter(c.world_id, c.char_id)}
+                                >
+                                    <span className="et-studio-char-list-name">{c.name}</span>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                </section>
                 {pendingLoreChunks?.length ? (
                     <div className="et-studio-pending">
                         <p className="et-studio-muted">{pendingLoreChunks.length} lore chunk(s) ready.</p>
@@ -278,49 +352,82 @@ export default function WorldEditor({
                             Save schema
                         </button>
 
-                        <div ref={techniquesRef}>
-                            <TechniqueList
-                                techniques={techniques}
-                                onChange={(t) => {
-                                    setTechniques(t);
-                                    onDirtyChange?.(true);
-                                }}
-                                suggestionChips={techSuggest}
-                                onAddSuggestion={(s) => {
-                                    setTechniques((prev) => ({
-                                        ...prev,
-                                        [s.name]: { description: s.description || '', cost: '', requirements: '' },
-                                    }));
-                                    setTechSuggest((x) => x.filter((y) => y.name !== s.name));
-                                }}
-                                onDismissSuggestion={(i) => setTechSuggest((x) => x.filter((_, j) => j !== i))}
+                        <div ref={techniquesRef} className="et-studio-section mt-4">
+                            <h3 className="et-studio-h3 mb-2">Techniques</h3>
+                            <EntityCombobox
+                                apiBase={apiBase}
+                                endpoint="/api/library/techniques"
+                                placeholder="Search library to link technique..."
+                                onSelect={(t) => { if (!techniqueIds.includes(t.id)) linkTechnique(t); }}
+                                onCreatenew={() => window.dispatchEvent(new CustomEvent('forge', { detail: 'technique' }))}
                             />
-                            <button type="button" className="et-studio-btn" onClick={saveTechniques}>
-                                Save techniques
-                            </button>
-                        </div>
-                    </>
-                ) : null}
-
-                <section className="et-studio-section">
-                    <h3 className="et-studio-h3">Characters in this world</h3>
-                    <div className="et-studio-nav-scroll et-studio-nav-scroll--in-pane">
-                        <ul className="et-studio-wc-list">
-                            {inWorldChars.length === 0 ? <li className="et-studio-muted">None</li> : null}
-                            {inWorldChars.map((c) => (
-                                <li key={`${c.world_id}:${c.char_id}`} className="et-studio-wc-row">
-                                    <span>{c.name}</span>
-                                    <button
-                                        type="button"
-                                        className="et-studio-linkish"
-                                        onClick={() => onSelectCharacter(c.world_id, c.char_id)}
-                                    >
-                                        Edit
-                                    </button>
+                            <ul className="et-library-list mt-3">
+                                {techniqueIds.map((tid) => {
+                                    const t = techniques[tid];
+                                    return (
+                                <li key={tid} className="et-library-row et-library-row--sm">
+                                    <div className="et-library-row__info">
+                                        <div className="et-library-row__main-content">
+                                            <span className="et-library-row__name">{t?.name || tid}</span>
+                                            <div className="et-library-row__meta">
+                                                {(t?.tags || []).map((tag) => (
+                                                    <span key={tag} className="et-library-tag">{tag}</span>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div className="et-library-row__actions">
+                                        <GhostButton
+                                            type="button"
+                                            className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
+                                            onClick={() => unlinkTechnique(tid)}
+                                        >
+                                            Unlink
+                                        </GhostButton>
+                                    </div>
                                 </li>
-                            ))}
-                        </ul>
-                    </div>
+                            );
+                        })}
+                    </ul>
+                </div>
+            </>
+        ) : null}
+
+        <section ref={tracksSectionRef} className="et-studio-section mt-4">
+            <h3 className="et-studio-h3 mb-2">Music tracks</h3>
+            <p className="et-studio-muted mb-4">
+                Search and link music from the global library.
+            </p>
+            <EntityCombobox
+                apiBase={apiBase}
+                endpoint="/api/library/tracks"
+                placeholder="Search library to link track..."
+                onSelect={(t) => { if (!trackIds.includes(t.id)) linkTrack(t); }}
+                onCreatenew={() => window.dispatchEvent(new CustomEvent('forge', { detail: 'track' }))}
+            />
+            <ul className="et-library-list mt-3">
+                {trackIds.length === 0 ? <li className="et-studio-muted">No linked tracks yet.</li> : null}
+                {trackIds.map((tid) => {
+                    return (
+                        <li key={tid} className="et-library-row et-library-row--sm">
+                            <div className="et-library-row__info">
+                                <div className="et-library-row__main-content">
+                                    <span className="et-library-row__name">{tid}</span>
+                                </div>
+                            </div>
+                            <div className="et-library-row__actions">
+                                <GhostButton
+                                    type="button"
+                                    className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
+                                    onClick={() => unlinkTrack(tid)}
+                                >
+                                    Unlink
+                                </GhostButton>
+                            </div>
+                        </li>
+                    );
+                })}
+            </ul>
                 </section>
             </div>
         </div>
