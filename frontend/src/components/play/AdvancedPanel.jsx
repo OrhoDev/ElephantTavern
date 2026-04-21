@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import SystemsView from '../SystemsView';
 import GhostButton from '../ui/GhostButton';
 import PrimaryButton from '../ui/PrimaryButton';
+import CockpitTestingSuite from './CockpitTestingSuite';
 
 const LS_DIRECT_STATS = 'ET_ADV_DIRECT_STATS';
 const LS_ADV_TAB = 'ET_ADV_PANEL_TAB';
-const TAB_KEYS = ['diagnostics', 'preferences', 'session', 'trace'];
+const TAB_KEYS = ['diagnostics', 'preferences', 'test'];
 export function loadDirectStatPref() {
     try {
         return localStorage.getItem(LS_DIRECT_STATS) === '1';
@@ -137,8 +138,7 @@ export default function AdvancedPanel({
                     >
                         {k === 'diagnostics' && 'Diagnostics'}
                         {k === 'preferences' && 'Preferences'}
-                        {k === 'session' && 'Session'}
-                        {k === 'trace' && 'Systems trace'}
+                        {k === 'test' && 'Cockpit Checks'}
                     </GhostButton>
                 ))}
             </div>
@@ -277,97 +277,8 @@ export default function AdvancedPanel({
                         </div>
                     )}
 
-                    {tab === 'session' && (
-                        <div className="adv-section">
-                            <div className="adv-block">
-                            <h3 className="adv-h3">Chrono tracker</h3>
-                            <p className="adv-muted">
-                                {chronoState?.enabled
-                                    ? `Day ${chronoState.day || 1} · ${String(Math.floor((chronoState.minutes || 0) / 60)).padStart(2, '0')}:${String((chronoState.minutes || 0) % 60).padStart(2, '0')}`
-                                    : 'Chrono tracker is disabled for this run.'}
-                            </p>
-                            <h3 className="adv-h3">Global inventory</h3>
-                            <p className="adv-muted">
-                                {Array.isArray(globalInventory) && globalInventory.length > 0
-                                    ? globalInventory
-                                          .slice(0, 18)
-                                          .map((it) =>
-                                              typeof it === 'string'
-                                                  ? it
-                                                  : `${it.name || it.id || '?'}${Number(it.qty || 1) !== 1 ? ` ×${it.qty}` : ''}`,
-                                          )
-                                          .join(', ')
-                                    : 'No global items yet. Use /gadd and /guse.'}
-                            </p>
-                            <div className="adv-actions">
-                                <PrimaryButton
-                                    type="button"
-                                    className="adv-btn"
-                                    disabled={!sessionId}
-                                    onClick={() => {
-                                        if (!sessionId) {
-                                            setSessionActionMsg('No active session to export yet.');
-                                            return;
-                                        }
-                                        onExport?.();
-                                        setSessionActionMsg('Export started.');
-                                    }}
-                                >
-                                    Export session
-                                </PrimaryButton>
-                                <GhostButton
-                                    type="button"
-                                    className="adv-btn"
-                                    disabled={!sessionId}
-                                    onClick={async () => {
-                                        if (!sessionId) {
-                                            setSessionActionMsg('No active session to sync yet.');
-                                            return;
-                                        }
-                                        try {
-                                            const result = await onSyncProgression?.();
-                                            if (result?.ok === false) {
-                                                setSessionActionMsg('Progression sync failed.');
-                                                return;
-                                            }
-                                            setSessionActionMsg('Progression synced.');
-                                        } catch {
-                                            setSessionActionMsg('Progression sync failed.');
-                                        }
-                                    }}
-                                >
-                                    Sync progression
-                                </GhostButton>
-                                <GhostButton type="button" className="adv-btn adv-btn--danger" onClick={onNewSimulation}>
-                                    New simulation (setup)
-                                </GhostButton>
-                            </div>
-                            {sessionActionMsg ? <p className="adv-muted adv-muted--tight">{sessionActionMsg}</p> : null}
-                            <div className="adv-api">
-                                <div className="adv-api-row">
-                                    <span>API status</span>
-                                    <span className={apiStatus?.groq === 'ACTIVE' ? 'adv-ok' : 'adv-warn'}>
-                                        {apiStatus?.groq || '—'}
-                                    </span>
-                                </div>
-                                {sessionId && (
-                                    <div className="adv-sid">
-                                        <span>Session ID</span>
-                                        <code>{sessionId}</code>
-                                    </div>
-                                )}
-                            </div>
-                            </div>
-                        </div>
-                    )}
+                    {tab === 'test' && <CockpitTestingSuite apiBase={isSettings ? '' : ''} />}
 
-                    {tab === 'trace' && (
-                        <div className="adv-section adv-trace-wrap">
-                            <div className="adv-block">
-                            <SystemsView turns={turns} eventLog={eventLog} loading={loading} scene={scene} />
-                            </div>
-                        </div>
-                    )}
                 </div>
             </div>
         </div>

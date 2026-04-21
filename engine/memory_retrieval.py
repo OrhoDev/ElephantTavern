@@ -62,7 +62,9 @@ def _dedupe_lines(lines: List[str]) -> List[str]:
     seen = set()
     out = []
     for ln in lines:
-        key = re.sub(r"\s+", " ", (ln or "").lower())[:96]
+        # Strip '- Turn N: ' prefix so identical content collapses
+        content = re.sub(r"^-\s*Turn\s*\d+:\s*", "", (ln or ""))
+        key = re.sub(r"\s+", " ", content.lower())[:96]
         if not key or key in seen:
             continue
         seen.add(key)
@@ -109,7 +111,8 @@ def retrieve_memory_context(
 
     q_emb: List[float] = []
     if use_embeddings:
-        q_emb = embed_text(q_raw[:4000], embed_model, embed_url)
+        # Use the raw user input for vector search, not the scene-polluted query
+        q_emb = embed_text(user_input[:4000], embed_model, embed_url)
         if q_emb:
             debug["mode"] = "hybrid_embed"
 
@@ -127,15 +130,27 @@ def retrieve_memory_context(
         scored_epi.append((s, rdict))
     scored_epi.sort(key=lambda x: x[0], reverse=True)
     epi_lines = []
-    for s, rdict in scored_epi[: max(top_k_per_type * 2, 1)]:
-        if s <= 0 and len(scored_epi) > top_k_per_type:
-            continue
+    seen_content = set()
+    
+    # Iterate through ALL scored candidates. Deduplicate first, then truncate to top_k.
+    for s, rdict in scored_epi:
+        if len(epi_lines) >= top_k_per_type:
+            break
+            
         tn = int(rdict.get("turn_number") or 0)
         tx = (rdict.get("content") or "").strip().replace("\n", " ")
+        
+        # Deduplication key strips the turn number so Turn 1 and Turn 2 with same content collapse
+        # (The actual prefix handling is inside the content var here essentially)
+        clean_tx = re.sub(r"\s+", " ", tx.lower())[:96]
+        if not clean_tx or clean_tx in seen_content:
+            continue
+            
+        seen_content.add(clean_tx)
+        
         if len(tx) > 220:
             tx = tx[:217] + "…"
         epi_lines.append(f"- Turn {tn}: {tx}")
-    epi_lines = _dedupe_lines(epi_lines)[:top_k_per_type]
     if not epi_lines and episodic_rows:
         tail = list(episodic_rows)[-3:]
         for rdict in tail:

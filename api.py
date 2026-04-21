@@ -145,6 +145,172 @@ def api_health() -> Dict[str, Any]:
     }
 
 
+
+
+class MemoryStressTestRequest(BaseModel):
+    fact_text: str
+    query_text: str
+    noise_turns: int = 50
+
+@app.post("/api/system/memory-dementia-test")
+def memory_stress_test(req: MemoryStressTestRequest) -> Dict[str, Any]:
+    import uuid
+    import time
+    import json
+    from engine.state_manager import StateManager
+    from engine.context import create_context
+    from engine.memory_router import run_post_turn_memory
+    from engine.memory_retrieval import retrieve_memory_context
+    from engine.memory_store import delete_session_memory, fetch_all_episodic_for_keywords, load_embedding_blob
+    from engine.memory_embedding import embed_text, cosine_similarity
+
+    def mock_ask_fn(response_text: str):
+        def fn(user_p, sys_p, **kwargs):
+            return response_text, 100, 20, "ok"
+        return fn
+
+    session_id = f"true_rag_{uuid.uuid4().hex[:8]}"
+    sm = StateManager(world_name="jjk")
+    context = create_context(sm, characters=[sm.get_character("maki")], user_character="maki")
+    
+    # 1. Force Embeddings ON
+    context["memory_embeddings_enabled"] = True
+    rag_cfg = sm.config.get("rag", {})
+    embed_model = rag_cfg.get("embedding_model", "nomic-embed-text:latest")
+    embed_url = rag_cfg.get("ollama_url", "http://127.0.0.1:11434")
+
+    # 1. Extraction Mock — uses the user's actual input. 
+    # We strip 'The protagonist' from the object if it exists to make the triple cleaner.
+    clean_obj = req.fact_text.replace("The protagonist", "").strip().lstrip("is ").lstrip("does ")
+    extract_json = {
+        "episodic": req.fact_text,
+        "semantic": [
+            {"subject": "The protagonist", "predicate": "action/status", "object": clean_obj or req.fact_text}
+        ],
+        "significant": False
+    }
+    
+    start_total = time.time()
+    
+    import random
+    total_turns = req.noise_turns + 1
+    fact_index = random.randint(1, total_turns)
+    
+    noise_pool = [
+        "The training hall is quiet today.",
+        "A cool breeze blows through the open window.",
+        "The sound of distant footsteps echoes in the corridor.",
+        "Maki's spear glints under the afternoon sun.",
+        "The smell of old parchment and dust filled the library.",
+        "Birds chirp rhythmically in the branch outside.",
+        "Shadows lengthen as the day slowly fades away.",
+        "Someone left a half-empty cup of tea on the table."
+    ]
+
+    fact_ask = mock_ask_fn(json.dumps(extract_json))
+    noise_turns_list = []
+
+    for i in range(1, total_turns + 1):
+        if i == fact_index:
+            noise_turns_list.append(req.fact_text)
+            run_post_turn_memory(
+                context, 
+                "Tell me a secret.", 
+                req.fact_text, 
+                fact_ask, 
+                session_id=session_id, 
+                world_id="jjk", 
+                turn_number=i, 
+                user_character="maki"
+            )
+        else:
+            n_text = noise_pool[i % len(noise_pool)]
+            noise_turns_list.append(n_text)
+            noise_ask = mock_ask_fn(json.dumps({"episodic": n_text, "semantic": [], "significant": False}))
+            run_post_turn_memory(
+                context,
+                "Talk about something else.",
+                n_text,
+                noise_ask,
+                session_id=session_id,
+                world_id="jjk",
+                turn_number=i,
+                user_character="maki"
+            )
+
+    # 3. Vector Analysis computation for reporting matching
+    q_vec = embed_text(req.query_text, embed_model, embed_url)
+    top_matches = []
+    
+    if q_vec:
+        episodic_rows = fetch_all_episodic_for_keywords(session_id, max_rows=800)
+        scores = []
+        for row in episodic_rows:
+            rdict = dict(row)
+            emb = load_embedding_blob(rdict.get("embedding"))
+            text = rdict.get("content", "")
+            if emb:
+                sim = cosine_similarity(q_vec, emb)
+                scores.append((sim, text, rdict.get("turn_number")))
+                
+        scores.sort(key=lambda x: x[0], reverse=True)
+        top_matches = [{"score": round(sim, 4), "text": txt, "turn": t} for sim, txt, t in scores[:3]]
+
+    # 5. Native Retrieval Phase
+    start_retrieval = time.time()
+    mem_block, mech_block, debug = retrieve_memory_context(
+        session_id=session_id,
+        world_id="jjk",
+        user_input=req.query_text,
+        scene="Main Hall",
+        characters=context["characters"],
+        history=[],
+        max_tokens_budget=500,
+        use_embeddings=True 
+    )
+    retrieval_latency = time.time() - start_retrieval
+
+    # 6. LLM Generation
+    from engine.chat import get_engine
+    import traceback
+    ask_llm, _ = get_engine(context)
+    
+    # Enhanced prompt for Cross-Section Recall
+    sys_prompt = (
+        "You are a high-fidelity diagnostic assistant for a Roleplay Engine memory stress test.\n"
+        "GOAL: Prove that the RAG (Retrieval Augmented Generation) logic can find a needle in a haystack.\n"
+        "INSTRUCTIONS:\n"
+        "- Scan BOTH the [EPISODIC] and [SEMANTIC] sections of the provided context.\n"
+        "- The [SEMANTIC] section contains extracted entity relationships (triples).\n"
+        "- Answer the query precisely. If the data is present in ANY section, you must retrieve it.\n"
+        "- If and only if the memory context is completely void of relevant data, say 'I CANNOT RECALL'."
+    )
+    prompt = f"{mem_block}\n\nQuestion: {req.query_text}"
+    
+    try:
+        llm_answer, _, _, _ = ask_llm(prompt, system=sys_prompt)
+    except Exception as e:
+        llm_answer = f"ERROR invoking LLM: {str(e)}\n{traceback.format_exc()}"
+
+    success = req.fact_text[:10].lower() in mem_block.lower() or any(score["score"] > 0.50 for score in top_matches if req.fact_text[:10].lower() in score["text"].lower())
+
+    delete_session_memory(session_id)
+    
+    return {
+        "success": success,
+        "latency_ms": round((time.time() - start_total) * 1000, 2),
+        "retrieval_latency_ms": round(retrieval_latency * 1000, 2),
+        "top_matches": top_matches,
+        "context_block": mem_block,
+        "debug": debug,
+        "extracted_relationships": extract_json["semantic"],
+        "first_turn": req.fact_text,
+        "last_turn": noise_turns_list[-1] if noise_turns_list else req.fact_text,
+        "noise_turns": req.noise_turns,
+        "fact_turn_index": fact_index,
+        "llm_answer": llm_answer
+    }
+
 def _sync_ui_prefs_into_context() -> None:
     """Merge runtime UI inference prefs + optional API key override into active context."""
     ctx = GAME_SESSION.get("context")
