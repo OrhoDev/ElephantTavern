@@ -179,16 +179,23 @@ def memory_stress_test(req: MemoryStressTestRequest) -> Dict[str, Any]:
     embed_model = rag_cfg.get("embedding_model", "nomic-embed-text:latest")
     embed_url = rag_cfg.get("ollama_url", "http://127.0.0.1:11434")
 
-    # 1. Extraction Mock — uses the user's actual input. 
-    # We strip 'The protagonist' from the object if it exists to make the triple cleaner.
-    clean_obj = req.fact_text.replace("The protagonist", "").strip().lstrip("is ").lstrip("does ")
-    extract_json = {
-        "episodic": req.fact_text,
-        "semantic": [
-            {"subject": "The protagonist", "predicate": "action/status", "object": clean_obj or req.fact_text}
-        ],
-        "significant": False
-    }
+    # 1. Real AI Extraction — Use the engine to see what it actually 'hears' in your secret
+    from engine.chat import get_engine
+    import traceback
+    
+    ask_llm, _ = get_engine(context)
+    
+    # We use a refined extraction prompt to get the JSON memory block
+    from engine.memory_router import _tier_prompt
+    sys_p, user_p = _tier_prompt("A", "Tell me a secret.", req.fact_text, "Main Hall", "Scott, Maki")
+    
+    try:
+        raw_extraction, _, _, _ = ask_llm(user_p, system=sys_p, temperature=0.0)
+        from engine.memory_router import _extract_json_object
+        extract_json = _extract_json_object(raw_extraction) or {"episodic": req.fact_text, "semantic": [], "significant": False}
+    except Exception as e:
+        print(f"Extraction Error: {e}")
+        extract_json = {"episodic": req.fact_text, "semantic": [], "significant": False}
     
     start_total = time.time()
     
