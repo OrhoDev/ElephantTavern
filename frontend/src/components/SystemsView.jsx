@@ -190,6 +190,41 @@ export default function SystemsView({ turns = [], eventLog = [], loading = false
                         </div>
                     </div>
 
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '.55rem', marginTop: '.55rem' }}>
+                        <div style={{ border: '1px solid #1d1d1d', padding: '.5rem' }}>
+                            <div style={{ color: '#9e9e9e', fontSize: '.62rem', textTransform: 'uppercase', letterSpacing: '.12em', marginBottom: '.3rem' }}>Analyst Pipeline</div>
+                            {d?.analyst_pipeline?.status === 'completed' ? (
+                                <div style={{ color: '#cfcfcf', fontSize: '.8rem' }}>
+                                    Relevant: {String(d.analyst_pipeline.classification?.state_relevant)}<br />
+                                    Extractions: {d.analyst_pipeline.extractions?.length || 0}<br />
+                                    {d.analyst_pipeline.extractions?.slice(0, 3).map((ex, j) => (
+                                        <div key={j} style={{ fontSize: '.7rem', color: ex.committed ? '#4ade80' : '#f87171', marginTop: '.2rem' }}>
+                                            • {ex.entity}.{ex.attribute} → {String(ex.new_value)} [{ex.validation_status}]
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : (
+                                <div style={{ color: '#777', fontSize: '.78rem' }}>{d?.analyst_pipeline?.status || 'Skipped'}</div>
+                            )}
+                        </div>
+
+                        <div style={{ border: '1px solid #1d1d1d', padding: '.5rem' }}>
+                            <div style={{ color: '#9e9e9e', fontSize: '.62rem', textTransform: 'uppercase', letterSpacing: '.12em', marginBottom: '.3rem' }}>Agenda Ticks</div>
+                            {d?.agenda_tick?.length > 0 ? (
+                                <div style={{ color: '#cfcfcf', fontSize: '.8rem' }}>
+                                    {d.agenda_tick.slice(0, 4).map((ag, j) => (
+                                        <div key={j} style={{ fontSize: '.7rem', marginBottom: '.2rem' }}>
+                                            • {ag.entity}: {(ag.new_progress * 100).toFixed(0)}% {ag.resolved ? '[RESOLVED]' : ''}
+                                            {ag.offscreen_event && <div style={{ color: '#f87171', fontSize: '.65rem', marginLeft: '.5rem' }}>Off-screen act: {ag.offscreen_event.slice(0, 40)}...</div>}
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : (
+                                <div style={{ color: '#777', fontSize: '.78rem' }}>No agenda evaluations.</div>
+                            )}
+                        </div>
+                    </div>
+
                     <div style={{ border: '1px solid #1d1d1d', marginTop: '.55rem', padding: '.5rem' }}>
                         <div style={{ color: '#9e9e9e', fontSize: '.62rem', textTransform: 'uppercase', letterSpacing: '.12em', marginBottom: '.3rem' }}>State Deltas</div>
                         {deltas.length === 0 ? (

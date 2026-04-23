@@ -15,7 +15,9 @@ try:
     from engine.universe_manager import mark_character_dead
     from engine.inventory import add_item, remove_item, ensure_state_inventory, format_inventory_for_prompt
     from engine.narration_checks import run_post_narration_checks
-    from engine.memory_router import run_post_turn_memory
+    from engine.analyst import execute_analyst_pipeline
+    from engine.memory_store import push_state_to_db, pull_state_from_db, advance_world_time
+    from engine.agenda_manager import tick_agendas
 except ImportError:
     from context import (add_to_pinned, add_to_history,
                          build_prompt, build_decision_prompt, get_active_character,
@@ -28,9 +30,20 @@ except ImportError:
     from inventory import add_item, remove_item, ensure_state_inventory, format_inventory_for_prompt
     from narration_checks import run_post_narration_checks
     try:
-        from memory_router import run_post_turn_memory
+        from analyst import execute_analyst_pipeline
     except ImportError:
-        run_post_turn_memory = None  # type: ignore
+        execute_analyst_pipeline = None  # type: ignore
+    try:
+        from agenda_manager import tick_agendas
+    except ImportError:
+        tick_agendas = None  # type: ignore
+
+    try:
+        from memory_store import push_state_to_db, pull_state_from_db, advance_world_time
+    except ImportError:
+        push_state_to_db = None  # type: ignore
+        pull_state_from_db = None  # type: ignore
+        advance_world_time = None  # type: ignore
 
 
 def get_engine(context):
@@ -581,23 +594,32 @@ def process_turn(user_input, context):
 
     _mem_sid = (context.get("memory_session_id") or "").strip()
     _wname = getattr(state, "world_name", "") or "unknown"
-    if run_post_turn_memory and _mem_sid:
+    if execute_analyst_pipeline and _mem_sid:
         ask_fn, _val_fn = get_engine(context)
-        diagnostics["memory_router"] = run_post_turn_memory(
+        # The Analyst expects the message it's analyzing to be a combination of the user's action and the narrator's output.
+        combined_message = f"User: {user_input}\nNarrator: {final_output}"
+        
+        diagnostics["analyst_pipeline"] = execute_analyst_pipeline(
+            combined_message,
             context,
-            user_input,
-            final_output,
-            ask_fn,
-            session_id=_mem_sid,
-            world_id=_wname,
-            turn_number=int(context.get("turn_count") or 0),
-            user_character=str(context.get("user_character") or ""),
+            ask_fn
         )
+        
+        # Run World Tick for NPCs
+        if tick_agendas:
+            diagnostics["agenda_tick"] = tick_agendas(_mem_sid, context, ask_fn)
+        else:
+            diagnostics["agenda_tick"] = []
+            
     else:
-        diagnostics["memory_router"] = {"skipped": True}
+        diagnostics["analyst_pipeline"] = {"skipped": True}
+        diagnostics["agenda_tick"] = []
 
     # TICK EFFECTS
     for char in context["characters"]:
+        if pull_state_from_db:
+            pull_state_from_db(char)
+            
         cds = char["state"].get("cooldowns", {})
         for tech in list(cds.keys()):
             cds[tech] -= 1
@@ -611,6 +633,13 @@ def process_turn(user_input, context):
                 char["state"]["stats"]["hp"] -= dmg
             statuses[effect] -= 1
             if statuses[effect] <= 0: del statuses[effect]
+        
+        if push_state_to_db:
+            push_state_to_db(char, session_id=_mem_sid, turn_number=context.get("turn_count"))
+
+    # Sync World Time
+    if advance_world_time:
+        advance_world_time(1) # 1 tick per turn
 
     context["_feedback_snapshot"] = {
         "user_input": user_input,

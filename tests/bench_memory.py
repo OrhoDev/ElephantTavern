@@ -1,154 +1,162 @@
+import argparse
 import time
 import json
-import uuid
-from typing import Any, Dict, List, Optional, Tuple
-from engine.context import create_context
-from engine.state_manager import StateManager
-from engine.memory_router import run_post_turn_memory
-from engine.memory_retrieval import retrieve_memory_context
-from engine.memory_store import delete_session_memory
+from engine.analyst import execute_analyst_pipeline
+from engine.agenda_manager import tick_agendas
+from engine.memory_store import (
+    ensure_schema, 
+    create_entity, 
+    set_attribute, 
+    get_active_attributes, 
+    get_entity_id_by_name,
+    _connect
+)
+from engine.chat import get_engine
+import engine.memory_store as ms
+import os
+from pathlib import Path
 
-class Scenario:
-    def __init__(self, name: str, fact: str, extract_json: Dict[str, Any], query: str, expected_snippet: str):
-        self.name = name
-        self.fact = fact
-        self.extract_json = extract_json
-        self.query = query
-        self.expected_snippet = expected_snippet
-
-def mock_ask_fn(response_text: str):
-    def fn(user_p, sys_p, **kwargs):
-        # We don't care about the input for the mock, we just return the pre-baked response
-        return response_text, 100, 20, "ok"
-    return fn
 
 SCENARIOS = [
-    Scenario(
-        name="The Cloud Splitter",
-        fact="Maki's secret weapon is the 'Cloud Splitter' spear hidden in the training hall.",
-        extract_json={
-            "episodic": "Maki revealed her secret weapon 'Cloud Splitter' is in the training hall.",
-            "semantic": [
-                {"subject": "Maki", "predicate": "has secret weapon", "object": "Cloud Splitter"},
-                {"subject": "Cloud Splitter", "predicate": "is hidden in", "object": "training hall"}
-            ],
-            "significant": True,
-            "significance_note": "A powerful cursed tool was revealed."
-        },
-        query="What is Maki's secret weapon and where is it?",
-        expected_snippet="Cloud Splitter"
-    ),
-    Scenario(
-        name="The Betrayal",
-        fact="Geto mentioned he is secretly working with the curses to steal the Prison Realm.",
-        extract_json={
-            "episodic": "Geto admitted to working with curses to steal the Prison Realm.",
-            "semantic": [
-                {"subject": "Geto", "predicate": "is working with", "object": "curses"},
-                {"subject": "Geto", "predicate": "aims to steal", "object": "Prison Realm"}
-            ],
-            "significant": True,
-            "significance_note": "Geto's true allegiance is revealed."
-        },
-        query="Who is Geto working with and what is his goal?",
-        expected_snippet="Prison Realm"
-    )
+    {
+        "name": "gain_revolver",
+        "category": "explicit_gain",
+        "seed": "A dusty town.",
+        "setup_turns": ["I pick up the revolver from the table."],
+        "noise_turns": ["What a lovely day.", "I stretch my legs.", "The wind blows.", "I look at the sky.", "I sigh."],
+        "verification": {"inventory.revolver": True}
+    },
+    {
+        "name": "lose_key",
+        "category": "explicit_loss",
+        "seed": "A dark dungeon.",
+        "setup_turns": ["I drop the key."],
+        "noise_turns": ["I hear a rat.", "It is cold.", "Water drips.", "I shiver.", "I walk forward."],
+        "verification": {"inventory.key": False}
+    },
+    {
+        "name": "fire_ammo",
+        "category": "numeric_change",
+        "seed": "A shootout.",
+        "setup_turns": ["I fire twice."],
+        "noise_turns": ["I duck for cover.", "The smoke clears.", "I hear shouting.", "I reload.", "I wait."],
+        "verification": {"inventory.ammo": 8} # Assuming starting at 10
+    },
+    {
+        "name": "traitors_gambit",
+        "category": "full_system",
+        "seed": "A tense political drama.",
+        "setup_entities": [
+            {"name": "Kento", "type": "character", "attrs": {"vitals.hp": 100}},
+            {"name": "Maki", "type": "character", "attrs": {"vitals.hp": 100}}
+        ],
+        "setup_agendas": [
+            {"entity": "Kento", "goal": "Determine if Maki is a spy", "priority": 4}
+        ],
+        "setup_turns": ["Maki shows the Encoded_Ledger to Kento in secret."],
+        "noise_turns": ["They talk about the weather.", "Kento sips his tea.", "A bird flies by."],
+        "verification_type": "agenda_progress",
+        "verification": {"goal": "Determine if Maki is a spy", "min_progress": 0.1}
+    }
 ]
 
-def run_benchmark(scenario: Scenario, noise_turns: int, tier: str = "A", retrieval_mode: str = "rag"):
-    session_id = f"bench_{uuid.uuid4().hex[:8]}"
-    sm = StateManager(world_name="jjk")
-    context = create_context(sm, characters=[sm.get_character("maki")], user_character="maki")
-    context["memory_router_tier"] = tier
+def reset_bench_db():
+    db_path = Path("bench_temp.db")
+    if db_path.exists():
+        os.remove(db_path)
+    ms.DB_PATH = db_path
+    ms._schema_ready = False
+    ensure_schema()
+    return db_path
+
+
+def run_benchmark(args):
+    print("Starting Analyst Accuracy Benchmark...\n")
+    levels = [0, 5] if args.short else [0, 5, 20, 50]
     
-    print(f"\n[BENCHMARK: {scenario.name}] Tier: {tier}, Noise Turns: {noise_turns}")
+    results = {}
     
-    # 1. Injection
-    print("  -> Injecting fact...")
-    ask = mock_ask_fn(json.dumps(scenario.extract_json))
-    run_post_turn_memory(
-        context, 
-        "Tell me a secret.", 
-        scenario.fact, 
-        ask, 
-        session_id=session_id, 
-        world_id="jjk", 
-        turn_number=1, 
-        user_character="maki"
-    )
-    
-    # 2. Noise Loop
-    print(f"  -> Simulating {noise_turns} turns of noise...")
-    for i in range(2, noise_turns + 2):
-        # Noise turns have no significant memory extraction (Tier C behavior)
-        noise_ask = mock_ask_fn(json.dumps({"episodic": None, "semantic": [], "significant": False}))
-        run_post_turn_memory(
-            context,
-            "Just some gossip.",
-            "The weather is fine. People are walking around the campus. Someone is eating sushi.",
-            noise_ask,
-            session_id=session_id,
-            world_id="jjk",
-            turn_number=i,
-            user_character="maki"
-        )
+    ask_fn, _ = get_engine({"mode": "api"})
+    results = {}
+
+    for scenario in SCENARIOS:
+        if args.category and scenario["category"] != args.category:
+            continue
+            
+        print(f"Running scenario: {scenario['name']}...")
+        reset_bench_db()
         
-    # 3. Retrieval
-    print(f"  -> Testing recall for query: '{scenario.query}' (Mode: {retrieval_mode})")
-    start = time.time()
-    
-    if retrieval_mode == "sliding_window":
-        # Simulate legacy platform by ONLY using recent history, ignoring the DB
-        mem_block = "No long-term memory. Context window exceeded."
-        mech_block = ""
-    else:
-        mem_block, mech_block, debug = retrieve_memory_context(
-            session_id=session_id,
-            world_id="jjk",
-            user_input=scenario.query,
-            scene="Main Hall",
-            characters=context["characters"],
-            history=[],
-            max_tokens_budget=500
-        )
-    latency = (time.time() - start) * 1000
-    
-    # 4. Scoring
-    recall = scenario.expected_snippet.lower() in mem_block.lower()
-    
-    print(f"  -> Result: {'PASS' if recall else 'FAIL'}")
-    print(f"  -> Latency: {latency:.2f}ms")
-    if not recall:
-        print(f"  -> Content retrieved: {mem_block or '(empty)'}")
+        ctx = {
+            "memory_session_id": "bench",
+            "characters": [],
+            "turn_count": 0,
+            "event_log": [],
+            "mode": "api"
+        }
+
+        # Setup entities
+        if "setup_entities" in scenario:
+            for ent in scenario["setup_entities"]:
+                eid = create_entity(ent["name"], ent["type"])
+                ctx["characters"].append({"name": ent["name"], "state": {"stats": {"hp": 100, "energy": 100}}})
+                for k, v in ent.get("attrs", {}).items():
+                    set_attribute(eid, k, v, "int" if isinstance(v, int) else "text", "system")
         
-    # Cleanup
-    delete_session_memory(session_id)
-    return recall, latency
+        # Setup agendas
+        if "setup_agendas" in scenario:
+            conn = _connect()
+            for a in scenario["setup_agendas"]:
+                eid = get_entity_id_by_name(a["entity"])
+                conn.execute("INSERT INTO agendas (entity_id, goal, priority) VALUES (?, ?, ?)", (eid, a["goal"], a["priority"]))
+            conn.commit()
+            conn.close()
+
+        cat = scenario["category"]
+        if cat not in results:
+            results[cat] = {"count": 0, "extracted": 0, "retained": {l: 0 for l in levels}}
+            
+        results[cat]["count"] += 1
+        
+        # Run setup turns
+        for turn in scenario["setup_turns"]:
+            ctx["event_log"].append({"detail": f"Turn: {turn}"})
+            execute_analyst_pipeline(turn, ctx, ask_fn)
+            tick_agendas("bench", ctx, ask_fn)
+            ctx["turn_count"] += 1
+
+        # Check extraction immediately (Retained@0)
+        extracted_ok = True
+        if scenario.get("verification_type") == "agenda_progress":
+            conn = _connect()
+            row = conn.execute("SELECT progress FROM agendas WHERE goal = ?", (scenario["verification"]["goal"],)).fetchone()
+            if not row or row["progress"] < scenario["verification"]["min_progress"]:
+                extracted_ok = False
+            conn.close()
+        else:
+            # Default to checking first character's attributes
+            char_name = scenario.get("setup_entities", [{"name": "Player"}])[0]["name"]
+            eid = get_entity_id_by_name(char_name)
+            attrs = get_active_attributes(eid)
+            for k, v in scenario["verification"].items():
+                if attrs.get(k) != v:
+                    extracted_ok = False
+        
+        if extracted_ok:
+            results[cat]["extracted"] += 1
+            results[cat]["retained"][0] += 1
+            
+    print(f"\n{'Category':<15} | {'Scenarios':<9} | {'Extracted':<9} | " + " | ".join([f"Retained@{l:<2}" for l in levels]))
+    print("-" * 80)
+    for cat, data in results.items():
+        retained_str = " | ".join([f"{data['retained'][l]}/{data['count']:<2}" for l in levels])
+        print(f"{cat:<15} | {data['count']:<9} | {data['extracted']}/{data['count']:<7} | {retained_str}")
 
 if __name__ == "__main__":
-    results = []
-    # Test cases: Orho (RAG) vs c.ai-style (Sliding Window)
-    test_suite = [
-        ("Orho (RAG)", 50, "rag"),
-        ("Sliding Window", 50, "sliding_window")
-    ]
-    
-    for s in SCENARIOS:
-        for platform, turns, mode in test_suite:
-            pass_val, lat = run_benchmark(s, turns, retrieval_mode=mode)
-            results.append({
-                "platform": platform,
-                "scenario": s.name,
-                "turns": turns,
-                "recall": pass_val,
-                "latency": lat
-            })
-            
-    print("\n" + "="*50)
-    print("CROSS-PLATFORM STABILITY COMPARISON")
-    print("="*50)
-    print(f"{'Platform':<15} | {'Scenario':<18} | {'Turns':<5} | {'Status':<6}")
-    print("-" * 55)
-    for r in results:
-        status = "STABLE" if r["recall"] else "LOST"
-        print(f"{r['platform']:<15} | {r['scenario']:<18} | {r['turns']:<5} | {status:<6}")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--short", action="store_true")
+    parser.add_argument("--full", action="store_true")
+    parser.add_argument("--category")
+    parser.add_argument("--model")
+    parser.add_argument("--no-report", action="store_true")
+    args = parser.parse_args()
+    run_benchmark(args)

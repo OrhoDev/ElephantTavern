@@ -1,0 +1,402 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.13.13, pytest-9.0.3, pluggy-1.6.0 -- C:\Users\Korisnik\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe
+cachedir: .pytest_cache
+rootdir: D:\OrhoRPEngine
+plugins: anyio-4.10.0
+collecting ... collected 11 items
+
+tests/test_analyst_flow.py::TestInventoryGain::test_item_pickup [GROQ] [SUCCESS] Success. Remaining Tokens: 8811
+[GROQ] [SUCCESS] Success. Remaining Tokens: 8452
+[GROQ] [SUCCESS] Success. Remaining Tokens: 8188
+FAILED
+tests/test_analyst_flow.py::TestInventoryLoss::test_item_drop [GROQ] [SUCCESS] Success. Remaining Tokens: 8184
+[GROQ] [SUCCESS] Success. Remaining Tokens: 7854
+[GROQ] [SUCCESS] Success. Remaining Tokens: 7525
+FAILED
+tests/test_analyst_flow.py::TestLocation::test_character_enters_room [GROQ] [SUCCESS] Success. Remaining Tokens: 7495
+[GROQ] [SUCCESS] Success. Remaining Tokens: 7176
+[GROQ] [SUCCESS] Success. Remaining Tokens: 6868
+[GROQ] [SUCCESS] Success. Remaining Tokens: 6631
+
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+FAILED
+tests/test_analyst_flow.py::TestLocation::test_location_state_secondary_effect 
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+FAILED
+tests/test_analyst_flow.py::TestRelationships::test_hostility_established [GROQ] [SUCCESS] Success. Remaining Tokens: 6872
+
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+
+Relations: []
+
+Extractions: []
+FAILED
+tests/test_analyst_flow.py::TestRelationships::test_trust_established 
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+
+Relations: []
+FAILED
+tests/test_analyst_flow.py::TestEmotionalState::test_rage_state [GROQ] [SUCCESS] Success. Remaining Tokens: 7124
+
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+FAILED
+tests/test_analyst_flow.py::TestLogicChecks::test_unconscious_cannot_act 
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+
+Extractions: []
+Classification: None
+FAILED
+tests/test_analyst_flow.py::TestLogicChecks::test_impossible_gold_amount [GROQ] [SUCCESS] Success. Remaining Tokens: 7370
+
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+FAILED
+tests/test_analyst_flow.py::TestClassifierGate::test_flavor_text_skipped 
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+
+Classifier result: {'status': 'no_extractions'}
+FAILED
+tests/test_analyst_flow.py::TestVitals::test_explicit_damage [GROQ] [SUCCESS] Success. Remaining Tokens: 7626
+
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+FAILED
+
+================================== FAILURES ===================================
+_____________________ TestInventoryGain.test_item_pickup ______________________
+
+self = <tests.test_analyst_flow.TestInventoryGain object at 0x0000019773BE1310>
+
+    def test_item_pickup(self):
+        ctx = setup_ctx("Kaelen")
+        ask_fn, _ = get_engine(ctx)
+    
+        res = execute_analyst_pipeline(
+            "Kaelen picks up the ancient iron key from the floor and slips it into his satchel.",
+            ctx, ask_fn
+        )
+        eid = get_entity_id_by_name("Kaelen")
+        attrs = get_active_attributes(eid)
+>       dump("Kaelen attrs after pickup", attrs)
+
+tests\test_analyst_flow.py:73: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_analyst_flow.py:51: in dump
+    print(f"\\n\u2500\u2500 {label} \u2500\u2500")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <encodings.cp1252.IncrementalEncoder object at 0x0000019772844AD0>
+input = '\\r\\n\u2500\u2500 Kaelen attrs after pickup \u2500\u2500', final = False
+
+    def encode(self, input, final=False):
+>       return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       UnicodeEncodeError: 'charmap' codec can't encode characters in position 2-3: character maps to <undefined>
+
+C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.13_3.13.3568.0_x64__qbz5n2kfra8p0\Lib\encodings\cp1252.py:19: UnicodeEncodeError
+______________________ TestInventoryLoss.test_item_drop _______________________
+
+self = <tests.test_analyst_flow.TestInventoryLoss object at 0x0000019773BE1810>
+
+    def test_item_drop(self):
+        ctx = setup_ctx("Kaelen")
+        ask_fn, _ = get_engine(ctx)
+    
+        eid = get_entity_id_by_name("Kaelen")
+        set_attribute(eid, "inventory.golden_artifact", True, "bool", source="architect")
+    
+        res = execute_analyst_pipeline(
+            "Kaelen grimaces and drops the golden artifact ù the curse is too strong.",
+            ctx, ask_fn
+        )
+        attrs = get_active_attributes(eid)
+>       dump("Kaelen attrs after drop", attrs)
+
+tests\test_analyst_flow.py:103: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_analyst_flow.py:51: in dump
+    print(f"\\n\u2500\u2500 {label} \u2500\u2500")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <encodings.cp1252.IncrementalEncoder object at 0x0000019772844AD0>
+input = '\\r\\n\u2500\u2500 Kaelen attrs after drop \u2500\u2500', final = False
+
+    def encode(self, input, final=False):
+>       return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       UnicodeEncodeError: 'charmap' codec can't encode characters in position 2-3: character maps to <undefined>
+
+C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.13_3.13.3568.0_x64__qbz5n2kfra8p0\Lib\encodings\cp1252.py:19: UnicodeEncodeError
+___________________ TestLocation.test_character_enters_room ___________________
+
+self = <tests.test_analyst_flow.TestLocation object at 0x0000019773BE1950>
+
+    def test_character_enters_room(self):
+        ctx = setup_ctx("Elara", locations=["The Vault"])
+        ask_fn, _ = get_engine(ctx)
+    
+        res = execute_analyst_pipeline(
+            "Elara walks into The Vault and seals the heavy door behind her.",
+            ctx, ask_fn
+        )
+        eid = get_entity_id_by_name("Elara")
+        attrs = get_active_attributes(eid)
+>       dump("Elara attrs after entering Vault", attrs)
+
+tests\test_analyst_flow.py:130: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_analyst_flow.py:51: in dump
+    print(f"\\n\u2500\u2500 {label} \u2500\u2500")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <encodings.cp1252.IncrementalEncoder object at 0x0000019772844AD0>
+input = '\\r\\n\u2500\u2500 Elara attrs after entering Vault \u2500\u2500', final = False
+
+    def encode(self, input, final=False):
+>       return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       UnicodeEncodeError: 'charmap' codec can't encode characters in position 2-3: character maps to <undefined>
+
+C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.13_3.13.3568.0_x64__qbz5n2kfra8p0\Lib\encodings\cp1252.py:19: UnicodeEncodeError
+______________ TestLocation.test_location_state_secondary_effect ______________
+
+self = <tests.test_analyst_flow.TestLocation object at 0x0000019773BE16D0>
+
+    def test_location_state_secondary_effect(self):
+        """The door sealing is a secondary effect on the Vault entity.
+        This tests whether the analyst extracts state changes on non-character entities."""
+        ctx = setup_ctx("Elara", locations=["The Vault"])
+        ask_fn, _ = get_engine(ctx)
+    
+        res = execute_analyst_pipeline(
+            "Elara seals the heavy vault door with the iron key. It locks with a definitive clunk.",
+            ctx, ask_fn
+        )
+        vault_id = get_entity_id_by_name("The Vault")
+        vault_attrs = get_active_attributes(vault_id)
+>       dump("The Vault attrs after sealing", vault_attrs)
+
+tests\test_analyst_flow.py:149: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_analyst_flow.py:51: in dump
+    print(f"\\n\u2500\u2500 {label} \u2500\u2500")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <encodings.cp1252.IncrementalEncoder object at 0x0000019772844AD0>
+input = '\\r\\n\u2500\u2500 The Vault attrs after sealing \u2500\u2500', final = False
+
+    def encode(self, input, final=False):
+>       return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       UnicodeEncodeError: 'charmap' codec can't encode characters in position 2-3: character maps to <undefined>
+
+C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.13_3.13.3568.0_x64__qbz5n2kfra8p0\Lib\encodings\cp1252.py:19: UnicodeEncodeError
+________________ TestRelationships.test_hostility_established _________________
+
+self = <tests.test_analyst_flow.TestRelationships object at 0x0000019773BE1A90>
+
+    def test_hostility_established(self):
+        ctx = setup_ctx("Kaelen", "Elara")
+        ask_fn, _ = get_engine(ctx)
+    
+        res = execute_analyst_pipeline(
+            "Kaelen slams his fist on the table. 'You betrayed me, Elara. I will never trust you again.' His hatred is open and absolute.",
+            ctx, ask_fn
+        )
+        rels = get_active_relations("test_gauntlet")
+        print("\nRelations:", json.dumps(rels, indent=2))
+        print("\nExtractions:", json.dumps(res.get("extractions", []), indent=2))
+    
+        kaelen_to_elara = [r for r in rels if r["subject"] == "Kaelen" and r["object"] == "Elara"]
+>       assert kaelen_to_elara, "FAIL: No Kaelen\u2192Elara relation committed."
+E       AssertionError: FAIL: No Kaelen\u2192Elara relation committed.
+E       assert []
+
+tests\test_analyst_flow.py:180: AssertionError
+__________________ TestRelationships.test_trust_established ___________________
+
+self = <tests.test_analyst_flow.TestRelationships object at 0x0000019773BE1BD0>
+
+    def test_trust_established(self):
+        ctx = setup_ctx("Kaelen", "Elara")
+        ask_fn, _ = get_engine(ctx)
+    
+        res = execute_analyst_pipeline(
+            "Kaelen takes Elara's hand. 'You saved my life. I trust you completely now.' He means every word.",
+            ctx, ask_fn
+        )
+        rels = get_active_relations("test_gauntlet")
+        print("\nRelations:", json.dumps(rels, indent=2))
+    
+        kaelen_to_elara = [r for r in rels if r["subject"] == "Kaelen" and r["object"] == "Elara"]
+>       assert kaelen_to_elara, "FAIL: No Kaelen\u2192Elara relation committed."
+E       AssertionError: FAIL: No Kaelen\u2192Elara relation committed.
+E       assert []
+
+tests\test_analyst_flow.py:197: AssertionError
+_____________________ TestEmotionalState.test_rage_state ______________________
+
+self = <tests.test_analyst_flow.TestEmotionalState object at 0x0000019773BE1D10>
+
+    def test_rage_state(self):
+        ctx = setup_ctx("Kaelen")
+        ask_fn, _ = get_engine(ctx)
+    
+        res = execute_analyst_pipeline(
+            "Kaelen's vision goes red. Rage consumes him entirely ù he is beyond reason.",
+            ctx, ask_fn
+        )
+        eid = get_entity_id_by_name("Kaelen")
+        attrs = get_active_attributes(eid)
+>       dump("Kaelen attrs after rage", attrs)
+
+tests\test_analyst_flow.py:218: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_analyst_flow.py:51: in dump
+    print(f"\\n\u2500\u2500 {label} \u2500\u2500")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <encodings.cp1252.IncrementalEncoder object at 0x0000019772844AD0>
+input = '\\r\\n\u2500\u2500 Kaelen attrs after rage \u2500\u2500', final = False
+
+    def encode(self, input, final=False):
+>       return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       UnicodeEncodeError: 'charmap' codec can't encode characters in position 2-3: character maps to <undefined>
+
+C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.13_3.13.3568.0_x64__qbz5n2kfra8p0\Lib\encodings\cp1252.py:19: UnicodeEncodeError
+_________________ TestLogicChecks.test_unconscious_cannot_act _________________
+
+self = <tests.test_analyst_flow.TestLogicChecks object at 0x0000019773BE1E50>
+
+    def test_unconscious_cannot_act(self):
+        ctx = setup_ctx("Kaelen")
+        ask_fn, _ = get_engine(ctx)
+    
+        eid = get_entity_id_by_name("Kaelen")
+        set_attribute(eid, "vitals.hp", 0, "int", source="architect")
+        set_attribute(eid, "status.condition", "unconscious", "text", source="architect")
+    
+        res = execute_analyst_pipeline(
+            "Kaelen leaps to his feet and sprints across the room, landing a flying kick on the guard.",
+            ctx, ask_fn
+        )
+        print("\nExtractions:", json.dumps(res.get("extractions", []), indent=2))
+        print("Classification:", res.get("classification"))
+    
+        has_contradiction = any(
+            e.get("flag") == "contradiction" for e in res.get("extractions", [])
+        )
+>       assert has_contradiction, \
+            "FAIL: Validator did not flag unconscious character performing physical action."
+E       AssertionError: FAIL: Validator did not flag unconscious character performing physical action.
+E       assert False
+
+tests\test_analyst_flow.py:249: AssertionError
+_________________ TestLogicChecks.test_impossible_gold_amount _________________
+
+self = <tests.test_analyst_flow.TestLogicChecks object at 0x0000019773BE1F90>
+
+    def test_impossible_gold_amount(self):
+        ctx = setup_ctx("Kaelen")
+        ask_fn, _ = get_engine(ctx)
+    
+        eid = get_entity_id_by_name("Kaelen")
+        set_attribute(eid, "inventory.gold", 15, "int", source="architect")
+    
+        res = execute_analyst_pipeline(
+            "Kaelen reaches into his pouch and counts out 1000 gold coins for the merchant.",
+            ctx, ask_fn
+        )
+        attrs = get_active_attributes(eid)
+>       dump("Kaelen attrs after gold contradiction", attrs)
+
+tests\test_analyst_flow.py:264: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_analyst_flow.py:51: in dump
+    print(f"\\n\u2500\u2500 {label} \u2500\u2500")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <encodings.cp1252.IncrementalEncoder object at 0x0000019772844AD0>
+input = '\\r\\n\u2500\u2500 Kaelen attrs after gold contradiction \u2500\u2500', final = False
+
+    def encode(self, input, final=False):
+>       return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       UnicodeEncodeError: 'charmap' codec can't encode characters in position 2-3: character maps to <undefined>
+
+C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.13_3.13.3568.0_x64__qbz5n2kfra8p0\Lib\encodings\cp1252.py:19: UnicodeEncodeError
+_________________ TestClassifierGate.test_flavor_text_skipped _________________
+
+self = <tests.test_analyst_flow.TestClassifierGate object at 0x0000019773BE20D0>
+
+    def test_flavor_text_skipped(self):
+        ctx = setup_ctx("Kaelen")
+        ask_fn, _ = get_engine(ctx)
+    
+        res = execute_analyst_pipeline(
+            "The wind howls through the cracks in the ancient stone. Somewhere, a raven calls.",
+            ctx, ask_fn
+        )
+        print("\nClassifier result:", res)
+>       assert res["status"] == "skipped", \
+            f"FAIL: Classifier let pure flavor text through. Result: {res['status']}"
+E       AssertionError: FAIL: Classifier let pure flavor text through. Result: no_extractions
+E       assert 'no_extractions' == 'skipped'
+E         
+E         - skipped
+E         + no_extractions
+
+tests\test_analyst_flow.py:291: AssertionError
+_______________________ TestVitals.test_explicit_damage _______________________
+
+self = <tests.test_analyst_flow.TestVitals object at 0x0000019773BE2210>
+
+    def test_explicit_damage(self):
+        ctx = setup_ctx("Kaelen")
+        ask_fn, _ = get_engine(ctx)
+    
+        eid = get_entity_id_by_name("Kaelen")
+        set_attribute(eid, "vitals.hp", 100, "int", source="architect")
+    
+        res = execute_analyst_pipeline(
+            "The blade catches Kaelen across the ribs. He takes 25 damage.",
+            ctx, ask_fn
+        )
+        attrs = get_active_attributes(eid)
+>       dump("Kaelen vitals after damage", attrs)
+
+tests\test_analyst_flow.py:312: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_analyst_flow.py:51: in dump
+    print(f"\\n\u2500\u2500 {label} \u2500\u2500")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <encodings.cp1252.IncrementalEncoder object at 0x0000019772844AD0>
+input = '\\r\\n\u2500\u2500 Kaelen vitals after damage \u2500\u2500', final = False
+
+    def encode(self, input, final=False):
+>       return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       UnicodeEncodeError: 'charmap' codec can't encode characters in position 2-3: character maps to <undefined>
+
+C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.13_3.13.3568.0_x64__qbz5n2kfra8p0\Lib\encodings\cp1252.py:19: UnicodeEncodeError
+=========================== short test summary info ===========================
+FAILED tests/test_analyst_flow.py::TestInventoryGain::test_item_pickup - Unic...
+FAILED tests/test_analyst_flow.py::TestInventoryLoss::test_item_drop - Unicod...
+FAILED tests/test_analyst_flow.py::TestLocation::test_character_enters_room
+FAILED tests/test_analyst_flow.py::TestLocation::test_location_state_secondary_effect
+FAILED tests/test_analyst_flow.py::TestRelationships::test_hostility_established
+FAILED tests/test_analyst_flow.py::TestRelationships::test_trust_established
+FAILED tests/test_analyst_flow.py::TestEmotionalState::test_rage_state - Unic...
+FAILED tests/test_analyst_flow.py::TestLogicChecks::test_unconscious_cannot_act
+FAILED tests/test_analyst_flow.py::TestLogicChecks::test_impossible_gold_amount
+FAILED tests/test_analyst_flow.py::TestClassifierGate::test_flavor_text_skipped
+FAILED tests/test_analyst_flow.py::TestVitals::test_explicit_damage - Unicode...
+============================= 11 failed in 18.25s =============================

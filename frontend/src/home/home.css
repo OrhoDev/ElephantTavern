@@ -207,8 +207,8 @@
   }
 
   .et-home-deck__ghost {
-      background: #DB9065;
-      border: 1px solid #DB9065;
+      background: var(--accent);
+      border: 1px solid var(--accent);
       color: #fff;
       font-family: var(--font-ui);
       font-weight: 600;
@@ -242,7 +242,7 @@
   .et-home-toolbar__link {
       background: none;
       border: none;
-      color: #DB9065;
+      color: var(--accent);
       font-family: var(--font-ui);
       font-size: 0.78rem;
       font-weight: 600;
@@ -254,7 +254,7 @@
   }
 
   .et-home-toolbar__link:hover {
-      color: #DB9065;
+      color: var(--accent);
   }
 
   .et-home-toolbar__link--muted {
@@ -442,8 +442,8 @@
       text-transform: capitalize;
       padding: 0.2rem 0.45rem;
       border-radius: var(--radius-lg);
-      background: #DB9065;
-      border: 1px solid #DB9065;
+      background: var(--accent);
+      border: 1px solid var(--accent);
       color: #fff;
   }
 
@@ -797,7 +797,7 @@
   }
 
   .et-home-deploy-pc-card.is-selected {
-      border: 2px solid #DB9065;
+      border: 2px solid var(--accent);
   }
 
   .et-home-deploy-chip {
@@ -806,7 +806,7 @@
       right: 0.35rem;
       font-size: 9px;
       border-radius: var(--radius);
-      background: #DB9065;
+      background: var(--accent);
       color: #fff;
       padding: 0.1rem 0.35rem;
       letter-spacing: 0.04em;
@@ -847,14 +847,14 @@
   }
 
   .et-home-deploy-npc-row.et-btn--ghost.is-selected {
-      border-left: 2px solid #DB9065;
-      color: #DB9065;
+      border-left: 2px solid var(--accent);
+      color: var(--accent);
   }
 
   .et-home-deploy-avatar-wrap {
       width: 28px;
       height: 28px;
-      border-radius: 50%;
+      border-radius: 0;
       overflow: hidden;
       border: 1px solid var(--border);
       display: inline-flex;
@@ -884,8 +884,8 @@
   }
 
   .et-home-deploy-check.is-on {
-      background: #DB9065;
-      border-color: #DB9065;
+      background: var(--accent);
+      border-color: var(--accent);
   }
 
   .et-home-deploy-summary {
@@ -909,7 +909,7 @@
       background: none;
       padding: 0;
       margin-top: 0.6rem;
-      color: #DB9065;
+      color: var(--accent);
       text-decoration: underline;
       border-radius: 0;
   }
@@ -938,7 +938,7 @@
   }
 
   .et-home-deploy-world-card.is-selected {
-      border: 2px solid #DB9065;
+      border: 2px solid var(--accent);
   }
 
   .et-home-deploy-world-card--standalone {
@@ -962,8 +962,8 @@
   }
 
   .et-home-deploy-persona-toggle.et-btn--ghost.active {
-      border-color: #DB9065;
-      color: #DB9065;
+      border-color: var(--accent);
+      color: var(--accent);
       background: var(--surface);
   }
 
@@ -1017,7 +1017,7 @@
   }
 
   .et-home-deploy-picker__trigger.et-btn--ghost:hover {
-      border-color: #DB9065;
+      border-color: var(--accent);
       background: var(--surface);
   }
 
@@ -1092,3 +1092,4 @@
           grid-template-columns: 1fr;
       }
   }
+

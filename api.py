@@ -1098,6 +1098,28 @@ def play_turn(req: TurnRequest):
     return turn_data
 
 
+@app.get("/api/agendas")
+def get_session_agendas():
+    """Fetch all active NPC goals from the deterministic state layer."""
+    if "context" not in GAME_SESSION:
+        return {"agendas": []}
+    
+    sid = GAME_SESSION.get("session_id")
+    if not sid:
+        # Fallback to the memory session id if session hasn't been saved yet
+        sid = GAME_SESSION["context"].get("memory_session_id")
+        
+    if not sid:
+        return {"agendas": []}
+        
+    try:
+        from engine.agenda_manager import get_active_agendas
+        return {"agendas": get_active_agendas(str(sid))}
+    except Exception as e:
+        print(f"[API] Error fetching agendas: {e}")
+        return {"agendas": [], "error": str(e)}
+
+
 # ══ SESSION MANAGEMENT ENDPOINTS ══════════════════════
 
 @app.get("/api/sessions")

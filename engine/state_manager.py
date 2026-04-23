@@ -15,11 +15,13 @@ try:
     from engine.retrieval import HybridRetriever
     from engine.dialogue_bank import DialogueExchangeBank
     from engine.inventory import ensure_state_inventory
+    from engine.memory_store import ensure_schema, bootstrap_world_to_db, get_entity_id_by_name
 except ImportError:
     from universe_manager import apply_universe_to_character, get_universe_state
     from retrieval import HybridRetriever
     from dialogue_bank import DialogueExchangeBank
     from inventory import ensure_state_inventory
+    from memory_store import ensure_schema, bootstrap_world_to_db, get_entity_id_by_name
 
 
 ROOT_DIR = Path(__file__).parent.parent
@@ -79,6 +81,12 @@ class StateManager:
         self.universe = get_universe_state(world_name)
         self.retriever = HybridRetriever(self.techniques, self.world_rules, self.config) if enable_retriever else None
         self.dialogue_bank = DialogueExchangeBank(self.world_path, self.characters, self.config)
+
+        # State Layer Bootstrap
+        ensure_schema()
+        if not get_entity_id_by_name(world_name):
+            print(f"[state] Bootstrapping deterministic state for world '{world_name}'...")
+            bootstrap_world_to_db(world_name, wr, self.characters)
 
     def _load_json(self, filename):
         file_path = self.world_path / filename

@@ -75,7 +75,7 @@
   }
 
   .et-studio-nav-h.active {
-      color: #DB9065 /* TODO: token */;
+      color: var(--accent) /* TODO: token */;
       border-color: rgba(219, 145, 101, 0.35) /* TODO: token */;
       background: rgba(219, 145, 101, 0.08) /* TODO: token */;
   }
@@ -107,7 +107,7 @@
   }
 
   .et-studio-nav-list button.active {
-      border-color: #DB9065 /* TODO: token */;
+      border-color: var(--accent) /* TODO: token */;
       background: rgba(14, 130, 104, 0.12) /* TODO: token */;
       color: #fff /* TODO: token */;
   }
@@ -250,7 +250,7 @@
 
   .et-studio-btn--primary {
       background: rgba(14, 130, 104, 0.22) /* TODO: token */;
-      border-color: #DB9065 /* TODO: token */;
+      border-color: var(--accent) /* TODO: token */;
       color: #dff5ef /* TODO: token */;
   }
 
@@ -292,7 +292,7 @@
   .et-studio-input:focus,
   .et-studio-textarea:focus {
       outline: none;
-      border-color: #DB9065 /* TODO: token */;
+      border-color: var(--accent) /* TODO: token */;
   }
 
   .et-studio-input--sm {
@@ -330,7 +330,7 @@
 
   .et-studio-banner--ok {
       background: rgba(14, 130, 104, 0.12) /* TODO: token */;
-      border-color: #DB9065 /* TODO: token */;
+      border-color: var(--accent) /* TODO: token */;
       color: #b8ebe0 /* TODO: token */;
   }
 
@@ -359,7 +359,7 @@
       height: 6px;
       margin-right: 0.35rem;
       border-radius: 50%;
-      background: #DB9065 /* TODO: token */;
+      background: var(--accent) /* TODO: token */;
       vertical-align: middle;
       animation: et-studio-pulse 1s ease-in-out infinite;
   }
@@ -384,7 +384,7 @@
   }
 
   .et-studio-portrait__drop:hover {
-      border-color: #DB9065 /* TODO: token */;
+      border-color: var(--accent) /* TODO: token */;
   }
 
   .et-studio-portrait__input {
@@ -444,8 +444,8 @@
       padding: 0.2rem 0.5rem;
       font-size: 0.72rem;
       font-weight: 600;
-      background: #DB9065 /* TODO: token */;
-      border: 1px solid #DB9065 /* TODO: token */;
+      background: var(--accent) /* TODO: token */;
+      border: 1px solid var(--accent) /* TODO: token */;
       border-radius: 2px;
       color: #dff5ef /* TODO: token */;
       cursor: pointer;
@@ -498,7 +498,7 @@
 
   .et-studio-rel-subj {
       font-size: 0.72rem;
-      color: #DB9065 /* TODO: token */;
+      color: var(--accent) /* TODO: token */;
       min-width: 4rem;
   }
 
@@ -536,7 +536,7 @@
   }
 
   .et-studio-check input {
-      accent-color: #DB9065 /* TODO: token */;
+      accent-color: var(--accent) /* TODO: token */;
   }
 
   .et-studio-schema-row {
@@ -667,7 +667,7 @@
   .et-studio-pending {
       margin-top: 0.65rem;
       padding: 0.55rem;
-      border: 1px solid #DB9065 /* TODO: token */;
+      border: 1px solid var(--accent) /* TODO: token */;
       border-radius: 2px;
       background: rgba(14, 130, 104, 0.06) /* TODO: token */;
   }

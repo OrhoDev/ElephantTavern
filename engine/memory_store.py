@@ -1,13 +1,9 @@
 """
-Typed append-only memory stores (SQLite, same DB as sessions).
-
-Episodic: sequential events per session.
-Semantic: (subject, predicate, object) triples with supersession.
-Procedural: session/world-scoped learned rules (extends static world techniques).
+ElephanTavern Deterministic State Layer (SQLite).
+Implementation of the Tier 1 Hard Structured memory system.
 """
 
 from __future__ import annotations
-
 import json
 import sqlite3
 from datetime import datetime
@@ -15,390 +11,564 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
-DB_PATH = ROOT / "saves" / "sessions.db"
+DB_PATH = ROOT / "saves" / "elephantavern.db"
 
-_memory_schema_ok = False
-
+_schema_ready = False
 
 def _connect() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+    path_str = str(DB_PATH)
+    if path_str != ":memory:":
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path_str, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
-
-def ensure_memory_schema(conn: sqlite3.Connection) -> None:
-    global _memory_schema_ok
-    if _memory_schema_ok:
+def ensure_schema() -> None:
+    global _schema_ready
+    if _schema_ready:
         return
-    conn.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS episodic_store (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id TEXT NOT NULL,
-            character_id TEXT,
-            content TEXT NOT NULL,
-            keywords TEXT,
-            timestamp TEXT NOT NULL,
-            turn_number INTEGER NOT NULL,
-            embedding BLOB
-        );
-        CREATE INDEX IF NOT EXISTS idx_episodic_session ON episodic_store(session_id);
-        CREATE INDEX IF NOT EXISTS idx_episodic_turn ON episodic_store(session_id, turn_number);
-
-        CREATE TABLE IF NOT EXISTS semantic_store (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id TEXT NOT NULL,
-            subject TEXT NOT NULL,
-            predicate TEXT NOT NULL,
-            object TEXT NOT NULL,
-            keywords TEXT,
-            timestamp TEXT NOT NULL,
-            turn_number INTEGER NOT NULL,
-            superseded INTEGER NOT NULL DEFAULT 0,
-            superseded_at_turn INTEGER,
-            embedding BLOB
-        );
-        CREATE INDEX IF NOT EXISTS idx_semantic_session ON semantic_store(session_id);
-        CREATE INDEX IF NOT EXISTS idx_semantic_subj_pred ON semantic_store(session_id, subject, predicate);
-        CREATE INDEX IF NOT EXISTS idx_semantic_active ON semantic_store(session_id, superseded);
-
-        CREATE TABLE IF NOT EXISTS procedural_store (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            world_id TEXT NOT NULL,
-            session_id TEXT,
-            content TEXT NOT NULL,
-            keywords TEXT,
-            source TEXT,
-            created_at TEXT NOT NULL,
-            embedding BLOB
-        );
-        CREATE INDEX IF NOT EXISTS idx_proc_world ON procedural_store(world_id);
-        CREATE INDEX IF NOT EXISTS idx_proc_session ON procedural_store(session_id);
-        """
-    )
-    conn.commit()
-    _memory_schema_ok = True
-
-
-def _norm_key(s: str) -> str:
-    return " ".join((s or "").lower().split())
-
-
-def rebind_session_memory(old_session_id: str, new_session_id: str) -> None:
-    if not old_session_id or not new_session_id or old_session_id == new_session_id:
-        return
+    
     conn = _connect()
     try:
-        ensure_memory_schema(conn)
-        conn.execute(
-            "UPDATE episodic_store SET session_id = ? WHERE session_id = ?",
-            (new_session_id, old_session_id),
-        )
-        conn.execute(
-            "UPDATE semantic_store SET session_id = ? WHERE session_id = ?",
-            (new_session_id, old_session_id),
-        )
-        conn.execute(
-            "UPDATE procedural_store SET session_id = ? WHERE session_id = ?",
-            (new_session_id, old_session_id),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+        conn.executescript("""
+            -- Everything that exists in the world
+            CREATE TABLE IF NOT EXISTS entities (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                type TEXT NOT NULL, -- character | location | item | faction | concept
+                is_player BOOLEAN DEFAULT FALSE,
+                active BOOLEAN DEFAULT TRUE, -- false = dormant, not in active scenes
+                created_at INTEGER, -- world clock timestamp
+                updated_at INTEGER
+            );
 
+            -- All hard facts about entities (Tier 1)
+            CREATE TABLE IF NOT EXISTS attributes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                entity_id INTEGER REFERENCES entities(id),
+                key TEXT NOT NULL, -- e.g. 'vitals.health', 'location.current'
+                value TEXT NOT NULL, -- always stored as text, cast on read
+                value_type TEXT NOT NULL, -- 'int' | 'float' | 'bool' | 'text' | 'ref'
+                confidence REAL DEFAULT 1.0, -- 0.0-1.0
+                source TEXT NOT NULL, -- 'architect' | 'analyst' | 'manual' | 'system'
+                session_id INTEGER,
+                turn_number INTEGER,
+                superseded_by INTEGER REFERENCES attributes(id), -- null = current value
+                created_at INTEGER
+            );
 
-def delete_session_memory(session_id: str) -> None:
-    if not session_id:
-        return
-    conn = _connect()
-    try:
-        ensure_memory_schema(conn)
-        conn.execute("DELETE FROM episodic_store WHERE session_id = ?", (session_id,))
-        conn.execute("DELETE FROM semantic_store WHERE session_id = ?", (session_id,))
-        conn.execute("DELETE FROM procedural_store WHERE session_id = ?", (session_id,))
-        conn.commit()
-    finally:
-        conn.close()
+            CREATE INDEX IF NOT EXISTS idx_attributes_current 
+            ON attributes(entity_id, key) 
+            WHERE superseded_by IS NULL;
 
+            -- Relations between entities (the knowledge graph)
+            CREATE TABLE IF NOT EXISTS relations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                subject_id INTEGER REFERENCES entities(id),
+                predicate TEXT NOT NULL, -- 'trusts' | 'knows' | 'allied_with' | 'hostile_to'
+                object_id INTEGER REFERENCES entities(id),
+                strength REAL DEFAULT 0.5, -- 0.0-1.0
+                valence TEXT NOT NULL, -- 'positive' | 'negative' | 'neutral' | 'complex'
+                memo TEXT, -- short prose summary of this relationship
+                memo_updated_at INTEGER,
+                source TEXT NOT NULL,
+                session_id INTEGER,
+                superseded_by INTEGER REFERENCES relations(id),
+                created_at INTEGER
+            );
 
-def count_episodic_for_session(session_id: str) -> int:
-    if not session_id:
-        return 0
-    conn = _connect()
-    try:
-        ensure_memory_schema(conn)
-        cur = conn.execute(
-            "SELECT COUNT(*) AS c FROM episodic_store WHERE session_id = ?",
-            (session_id,),
-        )
-        row = cur.fetchone()
-        return int(row["c"]) if row else 0
-    finally:
-        conn.close()
+            -- NPC agendas (goals that advance independent of player interaction)
+            CREATE TABLE IF NOT EXISTS agendas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                entity_id INTEGER REFERENCES entities(id),
+                goal TEXT NOT NULL,
+                priority INTEGER DEFAULT 3, -- 1-5, 5 = acts immediately
+                deadline INTEGER, -- world clock, nullable
+                progress REAL DEFAULT 0.0, -- 0.0-1.0
+                blocking_condition TEXT, -- null = unblocked
+                triggered_by INTEGER REFERENCES events(id),
+                resolved_at INTEGER, -- null = active
+                created_at INTEGER
+            );
 
+            -- NPC voice fingerprints
+            CREATE TABLE IF NOT EXISTS voices (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                entity_id INTEGER REFERENCES entities(id) UNIQUE,
+                verbosity TEXT DEFAULT 'medium', -- terse | medium | verbose
+                formality TEXT DEFAULT 'casual', -- formal | casual | mixed
+                directness TEXT DEFAULT 'direct', -- direct | evasive | indirect
+                characteristic TEXT, -- 2-3 things this character says or does
+                avoids TEXT, -- things they would never say
+                emotional_tell TEXT, -- how speech changes under stress
+                updated_at INTEGER
+            );
 
-def insert_episodic(
-    session_id: str,
-    content: str,
-    turn_number: int,
-    keywords: str = "",
-    character_id: str = "",
-    embedding_json: Optional[str] = None,
-) -> int:
-    conn = _connect()
-    try:
-        ensure_memory_schema(conn)
-        emb = embedding_json.encode("utf-8") if embedding_json else None
-        cur = conn.execute(
-            """
-            INSERT INTO episodic_store (session_id, character_id, content, keywords, timestamp, turn_number, embedding)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                session_id,
-                (character_id or "").strip() or None,
+            -- Relationship memos (Tier 2 soft structured)
+            CREATE TABLE IF NOT EXISTS relationship_memos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                subject_id INTEGER REFERENCES entities(id),
+                object_id INTEGER REFERENCES entities(id),
+                memo TEXT NOT NULL, -- prose summary of relationship state
+                session_id INTEGER, -- when last updated
+                created_at INTEGER,
+                UNIQUE(subject_id, object_id)
+            );
+
+            -- Scene summaries (Tier 2 soft structured)
+            CREATE TABLE IF NOT EXISTS scene_summaries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER,
+                location_id INTEGER REFERENCES entities(id),
+                summary TEXT NOT NULL, -- 2-4 sentence prose summary
+                entities_present TEXT, -- JSON array of entity_ids
+                created_at INTEGER
+            );
+
+            -- The full event log (immutable, append-only)
+            CREATE TABLE IF NOT EXISTS events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER NOT NULL,
+                turn_number INTEGER NOT NULL,
+                world_clock INTEGER, -- in-world time
+                type TEXT NOT NULL, -- 'dialogue' | 'action' | 'state_change' | 'contradiction' | 'offscreen' | 'summary'
+                content TEXT, -- raw text of the turn
+                extractions_json TEXT, -- what the Analyst extracted
+                injected_state_json TEXT, -- what was injected into the prompt
+                created_at INTEGER -- wall clock (unix timestamp)
+            );
+
+            -- Full text search index over events and summaries
+            CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
                 content,
-                keywords or "",
-                datetime.now().isoformat(),
-                int(turn_number),
-                emb,
-            ),
-        )
+                session_id UNINDEXED,
+                turn_number UNINDEXED
+            );
+
+            -- State snapshots (save system)
+            CREATE TABLE IF NOT EXISTS snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT, -- user-given name, nullable (auto = turn number)
+                session_id INTEGER,
+                turn_number INTEGER,
+                db_dump BLOB, -- full SQLite dump compressed
+                prose_tail TEXT, -- last 20 turns of prose as JSON
+                chronicle TEXT, -- session chronicle up to this point
+                created_at INTEGER,
+                auto BOOLEAN DEFAULT FALSE
+            );
+
+            -- Sessions
+            CREATE TABLE IF NOT EXISTS sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                world_id INTEGER,
+                started_at INTEGER,
+                ended_at INTEGER,
+                turn_count INTEGER DEFAULT 0,
+                chronicle TEXT -- auto-generated at session end
+            );
+
+            -- World clock
+            CREATE TABLE IF NOT EXISTS world_clock (
+                id INTEGER PRIMARY KEY DEFAULT 1,
+                ticks INTEGER DEFAULT 0, -- abstract time units
+                display TEXT -- human-readable: "Day 3, Late Evening"
+            );
+            
+            -- Initialize world clock if not exists
+            INSERT OR IGNORE INTO world_clock (id, ticks, display) VALUES (1, 0, 'Day 1, Morning');
+        """)
         conn.commit()
-        return int(cur.lastrowid)
+        _schema_ready = True
     finally:
         conn.close()
 
+# Helper methods for basic CRUD on the new schema
 
-def insert_semantic(
-    session_id: str,
-    subject: str,
-    predicate: str,
-    object_val: str,
-    turn_number: int,
-    keywords: str = "",
-    embedding_json: Optional[str] = None,
-) -> int:
+def get_world_time() -> Tuple[int, str]:
+    ensure_schema()
     conn = _connect()
     try:
-        ensure_memory_schema(conn)
-        sj, pj = _norm_key(subject), _norm_key(predicate)
-        # Do not supersede rows authored from Studio/Persona bootstrap —
-        # runtime extraction must not replace them.
-        conn.execute(
-            """
-            UPDATE semantic_store
-            SET superseded = 1, superseded_at_turn = ?
-            WHERE session_id = ? AND superseded = 0
-              AND lower(trim(subject)) = ? AND lower(trim(predicate)) = ?
-              AND (
-                  keywords IS NULL
-                  OR (
-                      instr(keywords, 'source:studio') = 0
-                      AND instr(keywords, 'source:persona') = 0
-                  )
-              )
-            """,
-            (int(turn_number), session_id, sj, pj),
-        )
-        emb = embedding_json.encode("utf-8") if embedding_json else None
-        cur = conn.execute(
-            """
-            INSERT INTO semantic_store
-            (session_id, subject, predicate, object, keywords, timestamp, turn_number, superseded, embedding)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
-            """,
-            (
-                session_id,
-                subject.strip(),
-                predicate.strip(),
-                object_val.strip(),
-                keywords or "",
-                datetime.now().isoformat(),
-                int(turn_number),
-                emb,
-            ),
-        )
-        conn.commit()
-        return int(cur.lastrowid)
+        row = conn.execute("SELECT ticks, display FROM world_clock WHERE id = 1").fetchone()
+        return (row['ticks'], row['display']) if row else (0, "Unknown")
     finally:
         conn.close()
 
+def ensure_memory_schema(conn=None):
+    """Legacy wrapper for API startup."""
+    ensure_schema()
 
-def insert_procedural(
-    world_id: str,
-    content: str,
-    keywords: str = "",
-    source: str = "router",
-    session_id: Optional[str] = None,
-    embedding_json: Optional[str] = None,
-) -> int:
+def advance_world_time(ticks: int, display_update: Optional[str] = None):
+    ensure_schema()
+    conn = _connect()
+
+    try:
+        if display_update:
+            conn.execute("UPDATE world_clock SET ticks = ticks + ?, display = ? WHERE id = 1", (ticks, display_update))
+        else:
+            conn.execute("UPDATE world_clock SET ticks = ticks + ? WHERE id = 1", (ticks,))
+        conn.commit()
+    finally:
+        conn.close()
+
+def create_entity(name: str, entity_type: str, is_player: bool = False) -> int:
+    ensure_schema()
     conn = _connect()
     try:
-        ensure_memory_schema(conn)
-        emb = embedding_json.encode("utf-8") if embedding_json else None
+        ticks, _ = get_world_time()
         cur = conn.execute(
-            """
-            INSERT INTO procedural_store (world_id, session_id, content, keywords, source, created_at, embedding)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                world_id or "unknown",
-                session_id,
-                content.strip(),
-                keywords or "",
-                (source or "router")[:120],
-                datetime.now().isoformat(),
-                emb,
-            ),
+            "INSERT INTO entities (name, type, is_player, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (name, entity_type, is_player, ticks, ticks)
         )
         conn.commit()
-        return int(cur.lastrowid)
+        return cur.lastrowid
     finally:
         conn.close()
 
+def set_attribute(entity_id: int, key: str, value: Any, value_type: str, confidence: float = 1.0, source: str = 'manual', session_id: Optional[int] = None, turn_number: Optional[int] = None):
+    ensure_schema()
+    conn = _connect()
+    try:
+        # Find the currently active attribute to supersede
+        cur = conn.execute(
+            "SELECT id FROM attributes WHERE entity_id = ? AND key = ? AND superseded_by IS NULL",
+            (entity_id, key)
+        )
+        old_attr = cur.fetchone()
+
+        # Insert new attribute
+        cur = conn.execute(
+            "INSERT INTO attributes (entity_id, key, value, value_type, confidence, source, session_id, turn_number, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (entity_id, key, str(value), value_type, confidence, source, session_id, turn_number, int(datetime.now().timestamp()))
+        )
+        new_id = cur.lastrowid
+        
+        # Mark previous attribute as superseded
+        if old_attr:
+            conn.execute(
+                "UPDATE attributes SET superseded_by = ? WHERE id = ?",
+                (new_id, old_attr['id'])
+            )
+            
+        conn.commit()
+    finally:
+        conn.close()
+
+def set_relation(subject_id: int, predicate: str, object_id: int, strength: float = 0.5, valence: str = 'neutral', memo: Optional[str] = None, source: str = 'analyst', session_id: Optional[int] = None):
+    ensure_schema()
+    conn = _connect()
+    try:
+        # Find the currently active relation to supersede
+        cur = conn.execute(
+            "SELECT id FROM relations WHERE subject_id = ? AND predicate = ? AND object_id = ? AND superseded_by IS NULL",
+            (subject_id, predicate, object_id)
+        )
+        old_rel = cur.fetchone()
+
+        # Insert new relation
+        cur = conn.execute(
+            "INSERT INTO relations (subject_id, predicate, object_id, strength, valence, memo, source, session_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (subject_id, predicate, object_id, strength, valence, memo, source, session_id, int(datetime.now().timestamp()))
+        )
+        new_id = cur.lastrowid
+        
+        # Mark previous relation as superseded
+        if old_rel:
+            conn.execute(
+                "UPDATE relations SET superseded_by = ? WHERE id = ?",
+                (new_id, old_rel['id'])
+            )
+            
+        conn.commit()
+    finally:
+        conn.close()
+
+def get_active_attributes(entity_id: int) -> Dict[str, Any]:
+    ensure_schema()
+    conn = _connect()
+    try:
+        cur = conn.execute(
+            "SELECT key, value, value_type FROM attributes WHERE entity_id = ? AND superseded_by IS NULL",
+            (entity_id,)
+        )
+        attrs = {}
+        for row in cur.fetchall():
+            val = row['value']
+            vt = row['value_type']
+            if vt == 'int': val = int(val)
+            elif vt == 'float': val = float(val)
+            elif vt == 'bool': val = val.lower() == 'true'
+            attrs[row['key']] = val
+        return attrs
+    finally:
+        conn.close()
+
+def get_entity_id_by_name(name: str) -> Optional[int]:
+    ensure_schema()
+    conn = _connect()
+    try:
+        row = conn.execute("SELECT id FROM entities WHERE name = ?", (name,)).fetchone()
+        return row['id'] if row else None
+    finally:
+        conn.close()
+
+def log_event(session_id: int, turn_number: int, event_type: str, content: str, extractions: Optional[Dict] = None, injected_state: Optional[Dict] = None):
+    ensure_schema()
+    conn = _connect()
+    try:
+        ticks, _ = get_world_time()
+        now = int(datetime.now().timestamp())
+        cur = conn.execute(
+            """INSERT INTO events 
+               (session_id, turn_number, world_clock, type, content, extractions_json, injected_state_json, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                session_id, turn_number, ticks, event_type, content,
+                json.dumps(extractions) if extractions else None,
+                json.dumps(injected_state) if injected_state else None,
+                now
+            )
+        )
+        event_id = cur.lastrowid
+        
+        if content:
+            conn.execute("INSERT INTO events_fts (content, session_id, turn_number) VALUES (?, ?, ?)", (content, session_id, turn_number))
+            
+        conn.commit()
+        return event_id
+    finally:
+        conn.close()
+
+# --- COMPATIBILITY SHIMS FOR OLD ENGINE ---
+
+def insert_episodic(session_id: str, content: str, turn_number: int, keywords: str = "", character_id: str = "", embedding_json: Optional[str] = None) -> int:
+    # Map to events table
+    # session_id in old system was a string (UUID), in new system we might need an integer ID. 
+    # For now, we'll try to cast or use it as is if SQLite allows.
+    return log_event(session_id, turn_number, 'action', content)
+
+def insert_semantic(session_id: str, subject: str, predicate: str, object_val: str, turn_number: int, keywords: str = "", embedding_json: Optional[str] = None) -> int:
+    # Heuristic: try to find or create entity for subject
+    conn = _connect()
+    try:
+        cur = conn.execute("SELECT id FROM entities WHERE name = ?", (subject,))
+        row = cur.fetchone()
+        if row:
+            entity_id = row['id']
+        else:
+            entity_id = create_entity(subject, 'character' if 'has' in predicate.lower() or 'is' in predicate.lower() else 'concept')
+        
+        # Check if it's a relation (object is another potential entity)
+        # For simplicity in shim, we'll store as attribute
+        set_attribute(entity_id, f"legacy.{predicate}", object_val, 'text', source='analyst', session_id=session_id, turn_number=turn_number)
+        return 0 # Old system didn't strictly use the return ID for much
+    finally:
+        conn.close()
+
+def insert_procedural(world_id: str, content: str, keywords: str = "", source: str = "router", session_id: Optional[str] = None, embedding_json: Optional[str] = None) -> int:
+    # Procedural knowledge can be stored as a world-entity attribute
+    conn = _connect()
+    try:
+        cur = conn.execute("SELECT id FROM entities WHERE name = ? AND type = 'concept'", (world_id,))
+        row = cur.fetchone()
+        if row:
+            entity_id = row['id']
+        else:
+            entity_id = create_entity(world_id, 'concept')
+        
+        set_attribute(entity_id, "procedural_rule", content, 'text', source=source, session_id=session_id)
+        return 0
+    finally:
+        conn.close()
 
 def fetch_recent_episodic(session_id: str, limit: int = 20) -> List[Dict[str, Any]]:
-    if not session_id:
-        return []
+    ensure_schema()
     conn = _connect()
     try:
-        ensure_memory_schema(conn)
         cur = conn.execute(
-            """
-            SELECT id, content, turn_number, keywords, timestamp
-            FROM episodic_store
-            WHERE session_id = ?
-            ORDER BY id DESC
-            LIMIT ?
-            """,
-            (session_id, limit),
+            "SELECT id, content, turn_number, type as keywords, created_at as timestamp FROM events WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+            (session_id, limit)
         )
         return [dict(r) for r in cur.fetchall()]
     finally:
         conn.close()
-
-
-def fetch_all_episodic_for_keywords(session_id: str, max_rows: int = 2000) -> List[Dict[str, Any]]:
-    if not session_id:
-        return []
-    conn = _connect()
-    try:
-        ensure_memory_schema(conn)
-        cur = conn.execute(
-            """
-            SELECT id, content, turn_number, keywords, timestamp, embedding
-            FROM episodic_store
-            WHERE session_id = ?
-            ORDER BY id ASC
-            LIMIT ?
-            """,
-            (session_id, max_rows),
-        )
-        return [dict(r) for r in cur.fetchall()]
-    finally:
-        conn.close()
-
 
 def fetch_active_semantic(session_id: str, max_rows: int = 2000) -> List[Dict[str, Any]]:
-    if not session_id:
-        return []
+    # Map back to triples for old retriever
+    ensure_schema()
     conn = _connect()
     try:
-        ensure_memory_schema(conn)
         cur = conn.execute(
-            """
-            SELECT id, subject, predicate, object, keywords, turn_number, embedding
-            FROM semantic_store
-            WHERE session_id = ? AND superseded = 0
-            ORDER BY id ASC
-            LIMIT ?
-            """,
-            (session_id, max_rows),
+            """SELECT e.name as subject, a.key as predicate, a.value as object, a.turn_number, a.confidence as embedding 
+               FROM attributes a JOIN entities e ON a.entity_id = e.id 
+               WHERE a.session_id = ? AND a.superseded_by IS NULL LIMIT ?""",
+            (session_id, max_rows)
         )
         return [dict(r) for r in cur.fetchall()]
     finally:
         conn.close()
 
-
-def fetch_procedural_for_retrieval(
-    world_id: str,
-    session_id: Optional[str],
-    max_rows: int = 500,
-) -> List[Dict[str, Any]]:
+def fetch_all_episodic_for_keywords(session_id: str, max_rows: int = 800) -> List[Dict[str, Any]]:
+    ensure_schema()
     conn = _connect()
     try:
-        ensure_memory_schema(conn)
-        if session_id:
-            cur = conn.execute(
-                """
-                SELECT id, content, keywords, source, session_id, embedding
-                FROM procedural_store
-                WHERE world_id = ? AND (session_id IS NULL OR session_id = ?)
-                ORDER BY id DESC
-                LIMIT ?
-                """,
-                (world_id or "unknown", session_id, max_rows),
-            )
-        else:
-            cur = conn.execute(
-                """
-                SELECT id, content, keywords, source, session_id, embedding
-                FROM procedural_store
-                WHERE world_id = ?
-                ORDER BY id DESC
-                LIMIT ?
-                """,
-                (world_id or "unknown", max_rows),
-            )
+        cur = conn.execute(
+            "SELECT id, content, turn_number, type as keywords, NULL as embedding FROM events WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+            (session_id, max_rows)
+        )
         return [dict(r) for r in cur.fetchall()]
     finally:
         conn.close()
 
-
-def backfill_episodic_from_event_log(session_id: str, event_log: Sequence[Dict[str, Any]]) -> int:
-    """One-time migration: event_log rows -> episodic_store. Returns rows inserted."""
-    if not session_id or not event_log:
-        return 0
-    n = 0
+def fetch_procedural_for_retrieval(world_id: str, session_id: str, max_rows: int = 400) -> List[Dict[str, Any]]:
+    ensure_schema()
     conn = _connect()
     try:
-        ensure_memory_schema(conn)
-        for ev in event_log:
-            detail = (ev.get("detail") or ev.get("type") or "").strip()
-            if not detail:
-                continue
-            turn = int(ev.get("turn") or 0)
-            ts = ev.get("timestamp") or datetime.now().isoformat()
-            kw = ""
-            conn.execute(
-                """
-                INSERT INTO episodic_store (session_id, character_id, content, keywords, timestamp, turn_number, embedding)
-                VALUES (?, ?, ?, ?, ?, ?, NULL)
-                """,
-                (
-                    session_id,
-                    ev.get("character"),
-                    detail[:8000],
-                    kw,
-                    ts,
-                    turn,
-                ),
-            )
-            n += 1
+        cur = conn.execute(
+            """SELECT a.value as content, a.key as keywords, NULL as embedding 
+               FROM attributes a JOIN entities e ON a.entity_id = e.id 
+               WHERE e.name = ? AND e.type = 'concept' AND a.key LIKE 'procedural%' AND a.superseded_by IS NULL LIMIT ?""",
+            (world_id, max_rows)
+        )
+        return [dict(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+
+def load_embedding_blob(blob: Any) -> Optional[List[float]]:
+    # New engine doesn't currently store binary embeddings directly in sqlite
+    return None
+
+def delete_session_memory(session_id: str) -> None:
+    ensure_schema()
+    conn = _connect()
+    try:
+        conn.execute("DELETE FROM events WHERE session_id = ?", (session_id,))
+        conn.execute("DELETE FROM attributes WHERE session_id = ?", (session_id,))
+        conn.execute("DELETE FROM relations WHERE session_id = ?", (session_id,))
         conn.commit()
     finally:
         conn.close()
-    return n
 
-
-def load_embedding_blob(blob: Optional[bytes]) -> Optional[List[float]]:
-    if not blob:
-        return None
+def bootstrap_world_to_db(world_name: str, world_data: Dict[str, Any], characters: Dict[str, Any]):
+    """
+    Initial bootstrap of world rules and characters into the deterministic state layer.
+    Called by The Architect (or legacy loader fallback).
+    """
+    ensure_schema()
+    conn = _connect()
     try:
-        return json.loads(blob.decode("utf-8"))
-    except Exception:
-        return None
+        # 1. World Entity
+        world_id = create_entity(world_name, 'concept')
+        for key, val in world_data.items():
+            if isinstance(val, str):
+                set_attribute(world_id, f"world.{key}", val, 'text', source='architect')
+            elif isinstance(val, dict) and key == 'sections':
+                for sk, sv in val.items():
+                    set_attribute(world_id, f"world.rule.{sk}", str(sv), 'text', source='architect')
+
+        # 2. Characters
+        for char_key, cdata in characters.items():
+            is_player = cdata.get('type') == 'persona' or char_key == 'player'
+            char_id = create_entity(cdata.get('name', char_key), 'character', is_player=is_player)
+            
+            # Basic stats
+            stats = cdata.get('state', {}).get('stats', {})
+            for sk, sv in stats.items():
+                set_attribute(char_id, f"vitals.{sk}", sv, 'int' if isinstance(sv, int) else 'float', source='architect')
+            
+            # Appearance, Personality, etc.
+            for field in ['appearance', 'personality', 'psychology_and_rp', 'speech_style', 'combat_behavior']:
+                val = cdata.get(field)
+                if val:
+                    set_attribute(char_id, f"profile.{field}", val, 'text', source='architect')
+            
+            # Inventory
+            inv = cdata.get('state', {}).get('inventory', [])
+            if inv:
+                set_attribute(char_id, "inventory.json", json.dumps(inv), 'text', source='architect')
+
+        conn.commit()
+    finally:
+        conn.close()
+
+def push_state_to_db(character: Dict[str, Any], session_id: Optional[int] = None, turn_number: Optional[int] = None):
+    """
+    Push engine-modified state (like DoT damage or cooldowns) to the DB.
+    """
+    name = character.get("name")
+    eid = get_entity_id_by_name(name)
+    if not eid:
+        return
+    
+    stats = character.get("state", {}).get("stats", {})
+    for sk, sv in stats.items():
+        set_attribute(eid, f"vitals.{sk}", sv, 'int' if isinstance(sv, int) else 'float', source='system', session_id=session_id, turn_number=turn_number)
+    
+    statuses = character.get("state", {}).get("status_effects", {})
+    for sk, sv in statuses.items():
+        set_attribute(eid, f"status.{sk}", sv, 'int', source='system', session_id=session_id, turn_number=turn_number)
+    
+    conditions = character.get("state", {}).get("conditions", [])
+    if conditions:
+        set_attribute(eid, "status.conditions", ",".join(conditions), 'text', source='system', session_id=session_id, turn_number=turn_number)
+
+def pull_state_from_db(character: Dict[str, Any]):
+    """
+    Pull deterministic state from DB into the in-memory object so legacy logic stays synchronized.
+    """
+    name = character.get("name")
+    eid = get_entity_id_by_name(name)
+    if not eid:
+        return
+        
+    attrs = get_active_attributes(eid)
+    
+    stats = character.setdefault("state", {}).setdefault("stats", {})
+    for k, v in attrs.items():
+        if k.startswith("vitals."):
+            stat_name = k.split(".", 1)[1]
+            try:
+                stats[stat_name] = int(v) if float(v).is_integer() else float(v)
+            except (ValueError, TypeError):
+                pass
+                
+    conditions_str = attrs.get("status.conditions")
+    if conditions_str:
+        character["state"]["conditions"] = [c.strip() for c in str(conditions_str).split(",") if c.strip()]
+
+
+def get_active_relations(session_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    ensure_schema()
+    conn = _connect()
+    try:
+        query = """SELECT s.name as subject, r.predicate, o.name as object, r.strength, r.valence 
+                   FROM relations r 
+                   JOIN entities s ON r.subject_id = s.id 
+                   JOIN entities o ON r.object_id = o.id 
+                   WHERE r.superseded_by IS NULL"""
+        if session_id:
+            query += " AND r.session_id = ?"
+            cur = conn.execute(query, (session_id,))
+        else:
+            cur = conn.execute(query)
+        return [dict(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+
+def rebind_session_memory(old_sid: str, new_sid: str):
+    """
+    Migrate all attributes and relations from one session ID to another.
+    Useful when a temporary session becomes permanent.
+    """
+    ensure_schema()
+    conn = _connect()
+    try:
+        conn.execute("UPDATE attributes SET session_id = ? WHERE session_id = ?", (new_sid, old_sid))
+        conn.execute("UPDATE relations SET session_id = ? WHERE session_id = ?", (new_sid, old_sid))
+        conn.commit()
+    finally:
+        conn.close()
+

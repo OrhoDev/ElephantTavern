@@ -66,7 +66,6 @@ export default function CockpitTestingSuite({ apiBase }) {
                             type="number" 
                             className="adv-input" 
                             value={noiseTurns} 
-                            value={noiseTurns} 
                             onChange={(e) => setNoiseTurns(e.target.value)} 
                             min={0} 
                             max={500}

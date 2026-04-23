@@ -3,6 +3,7 @@ import { useSpring, animated } from '@react-spring/web';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CharacterCard from '../hud/CharacterCard';
 import HistoryPanel from '../hud/HistoryPanel';
+import AnalystLogs from './AnalystLogs';
 import GhostButton from '../ui/GhostButton';
 import PrimaryButton from '../ui/PrimaryButton';
 import { SPRING_SNAPPY } from '../../springs';
@@ -764,17 +765,7 @@ export default function PlayChatChrome({
                                 </>
                             )}
                             {rightWingTab === 'memory' && (
-                                <>
-                                    <div className="wing-triple-feed font-mono" ref={pulseRef} tabIndex={0}>
-                                        {triples.map((t) => (
-                                            <div key={t.id} className="wing-triple-row">
-                                                <span className="wing-triple-a">{t.subj}</span>
-                                                <span className="wing-triple-b">{t.pred}</span>
-                                                <span className="wing-triple-c">{t.obj}</span>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </>
+                                <AnalystLogs diagnostics={diagnostics} />
                             )}
                             {rightWingTab === 'settings' && (
                                 <>

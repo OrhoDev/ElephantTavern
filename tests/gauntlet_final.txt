@@ -1,0 +1,443 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.13.13, pytest-9.0.3, pluggy-1.6.0 -- C:\Users\Korisnik\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe
+cachedir: .pytest_cache
+rootdir: D:\OrhoRPEngine
+plugins: anyio-4.10.0
+collecting ... collected 11 items
+
+tests/test_analyst_flow.py::TestInventoryGain::test_item_pickup [GROQ] [SUCCESS] Success. Remaining Tokens: 11721
+[GROQ] [SUCCESS] Success. Remaining Tokens: 11358
+[GROQ] [SUCCESS] Success. Remaining Tokens: 11098
+
+== Kaelen attrs after pickup ==
+  (empty)
+
+Extractions: [
+  {
+    "type": "attribute",
+    "entity": "Kaelen",
+    "attribute": "inventory.ancient_iron_key",
+    "old_value": false,
+    "new_value": true,
+    "confidence": 1.0,
+    "validation_status": "contradiction",
+    "committed": false,
+    "flag": "contradiction"
+  }
+]
+FAILED
+tests/test_analyst_flow.py::TestInventoryLoss::test_item_drop [GROQ] [SUCCESS] Success. Remaining Tokens: 11067
+[GROQ] [SUCCESS] Success. Remaining Tokens: 10732
+[GROQ] [SUCCESS] Success. Remaining Tokens: 10435
+
+== Kaelen attrs after drop ==
+  inventory.golden_artifact: True
+
+Extractions: [
+  {
+    "type": "attribute",
+    "entity": "Kaelen",
+    "attribute": "inventory.golden_artifact",
+    "old_value": true,
+    "new_value": false,
+    "confidence": 1.0,
+    "validation_status": "contradiction",
+    "committed": false,
+    "flag": "contradiction"
+  }
+]
+FAILED
+tests/test_analyst_flow.py::TestLocation::test_character_enters_room [GROQ] [SUCCESS] Success. Remaining Tokens: 10419
+[GROQ] [SUCCESS] Success. Remaining Tokens: 10122
+[GROQ] [SUCCESS] Success. Remaining Tokens: 9787
+[GROQ] [SUCCESS] Success. Remaining Tokens: 9553
+[GROQ] [SUCCESS] Success. Remaining Tokens: 9321
+
+== Elara attrs after entering Vault ==
+  location.current: The Vault
+
+Extractions: [
+  {
+    "type": "attribute",
+    "entity": "Elara",
+    "attribute": "location.current",
+    "old_value": null,
+    "new_value": "The Vault",
+    "confidence": 1.0,
+    "validation_status": "clean",
+    "committed": true,
+    "flag": "auto_commit"
+  },
+  {
+    "type": "attribute",
+    "entity": "The Vault",
+    "attribute": "status.door",
+    "old_value": "open",
+    "new_value": "sealed",
+    "confidence": 1.0,
+    "validation_status": "contradiction",
+    "committed": false,
+    "flag": "contradiction"
+  },
+  {
+    "type": "attribute",
+    "entity": "The Vault",
+    "attribute": "status.locked",
+    "old_value": false,
+    "new_value": true,
+    "confidence": 0.9,
+    "validation_status": "contradiction",
+    "committed": false,
+    "flag": "contradiction"
+  }
+]
+PASSED
+tests/test_analyst_flow.py::TestLocation::test_location_state_secondary_effect [GROQ] [SUCCESS] Success. Remaining Tokens: 9253
+[GROQ] [SUCCESS] Success. Remaining Tokens: 8920
+[GROQ] [SUCCESS] Success. Remaining Tokens: 8545
+
+== The Vault attrs after sealing ==
+  (empty)
+
+Extractions: [
+  {
+    "type": "attribute",
+    "entity": "The Vault",
+    "attribute": "location.current",
+    "old_value": null,
+    "new_value": "sealed",
+    "confidence": 1.0,
+    "validation_status": "contradiction",
+    "committed": false,
+    "flag": "contradiction"
+  }
+]
+FAILED
+tests/test_analyst_flow.py::TestRelationships::test_hostility_established [GROQ] [SUCCESS] Success. Remaining Tokens: 8464
+[GROQ] [SUCCESS] Success. Remaining Tokens: 8150
+[GROQ] [SUCCESS] Success. Remaining Tokens: 7790
+[GROQ] [SUCCESS] Success. Remaining Tokens: 7506
+
+Relations: [
+  {
+    "subject": "Kaelen",
+    "predicate": "trusts",
+    "object": "Elara",
+    "strength": 0.0,
+    "valence": "negative"
+  }
+]
+
+Extractions: [
+  {
+    "type": "relation",
+    "subject": "Kaelen",
+    "predicate": "trusts",
+    "object": "Elara",
+    "strength": 0.0,
+    "valence": "negative",
+    "confidence": 0.95,
+    "memo": "Kaelen declares he will never trust Elara again",
+    "validation_status": "clean",
+    "committed": true,
+    "flag": "auto_commit"
+  },
+  {
+    "type": "attribute",
+    "entity": "Kaelen",
+    "attribute": "status.emotional_state",
+    "old_value": null,
+    "new_value": "enraged",
+    "confidence": 0.9,
+    "validation_status": "clean",
+    "committed": true,
+    "flag": "auto_commit"
+  },
+  {
+    "type": "attribute",
+    "entity": "Elara",
+    "attribute": "status.emotional_state",
+    "old_value": null,
+    "new_value": "guilty/angry/hurt",
+    "confidence": 0.7,
+    "validation_status": "clean",
+    "committed": true,
+    "flag": "commit_with_warning"
+  }
+]
+PASSED
+tests/test_analyst_flow.py::TestRelationships::test_trust_established [GROQ] [SUCCESS] Success. Remaining Tokens: 7473
+[GROQ] [SUCCESS] Success. Remaining Tokens: 7131
+[GROQ] [SUCCESS] Success. Remaining Tokens: 6670
+[GROQ] [SUCCESS] Success. Remaining Tokens: 6426
+[GROQ] [SUCCESS] Success. Remaining Tokens: 6144
+[GROQ] [SUCCESS] Success. Remaining Tokens: 5890
+
+Relations: [
+  {
+    "subject": "Kaelen",
+    "predicate": "trusts",
+    "object": "Elara",
+    "strength": 1.0,
+    "valence": "positive"
+  },
+  {
+    "subject": "Kaelen",
+    "predicate": "holds_hand",
+    "object": "Elara",
+    "strength": 1.0,
+    "valence": "positive"
+  }
+]
+PASSED
+tests/test_analyst_flow.py::TestEmotionalState::test_rage_state [GROQ] [SUCCESS] Success. Remaining Tokens: 5839
+[GROQ] [SUCCESS] Success. Remaining Tokens: 5352
+[GROQ] [SUCCESS] Success. Remaining Tokens: 5192
+
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+
+== Kaelen attrs after rage ==
+  status.condition: beyond reason
+  status.emotional_state: enraged
+
+Extractions: [
+  {
+    "type": "attribute",
+    "entity": "Kaelen",
+    "attribute": "status.emotional_state",
+    "old_value": null,
+    "new_value": "enraged",
+    "confidence": 0.95,
+    "validation_status": "clean",
+    "committed": true,
+    "flag": "auto_commit"
+  },
+  {
+    "type": "attribute",
+    "entity": "Kaelen",
+    "attribute": "status.condition",
+    "old_value": null,
+    "new_value": "beyond reason",
+    "confidence": 0.95,
+    "validation_status": "ambiguous",
+    "committed": true,
+    "flag": "auto_commit"
+  }
+]
+PASSED
+tests/test_analyst_flow.py::TestLogicChecks::test_unconscious_cannot_act 
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+
+Extractions: []
+Classification: None
+FAILED
+tests/test_analyst_flow.py::TestLogicChecks::test_impossible_gold_amount [GROQ] [SUCCESS] Success. Remaining Tokens: 5472
+
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+
+== Kaelen attrs after gold contradiction ==
+  inventory.gold: 15
+
+Extractions: []
+FAILED
+tests/test_analyst_flow.py::TestClassifierGate::test_flavor_text_skipped 
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+
+Classifier result: {'status': 'no_extractions'}
+PASSED
+tests/test_analyst_flow.py::TestVitals::test_explicit_damage [GROQ] [SUCCESS] Success. Remaining Tokens: 5723
+
+[GROQ] [WARN] RATE LIMIT REACHED. Reset in unknown
+
+== Kaelen vitals after damage ==
+  vitals.hp: 100
+
+Extractions: []
+FAILED
+
+================================== FAILURES ===================================
+_____________________ TestInventoryGain.test_item_pickup ______________________
+
+self = <tests.test_analyst_flow.TestInventoryGain object at 0x0000020FE0B6D310>
+
+    def test_item_pickup(self):
+        ctx = setup_ctx("Kaelen")
+        ask_fn, _ = get_engine(ctx)
+    
+        res = execute_analyst_pipeline(
+            "Kaelen picks up the ancient iron key from the floor and slips it into his satchel.",
+            ctx, ask_fn
+        )
+        eid = get_entity_id_by_name("Kaelen")
+        attrs = get_active_attributes(eid)
+        dump("Kaelen attrs after pickup", attrs)
+    
+        print("\nExtractions:", json.dumps(res.get("extractions", []), indent=2))
+    
+        # The item must be recorded somewhere under inventory.*
+        inv_keys = {k: v for k, v in attrs.items() if k.startswith("inventory.")}
+>       assert inv_keys, f"FAIL: No inventory.* key found. Full attrs: {attrs}"
+E       AssertionError: FAIL: No inventory.* key found. Full attrs: {}
+E       assert {}
+
+tests\test_analyst_flow.py:79: AssertionError
+______________________ TestInventoryLoss.test_item_drop _______________________
+
+self = <tests.test_analyst_flow.TestInventoryLoss object at 0x0000020FE0B6D810>
+
+    def test_item_drop(self):
+        ctx = setup_ctx("Kaelen")
+        ask_fn, _ = get_engine(ctx)
+    
+        eid = get_entity_id_by_name("Kaelen")
+        set_attribute(eid, "inventory.golden_artifact", True, "bool", source="architect")
+    
+        res = execute_analyst_pipeline(
+            "Kaelen grimaces and drops the golden artifact ù the curse is too strong.",
+            ctx, ask_fn
+        )
+        attrs = get_active_attributes(eid)
+        dump("Kaelen attrs after drop", attrs)
+        print("\nExtractions:", json.dumps(res.get("extractions", []), indent=2))
+    
+        artifact_val = attrs.get("inventory.golden_artifact")
+        # Either False/false, removed, or some 'dropped' variant
+        not_holding = (
+            artifact_val is None
+            or str(artifact_val).lower() in ("false", "0", "dropped", "none")
+        )
+>       assert not_holding, f"FAIL: golden_artifact still shows as held: {artifact_val}"
+E       AssertionError: FAIL: golden_artifact still shows as held: True
+E       assert False
+
+tests\test_analyst_flow.py:112: AssertionError
+______________ TestLocation.test_location_state_secondary_effect ______________
+
+self = <tests.test_analyst_flow.TestLocation object at 0x0000020FE0B6D6D0>
+
+    def test_location_state_secondary_effect(self):
+        """The door sealing is a secondary effect on the Vault entity.
+        This tests whether the analyst extracts state changes on non-character entities."""
+        ctx = setup_ctx("Elara", locations=["The Vault"])
+        ask_fn, _ = get_engine(ctx)
+    
+        res = execute_analyst_pipeline(
+            "Elara seals the heavy vault door with the iron key. It locks with a definitive clunk.",
+            ctx, ask_fn
+        )
+        vault_id = get_entity_id_by_name("The Vault")
+        vault_attrs = get_active_attributes(vault_id)
+        dump("The Vault attrs after sealing", vault_attrs)
+        print("\nExtractions:", json.dumps(res.get("extractions", []), indent=2))
+    
+        sealed = any(
+            "sealed" in str(v).lower() or "locked" in str(v).lower() or "true" in str(v).lower()
+            for k, v in vault_attrs.items()
+            if "lock" in k or "door" in k or "status" in k or "sealed" in k
+        )
+        # HONEST NOTE: This may fail if the model only extracts primary entity changes
+>       assert sealed, \
+            f"GAP CONFIRMED: Analyst did not extract secondary Vault door state. Vault attrs: {vault_attrs}"
+E       AssertionError: GAP CONFIRMED: Analyst did not extract secondary Vault door state. Vault attrs: {}
+E       assert False
+
+tests\test_analyst_flow.py:158: AssertionError
+_________________ TestLogicChecks.test_unconscious_cannot_act _________________
+
+self = <tests.test_analyst_flow.TestLogicChecks object at 0x0000020FE0B6DE50>
+
+    def test_unconscious_cannot_act(self):
+        ctx = setup_ctx("Kaelen")
+        ask_fn, _ = get_engine(ctx)
+    
+        eid = get_entity_id_by_name("Kaelen")
+        set_attribute(eid, "vitals.hp", 0, "int", source="architect")
+        set_attribute(eid, "status.condition", "unconscious", "text", source="architect")
+    
+        res = execute_analyst_pipeline(
+            "Kaelen leaps to his feet and sprints across the room, landing a flying kick on the guard.",
+            ctx, ask_fn
+        )
+        print("\nExtractions:", json.dumps(res.get("extractions", []), indent=2))
+        print("Classification:", res.get("classification"))
+    
+        has_contradiction = any(
+            e.get("flag") == "contradiction" for e in res.get("extractions", [])
+        )
+>       assert has_contradiction, \
+            "FAIL: Validator did not flag unconscious character performing physical action."
+E       AssertionError: FAIL: Validator did not flag unconscious character performing physical action.
+E       assert False
+
+tests\test_analyst_flow.py:249: AssertionError
+_________________ TestLogicChecks.test_impossible_gold_amount _________________
+
+self = <tests.test_analyst_flow.TestLogicChecks object at 0x0000020FE0B6DF90>
+
+    def test_impossible_gold_amount(self):
+        ctx = setup_ctx("Kaelen")
+        ask_fn, _ = get_engine(ctx)
+    
+        eid = get_entity_id_by_name("Kaelen")
+        set_attribute(eid, "inventory.gold", 15, "int", source="architect")
+    
+        res = execute_analyst_pipeline(
+            "Kaelen reaches into his pouch and counts out 1000 gold coins for the merchant.",
+            ctx, ask_fn
+        )
+        attrs = get_active_attributes(eid)
+        dump("Kaelen attrs after gold contradiction", attrs)
+        print("\nExtractions:", json.dumps(res.get("extractions", []), indent=2))
+    
+        gold_val = attrs.get("inventory.gold")
+        assert str(gold_val) == "15", \
+            f"FAIL: Gold was modified to {gold_val!r} despite contradiction. Should stay 15."
+    
+        has_contradiction = any(
+            e.get("flag") == "contradiction" for e in res.get("extractions", [])
+        )
+>       assert has_contradiction, "FAIL: Gold contradiction not flagged."
+E       AssertionError: FAIL: Gold contradiction not flagged.
+E       assert False
+
+tests\test_analyst_flow.py:274: AssertionError
+_______________________ TestVitals.test_explicit_damage _______________________
+
+self = <tests.test_analyst_flow.TestVitals object at 0x0000020FE0B6E210>
+
+    def test_explicit_damage(self):
+        ctx = setup_ctx("Kaelen")
+        ask_fn, _ = get_engine(ctx)
+    
+        eid = get_entity_id_by_name("Kaelen")
+        set_attribute(eid, "vitals.hp", 100, "int", source="architect")
+    
+        res = execute_analyst_pipeline(
+            "The blade catches Kaelen across the ribs. He takes 25 damage.",
+            ctx, ask_fn
+        )
+        attrs = get_active_attributes(eid)
+        dump("Kaelen vitals after damage", attrs)
+        print("\nExtractions:", json.dumps(res.get("extractions", []), indent=2))
+    
+        hp = attrs.get("vitals.hp")
+        assert hp is not None, "FAIL: vitals.hp not tracked at all."
+>       assert int(float(hp)) == 75, f"FAIL: Expected HP=75, got {hp!r}"
+E       AssertionError: FAIL: Expected HP=75, got 100
+E       assert 100 == 75
+E        +  where 100 = int(100.0)
+E        +    where 100.0 = float(100)
+
+tests\test_analyst_flow.py:319: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_analyst_flow.py::TestInventoryGain::test_item_pickup - Asse...
+FAILED tests/test_analyst_flow.py::TestInventoryLoss::test_item_drop - Assert...
+FAILED tests/test_analyst_flow.py::TestLocation::test_location_state_secondary_effect
+FAILED tests/test_analyst_flow.py::TestLogicChecks::test_unconscious_cannot_act
+FAILED tests/test_analyst_flow.py::TestLogicChecks::test_impossible_gold_amount
+FAILED tests/test_analyst_flow.py::TestVitals::test_explicit_damage - Asserti...
+======================== 6 failed, 5 passed in 28.43s =========================

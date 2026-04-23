@@ -18,6 +18,7 @@ try:
         recent_bad_feedback_notes,
         recent_good_feedback_excerpts,
     )
+    from engine.memory_store import get_entity_id_by_name, get_active_attributes, get_world_time, get_active_relations
 except ImportError:
     from session_store import (
         add_narration_feedback,
@@ -31,11 +32,19 @@ except ImportError:
         recent_bad_feedback_notes,
         recent_good_feedback_excerpts,
     )
+    from memory_store import get_entity_id_by_name, get_active_attributes, get_world_time, get_active_relations
 
 try:
     from engine.inventory import ensure_state_inventory, format_inventory_for_prompt
+    from engine.memory_store import get_entity_id_by_name, get_active_attributes, get_world_time
 except ImportError:
     from inventory import ensure_state_inventory, format_inventory_for_prompt
+    from memory_store import get_entity_id_by_name, get_active_attributes, get_world_time
+
+try:
+    from engine.agenda_manager import get_active_agendas
+except ImportError:
+    get_active_agendas = None
 
 
 BASE = Path(__file__).parent.parent
@@ -539,10 +548,7 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
 **Psychology:** {psychology}
 **Speech Style:** {speech}
 **Base Techniques:** {base_techniques}
-**Unlocked Techniques:** {unlocked_techniques}
-**Conditions:** {condition_text}
-**Form:** {form}
-**Stats:** {stats}{tmpl_block}"""
+**Unlocked Techniques:** {unlocked_techniques}{tmpl_block}"""
     else:
         # Pruned profile — keep Appearance + combat summary every turn so the model cannot "forget" gear.
         appearance = character.get("appearance", "none")
@@ -554,34 +560,12 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
 **Inventory:** {inv_pruned}
 **Combat behavior:** {combat_b}
 **Base Techniques:** {base_techniques}
-**Unlocked Techniques:** {unlocked_techniques}
-**Conditions:** {condition_text}
-**Form:** {form}
-**Stats:** {stats}"""
+**Unlocked Techniques:** {unlocked_techniques}"""
 
 
 def _build_combat_status_block(context, characters=None):
-    math_cfg = context["state_manager"].config.get("system_math", {})
-    h_name = math_cfg.get("health_stat", "HP")
-    e_name = math_cfg.get("energy_stat", "MP")
-
-    chars = _sort_scene_characters(characters if characters is not None else context["characters"])
-    res_blocks = []
-    for c in chars:
-        stats = c.get("state", {}).get("stats", {"hp": 100, "energy": 100})
-        cds = c.get("state", {}).get("cooldowns", {})
-        
-        statuses = c.get("state", {}).get("status_effects", {})
-        status_str = ", ".join([f"{k}[{v}T]" for k, v in statuses.items()]) or "Healthy"
-        
-        cd_str = ", ".join([f"{k}({v}T)" for k, v in cds.items()]) or "None"
-        
-        res_blocks.append(
-            f"{c['name']} | {h_name}: {stats['hp']} | {e_name}: {stats['energy']} | "
-            f"Status: {status_str} | CDs: {cd_str}"
-        )
-    
-    return "<combat_status>\n" + "\n".join(res_blocks) + "\n</combat_status>"
+    # Legacy function: replaced by _build_deterministic_state_block
+    return ""
 
 def _detect_tier(user_input, context):
     lower = user_input.lower()
@@ -612,11 +596,16 @@ def _update_seen_techniques(user_input, context):
     context["seen_techniques"] = seen
 
 def build_decision_prompt(context, user_input):
-    user = context["user_character"].lower()
-    npcs = sorted(
-        [c for c in context["characters"] if c["name"].lower() != user],
-        key=lambda c: c["name"].lower(),
-    )
+    user = context.get("user_character", "").lower()
+    npcs = []
+    for c in context["characters"]:
+        cname = c["name"].lower()
+        if user == cname or user in cname or cname in user:
+            continue
+        npcs.append(c)
+    
+    npcs.sort(key=lambda x: x["name"].lower())
+
 
     if not npcs:
         return ""
@@ -773,6 +762,58 @@ def _global_inventory_prompt_block(context) -> str:
 """
 
 
+def _build_deterministic_state_block(context) -> str:
+    """Fetch current attributes for all active characters from the DB."""
+    chars = context.get("characters") or []
+    session_id = context.get("memory_session_id")
+    
+    agendas_by_name = {}
+    if get_active_agendas and session_id:
+        agendas = get_active_agendas(session_id)
+        for a in agendas:
+            agendas_by_name.setdefault(a['entity_name'], []).append(a)
+            
+    lines = []
+    for c in chars:
+        name = c.get("name")
+        eid = get_entity_id_by_name(name)
+        if eid:
+            attrs = get_active_attributes(eid)
+            # Filter for relevant vitals/status for the prompt
+            vitals = {k.split('.')[-1]: v for k, v in attrs.items() if k.startswith('vitals.')}
+            status = {k.split('.')[-1]: v for k, v in attrs.items() if k.startswith('status.')}
+            
+            attr_str = ", ".join([f"{k}={v}" for k, v in vitals.items()])
+            if status:
+                attr_str += ", " + ", ".join([f"{k}={v}" for k, v in status.items()])
+                
+            # Append Agendas
+            char_agendas = agendas_by_name.get(name, [])
+            for a in char_agendas:
+                block_txt = f" (Blocked: {a['blocking_condition']})" if a.get('blocking_condition') else ""
+                agenda_str = f"Agenda: {a['goal']} (Progress: {a['progress']}){block_txt}"
+                attr_str += f" | {agenda_str}"
+            
+            if attr_str:
+                lines.append(f"{name}: {attr_str}")
+    
+    if not lines:
+        return "No dynamic entity state tracked."
+    return "\n".join(lines)
+
+def _build_active_relations_block(context) -> str:
+    """Fetch active relationships from the DB."""
+    session_id = context.get("memory_session_id")
+    rels = get_active_relations(session_id)
+    if not rels:
+        return "No active relations tracked."
+    
+    lines = []
+    for r in rels:
+        lines.append(f"{r['subject']} -> {r['object']}: {r['predicate']} (strength={r['strength']}, valence={r['valence']})")
+    
+    return "\n".join(lines)
+
 def build_prompt(context, user_input, npc_decisions="", tier=None):
     state = context["state_manager"]
     active = context["characters"]
@@ -907,7 +948,14 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         mechanics_block = (mechanics_block or "").rstrip() + "\n\n" + mech_proc_extra.strip()
 
     # --- Ensemble dialogue examples (chemistry bank) ---
-    scene_npcs = [c for c in active_sorted if c["name"].lower() != context["user_character"].lower()]
+    user_char_name_low = context.get("user_character", "").lower()
+    scene_npcs = []
+    for c in active_sorted:
+        cname = c["name"].lower()
+        if user_char_name_low == cname or user_char_name_low in cname or cname in user_char_name_low:
+            continue
+        scene_npcs.append(c)
+
     active_npc_ids = _dialogue_bank_active_ids(scene_npcs, getattr(state, "characters", None))
     inferred_state = "combat" if tier in {"tier1", "tier2"} else "downtime"
     selected_tier = tier or _detect_tier(user_input, context)
@@ -937,11 +985,18 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             + "\n</ensemble_examples>\n"
         )
 
-    npc_names = sorted(
-        [c["name"] for c in active_sorted if c["name"].lower() != context["user_character"].lower()],
-        key=str.lower,
-    )
+    user_char_name = context.get("user_character", "").lower()
+    npc_names = []
+    for c in active_sorted:
+        cname = c["name"].lower()
+        # Use fuzzy matching: if user_char is part of cname or vice versa, it's the player
+        if user_char_name == cname or user_char_name in cname or cname in user_char_name:
+            continue
+        npc_names.append(c["name"])
+    
+    npc_names.sort(key=str.lower)
     npc_string = ", ".join(npc_names) if npc_names else "None"
+
 
     resolved_block = f"""<resolved_npc_actions>\n{npc_decisions}\n</resolved_npc_actions>""" if npc_decisions else ""
 
@@ -989,10 +1044,17 @@ user_character={user_cn}
         else "Balance narrative flow with mechanics when relevant."
     )
 
-    return f"""{manifest}<world_context>
-# WORLD RULES
+    deterministic_state = _build_deterministic_state_block(context)
+    active_relations = _build_active_relations_block(context)
+
+    return f"""{manifest}[1] STATIC WORLD STATE (KV-cached)
 {world_text}
-</world_context>
+
+[2] DYNAMIC ENTITY STATE
+{deterministic_state}
+
+[3] ACTIVE RELATIONS
+{active_relations}
 
 <active_entities>
 {char_text}
