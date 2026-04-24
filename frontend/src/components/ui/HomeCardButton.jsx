@@ -7,7 +7,7 @@ export default function HomeCardButton({ className = '', disabled, onClick, chil
     const [hover, setHover] = useState(false);
     const [pressed, setPressed] = useState(false);
     const springs = useSpring({
-        transform: `scale(${pressed && !disabled ? 0.985 : hover && !disabled ? 1.02 : 1})`,
+        transform: 'scale(1)',
         config: SPRING_SNAPPY,
     });
 

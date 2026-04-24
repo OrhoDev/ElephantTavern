@@ -1,5 +1,4 @@
 import GhostButton from '../components/ui/GhostButton';
-import SpringScrollList from '../components/ui/SpringScrollList';
 
 export default function StudioSidebar({
     section,
@@ -70,7 +69,7 @@ export default function StudioSidebar({
                                 Personas
                             </GhostButton>
                         </div>
-                        <SpringScrollList axis="y" className="et-studio-nav-scroll et-studio-nav-scroll--spring">
+                        <div className="et-studio-nav-scroll">
                             <ul className="et-studio-nav-list">
                                 {visibleChars.map((c) => {
                                     const k = `c:${c.world_id}:${c.char_id}`;
@@ -87,7 +86,7 @@ export default function StudioSidebar({
                                     );
                                 })}
                             </ul>
-                        </SpringScrollList>
+                        </div>
                     </>
                 ) : null}
 
@@ -99,7 +98,7 @@ export default function StudioSidebar({
                     WORLDS
                 </GhostButton>
                 {section === 'worlds' ? (
-                    <SpringScrollList axis="y" className="et-studio-nav-scroll et-studio-nav-scroll--spring">
+                    <div className="et-studio-nav-scroll">
                         <ul className="et-studio-nav-list">
                             {(worlds || []).map((w) => {
                                 const k = `w:${w}`;
@@ -116,7 +115,7 @@ export default function StudioSidebar({
                                 );
                             })}
                         </ul>
-                    </SpringScrollList>
+                    </div>
                 ) : null}
 
                 <GhostButton

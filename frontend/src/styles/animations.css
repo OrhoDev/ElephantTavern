@@ -47,7 +47,7 @@
   @keyframes popIn {
       from {
           opacity: 0;
-          transform: scale(.93)
+          transform: scale(1)
       }
 
       to {
@@ -82,11 +82,11 @@
       0%,
       100% {
           opacity: 0.35;
-          transform: scale(0.9);
+          transform: scale(1);
       }
       50% {
           opacity: 1;
-          transform: scale(1.05);
+          transform: scale(1);
       }
   }
   @keyframes rt-blink {

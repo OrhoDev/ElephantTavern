@@ -127,7 +127,6 @@
       border-bottom: none;
       border-radius: 0;
       background: rgba(0, 0, 0, 0.4);
-      backdrop-filter: var(--glass-blur-sm);
       color: var(--play-fg-dim);
   }
 
@@ -484,21 +483,21 @@
       font-weight: 500;
   }
 
-  /* Frosted glass — matte surface (blur removed in styling pass) */
+  /* Matte surface */
   .app-shell--play .glass {
-      background: rgba(29, 24, 30, 0.88) /* TODO: token */;
-      border: 1px solid rgba(255, 255, 255, 0.09) /* TODO: token */;
+      background: var(--surface);
+      border: 1px solid var(--border);
   }
 
   .app-shell--play .specular-edge {
-      border-top: 1px solid rgba(255, 255, 255, 0.08) /* TODO: token */;
-      border-left: 1px solid rgba(255, 255, 255, 0.08) /* TODO: token */;
+      border-top: 1px solid var(--border);
+      border-left: 1px solid var(--border);
   }
 
   .app-shell--play .right-rail.specular-edge {
       border-left: none;
-      border-right: 1px solid rgba(255, 255, 255, 0.08) /* TODO: token */;
-      border-top: 1px solid rgba(255, 255, 255, 0.08) /* TODO: token */;
+      border-right: 1px solid var(--border);
+      border-top: 1px solid var(--border);
   }
 
   .app-shell--play ::-webkit-scrollbar {
@@ -540,11 +539,8 @@
       display: flex;
       justify-content: center;
       align-items: center;
-      gap: 0;
-      padding: 0 0.75rem;
+      padding: 0 1rem;
       border-bottom: 1px solid var(--border);
-      border-left: none;
-      border-right: none;
       background: transparent;
   }
 
@@ -561,6 +557,20 @@
       z-index: 50;
       border-radius: 0;
       min-height: 0;
+  }
+
+  .play-rail--left {
+      position: absolute;
+      left: 0;
+      top: 10px;
+      bottom: 0;
+  }
+
+  .play-rail--right {
+      position: absolute;
+      right: 0;
+      top: 10px;
+      bottom: 0;
   }
 
   .play-rail-spacer {
@@ -658,14 +668,14 @@
   .play-drawer--dock-left {
       position: absolute;
       left: 50px;
-      top: 0;
+      top: -20px;
       bottom: 0;
   }
 
   .play-drawer--dock-right {
       position: absolute;
       right: 50px;
-      top: 0;
+      top: -20px;
       bottom: 0;
   }
 
@@ -679,8 +689,8 @@
 
   .app-shell--play .play-drawer--dock-right.specular-edge {
       border-left: none;
-      border-right: 1px solid rgba(255, 255, 255, 0.08) /* TODO: token */;
-      border-top: 1px solid rgba(255, 255, 255, 0.08) /* TODO: token */;
+      border-right: 1px solid var(--border);
+      border-top: 1px solid var(--border);
   }
 
   .play-drawer-inner {

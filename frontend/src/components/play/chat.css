@@ -1026,7 +1026,6 @@
       letter-spacing: 0.08em;
       text-transform: uppercase;
       background: rgba(0, 0, 0, 0.4);
-      backdrop-filter: var(--glass-blur-sm);
       color: var(--text-secondary);
       border: 1px solid var(--border);
       border-bottom: none;
@@ -1161,7 +1160,7 @@
       border-top: none;
   }
 
-  /* Glass footer bar — same max width as narrative (drawer gutters) */
+  /* Footer bar — same max width as narrative (drawer gutters) */
   .app-shell--play .input-form.glass {
       max-width: var(--play-chat-max);
       width: 100%;
@@ -1170,8 +1169,8 @@
       align-items: stretch;
       display: flex;
       flex-direction: row;
-      border: 1px solid rgba(255, 255, 255, 0.18) /* TODO: token */;
-      background: rgba(29, 24, 30, 0.72) /* TODO: token */;
+      border: 1px solid var(--border);
+      background: var(--surface);
   }
 
   .app-shell--play .input-form .input-field {
@@ -1235,11 +1234,11 @@
   .app-shell--play .play-input-send:hover:not(:disabled) {
       background: rgba(14, 130, 104, 0.22) /* TODO: token */;
       color: #7fe8c8 /* TODO: token */;
-      transform: scale(1.06);
+      transform: none;
   }
 
   .app-shell--play .play-input-send:active:not(:disabled) {
-      transform: scale(0.96);
+      transform: none;
   }
 
   .app-shell--play .play-input-send:disabled {

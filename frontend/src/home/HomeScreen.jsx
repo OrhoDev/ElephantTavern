@@ -259,36 +259,37 @@ export default function HomeScreen({
                     </div>
                 ) : null}
 
-                <header
-                    className={`et-home-deck ${resumeSnapshot ? '' : 'et-home-deck--collapsed'}`}
-                >
-                    {resumeSnapshot ? (
-                        <div className="et-home-deck__resume-shell">
-                            <div className="et-home-deck__resume-media">
-                                {resumePortrait ? (
-                                    <img src={resumePortrait} alt="" className="et-home-deck__resume-image" />
-                                ) : (
-                                    <div className="et-home-deck__resume-image et-home-deck__resume-image--fallback" />
-                                )}
-                            </div>
-                            <PrimaryButton
-                                type="button"
-                                className="et-home-deck__continue setup-btn"
-                                disabled={loading}
-                                onClick={onResumeDeck}
-                            >
-                                Continue chat
-                            </PrimaryButton>
+                {resumeSnapshot ? (
+                    <section className="et-home-shelf" aria-labelledby="et-shelf-latest">
+                        <div className="et-home-shelf__head">
+                            <h2 id="et-shelf-latest" className="et-home-shelf__title">
+                                Latest chat
+                            </h2>
                         </div>
-                    ) : (
+                        <div className="et-home-shelf__strip">
+                            <HomeCardButton
+                                type="button"
+                                className="et-home-card et-home-card--recent et-home-card--recent-character"
+                                onClick={onResumeDeck}
+                                disabled={loading}
+                            >
+                                <span className="et-home-card__title">{resumeSnapshot.title}</span>
+                                <span className="et-home-card__meta">
+                                    {resumeSnapshot.world || 'standalone'} · {resumeSnapshot.turn_count} turns
+                                </span>
+                            </HomeCardButton>
+                        </div>
+                    </section>
+                ) : (
+                    <header className="et-home-deck">
                         <div className="et-home-deck__cta">
                             <h1 className="et-home-deck__title et-home-deck__title--sm">Welcome back</h1>
                             <p className="et-home-deck__cta-text">
                                 Your recent sessions and worlds are ready when you are.
                             </p>
                         </div>
-                    )}
-                </header>
+                    </header>
+                )}
 
                 {recentChats.length ? (
                     <section className="et-home-shelf" aria-labelledby="et-shelf-recent">
@@ -315,9 +316,6 @@ export default function HomeScreen({
                                             className={`et-home-card et-home-card--recent ${kind === 'character' ? 'et-home-card--recent-character' : 'et-home-card--recent-world'}`}
                                             onClick={() => loadSession(chat.session_id)}
                                         >
-                                            <span className="et-home-persona-badge">
-                                                {kind === 'character' ? 'Character' : 'World'}
-                                            </span>
                                             <span className="et-home-card__title">{chat.title}</span>
                                             <span className="et-home-card__meta">
                                                 {chat.world || 'standalone'} · {chat.turn_count} turns
@@ -398,7 +396,6 @@ export default function HomeScreen({
                                         className="et-home-card et-home-card--persona"
                                         onClick={() => openPersonaDeploy(p)}
                                     >
-                                        <span className="et-home-persona-badge">{p.type_badge}</span>
                                         <span className="et-home-card__title">{p.name}</span>
                                         <span className="et-home-card__sub">{p.world_id}</span>
                                     </HomeCardButton>

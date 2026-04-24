@@ -934,7 +934,7 @@
   .et-audio-preview:hover {
       background: var(--accent, #60a5fa);
       border-color: var(--accent, #60a5fa);
-      transform: scale(1.1);
+      transform: none;
   }
 
   .et-audio-preview--playing {
