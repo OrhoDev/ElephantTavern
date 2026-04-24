@@ -1211,7 +1211,7 @@
       justify-content: center;
       align-self: stretch;
       background: transparent;
-      color: var(--play-accent, #DB9065) /* TODO: token */;
+      color: #FFFAFA /* TODO: token */;
       border: none;
       border-left: 1px solid rgba(255, 255, 255, 0.1) /* TODO: token */;
       box-sizing: border-box;

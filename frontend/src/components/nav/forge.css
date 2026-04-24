@@ -43,7 +43,7 @@
   }
 
   .et-global-nav__tabs .et-btn.et-global-nav__tab--active {
-      color: #DB9065;
+      color: #FFFAFA;
   }
 
   .et-global-nav__tabs .et-btn.et-global-nav__forge {
@@ -52,9 +52,9 @@
       width: 46px;
       height: 46px;
       border-radius: 50%;
-      border: 1px solid #DB9065;
+      border: 1px solid #FFFAFA;
       background: transparent;
-      color: #DB9065;
+      color: #FFFAFA;
   }
 
   .et-global-nav__tab {
@@ -92,12 +92,12 @@
   }
 
   .et-global-nav__tab--active {
-      color: #fff;
-      background: #DB9065;
+      color: #000;
+      background: #FFFAFA;
   }
 
   .et-global-nav__tab--active:hover {
-      color: #DB9065;
+      color: #FFFAFA;
   }
 
   .et-global-nav__forge-wrap {
@@ -116,23 +116,23 @@
       height: 46px;
       padding: 0;
       border-radius: 50%;
-      border: 1px solid #DB9065;
-      background: #DB9065;
-      color: #fff;
+      border: 1px solid #FFFAFA;
+      background: #FFFAFA;
+      color: #000;
       cursor: pointer;
       transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
   }
 
   .et-global-nav__forge:hover {
       background: var(--surface);
-      border-color: #DB9065;
-      color: #DB9065;
+      border-color: #FFFAFA;
+      color: #FFFAFA;
   }
 
   .et-global-nav__forge--open {
       background: var(--surface);
-      border-color: #DB9065;
-      color: #DB9065;
+      border-color: #FFFAFA;
+      color: #FFFAFA;
   }
 
   .et-forge-menu-wrap {
@@ -193,7 +193,7 @@
 
   .et-forge-menu__btn:hover {
       background: var(--surface);
-      color: #DB9065;
+      color: #FFFAFA;
   }
 
   .app-shell--setup.et-has-global-nav {

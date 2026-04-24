@@ -4,9 +4,9 @@
 
         :root {
   /* Core HSL Palette - Liquid Glass Base */
-  --hue-accent: 22;
-  --sat-accent: 64%;
-  --lit-accent: 63%;
+  --hue-accent: 0;
+  --sat-accent: 0%;
+  --lit-accent: 100%;
   
   --bg: hsl(0 0% 2%);
   --surface: rgb(20, 20, 20);

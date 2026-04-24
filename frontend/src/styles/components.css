@@ -90,7 +90,7 @@
 
   .adv-tab.active {
       color: var(--term-fg, #e8e8e8) /* TODO: token */;
-      border-bottom-color: var(--play-accent, #c8c8c8) /* TODO: token */;
+      border-bottom-color: var(--play-accent, #FFFFFF) /* TODO: token */;
     background: var(--surface);
   }
 
@@ -257,7 +257,7 @@
   }
 
   .adv-details summary:hover {
-      color: var(--play-accent, #d0d0d0) /* TODO: token */;
+      color: var(--play-accent, #FFFFFF) /* TODO: token */;
   }
 
   .adv-pre {
@@ -1437,7 +1437,7 @@
 
   .wing-inv-slot-qty {
       font-size: 0.55rem;
-      color: var(--play-accent, #DB9065) /* TODO: token */;
+      color: #FFFAFA /* TODO: token */;
   }
 
   .wing-bg-panel {
