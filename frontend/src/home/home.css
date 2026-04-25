@@ -684,12 +684,6 @@
       box-shadow: none;
   }
 
-  .et-home-toolbar__link.et-btn--ghost:active {
-      background: #FFFAFA;
-      border-color: #FFFAFA;
-      color: #000;
-      box-shadow: none;
-  }
 
   .et-home-banner__dismiss.et-btn--ghost {
       border: none;
@@ -838,7 +832,6 @@
   }
 
   .et-home-deploy-npc-row.et-btn--ghost.is-selected {
-      border-left: 2px solid var(--accent);
       color: var(--accent);
   }
 

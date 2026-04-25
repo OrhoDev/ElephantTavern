@@ -10,7 +10,7 @@ const GhostButton = forwardRef(function GhostButton(
     const [hovered, setHovered] = useState(false);
 
     const springs = useSpring({
-        transform: disabled ? 'scale(1)' : pressed ? 'scale(0.96)' : hovered ? 'scale(1.05)' : 'scale(1)',
+        transform: disabled ? 'scale(1)' : pressed ? 'scale(0.98)' : hovered ? 'scale(1.02)' : 'scale(1)',
         opacity: disabled ? 0.5 : hovered ? 1 : 0.8,
         config: SPRING_SNAPPY,
     });

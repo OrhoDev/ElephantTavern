@@ -217,7 +217,6 @@
   }
 
   .setup-btn:active {
-      filter: brightness(1.08);
   }
 
   .sf textarea {
@@ -1062,7 +1061,6 @@
 
   .hp-tab.active {
       color: var(--color-white);
-      border-bottom-color: var(--color-white);
       background: #0d0d0d /* TODO: token */;
   }
 

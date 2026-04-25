@@ -581,7 +581,7 @@
   .cc-portrait-hit {
       animation: damageShake .38s ease-out;
       border-color: #ff5a5a /* TODO: token */;
-      box-shadow: 0 0 0 2px rgba(255, 90, 90, .25) /* TODO: token */;
+      box-shadow: none /* TODO: token */;
   }
 
 
@@ -940,7 +940,6 @@
   }
 
   .btn-knt:active {
-      filter: brightness(1.2);
   }
 
   .btn-knt:disabled {
@@ -1052,9 +1051,7 @@
       color: var(--accent);
       background: rgba(0, 0, 0, 0.2);
       border-color: var(--border-active);
-      border-bottom: 2px solid var(--accent);
       z-index: 2;
-      margin-bottom: -1px;
   }
 
   .play-chrome-body {
@@ -1238,7 +1235,6 @@
   }
 
   .app-shell--play .play-input-send:active:not(:disabled) {
-      transform: none;
   }
 
   .app-shell--play .play-input-send:disabled {
@@ -1260,7 +1256,6 @@
   }
 
   .app-shell--play .play-input-send.et-btn--primary:active:not(:disabled) {
-      transform: none;
   }
 
   .app-shell--play .input-zone .command-autocomplete,
@@ -1284,7 +1279,6 @@
   .app-shell--play .parameter-autocomplete-item.selected {
       background: rgba(14, 130, 104, 0.22) /* TODO: token */;
       color: var(--play-fg);
-      border-left-color: var(--play-accent);
   }
 
   .app-shell--play .command-autocomplete-item span,
@@ -1569,9 +1563,8 @@
   }
 
   .app-shell--play .hp-tab.active {
-      border-bottom-color: var(--play-accent);
       color: var(--play-fg);
-      background: rgba(255, 255, 255, 0.04) /* TODO: token */;
+      background: rgba(255, 255, 255, 0.07) /* TODO: token */;
   }
 
   .app-shell--play .pullbar {

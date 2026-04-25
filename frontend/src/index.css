@@ -8,8 +8,8 @@
   --sat-accent: 0%;
   --lit-accent: 100%;
   
-  --bg: hsl(0 0% 2%);
-  --surface: rgb(20, 20, 20);
+  --bg: #09090b;
+  --surface: #18181b;
   --page-gutter: 12px;
   
   /* Glass System Tokens */
@@ -20,9 +20,9 @@
   --glass-border-active: rgba(255, 255, 255, 0.22);
   --specular-hl: inset 0 1px 0 rgba(255, 255, 255, 0.12);
   
-  --border: var(--glass-border);
+  --border: #27272a;
   --border-active: var(--glass-border-active);
-  --text: #f0f0f0;
+  --text: #fafafa;
   --text-secondary: #888888;
   --text-muted: #4a4a4a;
   
@@ -38,10 +38,11 @@
   --resource-energy: #8b5cf6;
   
   /* Premium Typography */
-  --font-ui: 'Inter', sans-serif;
+  --font-ui: 'JetBrains Mono', ui-monospace, monospace;
   --font-sans: 'Inter', sans-serif;
-  --font-heading: 'Outfit', sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-heading: 'Source Serif 4', serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --font-serif: 'Source Serif 4', serif;
 
   /* Legacy aliases mapped to new system */
   --font-serif: var(--font-heading);
@@ -52,8 +53,8 @@
   --space-gap: 6px;
   --border-default: 1px solid var(--border);
   --border-thick: 1.5px solid var(--border);
-  --shadow-comic: 0 8px 32px rgba(0, 0, 0, 0.4);
-  --shadow-comic-sm: 0 4px 16px rgba(0, 0, 0, 0.3);
+  --shadow-comic: none;
+  --shadow-comic-sm: none;
   --font-body-manga: var(--font-sans);
   --font-caption-manga: var(--font-sans);
   --font-heading-manga: var(--font-heading);
@@ -81,9 +82,9 @@
 }
 
 @keyframes liquidPulse {
-  0% { box-shadow: 0 0 0 0 hsla(var(--hue-accent), var(--sat-accent), var(--lit-accent), 0.4); }
-  70% { box-shadow: 0 0 0 10px hsla(var(--hue-accent), var(--sat-accent), var(--lit-accent), 0); }
-  100% { box-shadow: 0 0 0 0 hsla(var(--hue-accent), var(--sat-accent), var(--lit-accent), 0); }
+  0% { box-shadow: none; }
+  70% { box-shadow: none; }
+  100% { box-shadow: none; }
 }
 
 body {

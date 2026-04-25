@@ -97,7 +97,8 @@
   }
 
   .et-global-nav__tab--active:hover {
-      color: #FFFAFA;
+      color: #000;
+      background: #FFFAFA;
   }
 
   .et-global-nav__forge-wrap {
