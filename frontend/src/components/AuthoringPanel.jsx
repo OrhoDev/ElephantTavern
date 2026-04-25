@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import CustomSelect from './ui/CustomSelect';
 
 const emptyChar = {
     name: '',
@@ -248,13 +249,14 @@ export default function AuthoringPanel({ apiBase, worldName, setWorldName, onRos
                 <form onSubmit={submitChar} className="authoring-form">
                     <div className="sf">
                         <label>World id</label>
-                        <select value={charWorld} onChange={(e) => setCharWorld(e.target.value)}>
-                            {(worlds.length ? worlds : [charWorld]).map((w) => (
-                                <option key={w} value={w}>
-                                    {w}
-                                </option>
-                            ))}
-                        </select>
+                        <CustomSelect
+                            value={charWorld}
+                            onChange={setCharWorld}
+                            options={(worlds.length ? worlds : [charWorld]).map((w) => ({
+                                label: w,
+                                value: w,
+                            }))}
+                        />
                     </div>
                     <div className="sf-grid" style={{ marginTop: '0.5rem', gap: '0.45rem' }}>
                         <div className="sf">
@@ -356,13 +358,14 @@ export default function AuthoringPanel({ apiBase, worldName, setWorldName, onRos
                 <form onSubmit={submitTech}>
                     <div className="sf">
                         <label>World id</label>
-                        <select value={techWorld} onChange={(e) => setTechWorld(e.target.value)}>
-                            {(worlds.length ? worlds : [techWorld]).map((w) => (
-                                <option key={w} value={w}>
-                                    {w}
-                                </option>
-                            ))}
-                        </select>
+                        <CustomSelect
+                            value={techWorld}
+                            onChange={setTechWorld}
+                            options={(worlds.length ? worlds : [techWorld]).map((w) => ({
+                                label: w,
+                                value: w,
+                            }))}
+                        />
                     </div>
                     <div className="sf" style={{ marginTop: '0.5rem' }}>
                         <label>Techniques (Name | description per line, or blocks separated by blank lines)</label>

@@ -1,3 +1,6 @@
+import GhostButton from '../../components/ui/GhostButton';
+import InteractiveItem from '../../components/ui/InteractiveItem';
+
 const COMMON_PREDICATES = [
     'friend', 'enemy', 'rival', 'sibling', 'parent', 'child', 
     'lover', 'mentor', 'student', 'boss', 'employee', 'ally'
@@ -31,12 +34,12 @@ export default function RelationshipList({
                             <span>
                                 {s.predicate} → {s.object}
                             </span>
-                            <button type="button" className="et-studio-chip__btn" onClick={() => onAddSuggestion(s)}>
+                            <GhostButton type="button" className="et-studio-chip__btn" onClick={() => onAddSuggestion(s)}>
                                 Add
-                            </button>
-                            <button type="button" className="et-studio-chip__x" onClick={() => onDismissSuggestion(i)}>
+                            </GhostButton>
+                            <GhostButton type="button" className="et-studio-chip__x" onClick={() => onDismissSuggestion(i)}>
                                 ×
-                            </button>
+                            </GhostButton>
                         </div>
                     ))}
                 </div>
@@ -63,9 +66,9 @@ export default function RelationshipList({
                             list="studio-entity-names"
                             placeholder="Name"
                         />
-                        <button type="button" className="et-studio-icon-btn" onClick={() => remove(i)}>
+                        <InteractiveItem type="button" className="et-studio-icon-btn" onClick={() => remove(i)}>
                             ×
-                        </button>
+                        </InteractiveItem>
                         </li>
                     ))}
                 </ul>
@@ -80,9 +83,9 @@ export default function RelationshipList({
                     <option key={n} value={n} />
                 ))}
             </datalist>
-            <button type="button" className="et-studio-btn et-studio-btn--ghost" onClick={addRow}>
+            <GhostButton type="button" className="et-studio-btn et-studio-btn--ghost" onClick={addRow}>
                 + Add relationship
-            </button>
+            </GhostButton>
         </section>
     );
 }

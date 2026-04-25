@@ -4,7 +4,9 @@ import PortraitUpload from './components/PortraitUpload';
 import WorldFields from './components/WorldFields';
 import RelationshipList from './components/RelationshipList';
 import EntityCombobox from '../components/ui/EntityCombobox';
+import CustomSelect from '../components/ui/CustomSelect';
 import GhostButton from '../components/ui/GhostButton';
+import PrimaryButton from '../components/ui/PrimaryButton';
 
 function slugify(name) {
     return (name || '')
@@ -342,14 +344,14 @@ export default function CharacterEditor({
             <div className="et-studio-editor__col et-studio-editor__col--fields">
                 <div className="et-studio-editor__head">
                     <h2 className="et-studio-h2">Character</h2>
-                    <button
+                    <PrimaryButton
                         type="button"
                         className="et-studio-btn et-studio-btn--primary"
                         disabled={!char.name.trim() || saveState === 'saving'}
                         onClick={save}
                     >
                         {saveState === 'saving' ? 'Saving…' : saveState === 'ok' ? 'Saved' : 'Save'}
-                    </button>
+                    </PrimaryButton>
                 </div>
                 {isPersona ? <div className="et-studio-persona-tag">PERSONA</div> : null}
                 {analystBanner ? <div className="et-studio-banner et-studio-banner--ok">{analystBanner}</div> : null}
@@ -384,14 +386,14 @@ export default function CharacterEditor({
                 </label>
                 <label className="et-studio-field">
                     <span className="et-studio-field__l">Type</span>
-                    <select
-                        className="et-studio-input"
+                    <CustomSelect
                         value={char.type || 'character'}
-                        onChange={(e) => setChar((c) => ({ ...c, type: e.target.value }))}
-                    >
-                        <option value="character">character</option>
-                        <option value="persona">persona</option>
-                    </select>
+                        onChange={(v) => setChar((c) => ({ ...c, type: v }))}
+                        options={[
+                            { label: 'character', value: 'character' },
+                            { label: 'persona', value: 'persona' },
+                        ]}
+                    />
                 </label>
                 <label className="et-studio-field">
                     <span className="et-studio-field__l">Personality</span>
@@ -443,18 +445,15 @@ export default function CharacterEditor({
                     <>
                         <label className="et-studio-field">
                             <span className="et-studio-field__l">Belongs to world</span>
-                            <select
-                                className="et-studio-input"
+                            <CustomSelect
                                 value={assignWorld}
-                                onChange={(e) => setAssignWorld(e.target.value)}
-                            >
-                                <option value="standalone">Standalone (no world)</option>
-                                {(allWorlds || []).map((w) => (
-                                    <option key={w} value={w}>
-                                        {w}
-                                    </option>
-                                ))}
-                            </select>
+                                onChange={setAssignWorld}
+                                options={[
+                                    { label: 'Standalone (no world)', value: 'standalone' },
+                                    ...(allWorlds || []).map((w) => ({ label: w, value: w })),
+                                ]}
+                                upwards
+                            />
                         </label>
 
                         <WorldFields
@@ -472,6 +471,7 @@ export default function CharacterEditor({
                                 apiBase={apiBase}
                                 endpoint="/api/library/techniques"
                                 placeholder="Search library to link technique..."
+                                upwards
                                 onSelect={(t) => {
                                     if (!char.base_techniques?.includes(t.id)) {
                                         setChar((c) => ({ ...c, base_techniques: [...(c.base_techniques || []), t.id] }));

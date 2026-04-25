@@ -290,12 +290,7 @@
   .et-studio-input:focus,
   .et-studio-textarea:focus {
       outline: none;
-      border-color: var(--accent) /* TODO: token */;
-  }
-
-  .et-studio-input--sm {
-      padding: 0.3rem 0.4rem;
-      font-size: 0.78rem;
+      border-color: rgba(255, 255, 255, 0.3) /* established gray */;
   }
 
   .et-studio-textarea {
@@ -1010,90 +1005,6 @@
 
   .et-modal-field {
       margin-bottom: 1.25rem;
-  }
-
-  /* ── Combobox ─────────────────────────────────────────────────────── */
-  .et-combobox {
-      position: relative;
-  }
-
-  .et-combobox__list {
-      position: absolute;
-      top: calc(100% + 8px);
-      left: 0;
-      right: 0;
-      background: #18181b;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 8px;
-      padding: 0.5rem;
-      margin: 0;
-      list-style: none;
-      z-index: 3000;
-      max-height: 300px;
-      overflow-y: auto;
-      box-shadow: none;
-      animation: et-dropdown-in 0.2s ease-out;
-  }
-
-  @keyframes et-dropdown-in {
-      from { opacity: 0; transform: translateY(-10px); }
-      to { opacity: 1; transform: translateY(0); }
-  }
-
-  .et-combobox__item {
-      display: flex;
-      align-items: center;
-      width: 100%;
-      padding: 0.65rem 0.85rem;
-      background: transparent;
-      border: none;
-      color: rgba(255, 255, 255, 0.7);
-      font-size: 0.85rem;
-      border-radius: 4px;
-      cursor: pointer;
-      text-align: left;
-      transition: all 0.15s;
-  }
-
-  .et-combobox__item:hover {
-      background: rgba(255, 255, 255, 0.08);
-      color: #fff;
-  }
-
-  .et-combobox__item--create {
-      color: var(--accent, #60a5fa);
-      font-weight: 600;
-      border-top: 1px solid rgba(255, 255, 255, 0.05);
-      margin-top: 0.25rem;
-      padding-top: 0.75rem;
-  }
-
-  /* Analyst Glow */
-  .et-analyst-trigger {
-      background: linear-gradient(90deg, #6366f1, #a855f7) !important;
-      border: none !important;
-      color: #fff !important;
-      font-weight: 700 !important;
-      box-shadow: none;
-      transition: all 0.3s !important;
-  }
-
-  .et-analyst-trigger:hover:not(:disabled) {
-      transform: translateY(-2px);
-      box-shadow: none;
-      filter: brightness(1.1);
-  }
-
-  .et-analyst-trigger:active:not(:disabled) {
-      transform: translateY(0);
-  }
-
-  .et-combobox__empty {
-      padding: 1.5rem;
-      font-size: 0.85rem;
-      color: rgba(255, 255, 255, 0.4);
-      font-style: italic;
-      text-align: center;
   }
 
   .mt-4 { margin-top: 1.25rem !important; }

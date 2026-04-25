@@ -2,6 +2,7 @@ import { useSpring, animated } from '@react-spring/web';
 import { SPRING_SNAPPY } from '../../springs';
 import CharacterCard from './hud/CharacterCard';
 import TurnTracker from './hud/TurnTracker';
+import CustomSelect from './ui/CustomSelect';
 
 const MOODS = [
     { id: 'dusk', label: 'Dusk', hint: 'Cool indigo' },
@@ -130,17 +131,12 @@ export default function HUD({
                         </button>
                     </div>
                     {tracks.length > 0 ? (
-                        <select
-                            className="hud-track-select"
+                        <CustomSelect
                             value={currentTrack}
-                            onChange={(e) => setCurrentTrack(e.target.value)}
-                        >
-                            {tracks.map((t) => (
-                                <option key={t} value={t}>
-                                    {t}
-                                </option>
-                            ))}
-                        </select>
+                            onChange={setCurrentTrack}
+                            upwards
+                            options={tracks.map((t) => ({ label: t, value: t }))}
+                        />
                     ) : (
                         <p className="hud-muted">No tracks in this world.</p>
                     )}

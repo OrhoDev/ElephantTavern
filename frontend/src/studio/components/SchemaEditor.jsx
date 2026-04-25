@@ -1,3 +1,7 @@
+import GhostButton from '../../components/ui/GhostButton';
+import InteractiveItem from '../../components/ui/InteractiveItem';
+import CustomSelect from '../../components/ui/CustomSelect';
+
 export default function SchemaEditor({ rows, onChange }) {
     const update = (i, patch) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
     const remove = (i) => onChange(rows.filter((_, j) => j !== i));
@@ -19,16 +23,17 @@ export default function SchemaEditor({ rows, onChange }) {
                             value={row.name}
                             onChange={(e) => update(i, { name: e.target.value })}
                         />
-                        <select
-                            className="et-studio-input et-studio-input--sm"
+                        <CustomSelect
+                            className="et-studio-input--sm"
                             value={row.type || 'text'}
-                            onChange={(e) => update(i, { type: e.target.value })}
-                        >
-                            <option value="text">text</option>
-                            <option value="number">number</option>
-                            <option value="enum">enum</option>
-                            <option value="list">list</option>
-                        </select>
+                            onChange={(v) => update(i, { type: v })}
+                            options={[
+                                { label: 'text', value: 'text' },
+                                { label: 'number', value: 'number' },
+                                { label: 'enum', value: 'enum' },
+                                { label: 'list', value: 'list' },
+                            ]}
+                        />
                         {(row.type || 'text') === 'enum' ? (
                             <input
                                 type="text"
@@ -46,16 +51,16 @@ export default function SchemaEditor({ rows, onChange }) {
                         ) : (
                             <span className="et-studio-schema-spacer" />
                         )}
-                        <button type="button" className="et-studio-icon-btn" onClick={() => remove(i)}>
+                        <InteractiveItem type="button" className="et-studio-icon-btn" onClick={() => remove(i)}>
                             ×
-                        </button>
+                        </InteractiveItem>
                         </li>
                     ))}
                 </ul>
             </div>
-            <button type="button" className="et-studio-btn et-studio-btn--ghost" onClick={add}>
+            <GhostButton type="button" className="et-studio-btn et-studio-btn--ghost" onClick={add}>
                 + Add field
-            </button>
+            </GhostButton>
         </section>
     );
 }

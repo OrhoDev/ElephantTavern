@@ -1,3 +1,5 @@
+import CustomSelect from '../../components/ui/CustomSelect';
+
 export default function WorldFields({ schemaDefs, values, onChange }) {
     if (!schemaDefs?.length) return null;
 
@@ -30,18 +32,14 @@ export default function WorldFields({ schemaDefs, values, onChange }) {
                     return (
                         <label key={n} className="et-studio-field">
                             <span className="et-studio-field__l">{n}</span>
-                            <select
-                                className="et-studio-input"
+                            <CustomSelect
                                 value={String(val)}
-                                onChange={(e) => setField(n, e.target.value)}
-                            >
-                                <option value="">—</option>
-                                {opts.map((o) => (
-                                    <option key={o} value={o}>
-                                        {o}
-                                    </option>
-                                ))}
-                            </select>
+                                onChange={(v) => setField(n, v)}
+                                options={[
+                                    { label: '—', value: '' },
+                                    ...opts.map((o) => ({ label: o, value: o })),
+                                ]}
+                            />
                         </label>
                     );
                 }

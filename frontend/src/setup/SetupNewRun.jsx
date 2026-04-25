@@ -1,3 +1,5 @@
+import CustomSelect from '../components/ui/CustomSelect';
+
 export default function SetupNewRun({
     onBack,
     onStart,
@@ -62,16 +64,13 @@ export default function SetupNewRun({
                         </div>
                         <div className="sf">
                             <label>You play as</label>
-                            <select value={userChar} onChange={handleUserChange} disabled={!roster.length}>
-                                {!roster.length ? (
-                                    <option value="">No characters — pick another world or add one</option>
-                                ) : null}
-                                {roster.map((c) => (
-                                    <option key={c} value={c.toLowerCase()}>
-                                        {c}
-                                    </option>
-                                ))}
-                            </select>
+                            <CustomSelect
+                                value={userChar}
+                                onChange={handleUserChange}
+                                disabled={!roster.length}
+                                placeholder={!roster.length ? "No characters — pick another world or add one" : "Select character..."}
+                                options={(roster || []).map(c => ({ label: c, value: c.toLowerCase() }))}
+                            />
                         </div>
                         <div className="sf" style={{ gridColumn: '1 / -1' }}>
                             <label>Scene</label>
@@ -104,28 +103,38 @@ export default function SetupNewRun({
                         <div className="sf-grid" style={{ marginTop: '0.75rem' }}>
                             <div className="sf">
                                 <label>Inference</label>
-                                <select value={playMode} onChange={(e) => setPlayMode(e.target.value)}>
-                                    <option value="api">Cloud (Groq)</option>
-                                    <option value="local">This PC (Ollama)</option>
-                                </select>
+                                <CustomSelect 
+                                    value={playMode} 
+                                    onChange={setPlayMode} 
+                                    options={[
+                                        { label: 'Cloud (Groq)', value: 'api' },
+                                        { label: 'This PC (Ollama)', value: 'local' },
+                                    ]}
+                                />
                             </div>
                             <div className="sf">
                                 <label>Font</label>
-                                <select value={fontMode} onChange={(e) => setFontMode(e.target.value)}>
-                                    <option value="jjk">Themed</option>
-                                    <option value="neutral">Neutral</option>
-                                </select>
+                                <CustomSelect 
+                                    value={fontMode} 
+                                    onChange={setFontMode} 
+                                    options={[
+                                        { label: 'Themed', value: 'jjk' },
+                                        { label: 'Neutral', value: 'neutral' },
+                                    ]}
+                                />
                             </div>
                             <div className="sf" style={{ gridColumn: '1 / -1' }}>
                                 <label>Token budget (free APIs)</label>
-                                <select
+                                <CustomSelect
                                     value={tokenEconomyPreset}
-                                    onChange={(e) => setTokenEconomyPreset(e.target.value)}
-                                >
-                                    <option value="off">Off — full prompts</option>
-                                    <option value="moderate">Moderate — smaller context</option>
-                                    <option value="aggressive">Aggressive — minimal (skips referee LLM)</option>
-                                </select>
+                                    onChange={setTokenEconomyPreset}
+                                    upwards
+                                    options={[
+                                        { label: 'Off — full prompts', value: 'off' },
+                                        { label: 'Moderate — smaller context', value: 'moderate' },
+                                        { label: 'Aggressive — minimal (skips referee LLM)', value: 'aggressive' },
+                                    ]}
+                                />
                                 <p className="setup-sub setup-sub--muted" style={{ marginTop: '0.35rem' }}>
                                     Moderate trims history, RAG, dialogue examples, and caps output length.
                                     Aggressive also skips the pre-turn validation API call.
@@ -133,22 +142,29 @@ export default function SetupNewRun({
                             </div>
                             <div className="sf">
                                 <label>RP style</label>
-                                <select value={rpStyle} onChange={(e) => setRpStyle(e.target.value)}>
-                                    <option value="balanced">Balanced</option>
-                                    <option value="romance">Romance / character-first</option>
-                                    <option value="slice">Slice of life</option>
-                                    <option value="tactical">Tactical / systems-heavy</option>
-                                </select>
+                                <CustomSelect 
+                                    value={rpStyle} 
+                                    onChange={setRpStyle} 
+                                    upwards
+                                    options={[
+                                        { label: 'Balanced', value: 'balanced' },
+                                        { label: 'Romance / character-first', value: 'romance' },
+                                        { label: 'Slice of life', value: 'slice' },
+                                        { label: 'Tactical / systems-heavy', value: 'tactical' },
+                                    ]}
+                                />
                             </div>
                             <div className="sf">
                                 <label>Inventory system</label>
-                                <select
+                                <CustomSelect
                                     value={useInventory ? 'on' : 'off'}
-                                    onChange={(e) => setUseInventory(e.target.value === 'on')}
-                                >
-                                    <option value="on">Enabled</option>
-                                    <option value="off">Disabled</option>
-                                </select>
+                                    onChange={(v) => setUseInventory(v === 'on')}
+                                    upwards
+                                    options={[
+                                        { label: 'Enabled', value: 'on' },
+                                        { label: 'Disabled', value: 'off' },
+                                    ]}
+                                />
                             </div>
                         </div>
                     </details>

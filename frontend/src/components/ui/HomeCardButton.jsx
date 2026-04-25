@@ -1,14 +1,21 @@
 import { useState } from 'react';
 import { useSpring, animated } from '@react-spring/web';
-import { SPRING_SNAPPY } from '../../springs';
+import { SPRING_PRESS } from '../../springs';
 
 /** Home portrait / world cards: hover lift + press scale (layout unchanged). */
 export default function HomeCardButton({ className = '', disabled, onClick, children, ...rest }) {
     const [hover, setHover] = useState(false);
     const [pressed, setPressed] = useState(false);
+
     const springs = useSpring({
-        transform: 'scale(1)',
-        config: SPRING_SNAPPY,
+        transform: disabled
+            ? 'scale(1)'
+            : pressed
+            ? 'scale(0.985)'
+            : hover
+            ? 'scale(1.008)'
+            : 'scale(1)',
+        config: SPRING_PRESS,
     });
 
     return (

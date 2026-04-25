@@ -93,3 +93,251 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
+
+/* ═══════════════════════════════════════════════════════════
+   GLOBAL INTERACTION SYSTEM
+   Rules:
+   1. Hover  → background highlight + scale up (handled by react-spring in buttons,
+                CSS transform for non-button items)
+   2. Active (persistent selection) → same highlight, same scale
+   3. Just-Selected (transient) → thin accent border via box-shadow;
+      disappears on blur, leaving only the regular active highlight
+   4. On-press → scale(0.96) spring via react-spring (SPRING_PRESS config)
+   ══════════════════════════════════════════════════════════ */
+
+/* --- Active highlight (background only, no border) --- */
+.play-rail-icon.active,
+.et-global-nav__tab--active {
+  --_it-bg: rgba(255, 255, 255, 0.09);
+  background: var(--_it-bg);
+}
+
+/* --- Active highlight (background + thin border) --- */
+.et-btn.active:not(.et-combobox__item),
+.et-btn[aria-selected="true"]:not(.et-combobox__item),
+.is-selected,
+.adv-tab.active,
+.play-tab--active,
+.hp-tab.active,
+.char-tag.active,
+.et-studio-nav-h.active,
+.et-studio-nav-list button.active,
+.et-studio-subtab.active,
+.et-home-filter--active,
+.hud-mood-btn.active,
+.wing-lore-item.active,
+.et-home-card.active,
+.et-home-card.is-selected,
+.et-home-deploy-row.active,
+.et-home-deploy-row.is-selected,
+.et-home-deploy-gallery-card.active,
+.et-home-deploy-gallery-card.is-selected,
+.et-home-deploy-npc-row.active,
+.et-home-deploy-npc-row.is-selected,
+.et-home-deploy-picker__option.active,
+.et-home-deploy-picker__option.is-selected,
+.et-home-deploy-pc-card.active,
+.et-home-deploy-pc-card.is-selected,
+.et-home-deploy-world-card.active,
+.et-home-deploy-world-card.is-selected {
+  --_it-bg: rgba(255, 255, 255, 0.09);
+  background: var(--_it-bg);
+  box-shadow: 0 0 0 0.75px rgba(255, 255, 255, 0.3) !important;
+}
+
+/* --- Non-button interactive list items: hover and active scale via CSS --- */
+.et-studio-char-list-item,
+.et-home-card,
+.et-home-deploy-row,
+.et-home-deploy-gallery-card,
+.et-home-deploy-npc-row,
+.et-home-deploy-picker__option,
+.et-home-deploy-pc-card,
+.et-home-deploy-world-card,
+.wing-lore-item {
+  transform-origin: center;
+  transition:
+    background 0.14s ease,
+    transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 0.14s ease;
+}
+
+.et-studio-char-list-item:hover,
+.et-home-card:hover,
+.et-home-deploy-row:hover,
+.et-home-deploy-gallery-card:hover,
+.et-home-deploy-npc-row:hover,
+.et-home-deploy-picker__option:hover,
+.et-home-deploy-pc-card:hover,
+.et-home-deploy-world-card:hover,
+.wing-lore-item:hover {
+  transform: scale(1.015);
+  box-shadow: 0 0 0 0.75px rgba(255, 255, 255, 0.3);
+}
+
+.et-studio-char-list-item.active,
+.et-studio-char-list-item.is-selected,
+.et-home-card.active,
+.et-home-card.is-selected,
+.et-home-deploy-row.active,
+.et-home-deploy-row.is-selected,
+.et-home-deploy-gallery-card.active,
+.et-home-deploy-gallery-card.is-selected,
+.et-home-deploy-npc-row.active,
+.et-home-deploy-npc-row.is-selected,
+.et-home-deploy-picker__option.active,
+.et-home-deploy-picker__option.is-selected,
+.et-home-deploy-pc-card.active,
+.et-home-deploy-pc-card.is-selected,
+.et-home-deploy-world-card.active,
+.et-home-deploy-world-card.is-selected,
+.wing-lore-item.active,
+.wing-lore-item.is-selected {
+  transform: scale(1.015);
+}
+
+/* Just-selected on non-button items */
+.et-studio-char-list-item[data-just-selected="true"],
+.et-home-card[data-just-selected="true"],
+.et-home-deploy-row[data-just-selected="true"],
+.et-home-deploy-gallery-card[data-just-selected="true"],
+.et-home-deploy-npc-row[data-just-selected="true"],
+.et-home-deploy-picker__option[data-just-selected="true"],
+.wing-lore-item[data-just-selected="true"] {
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* Press on non-button items */
+.et-studio-char-list-item:active,
+.et-home-card:active,
+.et-home-deploy-row:active,
+.et-home-deploy-gallery-card:active,
+.et-home-deploy-npc-row:active,
+.et-home-deploy-picker__option:active,
+.et-home-deploy-pc-card:active,
+.et-home-deploy-world-card:active,
+.wing-lore-item:active {
+  transform: scale(0.96);
+  transition-duration: 0.06s;
+}
+
+/* --- Custom Combobox & Select System --- */
+.et-combobox {
+  position: relative;
+}
+
+.et-combobox__list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  background: #18181b;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-top: none;
+  border-radius: 0 0 8px 8px;
+  padding: 0.5rem;
+  margin: 0;
+  list-style: none;
+  z-index: 3000;
+  max-height: 300px;
+  overflow-y: auto;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  animation: et-dropdown-in 0.2s ease-out;
+}
+
+.et-combobox__list--up {
+  top: auto;
+  bottom: 100%;
+  border-top: 1px solid rgba(255, 255, 255, 0.3);
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  animation: et-dropdown-up-in 0.2s ease-out;
+}
+
+.et-studio-input--open {
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+  border-color: rgba(255, 255, 255, 0.3) !important;
+}
+.et-studio-input--open-up {
+  border-bottom-left-radius: 2px !important;
+  border-bottom-right-radius: 2px !important;
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+
+@keyframes et-dropdown-in {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes et-dropdown-up-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.et-combobox__item.et-btn--ghost {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0.65rem 0.85rem;
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 0.85rem;
+  border-radius: 4px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s;
+  justify-content: flex-start;
+}
+
+.et-combobox__item:hover,
+.et-combobox__item.active {
+  background: rgba(255, 255, 255, 0.12) !important;
+  color: #fff !important;
+}
+
+.et-combobox__item--create {
+  color: var(--accent, #60a5fa) !important;
+  font-weight: 600 !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.05) !important;
+  margin-top: 0.25rem !important;
+  padding-top: 0.75rem !important;
+  border-radius: 0 !important;
+}
+
+.et-combobox__empty {
+  padding: 1.5rem;
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.4);
+  font-style: italic;
+  text-align: center;
+}
+
+.et-studio-input--select {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  text-align: left;
+  font-weight: 400;
+  width: 100%;
+  cursor: pointer;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.et-select-arrow {
+  font-size: 0.6rem;
+  opacity: 0.5;
+  transition: transform 0.2s;
+  margin-left: 0.5rem;
+}
+
+.et-select-arrow--open {
+  transform: rotate(180deg);
+}
+
+.et-studio-input--sm {
+  padding: 0.3rem 0.4rem;
+  font-size: 0.78rem;
+}

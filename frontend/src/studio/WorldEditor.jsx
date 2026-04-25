@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
+import InteractiveItem from '../components/ui/InteractiveItem';
 import NarrativeSeed from './components/NarrativeSeed';
 import SchemaEditor from './components/SchemaEditor';
 import EntityCombobox from '../components/ui/EntityCombobox';
@@ -219,14 +220,14 @@ export default function WorldEditor({
                         <div className="et-studio-char-list">
                             {inWorldChars.length === 0 ? <p className="et-studio-muted">None</p> : null}
                             {inWorldChars.map((c) => (
-                                <button
+                                <InteractiveItem
                                     key={`${c.world_id}:${c.char_id}`}
                                     type="button"
                                     className="et-studio-char-list-item"
                                     onClick={() => onSelectCharacter(c.world_id, c.char_id)}
                                 >
                                     <span className="et-studio-char-list-name">{c.name}</span>
-                                </button>
+                                </InteractiveItem>
                             ))}
                         </div>
                     </div>
@@ -234,16 +235,16 @@ export default function WorldEditor({
                 {pendingLoreChunks?.length ? (
                     <div className="et-studio-pending">
                         <p className="et-studio-muted">{pendingLoreChunks.length} lore chunk(s) ready.</p>
-                        <button type="button" className="et-studio-btn et-studio-btn--primary" onClick={applyLoreChunks}>
+                        <PrimaryButton type="button" className="et-studio-btn et-studio-btn--primary" onClick={applyLoreChunks}>
                             Write lore chunks to world.json
-                        </button>
+                        </PrimaryButton>
                     </div>
                 ) : null}
             </div>
             <div className="et-studio-editor__col et-studio-editor__col--fields">
                 <div className="et-studio-editor__head">
                     <h2 className="et-studio-h2">World</h2>
-                    <button
+                    <PrimaryButton
                         type="button"
                         className="et-studio-btn et-studio-btn--primary"
                         onClick={async () => {
@@ -260,7 +261,7 @@ export default function WorldEditor({
                         }}
                     >
                         Save world meta
-                    </button>
+                    </PrimaryButton>
                 </div>
                 {analystErr ? <div className="et-studio-banner et-studio-banner--err">{analystErr}</div> : null}
                 {analystBusy ? (
@@ -319,7 +320,7 @@ export default function WorldEditor({
                                         <span>
                                             Add &apos;{s.name}&apos; ({s.type || 'text'})?
                                         </span>
-                                        <button
+                                        <GhostButton
                                             type="button"
                                             className="et-studio-chip__btn"
                                             onClick={() => {
@@ -335,22 +336,22 @@ export default function WorldEditor({
                                             }}
                                         >
                                             Add
-                                        </button>
-                                        <button
+                                        </GhostButton>
+                                        <GhostButton
                                             type="button"
                                             className="et-studio-chip__x"
                                             onClick={() => setSchemaSuggest((x) => x.filter((_, j) => j !== i))}
                                         >
                                             ×
-                                        </button>
+                                        </GhostButton>
                                     </div>
                                 ))}
                             </div>
                         ) : null}
                         <SchemaEditor rows={schemaRows} onChange={(r) => { setSchemaRows(r); onDirtyChange?.(true); }} />
-                        <button type="button" className="et-studio-btn" onClick={saveSchema}>
+                        <PrimaryButton type="button" className="et-studio-btn" onClick={saveSchema}>
                             Save schema
-                        </button>
+                        </PrimaryButton>
 
                         <div ref={techniquesRef} className="et-studio-section mt-4">
                             <h3 className="et-studio-h3 mb-2">Techniques</h3>

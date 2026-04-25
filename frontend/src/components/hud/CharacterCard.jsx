@@ -1,4 +1,6 @@
 import { useRef, useEffect, useState, useMemo } from 'react';
+import InteractiveItem from '../ui/InteractiveItem';
+import GhostButton from '../ui/GhostButton';
 
 function compactPreviewLine(character) {
     const raw = [character?.appearance, character?.personality, character?.psychology_and_rp]
@@ -62,14 +64,14 @@ function SegmentedMeter({ label, current, max, color, segments = 10, statKey, on
                         aria-label={`Edit ${label}`}
                     />
                 ) : (
-                    <span
+                    <InteractiveItem
                         className={`seg-val ${godMode && onCommit && statKey ? 'seg-val--editable' : ''}`}
                         onClick={() => godMode && onCommit && statKey && setEditing(true)}
                         title={godMode && onCommit ? 'Click to edit (source of truth)' : undefined}
-                        role={godMode && onCommit ? 'button' : undefined}
+                        disabled={!(godMode && onCommit && statKey)}
                     >
                         {displayValue}/{safeMax}
-                    </span>
+                    </InteractiveItem>
                 )}
             </div>
             <div className={`seg-track ${dense ? `seg-track--${nSeg}` : ''}`}>
@@ -187,14 +189,14 @@ export default function CharacterCard({
 
             {godMode && onPatch && !isUser && (
                 <div className="cc-god-row">
-                    <button
+                    <GhostButton
                         type="button"
                         className="cc-presence-off"
                         onClick={handlePresenceOff}
                         title="Remove from active scene (engine truth)"
                     >
                         Leave scene
-                    </button>
+                    </GhostButton>
                 </div>
             )}
 

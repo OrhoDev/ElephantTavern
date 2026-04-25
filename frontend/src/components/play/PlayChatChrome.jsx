@@ -5,6 +5,8 @@ import CharacterCard from '../hud/CharacterCard';
 import HistoryPanel from '../hud/HistoryPanel';
 import AnalystLogs from './AnalystLogs';
 import GhostButton from '../ui/GhostButton';
+import CustomSelect from '../ui/CustomSelect';
+import InteractiveItem from '../ui/InteractiveItem';
 import PrimaryButton from '../ui/PrimaryButton';
 import { SPRING_SNAPPY } from '../../springs';
 import { buildMemoryFacts, factsAsTriples } from '../../utils/memoryFacts';
@@ -625,17 +627,12 @@ export default function PlayChatChrome({
                                             </GhostButton>
                                         </div>
                                         {tracks.length > 0 ? (
-                                            <select
-                                                className="hud-track-select"
+                                            <CustomSelect
                                                 value={currentTrack}
-                                                onChange={(e) => setCurrentTrack(e.target.value)}
-                                            >
-                                                {tracks.map((t) => (
-                                                    <option key={t} value={t}>
-                                                        {t}
-                                                    </option>
-                                                ))}
-                                            </select>
+                                                onChange={setCurrentTrack}
+                                                upwards
+                                                options={tracks.map((t) => ({ label: t, value: t }))}
+                                            />
                                         ) : (
                                             <p className="hud-muted">No tracks in this world.</p>
                                         )}

@@ -1,6 +1,6 @@
 import { forwardRef, useState } from 'react';
 import { useSpring, animated } from '@react-spring/web';
-import { SPRING_SNAPPY } from '../../springs';
+import { SPRING_PRESS } from '../../springs';
 
 const GhostButton = forwardRef(function GhostButton(
     { children, className = '', disabled, type = 'button', onClick, style, ...rest },
@@ -10,9 +10,15 @@ const GhostButton = forwardRef(function GhostButton(
     const [hovered, setHovered] = useState(false);
 
     const springs = useSpring({
-        transform: disabled ? 'scale(1)' : pressed ? 'scale(0.98)' : hovered ? 'scale(1.02)' : 'scale(1)',
-        opacity: disabled ? 0.5 : hovered ? 1 : 0.8,
-        config: SPRING_SNAPPY,
+        transform: disabled
+            ? 'scale(1)'
+            : pressed
+            ? 'scale(0.985)'
+            : hovered
+            ? 'scale(1.008)'
+            : 'scale(1)',
+        opacity: disabled ? 0.5 : 1,
+        config: SPRING_PRESS,
     });
 
     return (

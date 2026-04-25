@@ -1,3 +1,5 @@
+import PrimaryButton from '../../components/ui/PrimaryButton';
+
 export default function NarrativeSeed({ label, value, onChange, onRunAnalyst, analystBusy, runLabel = 'Run Analyst' }) {
     return (
         <div className="et-studio-seed">
@@ -9,14 +11,14 @@ export default function NarrativeSeed({ label, value, onChange, onRunAnalyst, an
                 rows={18}
                 spellCheck
             />
-            <button
+            <PrimaryButton
                 type="button"
                 className="et-studio-btn et-studio-btn--primary"
                 disabled={analystBusy}
                 onClick={onRunAnalyst}
             >
                 {analystBusy ? 'Analyst running…' : runLabel}
-            </button>
+            </PrimaryButton>
         </div>
     );
 }

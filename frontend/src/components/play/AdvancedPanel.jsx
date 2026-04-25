@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import SystemsView from '../SystemsView';
 import GhostButton from '../ui/GhostButton';
 import PrimaryButton from '../ui/PrimaryButton';
+import CustomSelect from '../ui/CustomSelect';
 import CockpitTestingSuite from './CockpitTestingSuite';
 
 const LS_DIRECT_STATS = 'ET_ADV_DIRECT_STATS';
@@ -239,15 +240,15 @@ export default function AdvancedPanel({
                             <div className="adv-block">
                             <label className="adv-label">
                                 Token budget preset
-                                <select
-                                    className="adv-select"
+                                <CustomSelect
                                     value={tokenEconomyPreset}
-                                    onChange={(e) => setTokenEconomyPreset(e.target.value)}
-                                >
-                                    <option value="off">Off — full prompts</option>
-                                    <option value="moderate">Moderate — smaller context</option>
-                                    <option value="aggressive">Aggressive — minimal (skips referee LLM)</option>
-                                </select>
+                                    onChange={setTokenEconomyPreset}
+                                    options={[
+                                        { label: 'Off — full prompts', value: 'off' },
+                                        { label: 'Moderate — smaller context', value: 'moderate' },
+                                        { label: 'Aggressive — minimal (skips referee LLM)', value: 'aggressive' },
+                                    ]}
+                                />
                             </label>
                             <label className="adv-check">
                                 <input type="checkbox" checked={smartBgm} onChange={(e) => setSmartBgm(e.target.checked)} />
@@ -256,10 +257,15 @@ export default function AdvancedPanel({
 
                             <label className="adv-label">
                                 Reading font
-                                <select className="adv-select" value={fontMode} onChange={(e) => setFontMode(e.target.value)}>
-                                    <option value="neutral">Neutral (UI / readable)</option>
-                                    <option value="jjk">Themed display</option>
-                                </select>
+                                <CustomSelect 
+                                    value={fontMode} 
+                                    onChange={setFontMode} 
+                                    upwards
+                                    options={[
+                                        { label: 'Neutral (UI / readable)', value: 'neutral' },
+                                        { label: 'Themed display', value: 'jjk' },
+                                    ]}
+                                />
                             </label>
 
                             <label className="adv-check">

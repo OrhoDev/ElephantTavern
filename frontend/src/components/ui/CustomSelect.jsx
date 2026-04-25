@@ -1,0 +1,60 @@
+import { useState, useRef, useEffect } from 'react';
+import GhostButton from './GhostButton';
+
+/**
+ * A custom select component that follows the studio's design system.
+ * Replaces standard HTML <select> elements.
+ */
+export default function CustomSelect({ 
+    value, 
+    onChange, 
+    options, 
+    className = '', 
+    placeholder = 'Select option...',
+    upwards = false
+}) {
+    const [open, setOpen] = useState(false);
+    const wrapRef = useRef(null);
+
+    useEffect(() => {
+        const onDoc = (e) => {
+            if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false);
+        };
+        document.addEventListener('mousedown', onDoc);
+        return () => document.removeEventListener('mousedown', onDoc);
+    }, []);
+
+    const selectedOption = options.find(o => o.value === value);
+
+    return (
+        <div ref={wrapRef} className={`et-combobox ${className}`}>
+            <button
+                type="button"
+                className={`et-studio-input et-studio-input--select ${open ? 'et-studio-input--open' : ''} ${open && upwards ? 'et-studio-input--open-up' : ''}`}
+                onClick={() => setOpen(!open)}
+            >
+                {selectedOption ? selectedOption.label : placeholder}
+                <span className={`et-select-arrow ${open ? 'et-select-arrow--open' : ''}`}>▼</span>
+            </button>
+
+            {open && (
+                <ul className={`et-combobox__list ${upwards ? 'et-combobox__list--up' : ''}`}>
+                    {options.map(o => (
+                        <li key={o.value}>
+                            <GhostButton
+                                type="button"
+                                className={`et-combobox__item ${o.value === value ? 'active' : ''}`}
+                                onClick={() => {
+                                    onChange(o.value);
+                                    setOpen(false);
+                                }}
+                            >
+                                {o.label}
+                            </GhostButton>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </div>
+    );
+}

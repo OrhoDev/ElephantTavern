@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import GhostButton from '../components/ui/GhostButton';
+import CustomSelect from '../components/ui/CustomSelect';
 import HomeCardButton from '../components/ui/HomeCardButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 
@@ -242,18 +243,17 @@ export default function DeploymentPanel({
                                     </p>
                                     {usePersonaInWorld ? (
                                         personaOptions.length ? (
-                                            <select
-                                                className="et-home-deploy-persona-select"
+                                            <CustomSelect
                                                 value={selectedPersonaId || ''}
-                                                onChange={(e) => setSelectedPersonaId(e.target.value || null)}
-                                            >
-                                                <option value="">No persona</option>
-                                                {personaOptions.map((p) => (
-                                                    <option key={`${p.world_id}:${p.char_id}`} value={String(p.char_id || '')}>
-                                                        {p.name}
-                                                    </option>
-                                                ))}
-                                            </select>
+                                                onChange={(v) => setSelectedPersonaId(v || null)}
+                                                options={[
+                                                    { label: 'No persona', value: '' },
+                                                    ...personaOptions.map((p) => ({
+                                                        label: p.name,
+                                                        value: String(p.char_id || ''),
+                                                    })),
+                                                ]}
+                                            />
                                         ) : (
                                             <GhostButton
                                                 type="button"

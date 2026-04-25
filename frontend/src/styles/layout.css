@@ -192,7 +192,7 @@
 
   .sf input:focus,
   .sf select:focus {
-      border-color: #6a6a6a /* TODO: token */;
+      border-color: rgba(255, 255, 255, 0.3);
   }
 
   .setup-btn {
@@ -235,7 +235,7 @@
   }
 
   .sf textarea:focus {
-      border-color: #6a6a6a /* TODO: token */;
+      border-color: rgba(255, 255, 255, 0.3);
   }
 
   .setup-card--hub {
@@ -1084,7 +1084,7 @@
   }
 
   .hp-search:focus {
-      border-color: #333 /* TODO: token */;
+      border-color: rgba(255, 255, 255, 0.3);
   }
 
   .hp-search::placeholder {

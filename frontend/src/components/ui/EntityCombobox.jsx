@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import GhostButton from './GhostButton';
 
-export default function EntityCombobox({ apiBase, endpoint, placeholder, onSelect, onCreatenew }) {
+export default function EntityCombobox({ apiBase, endpoint, placeholder, onSelect, onCreatenew, upwards }) {
     const base = apiBase.replace(/\/$/, '');
     const [query, setQuery] = useState('');
     const [options, setOptions] = useState([]);
@@ -33,35 +33,35 @@ export default function EntityCombobox({ apiBase, endpoint, placeholder, onSelec
         <div ref={wrapRef} className="et-combobox">
             <input
                 type="text"
-                className="et-studio-input"
+                className={`et-studio-input ${open ? 'et-studio-input--open' : ''} ${open && upwards ? 'et-studio-input--open-up' : ''}`}
                 placeholder={placeholder}
                 value={query}
                 onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
                 onFocus={() => setOpen(true)}
             />
             {open && (
-                <ul className="et-combobox__list">
+                <ul className={`et-combobox__list ${upwards ? 'et-combobox__list--up' : ''}`}>
                     {filtered.map(o => (
                         <li key={o.id}>
-                            <button
+                            <GhostButton
                                 type="button"
                                 className="et-combobox__item"
                                 onClick={() => { onSelect(o); setOpen(false); setQuery(''); }}
                             >
                                 {o.name}
-                            </button>
+                            </GhostButton>
                         </li>
                     ))}
                     {filtered.length === 0 && <li className="et-combobox__empty">No matches found.</li>}
                     {onCreatenew && (
                         <li>
-                            <button
+                            <GhostButton
                                 type="button"
                                 className="et-combobox__item et-combobox__item--create"
                                 onClick={() => { onCreatenew(); setOpen(false); setQuery(''); }}
                             >
                                 + Create new
-                            </button>
+                            </GhostButton>
                         </li>
                     )}
                 </ul>
