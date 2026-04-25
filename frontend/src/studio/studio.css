@@ -124,6 +124,10 @@
       max-height: min(20rem, 38vh);
   }
 
+  .et-studio-nav-scroll--sm {
+      max-height: min(12rem, 25vh);
+  }
+
   .et-studio-nav-scroll.et-studio-nav-scroll--spring {
       overflow: hidden;
   }
@@ -398,6 +402,30 @@
       width: 100%;
       height: 100%;
       object-fit: cover;
+  }
+
+  .et-studio-portrait__clear {
+      position: absolute;
+      top: 0.5rem;
+      right: 0.5rem;
+      width: 1.5rem;
+      height: 1.5rem;
+      background: rgba(0, 0, 0, 0.8);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 2px;
+      color: rgba(255, 255, 255, 0.9);
+      font-size: 1rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1;
+  }
+
+  .et-studio-portrait__clear:hover {
+      background: rgba(0, 0, 0, 0.9);
+      border-color: rgba(255, 255, 255, 0.4);
+      color: #fff;
   }
 
   .et-studio-portrait__initials {

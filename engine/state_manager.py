@@ -69,7 +69,7 @@ class StateManager:
         self.world_name = world_name
         self.world_path = ROOT_DIR / "worlds" / world_name
         
-        self.characters = self._load_json("characters.json")
+        self.characters = self._load_characters()
         self.techniques = self._load_techniques()
         wr = self._load_json("world.json")
         if not isinstance(wr, dict):
@@ -94,6 +94,20 @@ class StateManager:
             return {}
         with open(file_path, "r", encoding="utf-8") as f:
             return json.load(f)
+
+    def _load_characters(self):
+        try:
+            from engine.studio_ops import load_character
+        except ImportError:
+            from studio_ops import load_character
+        
+        char_keys = self._load_json("characters.json").keys()
+        chars = {}
+        for k in char_keys:
+            c = load_character(self.world_name, k)
+            if c:
+                chars[k] = c
+        return chars
 
     def _load_techniques(self) -> dict:
         """Resolve techniques from global library, falling back to legacy world file."""

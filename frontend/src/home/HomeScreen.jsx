@@ -46,11 +46,21 @@ function sortPersonasByMru(personas, order) {
     return [...(personas || [])].sort((a, b) => pos(a) - pos(b));
 }
 
-function portraitUrl(worldId, charKey) {
+function portraitUrl(worldId, charKey, apiBase) {
     const w = String(worldId || '').trim();
     const c = String(charKey || '').trim();
     if (!w || !c) return '';
-    return `/api/studio/portrait?world_id=${encodeURIComponent(w)}&char_id=${encodeURIComponent(c)}`;
+    const base = apiBase.replace(/\/$/, '');
+    return `${base}/api/studio/portrait?world_id=${encodeURIComponent(w)}&char_id=${encodeURIComponent(c)}`;
+}
+
+function worldCoverUrl(coverImage, apiBase) {
+    if (!coverImage) return '';
+    if (coverImage.startsWith('http') || coverImage.startsWith('data:')) {
+        return coverImage;
+    }
+    const base = apiBase.replace(/\/$/, '');
+    return `${base}${coverImage.startsWith('/') ? '' : '/'}${coverImage}`;
 }
 
 export default function HomeScreen({
@@ -174,7 +184,7 @@ export default function HomeScreen({
             return targetUser === key || targetUser === nm || (nm && (targetUser.includes(nm) || nm.includes(targetUser)));
         });
     }, [catalog.personas, resumeSnapshot]);
-    const resumePortrait = resumePersona ? portraitUrl(resumePersona.world_id, resumePersona.char_key) : '';
+    const resumePortrait = resumePersona ? portraitUrl(resumePersona.world_id, resumePersona.char_key, apiBase) : '';
 
     const onResumeDeck = () => {
         if (!resumeSnapshot?.session_id) return;
@@ -319,7 +329,7 @@ export default function HomeScreen({
                                         const u = chat.user_character.toLowerCase();
                                         return u === key || u === nm || (nm && (u.includes(nm) || nm.includes(u)));
                                     });
-                                    const portrait = match ? portraitUrl(match.world_id, match.char_key) : '';
+                                    const portrait = match ? portraitUrl(match.world_id, match.char_key, apiBase) : '';
                                     return (
                                         <HomeCardButton
                                             key={chat.session_id}
@@ -360,7 +370,7 @@ export default function HomeScreen({
                         <div className="et-home-shelf__strip">
                             {sortedWorlds.length ? (
                                 sortedWorlds.map((w) => {
-                                    const cover = w.cover_image || '';
+                                    const cover = worldCoverUrl(w.cover_image, apiBase);
                                     const monogram = w.display_name?.substring(0, 1).toUpperCase() || '?';
                                     return (
                                         <HomeCardButton
@@ -424,7 +434,7 @@ export default function HomeScreen({
                         <div className="et-home-shelf__strip">
                             {visiblePersonas.length ? (
                                 visiblePersonas.map((p) => {
-                                    const portrait = portraitUrl(p.world_id, p.char_key);
+                                    const portrait = portraitUrl(p.world_id, p.char_key, apiBase);
                                     const initials = p.name?.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || '?';
                                     return (
                                         <HomeCardButton

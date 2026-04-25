@@ -40,6 +40,16 @@ export default function CoverUpload({
                         if (d.cover_url) onCoverSaved?.(d.cover_url);
                     }}
                 />
+                {src ? (
+                    <button
+                        type="button"
+                        className="et-studio-portrait__clear"
+                        onClick={() => onCoverSaved?.('')}
+                        aria-label="Clear cover image"
+                    >
+                        ✕
+                    </button>
+                ) : null}
             </label>
             <span className="et-studio-portrait__hint">PNG, JPG, WEBP · World Cover · click to upload</span>
         </div>

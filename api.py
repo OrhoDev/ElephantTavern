@@ -57,6 +57,15 @@ def _migrate_legacy_saves_to_sqlite():
 def _migrate_library():
     try:
         from engine.library_ops import ensure_library, run_library_migration
+        ensure_library()
+        run_library_migration()
+    except Exception as ex:
+        print(f"[library] migration failed: {ex}")
+    try:
+        from engine.studio_ops import migrate_characters_to_library
+        migrate_characters_to_library()
+    except Exception as ex:
+        print(f"[migration] Character migration failed: {ex}")
 
         ensure_library()
         run_library_migration()
@@ -483,6 +492,11 @@ class StudioCharacterSaveBody(BaseModel):
     char_key: str
     character: Dict[str, Any]
     persist_semantic: bool = True
+    is_override: bool = False
+
+class StudioCharacterUnlinkBody(BaseModel):
+    world_id: str
+    char_key: str
 
 
 @app.post("/api/reset")
@@ -1463,19 +1477,36 @@ def studio_save_character(body: StudioCharacterSaveBody):
     from engine.studio_ops import mark_studio_dirty_if_active, save_studio_character, world_exists
 
     w = body.world_id.strip().lower()
-    if not world_exists(w):
+    if w and w != "standalone" and not world_exists(w):
         raise HTTPException(status_code=404, detail=f"World '{body.world_id}' not found")
     key = (body.char_key or "").strip()
     if not key:
         raise HTTPException(status_code=400, detail="char_key required")
     try:
-        save_studio_character(w, key, dict(body.character))
+        save_studio_character(w, key, dict(body.character), is_override=body.is_override)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="World folder missing")
-    mark_studio_dirty_if_active(GAME_SESSION, w)
+    if w and w != "standalone":
+        mark_studio_dirty_if_active(GAME_SESSION, w)
     if body.persist_semantic:
         _persist_studio_relationship_semantics(dict(body.character))
     return {"status": "saved", "world_id": w, "char_key": key}
+
+@app.post("/api/studio/character/unlink")
+def studio_unlink_character(body: StudioCharacterUnlinkBody):
+    from engine.studio_ops import unlink_character, world_exists, mark_studio_dirty_if_active
+
+    w = body.world_id.strip().lower()
+    if w == "standalone" or not world_exists(w):
+        raise HTTPException(status_code=404, detail="World not found")
+    key = (body.char_key or "").strip()
+    if not key:
+        raise HTTPException(status_code=400, detail="char_key required")
+    
+    success = unlink_character(w, key)
+    if success:
+        mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "unlinked" if success else "not_found", "world_id": w, "char_key": key}
 
 
 @app.post("/api/studio/analyst/character")
@@ -1509,49 +1540,54 @@ def studio_analyst_world(body: StudioAnalystWorldBody):
 @app.post("/api/studio/portrait")
 async def studio_post_portrait(
     file: UploadFile = File(...),
-    world_id: str = Form(...),
     char_id: str = Form(...),
+    world_id: str = Form(None),
 ):
-    from engine.studio_ops import mark_studio_dirty_if_active, portrait_dir, world_exists
-
-    w = (world_id or "").strip().lower()
+    from engine.studio_ops import mark_studio_dirty_if_active, library_portraits_dir
+    from engine.authoring import WORLDS_DIR
+    
     cid = (char_id or "").strip()
-    if not w or not cid:
-        raise HTTPException(status_code=400, detail="world_id and char_id required")
-    if not world_exists(w):
-        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
-    fn = (file.filename or "portrait.png").rsplit("/")[-1]
+    wid = (world_id or "").strip().lower()
+
+    if not cid:
+        raise HTTPException(status_code=400, detail="char_id required")
+
+    data = await file.read()
     ext = ".png"
+    fn = file.filename or ""
     if "." in fn:
-        ext = "." + fn.rsplit(".", 1)[-1].lower()
-        if ext not in (".png", ".jpg", ".jpeg", ".webp"):
-            ext = ".png"
-    raw = await file.read()
-    if not raw:
-        raise HTTPException(status_code=400, detail="Empty file")
-    pd = portrait_dir(w)
-    for old in pd.glob(f"{cid}.*"):
-        try:
-            old.unlink()
-        except OSError:
-            pass
-    dest = pd / f"{cid}{ext}"
-    with open(dest, "wb") as out:
-        out.write(raw)
-    mark_studio_dirty_if_active(GAME_SESSION, w)
-    return {"portrait_url": f"/api/studio/portrait?world_id={w}&char_id={cid}"}
+        maybe_ext = fn[fn.rfind(".") :].lower()
+        if maybe_ext in (".png", ".jpg", ".jpeg", ".webp"):
+            ext = maybe_ext
+            
+    if wid and wid != "standalone":
+        from engine.studio_ops import world_exists
+        if not world_exists(wid):
+            raise HTTPException(status_code=404, detail="World not found")
+        p_dir = WORLDS_DIR / wid / "portraits"
+        p_dir.mkdir(parents=True, exist_ok=True)
+        dest = p_dir / f"{cid}{ext}"
+        with open(dest, "wb") as f:
+            f.write(data)
+        mark_studio_dirty_if_active(GAME_SESSION, wid)
+    else:
+        p_dir = library_portraits_dir()
+        dest = p_dir / f"{cid}{ext}"
+        with open(dest, "wb") as f:
+            f.write(data)
+
+    return {"status": "uploaded", "portrait_url": f"/api/studio/portrait?char_id={cid}" + (f"&world_id={wid}" if wid and wid != "standalone" else "")}
 
 
 @app.get("/api/studio/portrait")
-def studio_get_portrait(world_id: str, char_id: str):
-    from engine.studio_ops import find_portrait_path, world_exists
+def studio_get_portrait(char_id: str, world_id: str = None):
+    from engine.studio_ops import find_portrait_path
 
     w = (world_id or "").strip().lower()
-    if not world_exists(w):
-        raise HTTPException(status_code=404, detail="World not found")
     p = find_portrait_path(w, char_id)
-    if not p or not p.is_file():
+    if not p:
         raise HTTPException(status_code=404, detail="Portrait not found")
+        
     ext = p.suffix.lower()
     media = {
         ".png": "image/png",

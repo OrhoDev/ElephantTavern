@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import NarrativeSeed from './components/NarrativeSeed';
 import PortraitUpload from './components/PortraitUpload';
 import WorldFields from './components/WorldFields';
@@ -51,6 +51,8 @@ export default function CharacterEditor({
     defaultType = 'character',
 }) {
     const base = apiBase.replace(/\/$/, '');
+    const techScrollRef = useRef(null);
+    const lastTechCount = useRef(0);
     const [seed, setSeed] = useState('');
     const [char, setChar] = useState(emptyCharacter);
     const [assignWorld, setAssignWorld] = useState(worldId || 'standalone');
@@ -283,6 +285,17 @@ export default function CharacterEditor({
         return { key, body };
     };
 
+    useEffect(() => {
+        const count = (char.base_techniques || []).length;
+        if (count > lastTechCount.current && techScrollRef.current) {
+            techScrollRef.current.scrollTo({
+                top: techScrollRef.current.scrollHeight,
+                behavior: 'smooth'
+            });
+        }
+        lastTechCount.current = count;
+    }, [char.base_techniques?.length]);
+
     const save = async () => {
         if (!char.name.trim()) return;
         setSaveState('saving');
@@ -296,6 +309,7 @@ export default function CharacterEditor({
                     char_key: isNew ? key : charId,
                     character: body,
                     persist_semantic: true,
+                    is_override: effectiveWorld !== 'standalone',
                 }),
             });
             if (!res.ok) {
@@ -318,6 +332,11 @@ export default function CharacterEditor({
     return (
         <div className="et-studio-editor et-studio-editor--char">
             <div className="et-studio-editor__col et-studio-editor__col--seed">
+                {effectiveWorld !== 'standalone' && (
+                    <div style={{ background: 'var(--accent)', color: 'var(--accent-text)', padding: '12px', borderRadius: 'var(--radius)', marginBottom: '16px', fontSize: '12px', fontWeight: '500' }}>
+                        You are editing this character for <strong>{effectiveWorld}</strong>. These changes will only take place in the {effectiveWorld} world.
+                    </div>
+                )}
                 <NarrativeSeed
                     label="Narrative seed"
                     value={seed}
@@ -443,19 +462,6 @@ export default function CharacterEditor({
 
                 {!isPersona ? (
                     <>
-                        <label className="et-studio-field">
-                            <span className="et-studio-field__l">Belongs to world</span>
-                            <CustomSelect
-                                value={assignWorld}
-                                onChange={setAssignWorld}
-                                options={[
-                                    { label: 'Standalone (no world)', value: 'standalone' },
-                                    ...(allWorlds || []).map((w) => ({ label: w, value: w })),
-                                ]}
-                                upwards
-                            />
-                        </label>
-
                         <WorldFields
                             schemaDefs={schemaDefs}
                             values={char.world_fields}
@@ -464,9 +470,6 @@ export default function CharacterEditor({
 
                         <div className="et-studio-section mt-4 mb-2">
                             <h3 className="et-studio-h3 mb-2">Techniques</h3>
-                            <p className="et-studio-muted mb-2">
-                                Link combat techniques from the global library to this character.
-                            </p>
                             <EntityCombobox
                                 apiBase={apiBase}
                                 endpoint="/api/library/techniques"
@@ -479,29 +482,31 @@ export default function CharacterEditor({
                                 }}
                                 onCreatenew={() => window.dispatchEvent(new CustomEvent('forge', { detail: 'technique' }))}
                             />
-                            <ul className="et-library-list mt-3">
-                                {(char.base_techniques || []).map((tid) => (
-                                    <li key={tid} className="et-library-row et-library-row--sm">
-                                        <div className="et-library-row__info">
-                                            <div className="et-library-row__main-content">
-                                                <span className="et-library-row__name">{tid}</span>
+                            <div ref={techScrollRef} className="et-studio-nav-scroll et-studio-nav-scroll--sm">
+                                <ul className="et-library-list mt-3">
+                                    {(char.base_techniques || []).map((tid) => (
+                                        <li key={tid} className="et-library-row et-library-row--sm">
+                                            <div className="et-library-row__info">
+                                                <div className="et-library-row__main-content">
+                                                    <span className="et-library-row__name">{tid}</span>
+                                                </div>
                                             </div>
-                                        </div>
-                                        <div className="et-library-row__actions">
-                                            <GhostButton
-                                                type="button"
-                                                className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
-                                                onClick={() => setChar((c) => ({
-                                                    ...c,
-                                                    base_techniques: (c.base_techniques || []).filter(x => x !== tid)
-                                                }))}
-                                            >
-                                                Unlink
-                                            </GhostButton>
-                                        </div>
-                                    </li>
-                                ))}
-                            </ul>
+                                            <div className="et-library-row__actions">
+                                                <GhostButton
+                                                    type="button"
+                                                    className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
+                                                    onClick={() => setChar((c) => ({
+                                                        ...c,
+                                                        base_techniques: (c.base_techniques || []).filter(x => x !== tid)
+                                                    }))}
+                                                >
+                                                    Unlink
+                                                </GhostButton>
+                                            </div>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
                         </div>
                     </>
                 ) : null}

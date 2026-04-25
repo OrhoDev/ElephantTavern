@@ -2,13 +2,12 @@
 
   .app-shell--setup .et-home-wrap {
       align-items: stretch;
-      padding: 1.25rem 1.25rem 2.5rem;
+      padding: 0.5rem 0.5rem 0.75rem;
   }
 
   .et-home-root {
       width: 100%;
-    max-width: 1560px;
-      margin: 0 auto;
+      margin: 0;
       font-family: var(--font-sans);
       color: #e8e8e8 /* TODO: token */;
       scrollbar-width: none;
@@ -53,16 +52,16 @@
   }
 
   .et-home-deck {
-    min-height: 20vh;
-    max-height: 20vh;
-    height: 20vh;
+    min-height: 120px;
+    max-height: 120px;
+    height: 120px;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       text-align: center;
       padding: 0;
-      margin-bottom: 1rem;
+      margin-bottom: 0.5rem;
       border-radius: 2px;
       border: 1px solid rgba(255, 255, 255, 0.08) /* TODO: token */;
       background: rgba(0, 0, 0, 0.45) /* TODO: token */;
@@ -230,10 +229,10 @@
   .et-home-toolbar {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.5rem 1rem;
+      gap: 0.35rem 0.75rem;
       justify-content: center;
-      margin-bottom: 1.75rem;
-      padding-bottom: 1rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.5rem;
       border-bottom: 1px solid rgba(255, 255, 255, 0.06) /* TODO: token */;
   }
 
@@ -260,24 +259,24 @@
   }
 
   .et-home-shelf {
-      margin-bottom: 0.5rem;
+      margin-bottom: 0.25rem;
   }
 
   .et-home-shelf__head {
       display: flex;
       align-items: baseline;
       justify-content: space-between;
-      gap: 0.75rem;
-      margin-bottom: 0.35rem;
+      gap: 0.5rem;
+      margin-bottom: 0.2rem;
   }
 
   .et-home-shelf__title {
-      font-size: 10px;
-      font-weight: 500;
+      font-size: 9px;
+      font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 1.2px;
+      letter-spacing: 0.8px;
       color: var(--text-muted);
-      margin-bottom: 10px;
+      margin-bottom: 0;
   }
 
   .et-home-shelf__hint {
@@ -316,13 +315,13 @@
 }
 
   .et-home-shelf__rail {
-      --et-shelf-h: 180px;
+      --et-shelf-h: 160px;
       display: flex;
       flex-wrap: nowrap;
-      gap: 1rem;
+      gap: 0.5rem;
       overflow-x: auto;
       overflow-y: hidden;
-      padding-bottom: 0.5rem;
+      padding-bottom: 0.25rem;
       scrollbar-color: var(--border) var(--surface);
   }
 
@@ -330,15 +329,14 @@
       display: block;
       overflow-x: hidden;
       overflow-y: visible;
-      padding: 0.35rem 0.35rem 0.35rem 0.2rem;
+      padding: 0.2rem 0.2rem 0.2rem 0.1rem;
   }
 
   .et-home-shelf__strip {
       display: flex;
       flex-wrap: nowrap;
-      gap: 1rem;
+      gap: 0.5rem;
       align-items: stretch;
-      padding: 0.1rem 0.75rem 0.1rem 0;
   }
 
   .et-home-shelf__strip::after {
@@ -371,13 +369,13 @@
   }
 
   .et-home-card--recent {
-      width: 140px;
-      height: 180px;
+      width: 120px;
+      height: 160px;
   }
 
   .et-home-card--latest {
-      width: 240px;
-      height: 200px;
+      width: 200px;
+      height: 170px;
       border: 1px solid var(--border-active);
   }
 

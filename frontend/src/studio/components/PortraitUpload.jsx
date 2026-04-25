@@ -34,7 +34,17 @@ export default function PortraitUpload({
         <div className="et-studio-portrait">
             <label className="et-studio-portrait__drop">
                 {src ? (
-                    <img src={src} alt="" className="et-studio-portrait__img" />
+                    <div>
+                        <img src={src} alt="" className="et-studio-portrait__img" />
+                        <button
+                            type="button"
+                            className="et-studio-portrait__clear"
+                            onClick={() => onPortraitSaved?.('')}
+                            aria-label="Clear portrait image"
+                        >
+                            ✕
+                        </button>
+                    </div>
                 ) : (
                     <span className="et-studio-portrait__initials">{initials}</span>
                 )}
@@ -56,7 +66,10 @@ export default function PortraitUpload({
                         });
                         if (!res.ok) return;
                         const d = await res.json();
-                        if (d.portrait_url) onPortraitSaved?.(d.portrait_url);
+                        if (d.portrait_url) {
+                            const busted = `${d.portrait_url}${d.portrait_url.includes('?') ? '&' : '?'}t=${Date.now()}`;
+                            onPortraitSaved?.(busted);
+                        }
                     }}
                 />
             </label>

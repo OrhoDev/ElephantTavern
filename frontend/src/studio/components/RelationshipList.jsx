@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import InteractiveItem from '../../components/ui/InteractiveItem';
 
@@ -15,6 +16,19 @@ export default function RelationshipList({
     onDismissSuggestion,
     otherNames,
 }) {
+    const scrollRef = useRef(null);
+    const lastCount = useRef(triples.length);
+
+    useEffect(() => {
+        if (triples.length > lastCount.current && scrollRef.current) {
+            scrollRef.current.scrollTo({
+                top: scrollRef.current.scrollHeight,
+                behavior: 'smooth'
+            });
+        }
+        lastCount.current = triples.length;
+    }, [triples.length]);
+
     const addRow = () => onChange([...triples, { predicate: '', object: '' }]);
     const update = (i, field, v) => {
         const next = triples.map((r, j) => (j === i ? { ...r, [field]: v } : r));
@@ -45,7 +59,7 @@ export default function RelationshipList({
                 </div>
             ) : null}
 
-            <div className="et-studio-nav-scroll et-studio-nav-scroll--in-pane">
+            <div ref={scrollRef} className="et-studio-nav-scroll et-studio-nav-scroll--in-pane">
                 <ul className="et-studio-rel-list">
                     {triples.map((row, i) => (
                         <li key={i} className="relationship-group">

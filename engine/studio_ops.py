@@ -23,6 +23,81 @@ TRACK_AUDIO_EXT = {".mp3", ".wav", ".ogg", ".flac"}
 TRACK_NAME_SAFE_RE = re.compile(r"[^a-zA-Z0-9._-]+")
 
 
+def library_characters_path() -> Path:
+    p = WORLDS_DIR.parent / "library" / "characters.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if not p.exists():
+        p.write_text("{}", encoding="utf-8")
+    return p
+
+
+def library_portraits_dir() -> Path:
+    d = WORLDS_DIR.parent / "library" / "portraits"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def migrate_characters_to_library() -> None:
+    lib_path = library_characters_path()
+    try:
+        with open(lib_path, "r", encoding="utf-8") as f:
+            lib_chars = json.load(f)
+    except Exception:
+        lib_chars = {}
+        
+    changed_lib = False
+    
+    for wid in list_world_ids():
+        p = WORLDS_DIR / wid / "characters.json"
+        if not p.is_file():
+            continue
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                world_chars = json.load(f)
+        except Exception:
+            continue
+            
+        changed_world = False
+        new_world_chars = {}
+        
+        for cid, cdata in world_chars.items():
+            if not isinstance(cdata, dict):
+                continue
+                
+            if not cdata or cdata.get("is_override"):
+                new_world_chars[cid] = cdata
+                continue
+                
+            base_cid = cid
+            if base_cid in lib_chars:
+                base_cid = f"{cid}_{wid}"
+            
+            cdata.pop("is_override", None)
+            lib_chars[base_cid] = cdata
+            changed_lib = True
+            
+            new_world_chars[base_cid] = {}
+            changed_world = True
+            
+            # Move portrait
+            old_port = find_portrait_path(wid, cid)
+            if old_port:
+                new_port = library_portraits_dir() / f"{base_cid}{old_port.suffix}"
+                import shutil
+                try:
+                    shutil.move(str(old_port), str(new_port))
+                except Exception:
+                    pass
+                    
+        if changed_world:
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(new_world_chars, f, indent=2, ensure_ascii=False)
+                
+    if changed_lib:
+        with open(lib_path, "w", encoding="utf-8") as f:
+            json.dump(lib_chars, f, indent=2, ensure_ascii=False)
+
+
 def ensure_standalone_world() -> None:
     d = WORLDS_DIR / STANDALONE_SLUG
     d.mkdir(parents=True, exist_ok=True)
@@ -233,16 +308,19 @@ def set_track_mood_tags(world_id: str, filename: str, tags: List[str]) -> None:
 
 
 def find_portrait_path(world_id: str, char_id: str) -> Optional[Path]:
+    # 1. Check world override
     base = WORLDS_DIR / world_id / "portraits"
-    if not base.is_dir():
-        return None
     cid = (char_id or "").strip()
-    for p in base.iterdir():
-        if not p.is_file():
-            continue
-        stem = p.stem.lower()
-        if stem == cid.lower():
-            return p
+    if base.is_dir():
+        for p in base.iterdir():
+            if p.is_file() and p.stem.lower() == cid.lower():
+                return p
+    # 2. Check global library
+    lib_base = library_portraits_dir()
+    if lib_base.is_dir():
+        for p in lib_base.iterdir():
+            if p.is_file() and p.stem.lower() == cid.lower():
+                return p
     return None
 
 
@@ -259,122 +337,189 @@ def find_world_cover_path(world_id: str) -> Optional[Path]:
 def list_studio_characters() -> List[Dict[str, Any]]:
     ensure_standalone_world()
     rows: List[Dict[str, Any]] = []
-    for wid in list_world_ids():
-        path = WORLDS_DIR / wid / "characters.json"
-        if not path.is_file():
+    
+    lib_path = library_characters_path()
+    try:
+        mtime = datetime.fromtimestamp(lib_path.stat().st_mtime).isoformat()
+        with open(lib_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        data = {}
+        mtime = ""
+        
+    if not isinstance(data, dict):
+        return []
+        
+    for char_key, cdata in data.items():
+        if not isinstance(cdata, dict):
             continue
-        try:
-            mtime = datetime.fromtimestamp(path.stat().st_mtime).isoformat()
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except Exception:
-            continue
-        if not isinstance(data, dict):
-            continue
-        for char_key, cdata in data.items():
-            if not isinstance(cdata, dict):
-                continue
-            name = (cdata.get("name") or char_key or "?").strip()
-            pu = f"/api/studio/portrait?world_id={wid}&char_id={char_key}"
-            rows.append(
-                {
-                    "char_id": str(char_key),
-                    "name": name,
-                    "type": str(cdata.get("type") or "character"),
-                    "world_id": wid,
-                    "portrait_url": pu,
-                    "last_modified": mtime,
-                }
-            )
+        name = (cdata.get("name") or char_key or "?").strip()
+        pu = f"/api/studio/portrait?char_id={char_key}"
+        rows.append(
+            {
+                "char_id": str(char_key),
+                "name": name,
+                "type": str(cdata.get("type") or "character"),
+                "world_id": "standalone", # Global items don't have a strict world_id
+                "portrait_url": pu,
+                "last_modified": mtime,
+            }
+        )
     rows.sort(key=lambda r: r.get("last_modified") or "", reverse=True)
     return rows
 
 
 def list_personas() -> List[Dict[str, Any]]:
-    """All characters explicitly marked as type=persona across worlds."""
+    """All characters explicitly marked as type=persona in the global library."""
     ensure_standalone_world()
     out: List[Dict[str, Any]] = []
-    for wid in list_world_ids():
-        path = WORLDS_DIR / wid / "characters.json"
-        if not path.is_file():
+    
+    lib_path = library_characters_path()
+    try:
+        with open(lib_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        data = {}
+        
+    if not isinstance(data, dict):
+        return []
+        
+    for char_key, cdata in data.items():
+        if not isinstance(cdata, dict):
             continue
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except Exception:
+        if str(cdata.get("type") or "").strip().lower() != "persona":
             continue
-        if not isinstance(data, dict):
-            continue
-        for char_key, cdata in data.items():
-            if not isinstance(cdata, dict):
-                continue
-            if str(cdata.get("type") or "").strip().lower() != "persona":
-                continue
-            out.append(
-                {
-                    "char_id": str(char_key),
-                    "name": str(cdata.get("name") or char_key or "").strip() or str(char_key),
-                    "type": "persona",
-                    "world_id": wid,
-                    "portrait_url": f"/api/studio/portrait?world_id={wid}&char_id={char_key}",
-                    "background": str(cdata.get("background") or "").strip(),
-                }
-            )
+            
+        out.append(
+            {
+                "char_id": str(char_key),
+                "name": str(cdata.get("name") or char_key or "").strip() or str(char_key),
+                "type": "persona",
+                "world_id": "standalone",
+                "portrait_url": f"/api/studio/portrait?char_id={char_key}",
+                "background": str(cdata.get("background") or "").strip(),
+            }
+        )
     out.sort(key=lambda r: (r.get("name") or "").lower())
     return out
 
 
 def find_persona_by_id(persona_id: str) -> Optional[Dict[str, Any]]:
-    """Locate a persona by char_id across all worlds."""
+    """Locate a persona by char_id from the global library."""
     pid = (persona_id or "").strip()
     if not pid:
         return None
     for p in list_personas():
         if str(p.get("char_id") or "").strip() == pid:
-            world_id = str(p.get("world_id") or "").strip().lower()
             char_id = str(p.get("char_id") or "").strip()
-            if not world_id or not char_id:
+            if not char_id:
                 continue
-            c = load_character(world_id, char_id)
+            c = load_character("standalone", char_id)
             if isinstance(c, dict):
-                return {"world_id": world_id, "char_id": char_id, "character": c}
+                return {"world_id": "standalone", "char_id": char_id, "character": c}
     return None
 
 
 def load_character(world_id: str, char_id: str) -> Optional[Dict[str, Any]]:
+    base_char = None
+    lib_path = library_characters_path()
+    if lib_path.is_file():
+        try:
+            with open(lib_path, "r", encoding="utf-8") as f:
+                lib_data = json.load(f)
+            base_char = lib_data.get(char_id)
+        except Exception:
+            pass
+
+    override_char = None
+    if world_id and world_id.lower() != "standalone":
+        path = WORLDS_DIR / world_id / "characters.json"
+        if path.is_file():
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                override = data.get(char_id)
+                if isinstance(override, dict) and override.get("is_override"):
+                    override_char = override
+            except Exception:
+                pass
+                
+    if override_char:
+        return override_char
+    if isinstance(base_char, dict):
+        return base_char
+    return None
+
+
+def save_studio_character(world_id: str, char_key: str, character: Dict[str, Any], is_override: bool = False) -> None:
+    is_standalone = not world_id or world_id.strip().lower() == "standalone"
+    if not is_override or is_standalone:
+        lib_path = library_characters_path()
+        data = {}
+        if lib_path.is_file():
+            try:
+                with open(lib_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+            except Exception:
+                pass
+        
+        prev = data.get(char_key) if isinstance(data.get(char_key), dict) else {}
+        merged = {**prev, **character}
+        ps = prev.get("state") if isinstance(prev.get("state"), dict) else {}
+        ns = character.get("state") if isinstance(character.get("state"), dict) else {}
+        if ps or ns:
+            merged["state"] = {**ps, **ns}
+        data[char_key] = merged
+        
+        with open(lib_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            
+    if not is_standalone:
+        path = WORLDS_DIR / world_id / "characters.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = {}
+        if path.is_file():
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+            except Exception:
+                pass
+                
+        if is_override:
+            prev = data.get(char_key) if isinstance(data.get(char_key), dict) else {}
+            merged = {**prev, **character}
+            merged["is_override"] = True
+            ps = prev.get("state") if isinstance(prev.get("state"), dict) else {}
+            ns = character.get("state") if isinstance(character.get("state"), dict) else {}
+            if ps or ns:
+                merged["state"] = {**ps, **ns}
+            data[char_key] = merged
+        else:
+            if char_key not in data:
+                data[char_key] = {}
+                
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+
+
+def unlink_character(world_id: str, char_id: str) -> bool:
+    if not world_id or world_id.strip().lower() == "standalone":
+        return False
     path = WORLDS_DIR / world_id / "characters.json"
     if not path.is_file():
-        return None
+        return False
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        c = data.get(char_id)
-        return c if isinstance(c, dict) else None
     except Exception:
-        return None
-
-
-def save_studio_character(world_id: str, char_key: str, character: Dict[str, Any]) -> None:
-    path = WORLDS_DIR / world_id / "characters.json"
-    if not path.parent.is_dir():
-        raise FileNotFoundError(world_id)
-    data: Dict[str, Any] = {}
-    if path.exists():
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except Exception:
-            data = {}
-    prev = data.get(char_key) if isinstance(data.get(char_key), dict) else {}
-    merged = {**prev, **character}
-    ps = prev.get("state") if isinstance(prev.get("state"), dict) else {}
-    ns = character.get("state") if isinstance(character.get("state"), dict) else {}
-    if ps or ns:
-        merged["state"] = {**ps, **ns}
-    data[char_key] = merged
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-
+        return False
+        
+    if char_id in data:
+        del data[char_id]
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+        return True
+    return False
 
 def studio_world_payload(world_id: str) -> Dict[str, Any]:
     wdir = WORLDS_DIR / world_id
