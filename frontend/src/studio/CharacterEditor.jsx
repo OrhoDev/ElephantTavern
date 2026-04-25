@@ -7,6 +7,7 @@ import EntityCombobox from '../components/ui/EntityCombobox';
 import CustomSelect from '../components/ui/CustomSelect';
 import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
+import { Icons } from '../components/ui/Icons';
 
 function slugify(name) {
     return (name || '')
@@ -499,8 +500,9 @@ export default function CharacterEditor({
                                                         ...c,
                                                         base_techniques: (c.base_techniques || []).filter(x => x !== tid)
                                                     }))}
+                                                    title="Unlink technique"
                                                 >
-                                                    Unlink
+                                                    <Icons.Unlink className="w-3.5 h-3.5" />
                                                 </GhostButton>
                                             </div>
                                         </li>

@@ -1,4 +1,5 @@
 import GhostButton from '../components/ui/GhostButton';
+import { Icons } from '../components/ui/Icons';
 
 export default function StudioSidebar({
     section,
@@ -26,20 +27,21 @@ export default function StudioSidebar({
     return (
         <aside className="et-studio-sidebar">
             <div className="et-studio-sidebar__actions">
-                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewCharacter}>
-                    + New character
+                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewCharacter} title="New character">
+                    <Icons.Plus className="w-3.5 h-3.5 mr-1" /> Character
                 </GhostButton>
-                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewPersona}>
-                    + New persona
+                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewPersona} title="New persona">
+                    <Icons.Plus className="w-3.5 h-3.5 mr-1" /> Persona
                 </GhostButton>
-                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewWorld}>
-                    + New world
+                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewWorld} title="New world">
+                    <Icons.Plus className="w-3.5 h-3.5 mr-1" /> World
                 </GhostButton>
-                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewTechnique}>
-                    + New technique
+                <div style={{ height: '1px', background: 'var(--border)', margin: '4px 0' }} />
+                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewTechnique} title="New technique">
+                    <Icons.Plus className="w-3.5 h-3.5 mr-1" /> Technique
                 </GhostButton>
-                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewTrack}>
-                    + New track
+                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewTrack} title="New track">
+                    <Icons.Plus className="w-3.5 h-3.5 mr-1" /> Track
                 </GhostButton>
             </div>
 
@@ -77,7 +79,7 @@ export default function StudioSidebar({
                                         <li key={k}>
                                             <GhostButton
                                                 type="button"
-                                                className={selectedKey === k ? 'active' : ''}
+                                                className={`et-studio-nav-item ${selectedKey === k ? 'active' : ''}`}
                                                 onClick={() => onSelectCharacter(c.world_id, c.char_id, false)}
                                             >
                                                 {c.name}
@@ -106,7 +108,7 @@ export default function StudioSidebar({
                                     <li key={k}>
                                         <GhostButton
                                             type="button"
-                                            className={selectedKey === k ? 'active' : ''}
+                                            className={`et-studio-nav-item ${selectedKey === k ? 'active' : ''}`}
                                             onClick={() => onSelectWorld(w)}
                                         >
                                             {w}

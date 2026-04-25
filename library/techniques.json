@@ -17,9 +17,7 @@
     "cost": "",
     "requirements": "",
     "tags": [],
-    "used_by": [
-      "jjk"
-    ]
+    "used_by": []
   },
   "technique-synergy": {
     "id": "technique-synergy",
@@ -28,9 +26,7 @@
     "cost": "",
     "requirements": "",
     "tags": [],
-    "used_by": [
-      "jjk"
-    ]
+    "used_by": []
   },
   "below-average-close-quarters-combat": {
     "id": "below-average-close-quarters-combat",

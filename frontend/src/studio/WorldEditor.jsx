@@ -7,6 +7,7 @@ import SchemaEditor from './components/SchemaEditor';
 import EntityCombobox from '../components/ui/EntityCombobox';
 import CoverUpload from './components/CoverUpload';
 import CustomSelect from '../components/ui/CustomSelect';
+import { Icons } from '../components/ui/Icons';
 
 function worldSeedFromRules(wr) {
     if (!wr || typeof wr !== 'object') return '';
@@ -320,23 +321,22 @@ export default function WorldEditor({
                                 <div
                                     key={c.char_id}
                                     className="et-studio-char-list-item"
-                                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderBottom: '1px solid var(--border)' }}
                                 >
-                                    <span className="et-studio-char-list-name" style={{ color: 'var(--text)', fontSize: '13px', fontWeight: '500' }}>{c.name}</span>
-                                    <div style={{ display: 'flex', gap: '8px' }}>
+                                    <span className="et-studio-char-list-name">{c.name}</span>
+                                    <div className="et-studio-row-actions">
                                         <GhostButton 
                                             className="et-studio-btn--sm"
                                             onClick={() => onSelectCharacter(worldId, c.char_id)}
-                                            style={{ padding: '4px 12px', minWidth: '60px' }}
+                                            title="Edit character"
                                         >
-                                            Edit
+                                            <Icons.Edit className="w-3.5 h-3.5" />
                                         </GhostButton>
                                         <GhostButton 
                                             className="et-studio-btn--sm et-studio-btn--danger"
                                             onClick={() => handleUnlink(c.char_id)}
-                                            style={{ padding: '4px 12px', minWidth: '60px' }}
+                                            title="Unlink from world"
                                         >
-                                            Unlink
+                                            <Icons.Unlink className="w-3.5 h-3.5" />
                                         </GhostButton>
                                     </div>
                                 </div>
@@ -502,8 +502,9 @@ export default function WorldEditor({
                                                 type="button"
                                                 className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
                                                 onClick={() => unlinkTechnique(tid)}
+                                                title="Unlink technique"
                                             >
-                                                Unlink
+                                                <Icons.Unlink className="w-3.5 h-3.5" />
                                             </GhostButton>
                                         </div>
                                     </li>
@@ -543,8 +544,9 @@ export default function WorldEditor({
                                         type="button"
                                         className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
                                         onClick={() => unlinkTrack(tid)}
+                                        title="Unlink track"
                                     >
-                                        Unlink
+                                        <Icons.Unlink className="w-3.5 h-3.5" />
                                     </GhostButton>
                                 </div>
                             </li>

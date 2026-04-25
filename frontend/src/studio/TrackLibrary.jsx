@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import GhostButton from '../components/ui/GhostButton';
+import { Icons } from '../components/ui/Icons';
 
 export default function TrackLibrary({ apiBase, onOpenModal, onRefreshToken }) {
     const base = apiBase.replace(/\/$/, '');
@@ -58,7 +59,7 @@ export default function TrackLibrary({ apiBase, onOpenModal, onRefreshToken }) {
                     className="et-studio-btn et-studio-btn--primary"
                     onClick={() => onOpenModal?.('track', null)}
                 >
-                    + New track
+                    <Icons.Plus className="w-3.5 h-3.5 mr-1.5" /> New track
                 </GhostButton>
             </div>
             {tracks.length === 0 && <p className="et-studio-muted">No tracks in the library yet.</p>}
@@ -117,8 +118,9 @@ export default function TrackLibrary({ apiBase, onOpenModal, onRefreshToken }) {
                                         type="button"
                                         className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
                                         onClick={(e) => { e.stopPropagation(); handleDelete(t.id); }}
+                                        title="Delete track"
                                     >
-                                        Delete
+                                        <Icons.Trash className="w-3.5 h-3.5" />
                                     </GhostButton>
                                 </div>
                             </>

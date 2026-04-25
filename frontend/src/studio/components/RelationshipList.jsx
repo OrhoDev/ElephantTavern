@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import InteractiveItem from '../../components/ui/InteractiveItem';
+import { Icons } from '../../components/ui/Icons';
 
 const COMMON_PREDICATES = [
     'friend', 'enemy', 'rival', 'sibling', 'parent', 'child', 
@@ -48,11 +49,11 @@ export default function RelationshipList({
                             <span>
                                 {s.predicate} → {s.object}
                             </span>
-                            <GhostButton type="button" className="et-studio-chip__btn" onClick={() => onAddSuggestion(s)}>
-                                Add
+                            <GhostButton type="button" className="et-studio-chip__btn" onClick={() => onAddSuggestion(s)} title="Add relationship">
+                                <Icons.Plus className="w-3.5 h-3.5" />
                             </GhostButton>
-                            <GhostButton type="button" className="et-studio-chip__x" onClick={() => onDismissSuggestion(i)}>
-                                ×
+                            <GhostButton type="button" className="et-studio-chip__x" onClick={() => onDismissSuggestion(i)} title="Dismiss">
+                                <Icons.X className="w-3.5 h-3.5" />
                             </GhostButton>
                         </div>
                     ))}
@@ -89,7 +90,7 @@ export default function RelationshipList({
                                 onClick={() => remove(i)}
                                 title="Remove relationship"
                             >
-                                ×
+                                <Icons.Trash className="w-3.5 h-3.5" />
                             </button>
                         </li>
                     ))}
@@ -106,7 +107,7 @@ export default function RelationshipList({
                 ))}
             </datalist>
             <button type="button" className="et-studio-add-rel-btn" onClick={addRow}>
-                + Add relationship
+                <Icons.Plus className="w-3 h-3 mr-1" /> Add relationship
             </button>
         </section>
     );

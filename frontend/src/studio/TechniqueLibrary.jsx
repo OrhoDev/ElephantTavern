@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import GhostButton from '../components/ui/GhostButton';
+import { Icons } from '../components/ui/Icons';
 
 export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken }) {
     const base = apiBase.replace(/\/$/, '');
@@ -36,7 +37,7 @@ export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken 
                     className="et-studio-btn et-studio-btn--primary"
                     onClick={() => onOpenModal?.('technique', null)}
                 >
-                    + New technique
+                    <Icons.Plus className="w-3.5 h-3.5 mr-1.5" /> New technique
                 </GhostButton>
             </div>
             {techniques.length === 0 && <p className="et-studio-muted">No techniques in the library yet.</p>}
@@ -88,8 +89,9 @@ export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken 
                                         type="button"
                                         className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
                                         onClick={(e) => { e.stopPropagation(); handleDelete(t.id); }}
+                                        title="Delete technique"
                                     >
-                                        Delete
+                                        <Icons.Trash className="w-3.5 h-3.5" />
                                     </GhostButton>
                                 </div>
                             </>
