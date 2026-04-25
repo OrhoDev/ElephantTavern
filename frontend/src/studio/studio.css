@@ -247,13 +247,20 @@
   }
 
   .et-studio-btn--primary {
-      background: rgba(14, 130, 104, 0.22) /* TODO: token */;
-      border-color: var(--accent) /* TODO: token */;
-      color: #dff5ef /* TODO: token */;
+      background: var(--accent);
+      color: var(--accent-text);
+      border: 1px solid var(--accent);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 16px;
+      border-radius: var(--radius);
+      transition: all 0.15s ease;
   }
 
-  .et-studio-btn--primary:hover:not(:disabled) {
-      background: rgba(14, 130, 104, 0.32) /* TODO: token */;
+  .et-studio-btn--primary:hover {
+      background: var(--accent-light);
+      border-color: var(--accent-light);
+      transform: none;
   }
 
   .et-studio-btn--ghost {
@@ -530,6 +537,69 @@
 
   .et-studio-check input {
       accent-color: var(--accent) /* TODO: token */;
+  }
+
+  .relationship-group {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      background: var(--surface);
+      position: relative;
+  }
+
+  .relationship-subject-label {
+      font-size: 10px;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+      display: block;
+  }
+
+  .relationship-group-content {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+  }
+
+  .relationship-remove-btn {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      color: #E24B4A;
+      background: transparent;
+      border: none;
+      font-size: 14px;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+      padding: 4px;
+      line-height: 1;
+  }
+
+  .relationship-group:hover .relationship-remove-btn {
+      opacity: 1;
+  }
+
+  .et-studio-add-rel-btn {
+      font-size: 11px;
+      color: var(--text-secondary);
+      background: transparent;
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      border-radius: var(--radius);
+      width: 100%;
+      text-align: center;
+      margin-top: 4px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+  }
+
+  .et-studio-add-rel-btn:hover {
+      border-color: var(--border-active);
+      color: var(--text);
   }
 
   .et-studio-schema-row {

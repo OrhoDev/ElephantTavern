@@ -126,6 +126,12 @@ def world_tracks_dir(world_id: str) -> Path:
     return d
 
 
+def world_cover_dir(world_id: str) -> Path:
+    d = WORLDS_DIR / world_id / "cover"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def list_world_track_files(world_id: str) -> List[str]:
     td = world_tracks_dir(world_id)
     if not td.is_dir():
@@ -236,6 +242,16 @@ def find_portrait_path(world_id: str, char_id: str) -> Optional[Path]:
             continue
         stem = p.stem.lower()
         if stem == cid.lower():
+            return p
+    return None
+
+
+def find_world_cover_path(world_id: str) -> Optional[Path]:
+    base = WORLDS_DIR / world_id / "cover"
+    if not base.is_dir():
+        return None
+    for p in base.iterdir():
+        if p.is_file() and p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
             return p
     return None
 
@@ -413,6 +429,7 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
             pass
     track_files = list_world_track_files(world_id)
     music_meta = load_music_metadata_file(world_id)
+    cover_p = find_world_cover_path(world_id)
 
     # Resolve track IDs from config
     track_ids = cfg.get("tracks")
@@ -427,6 +444,7 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
         "characters": char_keys,
         "tracks": track_files,
         "music_metadata": music_meta if isinstance(music_meta, dict) else {},
+        "cover_image": f"/api/studio/world/cover?world_id={world_id}" if cover_p else "",
     }
 
 

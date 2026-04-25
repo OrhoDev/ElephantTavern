@@ -1562,6 +1562,62 @@ def studio_get_portrait(world_id: str, char_id: str):
     return FileResponse(str(p), media_type=media)
 
 
+@app.post("/api/studio/world/cover")
+async def studio_post_world_cover(
+    file: UploadFile = File(...),
+    world_id: str = Form(...),
+):
+    from engine.studio_ops import mark_studio_dirty_if_active, world_cover_dir, world_exists
+
+    w = (world_id or "").strip().lower()
+    if not w:
+        raise HTTPException(status_code=400, detail="world_id required")
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    fn = (file.filename or "cover.png").rsplit("/")[-1]
+    ext = ".png"
+    if "." in fn:
+        ext = "." + fn.rsplit(".", 1)[-1].lower()
+        if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+            ext = ".png"
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Empty file")
+    wd = world_cover_dir(w)
+    # Clear old covers
+    for old in wd.iterdir():
+        if old.is_file():
+            try:
+                old.unlink()
+            except OSError:
+                pass
+    dest = wd / f"cover{ext}"
+    with open(dest, "wb") as out:
+        out.write(raw)
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"cover_url": f"/api/studio/world/cover?world_id={w}"}
+
+
+@app.get("/api/studio/world/cover")
+def studio_get_world_cover(world_id: str):
+    from engine.studio_ops import find_world_cover_path, world_exists
+
+    w = (world_id or "").strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail="World not found")
+    p = find_world_cover_path(w)
+    if not p or not p.is_file():
+        raise HTTPException(status_code=404, detail="Cover not found")
+    ext = p.suffix.lower()
+    media = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+    }.get(ext, "image/png")
+    return FileResponse(p, media_type=media)
+
+
 @app.post("/api/studio/world/config")
 def studio_world_config(body: StudioWorldConfigBody):
     from engine.studio_ops import load_config, mark_studio_dirty_if_active, save_config, world_exists

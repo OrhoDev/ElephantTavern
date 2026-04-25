@@ -48,27 +48,35 @@ export default function RelationshipList({
             <div className="et-studio-nav-scroll et-studio-nav-scroll--in-pane">
                 <ul className="et-studio-rel-list">
                     {triples.map((row, i) => (
-                        <li key={i} className="et-studio-rel-row">
-                        <span className="et-studio-rel-subj">{subjectName || '…'}</span>
-                        <input
-                            type="text"
-                            className="et-studio-input et-studio-input--sm"
-                            value={row.predicate}
-                            onChange={(e) => update(i, 'predicate', e.target.value)}
-                            list="studio-predicates"
-                            placeholder="e.g. friend"
-                        />
-                        <input
-                            type="text"
-                            className="et-studio-input et-studio-input--sm"
-                            value={row.object}
-                            onChange={(e) => update(i, 'object', e.target.value)}
-                            list="studio-entity-names"
-                            placeholder="Name"
-                        />
-                        <InteractiveItem type="button" className="et-studio-icon-btn" onClick={() => remove(i)}>
-                            ×
-                        </InteractiveItem>
+                        <li key={i} className="relationship-group">
+                            <span className="relationship-subject-label">{subjectName || '…'}</span>
+                            <div className="relationship-group-content">
+                                <input
+                                    type="text"
+                                    className="et-studio-input et-studio-input--sm"
+                                    value={row.predicate}
+                                    onChange={(e) => update(i, 'predicate', e.target.value)}
+                                    list="studio-predicates"
+                                    placeholder="e.g. friend"
+                                />
+                                <span className="et-studio-muted">→</span>
+                                <input
+                                    type="text"
+                                    className="et-studio-input et-studio-input--sm"
+                                    value={row.object}
+                                    onChange={(e) => update(i, 'object', e.target.value)}
+                                    list="studio-entity-names"
+                                    placeholder="Name"
+                                />
+                            </div>
+                            <button
+                                type="button"
+                                className="relationship-remove-btn"
+                                onClick={() => remove(i)}
+                                title="Remove relationship"
+                            >
+                                ×
+                            </button>
                         </li>
                     ))}
                 </ul>
@@ -83,9 +91,9 @@ export default function RelationshipList({
                     <option key={n} value={n} />
                 ))}
             </datalist>
-            <GhostButton type="button" className="et-studio-btn et-studio-btn--ghost" onClick={addRow}>
+            <button type="button" className="et-studio-add-rel-btn" onClick={addRow}>
                 + Add relationship
-            </GhostButton>
+            </button>
         </section>
     );
 }

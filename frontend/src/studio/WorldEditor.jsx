@@ -5,6 +5,7 @@ import InteractiveItem from '../components/ui/InteractiveItem';
 import NarrativeSeed from './components/NarrativeSeed';
 import SchemaEditor from './components/SchemaEditor';
 import EntityCombobox from '../components/ui/EntityCombobox';
+import CoverUpload from './components/CoverUpload';
 
 function worldSeedFromRules(wr) {
     if (!wr || typeof wr !== 'object') return '';
@@ -39,6 +40,7 @@ export default function WorldEditor({
     const [schemaRows, setSchemaRows] = useState([]);
     const [techniques, setTechniques] = useState({});
     const [techniqueIds, setTechniqueIds] = useState([]);
+    const [coverImage, setCoverImage] = useState('');
     const [analystBusy, setAnalystBusy] = useState(false);
     const [analystErr, setAnalystErr] = useState('');
     const [pendingLoreChunks, setPendingLoreChunks] = useState(null);
@@ -73,6 +75,7 @@ export default function WorldEditor({
         setSeed(worldSeedFromRules(d.world_rules));
         setTracks(Array.isArray(d.tracks) ? d.tracks : []); // Legacy tracks
         setTrackIds(Array.isArray(d.track_ids) ? d.track_ids : []);
+        setCoverImage(d.cover_image || '');
     }, [base, worldId]);
 
     useEffect(() => {
@@ -269,6 +272,13 @@ export default function WorldEditor({
                         <span className="et-studio-dot" /> Analyst running…
                     </p>
                 ) : null}
+
+                <CoverUpload
+                    apiBase={apiBase}
+                    worldId={worldId}
+                    coverUrl={coverImage}
+                    onCoverSaved={(url) => setCoverImage(url)}
+                />
 
                 <label className="et-studio-field">
                     <span className="et-studio-field__l">Display name</span>

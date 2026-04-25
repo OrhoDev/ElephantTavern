@@ -269,14 +269,25 @@ export default function HomeScreen({
                         <div className="et-home-shelf__strip">
                             <HomeCardButton
                                 type="button"
-                                className="et-home-card et-home-card--recent et-home-card--recent-character"
+                                className="et-home-card et-home-card--recent et-home-card--latest"
                                 onClick={onResumeDeck}
                                 disabled={loading}
                             >
-                                <span className="et-home-card__title">{resumeSnapshot.title}</span>
-                                <span className="et-home-card__meta">
-                                    {resumeSnapshot.world || 'standalone'} · {resumeSnapshot.turn_count} turns
-                                </span>
+                                <div className="et-home-card__body">
+                                    {resumePortrait ? (
+                                        <div className="et-home-card__img" style={{ backgroundImage: `url(${resumePortrait})` }} />
+                                    ) : (
+                                        <div className="et-home-card__monogram">
+                                            {resumeSnapshot.user_character?.substring(0, 2).toUpperCase() || '?'}
+                                        </div>
+                                    )}
+                                </div>
+                                <div className="et-home-card__info">
+                                    <span className="et-home-card__title">{resumeSnapshot.title}</span>
+                                    <span className="et-home-card__meta">
+                                        {resumeSnapshot.world || 'standalone'} · {resumeSnapshot.turn_count} turns
+                                    </span>
+                                </div>
                             </HomeCardButton>
                         </div>
                     </section>
@@ -308,18 +319,29 @@ export default function HomeScreen({
                                         const u = chat.user_character.toLowerCase();
                                         return u === key || u === nm || (nm && (u.includes(nm) || nm.includes(u)));
                                     });
-                                    const kind = match ? 'character' : 'world';
+                                    const portrait = match ? portraitUrl(match.world_id, match.char_key) : '';
                                     return (
                                         <HomeCardButton
                                             key={chat.session_id}
                                             type="button"
-                                            className={`et-home-card et-home-card--recent ${kind === 'character' ? 'et-home-card--recent-character' : 'et-home-card--recent-world'}`}
+                                            className="et-home-card et-home-card--recent"
                                             onClick={() => loadSession(chat.session_id)}
                                         >
-                                            <span className="et-home-card__title">{chat.title}</span>
-                                            <span className="et-home-card__meta">
-                                                {chat.world || 'standalone'} · {chat.turn_count} turns
-                                            </span>
+                                            <div className="et-home-card__body">
+                                                {portrait ? (
+                                                    <div className="et-home-card__img" style={{ backgroundImage: `url(${portrait})` }} />
+                                                ) : (
+                                                    <div className="et-home-card__monogram">
+                                                        {chat.user_character?.substring(0, 2).toUpperCase() || '?'}
+                                                    </div>
+                                                )}
+                                            </div>
+                                            <div className="et-home-card__info">
+                                                <span className="et-home-card__title">{chat.title}</span>
+                                                <span className="et-home-card__meta">
+                                                    {chat.world || 'standalone'} · {chat.turn_count} turns
+                                                </span>
+                                            </div>
                                         </HomeCardButton>
                                     );
                                 })}
@@ -337,20 +359,32 @@ export default function HomeScreen({
                     <SpringScrollList axis="x" className="et-home-shelf__rail et-home-shelf__rail--spring">
                         <div className="et-home-shelf__strip">
                             {sortedWorlds.length ? (
-                                sortedWorlds.map((w) => (
-                                    <HomeCardButton
-                                        key={w.id}
-                                        type="button"
-                                        className="et-home-card et-home-card--world"
-                                        onClick={() => openWorldDeploy(w)}
-                                    >
-                                        <span className="et-home-card__title">{w.display_name}</span>
-                                        <span className="et-home-card__meta">
-                                            Techniques {w.technique_count ?? 0} · Lore {w.lore_entry_count ?? 0} · Entities{' '}
-                                            {w.entity_count ?? 0}
-                                        </span>
-                                    </HomeCardButton>
-                                ))
+                                sortedWorlds.map((w) => {
+                                    const cover = w.cover_image || '';
+                                    const monogram = w.display_name?.substring(0, 1).toUpperCase() || '?';
+                                    return (
+                                        <HomeCardButton
+                                            key={w.id}
+                                            type="button"
+                                            className="et-home-card et-home-card--world"
+                                            onClick={() => openWorldDeploy(w)}
+                                        >
+                                            <div className="et-home-card__body">
+                                                {cover ? (
+                                                    <div className="et-home-card__img" style={{ backgroundImage: `url(${cover})` }} />
+                                                ) : (
+                                                    <div className="et-home-card__monogram">{monogram}</div>
+                                                )}
+                                            </div>
+                                            <div className="et-home-card__info">
+                                                <span className="et-home-card__title">{w.display_name}</span>
+                                                <span className="et-home-card__meta">
+                                                    {w.technique_count ?? 0} techniques · {w.lore_entry_count ?? 0} lore
+                                                </span>
+                                            </div>
+                                        </HomeCardButton>
+                                    );
+                                })
                             ) : (
                                 emptyWorldSlot
                             )}
@@ -389,17 +423,30 @@ export default function HomeScreen({
                     >
                         <div className="et-home-shelf__strip">
                             {visiblePersonas.length ? (
-                                visiblePersonas.map((p) => (
-                                    <HomeCardButton
-                                        key={`${p.world_id}::${p.char_key}`}
-                                        type="button"
-                                        className="et-home-card et-home-card--persona"
-                                        onClick={() => openPersonaDeploy(p)}
-                                    >
-                                        <span className="et-home-card__title">{p.name}</span>
-                                        <span className="et-home-card__sub">{p.world_id}</span>
-                                    </HomeCardButton>
-                                ))
+                                visiblePersonas.map((p) => {
+                                    const portrait = portraitUrl(p.world_id, p.char_key);
+                                    const initials = p.name?.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || '?';
+                                    return (
+                                        <HomeCardButton
+                                            key={`${p.world_id}::${p.char_key}`}
+                                            type="button"
+                                            className="et-home-card et-home-card--persona"
+                                            onClick={() => openPersonaDeploy(p)}
+                                        >
+                                            <div className="et-home-card__body">
+                                                {portrait ? (
+                                                    <div className="et-home-card__img" style={{ backgroundImage: `url(${portrait})` }} />
+                                                ) : (
+                                                    <div className="et-home-card__monogram">{initials}</div>
+                                                )}
+                                            </div>
+                                            <div className="et-home-card__info">
+                                                <span className="et-home-card__title">{p.name}</span>
+                                                <span className="et-home-card__sub">{p.world_id}</span>
+                                            </div>
+                                        </HomeCardButton>
+                                    );
+                                })
                             ) : (
                                 emptyPersonaSlot
                             )}

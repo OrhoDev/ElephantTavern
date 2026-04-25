@@ -11,9 +11,11 @@ from typing import Any, Dict, List, Optional
 try:
     from engine.authoring import WORLDS_DIR, list_world_ids
     from engine.context import list_sessions, load_session
+    from engine.studio_ops import find_world_cover_path, find_portrait_path
 except ImportError:
     from authoring import WORLDS_DIR, list_world_ids  # type: ignore
     from context import list_sessions, load_session  # type: ignore
+    from studio_ops import find_world_cover_path, find_portrait_path  # type: ignore
 
 
 def _load_json(path: Path) -> Any:
@@ -152,6 +154,9 @@ def build_home_catalog() -> Dict[str, Any]:
 
         lore_n = _count_lore_entries(wdir)
 
+        cover_p = find_world_cover_path(wid)
+        cover_url = f"/api/studio/world/cover?world_id={wid}" if cover_p else ""
+
         worlds_out.append(
             {
                 "id": wid,
@@ -159,6 +164,7 @@ def build_home_catalog() -> Dict[str, Any]:
                 "technique_count": tech_n,
                 "lore_entry_count": lore_n,
                 "entity_count": char_n,
+                "cover_image": cover_url,
             }
         )
 
@@ -167,12 +173,16 @@ def build_home_catalog() -> Dict[str, Any]:
                 if not isinstance(cdata, dict):
                     continue
                 name = (cdata.get("name") or str(char_key) or "?").strip()
+                port_p = find_portrait_path(wid, str(char_key))
+                port_url = f"/api/studio/portrait?world_id={wid}&char_id={char_key}" if port_p else ""
+                
                 personas_out.append(
                     {
                         "world_id": wid,
                         "char_key": str(char_key),
                         "name": name,
                         "type_badge": _infer_persona_badge(cdata, str(char_key)),
+                        "portrait": port_url,
                     }
                 )
 
