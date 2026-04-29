@@ -1024,7 +1024,7 @@
       font-weight: 500;
       letter-spacing: 0.08em;
       text-transform: uppercase;
-      background: rgba(0, 0, 0, 0.4);
+      background: var(--surface);
       color: var(--text-secondary);
       border: 1px solid var(--border);
       border-bottom: none;
@@ -1181,7 +1181,7 @@
 
   .app-shell--play .input-btn {
       border-left: 1px solid var(--term-border);
-      background: #2a242c /* TODO: token */;
+      background: var(--btn-bg);
       color: var(--play-fg);
       font-family: var(--font-sans);
       font-size: 0.82rem;
@@ -1190,7 +1190,7 @@
   }
 
   .app-shell--play .input-btn:hover:not(:disabled) {
-      background: #332d35 /* TODO: token */;
+      background: var(--btn-hover);
       color: var(--play-fg);
   }
 
@@ -1229,8 +1229,8 @@
   }
 
   .app-shell--play .play-input-send:hover:not(:disabled) {
-      background: rgba(14, 130, 104, 0.22) /* TODO: token */;
-      color: #7fe8c8 /* TODO: token */;
+      background: var(--btn-hover);
+      color: #ffffff;
       transform: none;
   }
 
@@ -1277,7 +1277,7 @@
   .app-shell--play .command-autocomplete-item.selected,
   .app-shell--play .parameter-autocomplete-item:hover,
   .app-shell--play .parameter-autocomplete-item.selected {
-      background: rgba(14, 130, 104, 0.22) /* TODO: token */;
+      background: var(--btn-hover);
       color: var(--play-fg);
   }
 
@@ -1300,8 +1300,8 @@
       margin: 0;
       padding: 0.65rem 1rem;
       justify-content: center;
-      background: rgba(29, 24, 30, 0.92) /* TODO: token */;
-      border: 1px solid rgba(255, 255, 255, 0.08) /* TODO: token */;
+      background: var(--surface);
+      border: 1px solid var(--border);
       color: var(--play-fg-dim);
       font-size: 0.8rem;
   }
@@ -1411,13 +1411,14 @@
       font-size: 0.65rem;
       letter-spacing: 0.04em;
       text-transform: uppercase;
-      background: #000 /* TODO: token */;
+      background: var(--btn-bg);
       border: 1px solid var(--term-border);
       color: var(--term-dim);
       cursor: pointer;
       border-radius: 0;
       font-family: var(--font-sans);
       font-weight: 600;
+      transition: background 0.12s ease;
   }
 
   .hud-mood-btn:hover {
@@ -1441,7 +1442,7 @@
       padding: 0.4rem 0.35rem;
       font-size: 0.62rem;
       letter-spacing: 0.02em;
-      background: #000 /* TODO: token */;
+      background: var(--btn-bg);
       border: 1px solid var(--term-border);
       color: var(--term-fg);
       cursor: pointer;
@@ -1449,6 +1450,7 @@
       font-family: var(--font-sans);
       font-weight: 600;
       line-height: 1.25;
+      transition: background 0.12s ease;
   }
 
   .hud-look-btn:hover {

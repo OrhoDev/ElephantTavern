@@ -63,8 +63,8 @@
       padding: 0;
       margin-bottom: 0.5rem;
       border-radius: 2px;
-      border: 1px solid rgba(255, 255, 255, 0.08) /* TODO: token */;
-      background: rgba(0, 0, 0, 0.45) /* TODO: token */;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: var(--surface);
       position: relative;
       overflow: hidden;
   }
@@ -293,19 +293,21 @@
 }
 
 .et-home-filter.et-btn--ghost {
-    min-height: 1.7rem;
-    min-width: 0;
-    padding: 0.2rem 0.5rem;
-    font-size: 0.62rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    border-color: var(--border);
-    color: var(--text-secondary);
+  background: var(--btn-bg);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  padding: 0.45rem 1.1rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-weight: 600;
+  transition: all 0.12s;
 }
 
 .et-home-filter.et-btn--ghost:hover {
-    border-color: var(--border-active);
-    color: var(--text);
+  background: var(--btn-hover);
+  color: var(--text);
+  border-color: var(--border-active);
 }
 
 .et-home-filter.et-btn--ghost.et-home-filter--active {

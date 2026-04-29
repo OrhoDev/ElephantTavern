@@ -91,7 +91,7 @@ export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken 
                                         onClick={(e) => { e.stopPropagation(); handleDelete(t.id); }}
                                         title="Delete technique"
                                     >
-                                        <Icons.Trash className="w-3.5 h-3.5" />
+                                        <Icons.X className="w-3.5 h-3.5" />
                                     </GhostButton>
                                 </div>
                             </>

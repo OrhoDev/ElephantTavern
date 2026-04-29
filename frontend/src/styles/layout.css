@@ -198,7 +198,7 @@
   .setup-btn {
       width: 100%;
       margin-top: 1.4rem;
-      background: #1a1a1d /* TODO: token */;
+      background: var(--surface) /* TODO: token */;
       color: #f0f0f0 /* TODO: token */;
       font-family: var(--font-sans);
       font-weight: 700;
@@ -227,7 +227,7 @@
       font-size: 0.95rem;
       padding: 0.55rem 0.75rem;
       outline: none;
-      background: #16161d /* TODO: token */;
+      background: var(--bg) /* TODO: token */;
       color: #eee /* TODO: token */;
       margin-top: 0.4rem;
       resize: vertical;
@@ -369,7 +369,7 @@
   .et-backend-gate__card {
       border: 1px solid var(--setup-border);
       padding: 1rem 1.1rem;
-      background: #16161d /* TODO: token */;
+      background: var(--bg) /* TODO: token */;
   }
 
   .et-backend-gate__card-title {
@@ -395,7 +395,7 @@
       width: 100%;
       box-sizing: border-box;
       padding: 0.5rem 0.65rem;
-      background: #16161d /* TODO: token */;
+      background: var(--bg) /* TODO: token */;
       border: 1px solid var(--setup-border);
       color: #eee /* TODO: token */;
       font-family: ui-monospace, monospace;
@@ -490,7 +490,7 @@
   .et-first-run-panel {
       border: 1px solid var(--setup-border);
       padding: 1rem 1.1rem;
-      background: #16161d /* TODO: token */;
+      background: var(--bg) /* TODO: token */;
       display: flex;
       flex-direction: column;
       gap: 0.65rem;
@@ -529,7 +529,7 @@
       box-sizing: border-box;
       min-height: 6rem;
       padding: 0.55rem 0.65rem;
-      background: #16161d /* TODO: token */;
+      background: var(--bg) /* TODO: token */;
       border: 1px solid var(--setup-border);
       color: #eee /* TODO: token */;
       font-family: var(--font-sans);
@@ -584,14 +584,14 @@
   .setup-hub-tile {
       text-align: left;
       padding: 1.25rem 1.35rem;
-      background: #16161d /* TODO: token */;
+      background: var(--bg) /* TODO: token */;
       border: 1px solid var(--setup-border);
       cursor: pointer;
       transition: background 0.12s, border-color 0.12s;
   }
 
   .setup-hub-tile:hover {
-      background: #1a1a1d /* TODO: token */;
+      background: var(--surface) /* TODO: token */;
       border-color: #6a6a6a /* TODO: token */;
   }
 
@@ -682,13 +682,13 @@
   .setup-wrap .char-tag {
       font-family: var(--font-sans);
       font-weight: 600;
-      background: #1a1a1d /* TODO: token */;
+      background: var(--surface) /* TODO: token */;
       color: #ddd /* TODO: token */;
       border: 1px solid var(--setup-border);
   }
 
   .setup-wrap .char-tag:hover {
-      background: #181818 /* TODO: token */;
+      background: var(--surface) /* TODO: token */;
   }
 
   .setup-wrap .char-tag.active {
@@ -709,7 +709,7 @@
   }
 
   .setup-wrap .btn-knt:hover {
-      background: #1c1c1c /* TODO: token */;
+      background: var(--surface) /* TODO: token */;
       border-color: #6a6a6a /* TODO: token */;
   }
 
@@ -741,7 +741,7 @@
 
   .setup-wrap .btn-knt.authoring-tab.authoring-tab--active {
       border-color: #888 /* TODO: token */;
-      background: #1c1c1c /* TODO: token */;
+      background: var(--surface) /* TODO: token */;
       color: #fff /* TODO: token */;
   }
 
@@ -853,12 +853,12 @@
 
   .setup-wrap .session-card {
       border: 1px solid var(--setup-border);
-      background: #16161d /* TODO: token */;
+      background: var(--bg) /* TODO: token */;
       color: #e4e4e4 /* TODO: token */;
   }
 
   .setup-wrap .session-card:hover {
-      background: #16161d /* TODO: token */;
+      background: var(--bg) /* TODO: token */;
   }
 
   .sc-top {
@@ -986,7 +986,7 @@
       grid-template-columns: 1fr 1fr;
       gap: 8px;
       border-bottom: 2px solid #111 /* TODO: token */;
-      background: #1a1a1d /* TODO: token */;
+      background: var(--surface) /* TODO: token */;
   }
 
   .hp-controls .hp-ctrl-btn {
@@ -1001,11 +1001,11 @@
 
   .hp-controls .hp-ctrl-btn:nth-child(3) {
       grid-column: 1 / -1;
-      background: #1a1a1d /* TODO: token */;
+      background: var(--surface) /* TODO: token */;
   }
 
   .hp-controls .hp-ctrl-btn:hover {
-      background: #151515 /* TODO: token */;
+      background: var(--surface) /* TODO: token */;
       border-color: #333 /* TODO: token */;
   }
 
@@ -1056,12 +1056,12 @@
 
   .hp-tab:hover {
       color: #aaa /* TODO: token */;
-      background: #0d0d0d /* TODO: token */;
+      background: var(--bg) /* TODO: token */;
   }
 
   .hp-tab.active {
       color: var(--color-white);
-      background: #0d0d0d /* TODO: token */;
+      background: var(--bg) /* TODO: token */;
   }
 
   /* ══ SEARCH ════════════════════════════════════════════ */
@@ -1072,7 +1072,7 @@
 
   .hp-search {
       width: 100%;
-      background: #0d0d0d /* TODO: token */;
+      background: var(--bg) /* TODO: token */;
       color: var(--color-white);
       border: 2px solid #1a1a1a /* TODO: token */;
       font-family: var(--font-body-manga);
@@ -1121,7 +1121,7 @@
   }
 
   .hp-result:hover {
-      background: #0e0e0e /* TODO: token */;
+      background: var(--bg) /* TODO: token */;
   }
 
   .hp-result-header {
@@ -1241,7 +1241,7 @@
   .hp-tech-bar-wrap {
       width: 100%;
       height: 3px;
-      background: #1a1a1d /* TODO: token */;
+      background: var(--surface) /* TODO: token */;
       overflow: hidden;
   }
 
@@ -1254,7 +1254,7 @@
   /* ══ PULLBAR SYSTEM ════════════════════════════════════════ */
   .pullbar {
       width: 24px;
-      background: #1a1a1d /* TODO: token */;
+      background: var(--surface) /* TODO: token */;
       border-left: 2px solid #1a1a1a /* TODO: token */;
       border-right: 2px solid #1a1a1a /* TODO: token */;
       display: flex;
@@ -1272,7 +1272,7 @@
   }
 
   .pullbar:hover {
-      background: #151515 /* TODO: token */;
+      background: var(--surface) /* TODO: token */;
       color: var(--color-white);
       border-color: #333 /* TODO: token */;
   }

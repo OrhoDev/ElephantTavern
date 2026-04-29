@@ -336,7 +336,7 @@ export default function WorldEditor({
                                             onClick={() => handleUnlink(c.char_id)}
                                             title="Unlink from world"
                                         >
-                                            <Icons.Unlink className="w-3.5 h-3.5" />
+                                            <Icons.X className="w-3.5 h-3.5" />
                                         </GhostButton>
                                     </div>
                                 </div>
@@ -504,7 +504,7 @@ export default function WorldEditor({
                                                 onClick={() => unlinkTechnique(tid)}
                                                 title="Unlink technique"
                                             >
-                                                <Icons.Unlink className="w-3.5 h-3.5" />
+                                                <Icons.X className="w-3.5 h-3.5" />
                                             </GhostButton>
                                         </div>
                                     </li>
@@ -546,7 +546,7 @@ export default function WorldEditor({
                                         onClick={() => unlinkTrack(tid)}
                                         title="Unlink track"
                                     >
-                                        <Icons.Unlink className="w-3.5 h-3.5" />
+                                        <Icons.X className="w-3.5 h-3.5" />
                                     </GhostButton>
                                 </div>
                             </li>

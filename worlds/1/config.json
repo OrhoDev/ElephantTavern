@@ -59,6 +59,6 @@
       "weapon_proximity_chars": 160
     }
   },
-  "mechanics": false,
-  "lore": false
+  "mechanics": true,
+  "lore": true
 }

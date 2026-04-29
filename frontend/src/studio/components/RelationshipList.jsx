@@ -90,7 +90,7 @@ export default function RelationshipList({
                                 onClick={() => remove(i)}
                                 title="Remove relationship"
                             >
-                                <Icons.Trash className="w-3.5 h-3.5" />
+                                <Icons.X className="w-3.5 h-3.5" />
                             </button>
                         </li>
                     ))}

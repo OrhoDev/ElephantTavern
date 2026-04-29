@@ -8,32 +8,28 @@
   --sat-accent: 0%;
   --lit-accent: 100%;
   
-  --bg: #0c0c0e;
-  --surface: #18181b;
-  --btn-bg: #2a242c;
+  --bg: #0C0C0E;
+  --surface: #18181B;
+  --btn-bg: #2A242C;
+  --btn-hover: #3A313D;
+  --btn-active: #1F1A21;
+  --btn-accent: #6E5A74;
   --page-gutter: 12px;
   
-  /* Glass System Tokens */
-  --glass-blur-sm: blur(8px);
-  --glass-blur-md: blur(16px);
-  --glass-blur-lg: blur(32px);
-  --glass-border: rgba(255, 255, 255, 0.08);
-  --glass-border-active: rgba(255, 255, 255, 0.22);
-  --specular-hl: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  
+  /* Solid System Tokens */
   --border: #27272a;
-  --border-active: var(--glass-border-active);
+  --border-active: #3f3f46;
   --text: #fafafa;
   --text-secondary: #888888;
   --text-muted: #4a4a4a;
   
-  --accent: hsl(var(--hue-accent) var(--sat-accent) var(--lit-accent));
-  --accent-light: hsl(var(--hue-accent) var(--sat-accent) 75%);
+  --accent: var(--btn-accent);
+  --accent-light: #8A7391;
   --accent-text: #ffffff;
   
   --radius: 4px;
   --radius-lg: 8px;
-  --focus-ring: 0 0 0 2px hsla(var(--hue-accent), var(--sat-accent), var(--lit-accent), 0.3);
+  --focus-ring: 0 0 0 2px rgba(110, 90, 116, 0.4);
   --danger: #ef4444;
   --resource-hp: #ff4444;
   --resource-energy: #8b5cf6;
@@ -141,14 +137,13 @@ body {
 .et-home-deploy-pc-card.is-selected,
 .et-home-deploy-world-card.active,
 .et-home-deploy-world-card.is-selected {
-  --_it-bg: rgba(255, 255, 255, 0.09);
-  background: var(--_it-bg);
-  box-shadow: 0 0 0 1px var(--border-active) !important;
+  background: var(--btn-active) !important;
+  color: #ffffff !important;
   z-index: 5;
 }
 
-.et-btn:hover:not(:disabled) {
-  box-shadow: 0 0 0 1px var(--border-active) !important;
+.et-btn:hover:not(:disabled):not(.et-global-nav__tab) {
+  background: var(--btn-hover);
   z-index: 10;
 }
 
@@ -169,6 +164,10 @@ body {
     background 0.12s ease,
     border-color 0.12s ease,
     box-shadow 0.12s ease;
+}
+
+.et-global-nav__tab:hover {
+  box-shadow: none !important;
 }
 
 .et-studio-char-list-item:hover,

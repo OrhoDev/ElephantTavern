@@ -17,9 +17,6 @@ const PrimaryButton = forwardRef(function PrimaryButton(
             : hovered
             ? 'scale(1.008)'
             : 'scale(1)',
-        boxShadow: hovered && !disabled
-            ? '0 0 15px hsla(var(--hue-accent), var(--sat-accent), var(--lit-accent), 0.4), inset 0 1px 0 rgba(255,255,255,0.2)'
-            : '0 0 0px hsla(var(--hue-accent), var(--sat-accent), var(--lit-accent), 0), inset 0 1px 0 rgba(255,255,255,0.1)',
         config: SPRING_PRESS,
     });
 

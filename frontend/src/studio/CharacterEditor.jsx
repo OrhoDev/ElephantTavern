@@ -502,7 +502,7 @@ export default function CharacterEditor({
                                                     }))}
                                                     title="Unlink technique"
                                                 >
-                                                    <Icons.Unlink className="w-3.5 h-3.5" />
+                                                    <Icons.X className="w-3.5 h-3.5" />
                                                 </GhostButton>
                                             </div>
                                         </li>
