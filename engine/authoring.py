@@ -289,10 +289,7 @@ def create_world_bundle(
 
     uni = world_dir / "universe.json"
     if not uni.exists():
-        try:
-            from engine.universe_manager import _default_universe
-        except ImportError:
-            from universe_manager import _default_universe
+        from engine.universe_manager import _default_universe
 
         with open(uni, "w", encoding="utf-8") as f:
             json.dump(_default_universe(), f, indent=2, default=str)

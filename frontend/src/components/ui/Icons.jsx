@@ -110,5 +110,77 @@ export const Icons = {
         >
             <path d="M4 14.71 14 3l-3 8.35 9 1.11-10 11.72 3-8.35-9-1.11Z"/>
         </svg>
-    )
+    ),
+    ChevronLeft: ({ className = 'w-4 h-4', ...props }) => (
+        <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={className}
+            {...props}
+        >
+            <path d="m15 18-6-6 6-6" />
+        </svg>
+    ),
+    ChevronRight: ({ className = 'w-4 h-4', ...props }) => (
+        <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={className}
+            {...props}
+        >
+            <path d="m9 18 6-6-6-6" />
+        </svg>
+    ),
+    RegenerateLoop: ({ className = 'w-4 h-4', ...props }) => (
+        <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={className}
+            {...props}
+        >
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+            <path d="M16 16h5v5" />
+        </svg>
+    ),
+    Play: ({ className = 'w-4 h-4', ...props }) => (
+        <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            className={className}
+            aria-hidden
+            {...props}
+        >
+            <path d="M8 5v14l11-7z" />
+        </svg>
+    ),
+    Pause: ({ className = 'w-4 h-4', ...props }) => (
+        <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            className={className}
+            aria-hidden
+            {...props}
+        >
+            <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+        </svg>
+    ),
 };

@@ -20,6 +20,18 @@ def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None, **k
     }
     if max_tokens is not None:
         options["num_predict"] = int(max_tokens)
+    seed = kwargs.get("seed")
+    if seed is not None:
+        try:
+            options["seed"] = int(seed)
+        except (TypeError, ValueError):
+            pass
+    top_p = kwargs.get("top_p")
+    if top_p is not None:
+        try:
+            options["top_p"] = float(top_p)
+        except (TypeError, ValueError):
+            pass
 
     try:
         response = requests.post(

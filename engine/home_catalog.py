@@ -8,14 +8,11 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-try:
-    from engine.authoring import WORLDS_DIR, list_world_ids
-    from engine.context import list_sessions, load_session
-    from engine.studio_ops import find_world_cover_path, find_portrait_path
-except ImportError:
-    from authoring import WORLDS_DIR, list_world_ids  # type: ignore
-    from context import list_sessions, load_session  # type: ignore
-    from studio_ops import find_world_cover_path, find_portrait_path  # type: ignore
+from engine.authoring import WORLDS_DIR, list_world_ids
+from engine.context import list_sessions, load_session
+from engine.session_store import coerce_session_world_slug
+from engine.studio.media_manager import find_world_cover_path, resolve_play_portrait_url
+from engine.studio.library_manager import load_character
 
 
 def _load_json(path: Path) -> Any:
@@ -112,27 +109,40 @@ def build_home_resume_snapshot() -> Optional[Dict[str, Any]]:
     data = load_session(sid)
     title = (top.get("label") or top.get("scene") or "Untitled run").strip() or "Untitled run"
     if not data:
+        tc = int(top.get("turn_log_count") or 0)
         return {
             "session_id": sid,
             "title": title,
-            "world": top.get("world") or "",
+            "world": coerce_session_world_slug(top.get("world") or "", session_id=sid),
             "user_character": top.get("user_character") or "",
             "updated_at": top.get("updated_at") or top.get("created_at") or "",
+            "turn_count": tc,
             "readout": {
                 "DAY_COUNT": "—",
                 "CURRENT_LOCATION": "—",
                 "VITALS_HP": "—",
-                "TURN_COUNT": str(int(top.get("turn_log_count") or 0)),
+                "TURN_COUNT": str(tc),
             },
         }
     meta = data.get("metadata") or {}
     readout = _resume_readout_from_session(data)
+    ctx = data.get("context") or {}
+    wslug = coerce_session_world_slug(
+        meta.get("world") or top.get("world"),
+        context=ctx if isinstance(ctx, dict) else {},
+        session_id=sid,
+    )
+    try:
+        tc = int(readout.get("TURN_COUNT") or 0)
+    except (TypeError, ValueError):
+        tc = 0
     return {
         "session_id": sid,
         "title": (meta.get("label") or meta.get("scene") or title)[:200],
-        "world": meta.get("world") or top.get("world") or "",
+        "world": wslug,
         "user_character": meta.get("user_character") or top.get("user_character") or "",
         "updated_at": meta.get("updated_at") or top.get("updated_at") or "",
+        "turn_count": tc,
         "readout": readout,
     }
 
@@ -172,16 +182,21 @@ def build_home_catalog() -> Dict[str, Any]:
             for char_key, cdata in chars.items():
                 if not isinstance(cdata, dict):
                     continue
-                name = (cdata.get("name") or str(char_key) or "?").strip()
-                port_p = find_portrait_path(wid, str(char_key))
-                port_url = f"/api/studio/portrait?world_id={wid}&char_id={char_key}" if port_p else ""
-                
+                merged = load_character(wid, str(char_key)) or {}
+                if not isinstance(merged, dict):
+                    merged = {}
+                name = (cdata.get("name") or merged.get("name") or str(char_key) or "?").strip()
+                raw_portrait = merged.get("portrait")
+                if cdata.get("portrait"):
+                    raw_portrait = cdata.get("portrait")
+                port_url = resolve_play_portrait_url(raw_portrait, wid, str(char_key)) or ""
+                merged_for_badge = {**merged, **cdata}
                 personas_out.append(
                     {
                         "world_id": wid,
                         "char_key": str(char_key),
                         "name": name,
-                        "type_badge": _infer_persona_badge(cdata, str(char_key)),
+                        "type_badge": _infer_persona_badge(merged_for_badge, str(char_key)),
                         "portrait": port_url,
                     }
                 )

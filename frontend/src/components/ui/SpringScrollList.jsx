@@ -50,8 +50,25 @@ export default function SpringScrollList({
                 const el = containerRef.current;
                 const inner = el?.firstElementChild;
                 const max = el && inner ? Math.max(0, inner.scrollWidth - el.clientWidth) : 0;
-                if (max <= 0) return;
-                const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+                /* No real horizontal overflow — do not capture wheel (page can scroll). */
+                if (max < 1) return;
+
+                /*
+                 * Most mouse wheels are vertical-only. Mapping deltaY into horizontal scroll was
+                 * stealing vertical page scroll even over empty rail area next to a short strip.
+                 * Let vertical wheel bubble to the page; use horizontal delta (trackpad) or
+                 * Shift+vertical wheel for shelf motion.
+                 */
+                const verticalIntent =
+                    !e.shiftKey && Math.abs(e.deltaY) >= Math.abs(e.deltaX);
+                if (verticalIntent) return;
+
+                let delta;
+                if (e.shiftKey) {
+                    delta = e.deltaY;
+                } else {
+                    delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+                }
                 if (Math.abs(delta) < 0.01) return;
                 const next = clampPos(scrollRef.current + delta);
                 if (next === scrollRef.current) return;
@@ -117,8 +134,9 @@ export default function SpringScrollList({
                 ...style,
                 overflow: 'hidden',
                 cursor: dragEnabled ? 'grab' : 'default',
-                touchAction: dragEnabled ? 'none' : 'auto',
-                overscrollBehavior: 'contain',
+                /* Horizontal rail: allow vertical touch/scroll to reach the page; drag still works for panning. */
+                touchAction: axis === 'x' ? 'pan-y pinch-zoom' : dragEnabled ? 'none' : 'auto',
+                overscrollBehavior: axis === 'x' ? 'auto' : 'contain',
             }}
         >
             <animated.div style={{ transform, willChange: 'transform' }}>{children}</animated.div>

@@ -15,10 +15,62 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
-DB_PATH = ROOT / "saves" / "sessions.db"
+DB_PATH = ROOT / "saves" / "engine.db"
 LEGACY_JSON_DIR = ROOT / "saves"
 
 _schema_ready = False
+
+
+def world_slug_looks_corrupt(s: Any) -> bool:
+    """True if `world` metadata was accidentally stringified (e.g. StateManager repr)."""
+    t = str(s or "").strip()
+    if not t:
+        return True
+    # Python reprs and other bracket junk are never valid world slugs on disk
+    if len(t) > 2 and t[0] == "<" and t.endswith(">"):
+        return True
+    if t.startswith("<") and " object at 0x" in t:
+        return True
+    if "StateManager" in t and "object at 0x" in t:
+        return True
+    return False
+
+
+def _infer_world_from_session_id(session_id: str) -> str:
+    """Best-effort: ids are often `{world_slug}_{sceneOrLabel}_{timestamp}`."""
+    sid = str(session_id or "").strip()
+    if not sid or "_" not in sid:
+        return ""
+    first = sid.split("_", 1)[0].strip()
+    if first and not world_slug_looks_corrupt(first):
+        return first[:160]
+    return ""
+
+
+def coerce_session_world_slug(
+    raw_world: Any,
+    *,
+    context: Optional[Dict[str, Any]] = None,
+    sql_world: Optional[str] = None,
+    session_id: Optional[str] = None,
+) -> str:
+    """
+    Return a JSON-safe world id string. Prefer the first non-corrupt candidate:
+    raw_world, sql_world, then common keys on persisted context, then session_id prefix.
+    """
+    ctx = context if isinstance(context, dict) else {}
+    ctx_keys = ("world", "standalone_world", "world_id")
+    candidates: List[Any] = [raw_world, sql_world]
+    for k in ctx_keys:
+        if k in ctx:
+            candidates.append(ctx.get(k))
+    candidates.append(_infer_world_from_session_id(session_id or ""))
+
+    for c in candidates:
+        s = str(c or "").strip()
+        if s and not world_slug_looks_corrupt(s):
+            return s[:160]
+    return "unknown"
 
 
 def _connect() -> sqlite3.Connection:
@@ -37,6 +89,19 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
         return
     conn.executescript(
         """
+        CREATE TABLE IF NOT EXISTS save_sessions (
+            session_id TEXT PRIMARY KEY,
+            world TEXT NOT NULL DEFAULT '',
+            context_json TEXT NOT NULL,
+            turn_log_json TEXT NOT NULL,
+            metadata_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+
+        -- Legacy compatibility table. Older local DBs can still have
+        -- session_turns FK(session_id) -> sessions(session_id).
+        -- Keep a mirrored row so those FKs always resolve.
         CREATE TABLE IF NOT EXISTS sessions (
             session_id TEXT PRIMARY KEY,
             world TEXT NOT NULL DEFAULT '',
@@ -55,7 +120,7 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
             narration_text TEXT,
             created_at TEXT,
             UNIQUE(session_id, turn_no),
-            FOREIGN KEY(session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
+            FOREIGN KEY(session_id) REFERENCES save_sessions(session_id) ON DELETE CASCADE
         );
 
         CREATE INDEX IF NOT EXISTS idx_session_turns_session ON session_turns(session_id);
@@ -80,6 +145,49 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS idx_nfb_world_sent ON narration_feedback(world, sentiment);
         """
     )
+    # Repair mixed-schema history:
+    # - legacy runs wrote parent rows only to save_sessions while session_turns FK points to sessions
+    # - ensure every save_sessions row exists in sessions so FK commits stop failing
+    conn.execute(
+        """
+        INSERT INTO sessions (session_id, world, context_json, turn_log_json, metadata_json, updated_at, created_at)
+        SELECT s.session_id, s.world, s.context_json, s.turn_log_json, s.metadata_json, s.updated_at, s.created_at
+        FROM save_sessions s
+        WHERE NOT EXISTS (
+            SELECT 1 FROM sessions p WHERE p.session_id = s.session_id
+        )
+        """
+    )
+    # Remove truly orphaned turn rows that reference no known parent session.
+    conn.execute(
+        """
+        DELETE FROM session_turns
+        WHERE session_id NOT IN (SELECT session_id FROM sessions)
+        """
+    )
+    # Heal corrupted FTS index from older runs/migrations.
+    try:
+        conn.execute("INSERT INTO turns_fts(turns_fts) VALUES ('integrity-check')")
+    except sqlite3.DatabaseError:
+        conn.execute("DROP TABLE IF EXISTS turns_fts")
+        conn.execute(
+            """
+            CREATE VIRTUAL TABLE turns_fts USING fts5(
+                session_id UNINDEXED,
+                turn_no UNINDEXED,
+                body,
+                tokenize = 'unicode61 remove_diacritics 1'
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO turns_fts (session_id, turn_no, body)
+            SELECT session_id, turn_no, TRIM(COALESCE(user_input, '') || CHAR(10) || COALESCE(narration_text, ''))
+            FROM session_turns
+            WHERE TRIM(COALESCE(user_input, '') || COALESCE(narration_text, '')) <> ''
+            """
+        )
     conn.commit()
     _schema_ready = True
 
@@ -98,19 +206,22 @@ def _extract_narration_from_turn_entry(entry: Dict[str, Any]) -> str:
     return "\n".join(x for x in parts if x).strip()
 
 
-def persist_session(session_pkg: Dict[str, Any]) -> str:
+def persist_session(session_pkg: Dict[str, Any], *, bump_updated_at: bool = True) -> str:
     """
     Upsert full session document (same shape as legacy JSON root).
     Returns session_id.
+
+    bump_updated_at: When False, keep the existing SQL ``sessions.updated_at`` if the row
+    already exists and no new turn rows are written. Use for metadata-only edits (e.g. rename)
+    so home "Latest chat" ordering (by updated_at) is unchanged.
     """
-    meta = session_pkg.get("metadata") or {}
+    meta = dict(session_pkg.get("metadata") or {})
     session_id = meta.get("session_id")
     if not session_id:
         raise ValueError("metadata.session_id required")
 
     ctx = session_pkg.get("context") or {}
     turn_log = session_pkg.get("turn_log") or []
-    world = str(meta.get("world") or "unknown")
 
     now = datetime.now().isoformat()
     created_at = meta.get("created_at") or now
@@ -118,11 +229,66 @@ def persist_session(session_pkg: Dict[str, Any]) -> str:
     conn = _connect()
     try:
         _ensure_schema(conn)
-        cur = conn.execute("SELECT created_at FROM sessions WHERE session_id = ?", (session_id,))
+        cur = conn.execute(
+            "SELECT created_at, world, updated_at FROM save_sessions WHERE session_id = ?",
+            (session_id,),
+        )
         row = cur.fetchone()
+        sql_world = str(row["world"] or "").strip() if row else ""
+        prev_sql_updated_at = str(row["updated_at"] or "").strip() if row else ""
         if row:
             created_at = row["created_at"]
 
+        world = coerce_session_world_slug(
+            meta.get("world"),
+            context=ctx,
+            sql_world=sql_world or None,
+            session_id=str(session_id),
+        )
+        meta["world"] = world
+
+        cur = conn.execute(
+            "SELECT COALESCE(MAX(turn_no), 0) FROM session_turns WHERE session_id = ?",
+            (session_id,),
+        )
+        max_no = int(cur.fetchone()[0])
+        pending_turns = []
+        for entry in turn_log:
+            if not isinstance(entry, dict):
+                continue
+            tno = int(entry.get("turn") or 0)
+            if tno > max_no:
+                pending_turns.append(entry)
+        inserted_turns = len(pending_turns)
+
+        if inserted_turns > 0 or not row:
+            row_updated_at = now
+        elif not bump_updated_at and prev_sql_updated_at:
+            row_updated_at = prev_sql_updated_at
+        else:
+            row_updated_at = now
+
+        conn.execute(
+            """
+            INSERT INTO save_sessions (session_id, world, context_json, turn_log_json, metadata_json, updated_at, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(session_id) DO UPDATE SET
+                world = excluded.world,
+                context_json = excluded.context_json,
+                turn_log_json = excluded.turn_log_json,
+                metadata_json = excluded.metadata_json,
+                updated_at = excluded.updated_at
+            """,
+            (
+                session_id,
+                world,
+                json.dumps(ctx, default=str),
+                json.dumps(turn_log, default=str),
+                json.dumps(meta, default=str),
+                row_updated_at,
+                created_at,
+            ),
+        )
         conn.execute(
             """
             INSERT INTO sessions (session_id, world, context_json, turn_log_json, metadata_json, updated_at, created_at)
@@ -140,27 +306,19 @@ def persist_session(session_pkg: Dict[str, Any]) -> str:
                 json.dumps(ctx, default=str),
                 json.dumps(turn_log, default=str),
                 json.dumps(meta, default=str),
-                now,
+                row_updated_at,
                 created_at,
             ),
         )
 
-        # Incremental turn rows + FTS
-        cur = conn.execute(
-            "SELECT COALESCE(MAX(turn_no), 0) FROM session_turns WHERE session_id = ?",
-            (session_id,),
-        )
-        max_no = int(cur.fetchone()[0])
-        for entry in turn_log:
+        for entry in pending_turns:
             tno = int(entry.get("turn") or 0)
-            if tno <= max_no:
-                continue
             ui = (entry.get("user_input") or "").strip()
             nar = _extract_narration_from_turn_entry(entry)
             ts = entry.get("timestamp") or now
             conn.execute(
                 """
-                INSERT INTO session_turns (session_id, turn_no, user_input, narration_text, created_at)
+                INSERT OR IGNORE INTO session_turns (session_id, turn_no, user_input, narration_text, created_at)
                 VALUES (?, ?, ?, ?, ?)
                 """,
                 (session_id, tno, ui, nar, ts),
@@ -171,6 +329,7 @@ def persist_session(session_pkg: Dict[str, Any]) -> str:
                     "INSERT INTO turns_fts (session_id, turn_no, body) VALUES (?, ?, ?)",
                     (session_id, tno, body),
                 )
+
         conn.commit()
     finally:
         conn.close()
@@ -183,17 +342,22 @@ def load_session(session_id: str) -> Optional[Dict[str, Any]]:
     try:
         _ensure_schema(conn)
         cur = conn.execute(
-            "SELECT context_json, turn_log_json, metadata_json FROM sessions WHERE session_id = ?",
+            "SELECT context_json, turn_log_json, metadata_json FROM save_sessions WHERE session_id = ?",
             (session_id,),
         )
         row = cur.fetchone()
         if not row:
             return None
-        return {
-            "metadata": json.loads(row["metadata_json"]),
-            "context": json.loads(row["context_json"]),
-            "turn_log": json.loads(row["turn_log_json"]),
-        }
+        meta = json.loads(row["metadata_json"])
+        ctx = json.loads(row["context_json"])
+        tl = json.loads(row["turn_log_json"])
+        if isinstance(meta, dict) and isinstance(ctx, dict):
+            meta["world"] = coerce_session_world_slug(
+                meta.get("world"),
+                context=ctx,
+                session_id=str(session_id),
+            )
+        return {"metadata": meta, "context": ctx, "turn_log": tl}
     finally:
         conn.close()
 
@@ -204,9 +368,9 @@ def list_sessions_meta() -> List[Dict[str, Any]]:
         _ensure_schema(conn)
         cur = conn.execute(
             """
-            SELECT s.session_id, s.metadata_json, s.updated_at,
+            SELECT s.session_id, s.world AS session_world, s.metadata_json, s.updated_at,
                    (SELECT COUNT(*) FROM session_turns t WHERE t.session_id = s.session_id) AS turn_rows
-            FROM sessions s
+            FROM save_sessions s
             ORDER BY s.updated_at DESC
             """
         )
@@ -220,6 +384,13 @@ def list_sessions_meta() -> List[Dict[str, Any]]:
             meta.setdefault("session_id", r["session_id"])
             meta["updated_at"] = r["updated_at"]
             meta.setdefault("created_at", meta.get("created_at") or r["updated_at"])
+            sw = str(r["session_world"] or "").strip()
+            sid = str(r["session_id"] or "").strip()
+            meta["world"] = coerce_session_world_slug(
+                meta.get("world"),
+                sql_world=sw or None,
+                session_id=sid,
+            )
             out.append(meta)
         return out
     finally:
@@ -243,7 +414,8 @@ def delete_session(session_id: str) -> bool:
                 pass
         conn.execute("DELETE FROM turns_fts WHERE session_id = ?", (session_id,))
         conn.execute("DELETE FROM session_turns WHERE session_id = ?", (session_id,))
-        cur = conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
+        conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
+        cur = conn.execute("DELETE FROM save_sessions WHERE session_id = ?", (session_id,))
         conn.commit()
         return cur.rowcount > 0
     finally:
@@ -405,7 +577,7 @@ def import_legacy_json_files() -> int:
             try:
                 _ensure_schema(conn)
                 if conn.execute(
-                    "SELECT 1 FROM sessions WHERE session_id = ?", (sid,)
+                    "SELECT 1 FROM save_sessions WHERE session_id = ?", (sid,)
                 ).fetchone():
                     continue
             finally:

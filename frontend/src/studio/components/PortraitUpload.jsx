@@ -50,7 +50,7 @@ export default function PortraitUpload({
                 )}
                 <input
                     type="file"
-                    accept="image/png,image/jpeg,image/webp"
+                    accept="image/*"
                     className="et-studio-portrait__input"
                     onChange={async (e) => {
                         const f = e.target.files?.[0];
@@ -73,7 +73,7 @@ export default function PortraitUpload({
                     }}
                 />
             </label>
-            <span className="et-studio-portrait__hint">PNG, JPG, WEBP · click to upload</span>
+            <span className="et-studio-portrait__hint">PNG, JPG, WEBP, GIF · click to upload</span>
         </div>
     );
 }

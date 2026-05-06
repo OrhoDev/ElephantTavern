@@ -8,10 +8,27 @@ import GhostButton from '../ui/GhostButton';
 import CustomSelect from '../ui/CustomSelect';
 import InteractiveItem from '../ui/InteractiveItem';
 import PrimaryButton from '../ui/PrimaryButton';
+import { Icons } from '../ui/Icons';
 import { SPRING_SNAPPY } from '../../springs';
 import { buildMemoryFacts, factsAsTriples } from '../../utils/memoryFacts';
 
 const API_BASE = 'http://127.0.0.1:8000';
+
+/** Global library row shape or legacy string filenames. */
+function playTrackSelectOptions(tracks) {
+    return (tracks || [])
+        .map((t) => {
+            if (typeof t === 'string') {
+                const s = t.trim();
+                return s ? { label: s, value: s } : null;
+            }
+            const f = String(t?.file ?? '').trim();
+            if (!f) return null;
+            const lbl = String(t?.name ?? f).trim() || f;
+            return { label: lbl, value: f };
+        })
+        .filter(Boolean);
+}
 
 function inventoryItemImageUrl(it) {
     if (!it || typeof it !== 'object') return null;
@@ -25,6 +42,23 @@ function inventoryItemImageUrl(it) {
 
 function inventoryItemLabel(it) {
     return String(it?.name || it?.id || '?').trim() || '?';
+}
+
+/** Roster entry is the session player (canonical id/char_key or display name fuzzy match). */
+function characterMatchesUserToken(c, userToken) {
+    const ut = String(userToken ?? '').trim().toLowerCase();
+    if (!ut) return false;
+    const cid = String(c?.character_id ?? c?.char_key ?? '')
+        .trim()
+        .toLowerCase();
+    if (cid && cid === ut) return true;
+    const name = String(c?.name ?? '')
+        .trim()
+        .toLowerCase();
+    if (!name) return false;
+    if (name === ut) return true;
+    if (ut.includes(name) || name.includes(ut)) return true;
+    return false;
 }
 
 function RailIcon({ label, active, onClick, children }) {
@@ -42,30 +76,78 @@ function RailIcon({ label, active, onClick, children }) {
     );
 }
 
+/** Lore body: preserve paragraph breaks and single newlines (world.json / bios are plain text). */
+function LoreEntryBody({ text }) {
+    const raw = text == null ? '' : String(text);
+    if (!raw.trim()) {
+        return <p className="wing-muted wing-lore-empty-body">No body text.</p>;
+    }
+    const blocks = raw
+        .split(/\n\s*\n/)
+        .map((b) => b.trim())
+        .filter(Boolean);
+    return (
+        <div className="wing-lore-body">
+            {blocks.map((block, i) => {
+                const lines = block.split('\n');
+                return (
+                    <p key={i} className="wing-lore-para">
+                        {lines.map((line, j) => (
+                            <span key={j}>
+                                {j > 0 ? <br /> : null}
+                                {line}
+                            </span>
+                        ))}
+                    </p>
+                );
+            })}
+        </div>
+    );
+}
+
+const CHRONO_DOW = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+
 function ChronoLiveBlock({ chronoState, scene, placement = 'top' }) {
     const ch = chronoState || {};
     const enabled = !!ch.enabled;
     const day = Number(ch.day) || 1;
     const minutes = Math.max(0, Math.min(24 * 60 - 1, Number(ch.minutes) || 0));
-    const hh = String(Math.floor(minutes / 60)).padStart(2, '0');
-    const mm = String(minutes % 60).padStart(2, '0');
-    const clock = `${hh}:${mm}`;
+    const h24 = Math.floor(minutes / 60);
+    const mm = minutes % 60;
+    const isPm = h24 >= 12;
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    const hh = String(h12).padStart(2, '0');
+    const mmStr = String(mm).padStart(2, '0');
+    const clock = `${hh}:${mmStr}`;
     const tick = Number(ch.minutes_per_turn) || 5;
+    // Engine: each midnight wrap increments `day`. Week strip = start_weekday (0=SUN) + (day-1), mod 7.
+    const startWeekday = Math.max(0, Math.min(6, Number(ch.start_weekday) || 0));
+    const dowIndex = (startWeekday + Math.max(1, day) - 1) % 7;
     return (
         <div className={`wing-chrono-block ${placement === 'footer' ? 'wing-chrono-block--footer' : ''}`}>
-            <div className="wing-chrono-digital-row">
-                <div className="wing-chrono-day-box">
-                    <span className="wing-chrono-lbl">Day</span>
-                    <span className="wing-chrono-val wing-chrono-day-num font-mono">{day}</span>
+            <div className="wing-chrono-dow" aria-hidden>
+                {CHRONO_DOW.map((label, i) => (
+                    <span key={label} className={`wing-chrono-dow-item ${i === dowIndex ? 'is-active' : 'is-dim'}`}>
+                        {label}
+                    </span>
+                ))}
+            </div>
+            <div className="wing-chrono-digital-main">
+                <div className="wing-chrono-ampm" aria-hidden>
+                    <span className={!isPm ? 'is-active' : 'is-dim'}>AM</span>
+                    <span className={isPm ? 'is-active' : 'is-dim'}>PM</span>
                 </div>
                 <div className="wing-chrono-digital-face" role="timer" aria-label={`In-world time ${clock}`}>
-                    <span className="wing-chrono-digital-pip" aria-hidden />
                     <span className="wing-chrono-digital-digits">{hh}</span>
                     <span className="wing-chrono-digital-colon" aria-hidden>
                         <span className="wing-chrono-digital-colon-dot" />
                         <span className="wing-chrono-digital-colon-dot" />
                     </span>
-                    <span className="wing-chrono-digital-digits">{mm}</span>
+                    <span className="wing-chrono-digital-digits">{mmStr}</span>
+                </div>
+                <div className="wing-chrono-day-badge" title="In-world day count">
+                    <span className="wing-chrono-day-badge-lbl">Day</span>
+                    <span className="wing-chrono-day-badge-num">{day}</span>
                 </div>
             </div>
             <div className="wing-chrono-grid">
@@ -78,7 +160,7 @@ function ChronoLiveBlock({ chronoState, scene, placement = 'top' }) {
                     <span className="wing-chrono-val wing-chrono-placeholder">—</span>
                 </div>
             </div>
-            <p className="wing-chrono-meta font-mono">
+            <p className="wing-chrono-meta">
                 +{tick}m per turn · {enabled ? 'tracker on' : 'tracker off'}
             </p>
             <div className="wing-chrono-location">
@@ -108,6 +190,8 @@ export default function PlayChatChrome({
     tracks,
     currentTrack,
     setCurrentTrack,
+    musicPlaybackActive,
+    setMusicPlaybackActive,
     isDemoMode,
     turnLog,
     eventLog,
@@ -138,6 +222,7 @@ export default function PlayChatChrome({
     setPlayBackgroundDataUrl,
 }) {
     const bgFileRef = useRef(null);
+    const trackSelectOptions = useMemo(() => playTrackSelectOptions(tracks), [tracks]);
     const selectLeft = (tab) => {
         if (leftWingOpen && leftWingTab === tab) {
             setLeftWingOpen(false);
@@ -199,7 +284,16 @@ export default function PlayChatChrome({
         if (leftWingTab !== 'atlas' || !leftWingOpen) return;
         fetch(`${API_BASE}/api/world_lore?world=${encodeURIComponent(worldName)}`)
             .then((r) => r.json())
-            .then((d) => setLoreEntries(Array.isArray(d.entries) ? d.entries : []))
+            .then((d) => {
+                const entries = Array.isArray(d.entries) ? d.entries : [];
+                setLoreEntries(entries);
+                if (entries.length > 0) {
+                    const firstP = entries.find(e => e.category === 'People');
+                    if (firstP) setLoreSelPerson(firstP);
+                    const firstW = entries.find(e => e.category !== 'People');
+                    if (firstW) setLoreSelWorld(firstW);
+                }
+            })
             .catch(() => setLoreEntries([]));
     }, [leftWingTab, leftWingOpen, worldName]);
 
@@ -237,14 +331,14 @@ export default function PlayChatChrome({
     }, [loreWorldFiltered, loreSelWorld]);
 
     const player = useMemo(
-        () => characters.find((c) => c.name?.toLowerCase() === String(userChar || '').toLowerCase()),
+        () => (characters || []).find((c) => characterMatchesUserToken(c, userChar)),
         [characters, userChar],
     );
 
-    const rosterWithoutPlayer = useMemo(() => {
-        const u = String(userChar || '').toLowerCase();
-        return (characters || []).filter((c) => String(c.name || '').toLowerCase() !== u);
-    }, [characters, userChar]);
+    const rosterWithoutPlayer = useMemo(
+        () => (characters || []).filter((c) => !characterMatchesUserToken(c, userChar)),
+        [characters, userChar],
+    );
     const invList = player?.state?.inventory || player?.inventory || [];
 
     const memoryFacts = useMemo(
@@ -328,7 +422,7 @@ export default function PlayChatChrome({
     };
 
     const toggleView = () => {
-        setViewMode(viewMode === 'panels' ? 'regular' : 'panels');
+        setViewMode(viewMode === 'panels' ? 'reader' : 'panels');
     };
 
     return (
@@ -505,7 +599,7 @@ export default function PlayChatChrome({
                                                     <>
                                                         <div className="wing-lore-detail-h">{loreSelPerson.title}</div>
                                                         <div className="wing-lore-detail-meta">{loreSelPerson.category}</div>
-                                                        <pre className="wing-lore-pre">{loreSelPerson.body}</pre>
+                                                        <LoreEntryBody text={loreSelPerson.body} />
                                                     </>
                                                 ) : (
                                                     <p className="wing-muted">Select a person.</p>
@@ -548,7 +642,7 @@ export default function PlayChatChrome({
                                                     <>
                                                         <div className="wing-lore-detail-h">{loreSelWorld.title}</div>
                                                         <div className="wing-lore-detail-meta">{loreSelWorld.category}</div>
-                                                        <pre className="wing-lore-pre">{loreSelWorld.body}</pre>
+                                                        <LoreEntryBody text={loreSelWorld.body} />
                                                     </>
                                                 ) : (
                                                     <p className="wing-muted">Select a lore entry.</p>
@@ -622,19 +716,38 @@ export default function PlayChatChrome({
                                     <div className="hud-audio">
                                         <div className="hud-audio-label">Sound</div>
                                         <div className="hud-audio-row">
+                                            <GhostButton
+                                                type="button"
+                                                className="hud-icon-btn"
+                                                onClick={() => setMusicPlaybackActive(!musicPlaybackActive)}
+                                                title={musicPlaybackActive ? 'Pause background music' : 'Play background music'}
+                                                aria-pressed={musicPlaybackActive}
+                                            >
+                                                {musicPlaybackActive ? (
+                                                    <>
+                                                        <Icons.Pause className="hud-audio-glyph" aria-hidden />
+                                                        Pause
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <Icons.Play className="hud-audio-glyph" aria-hidden />
+                                                        Play
+                                                    </>
+                                                )}
+                                            </GhostButton>
                                             <GhostButton type="button" className="hud-icon-btn" onClick={() => setIsMuted(!isMuted)}>
                                                 {isMuted ? 'Unmute' : 'Mute'}
                                             </GhostButton>
                                         </div>
-                                        {tracks.length > 0 ? (
+                                        {trackSelectOptions.length > 0 ? (
                                             <CustomSelect
                                                 value={currentTrack}
                                                 onChange={setCurrentTrack}
                                                 upwards
-                                                options={tracks.map((t) => ({ label: t, value: t }))}
+                                                options={trackSelectOptions}
                                             />
                                         ) : (
-                                            <p className="hud-muted">No tracks in this world.</p>
+                                            <p className="hud-muted">No tracks yet. Add audio in Studio → Library.</p>
                                         )}
                                     </div>
                                     {setPlayBackgroundDataUrl && (

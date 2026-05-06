@@ -11,10 +11,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from engine.memory_keywords import extract_keywords
 from engine.memory_store import insert_episodic, insert_procedural, insert_semantic
 
-try:
-    from engine.memory_embedding import embedding_json, embed_text
-except ImportError:
-    from memory_embedding import embedding_json, embed_text  # type: ignore
+from engine.memory_embedding import embedding_json, embed_text
 
 
 def _extract_json_object(text: str) -> Optional[dict]:

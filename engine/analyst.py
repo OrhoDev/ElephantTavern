@@ -1,6 +1,14 @@
 import json
 from typing import Any, Callable, Dict, List, Tuple
-from engine.memory_store import get_entity_id_by_name, get_active_attributes, set_attribute, log_event, set_relation, get_active_relations
+from engine.memory_store import (
+    create_entity,
+    get_entity_id_by_name,
+    get_active_attributes,
+    set_attribute,
+    log_event,
+    set_relation,
+    get_active_relations,
+)
 
 def _clean_json(text: str) -> str:
     text = text.strip()
@@ -73,16 +81,12 @@ def run_extractor(message: str, relevant_db_state: str, ask_fn: Callable) -> Lis
     prompt = f"""Extract all state changes, status declarations, or relationship changes from this message.
 
 KEY NAMING RULES (follow strictly):
-- Health/energy: vitals.hp, vitals.energy, vitals.max_hp (USE ABSOLUTE NUMBERS based on Known Schema)
 - Physical status: status.condition (e.g. "unconscious"), status.form
 - Item possession: inventory.<item_name> = true/false (e.g. inventory.golden_key = true)
 - Location of entity: location.current = "<place>" (e.g. location.current = "The Vault")
 - State of a location/object: status.door, status.locked, status.gate (applied to that entity directly)
 - Emotional state: status.emotional_state = "enraged"
 - Knowledge: knowledge.<topic> = "<what they learned>"
-
-ABSOLUTE MATH RULE:
-If a character takes "30 damage", do NOT return -30. Look at the 'Known Schema' for their current HP (e.g., 100) and return the NEW ABSOLUTE TOTAL (e.g., 70).
 
 SECONDARY EFFECTS:
 If a character locks a door or triggers a trap, you MUST extract changes for the location/object entity as well as the character.
@@ -93,7 +97,7 @@ Known Schema:
 Message: {message}
 
 Return JSON array of changes:
-1. Attribute changes: {{"type": "attribute", "entity": "Cyrus", "attribute": "vitals.hp", "old_value": 100, "new_value": 70, "confidence": 1.0}}
+1. Attribute changes: {{"type": "attribute", "entity": "Cyrus", "attribute": "status.emotional_state", "old_value": "calm", "new_value": "enraged", "confidence": 1.0}}
 2. Relation changes: {{"type": "relation", "subject": "Lyra", "predicate": "stole_from", "object": "Cyrus", "strength": 1.0, "valence": "negative", "confidence": 0.9}}
 
 Return ONLY a JSON array.
@@ -124,10 +128,6 @@ def run_validator(extraction: Dict[str, Any], current_db_state: Dict[str, Any], 
     
     if not entity or not attribute:
         return 'ambiguous'
-        
-    # Heuristic: Health/MP changes are almost always clean narrative transitions
-    if any(k in attribute for k in ['health', 'hp', 'energy', 'mp', 'mana']):
-        return 'clean'
         
     system = "You are a transition logic validator. Your job is to distinguish between a LOGICAL UPDATE and a FACTUAL CONTRADICTION."
     prompt = f"""Evaluate if this extraction represents a valid transition from the current state.
@@ -288,11 +288,8 @@ def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Call
             continue
             
         # Stage 3: Validate
-        # Fast-path: Certain attributes are almost always clean narrative transitions if confidence is high
         is_fastpath = False
-        if any(k in attribute for k in ['health', 'hp', 'energy', 'mp', 'mana']):
-            is_fastpath = True
-        elif attribute.startswith('status.emotional'):
+        if attribute.startswith('status.emotional'):
             is_fastpath = True
             
         if is_fastpath and confidence >= 0.85:

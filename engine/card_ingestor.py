@@ -8,34 +8,19 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
-try:
-    from engine.authoring import (
-        WORLDS_DIR,
-        create_world_bundle,
-        slugify,
-        validate_world_slug,
-    )
-    from engine.card_parser import (
-        CardParseError,
-        PNG_SIGNATURE,
-        merge_description_to_appearance_background,
-        parse_card_source,
-        preview_card as parser_preview_keys,
-    )
-except ImportError:
-    from authoring import (  # type: ignore
-        WORLDS_DIR,
-        create_world_bundle,
-        slugify,
-        validate_world_slug,
-    )
-    from card_parser import (  # type: ignore
-        CardParseError,
-        PNG_SIGNATURE,
-        merge_description_to_appearance_background,
-        parse_card_source,
-        preview_card as parser_preview_keys,
-    )
+from engine.authoring import (
+    WORLDS_DIR,
+    create_world_bundle,
+    slugify,
+    validate_world_slug,
+)
+from engine.card_parser import (
+    CardParseError,
+    PNG_SIGNATURE,
+    merge_description_to_appearance_background,
+    parse_card_source,
+    preview_card as parser_preview_keys,
+)
 
 class CharacterExistsError(ValueError):
     """Target char_id already present in characters.json."""
@@ -317,10 +302,7 @@ def ingest_from_text(
     model: Optional[str] = None,
 ) -> Dict[str, Any]:
     """LLM-assisted structuring then ingest_card."""
-    try:
-        from engine import engine_groq
-    except ImportError:
-        import engine_groq  # type: ignore
+    from engine import engine_groq
 
     desc = (description or "").strip()
     if not desc:

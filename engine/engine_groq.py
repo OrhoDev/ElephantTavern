@@ -16,6 +16,9 @@ def ask(
     top_p=None,
     model=None,
     api_key=None,
+    seed=None,
+    frequency_penalty=None,
+    presence_penalty=None,
 ):
     messages = [{"role": "system", "content": system}]
 
@@ -41,6 +44,21 @@ def ask(
     if top_p is not None:
         try:
             payload["top_p"] = float(top_p)
+        except (TypeError, ValueError):
+            pass
+    if seed is not None:
+        try:
+            payload["seed"] = int(seed)
+        except (TypeError, ValueError):
+            pass
+    if frequency_penalty is not None:
+        try:
+            payload["frequency_penalty"] = float(frequency_penalty)
+        except (TypeError, ValueError):
+            pass
+    if presence_penalty is not None:
+        try:
+            payload["presence_penalty"] = float(presence_penalty)
         except (TypeError, ValueError):
             pass
 

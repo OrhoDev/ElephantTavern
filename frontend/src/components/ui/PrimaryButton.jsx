@@ -1,6 +1,4 @@
 import { forwardRef, useState } from 'react';
-import { useSpring, animated } from '@react-spring/web';
-import { SPRING_PRESS } from '../../springs';
 
 const PrimaryButton = forwardRef(function PrimaryButton(
     { children, className = '', disabled, type = 'button', onClick, style, ...rest },
@@ -9,35 +7,33 @@ const PrimaryButton = forwardRef(function PrimaryButton(
     const [pressed, setPressed] = useState(false);
     const [hovered, setHovered] = useState(false);
 
-    const springs = useSpring({
-        transform: disabled
-            ? 'scale(1)'
-            : pressed
-            ? 'scale(0.985)'
-            : hovered
-            ? 'scale(1.008)'
-            : 'scale(1)',
-        config: SPRING_PRESS,
-    });
+    const scale = disabled ? 1 : pressed ? 0.985 : hovered ? 1.008 : 1;
 
     return (
-        <animated.button
+        <button
             ref={ref}
             type={type}
             disabled={disabled}
             className={`et-btn et-btn--primary et-type-btn ${className}`.trim()}
-            style={{ ...style, ...springs }}
+            style={{
+                ...style,
+                transform: `scale(${scale})`,
+                transition: 'transform 0.12s ease',
+            }}
             onMouseDown={() => !disabled && setPressed(true)}
             onMouseUp={() => setPressed(false)}
             onMouseEnter={() => !disabled && setHovered(true)}
-            onMouseLeave={() => { setPressed(false); setHovered(false); }}
+            onMouseLeave={() => {
+                setPressed(false);
+                setHovered(false);
+            }}
             onTouchStart={() => !disabled && setPressed(true)}
             onTouchEnd={() => setPressed(false)}
             onClick={disabled ? undefined : onClick}
             {...rest}
         >
             {children}
-        </animated.button>
+        </button>
     );
 });
 

@@ -2,9 +2,21 @@ import React from 'react';
 import Panel from './panels/Panel';
 import PortraitUnit from './panels/PortraitUnit';
 import UserAction from './panels/UserAction';
+import PlayMessagePencil from './play/PlayMessagePencil';
 import { parseNarration } from '../utils/parser';
 
-export default function MangaPage({ turn, idx, scene, portraitMap, userChar, startChapter, characters = [] }) {
+export default function MangaPage({
+    turn,
+    idx,
+    scene,
+    portraitMap,
+    portraitUrlForSpeaker,
+    userChar,
+    startChapter,
+    characters = [],
+    isLatestTurn = false,
+    messageEdit = null,
+}) {
     if (turn.isError) return (
         <div className="manga-page asl">
             <div className="p-imp ash flow-clear"><div className="speedlines" /><span style={{ fontSize: '1.4rem' }}>ENGINE ERROR: {turn.text}</span></div>
@@ -72,7 +84,21 @@ export default function MangaPage({ turn, idx, scene, portraitMap, userChar, sta
 
             <div className="manga-canvas">
                 {userActionText && (
-                    <UserAction text={userActionText} userName={userChar} />
+                    <div className="manga-user-block">
+                        <UserAction text={userActionText} userName={userChar} />
+                        {isLatestTurn && messageEdit ? (
+                            <PlayMessagePencil
+                                role="user"
+                                enabled={!!messageEdit.canEditUser}
+                                busy={!!messageEdit.busy}
+                                turn={turn}
+                                canonUserInput={String(turn?.user_input ?? userActionText)}
+                                userOverrideRef={messageEdit.userOverrideRef}
+                                onRegenerateUser={messageEdit.onRegenerateUser}
+                                onPatchAiPanels={messageEdit.onPatchAiPanels}
+                            />
+                        ) : null}
+                    </div>
                 )}
                 {rawPanels.map((p, pi) => {
                     const txtLen = (p.text || '').length;
@@ -84,19 +110,37 @@ export default function MangaPage({ turn, idx, scene, portraitMap, userChar, sta
                     if (CLEAR.includes(p.type)) sizeClass = 'panel-clear';
 
                     if (p.type === 'dialogue' || p.type === 'thought') {
-                        const portrait = portraitMap[(p.speaker || '').toLowerCase()] || null;
+                        const spk = p.speaker || '';
+                        const portrait =
+                            (typeof portraitUrlForSpeaker === 'function' ? portraitUrlForSpeaker(spk) : null) ||
+                            portraitMap[spk.toLowerCase()] ||
+                            null;
                         return (
-                            <div key={pi} className={`panel-wrap ${sizeClass} ${roleClass}`} style={{ animation: 'slideUpFade 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards', animationDelay: `${pi * 0.08}s`, opacity: 0, willChange: 'transform, opacity' }}>
+                            <div key={pi} className={`panel-wrap ${sizeClass} ${roleClass}`} style={{ animation: 'slideUpFade 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards', animationDelay: `${pi * 0.03}s`, opacity: 0, willChange: 'transform, opacity' }}>
                                 <PortraitUnit data={p} portrait={portrait} side="left" compact={sizeClass === 'panel-sm'} characters={characters} />
                             </div>
                         );
                     }
                     return (
-                        <div key={pi} className={`panel-wrap ${sizeClass} ${roleClass}`} style={{ animation: 'slideUpFade 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards', animationDelay: `${pi * 0.08}s`, opacity: 0, willChange: 'transform, opacity' }}>
+                        <div key={pi} className={`panel-wrap ${sizeClass} ${roleClass}`} style={{ animation: 'slideUpFade 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards', animationDelay: `${pi * 0.03}s`, opacity: 0, willChange: 'transform, opacity' }}>
                             <Panel data={p} characters={characters} />
                         </div>
                     );
                 })}
+                {isLatestTurn && messageEdit ? (
+                    <div className="manga-ai-anchor">
+                        <PlayMessagePencil
+                            role="ai"
+                            enabled={!!messageEdit.canEditAi}
+                            busy={!!messageEdit.busy}
+                            turn={turn}
+                            canonUserInput={String(turn?.user_input ?? '')}
+                            userOverrideRef={messageEdit.userOverrideRef}
+                            onRegenerateUser={messageEdit.onRegenerateUser}
+                            onPatchAiPanels={messageEdit.onPatchAiPanels}
+                        />
+                    </div>
+                ) : null}
             </div>
         </div>
     );

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { animated, useSpring, useTrail } from '@react-spring/web';
+import { animated, useSpring } from '@react-spring/web';
 import GhostButton from '../../components/ui/GhostButton';
 import { SPRING_SNAPPY } from '../../springs';
 
@@ -13,13 +13,6 @@ export default function TechniqueList({ techniques, onChange, suggestionChips, o
         if (!q) return names;
         return names.filter((name) => String(name || '').toLowerCase().includes(q));
     }, [names, query]);
-
-    const chipTrail = useTrail(chipCount, {
-        from: { opacity: 0, transform: 'translateY(6px)' },
-        to: { opacity: 1, transform: 'translateY(0px)' },
-        config: SPRING_SNAPPY,
-        trail: 40,
-    });
 
     const normEntry = (v) => {
         if (typeof v === 'string') return { description: v, cost: '', requirements: '' };
@@ -90,20 +83,17 @@ export default function TechniqueList({ techniques, onChange, suggestionChips, o
 
             {chipCount ? (
                 <div className="et-studio-chips">
-                    {chipTrail.map((style, i) => {
-                        const s = suggestionChips[i];
-                        return (
-                            <animated.div key={`${s.name}-${i}`} className="et-studio-chip" style={style}>
-                                <span>{s.name}</span>
-                                <GhostButton type="button" className="et-studio-chip__btn" onClick={() => onAddSuggestion(s)}>
-                                    Add
-                                </GhostButton>
-                                <GhostButton type="button" className="et-studio-chip__x" onClick={() => onDismissSuggestion(i)}>
-                                    ×
-                                </GhostButton>
-                            </animated.div>
-                        );
-                    })}
+                    {suggestionChips.map((s, i) => (
+                        <div key={`${s.name}-${i}`} className="et-studio-chip">
+                            <span>{s.name}</span>
+                            <GhostButton type="button" className="et-studio-chip__btn" onClick={() => onAddSuggestion(s)}>
+                                Add
+                            </GhostButton>
+                            <GhostButton type="button" className="et-studio-chip__x" onClick={() => onDismissSuggestion(i)}>
+                                ×
+                            </GhostButton>
+                        </div>
+                    ))}
                 </div>
             ) : null}
 

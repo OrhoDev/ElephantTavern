@@ -4,46 +4,20 @@ import sys
 import os
 
 # Support both: `python chat.py` (flat) and `from engine.chat import ...` (package)
-try:
-    from engine.context import (add_to_pinned, add_to_history,
+from engine.context import (add_to_pinned, add_to_history,
                          build_prompt, build_decision_prompt, get_active_character,
                          save_session, load_session, unpin, SYSTEM_PROMPTS,
                          _detect_tier, _update_seen_techniques, compile_system_prompt,
                          record_narration_feedback, advance_chrono, should_surface_time,
-                         prepend_style_reference)
-    from engine import engine_groq, engine_local
-    from engine.universe_manager import mark_character_dead
-    from engine.inventory import add_item, remove_item, ensure_state_inventory, format_inventory_for_prompt
-    from engine.narration_checks import run_post_narration_checks
-    from engine.analyst import execute_analyst_pipeline
-    from engine.memory_store import push_state_to_db, pull_state_from_db, advance_world_time
-    from engine.agenda_manager import tick_agendas
-except ImportError:
-    from context import (add_to_pinned, add_to_history,
-                         build_prompt, build_decision_prompt, get_active_character,
-                         save_session, load_session, unpin, SYSTEM_PROMPTS,
-                         _detect_tier, _update_seen_techniques, compile_system_prompt,
-                         record_narration_feedback, advance_chrono, should_surface_time,
-                         prepend_style_reference)
-    import engine_groq, engine_local
-    from universe_manager import mark_character_dead
-    from inventory import add_item, remove_item, ensure_state_inventory, format_inventory_for_prompt
-    from narration_checks import run_post_narration_checks
-    try:
-        from analyst import execute_analyst_pipeline
-    except ImportError:
-        execute_analyst_pipeline = None  # type: ignore
-    try:
-        from agenda_manager import tick_agendas
-    except ImportError:
-        tick_agendas = None  # type: ignore
-
-    try:
-        from memory_store import push_state_to_db, pull_state_from_db, advance_world_time
-    except ImportError:
-        push_state_to_db = None  # type: ignore
-        pull_state_from_db = None  # type: ignore
-        advance_world_time = None  # type: ignore
+                         prepend_style_reference, user_character_label_for_prompt)
+from engine import engine_groq, engine_local
+from engine.universe_manager import mark_character_dead
+from engine.inventory import add_item, remove_item, ensure_state_inventory, format_inventory_for_prompt
+from engine.narration_checks import run_post_narration_checks
+from engine.analyst import execute_analyst_pipeline
+from engine.memory_store import push_state_to_db, pull_state_from_db, advance_world_time
+from engine.agenda_manager import tick_agendas
+from engine.state_manager import StateManager
 
 
 def get_engine(context):
@@ -220,220 +194,290 @@ def _parse_quoted_target_payload(rest: str):
     return target, tail
 
 
-def process_turn(user_input, context):
-    """Processes a single turn and returns a structured UI object."""
-    state = context["state_manager"]
-    turn_events = []  # Captures math/impacts for the UI panels
-    ask, validate = get_engine(context)  # Runtime dispatch — respects context["mode"]
+
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+import json
+import re
+
+@dataclass
+class TurnContextState:
+    user_input: str
+    context: Dict[str, Any]
+    sampling: Optional[Dict[str, Any]] = None
+    turn_events: List[Dict[str, Any]] = field(default_factory=list)
+    diagnostics: Dict[str, Any] = field(default_factory=dict)
+    panels: List[Dict[str, Any]] = field(default_factory=list)
+    early_exit: bool = False
+    result: Optional[Dict[str, Any]] = None
     
-    if user_input.startswith("/"):
+    state: Any = None
+    ask: Any = None
+    validate: Any = None
+    turn_p_tokens: int = 0
+    turn_c_tokens: int = 0
+    
+    is_combat: bool = False
+    tech_name: str = ""
+    user_tech_summary: str = ""
+    verdict: str = "VALID"
+    tier: str = "downtime"
+    
+    npc_decisions_raw: str = ""
+    parsed_decisions: Any = None
+    npc_decisions: str = ""
+    narration_prompt: str = ""
+    final_output: str = ""
+    music_mood: str = "downtime"
+    status: str = "ACTIVE"
+    response: str = ""
+
+def _stage_preflight_commands(tc: TurnContextState):
+    if tc.user_input.startswith("/"):
         cmd_events = []
-        handle_command(user_input, context, cmd_events)
-        if cmd_events:
-            panels = list(cmd_events)
-        else:
-            panels = [{"type": "system", "text": "Command executed (no output)."}]
-        return {
-            "scene": context["scene"],
+        handle_command(tc.user_input, tc.context, cmd_events)
+        panels = list(cmd_events) if cmd_events else [{"type": "system", "text": "Command executed (no output)."}]
+        tc.result = {
+            "scene": tc.context["scene"],
             "panels": panels,
-            "characters": context["characters"],
-            "world_state": context["world_state"],
+            "characters": tc.context["characters"],
+            "world_state": tc.context["world_state"],
             "diagnostics": {
                 "command_mode": True,
-                "command_input": user_input,
-                "turn_count_before": context.get("turn_count", 0),
+                "command_input": tc.user_input,
+                "turn_count_before": tc.context.get("turn_count", 0),
             },
         }
+        _stage_sync_math(tc)
+        tc.early_exit = True
 
-    math_cfg = state.config.get("system_math", {})
+def _stage_combat_math(tc: TurnContextState):
+    math_cfg = tc.state.config.get("system_math", {})
     e_name = math_cfg.get("energy_stat", "MP")
 
-    # --- SAFE COMBAT MATH CHECK ---
-    is_combat, tech_name = is_combat_move(user_input, context)
+    is_combat, tech_name = is_combat_move(tc.user_input, tc.context)
+    tc.is_combat = is_combat
+    tc.tech_name = tech_name
+
     if is_combat:
-        active_char = get_active_character(context, context['user_character'])
+        active_char = get_active_character(tc.context, tc.context['user_character'])
         if active_char is None:
-            return {"error": f"Character '{context['user_character']}' not found in scene."}
+            tc.result = {"error": f"Character '{tc.context['user_character']}' not found in scene."}
+            tc.early_exit = True; return
             
         if not is_technique_allowed(tech_name, active_char):
-            return {"error": f"ACCESS DENIED. {active_char['name']} has not unlocked '{tech_name}'."}
+            tc.result = {"error": f"ACCESS DENIED. {active_char['name']} has not unlocked '{tech_name}'."}
+            tc.early_exit = True; return
 
-        cost, cd = calculate_tech_cost(tech_name, active_char, state.config)
-        cooldowns = active_char["state"]["cooldowns"]
-        stats = active_char["state"]["stats"]
+        cost, cd = calculate_tech_cost(tech_name, active_char, tc.state.config)
+        cooldowns = active_char["state"].setdefault("cooldowns", {})
+        stats = active_char["state"].setdefault("stats", {"energy": 0})
         current_statuses = active_char["state"].get("status_effects", {})
-        blockers =["stunned", "burnout", "paralyzed", "unconscious", "frozen", "incapacitated"]
-        active_blockers =[s for s in current_statuses if s.lower() in blockers]
+        blockers = ["stunned", "burnout", "paralyzed", "unconscious", "frozen", "incapacitated"]
+        active_blockers = [s for s in current_statuses if s.lower() in blockers]
 
         if active_blockers:
-            return {"error": f"ACCESS DENIED. {active_char['name']} is {active_blockers[0]} and cannot act."}
+            tc.result = {"error": f"ACCESS DENIED. {active_char['name']} is {active_blockers[0]} and cannot act."}
+            tc.early_exit = True; return
 
         if cooldowns.get(tech_name, 0) > 0:
-            return {"error": f"ACCESS DENIED. '{tech_name}' is on cooldown for {cooldowns[tech_name]} more turns."}
+            tc.result = {"error": f"ACCESS DENIED. '{tech_name}' is on cooldown for {cooldowns[tech_name]} more turns."}
+            tc.early_exit = True; return
             
         if stats["energy"] < cost:
-            return {"error": f"ACCESS DENIED. '{tech_name}' requires {cost} {e_name}. You only have {stats['energy']}."}
+            tc.result = {"error": f"ACCESS DENIED. '{tech_name}' requires {cost} {e_name}. You only have {stats['energy']}."}
+            tc.early_exit = True; return
             
-        # Valid! Deduct cost and apply cooldown
         stats["energy"] -= cost
         if cd > 0:
             cooldowns[tech_name] = cd
 
-    # --- INIT TOKEN TRACKERS ---
-    context.setdefault("total_prompt_tokens", 0)
-    context.setdefault("total_completion_tokens", 0)
-    turn_p_tokens = 0
-    turn_c_tokens = 0
+def _stage_llm_validation(tc: TurnContextState):
+    tc.context.setdefault("total_prompt_tokens", 0)
+    tc.context.setdefault("total_completion_tokens", 0)
 
-    user_char_val = get_active_character(context, context['user_character'])
+    user_char_val = get_active_character(tc.context, tc.context['user_character'])
     if user_char_val:
         user_techs = user_char_val.get("base_techniques",[]) + user_char_val.get("state", {}).get("unlocked_techniques",[])
-        user_tech_summary = ", ".join(user_techs) if user_techs else "Basic Melee"
+        tc.user_tech_summary = ", ".join(user_techs) if user_techs else "Basic Melee"
     else:
-        user_tech_summary = "None"
+        tc.user_tech_summary = "None"
         
-    world_rules_str = _build_validation_rules(state, context["scene"], user_input)
-    te = context.get("token_economy") or {}
+    world_rules_str = _build_validation_rules(tc.state, tc.context["scene"], tc.user_input)
+    te = tc.context.get("token_economy") or {}
 
     if te.get("skip_validation_llm"):
-        verdict, v_p, v_c, v_status = "VALID", 0, 0, ""
+        tc.verdict, v_p, v_c, _ = "VALID", 0, 0, ""
     else:
-        verdict, v_p, v_c, v_status = validate(
-            user_input,
+        tc.verdict, v_p, v_c, _ = tc.validate(
+            tc.user_input,
             world_rules_str,
-            context["scene"],
-            user_tech_summary,
-            context.get("user_character") or "",
+            tc.context["scene"],
+            tc.user_tech_summary,
+            tc.context.get("user_character") or "",
         )
-    turn_p_tokens += v_p
-    turn_c_tokens += v_c
+    tc.turn_p_tokens += v_p
+    tc.turn_c_tokens += v_c
 
-    # JIT modular brain: choose social vs combat protocol per turn.
-    tier = _detect_tier(user_input, context)
-    context["system"] = prepend_style_reference(
-        compile_system_prompt(tier, context["user_character"], te),
-        context.get("style_sample") or "",
+    tc.tier = _detect_tier(tc.user_input, tc.context)
+    tc.context["system"] = prepend_style_reference(
+        compile_system_prompt(tc.tier, user_character_label_for_prompt(tc.context), te),
+        tc.context.get("style_sample") or "",
     )
-    diagnostics = {
+
+    tc.diagnostics.update({
         "command_mode": False,
-        "user_input": user_input,
-        "tier": tier,
-        "validation_verdict": verdict,
+        "user_input": tc.user_input,
+        "tier": tc.tier,
+        "validation_verdict": tc.verdict,
         "validation_tokens": {"prompt": v_p, "completion": v_c},
-        "user_tech_summary": user_tech_summary,
-        "turn_count_before": context.get("turn_count", 0),
-        "system_prompt": context.get("system", ""),
+        "user_tech_summary": tc.user_tech_summary,
+        "turn_count_before": tc.context.get("turn_count", 0),
+        "system_prompt": tc.context.get("system", ""),
         "prompt_blocks": {},
         "token_economy": {
             "preset": te.get("preset"),
             "skip_validation_llm": bool(te.get("skip_validation_llm")),
             "compact_narration_system": bool(te.get("compact_narration_system")),
         },
-    }
+    })
+    if tc.sampling:
+        tc.diagnostics["sampling"] = dict(tc.sampling)
 
-    dec_max = te.get("decision_max_tokens")
-    dec_max_i = int(dec_max) if dec_max is not None else 768
-    nar_max = te.get("narration_max_tokens")
-    nar_max_i = int(nar_max) if nar_max is not None else None
-
-    inf = context.get("inference") or {}
-    api_key_ov = context.get("groq_api_key_override")
-
-    def _infer_temp(key, default):
-        v = inf.get(key)
-        try:
-            return float(v) if v is not None else default
-        except (TypeError, ValueError):
-            return default
-
+def _stage_llm_decision(tc: TurnContextState):
+    if "INVALID" in tc.verdict.upper():
+        return
+        
+    te = tc.context.get("token_economy") or {}
+    inf = tc.context.get("inference") or {}
+    api_key_ov = tc.context.get("groq_api_key_override")
+    dec_max_i = int(te.get("decision_max_tokens") or 768)
+    
     top_p_raw = inf.get("top_p")
-    try:
-        top_p_f = float(top_p_raw) if top_p_raw is not None else None
-    except (TypeError, ValueError):
-        top_p_f = None
-    model_raw = inf.get("model")
-    model_s = str(model_raw).strip() if model_raw else None
+    top_p_f = float(top_p_raw) if top_p_raw is not None else None
+    model_s = str(inf.get("model")).strip() if inf.get("model") else None
 
-    if "INVALID" in verdict.upper():
-        failure_prompt = build_prompt(context, user_input, tier=tier) + f"\n[INSTRUCTION]: The user's action is mechanically impossible. Narrate the attempt and failure only. Technical reason: {verdict}"
-        response, p, c, status = ask(
+    ask_kw = {}
+    if tc.sampling:
+        if tc.sampling.get("seed") is not None: ask_kw["seed"] = tc.sampling["seed"]
+        if tc.sampling.get("frequency_penalty") is not None: ask_kw["frequency_penalty"] = tc.sampling["frequency_penalty"]
+        if tc.sampling.get("presence_penalty") is not None: ask_kw["presence_penalty"] = tc.sampling["presence_penalty"]
+
+    decision_prompt = build_decision_prompt(tc.context, tc.user_input)
+    tc.diagnostics["decision_prompt"] = decision_prompt
+    
+    if decision_prompt.strip():
+        dec_temp = float(tc.sampling.get("decision_temperature") if tc.sampling and tc.sampling.get("decision_temperature") is not None else inf.get("decision_temperature", 0.15))
+        
+        raw, p, c, status = tc.ask(
+            decision_prompt,
+            SYSTEM_PROMPTS["decision"],
+            temperature=dec_temp,
+            max_tokens=dec_max_i,
+            top_p=top_p_f,
+            model=model_s,
+            api_key=api_key_ov,
+            **ask_kw,
+        )
+        tc.turn_p_tokens += p; tc.turn_c_tokens += c
+        tc.npc_decisions_raw = raw
+        
+        try:
+            parsed = clean_json_output(raw)
+            if not parsed: raise ValueError()
+            tc.parsed_decisions = parsed
+            tc.npc_decisions = json.dumps(parsed, indent=2)
+            
+            for npc_name, decision in parsed.items():
+                if npc_name == "environment_event": continue
+                npc_char = get_active_character(tc.context, npc_name)
+                if npc_char and "action" in decision:
+                    npc_is_combat, npc_tech = is_combat_move(decision["action"], tc.context)
+                    if npc_is_combat and npc_tech:
+                        cost, cd = calculate_tech_cost(npc_tech, npc_char, tc.state.config)
+                        npc_char["state"]["stats"]["energy"] -= cost
+                        if cd > 0:
+                            npc_char["state"]["cooldowns"][npc_tech] = cd
+        except:
+            tc.turn_events.append({"type": "system", "text": "SYSTEM WARNING: Decision Engine malformed. Defaulting to passive."})
+            tc.npc_decisions = "NPCs hold their positions and observe."
+    
+    tc.diagnostics["npc_decisions_raw"] = tc.npc_decisions_raw
+    tc.diagnostics["npc_decisions_parsed"] = tc.parsed_decisions
+
+def _stage_sync_math(tc: TurnContextState):
+    """
+    Syncs in-memory mechanical changes (energy deduction, command effects) to the DB 
+    BEFORE narration prompt generation, ensuring Ground Truth is up to date.
+    """
+    _mem_sid = (tc.context.get("memory_session_id") or "").strip()
+    mem_isolated = bool(tc.context.get("memory_isolated"))
+    turn_num = tc.context.get("turn_count", 0)
+    for char in tc.context["characters"]:
+        if push_state_to_db and not mem_isolated:
+            push_state_to_db(char, session_id=_mem_sid, turn_number=turn_num)
+
+
+def _stage_llm_narration(tc: TurnContextState):
+    te = tc.context.get("token_economy") or {}
+    inf = tc.context.get("inference") or {}
+    api_key_ov = tc.context.get("groq_api_key_override")
+    nar_max_i = int(te.get("narration_max_tokens") or 1024)
+    
+    top_p_f = float(inf.get("top_p")) if inf.get("top_p") is not None else None
+    model_s = str(inf.get("model")).strip() if inf.get("model") else None
+
+    ask_kw = {}
+    if tc.sampling:
+        if tc.sampling.get("seed") is not None: ask_kw["seed"] = tc.sampling["seed"]
+        if tc.sampling.get("frequency_penalty") is not None: ask_kw["frequency_penalty"] = tc.sampling["frequency_penalty"]
+        if tc.sampling.get("presence_penalty") is not None: ask_kw["presence_penalty"] = tc.sampling["presence_penalty"]
+
+    if "INVALID" in tc.verdict.upper():
+        failure_prompt = build_prompt(tc.context, tc.user_input, tier=tc.tier) + f"\n[INSTRUCTION]: The user's action is mechanically impossible. Narrate the attempt and failure only. Technical reason: {tc.verdict}"
+        fail_temp = float(tc.sampling.get("failure_temperature") if tc.sampling and tc.sampling.get("failure_temperature") is not None else inf.get("failure_temperature", 0.25))
+        
+        tc.response, p, c, tc.status = tc.ask(
             failure_prompt,
-            context["system"],
-            temperature=_infer_temp("failure_temperature", 0.25),
+            tc.context["system"],
+            temperature=fail_temp,
             max_tokens=nar_max_i,
             top_p=top_p_f,
             model=model_s,
             api_key=api_key_ov,
+            **ask_kw,
         )
-        turn_p_tokens += p; turn_c_tokens += c
-        npc_decisions = ""
-        npc_decisions_raw = ""
-        parsed_decisions = None
-        narration_prompt = failure_prompt
+        tc.turn_p_tokens += p; tc.turn_c_tokens += c
+        tc.narration_prompt = failure_prompt
     else:
-        decision_prompt = build_decision_prompt(context, user_input)
-        npc_decisions_raw = ""
-        parsed_decisions = None
-        npc_decisions = ""
-
-        # No NPCs in scene → decision engine has nothing to plan; skip an entire API call.
-        if decision_prompt.strip():
-            npc_decisions_raw, p, c, status = ask(
-                decision_prompt,
-                SYSTEM_PROMPTS["decision"],
-                temperature=_infer_temp("decision_temperature", 0.15),
-                max_tokens=dec_max_i,
-                top_p=top_p_f,
-                model=model_s,
-                api_key=api_key_ov,
-            )
-            turn_p_tokens += p; turn_c_tokens += c
-
-            parsed_decisions = clean_json_output(npc_decisions_raw)
-            if not parsed_decisions:
-                turn_events.append({"type": "system", "text": "SYSTEM WARNING: Decision Engine malformed. Defaulting to passive."})
-                npc_decisions = "NPCs hold their positions and observe."
-            else:
-                npc_decisions = json.dumps(parsed_decisions, indent=2)
-                for npc_name, decision in parsed_decisions.items():
-                    if npc_name == "environment_event": continue
-                    npc_char = get_active_character(context, npc_name)
-                    if npc_char and "action" in decision:
-                        npc_is_combat, npc_tech = is_combat_move(decision["action"], context)
-                        if npc_is_combat and npc_tech:
-                            cost, cd = calculate_tech_cost(npc_tech, npc_char, state.config)
-                            npc_char["state"]["stats"]["energy"] -= cost
-                            if cd > 0:
-                                npc_char["state"]["cooldowns"][npc_tech] = cd
-
         few_shot = None
         if not te.get("skip_narration_few_shot"):
-            few_shot = state.examples.get(tier)
-            if not few_shot and tier == "tier3":
-                few_shot = state.examples.get("downtime")
-        narration_prompt = build_prompt(context, user_input, npc_decisions=npc_decisions, tier=tier)
+            few_shot = tc.state.examples.get(tc.tier)
+            if not few_shot and tc.tier == "tier3":
+                few_shot = tc.state.examples.get("downtime")
+        tc.narration_prompt = build_prompt(tc.context, tc.user_input, npc_decisions=tc.npc_decisions, tier=tc.tier)
+        tc.diagnostics["injected_state"] = tc.context.get("_last_injected_state", {})
         
-        response, p, c, status = ask(
-            narration_prompt,
-            context["system"],
+        nar_temp = float(tc.sampling.get("narration_temperature") if tc.sampling and tc.sampling.get("narration_temperature") is not None else inf.get("narration_temperature", 0.35))
+        tc.response, p, c, tc.status = tc.ask(
+            tc.narration_prompt,
+            tc.context["system"],
             few_shot=few_shot,
-            temperature=_infer_temp("narration_temperature", 0.35),
+            temperature=nar_temp,
             max_tokens=nar_max_i,
             top_p=top_p_f,
             model=model_s,
             api_key=api_key_ov,
+            **ask_kw,
         )
-        turn_p_tokens += p; turn_c_tokens += c
+        tc.turn_p_tokens += p; tc.turn_c_tokens += c
 
-    diagnostics["decision_prompt"] = decision_prompt if "decision_prompt" in locals() else ""
-    diagnostics["npc_decisions_raw"] = npc_decisions_raw if "npc_decisions_raw" in locals() else ""
-    diagnostics["npc_decisions_parsed"] = parsed_decisions if "parsed_decisions" in locals() else None
-    diagnostics["narration_prompt"] = narration_prompt if "narration_prompt" in locals() else ""
-    diagnostics["raw_response"] = response
-    diagnostics["retrieval"] = context.get("_last_retrieval_debug", {})
-    diagnostics["dialogue_bank"] = context.get("_last_dialogue_bank_debug", {})
-    np = diagnostics["narration_prompt"]
-    diagnostics["prompt_blocks"] = {
+    tc.diagnostics["narration_prompt"] = tc.narration_prompt
+    tc.diagnostics["raw_response"] = tc.response
+    tc.diagnostics["retrieval"] = tc.context.get("_last_retrieval_debug", {})
+    tc.diagnostics["dialogue_bank"] = tc.context.get("_last_dialogue_bank_debug", {})
+    np = tc.narration_prompt
+    tc.diagnostics["prompt_blocks"] = {
         "context_manifest": _extract_tag_block(np, "context_manifest"),
         "world_context": _extract_tag_block(np, "world_context"),
         "logic_constraints": _extract_tag_block(np, "logic_constraints"),
@@ -448,177 +492,157 @@ def process_turn(user_input, context):
         "ensemble_examples": _extract_tag_block(np, "ensemble_examples"),
         "memory_context": _extract_tag_block(np, "memory_context"),
     }
-    diagnostics["memory_retrieval"] = context.get("_last_memory_retrieval_debug", {})
+    tc.diagnostics["memory_retrieval"] = tc.context.get("_last_memory_retrieval_debug", {})
 
-    # RAW OUTPUT LOGGING (Requested by USER)
     print("\n" + "="*50)
     print("--- [RAW AI RESPONSE] ---")
-    print(response)
+    print(tc.response)
     print("="*50 + "\n")
 
-    context["total_prompt_tokens"] += turn_p_tokens
-    context["total_completion_tokens"] += turn_c_tokens
-    diagnostics["token_totals_this_turn"] = {"prompt": turn_p_tokens, "completion": turn_c_tokens}
-    diagnostics["token_totals_session"] = {
-        "prompt": context["total_prompt_tokens"],
-        "completion": context["total_completion_tokens"],
+    tc.context["total_prompt_tokens"] += tc.turn_p_tokens
+    tc.context["total_completion_tokens"] += tc.turn_c_tokens
+    tc.diagnostics["token_totals_this_turn"] = {"prompt": tc.turn_p_tokens, "completion": tc.turn_c_tokens}
+    tc.diagnostics["token_totals_session"] = {
+        "prompt": tc.context["total_prompt_tokens"],
+        "completion": tc.context["total_completion_tokens"],
     }
 
-    # Regex Parsing
-    narration_match = re.search(r"<narration>(.*?)</narration>", response, re.DOTALL)
-    world_update_match = re.search(r"<world_update>(.*?)</world_update>", response, re.DOTALL)
-    scene_update_match = re.search(r"<scene_update>(.*?)</scene_update>", response, re.DOTALL)
-    music_mood_match = re.search(r"<music_mood>(.*?)</music_mood>", response, re.DOTALL)
+    # Be tolerant to minor XML-ish tag variations (<Narration>, whitespace, attributes).
+    narration_match = re.search(
+        r"<\s*narration\b[^>]*>(.*?)</\s*narration\s*>",
+        tc.response,
+        re.DOTALL | re.IGNORECASE,
+    )
+    world_update_match = re.search(
+        r"<\s*world_update\b[^>]*>(.*?)</\s*world_update\s*>",
+        tc.response,
+        re.DOTALL | re.IGNORECASE,
+    )
+    scene_update_match = re.search(
+        r"<\s*scene_update\b[^>]*>(.*?)</\s*scene_update\s*>",
+        tc.response,
+        re.DOTALL | re.IGNORECASE,
+    )
+    music_mood_match = re.search(
+        r"<\s*music_mood\b[^>]*>(.*?)</\s*music_mood\s*>",
+        tc.response,
+        re.DOTALL | re.IGNORECASE,
+    )
 
-    music_mood = music_mood_match.group(1).strip() if music_mood_match else "downtime"
+    tc.music_mood = music_mood_match.group(1).strip() if music_mood_match else "downtime"
 
     if scene_update_match:
         new_scene = scene_update_match.group(1).strip()
         if new_scene and new_scene.lower() != "none":
-            context["scene"] = new_scene
-            turn_events.append({"type": "system", "text": f"SCENE SHIFT: {new_scene}"})
+            tc.context["scene"] = new_scene
+            tc.turn_events.append({"type": "system", "text": f"SCENE SHIFT: {new_scene}"})
 
     if world_update_match:
         world_update_raw = world_update_match.group(1).strip()
         if world_update_raw and world_update_raw.lower() != "none":
-            context["world_state"] = (context["world_state"] + "\n" + world_update_raw).strip()
+            tc.context["world_state"] = (tc.context["world_state"] + "\n" + world_update_raw).strip()
             for update in re.split(r'[\n.]', world_update_raw):
                 if ":" in update:
                     parts = update.split(":", 1)
                     char_name = parts[0].strip()
                     new_condition = parts[1].strip()
                     if char_name and len(new_condition) > 1: 
-                        target_char = get_active_character(context, char_name)
-                        if target_char and new_condition not in target_char["state"]["conditions"]:
+                        target_char = get_active_character(tc.context, char_name)
+                        if target_char and new_condition not in target_char["state"].setdefault("conditions", []):
                             target_char["state"]["conditions"].append(new_condition)
-    
-    context["turn_count"] += 1
-    diagnostics["turn_count_after"] = context["turn_count"]
 
-    sys_command_matches = re.findall(r"\[SYS_COMMAND:\s*(.*?)\]", response)
-    rogue_matches = re.findall(r"(/(?:damage|heal|spawn|condition|dead)\s+[0-9a-zA-Z_: \-]+)", response)
+    tc.context["turn_count"] += 1
+    tc.diagnostics["turn_count_after"] = tc.context["turn_count"]
+
+    sys_command_matches = re.findall(r"\[SYS_COMMAND:\s*(.*?)\]", tc.response)
+    rogue_matches = re.findall(r"(/(?:damage|heal|spawn|condition|dead)\s+[0-9a-zA-Z_: \-]+)", tc.response)
     all_commands = list(set(sys_command_matches + rogue_matches))
     
     if all_commands:
         for cmd in all_commands:
             clean_cmd = cmd.strip(' .,"\'')
-            
-            # FILTER: Ignore 0 damage commands
             if clean_cmd.startswith("/damage") and " 0 " in clean_cmd:
                 continue
-                
-            handle_command(clean_cmd, context, turn_events)
+            handle_command(clean_cmd, tc.context, tc.turn_events)
 
-    final_output = narration_match.group(1).strip() if narration_match else "(No narration block returned.)"
-    final_output = re.sub(r"\[SYS_COMMAND:\s*.*?\]", "", final_output)
-    final_output = re.sub(r"/(?:damage|heal|spawn|condition|dead)\s+[^\n<\[]+", "", final_output).strip()
+    tc.final_output = narration_match.group(1).strip() if narration_match else "(No narration block returned.)"
+    tc.final_output = re.sub(r"\[SYS_COMMAND:\s*.*?\]", "", tc.final_output)
+    tc.final_output = re.sub(r"/(?:damage|heal|spawn|condition|dead)\s+[^\n<\[]+", "", tc.final_output).strip()
 
-    if final_output and not (context.get("style_sample") or "").strip():
-        _sents = re.split(r"(?<=[.!?])\s+", final_output.strip())
-        context["style_sample"] = " ".join(_sents[:3]).strip()[:1200]
+    if tc.final_output and not (tc.context.get("style_sample") or "").strip():
+        _sents = re.split(r"(?<=[.!?])\s+", tc.final_output.strip())
+        tc.context["style_sample"] = " ".join(_sents[:3]).strip()[:1200]
 
-    rtc_checks = state.config.get("system_runtime", {}).get("post_narration_checks", {})
-    truth = run_post_narration_checks(final_output, context["characters"], rtc_checks)
-    diagnostics["truth_checks"] = truth
+def _stage_post_turn_sync(tc: TurnContextState):
+    rtc_checks = tc.state.config.get("system_runtime", {}).get("post_narration_checks", {})
+    truth = run_post_narration_checks(tc.final_output, tc.context["characters"], rtc_checks)
+    tc.diagnostics["truth_checks"] = truth
 
-    # --- UI PANEL SLICER ---
-    panels = [{"type": "user_action", "text": f"{context['user_character']}: {user_input}"}]
+    tc.panels = [{"type": "user_action", "text": f"{user_character_label_for_prompt(tc.context)}: {tc.user_input}"}]
     
-    for paragraph in final_output.split('\n'):
+    for paragraph in tc.final_output.split('\n'):
         paragraph = paragraph.strip()
         paragraph = re.sub(r"^BEAT\s*\d+:\s*", "", paragraph)
         if not paragraph: continue
         
         dialogue_match = re.match(r"^([^:]+):\s*\"(.*)\"$", paragraph)
         if dialogue_match:
-            panels.append({"type": "dialogue", "speaker": dialogue_match.group(1).strip(), "text": dialogue_match.group(2).strip()})
+            tc.panels.append({"type": "dialogue", "speaker": dialogue_match.group(1).strip(), "text": dialogue_match.group(2).strip()})
         else:
-            panels.append({"type": "narration", "text": paragraph})
+            tc.panels.append({"type": "narration", "text": paragraph})
 
-    # Attach all the math/damage events to the bottom of the panels
-    panels.extend(turn_events)
+    tc.panels.extend(tc.turn_events)
 
     if truth.get("enabled") and not truth.get("ok"):
-        bits = []
-        for v in truth.get("violations", []):
-            bits.append(f"{v.get('character', '?')}: matched {v.get('match', '')!r} (state disallows this weapon class)")
-        panels.append({"type": "system", "text": "⚠ GROUNDING CHECK: " + " | ".join(bits)})
+        bits = [f"{v.get('character', '?')}: matched {v.get('match', '')!r} (state disallows this weapon class)" for v in truth.get("violations", [])]
+        tc.panels.append({"type": "system", "text": "⚠ GROUNDING CHECK: " + " | ".join(bits)})
 
-    _update_seen_techniques(user_input, context)
-    add_to_history(context, user_input)
-    add_to_history(context, final_output)
+    _update_seen_techniques(tc.user_input, tc.context)
+    add_to_history(tc.context, tc.user_input)
+    add_to_history(tc.context, tc.final_output)
 
-    # --- EVENT LOG: Track progression events ---
-    event_log = context.setdefault("event_log", [])
-    turn_num = context["turn_count"]
+    event_log = tc.context.setdefault("event_log", [])
+    turn_num = tc.context["turn_count"]
     
-    # Log technique usage
-    if is_combat:
+    if tc.is_combat:
         event_log.append({
-            "turn": turn_num,
-            "type": "technique_used",
-            "character": context["user_character"],
-            "detail": tech_name,
-            "timestamp": __import__("datetime").datetime.now().isoformat()
+            "turn": turn_num, "type": "technique_used", "character": tc.context["user_character"],
+            "detail": tc.tech_name, "timestamp": __import__("datetime").datetime.now().isoformat()
         })
     
-    # Log significant turn events (damage, defeats, spawns)
-    for evt in turn_events:
+    for evt in tc.turn_events:
         if evt.get("type") == "impact":
-            event_log.append({
-                "turn": turn_num,
-                "type": "combat_impact",
-                "detail": evt["text"],
-                "timestamp": __import__("datetime").datetime.now().isoformat()
-            })
+            event_log.append({"turn": turn_num, "type": "combat_impact", "detail": evt["text"], "timestamp": __import__("datetime").datetime.now().isoformat()})
         elif evt.get("type") == "system" and "SUMMONED" in evt.get("text", ""):
-            event_log.append({
-                "turn": turn_num,
-                "type": "spawn",
-                "detail": evt["text"],
-                "timestamp": __import__("datetime").datetime.now().isoformat()
-            })
+            event_log.append({"turn": turn_num, "type": "spawn", "detail": evt["text"], "timestamp": __import__("datetime").datetime.now().isoformat()})
 
     if truth.get("enabled") and not truth.get("ok"):
         ts = __import__("datetime").datetime.now().isoformat()
         for v in truth.get("violations", []):
-            event_log.append({
-                "turn": turn_num,
-                "type": "truth_violation",
-                "detail": f"{v.get('type', 'check')} · {v.get('character', '?')}: {v.get('match', '')}",
-                "timestamp": ts,
-            })
+            event_log.append({"turn": turn_num, "type": "truth_violation", "detail": f"{v.get('type', 'check')} · {v.get('character', '?')}: {v.get('match', '')}", "timestamp": ts})
 
-    # Cap event log at 500 entries
-    context["event_log"] = event_log[-500:]
+    tc.context["event_log"] = event_log[-500:]
 
-    _mem_sid = (context.get("memory_session_id") or "").strip()
-    _wname = getattr(state, "world_name", "") or "unknown"
-    if execute_analyst_pipeline and _mem_sid:
-        ask_fn, _val_fn = get_engine(context)
-        # The Analyst expects the message it's analyzing to be a combination of the user's action and the narrator's output.
-        combined_message = f"User: {user_input}\nNarrator: {final_output}"
+    _mem_sid = (tc.context.get("memory_session_id") or "").strip()
+    mem_isolated = bool(tc.context.get("memory_isolated"))
+    if execute_analyst_pipeline and _mem_sid and not mem_isolated:
+        combined_message = f"User: {tc.user_input}\nNarrator: {tc.final_output}"
+        try:
+            tc.diagnostics["analyst_pipeline"] = execute_analyst_pipeline(combined_message, tc.context, tc.ask)
+        except Exception as e:
+            tc.diagnostics["analyst_pipeline"] = {"error": str(e)}
         
-        diagnostics["analyst_pipeline"] = execute_analyst_pipeline(
-            combined_message,
-            context,
-            ask_fn
-        )
-        
-        # Run World Tick for NPCs
         if tick_agendas:
-            diagnostics["agenda_tick"] = tick_agendas(_mem_sid, context, ask_fn)
+            tc.diagnostics["agenda_tick"] = tick_agendas(_mem_sid, tc.context, tc.ask)
         else:
-            diagnostics["agenda_tick"] = []
-            
+            tc.diagnostics["agenda_tick"] = []
     else:
-        diagnostics["analyst_pipeline"] = {"skipped": True}
-        diagnostics["agenda_tick"] = []
+        tc.diagnostics["analyst_pipeline"] = {"skipped": True}
+        tc.diagnostics["agenda_tick"] = []
 
-    # TICK EFFECTS
-    for char in context["characters"]:
-        if pull_state_from_db:
-            pull_state_from_db(char)
+    for char in tc.context["characters"]:
+        # Do not pull_state_from_db here without merging, it overwrites combat math!
+        # Since we are authoritative, we just process ticks and push.
             
         cds = char["state"].get("cooldowns", {})
         for tech in list(cds.keys()):
@@ -629,54 +653,100 @@ def process_turn(user_input, context):
         for effect in list(statuses.keys()):
             dot_effects = {"bleeding": 5, "poisoned": 10, "burning": 15}
             if effect.lower() in dot_effects:
-                dmg = dot_effects[effect.lower()]
-                char["state"]["stats"]["hp"] -= dmg
+                char["state"]["stats"]["hp"] -= dot_effects[effect.lower()]
             statuses[effect] -= 1
             if statuses[effect] <= 0: del statuses[effect]
         
-        if push_state_to_db:
-            push_state_to_db(char, session_id=_mem_sid, turn_number=context.get("turn_count"))
+        if push_state_to_db and not mem_isolated:
+            push_state_to_db(char, session_id=_mem_sid, turn_number=tc.context.get("turn_count"))
 
-    # Sync World Time
-    if advance_world_time:
-        advance_world_time(1) # 1 tick per turn
+    if advance_world_time: advance_world_time(1)
 
-    context["_feedback_snapshot"] = {
-        "user_input": user_input,
-        "narration_text": final_output,
-    }
+    tc.context["_feedback_snapshot"] = {"user_input": tc.user_input, "narration_text": tc.final_output}
 
-    # Deterministic chrono tick after a completed turn.
-    before_time = dict(context.get("chrono") or {})
-    after_time = advance_chrono(context, turns=1)
-    use_time = should_surface_time(user_input, npc_decisions if "npc_decisions" in locals() else "", final_output)
-    diagnostics["chrono"] = {
-        "used_in_turn": use_time,
-        "before": before_time,
-        "after": dict(after_time or {}),
-    }
+    before_time = dict(tc.context.get("chrono") or {})
+    after_time = advance_chrono(tc.context, turns=1)
+    use_time = should_surface_time(tc.user_input, tc.npc_decisions, tc.final_output)
+    tc.diagnostics["chrono"] = {"used_in_turn": use_time, "before": before_time, "after": dict(after_time or {})}
+    
     if use_time:
         hh = int((after_time or {}).get("minutes", 0)) // 60
         mm = int((after_time or {}).get("minutes", 0)) % 60
-        turn_events.append({"type": "system", "text": f"Clock: Day {(after_time or {}).get('day', 1)} · {hh:02d}:{mm:02d}"})
+        tc.turn_events.append({"type": "system", "text": f"Clock: Day {(after_time or {}).get('day', 1)} · {hh:02d}:{mm:02d}"})
 
-    # Send state to UI
-    return {
-        "scene": context["scene"],
-        "panels": panels,
-        "narration_text": final_output,
-        "characters": context["characters"],
-        "world_state": context["world_state"],
-        "music_mood": music_mood,
-        "api_status": status if status else "ACTIVE",
-        "tokens": f"{turn_p_tokens} P / {turn_c_tokens} C",
-        "turn_count": context["turn_count"],
-        "event_log": context.get("event_log", []),
-        "diagnostics": diagnostics,
-        "chrono": context.get("chrono", {}),
-        "global_inventory": context.get("global_inventory", []),
+    tc.result = {
+        "scene": tc.context["scene"],
+        "panels": tc.panels,
+        "narration_text": tc.final_output,
+        "characters": tc.context["characters"],
+        "world_state": tc.context["world_state"],
+        "music_mood": tc.music_mood,
+        "api_status": tc.status if tc.status else "ACTIVE",
+        "tokens": f"{tc.turn_p_tokens} P / {tc.turn_c_tokens} C",
+        "turn_count": tc.context["turn_count"],
+        "event_log": tc.context.get("event_log", []),
+        "diagnostics": tc.diagnostics,
+        "chrono": tc.context.get("chrono", {}),
+        "global_inventory": tc.context.get("global_inventory", []),
     }
 
+def process_turn(user_input, context, sampling=None):
+    state = context.get("state_manager")
+    if state is None or not hasattr(state, "config"):
+        world_hint = getattr(state, "world_name", None) if hasattr(state, "world_name") else None
+        if not world_hint and isinstance(state, str) and state.strip():
+            s = state.strip().lower()
+            if s in {"jjk", "standalone", "testing"}: world_hint = s
+        if not world_hint:
+            world_hint = "standalone" if bool(context.get("standalone")) else "jjk"
+        if StateManager is None:
+            return {"error": "State manager unavailable for turn processing."}
+        state = StateManager(world_name=world_hint)
+        if bool(context.get("standalone")):
+            state.world_rules = {}
+        context["state_manager"] = state
+
+    ask, validate = get_engine(context)
+    
+    tc = TurnContextState(
+        user_input=user_input,
+        context=context,
+        sampling=sampling if isinstance(sampling, dict) else None,
+        state=state,
+        ask=ask,
+        validate=validate
+    )
+
+    try:
+        _stage_preflight_commands(tc)
+        if tc.early_exit: return tc.result
+        
+        _stage_combat_math(tc)
+        if tc.early_exit: return tc.result
+        
+        _stage_llm_validation(tc)
+        if tc.early_exit: return tc.result
+        
+        _stage_llm_decision(tc)
+        if tc.early_exit: return tc.result
+        
+        _stage_sync_math(tc)
+        if tc.early_exit: return tc.result
+
+        
+        _stage_llm_narration(tc)
+        if tc.early_exit: return tc.result
+        
+        _stage_post_turn_sync(tc)
+        
+        return tc.result
+        
+    except Exception as e:
+        import traceback
+        return {
+            "error": f"Pipeline stage failed: {str(e)}",
+            "diagnostics": {"traceback": traceback.format_exc()}
+        }
 
 def handle_command(cmd_input, context, turn_events=None):
     """Processes commands and optionally appends UI events"""

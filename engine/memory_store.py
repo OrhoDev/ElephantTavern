@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
-DB_PATH = ROOT / "saves" / "elephantavern.db"
+DB_PATH = ROOT / "saves" / "engine.db"
 
 _schema_ready = False
 
@@ -162,7 +162,7 @@ def ensure_schema() -> None:
             );
 
             -- Sessions
-            CREATE TABLE IF NOT EXISTS sessions (
+            CREATE TABLE IF NOT EXISTS memory_sessions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 world_id INTEGER,
                 started_at INTEGER,
@@ -315,6 +315,30 @@ def get_entity_id_by_name(name: str) -> Optional[int]:
     finally:
         conn.close()
 
+def get_entity_voice(entity_id: int) -> Optional[Dict[str, Any]]:
+    ensure_schema()
+    conn = _connect()
+    try:
+        row = conn.execute("SELECT * FROM voices WHERE entity_id = ?", (entity_id,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+def get_entity_memos(entity_id: int) -> List[Dict[str, Any]]:
+    ensure_schema()
+    conn = _connect()
+    try:
+        cur = conn.execute(
+            """SELECT m.*, e.name as object_name 
+               FROM relationship_memos m 
+               JOIN entities e ON m.object_id = e.id 
+               WHERE m.subject_id = ?""", 
+            (entity_id,)
+        )
+        return [dict(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+
 def log_event(session_id: int, turn_number: int, event_type: str, content: str, extractions: Optional[Dict] = None, injected_state: Optional[Dict] = None):
     ensure_schema()
     conn = _connect()
@@ -346,9 +370,54 @@ def log_event(session_id: int, turn_number: int, event_type: str, content: str, 
 
 def insert_episodic(session_id: str, content: str, turn_number: int, keywords: str = "", character_id: str = "", embedding_json: Optional[str] = None) -> int:
     # Map to events table
-    # session_id in old system was a string (UUID), in new system we might need an integer ID. 
+    # session_id in old system was a string (UUID), in new system we might need an integer ID.
     # For now, we'll try to cast or use it as is if SQLite allows.
     return log_event(session_id, turn_number, 'action', content)
+
+
+def count_episodic_for_session(session_id: str) -> int:
+    """How many episodic rows exist for this memory session id (maps to `events`)."""
+    sid = (session_id or "").strip()
+    if not sid:
+        return 0
+    ensure_schema()
+    conn = _connect()
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM events WHERE session_id = ?",
+            (sid,),
+        ).fetchone()
+        return int(row["n"] if row is not None else 0)
+    finally:
+        conn.close()
+
+
+def backfill_episodic_from_event_log(session_id: str, event_log: Any) -> None:
+    """
+    Populate episodic/event rows from a restored session `event_log` so retrieval has history
+    after loading an older save that predates DB-backed episodic rows.
+    """
+    sid = (session_id or "").strip()
+    if not sid or not isinstance(event_log, list):
+        return
+    for item in event_log:
+        if not isinstance(item, dict):
+            continue
+        try:
+            turn = int(item.get("turn") or 0)
+        except (TypeError, ValueError):
+            turn = 0
+        typ = str(item.get("type") or "event").strip() or "event"
+        detail = str(item.get("detail") or item.get("text") or "").strip()
+        char = str(item.get("character") or "").strip()
+        parts = [p for p in (typ, char, detail) if p]
+        content = " · ".join(parts)[:2000].strip()
+        if not content:
+            continue
+        try:
+            insert_episodic(sid, content, turn, keywords=typ[:120])
+        except Exception:
+            continue
 
 def insert_semantic(session_id: str, subject: str, predicate: str, object_val: str, turn_number: int, keywords: str = "", embedding_json: Optional[str] = None) -> int:
     # Heuristic: try to find or create entity for subject

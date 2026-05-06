@@ -19,11 +19,12 @@ function scoreCharacterMru(savedSessions, worldId, charKey, charName) {
     return score;
 }
 
-function portraitUrlFor(entry) {
-    const worldId = String(entry?.world_id || '').trim();
-    const charKey = String(entry?.char_key || entry?.char_id || '').trim();
-    if (!worldId || !charKey) return '';
-    return `/api/studio/portrait?world_id=${encodeURIComponent(worldId)}&char_id=${encodeURIComponent(charKey)}`;
+function portraitUrlFor(entry, apiBase) {
+    const raw = String(entry?.portrait || '').trim();
+    if (!raw) return '';
+    if (raw.startsWith('data:') || /^https?:\/\//i.test(raw)) return raw;
+    const base = String(apiBase || '').replace(/\/$/, '');
+    return `${base}${raw.startsWith('/') ? raw : `/${raw}`}`;
 }
 
 function charLabel(entry) {
@@ -48,7 +49,6 @@ export default function DeploymentPanel({
     const [selectedPc, setSelectedPc] = useState(null);
     const [selectedNpcs, setSelectedNpcs] = useState([]);
 
-    const [selectedWorldId, setSelectedWorldId] = useState('standalone');
     const [personaQuery, setPersonaQuery] = useState('');
     const [selectedPersonaId, setSelectedPersonaId] = useState(null);
     const [personaOptions, setPersonaOptions] = useState([]);
@@ -69,7 +69,6 @@ export default function DeploymentPanel({
         setPersonaQuery('');
         setSelectedPc(null);
         setSelectedNpcs([]);
-        setSelectedWorldId('standalone');
         setSelectedPersonaId(null);
         setUsePersonaInWorld(false);
     }, [mode, world?.id, persona?.char_key, persona?.world_id]);
@@ -124,7 +123,17 @@ export default function DeploymentPanel({
     }, [allCharsInWorld, npcQuery, selectedPc]);
 
     const worlds = catalog?.worlds || [];
-    const selectedWorld = selectedWorldId === 'standalone' ? null : worlds.find((w) => w.id === selectedWorldId) || null;
+    /** Canonical studio source for Character DM — from the shelf card only, never user-picked here. */
+    const characterDmSourceWorldId = useMemo(() => {
+        const wid = String(persona?.world_id || '').trim().toLowerCase();
+        return wid || 'standalone';
+    }, [persona?.world_id]);
+
+    const characterDmSourceWorldLabel = useMemo(() => {
+        if (!characterDmSourceWorldId || characterDmSourceWorldId === 'standalone') return 'Studio library';
+        const w = worlds.find((x) => String(x.id || '').toLowerCase() === characterDmSourceWorldId);
+        return w?.display_name || characterDmSourceWorldId;
+    }, [characterDmSourceWorldId, worlds]);
 
     const filteredPersonas = useMemo(() => {
         const q = personaQuery.trim().toLowerCase();
@@ -146,7 +155,7 @@ export default function DeploymentPanel({
               ? `Playing as ${selectedPc.name} · solo`
               : `Choose your PC`;
 
-    const personaSummary = `${charLabel(persona)} · ${selectedWorld ? selectedWorld.display_name : 'Standalone'} · ${selectedPersona ? selectedPersona.name : 'No persona'}`;
+    const personaSummary = `${charLabel(persona)} · ${characterDmSourceWorldLabel} · ${selectedPersona ? selectedPersona.name : 'You'}`;
 
     const startWorldSession = () => {
         if (!selectedPc) return;
@@ -161,14 +170,26 @@ export default function DeploymentPanel({
         onClose();
     };
 
-    const startCharacterSession = () => {
-        const worldId = selectedWorld ? String(selectedWorld.id || '').toLowerCase() : 'standalone';
+    const startCharacterSession = async () => {
+        const sourceWorldId = characterDmSourceWorldId;
+        const sourceTargetKey = String(persona?.char_key || persona?.char_id || persona?.name || '')
+            .trim()
+            .toLowerCase();
+        const selectedPersonaKey = String(selectedPersona?.char_id || '').trim().toLowerCase();
+        const targetKey = sourceTargetKey;
+        if (!targetKey) return;
+        // Character DM: target character is always the counterpart NPC.
+        // Player identity is optional persona; otherwise generic "You".
+        const playerKey = selectedPersonaKey || 'you';
         onLaunchInit({
-            world: worldId,
-            standalone: worldId === 'standalone',
-            user_character: String(persona?.char_key || persona?.name || '').toLowerCase(),
+            world: sourceWorldId,
+            user_character: playerKey,
             characters: [],
-            persona_id: selectedPersona ? String(selectedPersona.char_id || '') : null,
+            persona_id: selectedPersonaKey || null,
+            chat_mode: 'character_dm',
+            target_character_id: targetKey,
+            target_world_id: sourceWorldId,
+            standalone: true,
             scene: 'Open scene',
             skipRosterCheck: true,
         });
@@ -177,13 +198,18 @@ export default function DeploymentPanel({
 
     return (
         <div className="et-home-deploy-overlay" role="dialog" aria-modal="true">
-            <GhostButton type="button" className="et-home-deploy-backdrop" onClick={onClose} />
+            <button
+                type="button"
+                className="et-home-deploy-backdrop"
+                onClick={onClose}
+                aria-label="Close"
+            />
             <div className={`et-home-deploy-panel et-home-deploy-panel--${mode}`}>
                 <div className="et-home-deploy-head">
                     <h2 className="et-home-deploy-title">
                         {mode === 'world' ? world?.display_name || world?.id || 'World' : charLabel(persona)}
                     </h2>
-                    <span className="et-home-deploy-step">{step} / 2</span>
+                    <span className="et-home-deploy-step">{mode === 'persona' ? '1 / 1' : `${step} / 2`}</span>
                     <GhostButton type="button" className="et-home-deploy-close" onClick={onClose}>
                         ×
                     </GhostButton>
@@ -291,6 +317,13 @@ export default function DeploymentPanel({
                                     <div className="et-home-deploy-npc-list">
                                         {filteredNpc.map((c) => {
                                             const active = selectedNpcs.some((n) => n.char_key === c.char_key);
+                                            const avSrc = portraitUrlFor(c, apiBase);
+                                            const avInitials = String(c.name || c.char_key || '?')
+                                                .split(/\s+/)
+                                                .map((x) => x[0])
+                                                .join('')
+                                                .slice(0, 2)
+                                                .toUpperCase();
                                             return (
                                                 <GhostButton
                                                     key={`${c.world_id}:${c.char_key}`}
@@ -306,14 +339,20 @@ export default function DeploymentPanel({
                                                     }
                                                 >
                                                     <span className="et-home-deploy-avatar-wrap">
-                                                        <img
-                                                            src={portraitUrlFor(c)}
-                                                            alt=""
-                                                            className="et-home-deploy-avatar"
-                                                            onError={(e) => {
-                                                                e.currentTarget.style.display = 'none';
-                                                            }}
-                                                        />
+                                                        {avSrc ? (
+                                                            <img
+                                                                src={avSrc}
+                                                                alt=""
+                                                                className="et-home-deploy-avatar"
+                                                                onError={(e) => {
+                                                                    e.currentTarget.style.display = 'none';
+                                                                }}
+                                                            />
+                                                        ) : (
+                                                            <span className="et-home-deploy-avatar et-home-deploy-avatar--mono" aria-hidden>
+                                                                {avInitials}
+                                                            </span>
+                                                        )}
                                                     </span>
                                                     <span className="et-home-deploy-npc-name">{c.name}</span>
                                                     <span className={`et-home-deploy-check ${active ? 'is-on' : ''}`} />
@@ -346,111 +385,77 @@ export default function DeploymentPanel({
                     </div>
                 ) : (
                     <div className="et-home-deploy-sections">
-                        {step === 1 ? (
-                            <section className="et-home-deploy-section">
-                                <h3 className="et-home-deploy-section__label">Step 1 — Select world</h3>
-                                <div className="et-home-deploy-worlds-scroll">
-                                    <div className="et-home-deploy-worlds-row">
-                                        <HomeCardButton
-                                            type="button"
-                                            className={`et-home-card et-home-card--world et-home-deploy-world-card et-home-deploy-world-card--standalone ${selectedWorldId === 'standalone' ? 'is-selected' : ''}`}
-                                            onMouseDown={(e) => e.preventDefault()}
-                                            onClick={() => setSelectedWorldId('standalone')}
-                                        >
-                                            <span className="et-home-card__title">Start fresh</span>
-                                            <span className="et-home-card__meta">World builds itself from conversation</span>
-                                        </HomeCardButton>
-                                        {worlds.map((w) => (
-                                            <HomeCardButton
-                                                key={w.id}
-                                                type="button"
-                                                className={`et-home-card et-home-card--world et-home-deploy-world-card ${selectedWorldId === w.id ? 'is-selected' : ''}`}
-                                                onMouseDown={(e) => e.preventDefault()}
-                                                onClick={() =>
-                                                    setSelectedWorldId((prev) => (prev === w.id ? 'standalone' : w.id))
-                                                }
-                                            >
-                                                <span className="et-home-card__title">{w.display_name}</span>
-                                                <span className="et-home-card__meta">{w.entity_count || 0} characters</span>
-                                            </HomeCardButton>
-                                        ))}
-                                    </div>
-                                </div>
-                                <div className="et-home-deploy-summary">{personaSummary}</div>
-                                <div className="et-home-deploy-actions">
-                                    <GhostButton type="button" onClick={onClose}>
-                                        Cancel
-                                    </GhostButton>
-                                    <PrimaryButton type="button" onClick={() => setStep(2)}>
-                                        Next
-                                    </PrimaryButton>
-                                </div>
-                            </section>
-                        ) : (
-                            <section className="et-home-deploy-section">
-                                <h3 className="et-home-deploy-section__label">Step 2 — Select persona (optional)</h3>
-                                {personaOptions.length ? (
-                                    <>
-                                        <input
-                                            type="text"
-                                            className="et-home-deploy-search"
-                                            placeholder="Search persona..."
-                                            value={personaQuery}
-                                            onChange={(e) => setPersonaQuery(e.target.value)}
-                                        />
-                                        <div className="et-home-deploy-grid-scroll">
-                                            <div className="et-home-deploy-grid">
-                                                {filteredPersonas.map((p) => {
-                                                    const active = String(selectedPersonaId || '') === String(p.char_id || '');
-                                                    return (
-                                                        <HomeCardButton
-                                                            key={`${p.world_id}:${p.char_id}`}
-                                                            type="button"
-                                                            className={`et-home-card et-home-card--persona et-home-deploy-pc-card ${active ? 'is-selected' : ''}`}
-                                                            onMouseDown={(e) => e.preventDefault()}
-                                                            onClick={() =>
-                                                                setSelectedPersonaId((prev) =>
-                                                                    String(prev || '') === String(p.char_id || '')
-                                                                        ? null
-                                                                        : String(p.char_id || ''),
-                                                                )
-                                                            }
-                                                        >
-                                                            {active ? <span className="et-home-deploy-chip">YOU</span> : null}
-                                                            <span className="et-home-card__title">{p.name}</span>
-                                                            <span className="et-home-card__sub">{p.char_id}</span>
-                                                        </HomeCardButton>
-                                                    );
-                                                })}
-                                            </div>
+                        <section className="et-home-deploy-section">
+                            <h3 className="et-home-deploy-section__label">
+                                Voice you play — optional persona
+                                <span className="et-home-deploy-section__aside">Source: {characterDmSourceWorldLabel}</span>
+                            </h3>
+                            <p className="et-home-deploy-hint et-home-deploy-character-dm-explainer">
+                                This is a direct chat with <strong>{charLabel(persona)}</strong>. For a full world run with
+                                multiple characters, launch from <strong>Worlds</strong> instead.
+                            </p>
+                            {personaOptions.length ? (
+                                <>
+                                    <input
+                                        type="text"
+                                        className="et-home-deploy-search"
+                                        placeholder="Search persona..."
+                                        value={personaQuery}
+                                        onChange={(e) => setPersonaQuery(e.target.value)}
+                                    />
+                                    <div className="et-home-deploy-grid-scroll">
+                                        <div className="et-home-deploy-grid">
+                                            {filteredPersonas.map((p) => {
+                                                const active =
+                                                    String(selectedPersonaId || '') === String(p.char_id || '');
+                                                return (
+                                                    <HomeCardButton
+                                                        key={`${p.world_id}:${p.char_id}`}
+                                                        type="button"
+                                                        className={`et-home-card et-home-card--persona et-home-deploy-pc-card ${active ? 'is-selected' : ''}`}
+                                                        onMouseDown={(e) => e.preventDefault()}
+                                                        onClick={() =>
+                                                            setSelectedPersonaId((prev) =>
+                                                                String(prev || '') === String(p.char_id || '')
+                                                                    ? null
+                                                                    : String(p.char_id || ''),
+                                                            )
+                                                        }
+                                                    >
+                                                        {active ? <span className="et-home-deploy-chip">YOU</span> : null}
+                                                        <span className="et-home-card__title">{p.name}</span>
+                                                        <span className="et-home-card__sub">{p.char_id}</span>
+                                                    </HomeCardButton>
+                                                );
+                                            })}
                                         </div>
-                                    </>
-                                ) : (
-                                    <div className="et-home-deploy-empty-state">
-                                        <p>No personas yet. Create one in Studio.</p>
-                                        <GhostButton
-                                            type="button"
-                                            className="et-home-deploy-studio-link"
-                                            onClick={() => {
-                                                onCreatePersona?.();
-                                                onClose();
-                                            }}
-                                        >
-                                            Create persona in Studio →
-                                        </GhostButton>
                                     </div>
-                                )}
-                                <div className="et-home-deploy-summary">{personaSummary}</div>
-                                <div className="et-home-deploy-actions">
-                                    <GhostButton type="button" onClick={() => setStep(1)}>
-                                        Back
+                                </>
+                            ) : (
+                                <div className="et-home-deploy-empty-state">
+                                    <p>No personas yet. Create one in Studio.</p>
+                                    <GhostButton
+                                        type="button"
+                                        className="et-home-deploy-studio-link"
+                                        onClick={() => {
+                                            onCreatePersona?.();
+                                            onClose();
+                                        }}
+                                    >
+                                        Create persona in Studio →
                                     </GhostButton>
-                                    <PrimaryButton type="button" onClick={startCharacterSession}>
-                                        Start session
-                                    </PrimaryButton>
                                 </div>
-                            </section>
-                        )}
+                            )}
+                            <div className="et-home-deploy-summary">{personaSummary}</div>
+                            <div className="et-home-deploy-actions">
+                                <GhostButton type="button" onClick={onClose}>
+                                    Cancel
+                                </GhostButton>
+                                <PrimaryButton type="button" onClick={startCharacterSession}>
+                                    Start session
+                                </PrimaryButton>
+                            </div>
+                        </section>
                     </div>
                 )}
             </div>

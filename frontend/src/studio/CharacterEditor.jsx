@@ -236,9 +236,11 @@ export default function CharacterEditor({
     };
 
     const otherNames = useMemo(() => {
-        return (allCharacters || [])
+        const names = (allCharacters || [])
             .filter((c) => c.world_id === effectiveWorld && c.char_id !== charId)
-            .map((c) => c.name);
+            .map((c) => c.name)
+            .filter(Boolean);
+        return [...new Set(names)];
     }, [allCharacters, effectiveWorld, charId]);
 
     const buildPayload = () => {

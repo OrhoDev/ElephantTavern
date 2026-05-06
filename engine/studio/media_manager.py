@@ -1,0 +1,291 @@
+import json
+import re
+import shutil
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+from engine.authoring import WORLDS_DIR
+
+
+STANDALONE_SLUG = "standalone"
+
+PORTRAIT_EXT_RE = re.compile(r"\.(png|jpg|jpeg|webp|gif)$", re.I)
+
+TRACK_AUDIO_EXT = {".mp3", ".wav", ".ogg", ".flac"}
+
+TRACK_NAME_SAFE_RE = re.compile(r"[^a-zA-Z0-9._-]+")
+
+PORTRAIT_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+
+def detect_image_ext(data: bytes, filename: str = "") -> str:
+    """
+    Detect image extension from magic bytes first, then filename fallback.
+    Raises ValueError for unsupported/non-image payloads.
+    """
+    b = data or b""
+    if len(b) < 12:
+        raise ValueError("image payload too small")
+    if b.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if b.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if b.startswith(b"RIFF") and b[8:12] == b"WEBP":
+        return ".webp"
+    if b.startswith(b"GIF87a") or b.startswith(b"GIF89a"):
+        return ".gif"
+    ext = (Path(filename or "").suffix or "").lower()
+    if ext in PORTRAIT_EXTS:
+        return ext
+    raise ValueError("unsupported image format (use PNG/JPG/WEBP/GIF)")
+
+def remove_existing_portrait_variants(world_id: str, char_id: str) -> None:
+    """Delete old portrait files for this char across supported extensions."""
+    cid = (char_id or "").strip()
+    if not cid:
+        return
+    wid = (world_id or "").strip().lower()
+    roots: List[Path] = []
+    if wid and wid != STANDALONE_SLUG:
+        roots.append(WORLDS_DIR / wid / "portraits")
+    else:
+        roots.append(library_portraits_dir())
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for ext in PORTRAIT_EXTS:
+            p = root / f"{cid}{ext}"
+            try:
+                if p.is_file():
+                    p.unlink()
+            except OSError:
+                continue
+
+def library_portraits_dir() -> Path:
+    d = WORLDS_DIR.parent / "library" / "portraits"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+def portrait_dir(world_id: str) -> Path:
+    d = WORLDS_DIR / world_id / "portraits"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+def world_tracks_dir(world_id: str) -> Path:
+    d = WORLDS_DIR / world_id / "tracks"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+def world_cover_dir(world_id: str) -> Path:
+    d = WORLDS_DIR / world_id / "cover"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+def list_world_track_files(world_id: str) -> List[str]:
+    td = world_tracks_dir(world_id)
+    if not td.is_dir():
+        return []
+    out: List[str] = []
+    for p in sorted(td.iterdir()):
+        if not p.is_file():
+            continue
+        if p.name.lower() == "metadata.json":
+            continue
+        if p.suffix.lower() in TRACK_AUDIO_EXT:
+            out.append(p.name)
+    return out
+
+def load_music_metadata_file(world_id: str) -> Dict[str, Any]:
+    p = world_tracks_dir(world_id) / "metadata.json"
+    if not p.is_file():
+        return {}
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+def save_music_metadata_file(world_id: str, meta: Dict[str, Any]) -> None:
+    p = world_tracks_dir(world_id) / "metadata.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=2, ensure_ascii=False)
+
+def sanitize_track_filename(raw_name: str) -> tuple[str, str]:
+    """Return (safe_basename_with_ext, error_or_empty)."""
+    name = (raw_name or "track").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    if not name or name in (".", ".."):
+        return "", "invalid filename"
+    if "\x00" in name:
+        return "", "invalid filename"
+    stem = Path(name).stem
+    ext = Path(name).suffix.lower()
+    if ext not in TRACK_AUDIO_EXT:
+        return "", f"allowed types: {', '.join(sorted(TRACK_AUDIO_EXT))}"
+    stem_clean = TRACK_NAME_SAFE_RE.sub("_", stem).strip("._-")
+    if not stem_clean:
+        stem_clean = "track"
+    safe = f"{stem_clean}{ext}"
+    return safe, ""
+
+def write_world_track_file(world_id: str, safe_filename: str, data: bytes) -> Path:
+    td = world_tracks_dir(world_id)
+    dest = (td / safe_filename).resolve()
+    if not str(dest).startswith(str(td.resolve())):
+        raise ValueError("path escape")
+    with open(dest, "wb") as out:
+        out.write(data)
+    return dest
+
+def delete_world_track_file(world_id: str, filename: str) -> bool:
+    name = (filename or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    if not name or name.lower() == "metadata.json":
+        return False
+    allowed = set(list_world_track_files(world_id))
+    if name not in allowed:
+        return False
+    td = world_tracks_dir(world_id)
+    p = (td / name).resolve()
+    if not str(p).startswith(str(td.resolve())) or not p.is_file():
+        return False
+    try:
+        p.unlink()
+    except OSError:
+        return False
+    meta = load_music_metadata_file(world_id)
+    if name in meta:
+        del meta[name]
+        save_music_metadata_file(world_id, meta)
+    return True
+
+def set_track_mood_tags(world_id: str, filename: str, tags: List[str]) -> None:
+    name = (filename or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    if not name or name.lower() == "metadata.json":
+        raise ValueError("invalid filename")
+    allowed = set(list_world_track_files(world_id))
+    if name not in allowed:
+        raise FileNotFoundError(name)
+    meta = load_music_metadata_file(world_id)
+    cleaned = [str(t).strip().lower() for t in (tags or []) if str(t).strip()]
+    if cleaned:
+        meta[name] = cleaned
+    else:
+        meta.pop(name, None)
+    save_music_metadata_file(world_id, meta)
+
+def find_portrait_path(world_id: str, char_id: str) -> Optional[Path]:
+    cid = (char_id or "").strip()
+    wid = (world_id or "").strip()
+    # 1. World portraits/ (any image whose stem matches char_id)
+    if wid:
+        base = WORLDS_DIR / wid / "portraits"
+        if base.is_dir():
+            for p in base.iterdir():
+                if p.is_file() and p.stem.lower() == cid.lower():
+                    return p
+        # 2. Card-ingest avatars/ (avatars/{char_id}.png etc.)
+        av = WORLDS_DIR / wid / "avatars"
+        if av.is_dir():
+            for ext in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
+                p = av / f"{cid}{ext}"
+                if p.is_file():
+                    return p
+    # 3. Global library portraits
+    lib_base = library_portraits_dir()
+    if lib_base.is_dir():
+        for p in lib_base.iterdir():
+            if p.is_file() and p.stem.lower() == cid.lower():
+                return p
+    return None
+
+def resolve_play_portrait_url(
+    portrait: Optional[str], world_id: str, char_key: str
+) -> Optional[str]:
+    """
+    Return a portrait URL that works during world play (API + Vite on different ports).
+
+    Prefer any on-disk portrait (worlds/<w>/portraits|avatars, then library/portraits).
+    Keep http(s)/data URLs from cards. For /api/studio/portrait links, add world_id when
+    it is missing so world-scoped files resolve.
+    """
+    wid = (world_id or "").strip().lower()
+    ck = (char_key or "").strip()
+    if not ck:
+        return (str(portrait).strip() if portrait else None) or None
+
+    if wid and wid != STANDALONE_SLUG:
+        p = find_portrait_path(wid, ck)
+        if p:
+            ts = int(p.stat().st_mtime_ns)
+            return f"/api/studio/portrait?world_id={wid}&char_id={ck}&t={ts}"
+
+    p = find_portrait_path("", ck)
+    if p:
+        ts = int(p.stat().st_mtime_ns)
+        if wid and wid != STANDALONE_SLUG:
+            return f"/api/studio/portrait?world_id={wid}&char_id={ck}&t={ts}"
+        return f"/api/studio/portrait?char_id={ck}&t={ts}"
+
+    s = (portrait or "").strip() if isinstance(portrait, str) else ""
+    if not s:
+        return None
+    lo = s.lower()
+    if s.startswith("data:"):
+        return s
+    if s.startswith("http://") or s.startswith("https://"):
+        # Demo placeholders often fail in-browser (TLS/blocked CDN); prefer monogram / disk art.
+        if "via.placeholder.com" in lo or "placehold.co" in lo:
+            return None
+        if "/studio/portrait" in lo:
+            try:
+                from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+
+                u = urlparse(s)
+                if "/studio/portrait" in (u.path or ""):
+                    q = dict(parse_qsl(u.query, keep_blank_values=True))
+                    req_char = str(q.get("char_id") or ck).strip() or ck
+                    req_world = str(q.get("world_id") or wid).strip().lower()
+                    p2 = find_portrait_path(req_world, req_char) or find_portrait_path("", req_char)
+                    if not p2:
+                        return None
+                    q["char_id"] = req_char
+                    if req_world and req_world != STANDALONE_SLUG:
+                        q["world_id"] = req_world
+                    else:
+                        q.pop("world_id", None)
+                    q["t"] = str(int(p2.stat().st_mtime_ns))
+                    return urlunparse(
+                        (u.scheme, u.netloc, u.path, u.params, urlencode(q), u.fragment)
+                    )
+            except Exception:
+                return None
+        return s
+    if "/studio/portrait" in lo:
+        try:
+            from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+
+            u = urlparse(s if s.startswith("/") else f"/{s}")
+            q = dict(parse_qsl(u.query, keep_blank_values=True))
+            req_char = str(q.get("char_id") or ck).strip() or ck
+            req_world = str(q.get("world_id") or wid).strip().lower()
+            p2 = find_portrait_path(req_world, req_char) or find_portrait_path("", req_char)
+            if not p2:
+                return None
+            q["char_id"] = req_char
+            if req_world and req_world != STANDALONE_SLUG:
+                q["world_id"] = req_world
+            else:
+                q.pop("world_id", None)
+            q["t"] = str(int(p2.stat().st_mtime_ns))
+            return urlunparse(("", "", "/api/studio/portrait", "", urlencode(q), ""))
+        except Exception:
+            return None
+    return s
+
+def find_world_cover_path(world_id: str) -> Optional[Path]:
+    base = WORLDS_DIR / world_id / "cover"
+    if not base.is_dir():
+        return None
+    for p in base.iterdir():
+        if p.is_file() and p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+            return p
+    return None

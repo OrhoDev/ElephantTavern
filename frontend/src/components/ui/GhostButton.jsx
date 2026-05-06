@@ -1,37 +1,21 @@
-import { forwardRef, useState } from 'react';
-import { useSpring, animated } from '@react-spring/web';
-import { SPRING_PRESS } from '../../springs';
+import { forwardRef } from 'react';
 
 const GhostButton = forwardRef(function GhostButton(
     { children, className = '', disabled, type = 'button', onClick, style, ...rest },
     ref,
 ) {
-    const [pressed, setPressed] = useState(false);
-    const [hovered, setHovered] = useState(false);
-
-    const springs = useSpring({
-        opacity: disabled ? 0.5 : 1,
-        config: SPRING_PRESS,
-    });
-
     return (
-        <animated.button
+        <button
             ref={ref}
             type={type}
             disabled={disabled}
             className={`et-btn et-btn--ghost et-type-btn ${className}`.trim()}
-            style={{ ...style, ...springs }}
-            onMouseDown={() => !disabled && setPressed(true)}
-            onMouseUp={() => setPressed(false)}
-            onMouseEnter={() => !disabled && setHovered(true)}
-            onMouseLeave={() => { setPressed(false); setHovered(false); }}
-            onTouchStart={() => !disabled && setPressed(true)}
-            onTouchEnd={() => setPressed(false)}
+            style={{ ...style, opacity: disabled ? 0.5 : 1 }}
             onClick={disabled ? undefined : onClick}
             {...rest}
         >
             {children}
-        </animated.button>
+        </button>
     );
 });
 

@@ -92,13 +92,13 @@
   }
 
   .et-global-nav__tab--active {
-      color: #000;
-      background: #FFFAFA;
+      color: var(--bg);
+      background: var(--text);
   }
 
   .et-global-nav__tab--active:hover {
-      color: #000;
-      background: #FFFAFA;
+      color: var(--bg);
+      background: var(--text);
   }
 
   .et-global-nav__forge-wrap {
@@ -117,9 +117,9 @@
       height: 46px;
       padding: 0;
       border-radius: 50%;
-      border: 1px solid #FFFAFA;
-      background: #FFFAFA;
-      color: #000;
+      border: 1px solid var(--border-active);
+      background: var(--text);
+      color: var(--bg);
       cursor: pointer;
       transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
   }
@@ -215,9 +215,9 @@
       display: flex;
       flex-direction: column;
       position: relative;
-      z-index: auto;
+      z-index: 2;
       overflow: visible;
-      background: var(--bg);
+      background: transparent;
       padding-top: var(--nav-height);
       box-sizing: border-box;
   }
@@ -256,14 +256,15 @@
       flex-direction: column;
       width: 100%;
     max-height: calc(100vh - var(--nav-height));
-    background: var(--bg);
+    /* Let shell `::before` ambient show through (was opaque --bg). */
+    background: transparent;
   }
 
   .app-shell--setup .et-settings-advanced .adv-screen,
   .app-shell--play .et-settings-advanced .adv-screen {
       flex: 1;
       min-height: 0;
-    background: var(--bg);
+    background: transparent;
       border-top: none;
   }
 

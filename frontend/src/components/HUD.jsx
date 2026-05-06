@@ -4,6 +4,21 @@ import CharacterCard from './hud/CharacterCard';
 import TurnTracker from './hud/TurnTracker';
 import CustomSelect from './ui/CustomSelect';
 
+function playTrackSelectOptions(tracks) {
+    return (tracks || [])
+        .map((t) => {
+            if (typeof t === 'string') {
+                const s = t.trim();
+                return s ? { label: s, value: s } : null;
+            }
+            const f = String(t?.file ?? '').trim();
+            if (!f) return null;
+            const lbl = String(t?.name ?? f).trim() || f;
+            return { label: lbl, value: f };
+        })
+        .filter(Boolean);
+}
+
 const MOODS = [
     { id: 'dusk', label: 'Dusk', hint: 'Cool indigo' },
     { id: 'paper', label: 'Paper', hint: 'Warm light' },
@@ -56,7 +71,7 @@ export default function HUD({
               })();
 
     const toggleView = () => {
-        setViewMode(viewMode === 'panels' ? 'regular' : 'panels');
+        setViewMode(viewMode === 'panels' ? 'reader' : 'panels');
     };
 
     return (
@@ -130,15 +145,15 @@ export default function HUD({
                             {isMuted ? 'Unmute' : 'Mute'}
                         </button>
                     </div>
-                    {tracks.length > 0 ? (
+                    {playTrackSelectOptions(tracks).length > 0 ? (
                         <CustomSelect
                             value={currentTrack}
                             onChange={setCurrentTrack}
                             upwards
-                            options={tracks.map((t) => ({ label: t, value: t }))}
+                            options={playTrackSelectOptions(tracks)}
                         />
                     ) : (
-                        <p className="hud-muted">No tracks in this world.</p>
+                        <p className="hud-muted">No tracks yet. Add audio in Studio → Library.</p>
                     )}
                 </div>
 

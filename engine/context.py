@@ -5,46 +5,25 @@ from pathlib import Path
 from typing import Optional
 import yaml
 
-try:
-    from engine.session_store import (
-        add_narration_feedback,
-        delete_legacy_json_file,
-        delete_session as db_delete_session,
-        import_legacy_json_files,
-        list_sessions_meta,
-        load_legacy_json_file,
-        load_session as db_load_session,
-        persist_session,
-        recent_bad_feedback_notes,
-        recent_good_feedback_excerpts,
-    )
-    from engine.memory_store import get_entity_id_by_name, get_active_attributes, get_world_time, get_active_relations
-except ImportError:
-    from session_store import (
-        add_narration_feedback,
-        delete_legacy_json_file,
-        delete_session as db_delete_session,
-        import_legacy_json_files,
-        list_sessions_meta,
-        load_legacy_json_file,
-        load_session as db_load_session,
-        persist_session,
-        recent_bad_feedback_notes,
-        recent_good_feedback_excerpts,
-    )
-    from memory_store import get_entity_id_by_name, get_active_attributes, get_world_time, get_active_relations
+from engine.session_store import (
+    add_narration_feedback,
+    coerce_session_world_slug,
+    delete_legacy_json_file,
+    delete_session as db_delete_session,
+    import_legacy_json_files,
+    list_sessions_meta,
+    load_legacy_json_file,
+    load_session as db_load_session,
+    persist_session,
+    recent_bad_feedback_notes,
+    recent_good_feedback_excerpts,
+)
+from engine.memory_store import get_entity_id_by_name, get_active_attributes, get_world_time, get_active_relations, get_entity_voice, get_entity_memos
 
-try:
-    from engine.inventory import ensure_state_inventory, format_inventory_for_prompt
-    from engine.memory_store import get_entity_id_by_name, get_active_attributes, get_world_time
-except ImportError:
-    from inventory import ensure_state_inventory, format_inventory_for_prompt
-    from memory_store import get_entity_id_by_name, get_active_attributes, get_world_time
+from engine.inventory import ensure_state_inventory, format_inventory_for_prompt
+from engine.memory_store import get_entity_id_by_name, get_active_attributes, get_world_time
 
-try:
-    from engine.agenda_manager import get_active_agendas
-except ImportError:
-    get_active_agendas = None
+from engine.agenda_manager import get_active_agendas
 
 
 BASE = Path(__file__).parent.parent
@@ -244,6 +223,8 @@ def create_context(
     chrono_cfg = runtime_cfg.get("chrono_tracker") or {}
     start_minutes = int(chrono_cfg.get("start_minutes", 9 * 60))
     day_start = int(chrono_cfg.get("start_day", 1))
+    # 0=SUN … 6=SAT — UI aligns "Day N" weekday strip; optional in world config.json system_runtime.chrono_tracker
+    start_weekday = int(chrono_cfg.get("start_weekday", 0)) % 7
 
     if use_inventory is None:
         # Romance / slice style defaults to lower mechanical friction.
@@ -265,6 +246,7 @@ def create_context(
         "world_state": "",
         "scene": scene,
         "user_character": user_character,
+        "user_character_label": "",
         "seen_techniques": [],
         "turn_count": 0,
         "event_log": [],
@@ -277,6 +259,7 @@ def create_context(
             "minutes_per_turn": int(chrono_cfg.get("minutes_per_turn", 5)),
             "day": day_start,
             "minutes": max(0, min(24 * 60 - 1, start_minutes)),
+            "start_weekday": start_weekday,
             "last_tick_turn": 0,
         },
         "inference": {},
@@ -372,11 +355,15 @@ def save_session(context, session_id=None, label=None, turn_log=None):
     
     save_data = {k: v for k, v in context.items() if k != "state_manager"}
     
-    # Extract world name safely
+    # Extract world name safely (never persist object reprs into metadata.world)
+    sm = context.get("state_manager")
     world_name = "unknown"
-    if hasattr(context.get("state_manager"), "world_name"):
-        world_name = context["state_manager"].world_name
-    
+    if sm is not None and hasattr(sm, "world_name"):
+        wn = getattr(sm, "world_name", None)
+        if isinstance(wn, str) and wn.strip():
+            world_name = wn.strip()
+    world_name = coerce_session_world_slug(world_name, context=context, session_id=str(session_id))
+
     session = {
         "metadata": {
             "session_id": session_id,
@@ -427,6 +414,11 @@ def list_sessions():
             meta = data.get("metadata", {})
             meta["turn_log_count"] = len(data.get("turn_log", []))
             meta.setdefault("session_id", sid)
+            meta["world"] = coerce_session_world_slug(
+                meta.get("world"),
+                context=data.get("context") or {},
+                session_id=sid,
+            )
             by_id[sid] = meta
         except Exception:
             continue
@@ -442,6 +434,38 @@ def delete_session(session_id):
     ok = db_delete_session(session_id)
     delete_legacy_json_file(session_id)
     return ok or had_json
+
+
+_SESSION_LABEL_MAX = 200
+
+
+def patch_session_metadata(session_id: str, *, label: Optional[str]) -> bool:
+    """Update stored session metadata (e.g. display label) without an active GAME_SESSION."""
+
+    sid = str(session_id or "").strip()
+    if not sid:
+        return False
+    data = load_session(sid)
+    if not data:
+        return False
+    meta = dict(data.get("metadata") or {})
+    meta.setdefault("session_id", sid)
+    t = str(label).strip()
+    if t:
+        meta["label"] = t[:_SESSION_LABEL_MAX]
+    else:
+        meta.pop("label", None)
+    ctx = data.get("context")
+    tl = data.get("turn_log")
+    persist_session(
+        {
+            "metadata": meta,
+            "context": ctx if isinstance(ctx, dict) else {},
+            "turn_log": tl if isinstance(tl, list) else [],
+        },
+        bump_updated_at=False,
+    )
+    return True
 
 
 def export_session(session_id):
@@ -478,10 +502,7 @@ def record_narration_feedback(world: str, sentiment: str, user_input: str, narra
 
 
 def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_pruned: bool = False):
-    try:
-        from engine.authoring import expand_authoring_placeholders
-    except ImportError:
-        from authoring import expand_authoring_placeholders
+    from engine.authoring import expand_authoring_placeholders
 
     condition_text = ", ".join(character.get('state', {}).get('conditions', [])) or 'none'
     base_techniques = ", ".join(character.get('base_techniques', [])) or 'none'
@@ -490,7 +511,7 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
     stats = character.get('state', {}).get('stats', {})
 
     ctx = context or {}
-    user = ctx.get("user_character") or ""
+    user = user_character_label_for_prompt(ctx)
     world = ""
     sm = ctx.get("state_manager")
     if sm is not None and hasattr(sm, "world_name"):
@@ -596,11 +617,10 @@ def _update_seen_techniques(user_input, context):
     context["seen_techniques"] = seen
 
 def build_decision_prompt(context, user_input):
-    user = context.get("user_character", "").lower()
+    ut = context.get("user_character") or ""
     npcs = []
     for c in context["characters"]:
-        cname = c["name"].lower()
-        if user == cname or user in cname or cname in user:
+        if character_matches_user_token(c, ut):
             continue
         npcs.append(c)
     
@@ -657,7 +677,7 @@ def build_decision_prompt(context, user_input):
 </scene>
 
 <user_action>
-{context["user_character"]}: "{user_input}"
+{user_character_label_for_prompt(context)}: "{user_input}"
 </user_action>
 
 <npcs>
@@ -679,21 +699,87 @@ The following entities exist in the database and can be summoned using [SYS_COMM
 {json_template}
 """
 
+def character_matches_user_token(character: Optional[dict], user_token: str) -> bool:
+    """True if roster entry `character` is the player controlled by `user_token` (id, key, or display name)."""
+    if not character or not user_token:
+        return False
+    ut = user_token.strip().lower()
+    if not ut:
+        return False
+    cid = str(character.get("character_id") or character.get("char_key") or "").strip().lower()
+    if cid and cid == ut:
+        return True
+    cname = str(character.get("name") or "").strip().lower()
+    if not cname:
+        return False
+    if cname == ut:
+        return True
+    if ut in cname or cname in ut:
+        return True
+    return False
+
+
+def _normalize_user_display_name(raw: str) -> str:
+    """
+    Keep a readable player label for prompts.
+    - "joh_persona" -> "Joh Persona"
+    - "JOH PERSONA" -> "Joh Persona"
+    """
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    if s.lower() == "you":
+        return "You"
+    had_underscore = "_" in s
+    if had_underscore:
+        s = s.replace("_", " ")
+    letters = [ch for ch in s if ch.isalpha()]
+    if letters and all(ch.isupper() for ch in letters):
+        s = s.title()
+    elif had_underscore and letters and all(ch.islower() for ch in letters):
+        s = s.title()
+    return s
+
+
 def get_active_character(context, name):
     if not name:
         return None
     name = name.strip()
     for character in context["characters"]:
-        # Check for exact match first
-        if character["name"].lower() == name.lower():
-            return character
-        # Check if search name is part of character name
-        if name.lower() in character["name"].lower():
-            return character
-        # Check if character name is part of search name
-        if character["name"].lower() in name.lower():
+        if character_matches_user_token(character, name):
             return character
     return None
+
+
+def user_character_label_for_prompt(context: dict) -> str:
+    """Display name for prompts and UI; keeps canonical id in user_character."""
+    label = str(context.get("user_character_label") or "").strip()
+    if label:
+        return _normalize_user_display_name(label) or label
+    uc = get_active_character(context, context.get("user_character") or "")
+    n = str((uc or {}).get("name") or "").strip()
+    if n:
+        return _normalize_user_display_name(n) or n
+    raw = str(context.get("user_character") or "").strip()
+    return _normalize_user_display_name(raw) or "Player"
+
+
+def ensure_user_character_label(context: dict, persona_name: str = "") -> None:
+    """Populate user_character_label after init or load (persona display name wins)."""
+    pn = str(persona_name or "").strip()
+    if pn:
+        context["user_character_label"] = _normalize_user_display_name(pn) or pn
+        return
+    if str(context.get("user_character_label") or "").strip():
+        context["user_character_label"] = (
+            _normalize_user_display_name(context.get("user_character_label")) or context.get("user_character_label")
+        )
+        return
+    uc = get_active_character(context, context.get("user_character") or "")
+    label = str((uc or {}).get("name") or "").strip()
+    if not label:
+        label = str(context.get("user_character") or "").strip()
+    context["user_character_label"] = _normalize_user_display_name(label) or "Player"
 
 
 def _canon_id(name: str) -> str:
@@ -764,6 +850,8 @@ def _global_inventory_prompt_block(context) -> str:
 
 def _build_deterministic_state_block(context) -> str:
     """Fetch current attributes for all active characters from the DB."""
+    if bool(context.get("memory_isolated")):
+        return "Character DM memory mode: deterministic world-state graph is isolated."
     chars = context.get("characters") or []
     session_id = context.get("memory_session_id")
     
@@ -793,6 +881,22 @@ def _build_deterministic_state_block(context) -> str:
                 block_txt = f" (Blocked: {a['blocking_condition']})" if a.get('blocking_condition') else ""
                 agenda_str = f"Agenda: {a['goal']} (Progress: {a['progress']}){block_txt}"
                 attr_str += f" | {agenda_str}"
+                
+            # Append Voice
+            if get_entity_voice:
+                voice = get_entity_voice(eid)
+                if voice:
+                    voice_str = f"Voice [Verbosity={voice.get('verbosity')}, Formality={voice.get('formality')}, Directness={voice.get('directness')}]"
+                    if voice.get('characteristic'): voice_str += f" Traits: {voice.get('characteristic')}."
+                    if voice.get('emotional_tell'): voice_str += f" Under stress: {voice.get('emotional_tell')}."
+                    if voice.get('avoids'): voice_str += f" Avoids: {voice.get('avoids')}."
+                    attr_str += f"\n  - {voice_str}"
+
+            # Append Memos
+            if get_entity_memos:
+                memos = get_entity_memos(eid)
+                for m in memos:
+                    attr_str += f"\n  - Memo regarding {m.get('object_name')}: {m.get('memo')}"
             
             if attr_str:
                 lines.append(f"{name}: {attr_str}")
@@ -803,6 +907,8 @@ def _build_deterministic_state_block(context) -> str:
 
 def _build_active_relations_block(context) -> str:
     """Fetch active relationships from the DB."""
+    if bool(context.get("memory_isolated")):
+        return "Character DM memory mode: active relations are isolated per session."
     session_id = context.get("memory_session_id")
     rels = get_active_relations(session_id)
     if not rels:
@@ -893,7 +999,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
 
         if allowed_for_user:
             safe_list = ", ".join(sorted(set(allowed_for_user)))
-            mechanics_block = f"Allowed techniques for {context.get('user_character', 'user')}: {safe_list}"
+            mechanics_block = f"Allowed techniques for {user_character_label_for_prompt(context)}: {safe_list}"
         else:
             mechanics_block = "No additional technique constraints loaded."
 
@@ -913,10 +1019,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     if wrmc_i is not None and (world_text or "").strip():
         world_text = _clamp_plain_text(world_text, wrmc_i)
 
-    try:
-        from engine.memory_retrieval import retrieve_memory_context
-    except ImportError:
-        from memory_retrieval import retrieve_memory_context  # type: ignore
+    from engine.memory_retrieval import retrieve_memory_context
 
     _wn = getattr(state, "world_name", "") or ""
     _mem_session = (context.get("memory_session_id") or "").strip()
@@ -948,11 +1051,10 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         mechanics_block = (mechanics_block or "").rstrip() + "\n\n" + mech_proc_extra.strip()
 
     # --- Ensemble dialogue examples (chemistry bank) ---
-    user_char_name_low = context.get("user_character", "").lower()
+    _uc_token = context.get("user_character") or ""
     scene_npcs = []
     for c in active_sorted:
-        cname = c["name"].lower()
-        if user_char_name_low == cname or user_char_name_low in cname or cname in user_char_name_low:
+        if character_matches_user_token(c, _uc_token):
             continue
         scene_npcs.append(c)
 
@@ -985,12 +1087,9 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             + "\n</ensemble_examples>\n"
         )
 
-    user_char_name = context.get("user_character", "").lower()
     npc_names = []
     for c in active_sorted:
-        cname = c["name"].lower()
-        # Use fuzzy matching: if user_char is part of cname or vice versa, it's the player
-        if user_char_name == cname or user_char_name in cname or cname in user_char_name:
+        if character_matches_user_token(c, _uc_token):
             continue
         npc_names.append(c["name"])
     
@@ -1007,7 +1106,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         pinned_text = "\n<pinned_memory>\n" + "\n".join(context["important"]) + "\n</pinned_memory>\n"
 
     world_name = getattr(state, "world_name", "") or ""
-    user_cn = context.get("user_character", "") or ""
+    user_cn = user_character_label_for_prompt(context)
 
     good_lines = recent_good_feedback_excerpts(world_name, limit=3)
     bad_lines = recent_bad_feedback_notes(world_name, limit=2)
@@ -1046,6 +1145,11 @@ user_character={user_cn}
 
     deterministic_state = _build_deterministic_state_block(context)
     active_relations = _build_active_relations_block(context)
+    
+    context["_last_injected_state"] = {
+        "deterministic_state": deterministic_state,
+        "active_relations": active_relations
+    }
 
     return f"""{manifest}[1] STATIC WORLD STATE (KV-cached)
 {world_text}
@@ -1079,14 +1183,14 @@ user_character={user_cn}
 turn={turn_count}
 rp_style={rp_style}
 <user_action>
-{context['user_character']}: "{user_input}"
+{user_cn}: "{user_input}"
 </user_action>
 
 {resolved_block}{ensemble_block}
 
 [DIRECTIVE: RESOLVE STATE]
 ALLOWED TO ACT/SPEAK: {npc_string}
-FORBIDDEN TO ACT/SPEAK: {context['user_character']}
+FORBIDDEN TO ACT/SPEAK: {user_cn}
 
 1. NPC lines must respond to the player's actual words in <user_action> and each NPC's psychology/goals — not generic interchangeable banter.
 2. Plan NPC beats under 'NPC beat plan' in <analysis>; execute in <narration>. If <resolved_npc_actions> is present, follow it for who says/does what.
@@ -1094,6 +1198,7 @@ FORBIDDEN TO ACT/SPEAK: {context['user_character']}
 4. If damage is 0, DO NOT output a /damage command.
 5. Ensure no 'Forbidden Constructs' appear in the prose.
 6. Style intent: {style_hint}
+7. In <narration> prose, put all spoken lines in double quotes (e.g. Name said, "…") so speech is visually distinct from description and action.
 Start immediately with <analysis>.
 </turn_frame>
 """

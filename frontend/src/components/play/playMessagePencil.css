@@ -1,0 +1,145 @@
+.et-msg-pencil {
+    display: flex;
+    justify-content: flex-end;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.et-msg-pencil--ai {
+    margin-top: 0.15rem;
+}
+
+.et-msg-pencil__btn.et-draft-btn--icon {
+    opacity: 0.72;
+}
+
+.et-msg-pencil__btn.et-draft-btn--icon:hover:not(:disabled) {
+    opacity: 1;
+}
+
+.et-msg-pencil__popover {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.et-msg-pencil__textarea {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+    font: inherit;
+    font-size: 0.86rem;
+    line-height: 1.42;
+    padding: 0.45rem 0.55rem;
+    border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(0, 0, 0, 0.38);
+    color: var(--text, rgba(255, 255, 255, 0.92));
+}
+
+.et-msg-pencil__textarea:focus {
+    outline: none;
+    border-color: rgba(122, 186, 255, 0.45);
+}
+
+.et-msg-pencil__textarea--tall {
+    min-height: 7rem;
+}
+
+.et-msg-pencil__hint {
+    margin: 0;
+    font-size: 0.7rem;
+    line-height: 1.38;
+    color: rgba(255, 255, 255, 0.5);
+}
+
+.et-msg-pencil__hint code {
+    font-size: 0.9em;
+}
+
+.et-msg-pencil__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    justify-content: flex-end;
+    align-items: center;
+}
+
+.et-msg-pencil__save {
+    font-size: 0.72rem;
+    padding: 0.35rem 0.65rem;
+}
+
+.manga-user-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    width: 100%;
+}
+
+.manga-ai-anchor {
+    margin-top: 0.5rem;
+    width: 100%;
+    display: flex;
+    justify-content: flex-end;
+}
+
+/* Reader layout: user edits happen inside the speech bubble (see RegularTurn). */
+.rt-play-msg__bubble--user-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.rt-play-bubble-edit {
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    resize: vertical;
+    min-height: 2.25rem;
+    font: inherit;
+    font-size: inherit;
+    line-height: inherit;
+    color: inherit;
+}
+
+.rt-play-bubble-edit:focus {
+    outline: none;
+}
+
+.rt-play-bubble-edit::placeholder {
+    color: rgba(255, 255, 255, 0.38);
+}
+
+.rt-play-bubble-edit-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.3rem;
+    padding-top: 0.35rem;
+    margin-top: 0.1rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.rt-play-bubble-edit-actions .et-draft-btn--icon {
+    opacity: 0.85;
+}
+
+.rt-play-ai-edit-hint {
+    margin: 0 0 0.2rem;
+}
+
+.rt-play-msg__bubble--ai-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.rt-play-ai-save-btn {
+    min-height: auto;
+}

@@ -4,9 +4,13 @@ from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from typing import Any, Dict, List, Optional, Union
 from datetime import datetime
+import copy
 import os
 import sys
 import json
+import random
+import time
+import traceback
 
 import requests
 
@@ -14,15 +18,18 @@ import requests
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "engine"))
 
 from engine.state_manager import StateManager
+from engine.session_store import coerce_session_world_slug
 from engine.context import (
     create_context,
     save_session,
     load_session,
     list_sessions,
     delete_session,
+    patch_session_metadata,
     export_session,
     import_session,
     get_active_character,
+    ensure_user_character_label,
 )
 from engine.chat import process_turn
 from engine.universe_manager import sync_character_progression, record_global_event, get_universe_state
@@ -33,6 +40,11 @@ app = FastAPI()
 
 @app.on_event("startup")
 def _migrate_legacy_saves_to_sqlite():
+    try:
+        from engine.db_migration import run_migration
+        run_migration()
+    except Exception as ex:
+        print(f"[migration] Consolidation failed: {ex}")
     try:
         from engine.session_store import import_legacy_json_files
 
@@ -62,15 +74,10 @@ def _migrate_library():
     except Exception as ex:
         print(f"[library] migration failed: {ex}")
     try:
-        from engine.studio_ops import migrate_characters_to_library
+        from engine.studio.library_manager import migrate_characters_to_library
         migrate_characters_to_library()
     except Exception as ex:
         print(f"[migration] Character migration failed: {ex}")
-
-        ensure_library()
-        run_library_migration()
-    except Exception as ex:
-        print(f"[library] migration error: {ex}")
 
 
 # Allow frontend to talk to backend
@@ -358,9 +365,32 @@ class InitRequest(BaseModel):
     persona_id: Optional[str] = None
     # Standalone sessions do not load authored world rules.
     standalone: Optional[bool] = False
+    # Dedicated direct-message mode against one target character.
+    chat_mode: Optional[str] = None
+    target_character_id: Optional[str] = None
+    target_world_id: Optional[str] = None
 
 class TurnRequest(BaseModel):
     user_input: str
+
+
+class TurnRegenerateRequest(BaseModel):
+    turn: Optional[int] = None
+    """When set, regenerate using this prompt instead of the persisted one (edit + regen flow)."""
+
+    user_input: Optional[str] = None
+
+
+class TurnPatchLatestRequest(BaseModel):
+    """Patch the latest non-command turn — optional user prompt and/or AI panels (truth for save + prompt history)."""
+
+    user_input: Optional[str] = None
+    panels: Optional[List[Dict[str, Any]]] = None
+
+
+class TurnDraftSelectRequest(BaseModel):
+    draft_index: int
+    turn: Optional[int] = None
 
 
 class CharacterPatchBody(BaseModel):
@@ -398,6 +428,12 @@ class SaveRequest(BaseModel):
 
 class LoadRequest(BaseModel):
     session_id: str
+
+
+class SessionPatchBody(BaseModel):
+    """Partial update for a saved session (metadata only)."""
+
+    label: str
 
 
 class AuthoringCreateWorld(BaseModel):
@@ -499,6 +535,258 @@ class StudioCharacterUnlinkBody(BaseModel):
     char_key: str
 
 
+class StudioCharacterStandaloneCloneBody(BaseModel):
+    world_id: str
+    char_key: str
+
+
+_TURN_DRAFT_FIELDS = (
+    "scene",
+    "panels",
+    "narration_text",
+    "characters",
+    "world_state",
+    "music_mood",
+    "api_status",
+    "tokens",
+    "turn_count",
+    "event_log",
+    "diagnostics",
+    "chrono",
+    "global_inventory",
+)
+
+
+def _draft_payload_from_turn_data(turn_data: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: copy.deepcopy(turn_data.get(k)) for k in _TURN_DRAFT_FIELDS}
+
+
+def _active_draft_from_entry(turn_entry: Dict[str, Any]) -> tuple[Optional[Dict[str, Any]], int]:
+    drafts = turn_entry.get("drafts")
+    if not isinstance(drafts, list) or not drafts:
+        return None, 0
+    idx = int(turn_entry.get("active_draft_index") or 0)
+    if idx < 0:
+        idx = 0
+    if idx >= len(drafts):
+        idx = len(drafts) - 1
+    turn_entry["active_draft_index"] = idx
+    return drafts[idx], idx
+
+
+def _sync_turn_entry_active_fields(turn_entry: Dict[str, Any]) -> None:
+    active_draft, _idx = _active_draft_from_entry(turn_entry)
+    if not active_draft:
+        return
+    for field in _TURN_DRAFT_FIELDS:
+        turn_entry[field] = copy.deepcopy(active_draft.get(field))
+
+
+def _build_runtime_snapshot(
+    *,
+    turn_no: int,
+    user_input: str,
+    pre_context: Dict[str, Any],
+    draft_contexts: list[Dict[str, Any]],
+    degraded: bool = False,
+) -> Dict[str, Any]:
+    return {
+        "turn": int(turn_no),
+        "user_input": str(user_input or ""),
+        "pre_context": copy.deepcopy(pre_context),
+        "draft_contexts": [copy.deepcopy(c) for c in draft_contexts if isinstance(c, dict)],
+        "degraded": bool(degraded),
+    }
+
+
+def _assistant_plain_from_panels(panels: Any) -> str:
+    """Serialize panel list into a single string suitable for <history> tail repair."""
+    lines: list[str] = []
+    if not isinstance(panels, list):
+        return ""
+    for p in panels:
+        if not isinstance(p, dict):
+            continue
+        t = str(p.get("type") or "")
+        txt = str(p.get("text") or "").strip()
+        if t == "user_action":
+            continue
+        if not txt and t not in ("system", "sys_event"):
+            continue
+        if t == "dialogue":
+            sp = str(p.get("speaker") or "NPC").strip()
+            lines.append(f'{sp}: "{txt}"')
+        elif t == "thought":
+            sp = str(p.get("speaker") or "").strip()
+            if sp:
+                lines.append(f"{sp}: '{txt}'")
+            else:
+                lines.append(f"'{txt}'")
+        elif t in ("narration", "explanation"):
+            lines.append(txt)
+        elif t in ("impact", "exclamation"):
+            lines.append(txt)
+        elif t in ("system", "sys_event"):
+            lines.append(f"[system] {txt}")
+    return "\n\n".join(lines)
+
+
+def _sanitize_turn_log_for_persistence(turn_log: list[Dict[str, Any]]) -> list[Dict[str, Any]]:
+    sanitized: list[Dict[str, Any]] = []
+    for entry in turn_log or []:
+        if not isinstance(entry, dict):
+            continue
+        clean = copy.deepcopy(entry)
+        clean.pop("_runtime", None)
+        sanitized.append(clean)
+    return sanitized
+
+
+def _context_has_valid_state_manager(ctx: Dict[str, Any]) -> bool:
+    if not isinstance(ctx, dict):
+        return False
+    sm = ctx.get("state_manager")
+    return sm is not None and hasattr(sm, "config")
+
+
+def _rehydrate_runtime_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
+    if not isinstance(ctx, dict):
+        ctx = {}
+    if _context_has_valid_state_manager(ctx):
+        return ctx
+
+    world_name = None
+    candidate = ctx.get("state_manager")
+    if hasattr(candidate, "world_name"):
+        world_name = candidate.world_name
+    elif isinstance(candidate, str) and candidate.strip():
+        world_name = candidate.strip()
+
+    live_ctx = GAME_SESSION.get("context")
+    if not world_name and isinstance(live_ctx, dict):
+        live_sm = live_ctx.get("state_manager")
+        if hasattr(live_sm, "world_name"):
+            world_name = live_sm.world_name
+
+    if not world_name:
+        world_name = "jjk"
+
+    state = StateManager(world_name=str(world_name))
+    if bool(ctx.get("standalone")):
+        state.world_rules = {}
+    ctx["state_manager"] = state
+    return ctx
+
+
+def _runtime_is_usable(runtime: Dict[str, Any]) -> bool:
+    if not isinstance(runtime, dict):
+        return False
+    pre_ctx = runtime.get("pre_context")
+    draft_ctxs = runtime.get("draft_contexts")
+    if not isinstance(pre_ctx, dict) or not isinstance(draft_ctxs, list) or not draft_ctxs:
+        return False
+    if not _context_has_valid_state_manager(pre_ctx):
+        return False
+    for c in draft_ctxs:
+        if not isinstance(c, dict) or not _context_has_valid_state_manager(c):
+            return False
+    return True
+
+
+def _coerce_latest_runtime(latest_entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    latest_turn_no = int(latest_entry.get("turn") or 0)
+    runtime = GAME_SESSION.get("latest_turn_runtime")
+    if isinstance(runtime, dict) and int(runtime.get("turn") or -1) == latest_turn_no and _runtime_is_usable(runtime):
+        return runtime
+
+    entry_runtime = latest_entry.get("_runtime")
+    if isinstance(entry_runtime, dict) and int(entry_runtime.get("turn") or -1) == latest_turn_no:
+        cloned = _build_runtime_snapshot(
+            turn_no=latest_turn_no,
+            user_input=str(entry_runtime.get("user_input") or latest_entry.get("user_input") or ""),
+            pre_context=entry_runtime.get("pre_context") if isinstance(entry_runtime.get("pre_context"), dict) else {},
+            draft_contexts=entry_runtime.get("draft_contexts") if isinstance(entry_runtime.get("draft_contexts"), list) else [],
+            degraded=bool(entry_runtime.get("degraded")),
+        )
+        if isinstance(cloned.get("pre_context"), dict):
+            cloned["pre_context"] = _rehydrate_runtime_context(cloned["pre_context"])
+        if isinstance(cloned.get("draft_contexts"), list):
+            cloned["draft_contexts"] = [
+                _rehydrate_runtime_context(dc)
+                for dc in cloned["draft_contexts"]
+                if isinstance(dc, dict)
+            ]
+        if _runtime_is_usable(cloned):
+            GAME_SESSION["latest_turn_runtime"] = cloned
+            return cloned
+
+    drafts = latest_entry.get("drafts")
+    if not isinstance(drafts, list) or not drafts:
+        return None
+
+    # Backward-compat fallback for old sessions saved before runtime snapshots existed.
+    # We duplicate current context for all draft slots so draft navigation/regenerate can still function.
+    current_ctx = copy.deepcopy(GAME_SESSION.get("context") or {})
+    current_ctx = _rehydrate_runtime_context(current_ctx)
+    fallback = _build_runtime_snapshot(
+        turn_no=latest_turn_no,
+        user_input=str(latest_entry.get("user_input") or ""),
+        pre_context=current_ctx,
+        draft_contexts=[copy.deepcopy(current_ctx) for _ in range(len(drafts))],
+        degraded=True,
+    )
+    latest_entry["_runtime"] = copy.deepcopy(fallback)
+    GAME_SESSION["latest_turn_runtime"] = fallback
+    return fallback
+
+
+def _public_turn_payload(turn_entry: Dict[str, Any]) -> Dict[str, Any]:
+    out = copy.deepcopy(turn_entry)
+    out.pop("_runtime", None)
+    _sync_turn_entry_active_fields(out)
+    drafts = out.get("drafts")
+    if isinstance(drafts, list):
+        out["drafts"] = [
+            {k: copy.deepcopy(d.get(k)) for k in _TURN_DRAFT_FIELDS}
+            for d in drafts
+            if isinstance(d, dict)
+        ]
+        out["draft_count"] = len(out["drafts"])
+    else:
+        out["draft_count"] = 0
+    return out
+
+
+def _autosave_game_session_turn_log() -> Optional[str]:
+    try:
+        ctx = GAME_SESSION["context"]
+    except KeyError:
+        return None
+    try:
+        prev_mem = ctx.get("memory_session_id")
+        sid = save_session(
+            ctx,
+            session_id=GAME_SESSION.get("session_id"),
+            label=GAME_SESSION.get("session_label"),
+            turn_log=_sanitize_turn_log_for_persistence(GAME_SESSION.get("turn_log", [])),
+        )
+        if not GAME_SESSION.get("session_id"):
+            GAME_SESSION["session_id"] = sid
+        if prev_mem and sid and str(prev_mem) != str(sid):
+            try:
+                from engine.memory_store import rebind_session_memory
+
+                rebind_session_memory(str(prev_mem), str(sid))
+            except Exception as ex:
+                print(f"[memory] rebind: {ex}")
+        ctx["memory_session_id"] = sid
+        return sid
+    except Exception as ex:
+        print(f"[API] Auto-save error: {ex}")
+        print(traceback.format_exc())
+        return None
+
+
 @app.post("/api/reset")
 def reset_game():
     """Wipe the current session so the frontend can start fresh."""
@@ -548,18 +836,82 @@ def _inject_persona_bootstrap(context: Dict[str, Any], persona: Dict[str, Any]) 
         except Exception as ex:
             print(f"[persona] episodic bootstrap skipped: {ex}")
 
+
+def _ensure_runtime_user_character(
+    state: StateManager,
+    active_chars: List[Dict[str, Any]],
+    user_character_id: str,
+    persona_character: Optional[Dict[str, Any]] = None,
+) -> None:
+    """
+    Guarantee the player character exists in runtime roster/context.
+    Fixes sessions where user_character is a persona id not present in world stubs.
+    """
+    user_id = str(user_character_id or "").strip().lower()
+    if not user_id:
+        return
+
+    user_char_data = state.get_character(user_id)
+    if user_char_data is None and isinstance(persona_character, dict):
+        # Inject persona into runtime state map so state.get_character can initialize
+        # stats/cooldowns/inventory with world config rules.
+        seeded = dict(persona_character)
+        if not str(seeded.get("name") or "").strip():
+            seeded["name"] = user_id.replace("_", " ").title()
+        seeded["character_id"] = user_id
+        state.characters[user_id] = seeded
+        user_char_data = state.get_character(user_id)
+
+    if user_char_data and user_char_data not in active_chars:
+        active_chars.append(user_char_data)
+
+
+def _inject_runtime_npc_character(
+    state: StateManager,
+    active_chars: List[Dict[str, Any]],
+    npc_id: str,
+    npc_character: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Ensure direct-message target exists as an active NPC in runtime roster."""
+    nid = str(npc_id or "").strip().lower()
+    if not nid:
+        return
+    npc_data = state.get_character(nid)
+    if npc_data is None and isinstance(npc_character, dict):
+        seeded = dict(npc_character)
+        if not str(seeded.get("name") or "").strip():
+            seeded["name"] = nid.replace("_", " ").title()
+        seeded["character_id"] = nid
+        state.characters[nid] = seeded
+        npc_data = state.get_character(nid)
+        if npc_data is None:
+            # Last-resort runtime fallback: bypass StateManager lookup and attach directly.
+            seeded.setdefault("state", {})
+            seeded["state"].setdefault("stats", {"hp": 100, "max_hp": 100, "energy": 100, "max_energy": 100})
+            seeded["state"].setdefault("cooldowns", {})
+            npc_data = seeded
+    if npc_data and npc_data not in active_chars:
+        active_chars.append(npc_data)
+
+
 @app.post("/api/init")
 def init_game(req: InitRequest):
+    dm_mode = str(req.chat_mode or "").strip().lower()
+    is_character_dm = dm_mode == "character_dm"
     standalone_mode = bool(req.standalone)
     target_world = (req.world or "standalone").strip().lower() or "standalone"
+    if is_character_dm:
+        standalone_mode = True
+        target_world = "standalone"
     if standalone_mode:
         target_world = "standalone"
-        try:
-            from engine.studio_ops import ensure_standalone_world
+        if not is_character_dm:
+            try:
+                from engine.studio.world_authoring import ensure_standalone_world
 
-            ensure_standalone_world()
-        except Exception:
-            pass
+                ensure_standalone_world()
+            except Exception:
+                pass
 
     state = StateManager(world_name=target_world)
     if not standalone_mode and not state.world_rules:
@@ -567,14 +919,49 @@ def init_game(req: InitRequest):
     if standalone_mode:
         state.world_rules = {}
 
+    persona_found = None
+    if req.persona_id:
+        from engine.studio.library_manager import find_persona_by_id
+
+        persona_found = find_persona_by_id(req.persona_id)
+        if not persona_found:
+            raise HTTPException(status_code=404, detail=f"Persona '{req.persona_id}' not found")
+
     active_chars =[]
     for name in req.characters:
         char_data = state.get_character(name)
         if char_data: active_chars.append(char_data)
 
-    user_char_data = state.get_character(req.user_character)
-    if user_char_data and user_char_data not in active_chars:
-        active_chars.append(user_char_data)
+    if is_character_dm:
+        target_char_id = str(req.target_character_id or "").strip().lower()
+        if not target_char_id:
+            raise HTTPException(status_code=400, detail="target_character_id is required for character_dm")
+        source_world = str(req.target_world_id or req.world or "standalone").strip().lower() or "standalone"
+        target_seed = None
+        try:
+            from engine.studio.library_manager import load_character
+
+            target_seed = load_character(source_world, target_char_id) or load_character("standalone", target_char_id)
+        except Exception:
+            target_seed = None
+        if target_seed is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Target character '{target_char_id}' not found (world='{source_world}')",
+            )
+        _inject_runtime_npc_character(
+            state=state,
+            active_chars=active_chars,
+            npc_id=target_char_id,
+            npc_character=target_seed,
+        )
+
+    _ensure_runtime_user_character(
+        state=state,
+        active_chars=active_chars,
+        user_character_id=req.user_character,
+        persona_character=(persona_found or {}).get("character"),
+    )
 
     GAME_SESSION["context"] = create_context(
         state_manager=state,
@@ -592,15 +979,30 @@ def init_game(req: InitRequest):
             "No world defined. The world and its rules emerge naturally from conversation."
         )
         GAME_SESSION["context"]["world_state"] = ""
+    if is_character_dm:
+        GAME_SESSION["context"]["chat_mode"] = "character_dm"
+        GAME_SESSION["context"]["target_character_id"] = target_char_id
+        GAME_SESSION["context"]["target_world_id"] = str(req.target_world_id or req.world or "standalone").strip().lower()
+        # Character DM memory must not bleed into authored-world entity graph.
+        GAME_SESSION["context"]["memory_isolated"] = True
+        try:
+            roster_names = [str((c or {}).get("name") or (c or {}).get("character_id") or "?") for c in active_chars]
+            print(
+                f"[character_dm] user={req.user_character!r} target={GAME_SESSION['context']['target_character_id']!r} "
+                f"active_chars={roster_names}"
+            )
+        except Exception:
+            pass
 
+    persona_display_name = ""
     if req.persona_id:
-        from engine.studio_ops import find_persona_by_id
-
-        found = find_persona_by_id(req.persona_id)
-        if not found:
-            raise HTTPException(status_code=404, detail=f"Persona '{req.persona_id}' not found")
+        found = persona_found
         GAME_SESSION["context"]["persona_id"] = str(req.persona_id)
-        _inject_persona_bootstrap(GAME_SESSION["context"], found.get("character") or {})
+        _inject_persona_bootstrap(GAME_SESSION["context"], (found or {}).get("character") or {})
+        persona_display_name = str((((found or {}).get("character") or {}).get("name") or "")).strip()
+
+    ensure_user_character_label(GAME_SESSION["context"], persona_name=persona_display_name)
+
     if req.persona_only:
         ctx = GAME_SESSION["context"]
         te = ctx.setdefault("token_economy", {})
@@ -616,6 +1018,7 @@ def init_game(req: InitRequest):
     GAME_SESSION["turn_log"] = []
     GAME_SESSION["session_id"] = None
     GAME_SESSION["session_label"] = req.session_label or None
+    GAME_SESSION["latest_turn_runtime"] = None
     _sync_ui_prefs_into_context()
     try:
         from engine.memory_router import resolve_memory_router_tier, resolve_memory_embeddings_enabled
@@ -700,7 +1103,7 @@ def authoring_upsert_character(body: AuthoringCharacterBody):
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     try:
-        from engine.studio_ops import mark_studio_dirty_if_active
+        from engine.studio.world_authoring import mark_studio_dirty_if_active
 
         mark_studio_dirty_if_active(GAME_SESSION, body.world.strip().lower())
     except Exception:
@@ -719,7 +1122,7 @@ def authoring_merge_techniques(body: AuthoringTechniquesBody):
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     try:
-        from engine.studio_ops import mark_studio_dirty_if_active
+        from engine.studio.world_authoring import mark_studio_dirty_if_active
 
         mark_studio_dirty_if_active(GAME_SESSION, body.world.strip().lower())
     except Exception:
@@ -810,13 +1213,19 @@ async def import_character_preview(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail=str(e))
 
 
+def _lore_key_display_title(key: str) -> str:
+    """world.json keys are snake_case; expose readable Title Case in the encyclopedia."""
+    base = str(key).replace("_", " ").strip()
+    return base.title() if base else str(key)
+
+
 _LORE_CATEGORY = {
     "physics": "Lore",
-    "soul": "Religion & soul",
-    "vows": "Religion & vows",
-    "advanced_operations": "History & ops",
-    "barriers": "Locations & barriers",
-    "phenomena": "History & phenomena",
+    "soul": "Religion & Soul",
+    "vows": "Religion & Vows",
+    "advanced_operations": "History & Ops",
+    "barriers": "Locations & Barriers",
+    "phenomena": "History & Phenomena",
     "locations": "Locations",
 }
 
@@ -838,7 +1247,7 @@ def get_world_lore(world: str = "jjk"):
     for key, val in data.items():
         if not isinstance(val, str):
             continue
-        title = str(key).replace("_", " ").strip() or key
+        title = _lore_key_display_title(key)
         cat = _LORE_CATEGORY.get(str(key), "Lore")
         body = val.strip()
         preview = body if len(body) <= 400 else body[:397] + "…"
@@ -854,6 +1263,15 @@ def get_world_lore(world: str = "jjk"):
     chars_path = os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "worlds", world.strip().lower(), "characters.json"
     )
+    # Load global library for fallback
+    lib_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "library", "characters.json")
+    library = {}
+    if os.path.isfile(lib_path):
+        try:
+            with open(lib_path, "r", encoding="utf-8") as lf:
+                library = json.load(lf)
+        except: pass
+
     if os.path.isfile(chars_path):
         try:
             with open(chars_path, "r", encoding="utf-8") as cf:
@@ -864,13 +1282,19 @@ def get_world_lore(world: str = "jjk"):
             for key, cdata in roster.items():
                 if not isinstance(cdata, dict):
                     continue
-                display = (cdata.get("name") or str(key) or "?").strip()
+                
+                # Merge with library if cdata is sparse
+                lib_data = library.get(key, {})
+                full_data = {**lib_data, **cdata}
+                
+                display = (full_data.get("name") or str(key) or "?").strip()
                 bits = []
-                for field in ("appearance", "personality", "psychology_and_rp", "speech_style", "combat_behavior"):
-                    val = cdata.get(field)
+                for field in ("bio", "description", "appearance", "personality", "psychology_and_rp", "speech_style", "combat_behavior"):
+                    val = full_data.get(field)
                     if isinstance(val, str) and val.strip():
                         label = str(field).replace("_", " ").title()
                         bits.append(f"{label}: {val.strip()}")
+                
                 body = "\n\n".join(bits) if bits else "No written bio fields on this character."
                 preview = body if len(body) <= 400 else body[:397] + "…"
                 entries.append(
@@ -908,7 +1332,13 @@ def get_roster(world: str = "jjk"):
     if not state.characters:
         raise HTTPException(status_code=404, detail=f"No characters found for world '{world}'")
     
-    roster_names = [char_data["name"] for char_data in state.characters.values()]
+    roster_names = []
+    for cid, char_data in state.characters.items():
+        if not isinstance(char_data, dict):
+            continue
+        nm = str(char_data.get("name") or cid or "").strip()
+        if nm:
+            roster_names.append(nm)
     return {"roster": roster_names}
 
 
@@ -940,6 +1370,68 @@ def get_music_metadata(world: str = "jjk"):
             print(f"[API] Error loading music metadata: {e}")
             return {}
     return {}
+
+
+@app.get("/api/worlds/{world_id}/tracks/{filename}")
+def serve_world_track(world_id: str, filename: str):
+    """Stream BGM from `worlds/<world_id>/tracks/` (same host as the API; avoid a separate :8080 server)."""
+    import re
+    from pathlib import Path
+
+    wid = (world_id or "").strip().lower()
+    if not wid or not re.match(r"^[a-z0-9][a-z0-9_-]{0,127}$", wid, re.I):
+        raise HTTPException(status_code=400, detail="Invalid world id")
+    safe = Path(filename or "").name
+    if not re.match(r"^[\w.\-()]+\.(mp3|wav|ogg|flac)$", safe, re.I):
+        raise HTTPException(status_code=400, detail="Invalid track file")
+    root = Path(os.path.dirname(os.path.abspath(__file__))) / "worlds" / wid / "tracks"
+    try:
+        dest = (root / safe).resolve()
+        root_r = root.resolve()
+        if not str(dest).startswith(str(root_r)) or not dest.is_file():
+            raise HTTPException(status_code=404, detail="Track not found")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=404, detail="Track not found")
+    ext = dest.suffix.lower()
+    media = {
+        ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
+        ".ogg": "audio/ogg",
+        ".flac": "audio/flac",
+    }.get(ext, "application/octet-stream")
+    return FileResponse(str(dest), media_type=media, filename=safe)
+
+
+@app.get("/api/library/tracks/file/{filename}")
+def serve_library_track_file(filename: str):
+    """Stream BGM from the global ``library/tracks`` pool (any world / session may use these)."""
+    import re
+    from pathlib import Path
+
+    from engine.library_ops import TRACKS_DIR
+
+    safe = Path(filename or "").name
+    if not re.match(r"^[\w.\-()]+\.(mp3|wav|ogg|flac)$", safe, re.I):
+        raise HTTPException(status_code=400, detail="Invalid track file")
+    try:
+        root = TRACKS_DIR.resolve()
+        dest = (TRACKS_DIR / safe).resolve()
+        if not str(dest).startswith(str(root)) or not dest.is_file():
+            raise HTTPException(status_code=404, detail="Track not found")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=404, detail="Track not found")
+    ext = dest.suffix.lower()
+    media = {
+        ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
+        ".ogg": "audio/ogg",
+        ".flac": "audio/flac",
+    }.get(ext, "application/octet-stream")
+    return FileResponse(str(dest), media_type=media, filename=safe)
 
 
 @app.get("/api/api_status")
@@ -1003,7 +1495,7 @@ def patch_character_state(body: CharacterPatchBody):
             ctx,
             session_id=GAME_SESSION.get("session_id"),
             label=GAME_SESSION.get("session_label"),
-            turn_log=GAME_SESSION.get("turn_log", []),
+            turn_log=_sanitize_turn_log_for_persistence(GAME_SESSION.get("turn_log", [])),
         )
         if not GAME_SESSION.get("session_id"):
             GAME_SESSION["session_id"] = sid
@@ -1059,13 +1551,14 @@ def play_turn(req: TurnRequest):
 
     if GAME_SESSION.get("studio_dirty"):
         try:
-            from engine.studio_ops import reload_game_session_state_from_disk
+            from engine.studio.world_authoring import reload_game_session_state_from_disk
 
             reload_game_session_state_from_disk(GAME_SESSION)
         except Exception as ex:
             print(f"[studio] reload after disk edit failed: {ex}")
 
     _sync_ui_prefs_into_context()
+    pre_turn_context = copy.deepcopy(GAME_SESSION["context"])
     turn_data = process_turn(req.user_input, GAME_SESSION["context"])
     
     # Update global API status
@@ -1075,41 +1568,256 @@ def play_turn(req: TurnRequest):
     if "error" in turn_data:
         return {"error": turn_data["error"]}
     
-    # Append to turn log for persistence & history
+    command_mode = bool((turn_data.get("diagnostics") or {}).get("command_mode"))
     turn_entry = {
         "turn": GAME_SESSION["context"].get("turn_count", 0),
         "user_input": req.user_input,
-        "panels": turn_data.get("panels", []),
         "scene": turn_data.get("scene", ""),
-        "timestamp": datetime.now().isoformat()
+        "timestamp": datetime.now().isoformat(),
     }
+    if command_mode:
+        turn_entry.update(
+            {
+                "panels": copy.deepcopy(turn_data.get("panels", [])),
+                "diagnostics": copy.deepcopy(turn_data.get("diagnostics", {})),
+            }
+        )
+        GAME_SESSION["latest_turn_runtime"] = None
+    else:
+        draft0 = _draft_payload_from_turn_data(turn_data)
+        turn_entry["drafts"] = [draft0]
+        turn_entry["active_draft_index"] = 0
+        _sync_turn_entry_active_fields(turn_entry)
+        runtime_snapshot = _build_runtime_snapshot(
+            turn_no=int(turn_entry.get("turn") or 0),
+            user_input=req.user_input,
+            pre_context=pre_turn_context,
+            draft_contexts=[copy.deepcopy(GAME_SESSION["context"])],
+            degraded=False,
+        )
+        turn_entry["_runtime"] = copy.deepcopy(runtime_snapshot)
+        GAME_SESSION["latest_turn_runtime"] = runtime_snapshot
     GAME_SESSION.setdefault("turn_log", []).append(turn_entry)
     
-    # Auto-save after every turn
-    try:
-        ctx = GAME_SESSION["context"]
-        prev_mem = ctx.get("memory_session_id")
-        sid = save_session(
-            ctx,
-            session_id=GAME_SESSION.get("session_id"),
-            label=GAME_SESSION.get("session_label"),
-            turn_log=GAME_SESSION.get("turn_log", [])
-        )
-        if not GAME_SESSION.get("session_id"):
-            GAME_SESSION["session_id"] = sid
-        if prev_mem and sid and str(prev_mem) != str(sid):
-            try:
-                from engine.memory_store import rebind_session_memory
+    sid = _autosave_game_session_turn_log()
+    payload = _public_turn_payload(turn_entry)
+    if sid:
+        payload["session_id"] = sid
+    return payload
 
-                rebind_session_memory(str(prev_mem), str(sid))
-            except Exception as ex:
-                print(f"[memory] rebind: {ex}")
-        ctx["memory_session_id"] = sid
-        turn_data["session_id"] = sid
-    except Exception as e:
-        print(f"[API] Auto-save error: {e}")
-        
-    return turn_data
+
+@app.post("/api/turn/regenerate")
+def regenerate_turn(req: TurnRegenerateRequest):
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+    turn_log = GAME_SESSION.get("turn_log") or []
+    if not turn_log:
+        raise HTTPException(status_code=400, detail="No turn to regenerate")
+    latest_entry = turn_log[-1]
+    runtime = _coerce_latest_runtime(latest_entry)
+    latest_turn_no = int(latest_entry.get("turn") or 0)
+    if req.turn is not None and int(req.turn) != latest_turn_no:
+        raise HTTPException(status_code=400, detail="Only the latest turn can be regenerated")
+    if not isinstance(latest_entry.get("drafts"), list):
+        raise HTTPException(status_code=400, detail="Latest turn is not regeneratable")
+    if not isinstance(runtime, dict) or int(runtime.get("turn") or -1) != latest_turn_no:
+        raise HTTPException(status_code=400, detail="Draft runtime context unavailable; send a new turn first")
+    seed_context = runtime.get("pre_context")
+    if not isinstance(seed_context, dict):
+        raise HTTPException(status_code=400, detail="Seed context unavailable for regeneration")
+
+    _sync_ui_prefs_into_context()
+    base_ctx = copy.deepcopy(seed_context)
+    base_ctx = _rehydrate_runtime_context(base_ctx)
+    ui_inference = GAME_SESSION.get("inference")
+    if isinstance(ui_inference, dict):
+        merged_inf = dict(base_ctx.get("inference") or {})
+        merged_inf.update(ui_inference)
+        base_ctx["inference"] = merged_inf
+    if "groq_api_key_override" in GAME_SESSION:
+        base_ctx["groq_api_key_override"] = GAME_SESSION.get("groq_api_key_override")
+
+    if req.user_input is not None:
+        user_input = str(req.user_input).strip()
+        if not user_input:
+            raise HTTPException(status_code=400, detail="Edited user message cannot be empty")
+        latest_entry["user_input"] = user_input
+        runtime["user_input"] = user_input
+        latest_entry["_runtime"] = copy.deepcopy(runtime)
+        GAME_SESSION["latest_turn_runtime"] = runtime
+    else:
+        user_input = str(runtime.get("user_input") or latest_entry.get("user_input") or "").strip()
+    if not user_input:
+        raise HTTPException(status_code=400, detail="Latest turn has no user input to regenerate")
+
+    inf = dict(base_ctx.get("inference") or {})
+
+    def _f(key, default):
+        v = inf.get(key)
+        try:
+            return float(v) if v is not None else default
+        except (TypeError, ValueError):
+            return default
+
+    base_nar = _f("narration_temperature", 0.35)
+    base_dec = _f("decision_temperature", 0.15)
+    base_fail = _f("failure_temperature", 0.25)
+    base_top_p = inf.get("top_p")
+    try:
+        top_p_f = float(base_top_p) if base_top_p is not None else None
+    except (TypeError, ValueError):
+        top_p_f = None
+
+    regen_seed = random.randint(1, 2_147_483_647)
+    nar_temp = min(1.08, max(0.72, base_nar + random.uniform(0.08, 0.18)))
+    dec_temp = min(0.55, max(0.22, base_dec + random.uniform(0.04, 0.12)))
+    fail_temp = min(0.85, max(0.35, base_fail + random.uniform(0.05, 0.14)))
+    if top_p_f is not None:
+        top_p_adj = min(0.99, max(0.75, top_p_f + random.uniform(0.01, 0.04)))
+    else:
+        top_p_adj = random.uniform(0.88, 0.97)
+
+    sampling = {
+        "regenerate": True,
+        "seed": regen_seed,
+        "narration_temperature": nar_temp,
+        "decision_temperature": dec_temp,
+        "failure_temperature": fail_temp,
+        "top_p": top_p_adj,
+        "frequency_penalty": random.uniform(0.0, 0.12),
+        "presence_penalty": random.uniform(0.05, 0.18),
+    }
+
+    turn_data = process_turn(user_input, base_ctx, sampling=sampling)
+    if "error" in turn_data:
+        raise HTTPException(status_code=500, detail=turn_data["error"])
+
+    new_draft = _draft_payload_from_turn_data(turn_data)
+    latest_entry.setdefault("drafts", []).append(new_draft)
+    latest_entry["active_draft_index"] = len(latest_entry["drafts"]) - 1
+    latest_entry["timestamp"] = datetime.now().isoformat()
+    _sync_turn_entry_active_fields(latest_entry)
+    turn_log[-1] = latest_entry
+    GAME_SESSION["turn_log"] = turn_log
+
+    draft_contexts = runtime.setdefault("draft_contexts", [])
+    draft_contexts.append(copy.deepcopy(base_ctx))
+    runtime["degraded"] = False
+    latest_entry["_runtime"] = copy.deepcopy(runtime)
+    GAME_SESSION["latest_turn_runtime"] = runtime
+    GAME_SESSION["context"] = _rehydrate_runtime_context(copy.deepcopy(draft_contexts[latest_entry["active_draft_index"]]))
+
+    sid = _autosave_game_session_turn_log()
+    payload = _public_turn_payload(latest_entry)
+    if sid:
+        payload["session_id"] = sid
+    return payload
+
+
+@app.post("/api/turn/patch_latest")
+def patch_latest_turn(body: TurnPatchLatestRequest):
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+    if body.user_input is None and body.panels is None:
+        raise HTTPException(status_code=400, detail="Provide user_input and/or panels")
+    turn_log = GAME_SESSION.get("turn_log") or []
+    if not turn_log:
+        raise HTTPException(status_code=400, detail="No turn to patch")
+
+    latest_entry = turn_log[-1]
+    if bool((latest_entry.get("diagnostics") or {}).get("command_mode")):
+        raise HTTPException(status_code=400, detail="Cannot patch command-mode turns")
+    if not isinstance(latest_entry.get("drafts"), list) or not latest_entry.get("drafts"):
+        raise HTTPException(status_code=400, detail="Latest turn has no editable draft")
+
+    active_draft, _ = _active_draft_from_entry(latest_entry)
+    if not isinstance(active_draft, dict):
+        raise HTTPException(status_code=400, detail="Active draft missing")
+
+    if body.panels is not None:
+        if not isinstance(body.panels, list) or len(body.panels) == 0:
+            raise HTTPException(status_code=400, detail="panels must be a non-empty list")
+
+    if body.user_input is not None:
+        latest_entry["user_input"] = str(body.user_input).strip()
+
+    if body.panels is not None:
+        blob = _assistant_plain_from_panels(body.panels)
+        active_draft["panels"] = copy.deepcopy(body.panels)
+        active_draft["narration_text"] = blob or str(active_draft.get("narration_text") or "")
+
+    _sync_turn_entry_active_fields(latest_entry)
+
+    runtime = _coerce_latest_runtime(latest_entry)
+    if isinstance(runtime, dict):
+        if body.user_input is not None:
+            runtime["user_input"] = str(body.user_input).strip()
+        latest_entry["_runtime"] = copy.deepcopy(runtime)
+        GAME_SESSION["latest_turn_runtime"] = runtime
+
+    ctx = GAME_SESSION.get("context")
+    if isinstance(ctx, dict):
+        hist = ctx.get("history")
+        if isinstance(hist, list) and hist:
+            ui_line = str(latest_entry.get("user_input") or "").strip()
+            if body.panels is not None:
+                blob = _assistant_plain_from_panels(body.panels)
+                if len(hist) >= 2:
+                    if body.user_input is not None:
+                        hist[-2] = ui_line
+                    hist[-1] = blob
+                elif len(hist) == 1:
+                    hist[-1] = blob
+            elif body.user_input is not None and len(hist) >= 2:
+                hist[-2] = ui_line
+
+    turn_log[-1] = latest_entry
+    GAME_SESSION["turn_log"] = turn_log
+
+    sid = _autosave_game_session_turn_log()
+    payload = _public_turn_payload(latest_entry)
+    if sid:
+        payload["session_id"] = sid
+    return payload
+
+
+@app.post("/api/turn/draft/select")
+def select_turn_draft(req: TurnDraftSelectRequest):
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+    turn_log = GAME_SESSION.get("turn_log") or []
+    if not turn_log:
+        raise HTTPException(status_code=400, detail="No turn to select")
+    latest_entry = turn_log[-1]
+    latest_turn_no = int(latest_entry.get("turn") or 0)
+    if req.turn is not None and int(req.turn) != latest_turn_no:
+        raise HTTPException(status_code=400, detail="Only the latest turn can change active draft")
+    drafts = latest_entry.get("drafts")
+    if not isinstance(drafts, list) or not drafts:
+        raise HTTPException(status_code=400, detail="Latest turn has no drafts")
+    idx = int(req.draft_index)
+    if idx < 0 or idx >= len(drafts):
+        raise HTTPException(status_code=400, detail="Invalid draft index")
+
+    runtime = _coerce_latest_runtime(latest_entry)
+    if not isinstance(runtime, dict):
+        raise HTTPException(status_code=400, detail="Draft runtime context unavailable")
+    draft_contexts = runtime.get("draft_contexts")
+    if not isinstance(draft_contexts, list) or idx >= len(draft_contexts):
+        raise HTTPException(status_code=400, detail="Draft runtime context unavailable")
+
+    latest_entry["active_draft_index"] = idx
+    _sync_turn_entry_active_fields(latest_entry)
+    turn_log[-1] = latest_entry
+    GAME_SESSION["turn_log"] = turn_log
+    latest_entry["_runtime"] = copy.deepcopy(runtime)
+    GAME_SESSION["context"] = _rehydrate_runtime_context(copy.deepcopy(draft_contexts[idx]))
+
+    sid = _autosave_game_session_turn_log()
+    payload = _public_turn_payload(latest_entry)
+    if sid:
+        payload["session_id"] = sid
+    return payload
 
 
 @app.get("/api/agendas")
@@ -1169,7 +1877,7 @@ def manual_save(req: SaveRequest):
         ctx,
         session_id=GAME_SESSION.get("session_id"),
         label=GAME_SESSION.get("session_label"),
-        turn_log=GAME_SESSION.get("turn_log", [])
+        turn_log=_sanitize_turn_log_for_persistence(GAME_SESSION.get("turn_log", []))
     )
     if not GAME_SESSION.get("session_id"):
         GAME_SESSION["session_id"] = sid
@@ -1195,8 +1903,15 @@ def load_game(req: LoadRequest):
     meta = session_data.get("metadata", {})
     ctx_data = session_data.get("context", {})
     
-    # Rebuild state manager from the saved world
-    state = StateManager(world_name=meta.get("world", "jjk"))
+    # Rebuild state manager from the saved world (metadata.world may be legacy-corrupt)
+    wn = coerce_session_world_slug(
+        meta.get("world"),
+        context=ctx_data if isinstance(ctx_data, dict) else {},
+        session_id=str(req.session_id),
+    )
+    if wn == "unknown":
+        wn = "jjk"
+    state = StateManager(world_name=wn)
     
     # Rebuild context
     context = create_context(
@@ -1236,6 +1951,23 @@ def load_game(req: LoadRequest):
     if "standalone_world_context" in ctx_data:
         context["standalone_world_context"] = ctx_data.get("standalone_world_context")
 
+    # Backward-compat: older saves may have user_character id but no player object in characters.
+    persona_seed = None
+    persona_id_saved = str(ctx_data.get("persona_id") or "").strip()
+    if persona_id_saved:
+        try:
+            from engine.studio.library_manager import find_persona_by_id
+
+            persona_seed = (find_persona_by_id(persona_id_saved) or {}).get("character")
+        except Exception:
+            persona_seed = None
+    _ensure_runtime_user_character(
+        state=state,
+        active_chars=context["characters"],
+        user_character_id=context.get("user_character") or "",
+        persona_character=persona_seed,
+    )
+
     context["memory_session_id"] = ctx_data.get("memory_session_id") or req.session_id
     context["memory_migrated"] = bool(ctx_data.get("memory_migrated"))
     context["style_sample"] = (ctx_data.get("style_sample") or "").strip() or context.get("style_sample", "")
@@ -1263,10 +1995,21 @@ def load_game(req: LoadRequest):
     except Exception as ex:
         print(f"[memory] migration skip: {ex}")
 
+    lbl = ctx_data.get("user_character_label")
+    if isinstance(lbl, str) and lbl.strip():
+        context["user_character_label"] = lbl.strip()
+    else:
+        ensure_user_character_label(context)
+
     GAME_SESSION["context"] = context
     GAME_SESSION["turn_log"] = session_data.get("turn_log", [])
     GAME_SESSION["session_id"] = req.session_id
     GAME_SESSION["session_label"] = meta.get("label", "")
+    GAME_SESSION["latest_turn_runtime"] = None
+    if GAME_SESSION["turn_log"]:
+        latest_loaded = GAME_SESSION["turn_log"][-1]
+        if isinstance(latest_loaded, dict):
+            _coerce_latest_runtime(latest_loaded)
     _sync_ui_prefs_into_context()
 
     return {
@@ -1282,6 +2025,14 @@ def load_game(req: LoadRequest):
         "chrono": context.get("chrono") or {},
         "global_inventory": context.get("global_inventory") or [],
     }
+
+
+@app.patch("/api/sessions/{session_id}")
+def patch_saved_session(session_id: str, body: SessionPatchBody):
+    """Rename / update metadata for a saved session."""
+    if patch_session_metadata(session_id, label=body.label):
+        return {"status": "updated"}
+    raise HTTPException(status_code=404, detail="Session not found")
 
 
 @app.delete("/api/sessions/{session_id}")
@@ -1425,10 +2176,7 @@ def _persist_studio_relationship_semantics(character: Dict[str, Any]) -> None:
     triples = character.get("relationship_triples")
     if not isinstance(triples, list):
         return
-    try:
-        from engine.memory_store import insert_semantic
-    except ImportError:
-        from memory_store import insert_semantic  # type: ignore
+    from engine.memory_store import insert_semantic
 
     tn = int(ctx.get("turn_count", 0) or 0)
     for t in triples:
@@ -1445,7 +2193,8 @@ def _persist_studio_relationship_semantics(character: Dict[str, Any]) -> None:
 
 @app.get("/api/studio/characters")
 def studio_list_characters():
-    from engine.studio_ops import ensure_standalone_world, list_studio_characters
+    from engine.studio.library_manager import list_studio_characters
+    from engine.studio.world_authoring import ensure_standalone_world
 
     ensure_standalone_world()
     return list_studio_characters()
@@ -1453,7 +2202,8 @@ def studio_list_characters():
 
 @app.get("/api/studio/personas")
 def studio_list_personas():
-    from engine.studio_ops import ensure_standalone_world, list_personas
+    from engine.studio.library_manager import list_personas
+    from engine.studio.world_authoring import ensure_standalone_world
 
     ensure_standalone_world()
     return list_personas()
@@ -1461,7 +2211,8 @@ def studio_list_personas():
 
 @app.get("/api/studio/character")
 def studio_get_character(world_id: str, char_id: str):
-    from engine.studio_ops import load_character, world_exists
+    from engine.studio.library_manager import load_character
+    from engine.studio.world_authoring import world_exists
 
     w = (world_id or "").strip().lower()
     if not world_exists(w):
@@ -1474,7 +2225,8 @@ def studio_get_character(world_id: str, char_id: str):
 
 @app.post("/api/studio/character/save")
 def studio_save_character(body: StudioCharacterSaveBody):
-    from engine.studio_ops import mark_studio_dirty_if_active, save_studio_character, world_exists
+    from engine.studio.library_manager import save_studio_character
+    from engine.studio.world_authoring import mark_studio_dirty_if_active, world_exists
 
     w = body.world_id.strip().lower()
     if w and w != "standalone" and not world_exists(w):
@@ -1494,7 +2246,8 @@ def studio_save_character(body: StudioCharacterSaveBody):
 
 @app.post("/api/studio/character/unlink")
 def studio_unlink_character(body: StudioCharacterUnlinkBody):
-    from engine.studio_ops import unlink_character, world_exists, mark_studio_dirty_if_active
+    from engine.studio.library_manager import unlink_character
+    from engine.studio.world_authoring import world_exists, mark_studio_dirty_if_active
 
     w = body.world_id.strip().lower()
     if w == "standalone" or not world_exists(w):
@@ -1507,6 +2260,29 @@ def studio_unlink_character(body: StudioCharacterUnlinkBody):
     if success:
         mark_studio_dirty_if_active(GAME_SESSION, w)
     return {"status": "unlinked" if success else "not_found", "world_id": w, "char_key": key}
+
+
+@app.post("/api/studio/character/standalone_clone")
+def studio_character_standalone_clone(body: StudioCharacterStandaloneCloneBody):
+    from engine.studio.library_manager import ensure_standalone_chat_clone
+    from engine.studio.world_authoring import world_exists, ensure_standalone_world
+
+    src_world = (body.world_id or "").strip().lower()
+    src_key = (body.char_key or "").strip()
+    if not src_world:
+        raise HTTPException(status_code=400, detail="world_id required")
+    if not src_key:
+        raise HTTPException(status_code=400, detail="char_key required")
+    if src_world != "standalone" and not world_exists(src_world):
+        raise HTTPException(status_code=404, detail=f"World '{src_world}' not found")
+    ensure_standalone_world()
+    try:
+        out = ensure_standalone_chat_clone(src_world, src_key)
+    except FileNotFoundError as ex:
+        raise HTTPException(status_code=404, detail=str(ex)) from ex
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex)) from ex
+    return {"status": "ok", **out}
 
 
 @app.post("/api/studio/analyst/character")
@@ -1529,7 +2305,7 @@ def studio_analyst_world(body: StudioAnalystWorldBody):
     w = (body.world_id or "").strip().lower()
     if not w:
         raise HTTPException(status_code=400, detail="world_id required")
-    from engine.studio_ops import world_exists
+    from engine.studio.world_authoring import world_exists
 
     if not world_exists(w):
         raise HTTPException(status_code=404, detail=f"World '{w}' not found")
@@ -1543,7 +2319,8 @@ async def studio_post_portrait(
     char_id: str = Form(...),
     world_id: str = Form(None),
 ):
-    from engine.studio_ops import mark_studio_dirty_if_active, library_portraits_dir
+    from engine.studio.media_manager import library_portraits_dir, detect_image_ext, remove_existing_portrait_variants
+    from engine.studio.world_authoring import mark_studio_dirty_if_active
     from engine.authoring import WORLDS_DIR
     
     cid = (char_id or "").strip()
@@ -1553,35 +2330,40 @@ async def studio_post_portrait(
         raise HTTPException(status_code=400, detail="char_id required")
 
     data = await file.read()
-    ext = ".png"
     fn = file.filename or ""
-    if "." in fn:
-        maybe_ext = fn[fn.rfind(".") :].lower()
-        if maybe_ext in (".png", ".jpg", ".jpeg", ".webp"):
-            ext = maybe_ext
+    try:
+        ext = detect_image_ext(data, fn)
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex)) from ex
             
     if wid and wid != "standalone":
-        from engine.studio_ops import world_exists
+        from engine.studio.world_authoring import world_exists
         if not world_exists(wid):
             raise HTTPException(status_code=404, detail="World not found")
         p_dir = WORLDS_DIR / wid / "portraits"
         p_dir.mkdir(parents=True, exist_ok=True)
+        remove_existing_portrait_variants(wid, cid)
         dest = p_dir / f"{cid}{ext}"
         with open(dest, "wb") as f:
             f.write(data)
         mark_studio_dirty_if_active(GAME_SESSION, wid)
     else:
         p_dir = library_portraits_dir()
+        remove_existing_portrait_variants("standalone", cid)
         dest = p_dir / f"{cid}{ext}"
         with open(dest, "wb") as f:
             f.write(data)
 
-    return {"status": "uploaded", "portrait_url": f"/api/studio/portrait?char_id={cid}" + (f"&world_id={wid}" if wid and wid != "standalone" else "")}
+    ts = int(time.time_ns())
+    base_url = f"/api/studio/portrait?char_id={cid}"
+    if wid and wid != "standalone":
+        base_url += f"&world_id={wid}"
+    return {"status": "uploaded", "portrait_url": f"{base_url}&t={ts}"}
 
 
 @app.get("/api/studio/portrait")
 def studio_get_portrait(char_id: str, world_id: str = None):
-    from engine.studio_ops import find_portrait_path
+    from engine.studio.media_manager import find_portrait_path
 
     w = (world_id or "").strip().lower()
     p = find_portrait_path(w, char_id)
@@ -1594,8 +2376,17 @@ def studio_get_portrait(char_id: str, world_id: str = None):
         ".jpg": "image/jpeg",
         ".jpeg": "image/jpeg",
         ".webp": "image/webp",
+        ".gif": "image/gif",
     }.get(ext, "application/octet-stream")
-    return FileResponse(str(p), media_type=media)
+    return FileResponse(
+        str(p),
+        media_type=media,
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
 
 
 @app.post("/api/studio/world/cover")
@@ -1603,7 +2394,8 @@ async def studio_post_world_cover(
     file: UploadFile = File(...),
     world_id: str = Form(...),
 ):
-    from engine.studio_ops import mark_studio_dirty_if_active, world_cover_dir, world_exists
+    from engine.studio.media_manager import world_cover_dir
+    from engine.studio.world_authoring import mark_studio_dirty_if_active, world_exists
 
     w = (world_id or "").strip().lower()
     if not w:
@@ -1636,7 +2428,8 @@ async def studio_post_world_cover(
 
 @app.get("/api/studio/world/cover")
 def studio_get_world_cover(world_id: str):
-    from engine.studio_ops import find_world_cover_path, world_exists
+    from engine.studio.media_manager import find_world_cover_path
+    from engine.studio.world_authoring import world_exists
 
     w = (world_id or "").strip().lower()
     if not world_exists(w):
@@ -1656,7 +2449,7 @@ def studio_get_world_cover(world_id: str):
 
 @app.post("/api/studio/world/config")
 def studio_world_config(body: StudioWorldConfigBody):
-    from engine.studio_ops import load_config, mark_studio_dirty_if_active, save_config, world_exists
+    from engine.studio.world_authoring import load_config, mark_studio_dirty_if_active, save_config, world_exists
 
     w = body.world_id.strip().lower()
     if not world_exists(w):
@@ -1671,7 +2464,7 @@ def studio_world_config(body: StudioWorldConfigBody):
 
 @app.post("/api/studio/world/schema")
 def studio_world_schema(body: StudioWorldSchemaBody):
-    from engine.studio_ops import load_config, mark_studio_dirty_if_active, save_config, world_exists
+    from engine.studio.world_authoring import load_config, mark_studio_dirty_if_active, save_config, world_exists
 
     w = body.world_id.strip().lower()
     if not world_exists(w):
@@ -1685,7 +2478,7 @@ def studio_world_schema(body: StudioWorldSchemaBody):
 
 @app.post("/api/studio/world/techniques")
 def studio_world_techniques(body: StudioWorldTechniquesBody):
-    from engine.studio_ops import mark_studio_dirty_if_active, world_exists, write_techniques_file
+    from engine.studio.world_authoring import mark_studio_dirty_if_active, world_exists, write_techniques_file
 
     w = body.world_id.strip().lower()
     if not world_exists(w):
@@ -1698,7 +2491,7 @@ def studio_world_techniques(body: StudioWorldTechniquesBody):
 
 @app.post("/api/studio/world/save")
 def studio_world_save(body: StudioWorldSaveBody):
-    from engine.studio_ops import load_config, mark_studio_dirty_if_active, merge_world_lore_chunks, save_config, world_exists
+    from engine.studio.world_authoring import load_config, mark_studio_dirty_if_active, merge_world_lore_chunks, save_config, world_exists
 
     w = body.world_id.strip().lower()
     if not world_exists(w):
@@ -1718,7 +2511,8 @@ async def studio_world_track_upload(
     file: UploadFile = File(...),
     world_id: str = Form(...),
 ):
-    from engine.studio_ops import mark_studio_dirty_if_active, sanitize_track_filename, world_exists, write_world_track_file
+    from engine.studio.media_manager import sanitize_track_filename, write_world_track_file
+    from engine.studio.world_authoring import mark_studio_dirty_if_active, world_exists
 
     w = (world_id or "").strip().lower()
     if not world_exists(w):
@@ -1742,7 +2536,8 @@ async def studio_world_track_upload(
 
 @app.delete("/api/studio/world/track")
 def studio_world_track_delete(world_id: str, filename: str):
-    from engine.studio_ops import delete_world_track_file, mark_studio_dirty_if_active, world_exists
+    from engine.studio.media_manager import delete_world_track_file
+    from engine.studio.world_authoring import mark_studio_dirty_if_active, world_exists
 
     w = (world_id or "").strip().lower()
     if not world_exists(w):
@@ -1755,7 +2550,8 @@ def studio_world_track_delete(world_id: str, filename: str):
 
 @app.post("/api/studio/world/track/metadata")
 def studio_world_track_metadata(body: StudioWorldTrackMetaBody):
-    from engine.studio_ops import mark_studio_dirty_if_active, set_track_mood_tags, world_exists
+    from engine.studio.media_manager import set_track_mood_tags
+    from engine.studio.world_authoring import mark_studio_dirty_if_active, world_exists
 
     w = (body.world_id or "").strip().lower()
     if not world_exists(w):
@@ -1772,7 +2568,7 @@ def studio_world_track_metadata(body: StudioWorldTrackMetaBody):
 
 @app.get("/api/studio/world/{world_id}")
 def studio_get_world(world_id: str):
-    from engine.studio_ops import studio_world_payload, world_exists
+    from engine.studio.world_authoring import studio_world_payload, world_exists
 
     w = (world_id or "").strip().lower()
     if not world_exists(w):

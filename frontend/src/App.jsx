@@ -1,7 +1,9 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import MangaPage from './components/MangaPage';
 import PlayChatChrome from './components/play/PlayChatChrome';
+import { aiBlocksFromTurn } from './utils/turnEditing.js';
 import RegularTurn from './components/RegularTurn';
+import { findCharacterByName } from './components/CharacterHoverTip';
 import SetupHub from './setup/SetupHub';
 import HomeScreen from './home/HomeScreen';
 import SetupNewRun from './setup/SetupNewRun';
@@ -16,10 +18,114 @@ import { ChatGateView, SettingsView } from './views/NavViews';
 import Studio from './studio/Studio';
 import GhostButton from './components/ui/GhostButton';
 import PrimaryButton from './components/ui/PrimaryButton';
+import { Icons } from './components/ui/Icons';
 
 const API_BASE = 'http://127.0.0.1:8000';
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
 const LS_ET_WORLD_SELECTED = 'et_world_selected';
+const TURN_DRAFT_FIELDS = [
+    'scene',
+    'panels',
+    'narration_text',
+    'characters',
+    'world_state',
+    'music_mood',
+    'api_status',
+    'tokens',
+    'turn_count',
+    'event_log',
+    'diagnostics',
+    'chrono',
+    'global_inventory',
+];
+
+/** Portrait URLs from the API are often `/api/...`; the UI runs on Vite so we must use the API origin. */
+function resolveCharacterPortraitUrl(raw, apiBase, worldId) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (s.startsWith('data:')) return s;
+    if (/via\.placeholder\.com|placehold\.co/i.test(s)) return '';
+
+    const base = String(apiBase || '').replace(/\/$/, '');
+    const wid = String(worldId || '').trim();
+    const allowWorld = wid && wid.toLowerCase() !== 'standalone';
+
+    const injectWorldIfPortraitApi = (urlObj) => {
+        if (!allowWorld) return urlObj.toString();
+        const path = urlObj.pathname || '';
+        if (!path.includes('/studio/portrait')) return urlObj.toString();
+        if (urlObj.searchParams.get('world_id')) return urlObj.toString();
+        urlObj.searchParams.set('world_id', wid);
+        return urlObj.toString();
+    };
+
+    // Absolute URLs: Studio sometimes saves full http://127.0.0.1:8000/api/studio/portrait?char_id=...
+    // Without world_id those requests skip worlds/<id>/portraits — must merge query here too.
+    if (/^https?:\/\//i.test(s)) {
+        try {
+            const u = new URL(s);
+            return injectWorldIfPortraitApi(u);
+        } catch {
+            return s;
+        }
+    }
+
+    if (s.startsWith('/')) {
+        const combined = `${base}${s}`;
+        try {
+            const u = new URL(combined);
+            return injectWorldIfPortraitApi(u);
+        } catch {
+            return combined;
+        }
+    }
+    const norm = s.replace(/\\/g, '/');
+    const av = /^avatars\/([^/]+)\.(png|jpe?g|webp)$/i.exec(norm);
+    if (av) {
+        const cid = av[1];
+        if (allowWorld) {
+            return `${base}/api/studio/portrait?world_id=${encodeURIComponent(wid)}&char_id=${encodeURIComponent(cid)}`;
+        }
+        return `${base}/api/studio/portrait?char_id=${encodeURIComponent(cid)}`;
+    }
+    return s;
+}
+
+function readActiveDraft(turn) {
+    if (!turn || !Array.isArray(turn.drafts) || turn.drafts.length === 0) return null;
+    const raw = Number(turn.active_draft_index ?? 0);
+    const idx = Number.isFinite(raw) ? Math.max(0, Math.min(turn.drafts.length - 1, raw)) : 0;
+    return { draft: turn.drafts[idx] || null, idx };
+}
+
+function withActiveDraftApplied(turn, activeIdx) {
+    const next = { ...(turn || {}) };
+    const drafts = Array.isArray(next.drafts) ? next.drafts : [];
+    if (drafts.length === 0) return next;
+    const idx = Math.max(0, Math.min(drafts.length - 1, Number(activeIdx ?? next.active_draft_index ?? 0) || 0));
+    next.active_draft_index = idx;
+    const active = drafts[idx] || {};
+    TURN_DRAFT_FIELDS.forEach((k) => {
+        if (Object.prototype.hasOwnProperty.call(active, k)) next[k] = active[k];
+    });
+    return next;
+}
+
+function normalizeTurn(turn) {
+    if (!turn || typeof turn !== 'object') return turn;
+    const next = { ...turn };
+    if (!Array.isArray(next.drafts) || next.drafts.length === 0) {
+        const hasBody = Array.isArray(next.panels) || typeof next.narration_text === 'string';
+        if (!hasBody || next.isError) return next;
+        const draft0 = {};
+        TURN_DRAFT_FIELDS.forEach((k) => {
+            if (Object.prototype.hasOwnProperty.call(next, k)) draft0[k] = next[k];
+        });
+        next.drafts = [draft0];
+        next.active_draft_index = 0;
+    }
+    return withActiveDraftApplied(next, next.active_draft_index);
+}
 
 async function parseApiErrorMessage(res) {
     const t = await res.text();
@@ -78,7 +184,7 @@ export default function App() {
     const [playTopTab, setPlayTopTab] = useState('chat');
     const [directStatEdit, setDirectStatEdit] = useState(() => loadDirectStatPref());
     const [fontMode, setFontMode] = useState('neutral');
-    const [viewMode, setViewMode] = useState('panels');
+    const [viewMode, setViewMode] = useState('reader');
     const [rosterNonce, setRosterNonce] = useState(0);
     const [setupRoute, setSetupRoute] = useState('home');
     const [setupScene, setSetupScene] = useState('Shibuya Ruins');
@@ -229,7 +335,10 @@ export default function App() {
     const [tracks, setTracks] = useState([]);
     const [currentTrack, setCurrentTrack] = useState('');
     const [isMuted, setIsMuted] = useState(false);
+    /** BGM does not start until the user presses Play (avoids instant autoplay on session start). */
+    const [musicPlaybackActive, setMusicPlaybackActive] = useState(false);
     const audioRef = useRef(null);
+    const latestUserPromptOverrideRef = useRef(null);
 
     const scrollRef = useRef(null);
     const commandMenuRef = useRef(null);
@@ -237,6 +346,7 @@ export default function App() {
     const flashTurnTimerRef = useRef(null);
     const [worldState, setWorldState] = useState('');
     const [flashTurnIdx, setFlashTurnIdx] = useState(null);
+    const [draftBusyTurnIdx, setDraftBusyTurnIdx] = useState(null);
 
     useEffect(() => {
         if (!input.startsWith('/') || filteredCommands.length === 0) return;
@@ -427,43 +537,55 @@ export default function App() {
     }, [sessionId]);
 
     useEffect(() => {
-        if (isSetup) {
-            fetch(`${API_BASE}/api/tracks?world=${worldName}`)
-                .then(res => res.json())
-                .then(data => {
-                    if (data.tracks && data.tracks.length > 0) {
-                        setTracks(data.tracks);
-                        setCurrentTrack(data.tracks[0]);
-                    }
-                })
-                .catch(() => {
-                    setIsDemoMode(true);
-                    setTracks(['test_track.mp3']);
-                    setCurrentTrack('test_track.mp3');
+        if (!isSetup) return;
+        fetch(`${API_BASE}/api/library/tracks`)
+            .then((res) => res.json())
+            .then((rows) => {
+                const list = Array.isArray(rows) ? rows : [];
+                setTracks(list);
+                const meta = {};
+                list.forEach((t) => {
+                    const f = String(t.file || '').trim();
+                    if (f && Array.isArray(t.tags))
+                        meta[f] = t.tags;
+                    else if (f)
+                        meta[f] = [];
                 });
-
-            // Fetch Music Metadata
-            fetch(`${API_BASE}/api/music_metadata?world=${worldName}`)
-                .then(res => res.json())
-                .then(data => setMusicMeta(data))
-                .catch(() => {});
-        }
-    }, [isSetup, worldName]);
-
-    useEffect(() => {
-        if (audioRef.current && currentTrack) {
-            audioRef.current.src = `http://127.0.0.1:8080/worlds/${worldName}/tracks/${currentTrack}`; 
-            if (!isMuted) {
-                audioRef.current.play().catch(() => {});
-            }
-        }
-    }, [currentTrack, worldName]);
+                setMusicMeta(meta);
+                setCurrentTrack((prev) => {
+                    const files = list.map((t) => String(t.file || '').trim()).filter(Boolean);
+                    const p = String(prev || '').trim();
+                    if (p && files.includes(p)) return p;
+                    return files[0] || '';
+                });
+            })
+            .catch(() => {
+                setTracks([]);
+                setMusicMeta({});
+                setCurrentTrack('');
+            });
+    }, [isSetup]);
 
     useEffect(() => {
-        if (audioRef.current) {
-            audioRef.current.muted = isMuted;
+        const el = audioRef.current;
+        if (!el || !currentTrack) return;
+        el.loop = true;
+        el.src = `${API_BASE}/api/library/tracks/file/${encodeURIComponent(
+            String(currentTrack || '').replace(/[\\/]/g, ''),
+        )}`;
+        el.load();
+    }, [currentTrack]);
+
+    useEffect(() => {
+        const el = audioRef.current;
+        if (!el || !currentTrack) return;
+        el.muted = isMuted;
+        if (musicPlaybackActive && !isMuted) {
+            el.play().catch(() => {});
+        } else {
+            el.pause();
         }
-    }, [isMuted]);
+    }, [musicPlaybackActive, isMuted, currentTrack]);
 
     useEffect(() => {
         const fetchRoster = async () => {
@@ -603,6 +725,11 @@ export default function App() {
                     use_inventory: useInventory,
                     ...(overrides.persona_only ? { persona_only: true } : {}),
                     ...(overrides.persona_id ? { persona_id: overrides.persona_id } : {}),
+                    ...(overrides.chat_mode ? { chat_mode: overrides.chat_mode } : {}),
+                    ...(overrides.target_character_id
+                        ? { target_character_id: overrides.target_character_id }
+                        : {}),
+                    ...(overrides.target_world_id ? { target_world_id: overrides.target_world_id } : {}),
                     ...(overrides.standalone ? { standalone: true } : {}),
                 }),
                 signal: AbortSignal.timeout(120000),
@@ -647,6 +774,7 @@ export default function App() {
         setEventLog([]);
         setSessionId(null);
                 localStorage.removeItem('ELEPHANTTAVERN_SESSION_ID');
+                setMusicPlaybackActive(false);
             }
         }
     };
@@ -679,6 +807,7 @@ export default function App() {
         e.preventDefault();
         if (!input.trim()) return;
         const cur = input;
+        const hadSessionId = Boolean(sessionId);
         setInput('');
         setLoading(true);
         try {
@@ -690,23 +819,27 @@ export default function App() {
             const data = await res.json();
             if (data.error) { setTurns(prev => [...prev, { isError: true, text: data.error }]); }
             else {
+                const normalizedTurn = normalizeTurn(data);
                 if (data.chrono) setChronoState(data.chrono);
                 if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
                 // Check if this was a command execution
                 const isCommand = cur.startsWith('/');
-                const turnData = { ...data };
-                
-                // Only add user_input if it's not a command
-                if (!isCommand) {
-                    turnData.user_input = cur;
-                }
-                
-                setTurns(prev => [...prev, turnData]);
+                if (!normalizedTurn.user_input && !isCommand) normalizedTurn.user_input = cur;
+                setTurns(prev => [...prev, normalizedTurn]);
                 if (data.diagnostics) setLastDiagnostics(data.diagnostics);
                 if (data.characters) setCharacters(data.characters);
                 if (data.scene) setScene(data.scene);
                 if (data.turn_count !== undefined) setTurnCount(data.turn_count);
-                if (data.session_id) setSessionId(data.session_id);
+                if (data.session_id) {
+                    setSessionId(data.session_id);
+                    if (!hadSessionId) {
+                        // First autosave just created this run's session row; refresh Home recents/navbar resume source.
+                        fetch(`${API_BASE}/api/sessions`)
+                            .then((r) => r.json())
+                            .then((d) => setSavedSessions(d.sessions || []))
+                            .catch(() => {});
+                    }
+                }
                 if (data.event_log) setEventLog(data.event_log);
                 if (typeof data.world_state === 'string') setWorldState(data.world_state);
 
@@ -728,8 +861,8 @@ export default function App() {
                 }
 
 
-                // Smart Music Logic
-                if (smartBgm && data.music_mood) {
+                // Smart Music Logic (never forces playback unless user already started music)
+                if (smartBgm && musicPlaybackActive && data.music_mood) {
                     const mood = data.music_mood.toLowerCase();
                     let bestTrack = null;
                     let bestScore = -1;
@@ -757,8 +890,170 @@ export default function App() {
         }
     };
 
-    const portraitMap = {};
-    characters.forEach(c => { if (c.portrait) portraitMap[c.name.toLowerCase()] = c.portrait; });
+    const patchTurnByTurnNumber = useCallback((updatedTurn) => {
+        const normalized = normalizeTurn(updatedTurn);
+        const targetTurnNo = Number(updatedTurn?.turn);
+        setTurns((prev) => {
+            let targetIdx = -1;
+            if (Number.isFinite(targetTurnNo)) {
+                targetIdx = prev.findIndex((t) => Number(t?.turn) === targetTurnNo);
+            }
+            if (targetIdx < 0) targetIdx = prev.length - 1;
+            if (targetIdx < 0) return prev;
+            const out = [...prev];
+            out[targetIdx] = { ...out[targetIdx], ...normalized };
+            return out;
+        });
+        setTurnLog((prev) => {
+            if (!Number.isFinite(targetTurnNo)) return prev;
+            return prev.map((entry) =>
+                Number(entry?.turn) === targetTurnNo
+                    ? {
+                          ...entry,
+                          ...normalized,
+                      }
+                    : entry,
+            );
+        });
+        if (normalized.diagnostics) setLastDiagnostics(normalized.diagnostics);
+        if (normalized.characters) setCharacters(normalized.characters);
+        if (normalized.scene) setScene(normalized.scene);
+        if (normalized.turn_count !== undefined) setTurnCount(normalized.turn_count);
+        if (normalized.session_id) setSessionId(normalized.session_id);
+        if (Array.isArray(normalized.event_log)) setEventLog(normalized.event_log);
+        if (typeof normalized.world_state === 'string') setWorldState(normalized.world_state);
+        if (normalized.chrono) setChronoState(normalized.chrono);
+        if (Array.isArray(normalized.global_inventory)) setGlobalInventory(normalized.global_inventory);
+    }, []);
+
+    const regenerateLatestTurn = useCallback(
+        async (opts = {}) => {
+            if (loading) return;
+            const latestIdx = turns.length - 1;
+            if (latestIdx < 0) return;
+            const payload = {};
+            const explicit = opts?.user_input;
+            const fromRef = latestUserPromptOverrideRef.current;
+            if (explicit !== undefined && explicit !== null) {
+                const s = String(explicit).trim();
+                if (s) payload.user_input = s;
+            } else if (fromRef != null && String(fromRef).trim() !== '') {
+                payload.user_input = String(fromRef).trim();
+            }
+            setDraftBusyTurnIdx(latestIdx);
+            try {
+                const res = await fetch(`${API_BASE}/api/turn/regenerate`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                    signal: AbortSignal.timeout(180000),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || data.error) return;
+                patchTurnByTurnNumber(data);
+            } catch {
+                /* regen failed */
+            } finally {
+                setDraftBusyTurnIdx(null);
+            }
+        },
+        [loading, turns.length, patchTurnByTurnNumber],
+    );
+
+    const patchLatestTurn = useCallback(
+        async (patchBody) => {
+            if (loading) return;
+            const latestIdx = turns.length - 1;
+            if (latestIdx < 0) return;
+            setDraftBusyTurnIdx(latestIdx);
+            try {
+                const res = await fetch(`${API_BASE}/api/turn/patch_latest`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(patchBody),
+                    signal: AbortSignal.timeout(120000),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || data.error) return;
+                patchTurnByTurnNumber(data);
+            } catch {
+                /* patch failed */
+            } finally {
+                setDraftBusyTurnIdx(null);
+            }
+        },
+        [loading, turns.length, patchTurnByTurnNumber],
+    );
+
+    const selectDraftAtTurn = useCallback(
+        async (turnIdx, draftIdx) => {
+            if (turnIdx < 0) return;
+            setTurns((prev) => {
+                const target = prev[turnIdx];
+                if (!target || !Array.isArray(target.drafts) || target.drafts.length === 0) return prev;
+                const out = [...prev];
+                out[turnIdx] = withActiveDraftApplied(target, draftIdx);
+                return out;
+            });
+            const latestIdx = turns.length - 1;
+            if (turnIdx !== latestIdx) return;
+            setDraftBusyTurnIdx(turnIdx);
+            try {
+                const res = await fetch(`${API_BASE}/api/turn/draft/select`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ draft_index: draftIdx }),
+                    signal: AbortSignal.timeout(30000),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || data.error) return;
+                patchTurnByTurnNumber(data);
+            } catch {
+                /* draft select sync failed */
+            } finally {
+                setDraftBusyTurnIdx(null);
+            }
+        },
+        [turns.length, patchTurnByTurnNumber],
+    );
+
+    const portraitMap = useMemo(() => {
+        const m = {};
+        for (const c of characters || []) {
+            const raw = c?.portrait;
+            if (!raw) continue;
+            const url = resolveCharacterPortraitUrl(raw, API_BASE, worldName);
+            if (!url) continue;
+            const nm = String(c.name || '').trim().toLowerCase();
+            if (nm) {
+                m[nm] = url;
+                const first = nm.split(/\s+/).filter(Boolean)[0];
+                if (first && first.length >= 2 && first !== nm) m[first] = url;
+            }
+            const rid = String(c.character_id || '').trim().toLowerCase();
+            if (rid) m[rid] = url;
+        }
+        return m;
+    }, [characters, worldName]);
+
+    const portraitUrlForSpeaker = useCallback(
+        (speaker) => {
+            const l = String(speaker || '').trim().toLowerCase();
+            if (!l) return null;
+            const fromMap = portraitMap[l];
+            if (fromMap) return fromMap;
+            const ch = findCharacterByName(characters, speaker);
+            const raw = ch?.portrait;
+            if (!raw) return null;
+            const u = resolveCharacterPortraitUrl(raw, API_BASE, worldName);
+            return u && String(u).trim() ? u : null;
+        },
+        [portraitMap, characters, worldName],
+    );
+
+    const worldPortraitUrl = worldName
+        ? `${API_BASE}/api/studio/world/cover?world_id=${encodeURIComponent(String(worldName).trim())}`
+        : '';
 
     // Fetch saved sessions on mount
     useEffect(() => {
@@ -798,18 +1093,51 @@ export default function App() {
                 setUserChar(data.metadata?.user_character || '');
                 setSessionLabel(data.metadata?.label || '');
                 // Reconstruct turns from turn_log for panel rendering
-                const reconstructed = (data.turn_log || []).map(entry => ({
-                    ...entry,
-                    user_input: entry.user_input,
-                }));
+                const reconstructed = (data.turn_log || []).map((entry) =>
+                    normalizeTurn({
+                        ...entry,
+                        user_input: entry.user_input,
+                    }),
+                );
                 setTurns(reconstructed);
                 setIsSetup(true);
                 setNavActiveView('CHAT');
+                setMusicPlaybackActive(false);
             }
         } catch {
             /* session load failed */
         } finally {
         setLoading(false);
+        }
+    };
+
+    const refetchSessions = useCallback(async () => {
+        try {
+            const res = await fetch(`${API_BASE}/api/sessions`);
+            if (!res.ok) return;
+            const data = await res.json();
+            setSavedSessions(data.sessions || []);
+        } catch {
+            /* ignore */
+        }
+    }, []);
+
+    const renameSession = async (sid, label) => {
+        const trimmed = String(label ?? '').trim();
+        try {
+            const res = await fetch(`${API_BASE}/api/sessions/${encodeURIComponent(sid)}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ label: trimmed }),
+            });
+            if (!res.ok) return false;
+            await refetchSessions();
+            if (sid === sessionId) {
+                setSessionLabel(trimmed);
+            }
+            return true;
+        } catch {
+            return false;
         }
     };
 
@@ -883,6 +1211,7 @@ export default function App() {
         } catch {}
         localStorage.removeItem('ELEPHANTTAVERN_SESSION_ID');
         setIsSetup(false);
+        setMusicPlaybackActive(false);
         setTurns([]);
         setCharacters([]);
         setScene('');
@@ -982,17 +1311,20 @@ export default function App() {
         }
     };
 
+    const shellAmbient =
+        navActiveView === 'STUDIO' ? 'studio' : navActiveView === 'SETTINGS' ? 'settings' : 'home';
+
     if (!isSetup) {
         if (!bootstrapDone && !serverUnreachable) {
                                 return (
-                <div className="app-shell app-shell--setup">
+                <div className="app-shell app-shell--setup" data-ambient="home">
                     <div className="et-bootstrap-loading">Connecting…</div>
                         </div>
             );
         }
         if (serverUnreachable) {
             return (
-                <div className="app-shell app-shell--setup et-server-down">
+                <div className="app-shell app-shell--setup et-server-down" data-ambient="home">
                     <div className="setup-card et-server-down__panel">
                         <h1 className="setup-screen-title">Can't reach the server</h1>
                         <p>
@@ -1008,7 +1340,7 @@ export default function App() {
         }
         if (health && !health.has_any_backend) {
             return (
-                <div className="app-shell app-shell--setup">
+                <div className="app-shell app-shell--setup" data-ambient="home">
                     <BackendSetupModal apiBase={API_BASE} onContinue={loadHealth} />
                                     </div>
             );
@@ -1119,6 +1451,9 @@ export default function App() {
                     initError={initError}
                     onDismissInitError={() => setInitError('')}
                     loading={loading}
+                    deleteSession={deleteSession}
+                    exportSession={exportSession}
+                    renameSession={renameSession}
                     onStudioOpenWorld={(worldId) => openStudioFromHome({ type: 'world', worldId })}
                     onStudioOpenCharacter={(worldId, charId) =>
                         openStudioFromHome({ type: 'character', worldId, charId })
@@ -1173,7 +1508,10 @@ export default function App() {
             );
 
         return (
-            <div className={`app-shell app-shell--setup ${showGlobalNav ? 'et-has-global-nav' : ''}`}>
+            <div
+                className={`app-shell app-shell--setup ${showGlobalNav ? 'et-has-global-nav' : ''}`}
+                data-ambient={shellAmbient}
+            >
                 {showGlobalNav ? (
                     <GlobalNavbar
                         activeView={navActiveView}
@@ -1184,9 +1522,12 @@ export default function App() {
                         canOpenChat={canOpenChat}
                     />
                 ) : null}
-                <div key={navActiveView} className="et-nav-screen screen-enter">
+                <div
+                    key={`${navActiveView}-${setupRoute}`}
+                    className="et-nav-screen screen-enter"
+                >
                     {setupBody}
-            </div>
+                </div>
         </div>
     );
     }
@@ -1194,10 +1535,14 @@ export default function App() {
     return (
         <div
             className={`app-shell app-shell--play ${showGlobalNav ? 'et-has-global-nav' : ''}`}
+            data-ambient={shellAmbient}
             data-rp-open={rightWingOpen ? 'true' : 'false'}
             data-view-mode={viewMode}
         >
-            {playBackgroundDataUrl ? (
+            {/* Ambient image only on chat — Studio/Settings use their own surfaces */}
+            {playBackgroundDataUrl &&
+            navActiveView !== 'STUDIO' &&
+            navActiveView !== 'SETTINGS' ? (
                 <div
                     className="play-ambient-bg"
                     style={{ backgroundImage: `url(${playBackgroundDataUrl})` }}
@@ -1285,6 +1630,8 @@ export default function App() {
                 tracks={tracks}
                 currentTrack={currentTrack}
                 setCurrentTrack={setCurrentTrack}
+                musicPlaybackActive={musicPlaybackActive}
+                setMusicPlaybackActive={setMusicPlaybackActive}
                 isDemoMode={isDemoMode}
                             turnLog={turnLog}
                             eventLog={eventLog}
@@ -1326,41 +1673,190 @@ export default function App() {
                                             </div>
                                         )}
                                         {viewMode === 'panels'
-                                            ? turns.map((t, i) => (
-                                                  <div
-                                                      key={i}
-                                                      id={`et-turn-${i}`}
-                                                      className={`et-turn-wrap ${flashTurnIdx === i ? 'et-turn-wrap--flash' : ''}`}
-                                                  >
-                                                      <MangaPage
-                                                          turn={t}
-                                                          idx={i}
-                                                          scene={scene}
-                                                          portraitMap={portraitMap}
-                                                          userChar={userChar}
-                                                          startChapter={startChapter}
-                                                          characters={characters}
-                                                      />
-            </div>
-                                              ))
-                                            : turns.map((t, i) => (
-                                                  <div
-                                                      key={i}
-                                                      id={`et-turn-${i}`}
-                                                      className={`et-turn-wrap ${flashTurnIdx === i ? 'et-turn-wrap--flash' : ''}`}
-                                                  >
-                                                      <RegularTurn
-                                                          turn={t}
-                                                          idx={i}
-                                                          userChar={userChar}
-                                                          isLatest={i === turns.length - 1}
-                                                          loading={loading}
-                                                          portraitMap={portraitMap}
-                                                          characters={characters}
-                                                          inPlay
-                                                      />
-                                                  </div>
-                                              ))}
+                                            ? turns.map((t, i) => {
+                                                  const activeDraft = readActiveDraft(t);
+                                                  const draftCount = Array.isArray(t?.drafts) ? t.drafts.length : 0;
+                                                  const activeIdx = activeDraft?.idx ?? 0;
+                                                  const isLatestTurn = i === turns.length - 1;
+                                                  const hasDraftUi = !t?.isError && draftCount > 0 && isLatestTurn;
+                                                  const showMessageEdit = hasDraftUi && !t?.diagnostics?.command_mode;
+                                                  const isDraftBusy = draftBusyTurnIdx === i;
+                                                  const messageEdit = showMessageEdit
+                                                      ? {
+                                                            canEditUser: !!String(t?.user_input || '').trim(),
+                                                            canEditAi:
+                                                                !loading && aiBlocksFromTurn(t).length > 0,
+                                                            busy: loading || isDraftBusy,
+                                                            userOverrideRef: latestUserPromptOverrideRef,
+                                                            onRegenerateUser: regenerateLatestTurn,
+                                                            onPatchAiPanels: patchLatestTurn,
+                                                        }
+                                                      : null;
+                                                  return (
+                                                      <div
+                                                          key={i}
+                                                          id={`et-turn-${i}`}
+                                                          className={`et-turn-wrap ${flashTurnIdx === i ? 'et-turn-wrap--flash' : ''} ${isDraftBusy ? 'et-turn-wrap--draft-loading' : ''}`}
+                                                      >
+                                                          <MangaPage
+                                                              turn={t}
+                                                              idx={i}
+                                                              scene={scene}
+                                                              portraitMap={portraitMap}
+                                                              portraitUrlForSpeaker={portraitUrlForSpeaker}
+                                                              userChar={userChar}
+                                                              startChapter={startChapter}
+                                                              characters={characters}
+                                                              isLatestTurn={isLatestTurn}
+                                                              messageEdit={messageEdit}
+                                                          />
+                                                          {hasDraftUi ? (
+                                                              <div className="et-draft-bar" aria-label="Draft controls">
+                                                                  <GhostButton
+                                                                      type="button"
+                                                                      className="et-draft-btn et-draft-btn--icon"
+                                                                      onClick={() => selectDraftAtTurn(i, activeIdx - 1)}
+                                                                      disabled={isDraftBusy || activeIdx <= 0}
+                                                                      aria-label="Previous draft"
+                                                                  >
+                                                                      <Icons.ChevronLeft className="et-draft-icon" aria-hidden />
+                                                                  </GhostButton>
+                                                                  <span className="et-draft-counter" aria-live="polite">
+                                                                      <span className="et-draft-counter-visually-muted">
+                                                                          {activeIdx + 1}
+                                                                      </span>
+                                                                      <span className="et-draft-counter-sep" aria-hidden>
+                                                                          /
+                                                                      </span>
+                                                                      <span className="et-draft-counter-visually-muted">
+                                                                          {draftCount}
+                                                                      </span>
+                                                                  </span>
+                                                                  <GhostButton
+                                                                      type="button"
+                                                                      className="et-draft-btn et-draft-btn--icon"
+                                                                      onClick={() => selectDraftAtTurn(i, activeIdx + 1)}
+                                                                      disabled={isDraftBusy || activeIdx >= draftCount - 1}
+                                                                      aria-label="Next draft"
+                                                                  >
+                                                                      <Icons.ChevronRight className="et-draft-icon" aria-hidden />
+                                                                  </GhostButton>
+                                                                  {isLatestTurn ? (
+                                                                      <GhostButton
+                                                                          type="button"
+                                                                          className="et-draft-btn et-draft-btn--icon et-draft-regen"
+                                                                          onClick={regenerateLatestTurn}
+                                                                          disabled={loading || isDraftBusy}
+                                                                          aria-label={
+                                                                              isDraftBusy
+                                                                                  ? 'Regenerating response'
+                                                                                  : 'Regenerate response'
+                                                                          }
+                                                                      >
+                                                                          <Icons.RegenerateLoop
+                                                                              className={`et-draft-icon${isDraftBusy ? ' et-draft-icon--spin' : ''}`}
+                                                                              aria-hidden
+                                                                          />
+                                                                      </GhostButton>
+                                                                  ) : null}
+                                                              </div>
+                                                          ) : null}
+                                                      </div>
+                                                  );
+                                              })
+                                            : turns.map((t, i) => {
+                                                  const activeDraft = readActiveDraft(t);
+                                                  const draftCount = Array.isArray(t?.drafts) ? t.drafts.length : 0;
+                                                  const activeIdx = activeDraft?.idx ?? 0;
+                                                  const isLatestTurn = i === turns.length - 1;
+                                                  const hasDraftUi = !t?.isError && draftCount > 0 && isLatestTurn;
+                                                  const showMessageEdit = hasDraftUi && !t?.diagnostics?.command_mode;
+                                                  const isDraftBusy = draftBusyTurnIdx === i;
+                                                  const messageEdit = showMessageEdit
+                                                      ? {
+                                                            canEditUser: !!String(t?.user_input || '').trim(),
+                                                            canEditAi:
+                                                                !loading && aiBlocksFromTurn(t).length > 0,
+                                                            busy: loading || isDraftBusy,
+                                                            userOverrideRef: latestUserPromptOverrideRef,
+                                                            onRegenerateUser: regenerateLatestTurn,
+                                                            onPatchAiPanels: patchLatestTurn,
+                                                        }
+                                                      : null;
+                                                  return (
+                                                      <div
+                                                          key={i}
+                                                          id={`et-turn-${i}`}
+                                                          className={`et-turn-wrap ${flashTurnIdx === i ? 'et-turn-wrap--flash' : ''} ${isDraftBusy ? 'et-turn-wrap--draft-loading' : ''}`}
+                                                      >
+                                                          <RegularTurn
+                                                              turn={t}
+                                                              idx={i}
+                                                              userChar={userChar}
+                                                              isLatest={i === turns.length - 1}
+                                                              loading={loading}
+                                                              portraitMap={portraitMap}
+                                                              portraitUrlForSpeaker={portraitUrlForSpeaker}
+                                                              characters={characters}
+                                                              inPlay
+                                                              worldPortraitUrl={worldPortraitUrl}
+                                                              worldName={worldName}
+                                                              messageEdit={messageEdit}
+                                                          />
+                                                          {hasDraftUi ? (
+                                                              <div className="et-draft-bar" aria-label="Draft controls">
+                                                                  <GhostButton
+                                                                      type="button"
+                                                                      className="et-draft-btn et-draft-btn--icon"
+                                                                      onClick={() => selectDraftAtTurn(i, activeIdx - 1)}
+                                                                      disabled={isDraftBusy || activeIdx <= 0}
+                                                                      aria-label="Previous draft"
+                                                                  >
+                                                                      <Icons.ChevronLeft className="et-draft-icon" aria-hidden />
+                                                                  </GhostButton>
+                                                                  <span className="et-draft-counter" aria-live="polite">
+                                                                      <span className="et-draft-counter-visually-muted">
+                                                                          {activeIdx + 1}
+                                                                      </span>
+                                                                      <span className="et-draft-counter-sep" aria-hidden>
+                                                                          /
+                                                                      </span>
+                                                                      <span className="et-draft-counter-visually-muted">
+                                                                          {draftCount}
+                                                                      </span>
+                                                                  </span>
+                                                                  <GhostButton
+                                                                      type="button"
+                                                                      className="et-draft-btn et-draft-btn--icon"
+                                                                      onClick={() => selectDraftAtTurn(i, activeIdx + 1)}
+                                                                      disabled={isDraftBusy || activeIdx >= draftCount - 1}
+                                                                      aria-label="Next draft"
+                                                                  >
+                                                                      <Icons.ChevronRight className="et-draft-icon" aria-hidden />
+                                                                  </GhostButton>
+                                                                  {isLatestTurn ? (
+                                                                      <GhostButton
+                                                                          type="button"
+                                                                          className="et-draft-btn et-draft-btn--icon et-draft-regen"
+                                                                          onClick={regenerateLatestTurn}
+                                                                          disabled={loading || isDraftBusy}
+                                                                          aria-label={
+                                                                              isDraftBusy
+                                                                                  ? 'Regenerating response'
+                                                                                  : 'Regenerate response'
+                                                                          }
+                                                                      >
+                                                                          <Icons.RegenerateLoop
+                                                                              className={`et-draft-icon${isDraftBusy ? ' et-draft-icon--spin' : ''}`}
+                                                                              aria-hidden
+                                                                          />
+                                                                      </GhostButton>
+                                                                  ) : null}
+                                                              </div>
+                                                          ) : null}
+                                                      </div>
+                                                  );
+                                              })}
                                         {turns.length > 0 && loading && (
                                             <div className="play-loading-overlay" aria-live="polite">
                                                 <AnalystPulse active centered />

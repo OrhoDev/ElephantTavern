@@ -41,8 +41,8 @@
 
   :where(input:not([type='range']):not([type='checkbox']):not([type='radio']), textarea, select):focus-visible {
       outline: none;
-      border-color: var(--accent);
-      box-shadow: none;
+      border-color: var(--border-active);
+      box-shadow: 0 0 0 1px var(--border-active);
   }
 
   body[data-font-mode="neutral"],

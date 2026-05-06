@@ -8,35 +8,56 @@
   --sat-accent: 0%;
   --lit-accent: 100%;
   
-  --bg: #0C0C0E;
-  --surface: #18181B;
-  --btn-bg: #2A242C;
-  --btn-hover: #3A313D;
-  --btn-active: #1F1A21;
-  --btn-accent: #6E5A74;
+  --bg: #141416;
+  --surface: #1C1C1E;
+  --btn-bg: #28282A;
+  --btn-hover: #323235;
+  --btn-active: #222224;
+  --btn-accent: #3F3F46;
   --page-gutter: 12px;
   
-  /* Solid System Tokens */
-  --border: #27272a;
-  --border-active: #3f3f46;
-  --text: #fafafa;
-  --text-secondary: #888888;
-  --text-muted: #4a4a4a;
+  /* Solid System Tokens - Softened */
+  --border: #2A2A2E;
+  --border-active: #3F3F46;
+  --text: #E4E4E7;
+  --text-secondary: #A1A1AA;
+  --text-muted: #71717A;
   
-  --accent: var(--btn-accent);
-  --accent-light: #8A7391;
-  --accent-text: #ffffff;
+  --accent: #E4E4E7;
+  --accent-light: #A1A1AA;
+  --accent-text: #141416;
+  --accent-soft: rgba(255, 255, 255, 0.08);
   
   --radius: 4px;
   --radius-lg: 8px;
-  --focus-ring: 0 0 0 2px rgba(110, 90, 116, 0.4);
+  --focus-ring: 0 0 0 2px rgba(228, 228, 231, 0.15);
+
+  /* Interaction: hover = surface lift only; selected/tab focus = light ring + slightly stronger surface */
+  --state-hover-bg: rgba(255, 255, 255, 0.06);
+  --state-selected-bg: rgba(255, 255, 255, 0.08);
+  --ring-subtle: 0 0 0 1px var(--border-active);
   --danger: #ef4444;
-  --resource-hp: #ff4444;
-  --resource-energy: #8b5cf6;
+  /* HUD meters: readable but not loud */
+  --resource-hp: #b87a74;
+  --resource-hp-bright: #d09890;
+  --resource-energy: #8b9dc4;
+  --resource-energy-bright: #a8b8e0;
+
+  /* In-world digital clock: neutral white / LCD (not teal) */
+  --chrono-digit-active: #ececf1;
+  --chrono-digit-glow: rgba(255, 255, 255, 0.28);
+  --chrono-digit-dim: rgba(255, 255, 255, 0.16);
+  --chrono-digit-ghost: rgba(255, 255, 255, 0.06);
+  --chrono-face-bg: rgba(8, 10, 12, 0.92);
+  --chrono-face-border: rgba(255, 255, 255, 0.08);
+  --font-chrono-digital: 'DSEG7 Classic', 'JetBrains Mono', ui-monospace, monospace;
+  --font-chrono-label: var(--font-technical);
   
-  /* Premium Typography */
-  --font-ui: 'JetBrains Mono', ui-monospace, monospace;
-  --font-sans: 'Inter', sans-serif;
+  /* Typography: two families max for product UI — technical (UI) vs roleplay body */
+  --font-technical: 'Inter', system-ui, sans-serif;
+  --font-rp: 'Arimo', system-ui, sans-serif;
+  --font-ui: var(--font-technical);
+  --font-sans: var(--font-technical);
   --font-heading: 'Source Serif 4', serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --font-serif: 'Source Serif 4', serif;
@@ -56,6 +77,13 @@
   --font-caption-manga: var(--font-sans);
   --font-heading-manga: var(--font-heading);
   --nav-height: 56px;
+
+  /* Shell backdrops: `src/assets/home|studio|settings.svg` (see `data-ambient` on app shell) */
+  --app-ambient-home: url('./assets/home.svg');
+  --app-ambient-studio: url('./assets/studio.svg');
+  --app-ambient-settings: url('./assets/settings.svg');
+  --app-ambient-opacity-setup: 1;
+  --app-ambient-opacity-play: 0.92;
   --play-surface: var(--bg);
   --play-accent: var(--accent);
   --play-accent-dim: var(--accent);
@@ -74,7 +102,7 @@
 
 /* Animations */
 @keyframes slideUpFade {
-  0% { opacity: 0; transform: translateY(20px) scale(1); }
+  0% { opacity: 0; transform: translateY(10px) scale(1); }
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 
@@ -87,26 +115,23 @@
 body {
   background-color: var(--bg);
   color: var(--text);
-  font-family: var(--font-sans);
+  font-family: var(--font-technical);
   -webkit-font-smoothing: antialiased;
 }
 
 /* ═══════════════════════════════════════════════════════════
-   GLOBAL INTERACTION SYSTEM
-   Rules:
-   1. Hover  → background highlight + scale up (handled by react-spring in buttons,
-                CSS transform for non-button items)
-   2. Active (persistent selection) → same highlight, same scale
-   3. Just-Selected (transient) → thin accent border via box-shadow;
-      disappears on blur, leaving only the regular active highlight
-   4. On-press → scale(0.96) spring via react-spring (SPRING_PRESS config)
+   GLOBAL INTERACTION SYSTEM (coherent hover vs selected)
+   · Hover (transient): background --state-hover-bg only — no accent color, no heavy border.
+   · Selected / nav active (persistent): --state-selected-bg + --ring-subtle (1px neutral edge).
+   · Primary buttons: shared .et-btn tokens (components.css); optional spring scale on components.
+   · Avoid bright borders on hover; reserve stronger edges for selected/focused states only.
    ══════════════════════════════════════════════════════════ */
 
-/* --- Active highlight (background only, no border) --- */
+/* --- Nav / rail: persistent selection --- */
 .play-rail-icon.active,
 .et-global-nav__tab--active {
-  --_it-bg: rgba(255, 255, 255, 0.09);
-  background: var(--_it-bg);
+  background: var(--state-selected-bg);
+  box-shadow: var(--ring-subtle) !important;
 }
 
 /* --- Active highlight (background + thin border) --- */
@@ -120,7 +145,6 @@ body {
 .et-studio-nav-h.active,
 .et-studio-nav-list button.active,
 .et-studio-subtab.active,
-.et-home-filter--active,
 .hud-mood-btn.active,
 .wing-lore-item.active,
 .et-home-card.active,
@@ -138,12 +162,15 @@ body {
 .et-home-deploy-world-card.active,
 .et-home-deploy-world-card.is-selected {
   background: var(--btn-active) !important;
-  color: #ffffff !important;
+  color: var(--text) !important;
+  border-color: transparent !important;
+  box-shadow: var(--ring-subtle);
   z-index: 5;
 }
 
 .et-btn:hover:not(:disabled):not(.et-global-nav__tab) {
   background: var(--btn-hover);
+  color: var(--text);
   z-index: 10;
 }
 
@@ -158,7 +185,7 @@ body {
 .et-home-deploy-pc-card,
 .et-home-deploy-world-card,
 .wing-lore-item {
-  position: relative;
+            position: relative;
   transform-origin: center;
   transition:
     background 0.12s ease,
@@ -180,8 +207,7 @@ body {
 .et-home-deploy-pc-card:hover,
 .et-home-deploy-world-card:hover,
 .wing-lore-item:hover {
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: 0 0 0 1px var(--border-active);
+  background: var(--state-hover-bg);
   z-index: 10;
 }
 
@@ -194,29 +220,29 @@ body {
 .et-home-deploy-pc-card:active,
 .et-home-deploy-world-card:active,
 .wing-lore-item:active {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--state-selected-bg);
 }
 
 /* --- Custom Combobox & Select System --- */
 .et-combobox {
-  position: relative;
+            position: relative;
 }
 
 .et-combobox__list {
-  position: absolute;
+            position: absolute;
   top: 100%;
-  left: 0;
+            left: 0;
   right: 0;
   background: #18181b;
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  border: 1px solid var(--border-active);
   border-top: none;
   border-radius: 0 0 8px 8px;
   padding: 0.5rem;
-  margin: 0;
+            margin: 0;
   list-style: none;
   z-index: 3000;
   max-height: 300px;
-  overflow-y: auto;
+            overflow-y: auto;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
   animation: et-dropdown-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   transform-origin: top;
@@ -225,7 +251,7 @@ body {
 .et-combobox__list--up {
   top: auto;
   bottom: 100%;
-  border-top: 1px solid rgba(255, 255, 255, 0.3);
+  border-top: 1px solid var(--border-active);
   border-bottom: none;
   border-radius: 8px 8px 0 0;
   animation: et-dropdown-up-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
@@ -235,7 +261,7 @@ body {
 .et-studio-input--open {
   border-bottom-left-radius: 0 !important;
   border-bottom-right-radius: 0 !important;
-  border-color: rgba(255, 255, 255, 0.3) !important;
+  border-color: var(--border-active) !important;
 }
 .et-studio-input--open-up {
   border-bottom-left-radius: 2px !important;
@@ -255,16 +281,16 @@ body {
 }
 
 .et-combobox__item.et-btn--ghost {
-  display: flex;
+            display: flex;
   align-items: center;
-  width: 100%;
+            width: 100%;
   padding: 0.65rem 0.85rem;
-  background: transparent;
-  border: none;
+            background: transparent;
+            border: none;
   color: rgba(255, 255, 255, 0.7);
   font-size: 0.85rem;
   border-radius: 4px;
-  cursor: pointer;
+            cursor: pointer;
   text-align: left;
   transition: all 0.15s;
   justify-content: flex-start;
@@ -289,18 +315,18 @@ body {
   padding: 1.5rem;
   font-size: 0.85rem;
   color: rgba(255, 255, 255, 0.4);
-  font-style: italic;
-  text-align: center;
+            font-style: italic;
+            text-align: center;
 }
 
 .et-studio-input--select {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
   text-align: left;
   font-weight: 400;
-  width: 100%;
-  cursor: pointer;
+            width: 100%;
+            cursor: pointer;
   background: rgba(0, 0, 0, 0.45);
 }
 

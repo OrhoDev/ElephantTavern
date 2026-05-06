@@ -1,3 +1,18 @@
+  /*
+   * Motion budget (keep light):
+   * · View enter — screenIn + .et-nav-screen.screen-enter only
+   * · Hovers / presses — CSS transitions on tokens (components), not spring loops
+   * · Story panels — slideUpFade in index.css (short)
+   */
+
+  @media (prefers-reduced-motion: reduce) {
+      .et-nav-screen.screen-enter {
+          animation: none !important;
+          opacity: 1;
+          transform: none;
+      }
+  }
+
   @keyframes fadeInUp {
       from { opacity: 0; transform: translateY(8px); }
       to { opacity: 1; transform: translateY(0); }
@@ -107,7 +122,7 @@
   @keyframes screenIn {
       from {
           opacity: 0;
-          transform: translateY(8px);
+          transform: translateY(6px);
       }
 
       to {
@@ -117,5 +132,5 @@
   }
 
   .et-nav-screen.screen-enter {
-      animation: screenIn 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      animation: screenIn 160ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }

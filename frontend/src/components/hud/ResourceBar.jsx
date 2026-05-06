@@ -3,7 +3,7 @@ export default function ResourceBar({ label, current, max, color }) {
 
     const pct = Math.max(0, Math.min(100, (current / max) * 100));
     const isLow = pct < 25;
-    const fillColor = isLow ? '#ff2222' : color;
+    const fillColor = isLow ? 'var(--resource-hp-bright, var(--resource-hp))' : color;
 
     return (
         <div className="res-bar-wrap">

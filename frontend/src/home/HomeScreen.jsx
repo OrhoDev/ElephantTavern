@@ -1,10 +1,12 @@
 import './home.css';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import HomeShelfRail from './HomeShelfRail';
+import HomeSessionCardShell from './HomeSessionCardMenu';
 import DeploymentPanel from './DeploymentPanel';
+import CustomSelect from '../components/ui/CustomSelect';
 import GhostButton from '../components/ui/GhostButton';
 import HomeCardButton from '../components/ui/HomeCardButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
-import SpringScrollList from '../components/ui/SpringScrollList';
 
 const LS_MRU_WORLDS = 'et_home_mru_worlds';
 const LS_MRU_PERSONAS = 'et_home_mru_personas';
@@ -46,12 +48,23 @@ function sortPersonasByMru(personas, order) {
     return [...(personas || [])].sort((a, b) => pos(a) - pos(b));
 }
 
-function portraitUrl(worldId, charKey, apiBase) {
-    const w = String(worldId || '').trim();
-    const c = String(charKey || '').trim();
-    if (!w || !c) return '';
-    const base = apiBase.replace(/\/$/, '');
-    return `${base}/api/studio/portrait?world_id=${encodeURIComponent(w)}&char_id=${encodeURIComponent(c)}`;
+/** Use catalog `portrait` only when the API resolved real art (avoids flooding `/api/studio/portrait` with 404s). */
+function catalogPersonaImageUrl(persona, apiBase) {
+    if (!persona || typeof persona !== 'object') return '';
+    const raw = String(persona.portrait || '').trim();
+    if (!raw) return '';
+    if (raw.startsWith('data:') || /^https?:\/\//i.test(raw)) return raw;
+    const base = String(apiBase || '').replace(/\/$/, '');
+    return `${base}${raw.startsWith('/') ? raw : `/${raw}`}`;
+}
+
+/** Home cards must never show Python object reprs if metadata was corrupted. */
+function displayWorldSlug(raw) {
+    const s = String(raw ?? '').trim();
+    if (!s) return 'standalone';
+    if (s.includes('StateManager') && s.includes('object at')) return 'standalone';
+    if (s.startsWith('<') && s.includes(' object at 0x')) return 'standalone';
+    return s;
 }
 
 function worldCoverUrl(coverImage, apiBase) {
@@ -77,6 +90,9 @@ export default function HomeScreen({
     initError = '',
     onDismissInitError = () => {},
     loading,
+    deleteSession = async () => {},
+    exportSession = async () => {},
+    renameSession = async () => false,
     onStudioOpenWorld,
     onStudioOpenCharacter,
     onStudioOpenSection: _onStudioOpenSection,
@@ -86,6 +102,8 @@ export default function HomeScreen({
 }) {
     const [catalog, setCatalog] = useState({ worlds: [], personas: [], resume: null });
     const [catalogError, setCatalogError] = useState('');
+    /** After first /api/home/catalog response — avoids showing "Welcome back" then swapping to "Latest chat". */
+    const [catalogHydrated, setCatalogHydrated] = useState(false);
     const [deploy, setDeploy] = useState(null);
     const [activePersonaWorld, setActivePersonaWorld] = useState('all');
 
@@ -105,6 +123,8 @@ export default function HomeScreen({
             });
         } catch {
             setCatalogError("Couldn’t load the library catalog. Is the API running?");
+        } finally {
+            setCatalogHydrated(true);
         }
     }, [apiBase]);
 
@@ -145,6 +165,57 @@ export default function HomeScreen({
         return sortedPersonas.filter((p) => String(p.world_id || '').trim() === activePersonaWorld);
     }, [activePersonaWorld, sortedPersonas]);
 
+    /** Group personas for per-world rows (empty world_id → `__none`). */
+    const personasByWorld = useMemo(() => {
+        const map = new Map();
+        for (const p of sortedPersonas) {
+            const wid = String(p.world_id || '').trim();
+            const key = wid || '__none';
+            if (!map.has(key)) map.set(key, []);
+            map.get(key).push(p);
+        }
+        return map;
+    }, [sortedPersonas]);
+
+    const worldFilterOptions = useMemo(
+        () => [
+            { value: 'all', label: `All worlds (${sortedPersonas.length})` },
+            ...personaWorldFilters.map((f) => ({ value: f.id, label: `${f.label} (${f.count})` })),
+        ],
+        [sortedPersonas.length, personaWorldFilters],
+    );
+
+    const renderPersonaCard = (p) => {
+        const portrait = catalogPersonaImageUrl(p, apiBase);
+        const initials =
+            p.name
+                ?.split(' ')
+                .map((n) => n[0])
+                .join('')
+                .substring(0, 2)
+                .toUpperCase() || '?';
+        return (
+            <HomeCardButton
+                key={`${p.world_id}::${p.char_key}`}
+                type="button"
+                className="et-home-card et-home-card--persona"
+                onClick={() => openPersonaDeploy(p)}
+            >
+                <div className="et-home-card__body">
+                    {portrait ? (
+                        <div className="et-home-card__img" style={{ backgroundImage: `url(${portrait})` }} />
+                    ) : (
+                        <div className="et-home-card__monogram">{initials}</div>
+                    )}
+                </div>
+                <div className="et-home-card__info">
+                    <span className="et-home-card__title">{p.name}</span>
+                    <span className="et-home-card__sub">{p.world_id}</span>
+                </div>
+            </HomeCardButton>
+        );
+    };
+
     useEffect(() => {
         if (activePersonaWorld === 'all') return;
         if (!personaWorldFilters.some((f) => f.id === activePersonaWorld)) {
@@ -184,12 +255,43 @@ export default function HomeScreen({
             return targetUser === key || targetUser === nm || (nm && (targetUser.includes(nm) || nm.includes(targetUser)));
         });
     }, [catalog.personas, resumeSnapshot]);
-    const resumePortrait = resumePersona ? portraitUrl(resumePersona.world_id, resumePersona.char_key, apiBase) : '';
+    const resumePortrait = resumePersona ? catalogPersonaImageUrl(resumePersona, apiBase) : '';
 
     const onResumeDeck = () => {
         if (!resumeSnapshot?.session_id) return;
         loadSession(resumeSnapshot.session_id);
     };
+
+    const openRenameSession = useCallback(
+        (sid, currentTitle) => {
+            const next = window.prompt('Session name', currentTitle || sid);
+            if (next === null) return;
+            void (async () => {
+                const ok = await renameSession(sid, next);
+                if (ok) await fetchCatalog();
+                else window.alert("Couldn't rename that session.");
+            })();
+        },
+        [renameSession, fetchCatalog],
+    );
+
+    const confirmDeleteSession = useCallback(
+        (sid) => {
+            if (!window.confirm('Delete this session? This cannot be undone.')) return;
+            void (async () => {
+                await deleteSession(sid);
+                await fetchCatalog();
+            })();
+        },
+        [deleteSession, fetchCatalog],
+    );
+
+    const runExportSession = useCallback(
+        (sid) => {
+            void exportSession(sid);
+        },
+        [exportSession],
+    );
     const recentChats = useMemo(() => {
         const rows = Array.isArray(savedSessions) ? savedSessions : [];
         const seen = new Set();
@@ -201,7 +303,7 @@ export default function HomeScreen({
             out.push({
                 session_id: sid,
                 title: String(s?.label || s?.scene || sid),
-                world: String(s?.world || ''),
+                world: displayWorldSlug(s?.world || ''),
                 user_character: String(s?.user_character || ''),
                 turn_count: s?.turn_log_count ?? s?.turn_count ?? 0,
             });
@@ -269,7 +371,9 @@ export default function HomeScreen({
                     </div>
                 ) : null}
 
-                {resumeSnapshot ? (
+                {!catalogHydrated ? (
+                    <header className="et-home-deck et-home-deck--placeholder" aria-busy="true" aria-label="Loading library" />
+                ) : resumeSnapshot ? (
                     <section className="et-home-shelf" aria-labelledby="et-shelf-latest">
                         <div className="et-home-shelf__head">
                             <h2 id="et-shelf-latest" className="et-home-shelf__title">
@@ -277,28 +381,42 @@ export default function HomeScreen({
                             </h2>
                         </div>
                         <div className="et-home-shelf__strip">
-                            <HomeCardButton
-                                type="button"
-                                className="et-home-card et-home-card--recent et-home-card--latest"
-                                onClick={onResumeDeck}
-                                disabled={loading}
+                            <HomeSessionCardShell
+                                className="et-home-session-card-wrap--latest"
+                                menuDisabled={loading}
+                                onRename={() =>
+                                    openRenameSession(
+                                        resumeSnapshot.session_id,
+                                        String(resumeSnapshot.title || ''),
+                                    )
+                                }
+                                onExport={() => runExportSession(resumeSnapshot.session_id)}
+                                onDelete={() => confirmDeleteSession(resumeSnapshot.session_id)}
                             >
-                                <div className="et-home-card__body">
-                                    {resumePortrait ? (
-                                        <div className="et-home-card__img" style={{ backgroundImage: `url(${resumePortrait})` }} />
-                                    ) : (
-                                        <div className="et-home-card__monogram">
-                                            {resumeSnapshot.user_character?.substring(0, 2).toUpperCase() || '?'}
-                                        </div>
-                                    )}
-                                </div>
-                                <div className="et-home-card__info">
-                                    <span className="et-home-card__title">{resumeSnapshot.title}</span>
-                                    <span className="et-home-card__meta">
-                                        {resumeSnapshot.world || 'standalone'} · {resumeSnapshot.turn_count} turns
-                                    </span>
-                                </div>
-                            </HomeCardButton>
+                                <HomeCardButton
+                                    type="button"
+                                    className="et-home-card et-home-card--recent et-home-card--latest"
+                                    onClick={onResumeDeck}
+                                    disabled={loading}
+                                >
+                                    <div className="et-home-card__body">
+                                        {resumePortrait ? (
+                                            <div className="et-home-card__img" style={{ backgroundImage: `url(${resumePortrait})` }} />
+                                        ) : (
+                                            <div className="et-home-card__monogram">
+                                                {resumeSnapshot.user_character?.substring(0, 2).toUpperCase() || '?'}
+                                            </div>
+                                        )}
+                                    </div>
+                                    <div className="et-home-card__info">
+                                        <span className="et-home-card__title">{resumeSnapshot.title}</span>
+                                        <span className="et-home-card__meta">
+                                            {displayWorldSlug(resumeSnapshot.world)} ·{' '}
+                                            {resumeSnapshot.turn_count ?? resumeSnapshot.readout?.TURN_COUNT ?? 0} turns
+                                        </span>
+                                    </div>
+                                </HomeCardButton>
+                            </HomeSessionCardShell>
                         </div>
                     </section>
                 ) : (
@@ -319,7 +437,7 @@ export default function HomeScreen({
                                 Recent chats
                             </h2>
                         </div>
-                        <SpringScrollList axis="x" className="et-home-shelf__rail et-home-shelf__rail--spring">
+                        <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--scroll">
                             <div className="et-home-shelf__strip">
                                 {recentChats.map((chat) => {
                                     const match = (catalog.personas || []).find((p) => {
@@ -329,34 +447,42 @@ export default function HomeScreen({
                                         const u = chat.user_character.toLowerCase();
                                         return u === key || u === nm || (nm && (u.includes(nm) || nm.includes(u)));
                                     });
-                                    const portrait = match ? portraitUrl(match.world_id, match.char_key, apiBase) : '';
+                                    const portrait = match ? catalogPersonaImageUrl(match, apiBase) : '';
                                     return (
-                                        <HomeCardButton
+                                        <HomeSessionCardShell
                                             key={chat.session_id}
-                                            type="button"
-                                            className="et-home-card et-home-card--recent"
-                                            onClick={() => loadSession(chat.session_id)}
+                                            className="et-home-session-card-wrap--recent"
+                                            menuDisabled={loading}
+                                            onRename={() => openRenameSession(chat.session_id, chat.title)}
+                                            onExport={() => runExportSession(chat.session_id)}
+                                            onDelete={() => confirmDeleteSession(chat.session_id)}
                                         >
-                                            <div className="et-home-card__body">
-                                                {portrait ? (
-                                                    <div className="et-home-card__img" style={{ backgroundImage: `url(${portrait})` }} />
-                                                ) : (
-                                                    <div className="et-home-card__monogram">
-                                                        {chat.user_character?.substring(0, 2).toUpperCase() || '?'}
-                                                    </div>
-                                                )}
-                                            </div>
-                                            <div className="et-home-card__info">
-                                                <span className="et-home-card__title">{chat.title}</span>
-                                                <span className="et-home-card__meta">
-                                                    {chat.world || 'standalone'} · {chat.turn_count} turns
-                                                </span>
-                                            </div>
-                                        </HomeCardButton>
+                                            <HomeCardButton
+                                                type="button"
+                                                className="et-home-card et-home-card--recent"
+                                                onClick={() => loadSession(chat.session_id)}
+                                            >
+                                                <div className="et-home-card__body">
+                                                    {portrait ? (
+                                                        <div className="et-home-card__img" style={{ backgroundImage: `url(${portrait})` }} />
+                                                    ) : (
+                                                        <div className="et-home-card__monogram">
+                                                            {chat.user_character?.substring(0, 2).toUpperCase() || '?'}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                                <div className="et-home-card__info">
+                                                    <span className="et-home-card__title">{chat.title}</span>
+                                                    <span className="et-home-card__meta">
+                                                        {displayWorldSlug(chat.world)} · {chat.turn_count} turns
+                                                    </span>
+                                                </div>
+                                            </HomeCardButton>
+                                        </HomeSessionCardShell>
                                     );
                                 })}
                             </div>
-                        </SpringScrollList>
+                        </HomeShelfRail>
                     </section>
                 ) : null}
 
@@ -366,7 +492,7 @@ export default function HomeScreen({
                             Worlds
                         </h2>
                     </div>
-                    <SpringScrollList axis="x" className="et-home-shelf__rail et-home-shelf__rail--spring">
+                    <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--scroll">
                         <div className="et-home-shelf__strip">
                             {sortedWorlds.length ? (
                                 sortedWorlds.map((w) => {
@@ -399,7 +525,7 @@ export default function HomeScreen({
                                 emptyWorldSlot
                             )}
                         </div>
-                    </SpringScrollList>
+                    </HomeShelfRail>
                 </section>
 
                 <section className="et-home-shelf" aria-labelledby="et-shelf-personas">
@@ -407,61 +533,67 @@ export default function HomeScreen({
                         <h2 id="et-shelf-personas" className="et-home-shelf__title">
                             Characters
                         </h2>
-                        <div className="et-home-shelf__filters" role="tablist" aria-label="Character world filters">
-                            <GhostButton
-                                type="button"
-                                className={`et-home-filter ${activePersonaWorld === 'all' ? 'et-home-filter--active' : ''}`}
-                                onClick={() => setActivePersonaWorld('all')}
-                            >
-                                All ({sortedPersonas.length})
-                            </GhostButton>
-                            {personaWorldFilters.map((f) => (
-                                <GhostButton
-                                    key={f.id}
-                                    type="button"
-                                    className={`et-home-filter ${activePersonaWorld === f.id ? 'et-home-filter--active' : ''}`}
-                                    onClick={() => setActivePersonaWorld(f.id)}
-                                >
-                                    {f.label} ({f.count})
-                                </GhostButton>
-                            ))}
+                        <div
+                            className="et-home-shelf__filter-wrap"
+                            role="group"
+                            aria-labelledby="et-persona-world-filter-label"
+                        >
+                            <span className="et-home-shelf__filter-label" id="et-persona-world-filter-label">
+                                World
+                            </span>
+                            <CustomSelect
+                                value={activePersonaWorld}
+                                onChange={setActivePersonaWorld}
+                                options={worldFilterOptions}
+                                className="et-home-world-select"
+                                placeholder="Filter by world"
+                            />
                         </div>
                     </div>
-                    <SpringScrollList
-                        axis="x"
-                        className="et-home-shelf__rail et-home-shelf__rail--tall et-home-shelf__rail--spring"
-                    >
-                        <div className="et-home-shelf__strip">
-                            {visiblePersonas.length ? (
-                                visiblePersonas.map((p) => {
-                                    const portrait = portraitUrl(p.world_id, p.char_key, apiBase);
-                                    const initials = p.name?.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || '?';
-                                    return (
-                                        <HomeCardButton
-                                            key={`${p.world_id}::${p.char_key}`}
-                                            type="button"
-                                            className="et-home-card et-home-card--persona"
-                                            onClick={() => openPersonaDeploy(p)}
-                                        >
-                                            <div className="et-home-card__body">
-                                                {portrait ? (
-                                                    <div className="et-home-card__img" style={{ backgroundImage: `url(${portrait})` }} />
-                                                ) : (
-                                                    <div className="et-home-card__monogram">{initials}</div>
-                                                )}
-                                            </div>
-                                            <div className="et-home-card__info">
-                                                <span className="et-home-card__title">{p.name}</span>
-                                                <span className="et-home-card__sub">{p.world_id}</span>
-                                            </div>
-                                        </HomeCardButton>
-                                    );
-                                })
-                            ) : (
-                                emptyPersonaSlot
-                            )}
+                    {activePersonaWorld === 'all' ? (
+                        <div className="et-home-personas-by-world">
+                            {personaWorldFilters.map((f) => {
+                                const list = personasByWorld.get(f.id) || [];
+                                if (!list.length) return null;
+                                return (
+                                    <div key={f.id} className="et-home-personas-world">
+                                        <div className="et-home-personas-world__head">
+                                            <h3 className="et-home-personas-world__title">{f.label}</h3>
+                                            <span className="et-home-personas-world__meta">
+                                                {list.length} character{list.length === 1 ? '' : 's'}
+                                            </span>
+                                        </div>
+                                        <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--tall et-home-shelf__rail--scroll">
+                                            <div className="et-home-shelf__strip">{list.map(renderPersonaCard)}</div>
+                                        </HomeShelfRail>
+                                    </div>
+                                );
+                            })}
+                            {(personasByWorld.get('__none') || []).length > 0 ? (
+                                <div className="et-home-personas-world">
+                                    <div className="et-home-personas-world__head">
+                                        <h3 className="et-home-personas-world__title">Other</h3>
+                                        <span className="et-home-personas-world__meta">
+                                            {(personasByWorld.get('__none') || []).length} character
+                                            {(personasByWorld.get('__none') || []).length === 1 ? '' : 's'}
+                                        </span>
+                                    </div>
+                                    <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--tall et-home-shelf__rail--scroll">
+                                        <div className="et-home-shelf__strip">
+                                            {(personasByWorld.get('__none') || []).map(renderPersonaCard)}
+                                        </div>
+                                    </HomeShelfRail>
+                                </div>
+                            ) : null}
+                            {!sortedPersonas.length ? emptyPersonaSlot : null}
                         </div>
-                    </SpringScrollList>
+                    ) : (
+                        <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--tall et-home-shelf__rail--scroll">
+                            <div className="et-home-shelf__strip">
+                                {visiblePersonas.length ? visiblePersonas.map(renderPersonaCard) : emptyPersonaSlot}
+                            </div>
+                        </HomeShelfRail>
+                    )}
                 </section>
             </div>
 

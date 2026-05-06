@@ -10,18 +10,11 @@ ranking with permission gating on technique docs.
 import json
 from pathlib import Path
 
-try:
-    from engine.universe_manager import apply_universe_to_character, get_universe_state
-    from engine.retrieval import HybridRetriever
-    from engine.dialogue_bank import DialogueExchangeBank
-    from engine.inventory import ensure_state_inventory
-    from engine.memory_store import ensure_schema, bootstrap_world_to_db, get_entity_id_by_name
-except ImportError:
-    from universe_manager import apply_universe_to_character, get_universe_state
-    from retrieval import HybridRetriever
-    from dialogue_bank import DialogueExchangeBank
-    from inventory import ensure_state_inventory
-    from memory_store import ensure_schema, bootstrap_world_to_db, get_entity_id_by_name
+from engine.universe_manager import apply_universe_to_character, get_universe_state
+from engine.retrieval import HybridRetriever
+from engine.dialogue_bank import DialogueExchangeBank
+from engine.inventory import ensure_state_inventory
+from engine.memory_store import ensure_schema, bootstrap_world_to_db, get_entity_id_by_name
 
 
 ROOT_DIR = Path(__file__).parent.parent
@@ -96,18 +89,7 @@ class StateManager:
             return json.load(f)
 
     def _load_characters(self):
-        try:
-            from engine.studio_ops import load_character
-        except ImportError:
-            from studio_ops import load_character
-        
-        char_keys = self._load_json("characters.json").keys()
-        chars = {}
-        for k in char_keys:
-            c = load_character(self.world_name, k)
-            if c:
-                chars[k] = c
-        return chars
+        return self._load_json("characters.json")
 
     def _load_techniques(self) -> dict:
         """Resolve techniques from global library, falling back to legacy world file."""
@@ -183,15 +165,25 @@ class StateManager:
         """Retrieve a character by exact or partial name."""
         name = name.lower().strip()
         found_char = None
-        
+
         if name in self.characters:
             found_char = self.characters[name]
         else:
-            for key, char_data in self.characters.items():
-                if name in char_data["name"].lower():
+            for rk, char_data in self.characters.items():
+                if str(rk).lower() == name:
                     found_char = char_data
                     break
+            if found_char is None:
+                for key, char_data in self.characters.items():
+                    if not isinstance(char_data, dict):
+                        continue
+                    display = (char_data.get("name") or "").strip().lower()
+                    if display and name in display:
+                        found_char = char_data
+                        break
 
+        if found_char and not isinstance(found_char, dict):
+            found_char = None
         if found_char:
             if "stats" not in found_char.setdefault("state", {}):
                 math_cfg = self.config.get("system_math", {})

@@ -6,7 +6,9 @@
       display: flex;
       width: 100%;
       font-family: var(--font-sans);
-    background: var(--surface);
+    background: color-mix(in srgb, var(--surface) 76%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
     color: var(--text);
     border-top: 1px solid var(--border);
   }
@@ -19,7 +21,9 @@
       gap: 0.75rem;
       padding: 1rem 0.75rem;
     border-right: 1px solid var(--border);
-    background: var(--bg);
+    background: color-mix(in srgb, var(--bg) 70%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
       min-height: 0;
       overflow-y: auto;
   }
@@ -81,8 +85,9 @@
   }
 
   .et-studio-nav-h.active {
-      color: var(--accent);
-      background: var(--accent-soft);
+      color: var(--text);
+      background: var(--state-selected-bg);
+      box-shadow: var(--ring-subtle);
   }
 
   .et-studio-nav-list {
@@ -112,8 +117,9 @@
 
 
   .et-studio-nav-list button.active {
-      background: rgba(14, 130, 104, 0.12) /* TODO: token */;
-      color: #fff /* TODO: token */;
+      background: var(--state-selected-bg);
+      color: var(--text);
+      box-shadow: var(--ring-subtle);
   }
 
   /* ~8–10 rows before vertical scroll (row ~2.35–2.5rem) */
@@ -166,8 +172,9 @@
   }
 
   .et-studio-subtab.et-btn--ghost.active {
-      color: var(--accent);
-      background: var(--accent-soft);
+      color: var(--text);
+      background: var(--state-selected-bg);
+      border-color: var(--border-active);
   }
 
   .et-studio-tech-body-wrap--spring {
@@ -177,8 +184,8 @@
   .et-studio-persona-tag {
       font-size: 10px;
       letter-spacing: 1.2px;
-      text-transform: uppercase;
-      color: var(--accent);
+      text-transform: none;
+      color: var(--text-muted);
       margin-bottom: 0.45rem;
       font-weight: 500;
   }
@@ -212,39 +219,31 @@
       font-size: 1rem;
       font-weight: 700;
       letter-spacing: 0.04em;
-      text-transform: uppercase;
+      text-transform: none;
       color: rgba(255, 255, 255, 0.88) /* TODO: token */;
   }
 
   .et-studio-h3 {
       font-size: 0.72rem;
       letter-spacing: 0.12em;
-      text-transform: uppercase;
+      text-transform: none;
       color: rgba(255, 255, 255, 0.5) /* TODO: token */;
       margin-bottom: 0.45rem;
   }
 
   .et-studio-btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      padding: 0.4rem 0.75rem;
-      font-size: 0.78rem;
-      font-weight: 600;
-      font-family: var(--font-sans);
-      color: var(--text);
+      padding: 0.35rem 0.65rem;
+      font-size: 0.72rem;
       background: var(--btn-bg);
-      border: 1px solid var(--border);
+      border: none;
       border-radius: 2px;
-      cursor: pointer;
       margin-top: 0.35rem;
       margin-right: 0.35rem;
-      transition: background 0.12s ease, border-color 0.12s ease;
   }
 
   .et-studio-btn:hover:not(:disabled) {
       background: var(--btn-hover);
-      border-color: var(--border-active);
+      color: var(--text);
   }
 
   .et-studio-btn:active:not(:disabled) {
@@ -270,19 +269,13 @@
   }
 
   .et-studio-btn--primary {
-      background: var(--btn-bg);
-      color: var(--text);
-      border: 1px solid var(--border-active);
-      font-size: 12px;
-      font-weight: 500;
-      padding: 6px 16px;
-      border-radius: var(--radius);
-      transition: all 0.15s ease;
+      padding: 0.5rem 1.2rem;
+      font-size: 0.8rem;
   }
 
   .et-studio-btn--primary:hover {
       background: var(--btn-hover);
-      border-color: #52525b;
+      color: var(--text);
   }
 
   .et-studio-btn--ghost {
@@ -300,7 +293,7 @@
   .et-studio-field__l {
       font-size: 0.68rem;
       letter-spacing: 0.06em;
-      text-transform: uppercase;
+      text-transform: none;
       color: rgba(255, 255, 255, 0.45) /* TODO: token */;
   }
 
@@ -320,14 +313,8 @@
   .et-studio-input:focus,
   .et-studio-textarea:focus {
       outline: none;
-      border-color: var(--accent);
-      box-shadow: var(--focus-ring);
-  }
-
-  .et-studio-input:focus,
-  .et-studio-textarea:focus {
-      outline: none;
-      border-color: rgba(255, 255, 255, 0.3) /* established gray */;
+      border-color: var(--border-active);
+      box-shadow: 0 0 0 1px var(--border-active);
   }
 
   .et-studio-textarea {
@@ -345,7 +332,7 @@
   .et-studio-seed__label {
       font-size: 0.68rem;
       letter-spacing: 0.1em;
-      text-transform: uppercase;
+      text-transform: none;
       color: rgba(255, 255, 255, 0.45) /* TODO: token */;
   }
 
@@ -360,7 +347,7 @@
 
   .et-studio-banner--ok {
       background: rgba(14, 130, 104, 0.12) /* TODO: token */;
-      border-color: var(--accent) /* TODO: token */;
+      border-color: rgba(90, 160, 140, 0.35);
       color: #b8ebe0 /* TODO: token */;
   }
 
@@ -378,9 +365,9 @@
 
   .et-studio-analyst-hint {
       font-size: 0.78rem;
-      color: rgba(255, 255, 255, 0.5) /* TODO: token */;
+      color: var(--text-muted);
       margin: 0 0 0.5rem;
-      font-family: var(--font-sans);
+      font-family: var(--font-technical);
   }
 
   .et-studio-dot {
@@ -389,7 +376,7 @@
       height: 6px;
       margin-right: 0.35rem;
       border-radius: 50%;
-      background: var(--accent) /* TODO: token */;
+      background: var(--text-secondary);
       vertical-align: middle;
       animation: et-studio-pulse 1s ease-in-out infinite;
   }
@@ -497,13 +484,18 @@
   .et-studio-chip__btn {
       padding: 0.2rem 0.5rem;
       font-size: 0.72rem;
-      font-weight: 600;
-      background: var(--accent) /* TODO: token */;
-      border: 1px solid var(--accent) /* TODO: token */;
+      font-weight: 500;
+      background: var(--btn-bg);
+      border: 1px solid var(--border);
       border-radius: 2px;
-      color: #dff5ef /* TODO: token */;
+      color: var(--text);
       cursor: pointer;
       font-family: var(--font-sans);
+  }
+
+  .et-studio-chip__btn:hover {
+      background: var(--btn-hover);
+      border-color: var(--border-active);
   }
 
   .et-studio-chip__x {
@@ -552,7 +544,7 @@
 
   .et-studio-rel-subj {
       font-size: 0.72rem;
-      color: var(--accent) /* TODO: token */;
+      color: var(--text-muted);
       min-width: 4rem;
   }
 
@@ -568,8 +560,8 @@
   }
 
   .et-studio-icon-btn:hover {
-      color: #fff /* TODO: token */;
-      border-color: rgba(255, 100, 100, 0.4) /* TODO: token */;
+      color: var(--text);
+      border-color: var(--border-active);
   }
 
   .et-studio-toggles {
@@ -605,7 +597,7 @@
   .relationship-subject-label {
       font-size: 10px;
       font-weight: 500;
-      text-transform: uppercase;
+      text-transform: none;
       letter-spacing: 1.2px;
       color: var(--text-muted);
       margin-bottom: 6px;
@@ -711,15 +703,45 @@
       border-top: 1px solid var(--border);
   }
 
-  .et-studio-wc-row {
+  .et-studio-nav-item {
+      width: 100%;
+      text-align: left;
+      justify-content: flex-start;
+      border-radius: 0;
+      padding: 0.65rem 1rem;
+      font-size: 0.85rem;
+      font-weight: 500;
+      background: transparent !important;
+      color: var(--text-secondary);
+      border: none;
+      transition: all 0.12s ease;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+  }
+
+  .et-studio-nav-item:hover {
+      background: var(--surface) !important;
+      color: var(--text);
+  }
+
+  .et-studio-nav-item.active {
+      background: var(--surface) !important;
+      color: var(--text);
+      font-weight: 600;
+  }
+
+  .et-library-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 0.5rem;
+      gap: 0.75rem;
       padding: 0.65rem 0.85rem;
+      background: var(--surface);
       border-bottom: 1px solid var(--border);
-      background: #18181b;
+      cursor: pointer;
       position: relative;
+      transition: background 0.12s ease;
   }
 
   .et-studio-char-list {
@@ -735,7 +757,7 @@
       align-items: center;
       padding: 0.45rem 0.65rem;
       border-bottom: 1px solid var(--border);
-      background: #18181b;
+      background: var(--surface);
       transition: background 0.12s ease;
       position: relative;
   }
@@ -810,17 +832,21 @@
   .et-studio-linkish {
       background: none;
       border: none;
-      color: #5ec4ae /* TODO: token */;
+      color: var(--text-secondary);
       font-size: 0.78rem;
       cursor: pointer;
       text-decoration: underline;
       font-family: var(--font-sans);
   }
 
+  .et-studio-linkish:hover {
+      color: var(--text);
+  }
+
   .et-studio-pending {
       margin-top: 0.65rem;
       padding: 0.55rem;
-      border: 1px solid var(--accent) /* TODO: token */;
+      border: 1px solid var(--border-active);
       border-radius: 2px;
       background: rgba(14, 130, 104, 0.06) /* TODO: token */;
   }
@@ -828,7 +854,7 @@
   .et-studio-label {
       font-size: 0.68rem;
       letter-spacing: 0.1em;
-      text-transform: uppercase;
+      text-transform: none;
       color: rgba(255, 255, 255, 0.45) /* TODO: token */;
       margin-bottom: 0.25rem;
       display: block;
@@ -1017,9 +1043,12 @@
   }
 
   .et-library-row__name {
-      font-size: 0.82rem;
-      font-weight: 500;
+      font-size: 0.85rem;
+      font-weight: 600;
       color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
   }
 
   .et-library-row__meta {
@@ -1038,15 +1067,16 @@
       padding: 0.15rem 0.5rem;
       border-radius: 100px;
       border: 1px solid rgba(255, 255, 255, 0.1);
-      text-transform: uppercase;
+      text-transform: none;
       letter-spacing: 0.02em;
   }
 
   .et-library-used-by {
       font-size: 0.68rem;
-      color: var(--accent, #60a5fa);
+      color: var(--text-secondary);
       font-weight: 500;
-      background: rgba(96, 165, 250, 0.1);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
       padding: 0.1rem 0.4rem;
       border-radius: 4px;
       display: inline-block;
@@ -1083,8 +1113,8 @@
   }
 
   .et-audio-preview:hover {
-      background: var(--accent, #60a5fa);
-      border-color: var(--accent, #60a5fa);
+      background: var(--btn-hover);
+      border-color: var(--border-active);
       transform: none;
   }
 

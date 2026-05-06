@@ -27,10 +27,10 @@ class TestSimulation(unittest.TestCase):
         # Mock validation to be success
         mock_validate.return_value = ("VALID", 10, 5, "ok")
         
-        # mock_ask must return (response, p_tokens, c_tokens, status)
+        # No NPCs → decision engine skipped. Order: narration LLM, then analyst classifier (skipped path).
         mock_ask.side_effect = [
-            ("{}", 50, 10, "ok"), # Decision
-            ("<narration>Maki swings her spear.</narration><music_mood>combat</music_mood>", 100, 20, "ok") # Narration
+            ("<narration>Maki swings her spear.</narration><music_mood>combat</music_mood>", 100, 20, "ok"),
+            ('{"state_relevant": false, "confidence": 0.92, "categories": []}', 5, 5, "ok"),
         ]
         
         result = process_turn("Maki attacks a target", self.context)
@@ -45,8 +45,8 @@ class TestSimulation(unittest.TestCase):
         mock_validate.return_value = ("VALID", 0, 0, "ok")
         # Mock a response that triggers a /damage command
         mock_ask.side_effect = [
-            ("{}", 50, 10, "ok"),
-            ("<narration>The target is hit! [SYS_COMMAND: /damage 20 maki]</narration>", 100, 20, "ok")
+            ("<narration>The target is hit! [SYS_COMMAND: /damage 20 maki]</narration>", 100, 20, "ok"),
+            ('{"state_relevant": false, "confidence": 0.92, "categories": []}', 5, 5, "ok"),
         ]
         
         initial_hp = self.maki["state"]["stats"]["hp"]

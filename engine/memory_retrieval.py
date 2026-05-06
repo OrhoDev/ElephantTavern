@@ -16,10 +16,7 @@ from engine.memory_store import (
     load_embedding_blob,
 )
 
-try:
-    from engine.memory_embedding import cosine_similarity, embed_text
-except ImportError:
-    from memory_embedding import cosine_similarity, embed_text  # type: ignore
+from engine.memory_embedding import cosine_similarity, embed_text
 
 
 def _chars_for_tokens(approx_tokens: int) -> int:

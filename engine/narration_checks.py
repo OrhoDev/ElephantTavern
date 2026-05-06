@@ -10,10 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Tuple
 
-try:
-    from engine.inventory import ensure_state_inventory
-except ImportError:
-    from inventory import ensure_state_inventory
+from engine.inventory import ensure_state_inventory
 
 # If these phrases appear in appearance or combat_behavior, only inventory can grant weapons.
 _WEAPON_DENY_FRAGMENTS = (

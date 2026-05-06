@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import '@fontsource/dseg7-classic'
 import './styles/tokens.css'
 import './styles/typography.css'
 import './styles/reset.css'

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import CharacterHoverTip, { findCharacterByName } from './CharacterHoverTip';
+import ProseColored from './ProseColored';
 
 function splitByCharacterNames(text, names) {
     if (!text || !names.length) return [{ type: 'text', value: text }];
@@ -33,7 +34,7 @@ export default function GroundedText({ text, characters = [], as: Component = 's
         if (p.type === 'text') {
             return (
                 <Component key={i} className={className}>
-                    {p.value}
+                    <ProseColored text={p.value} />
                 </Component>
             );
         }
@@ -41,7 +42,7 @@ export default function GroundedText({ text, characters = [], as: Component = 's
         if (!ch) {
             return (
                 <Component key={i} className={className}>
-                    {p.value}
+                    <ProseColored text={p.value} />
                 </Component>
             );
         }

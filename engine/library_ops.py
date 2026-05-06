@@ -23,10 +23,7 @@ TRACKS_META_FILE = TRACKS_DIR / "metadata.json"
 ITEMS_FILE = LIBRARY_DIR / "items.json"
 META_FILE = ROOT_DIR / "elephantavern.json"
 
-try:
-    from engine.authoring import WORLDS_DIR
-except ImportError:
-    WORLDS_DIR = ROOT_DIR / "worlds"
+from engine.authoring import WORLDS_DIR
 
 TRACK_AUDIO_EXT = {".mp3", ".wav", ".ogg", ".flac"}
 

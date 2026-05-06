@@ -1,9 +1,21 @@
-import { useState, useLayoutEffect, useRef } from 'react';
+import { useState, useLayoutEffect, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 
+const HOVER_CLOSE_MS = 200;
+
 export function findCharacterByName(characters, name) {
-    const l = String(name || '').toLowerCase();
-    return (characters || []).find((c) => (c.name || '').toLowerCase() === l);
+    const l = String(name || '').trim().toLowerCase();
+    if (!l) return undefined;
+    const list = characters || [];
+    const byName = list.find((c) => String(c.name || '').trim().toLowerCase() === l);
+    if (byName) return byName;
+    const byId = list.find((c) => String(c.character_id || '').trim().toLowerCase() === l);
+    if (byId) return byId;
+    return list.find((c) => {
+        const nm = String(c.name || '').trim().toLowerCase();
+        const first = nm.split(/\s+/).filter(Boolean)[0] || '';
+        return first.length >= 2 && first === l;
+    });
 }
 
 function inventoryPreview(c) {
@@ -22,6 +34,24 @@ export default function CharacterHoverTip({ character, children, className = '',
     const [open, setOpen] = useState(false);
     const [pos, setPos] = useState({ top: 0, left: 0 });
     const wrapRef = useRef(null);
+    const closeTimerRef = useRef(null);
+
+    const clearCloseTimer = useCallback(() => {
+        if (closeTimerRef.current != null) {
+            clearTimeout(closeTimerRef.current);
+            closeTimerRef.current = null;
+        }
+    }, []);
+
+    const scheduleClose = useCallback(() => {
+        clearCloseTimer();
+        closeTimerRef.current = window.setTimeout(() => {
+            closeTimerRef.current = null;
+            setOpen(false);
+        }, HOVER_CLOSE_MS);
+    }, [clearCloseTimer]);
+
+    useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
 
     useLayoutEffect(() => {
         if (!open || !wrapRef.current) return;
@@ -49,9 +79,11 @@ export default function CharacterHoverTip({ character, children, className = '',
                     left: pos.left,
                     top: pos.top,
                     transform: 'translateY(-100%)',
-                    zIndex: 9999,
+                    zIndex: 20000,
                 }}
                 role="tooltip"
+                onMouseEnter={clearCloseTimer}
+                onMouseLeave={scheduleClose}
             >
                 <div className="gp-title">{character.name}</div>
                 <div className="gp-row">
@@ -80,10 +112,16 @@ export default function CharacterHoverTip({ character, children, className = '',
         <span
             ref={wrapRef}
             className={`grounded-entity character-hover-tip ${rootClassName}`.trim()}
-            onMouseEnter={() => setOpen(true)}
-            onMouseLeave={() => setOpen(false)}
-            onFocus={() => setOpen(true)}
-            onBlur={() => setOpen(false)}
+            onMouseEnter={() => {
+                clearCloseTimer();
+                setOpen(true);
+            }}
+            onMouseLeave={scheduleClose}
+            onFocus={() => {
+                clearCloseTimer();
+                setOpen(true);
+            }}
+            onBlur={() => scheduleClose()}
             role="button"
             tabIndex={0}
         >
