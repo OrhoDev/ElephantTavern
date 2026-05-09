@@ -125,12 +125,12 @@ export default function TrackModal({ apiBase, existing, onClose, onCreated }) {
                         </div>
                     )}
                     <label className="et-modal-field">
-                        <span className="et-studio-field__l">Tags (comma-separated)</span>
+                        <span className="et-studio-field__l">Tags</span>
                         <input
                             type="text"
                             className="et-studio-input"
                             value={tags}
-                            placeholder="e.g. combat, ambient"
+    placeholder="Tags..."
                             onChange={(e) => setTags(e.target.value)}
                         />
                     </label>

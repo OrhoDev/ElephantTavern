@@ -51,7 +51,6 @@ export default function CoverUpload({
                     </button>
                 ) : null}
             </label>
-            <span className="et-studio-portrait__hint">PNG, JPG, WEBP · World Cover · click to upload</span>
         </div>
     );
 }

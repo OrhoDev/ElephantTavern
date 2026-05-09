@@ -53,6 +53,8 @@ export default function CharacterEditor({
     onDirtyChange,
     onSaved,
     defaultType = 'character',
+    /** Open character import modal; receives current assign-world for default target. */
+    onRequestImport,
 }) {
     const base = apiBase.replace(/\/$/, '');
     const techScrollRef = useRef(null);
@@ -432,6 +434,15 @@ export default function CharacterEditor({
                     isCardPortrait={isCardPortrait}
                     onPortraitSaved={(url) => setChar((c) => ({ ...c, portrait: url }))}
                 />
+                {isNew && typeof onRequestImport === 'function' ? (
+                    <GhostButton
+                        type="button"
+                        className="et-studio-btn et-studio-char-import-follow"
+                        onClick={() => onRequestImport(effectiveWorld)}
+                    >
+                        Import character
+                    </GhostButton>
+                ) : null}
 
                 <label className="et-studio-field">
                     <span className="et-studio-field__l">Name</span>

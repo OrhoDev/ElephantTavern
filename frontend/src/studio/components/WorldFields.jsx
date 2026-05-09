@@ -62,7 +62,6 @@ export default function WorldFields({ schemaDefs, values, onChange }) {
                                     )
                                 }
                             />
-                            <span className="et-studio-muted">Comma-separated</span>
                         </label>
                     );
                 }

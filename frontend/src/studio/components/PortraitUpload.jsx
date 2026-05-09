@@ -73,7 +73,6 @@ export default function PortraitUpload({
                     }}
                 />
             </label>
-            <span className="et-studio-portrait__hint">PNG, JPG, WEBP, GIF · click to upload</span>
         </div>
     );
 }

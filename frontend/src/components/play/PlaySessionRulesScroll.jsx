@@ -18,7 +18,7 @@ export default function PlaySessionRulesScroll({ apiBase, worldName, characters 
         <div className="play-hard-rules-drawer">
             <p className="wing-muted play-hard-rules-drawer__intro">
                 Constraints are enforced by the Referee before narration. Edit statements here apply to memory entities by
-                name (same strings the engine uses).
+                name.
             </p>
             {!standalone ? (
                 <LibraryRulesSection
@@ -27,11 +27,7 @@ export default function PlaySessionRulesScroll({ apiBase, worldName, characters 
                     scope="world"
                     scopeKey={worldName}
                 />
-            ) : (
-                <p className="wing-muted play-hard-rules-drawer__intro">
-                    Standalone character session — only per-character rules apply (no world ceiling).
-                </p>
-            )}
+            ) : null}
             {rosterNames.map((n) => (
                 <LibraryRulesSection
                     key={n}

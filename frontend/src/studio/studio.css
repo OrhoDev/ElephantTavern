@@ -40,6 +40,80 @@
       flex-shrink: 0;
   }
 
+  .et-studio-sidebar__group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+  }
+
+  .et-studio-sidebar__group-label {
+      font-size: 0.6rem;
+      letter-spacing: 0.14em;
+      font-weight: 600;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      padding-left: 0.1rem;
+  }
+
+  .et-studio-sidebar__group-btns {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+  }
+
+  .et-studio-sidebar__group-btns--pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.3rem;
+  }
+
+  .et-studio-action-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 0.35rem;
+      width: 100%;
+      padding: 0.38rem 0.55rem !important;
+      min-height: 2rem;
+      font-size: 0.74rem !important;
+      font-weight: 500;
+      color: var(--text-secondary) !important;
+      border: 1px solid var(--border) !important;
+      border-radius: 6px !important;
+      background: rgba(0, 0, 0, 0.22) !important;
+      font-family: var(--font-sans);
+      transition:
+          background-color 0.15s ease,
+          border-color 0.15s ease,
+          color 0.15s ease;
+  }
+
+  .et-studio-action-chip:hover {
+      color: var(--text) !important;
+      border-color: var(--border-active) !important;
+      background: rgba(255, 255, 255, 0.04) !important;
+  }
+
+  .et-studio-action-chip__icon {
+      width: 14px !important;
+      height: 14px !important;
+      flex-shrink: 0;
+      opacity: 0.85;
+  }
+
+  .et-studio-char-import-follow {
+      margin-top: 0.65rem;
+      align-self: flex-start;
+  }
+
+  .et-studio-world-create-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      align-items: center;
+      justify-content: flex-end;
+  }
+
   .et-studio-main {
       flex: 1;
       min-width: 0;
@@ -295,6 +369,18 @@
       letter-spacing: 0.06em;
       text-transform: none;
       color: rgba(255, 255, 255, 0.45) /* TODO: token */;
+  }
+
+  .et-studio-field__hint {
+      font-size: 0.65rem;
+      line-height: 1.35;
+      color: var(--text-muted);
+      margin-top: -0.05rem;
+  }
+
+  .et-studio-field__hint code {
+      font-size: 0.7rem;
+      color: rgba(255, 255, 255, 0.55);
   }
 
   .et-studio-input,
@@ -1212,11 +1298,6 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 1rem;
-  }
-
-  /* Character import */
-  .et-studio-btn--import {
-      font-style: italic;
   }
 
   .et-studio-import-overlay {

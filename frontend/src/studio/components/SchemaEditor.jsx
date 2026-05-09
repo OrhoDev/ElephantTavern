@@ -10,9 +10,6 @@ export default function SchemaEditor({ rows, onChange }) {
     return (
         <section className="et-studio-section">
             <h3 className="et-studio-h3">Character schema</h3>
-            <p className="et-studio-muted et-studio-muted--tight">
-                Extra fields for characters in this world. Enum values: comma-separated in the values box.
-            </p>
             <div className="et-studio-nav-scroll et-studio-nav-scroll--in-pane">
                 <ul className="et-studio-schema-list">
                     {rows.map((row, i) => (

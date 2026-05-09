@@ -25,9 +25,21 @@ function worldSeedFromRules(wr) {
     return parts.join('\n\n---\n\n');
 }
 
+function normalizeWorldSlug(raw) {
+    return String(raw || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, '_')
+        .replace(/[^a-z0-9_]/g, '');
+}
+
 export default function WorldEditor({
     apiBase,
     worldId,
+    isNewWorld = false,
+    notify,
+    onWorldCreated,
+    onCancelNewWorld,
     allCharacters,
     onSelectCharacter,
     onDirtyChange,
@@ -59,6 +71,8 @@ export default function WorldEditor({
     const [tracks, setTracks] = useState([]);
     const [trackIds, setTrackIds] = useState([]);
     const [worldCharIds, setWorldCharIds] = useState([]);
+    const [worldSlugDraft, setWorldSlugDraft] = useState('');
+    const [createBusy, setCreateBusy] = useState(false);
 
     useEffect(() => {
         if (!focusTechniquesToken) return;
@@ -97,6 +111,7 @@ export default function WorldEditor({
     }, [load]);
 
     const pushConfig = async (m, l) => {
+        if (!worldId) return;
         await fetch(`${base}/api/studio/world/config`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -143,7 +158,7 @@ export default function WorldEditor({
     }, [trackIds.length]);
 
     const handleLinkCharacter = async (val) => {
-        if (!val) return;
+        if (!val || !worldId) return;
         const [oldWid, cid] = val.split(':');
         try {
             // 1. Fetch full data from old location
@@ -197,6 +212,7 @@ export default function WorldEditor({
 
 
     const runAnalyst = async () => {
+        if (!worldId) return;
         setAnalystErr('');
         setAnalystBusy(true);
         try {
@@ -212,7 +228,6 @@ export default function WorldEditor({
             const d = await res.json();
             if (Array.isArray(d.lore_chunks) && d.lore_chunks.length) setPendingLoreChunks(d.lore_chunks);
             if (Array.isArray(d.suggested_schema_fields)) setSchemaSuggest(d.suggested_schema_fields);
-            if (Array.isArray(d.suggested_techniques)) setTechSuggest(d.suggested_techniques);
         } catch (e) {
             setAnalystErr(String(e));
         } finally {
@@ -290,6 +305,47 @@ export default function WorldEditor({
         } catch { /* */ }
     };
 
+    const createWorldBundle = async () => {
+        const slug = normalizeWorldSlug(worldSlugDraft);
+        if (!slug) {
+            notify?.('Enter a world id (letters, numbers, underscores).', 'warning');
+            return;
+        }
+        const name = (displayName || '').trim() || slug;
+        setCreateBusy(true);
+        try {
+            const res = await fetch(`${base}/api/authoring/create-world`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    world_slug: slug,
+                    display_name: name,
+                    system_directive: '',
+                    narrator_style: '',
+                    setting_blob: '',
+                    overwrite: false,
+                }),
+            });
+            const txt = await res.text();
+            if (!res.ok) {
+                notify?.(txt || `Create failed (${res.status})`, 'error');
+                return;
+            }
+            let j = {};
+            try {
+                j = JSON.parse(txt);
+            } catch {
+                /* ignore */
+            }
+            notify?.('World created', 'success');
+            onWorldCreated?.(j.world || slug);
+        } catch (e) {
+            notify?.(String(e), 'error');
+        } finally {
+            setCreateBusy(false);
+        }
+    };
+
     return (
         <div className="et-studio-editor et-studio-editor--world">
             <div className="et-studio-editor__col et-studio-editor__col--seed">
@@ -303,52 +359,55 @@ export default function WorldEditor({
                     onRunAnalyst={runAnalyst}
                     analystBusy={analystBusy}
                 />
-                <section className="et-studio-section">
-                    <h3 className="et-studio-h3">Characters in this world</h3>
-                    <CustomSelect
-                        className="mb-3"
-                        value=""
-                        placeholder="+ Link character from library"
-                        options={(allCharacters || [])
-                            .filter(c => !worldCharIds.includes(c.char_id))
-                            .map(c => ({ 
-                                label: c.name, 
-                                value: `standalone:${c.char_id}` 
-                            }))
-                        }
-                        onChange={handleLinkCharacter}
-                    />
-                    <div className="et-studio-nav-scroll et-studio-nav-scroll--in-pane">
-                        <div className="et-studio-char-list">
-                            {inWorldChars.length === 0 ? <p className="et-studio-muted">None</p> : null}
-                            {inWorldChars.map((c) => (
-                                <div
-                                    key={c.char_id}
-                                    className="et-studio-char-list-item"
-                                >
-                                    <span className="et-studio-char-list-name">{c.name}</span>
-                                    <div className="et-studio-row-actions">
-                                        <GhostButton 
-                                            className="et-studio-btn--sm"
-                                            onClick={() => onSelectCharacter(worldId, c.char_id)}
-                                            title="Edit character"
-                                        >
-                                            <Icons.Edit className="w-3.5 h-3.5" />
-                                        </GhostButton>
-                                        <GhostButton 
-                                            className="et-studio-btn--sm et-studio-btn--danger"
-                                            onClick={() => handleUnlink(c.char_id)}
-                                            title="Unlink from world"
-                                        >
-                                            <Icons.X className="w-3.5 h-3.5" />
-                                        </GhostButton>
+                {worldId ? (
+                    <section className="et-studio-section">
+                        <h3 className="et-studio-h3">Characters in this world</h3>
+                        <CustomSelect
+                            className="mb-3"
+                            value=""
+                            placeholder="Link character..."
+                            options={(allCharacters || [])
+                                .filter((c) => !worldCharIds.includes(c.char_id))
+                                .map((c) => ({
+                                    label: c.name,
+                                    value: `standalone:${c.char_id}`,
+                                }))}
+                            onChange={handleLinkCharacter}
+                        />
+                        <div className="et-studio-nav-scroll et-studio-nav-scroll--in-pane">
+                            <div className="et-studio-char-list">
+                                {inWorldChars.length === 0 ? <p className="et-studio-muted">None</p> : null}
+                                {inWorldChars.map((c) => (
+                                    <div key={c.char_id} className="et-studio-char-list-item">
+                                        <span className="et-studio-char-list-name">{c.name}</span>
+                                        <div className="et-studio-row-actions">
+                                            <GhostButton
+                                                className="et-studio-btn--sm"
+                                                onClick={() => onSelectCharacter(worldId, c.char_id)}
+                                                title="Edit character"
+                                            >
+                                                <Icons.Edit className="w-3.5 h-3.5" />
+                                            </GhostButton>
+                                            <GhostButton
+                                                className="et-studio-btn--sm et-studio-btn--danger"
+                                                onClick={() => handleUnlink(c.char_id)}
+                                                title="Unlink from world"
+                                            >
+                                                <Icons.X className="w-3.5 h-3.5" />
+                                            </GhostButton>
+                                        </div>
                                     </div>
-                                </div>
-                            ))}
+                                ))}
+                            </div>
                         </div>
-                    </div>
-                </section>
-                {pendingLoreChunks?.length ? (
+                    </section>
+                ) : (
+                    <section className="et-studio-section">
+                        <h3 className="et-studio-h3">Characters in this world</h3>
+                        <p className="et-studio-muted">After you create this world you can link characters from standalone.</p>
+                    </section>
+                )}
+                {pendingLoreChunks?.length && worldId ? (
                     <div className="et-studio-pending">
                         <p className="et-studio-muted">{pendingLoreChunks.length} lore chunk(s) ready.</p>
                         <PrimaryButton type="button" className="et-studio-btn et-studio-btn--primary" onClick={applyLoreChunks}>
@@ -360,25 +419,43 @@ export default function WorldEditor({
             <div className="et-studio-editor__col et-studio-editor__col--fields">
                 <div className="et-studio-editor__head">
                     <h2 className="et-studio-h2">World</h2>
-                    <PrimaryButton
-                        type="button"
-                        className="et-studio-btn et-studio-btn--primary"
-                        onClick={async () => {
-                            await fetch(`${base}/api/studio/world/save`, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                    world_id: worldId,
-                                    lore_chunks: [],
-                                    name: displayName || undefined,
-                                    intro_message: introMessage,
-                                }),
-                            });
-                            onDirtyChange?.(false);
-                        }}
-                    >
-                        Save world meta
-                    </PrimaryButton>
+                    {!isNewWorld ? (
+                        <PrimaryButton
+                            type="button"
+                            className="et-studio-btn et-studio-btn--primary"
+                            onClick={async () => {
+                                await fetch(`${base}/api/studio/world/save`, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({
+                                        world_id: worldId,
+                                        lore_chunks: [],
+                                        name: displayName || undefined,
+                                        intro_message: introMessage,
+                                    }),
+                                });
+                                onDirtyChange?.(false);
+                            }}
+                        >
+                            Save world meta
+                        </PrimaryButton>
+                    ) : (
+                        <div className="et-studio-world-create-actions">
+                            {typeof onCancelNewWorld === 'function' ? (
+                                <GhostButton type="button" className="et-studio-btn" disabled={createBusy} onClick={() => onCancelNewWorld()}>
+                                    Cancel
+                                </GhostButton>
+                            ) : null}
+                            <PrimaryButton
+                                type="button"
+                                className="et-studio-btn et-studio-btn--primary"
+                                disabled={createBusy || !normalizeWorldSlug(worldSlugDraft)}
+                                onClick={() => void createWorldBundle()}
+                            >
+                                {createBusy ? 'Creating…' : 'Create world'}
+                            </PrimaryButton>
+                        </div>
+                    )}
                 </div>
                 {analystErr ? <div className="et-studio-banner et-studio-banner--err">{analystErr}</div> : null}
                 {analystBusy ? (
@@ -387,26 +464,46 @@ export default function WorldEditor({
                     </p>
                 ) : null}
 
-                <CoverUpload
-                    apiBase={apiBase}
-                    worldId={worldId}
-                    coverUrl={coverImage}
-                    onCoverSaved={(url) => setCoverImage(url)}
-                />
+                {isNewWorld ? (
+                    <label className="et-studio-field">
+                        <span className="et-studio-field__l">World id</span>
+                        <span className="et-studio-field__hint">Lowercase slug for files · e.g. my_story</span>
+                        <input
+                            type="text"
+                            className="et-studio-input"
+                            placeholder="my_world"
+                            value={worldSlugDraft}
+                            onChange={(e) => setWorldSlugDraft(e.target.value)}
+                            autoComplete="off"
+                            spellCheck={false}
+                        />
+                        {normalizeWorldSlug(worldSlugDraft) ? (
+                            <span className="et-studio-field__hint">
+                                Saved as <code className="font-mono">{normalizeWorldSlug(worldSlugDraft)}</code>
+                            </span>
+                        ) : null}
+                    </label>
+                ) : null}
+
+                <CoverUpload apiBase={apiBase} worldId={worldId} coverUrl={coverImage} onCoverSaved={(url) => setCoverImage(url)} />
 
                 <label className="et-studio-field">
                     <span className="et-studio-field__l">Display name</span>
                     <input
                         type="text"
                         className="et-studio-input"
+                        placeholder={isNewWorld ? normalizeWorldSlug(worldSlugDraft) || 'My world' : undefined}
                         value={displayName}
                         onChange={(e) => {
                             setDisplayName(e.target.value);
                             onDirtyChange?.(true);
                         }}
+                        autoComplete="off"
                     />
                 </label>
-                <section className="et-studio-section mt-3">
+                {worldId ? (
+                    <>
+                        <section className="et-studio-section mt-3">
                     <h3 className="et-studio-h3 mb-2">Hard rules</h3>
                     <p className="et-studio-muted mb-2">
                         World ceiling constraints enforced by the Referee.
@@ -423,7 +520,7 @@ export default function WorldEditor({
                     <textarea
                         className="et-studio-textarea"
                         rows={3}
-                        placeholder="Shown once at chat start before the first user action."
+placeholder="Intro message..."
                         value={introMessage}
                         onChange={(e) => {
                             setIntroMessage(e.target.value);
@@ -507,7 +604,7 @@ export default function WorldEditor({
                             <EntityCombobox
                                 apiBase={apiBase}
                                 endpoint="/api/library/techniques"
-                                placeholder="Search library to link technique..."
+placeholder="Search techniques..."
                                 onSelect={(t) => { if (!techniqueIds.includes(t.id)) linkTechnique(t); }}
                                 onCreatenew={() => window.dispatchEvent(new CustomEvent('forge', { detail: 'technique' }))}
                             />
@@ -548,13 +645,10 @@ export default function WorldEditor({
 
         <section ref={tracksSectionRef} className="et-studio-section mt-4">
             <h3 className="et-studio-h3 mb-2">Music tracks</h3>
-            <p className="et-studio-muted mb-4">
-                Search and link music from the global library.
-            </p>
             <EntityCombobox
                 apiBase={apiBase}
                 endpoint="/api/library/tracks"
-                placeholder="Search library to link track..."
+placeholder="Search tracks..."
                 onSelect={(t) => { if (!trackIds.includes(t.id)) linkTrack(t); }}
                 onCreatenew={() => window.dispatchEvent(new CustomEvent('forge', { detail: 'track' }))}
             />
@@ -584,7 +678,13 @@ export default function WorldEditor({
                     })}
                 </ul>
             </div>
-                </section>
+        </section>
+                    </>
+                ) : (
+                    <p className="et-studio-muted mt-4" style={{ maxWidth: '26rem', lineHeight: 1.45 }}>
+                        Finish by clicking Create world — then rules, intro, mechanics, techniques, and music show up exactly like when editing any existing world.
+                    </p>
+                )}
             </div>
         </div>
     );

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
-import * as Icons from '../components/ui/Icons';
+import { Icons } from '../components/ui/Icons';
 
 const NotificationContext = createContext(null);
 
@@ -81,7 +81,7 @@ export function NotificationProvider({ children }) {
                         </div>
                         <div className="et-toast__message">{toast.message}</div>
                         <button className="et-toast__close" onClick={() => removeToast(toast.id)}>
-                            <Icons.X size={14} />
+                            <Icons.X className="w-3.5 h-3.5" />
                         </button>
                     </div>
                 ))}

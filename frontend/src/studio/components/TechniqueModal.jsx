@@ -101,7 +101,7 @@ export default function TechniqueModal({ apiBase, existing, linkContext, onClose
                                     type="text"
                                     className="et-studio-input"
                                     value={cost}
-                                    placeholder="e.g. 40 CE"
+    placeholder="Cost..."
                                     onChange={(e) => setCost(e.target.value)}
                                 />
                             </label>

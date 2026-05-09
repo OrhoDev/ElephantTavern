@@ -19,7 +19,7 @@ export default function Studio({
     /** When set and present in `worlds`, used for forge Technique/Track instead of first non-standalone. */
     preferredWorldId = null,
 }) {
-    const { notify, confirm: modalConfirm, prompt: modalPrompt } = useNotifications();
+    const { notify, confirm: modalConfirm } = useNotifications();
     const base = apiBase.replace(/\/$/, '');
     const [section, setSection] = useState('characters');
     const [selectedKey, setSelectedKey] = useState(null);
@@ -77,7 +77,7 @@ export default function Studio({
         } else if (forgeIntent === 'world') {
             setSection('worlds');
             setWorldPick(null);
-            setSelectedKey(null);
+            setSelectedKey('new:world');
         } else if (forgeIntent === 'technique') {
             const targetWorld =
                 (preferredWorldId && worlds.includes(preferredWorldId) ? preferredWorldId : null) ||
@@ -169,14 +169,20 @@ export default function Studio({
         });
     };
 
-    const onSelectWorld = (wid) => {
-        void guard(() => {
+    const onSelectWorld = (wid, { skipGuard = false } = {}) => {
+        const select = () => {
             setSection('worlds');
             setWorldPick(wid);
             setSelectedKey(`w:${wid}`);
             setCharPick(null);
             setIsNewChar(false);
-        });
+        };
+        if (skipGuard) {
+            setDirty(false);
+            select();
+            return;
+        }
+        void guard(select);
     };
 
     const onNewCharacter = () => onSelectCharacter('standalone', null, true);
@@ -192,40 +198,18 @@ export default function Studio({
             setDefaultType('persona');
         });
 
-    const onNewWorld = async () => {
-        const slug = await modalPrompt({
-            title: 'Create New World',
-            message: 'Enter a unique world ID (lowercase, e.g. my_world):',
-            defaultValue: ''
+    const onStartNewWorld = () =>
+        void guard(() => {
+            setSection('worlds');
+            setWorldPick(null);
+            setCharPick(null);
+            setIsNewChar(false);
+            setSelectedKey('new:world');
         });
-        if (!slug || !slug.trim()) return;
 
-        const name = await modalPrompt({
-            title: 'World Display Name',
-            message: 'Enter a human-readable name for this world:',
-            defaultValue: slug.trim()
-        }) || slug.trim();
-
-        const res = await fetch(`${base}/api/authoring/create-world`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                world_slug: slug.trim().toLowerCase().replace(/\s+/g, '_'),
-                display_name: name.trim(),
-                system_directive: '',
-                narrator_style: '',
-                setting_blob: '',
-                overwrite: false,
-            }),
-        });
-        if (!res.ok) {
-            notify(await res.text(), 'error');
-            return;
-        }
-        notify('World created successfully', 'success');
+    const afterWorldCreated = async (wid) => {
         await refreshLists();
-        const j = await res.json();
-        onSelectWorld(j.world || slug.trim().toLowerCase());
+        onSelectWorld(wid, { skipGuard: true });
     };
 
     const onNewTechnique = () => {
@@ -268,14 +252,31 @@ export default function Studio({
                     refreshLists();
                     setDefaultType('character');
                 }}
+                onRequestImport={(preferredWorldId) => {
+                    const wid =
+                        typeof preferredWorldId === 'string' && worlds.includes(preferredWorldId)
+                            ? preferredWorldId
+                            : 'standalone';
+                    setCharacterImportWorld(wid);
+                    setCharacterImportOpen(true);
+                }}
             />
         );
-    } else if (section === 'worlds' && worldPick) {
+    } else if (section === 'worlds' && (worldPick || selectedKey === 'new:world')) {
         main = (
             <WorldEditor
-                key={worldPick}
+                key={selectedKey === 'new:world' ? 'world:new' : worldPick}
                 apiBase={apiBase}
-                worldId={worldPick}
+                worldId={selectedKey === 'new:world' ? null : worldPick}
+                isNewWorld={selectedKey === 'new:world'}
+                notify={notify}
+                onWorldCreated={(wid) => void afterWorldCreated(wid)}
+                onCancelNewWorld={() =>
+                    void guard(() => {
+                        setSelectedKey(null);
+                        setWorldPick(null);
+                    })
+                }
                 allCharacters={characters}
                 onSelectCharacter={(wid, cid) => onSelectCharacter(wid, cid, false)}
                 onDirtyChange={setDirty}
@@ -317,17 +318,9 @@ export default function Studio({
                 onSelectWorld={onSelectWorld}
                 onNewCharacter={onNewCharacter}
                 onNewPersona={onNewPersona}
-                onNewWorld={onNewWorld}
+                onNewWorld={onStartNewWorld}
                 onNewTechnique={onNewTechnique}
                 onNewTrack={onNewTrack}
-                onImportCharacter={() => {
-                    const pw =
-                        preferredWorldId && typeof preferredWorldId === 'string' && worlds.includes(preferredWorldId)
-                            ? preferredWorldId
-                            : 'standalone';
-                    setCharacterImportWorld(pw);
-                    setCharacterImportOpen(true);
-                }}
             />
             <main className="et-studio-main">{main}</main>
 

@@ -3,7 +3,7 @@ import { Chat, House, PenNib, GearSix } from '@phosphor-icons/react';
 import ForgeMenu from './ForgeMenu';
 import GhostButton from '../ui/GhostButton';
 
-const NAV_TAB_ICON = 28;
+const NAV_TAB_ICON = 24;
 
 export default function GlobalNavbar({
     activeView,
