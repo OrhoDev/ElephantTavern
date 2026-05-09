@@ -1,5 +1,5 @@
 from fastapi import FastAPI, HTTPException, File, Form, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from typing import Any, Dict, List, Optional, Union
@@ -411,6 +411,11 @@ class ImportTextBody(BaseModel):
     char_id: Optional[str] = None
 
 
+class ImportPlaintextBody(BaseModel):
+    text: str
+    world_id: Optional[str] = "standalone"
+
+
 class InferencePrefsBody(BaseModel):
     narration_temperature: Optional[float] = None
     decision_temperature: Optional[float] = None
@@ -422,6 +427,17 @@ class InferencePrefsBody(BaseModel):
 class SessionUIPrefsBody(BaseModel):
     inference: Optional[InferencePrefsBody] = None
     groq_api_key: Optional[str] = None
+
+
+class RuleCreatePayload(BaseModel):
+    scope: str
+    scope_id: int
+    rule_text: str
+
+
+class RuleEditPayload(BaseModel):
+    rule_text: str
+
 
 class SaveRequest(BaseModel):
     label: Optional[str] = None
@@ -515,6 +531,7 @@ class StudioWorldSaveBody(BaseModel):
     world_id: str
     lore_chunks: List[str] = []
     name: Optional[str] = None
+    intro_message: Optional[str] = None
 
 
 class StudioWorldTrackMetaBody(BaseModel):
@@ -894,6 +911,36 @@ def _inject_runtime_npc_character(
         active_chars.append(npc_data)
 
 
+def _derive_bootstrap_messages(
+    *,
+    state: StateManager,
+    standalone_mode: bool,
+    is_character_dm: bool,
+    target_seed: Optional[Dict[str, Any]],
+) -> Dict[str, str]:
+    """
+    Compute optional startup messages shown before the first user action.
+    - world intro_message: world.json top-level key
+    - character first message: first_message / first_mes
+    """
+    out = {"world_intro": "", "character_first_message": "", "character_first_speaker": ""}
+    try:
+        if not standalone_mode:
+            wr = getattr(state, "world_rules", {}) or {}
+            wi = str(wr.get("intro_message") or "").strip()
+            if wi:
+                out["world_intro"] = wi
+    except Exception:
+        pass
+
+    if is_character_dm and isinstance(target_seed, dict):
+        first = str(target_seed.get("first_message") or target_seed.get("first_mes") or "").strip()
+        if first:
+            out["character_first_message"] = first
+            out["character_first_speaker"] = str(target_seed.get("name") or target_seed.get("character_id") or "Character").strip()
+    return out
+
+
 @app.post("/api/init")
 def init_game(req: InitRequest):
     dm_mode = str(req.chat_mode or "").strip().lower()
@@ -932,12 +979,12 @@ def init_game(req: InitRequest):
         char_data = state.get_character(name)
         if char_data: active_chars.append(char_data)
 
+    target_seed = None
     if is_character_dm:
         target_char_id = str(req.target_character_id or "").strip().lower()
         if not target_char_id:
             raise HTTPException(status_code=400, detail="target_character_id is required for character_dm")
         source_world = str(req.target_world_id or req.world or "standalone").strip().lower() or "standalone"
-        target_seed = None
         try:
             from engine.studio.library_manager import load_character
 
@@ -1030,6 +1077,24 @@ def init_game(req: InitRequest):
     except Exception:
         pass
 
+    bootstrap = _derive_bootstrap_messages(
+        state=state,
+        standalone_mode=standalone_mode,
+        is_character_dm=is_character_dm,
+        target_seed=target_seed,
+    )
+    bootstrap_panels: List[Dict[str, Any]] = []
+    if bootstrap["world_intro"]:
+        bootstrap_panels.append({"type": "system", "subtype": "world_intro", "text": bootstrap["world_intro"]})
+    if bootstrap["character_first_message"]:
+        bootstrap_panels.append(
+            {
+                "type": "dialogue",
+                "speaker": bootstrap["character_first_speaker"] or "Character",
+                "text": bootstrap["character_first_message"],
+            }
+        )
+
     return {
         "status": "success",
         "message": "Engine initialized",
@@ -1039,6 +1104,24 @@ def init_game(req: InitRequest):
         "world_state": GAME_SESSION["context"].get("world_state") or "",
         "chrono": GAME_SESSION["context"].get("chrono") or {},
         "global_inventory": GAME_SESSION["context"].get("global_inventory") or [],
+        "metadata": {
+            # Canonical runtime slug (e.g. "standalone" for character DM — matches referee / HARD RULE scopes)
+            "world": str(getattr(state, "world_name", "") or target_world or "").strip().lower() or target_world,
+            "standalone": bool(standalone_mode),
+            "chat_mode": dm_mode if is_character_dm else None,
+        },
+        "bootstrap_turn": (
+            {
+                "turn": 0,
+                "user_input": "",
+                "panels": bootstrap_panels,
+                "scene": req.scene,
+                "turn_count": 0,
+                "characters": active_chars,
+            }
+            if bootstrap_panels
+            else None
+        ),
     }
 
 
@@ -1130,33 +1213,80 @@ def authoring_merge_techniques(body: AuthoringTechniquesBody):
     return {"status": "saved", "world": body.world, "count": n}
 
 
+def _import_resolve_world_id(world_id: Optional[str]) -> str:
+    w = (world_id or "standalone").strip().lower() or "standalone"
+    if w != "standalone":
+        from engine.studio.world_authoring import world_exists
+
+        if not world_exists(w):
+            raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    return w
+
+
 @app.post("/api/import/card")
 async def import_character_card(
     file: UploadFile = File(...),
-    world_id: str = Form(...),
+    world_id: Optional[str] = Form(None),
     char_id: Optional[str] = Form(None),
     overwrite: Union[bool, str] = Form(False),
 ):
-    """Ingest a SillyTavern V1 JSON or V2/V3 PNG character card into worlds/<world_id>/."""
-    from engine.card_ingestor import CharacterExistsError, ingest_card
-    from engine.card_parser import CardParseError
+    """
+    Ingest a SillyTavern card (PNG ccv3/chara or JSON) into the Studio library (+ world override when applicable).
+    """
+    from engine.card_parser import PNG_SIGNATURE, CardParseError
+    from engine.studio.studio_character_import import import_sillytavern_card_bytes
 
+    _ = _form_bool(overwrite)  # reserved for legacy clients — studio import allocates unique ids
     raw = await file.read()
     if not raw:
         raise HTTPException(status_code=400, detail="Empty upload — choose a PNG or JSON card file.")
-    wid = world_id.strip().lower()
+    fn = (file.filename or "").lower()
+    is_png = fn.endswith(".png") or raw.startswith(PNG_SIGNATURE)
+    is_json = fn.endswith(".json")
+    if not is_png and not is_json:
+        if raw.startswith(PNG_SIGNATURE):
+            is_png = True
+        else:
+            try:
+                head = raw.decode("utf-8").lstrip()
+                if head.startswith("{") or head.startswith("["):
+                    is_json = True
+            except UnicodeDecodeError:
+                pass
+    if not is_png and not is_json:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported file type. Upload a .png or .json SillyTavern card.",
+        )
+    if fn.endswith(".png") and not raw.startswith(PNG_SIGNATURE):
+        raise HTTPException(
+            status_code=400,
+            detail="No character data found in PNG. Is this a SillyTavern character card?",
+        )
+    if is_json:
+        import json as _json
+
+        try:
+            _json.loads(raw.decode("utf-8"))
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON file") from None
+
+    wid = _import_resolve_world_id(world_id)
     cid = (char_id or "").strip().lower() or None
     try:
-        out = ingest_card(raw, wid, char_id=cid, overwrite=_form_bool(overwrite))
+        out = import_sillytavern_card_bytes(raw, wid, char_id=cid)
     except CardParseError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    except CharacterExistsError as e:
-        raise HTTPException(status_code=409, detail=str(e))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+
     return {
+        "status": "imported",
         "success": True,
+        "world_id": out["world_id"],
         "char_id": out["char_id"],
+        "entity_id": out.get("entity_id") or 0,
+        "name": out["name"],
+        "source": out["source"],
+        "review_required": out.get("review_required", False),
         "character": out["character"],
         "warnings": out.get("warnings") or [],
     }
@@ -1164,36 +1294,60 @@ async def import_character_card(
 
 @app.post("/api/import/text")
 def import_character_text(body: ImportTextBody):
-    """LLM-structured plain text → same pipeline as /api/import/card."""
-    from engine.card_ingestor import CharacterExistsError, LLMIngestionError, ingest_from_text
-    from engine.card_parser import CardParseError
+    """Legacy route: plaintext → Architect extraction → Studio persistence (same as /api/import/plaintext)."""
+    from fastapi.responses import JSONResponse
 
+    from engine.studio.studio_character_import import import_from_plaintext_struct
+
+    text = (body.description or "").strip()
+    if not text:
+        return JSONResponse({"error": "text cannot be empty"}, status_code=400)
+    if len(text) < 20:
+        return JSONResponse({"error": "text is too short to extract a character from"}, status_code=400)
+    wid = _import_resolve_world_id(body.world_id)
     api_key = GAME_SESSION.get("groq_api_key_override")
     if isinstance(api_key, str):
         api_key = api_key.strip() or None
     else:
         api_key = None
-    wid = body.world_id.strip().lower()
-    cid = (body.char_id or "").strip().lower() or None
     try:
-        out = ingest_from_text(
-            body.description,
-            wid,
-            char_id=cid,
-            api_key=api_key,
-        )
-    except LLMIngestionError as e:
-        raise HTTPException(status_code=502, detail=str(e))
-    except CardParseError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except CharacterExistsError as e:
-        raise HTTPException(status_code=409, detail=str(e))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        out = import_from_plaintext_struct(text, wid, api_key_override=api_key)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e)) from e
     return {
+        "status": "imported",
         "success": True,
-        "char_id": out["char_id"],
-        "character": out["character"],
+        **out,
+        "warnings": out.get("warnings") or [],
+    }
+
+
+@app.post("/api/import/plaintext")
+def import_plaintext_character(body: ImportPlaintextBody):
+    """Architect extraction from freeform text → Studio character."""
+    from fastapi.responses import JSONResponse
+
+    from engine.studio.studio_character_import import import_from_plaintext_struct
+
+    text = (body.text or "").strip()
+    if not text:
+        return JSONResponse({"error": "text cannot be empty"}, status_code=400)
+    if len(text) < 20:
+        return JSONResponse({"error": "text is too short to extract a character from"}, status_code=400)
+    wid = _import_resolve_world_id(body.world_id)
+    api_key = GAME_SESSION.get("groq_api_key_override")
+    if isinstance(api_key, str):
+        api_key = api_key.strip() or None
+    else:
+        api_key = None
+    try:
+        out = import_from_plaintext_struct(text, wid, api_key_override=api_key)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e)) from e
+    return {
+        "status": "imported",
+        "success": True,
+        **out,
         "warnings": out.get("warnings") or [],
     }
 
@@ -1440,6 +1594,144 @@ def get_api_status():
     return GLOBAL_STATUS
 
 
+@app.post("/api/admin/backfill-embeddings")
+async def trigger_backfill():
+    """
+    Trigger a one-shot background pass that generates embeddings for all events
+    that don't have one yet. Safe to call multiple times. Progress in server logs.
+    """
+    import threading
+    from engine.memory_retrieval import backfill_embeddings
+    thread = threading.Thread(target=backfill_embeddings, daemon=True)
+    thread.start()
+    return {"status": "backfill started", "check": "server logs for progress"}
+
+
+@app.get("/api/rules/session-active")
+def rules_session_active():
+    """All active HARD RULE rows for the current live session (world + roster characters)."""
+    from engine.memory_store import (
+        get_active_rules,
+        get_entity_id_by_name,
+        get_entity_name,
+    )
+
+    ctx = GAME_SESSION.get("context")
+    if not ctx:
+        return {"world_entity_id": None, "rules": []}
+
+    state = ctx.get("state_manager")
+    wn = (getattr(state, "world_name", "") or "").strip().lower()
+    standalone = bool(ctx.get("standalone")) or wn == "standalone" or not wn
+
+    world_eid = None
+    merged: List[Dict[str, Any]] = []
+
+    if not standalone:
+        world_eid = get_entity_id_by_name(wn)
+        if world_eid:
+            for r in get_active_rules("world", world_eid):
+                merged.append(
+                    {
+                        **r,
+                        "scope_label": "world",
+                        "entity_name": get_entity_name(world_eid) or wn,
+                    }
+                )
+
+    for c in ctx.get("characters") or []:
+        nm = c.get("name")
+        if not nm:
+            continue
+        cid = get_entity_id_by_name(nm)
+        if not cid:
+            continue
+        for r in get_active_rules("character", cid):
+            merged.append(
+                {
+                    **r,
+                    "scope_label": "character",
+                    "entity_name": nm,
+                }
+            )
+
+    return {"world_entity_id": world_eid, "rules": merged}
+
+
+@app.get("/api/rules/lookup")
+def rules_lookup(scope: str, slug: Optional[str] = None, name: Optional[str] = None):
+    """Resolve catalog slug / character display name → SQLite entities.id for HARD RULE scopes."""
+    from engine.memory_store import get_entity_id_by_name
+
+    s = str(scope or "").strip().lower()
+    if s == "world":
+        key = (slug or "").strip()
+        if not key:
+            return JSONResponse({"error": "slug required"}, status_code=400)
+        eid = get_entity_id_by_name(key)
+        return {"scope": "world", "scope_id": eid}
+
+    if s == "character":
+        key = (name or slug or "").strip()
+        if not key:
+            return JSONResponse({"error": "name or slug required"}, status_code=400)
+        eid = get_entity_id_by_name(key)
+        return {"scope": "character", "scope_id": eid}
+
+    return JSONResponse({"error": "scope must be 'world' or 'character'"}, status_code=400)
+
+
+@app.get("/api/rules/{scope}/{scope_id}")
+def get_rules_route(scope: str, scope_id: int):
+    from engine.memory_store import get_active_rules
+
+    sc = scope.strip().lower()
+    if sc not in ("world", "character"):
+        raise HTTPException(status_code=400, detail="invalid scope")
+    return {"rules": get_active_rules(sc, scope_id)}
+
+
+@app.post("/api/rules")
+def create_rule_route(payload: RuleCreatePayload):
+    from engine.memory_store import add_rule
+
+    scope = str(payload.scope or "").strip().lower()
+    if scope not in ("world", "character"):
+        return JSONResponse({"error": "scope must be 'world' or 'character'"}, status_code=400)
+    sid = payload.scope_id
+    if sid is None or not isinstance(sid, int):
+        return JSONResponse({"error": "scope_id must be an integer"}, status_code=400)
+    txt = str(payload.rule_text or "").strip()
+    if not txt:
+        return JSONResponse({"error": "rule_text cannot be empty"}, status_code=400)
+    if len(txt) > 300:
+        return JSONResponse({"error": "rule_text must be under 300 characters"}, status_code=400)
+
+    rid = add_rule(scope, sid, txt)
+    return {"id": rid, "status": "created"}
+
+
+@app.put("/api/rules/{rule_id}")
+def edit_rule_route(rule_id: int, payload: RuleEditPayload):
+    from engine.memory_store import update_rule
+
+    txt = str(payload.rule_text or "").strip()
+    if not txt:
+        return JSONResponse({"error": "rule_text cannot be empty"}, status_code=400)
+    if len(txt) > 300:
+        return JSONResponse({"error": "rule_text must be under 300 characters"}, status_code=400)
+    update_rule(rule_id, txt)
+    return {"status": "updated"}
+
+
+@app.delete("/api/rules/{rule_id}")
+def remove_rule_route(rule_id: int):
+    from engine.memory_store import delete_rule
+
+    delete_rule(rule_id)
+    return {"status": "deleted"}
+
+
 @app.post("/api/context/patch_character")
 def patch_character_state(body: CharacterPatchBody):
     """
@@ -1545,7 +1837,7 @@ def post_session_ui_prefs(body: SessionUIPrefsBody):
 
 
 @app.post("/api/turn")
-def play_turn(req: TurnRequest):
+async def play_turn(req: TurnRequest):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
 
@@ -1559,7 +1851,10 @@ def play_turn(req: TurnRequest):
 
     _sync_ui_prefs_into_context()
     pre_turn_context = copy.deepcopy(GAME_SESSION["context"])
-    turn_data = process_turn(req.user_input, GAME_SESSION["context"])
+    
+    from engine.pipeline import TurnPipeline
+    pipeline = TurnPipeline(req.user_input, GAME_SESSION["context"])
+    turn_data = await pipeline.run()
     
     # Update global API status
     if "api_status" in turn_data:
@@ -1607,7 +1902,7 @@ def play_turn(req: TurnRequest):
 
 
 @app.post("/api/turn/regenerate")
-def regenerate_turn(req: TurnRegenerateRequest):
+async def regenerate_turn(req: TurnRegenerateRequest):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
     turn_log = GAME_SESSION.get("turn_log") or []
@@ -1688,7 +1983,10 @@ def regenerate_turn(req: TurnRegenerateRequest):
         "presence_penalty": random.uniform(0.05, 0.18),
     }
 
-    turn_data = process_turn(user_input, base_ctx, sampling=sampling)
+    from engine.pipeline import TurnPipeline
+    pipeline = TurnPipeline(user_input, base_ctx, sampling=sampling)
+    turn_data = await pipeline.run()
+    
     if "error" in turn_data:
         raise HTTPException(status_code=500, detail=turn_data["error"])
 
@@ -2496,8 +2794,8 @@ def studio_world_save(body: StudioWorldSaveBody):
     w = body.world_id.strip().lower()
     if not world_exists(w):
         raise HTTPException(status_code=404, detail=f"World '{w}' not found")
-    if body.lore_chunks:
-        merge_world_lore_chunks(w, list(body.lore_chunks))
+    if body.lore_chunks or body.intro_message is not None:
+        merge_world_lore_chunks(w, list(body.lore_chunks), intro_message=body.intro_message)
     if body.name and str(body.name).strip():
         cfg = load_config(w)
         cfg["world_name"] = str(body.name).strip()

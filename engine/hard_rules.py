@@ -1,0 +1,154 @@
+"""
+Hard user-defined rules: Referee prompt injection and verdict parsing.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Dict, List, Optional, Tuple
+
+from engine.memory_store import get_active_rules, get_entity_name
+
+REF_VALIDATE_SYSTEM = """You are a pre-narration referee for a roleplay engine.
+
+You must enforce HARD RULES (if any appear in <hard_rules>) as absolute constraints: if the player's proposed action would violate any hard rule, block with INVALID_RULE (see output format below).
+
+Output format — respond with exactly ONE outcome (no preamble, no markdown):
+
+1) If the action is allowed:
+VALID
+
+2) If blocked only due to HARD RULES (from <hard_rules>):
+INVALID_RULE
+RULE: [paste the single violated rule line verbatim from HARD RULES]
+MESSAGE: [one short line explaining to the player]
+
+3) If blocked due to forbidden abilities/mechanics or world_rules JSON contradiction (not a hard-rule line):
+INVALID_MECHANIC
+REASON: [one line — technique not listed, violates world_rules excerpt, impossible scene state, etc.]
+
+ALWAYS VALID for hard rules evaluation:
+- The player declares dialogue, movement, gestures, mundane social beats that do not break HARD RULES.
+
+Never mark VALID if a HARD RULE is clearly violated.
+
+Never mark INVALID because "the narrator must not voice the player" — that is narration policy, not your job here.
+
+Mechanical INVALID (INVALID_MECHANIC) only when:
+- They explicitly name or clearly use a technique/ability NOT listed in <available_abilities>, OR
+- The action flatly contradicts <world_rules> JSON or impossible physical state in <scene>.
+
+When HARD RULES and mechanics conflict, HARD RULES win — use INVALID_RULE."""
+
+
+def compose_validate_prompt(
+    user_action: str,
+    world_rules: str,
+    scene: str,
+    technique_summary: str,
+    player_character: str = "",
+    hard_rules_block: str = "",
+) -> str:
+    """Build full referee user message (constraints + player line)."""
+    who = (player_character or "the player character").strip()
+    hr = (hard_rules_block or "").strip()
+    hard_xml = (
+        f"\n<hard_rules>\n{hr}\n</hard_rules>\n\n"
+        if hr
+        else ""
+    )
+    instr = ""
+    if hr:
+        instr = (
+            "If HARD RULES are present above, treat them as structural constraints stronger than lore hints. "
+            "If they forbid the action, use INVALID_RULE with RULE/MESSAGE exactly as specified.\n\n"
+        )
+    return (
+        f"""Player character: {who}
+{hard_xml}<world_rules>
+{world_rules}
+</world_rules>
+<scene>
+{scene}
+</scene>
+<available_abilities>
+{technique_summary}
+</available_abilities>
+
+{instr}Does this action violate HARD RULES, world mechanics / JSON world_rules, forbidden abilities, or scene impossibility?
+Follow the referee output contract in your system prompt exactly.
+
+User Action: {user_action}"""
+    )
+
+
+def _build_referee_rules_block(world_id: int | None, active_character_ids: List[int]) -> str:
+    """
+    Build HARD RULES text for <hard_rules>. World rules first, then per-character rules.
+    world_id=None skips world bucket (standalone / character-only session).
+    """
+    lines: List[str] = []
+
+    if world_id is not None:
+        world_rules = get_active_rules("world", world_id)
+        if world_rules:
+            lines.append("WORLD RULES (absolute — cannot be violated under any circumstance):")
+            for r in world_rules:
+                lines.append(f"  - {r['rule_text']}")
+
+    for cid in active_character_ids:
+        char_rules = get_active_rules("character", cid)
+        if char_rules:
+            nm = get_entity_name(cid) or f"ENTITY_{cid}"
+            lines.append(f"\nRULES FOR {nm.upper()}:")
+            for r in char_rules:
+                lines.append(f"  - {r['rule_text']}")
+
+    if not lines:
+        return ""
+
+    body = "\n".join(lines)
+    return (
+        f"{body}\n\nIf the proposed action violates ANY rule above, you must respond with INVALID_RULE "
+        "(not INVALID_MECHANIC) and cite the violated RULE line verbatim."
+    )
+
+
+def parse_referee_verdict(raw: str) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """
+    Parse model output into (stored_verdict_string, rule_violation_payload_or_None).
+    Mechanical failures keep legacy 'INVALID:' prefix preserved in verdict for downstream narration.
+    """
+    t = (raw or "").strip()
+    if not t:
+        return "VALID", None
+    lines = t.splitlines()
+    first = (lines[0] or "").strip().upper()
+
+    if first.startswith("VALID"):
+        return "VALID", None
+
+    if first.startswith("INVALID_RULE"):
+        rm = re.search(r"(?mi)^RULE:\s*(.+)$", t)
+        mm = re.search(r"(?mi)^MESSAGE:\s*(.+)$", t)
+        rule_t = rm.group(1).strip().strip('"\'') if rm else ""
+        msg = (
+            mm.group(1).strip().strip('"\'')
+            if mm
+            else "This action violates an active hard rule."
+        )
+        payload = {"blocked": True, "reason": "rule_violation", "rule": rule_t, "message": msg}
+        return "INVALID_RULE", payload
+
+    if first.startswith("INVALID_MECHANIC"):
+        rm = re.search(r"(?mi)^REASON:\s*(.+)$", t)
+        reason = rm.group(1).strip() if rm else "Mechanically invalid."
+        return f"INVALID: {reason}", None
+
+    if first.startswith("INVALID"):
+        return t, None
+
+    return t, None
+
+
+build_referee_rules_block = _build_referee_rules_block

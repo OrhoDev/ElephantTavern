@@ -1,9 +1,25 @@
 import requests
+from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
+
+from engine.hard_rules import REF_VALIDATE_SYSTEM, compose_validate_prompt
 
 TEMPERATURE = 0.30
 TOP_K = 40
 REQUEST_TIMEOUT = 20
 _OLLAMA_STATUS = None
+
+@retry(
+    stop=stop_after_attempt(2), # Local model retries once (total 2 attempts) to handle cold starts
+    wait=wait_exponential(multiplier=1, min=1, max=5),
+    retry=retry_if_exception_type(requests.exceptions.RequestException),
+    reraise=True
+)
+def _do_ollama_request(json_payload):
+    return requests.post(
+        "http://localhost:11434/api/generate",
+        json=json_payload,
+        timeout=REQUEST_TIMEOUT,
+    )
 
 def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None, **kwargs):
     global _OLLAMA_STATUS
@@ -33,18 +49,16 @@ def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None, **k
         except (TypeError, ValueError):
             pass
 
+    payload = {
+        "prompt": prompt,
+        "model": "qwen2.5:7b",
+        "system": system,
+        "stream": False,
+        "options": options,
+    }
+
     try:
-        response = requests.post(
-            "http://localhost:11434/api/generate",
-            json={
-                "prompt": prompt,
-                "model": "qwen2.5:7b",
-                "system": system,
-                "stream": False,
-                "options": options,
-            },
-            timeout=REQUEST_TIMEOUT,
-        )
+        response = _do_ollama_request(payload)
         response.raise_for_status()
         response_data = response.json()
         
@@ -63,37 +77,26 @@ def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None, **k
         print(f"\n[ENGINE ERROR]: Local AI failed to respond (Is Ollama running?). Detail: {e}")
         return "(Local engine error.)", 0, 0, ""
 
-REF_VALIDATE_SYSTEM = """You are a pre-narration referee for a roleplay engine.
-Output only VALID or INVALID: [reason].
-
-ALWAYS VALID:
-- The player declares their character spoke, moved, gestured, looked, walked, or gave orders.
-- Mundane social interaction that does not invoke a named superhuman ability.
-
-INVALID only when:
-- They explicitly name or clearly use a technique/ability NOT listed in <available_abilities>, OR
-- The action flatly contradicts <world_rules> or an impossible physical state in <scene>.
-
-Never mark INVALID because "the narrator must not voice the player" — that is a narration rule, not a validity rule."""
-
-
-def validate(response, world_rules, scene, technique_summary, player_character: str = ""):
-    who = (player_character or "the player character").strip()
-    prompt = f"""Player character: {who}
-<world_rules>\n{world_rules}\n</world_rules>
-<scene>\n{scene}\n</scene>
-<available_abilities>\n{technique_summary}\n</available_abilities>
-
-Does this action violate world mechanics or use a forbidden ability?
-Output EXACTLY one of these two formats. No other text:
-VALID
-INVALID: [State the exact mechanical reason why it fails]
-
-User Action: {response}"""
-
-    return ask(
+def validate(
+    response,
+    world_rules,
+    scene,
+    technique_summary,
+    player_character: str = "",
+    hard_rules_block: str = "",
+):
+    prompt = compose_validate_prompt(
+        response,
+        world_rules,
+        scene,
+        technique_summary,
+        player_character,
+        hard_rules_block,
+    )
+    content, p, c, status = ask(
         prompt,
         system=REF_VALIDATE_SYSTEM,
         temperature=0.0,
-        max_tokens=128,
+        max_tokens=192,
     )
+    return content, p, c, status, prompt

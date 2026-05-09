@@ -2159,6 +2159,13 @@
       color: var(--play-fg-dim, #b4afb6) /* TODO: token */;
   }
 
+  .rt-system.rt-system--rule-block,
+  .regular-turn--play .rt-system.rt-system--rule-block {
+      color: #e24b4a;
+      border-left-color: rgba(226, 75, 74, 0.55);
+      white-space: pre-wrap;
+  }
+
   .rt-loading-caret {
       animation: rt-blink 0.9s step-end infinite;
       opacity: 0.85;

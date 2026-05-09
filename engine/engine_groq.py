@@ -1,11 +1,29 @@
 import requests
+import time
 from dotenv import load_dotenv
 import os
+from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type, retry_if_result
+
+from engine.hard_rules import REF_VALIDATE_SYSTEM, compose_validate_prompt
 
 load_dotenv()
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 
 TEMPERATURE = 0.4
+
+def _is_retriable_response(response):
+    """Returns True if the response status code is a 5xx error."""
+    if response is None: return False
+    return response.status_code in [502, 503, 504]
+
+@retry(
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=1, min=2, max=10),
+    retry=(retry_if_exception_type(requests.exceptions.RequestException) | retry_if_result(_is_retriable_response)),
+    reraise=True
+)
+def _do_ask_request(url, headers, payload):
+    return requests.post(url, headers=headers, json=payload, timeout=30)
 
 def ask(
     prompt,
@@ -62,64 +80,64 @@ def ask(
         except (TypeError, ValueError):
             pass
 
-    response = requests.post(
-        "https://api.groq.com/openai/v1/chat/completions",
-        headers={
-            "Authorization": f"Bearer {key}",
-            "Content-Type": "application/json",
-        },
-        json=payload,
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+    }
+
+    try:
+        response = _do_ask_request(url, headers, payload)
+        
+        if response.status_code == 429:
+            reset_tokens = response.headers.get("x-ratelimit-reset-tokens", "unknown")
+            print(f"\n[GROQ] [WARN] RATE LIMIT REACHED. Reset in {reset_tokens}")
+            return f"ERROR: Rate Limit. Resets in {reset_tokens}.", 0, 0, reset_tokens
+            
+        if response.status_code != 200:
+            response_json = response.json()
+            print(f"[GROQ] [ERROR] API ERROR ({response.status_code}): {response_json}")
+            return f"API Error: {response_json}", 0, 0, ""
+
+        response_json = response.json()
+        if "choices" not in response_json:
+            return "API Error: Malformed response from Groq", 0, 0, ""
+
+        # Successful request
+        print(f"[GROQ] [SUCCESS] Success. Remaining Tokens: {response.headers.get('x-ratelimit-remaining-tokens', 'N/A')}")
+        
+        content = response_json["choices"][0]["message"]["content"]
+        usage = response_json.get("usage", {})
+        
+        return content, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0), ""
+
+    except requests.exceptions.RequestException as e:
+        print(f"[GROQ] [ERROR] All retry attempts failed. Network/API Error: {e}")
+        return f"API Error: Network failure ({type(e).__name__})", 0, 0, ""
+    except Exception as e:
+        print(f"[GROQ] [CRITICAL] Unexpected error in ask(): {e}")
+        return f"System Error: {str(e)}", 0, 0, ""
+
+def validate(
+    response,
+    world_rules,
+    scene,
+    technique_summary,
+    player_character: str = "",
+    hard_rules_block: str = "",
+):
+    prompt = compose_validate_prompt(
+        response,
+        world_rules,
+        scene,
+        technique_summary,
+        player_character,
+        hard_rules_block,
     )
-    if response.status_code == 429:
-        reset_tokens = response.headers.get("x-ratelimit-reset-tokens", "unknown")
-        print(f"\n[GROQ] [WARN] RATE LIMIT REACHED. Reset in {reset_tokens}")
-        return f"ERROR: Rate Limit. Resets in {reset_tokens}.", 0, 0, reset_tokens
-
-    response_json = response.json()
-    
-    if response.status_code != 200 or "choices" not in response_json:
-        print(f"[GROQ] [ERROR] API ERROR ({response.status_code}): {response_json}")
-        return f"API Error: {response_json}", 0, 0, ""
-    
-    # Successful request
-    print(f"[GROQ] [SUCCESS] Success. Remaining Tokens: {response.headers.get('x-ratelimit-remaining-tokens', 'N/A')}")
-    
-    content = response_json["choices"][0]["message"]["content"]
-    usage = response_json.get("usage", {})
-    
-    return content, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0), ""
-
-REF_VALIDATE_SYSTEM = """You are a pre-narration referee for a roleplay engine.
-Output only VALID or INVALID: [reason].
-
-ALWAYS VALID:
-- The player declares their character spoke, moved, gestured, looked, walked, or gave orders.
-- Mundane social interaction that does not invoke a named superhuman ability.
-
-INVALID only when:
-- They explicitly name or clearly use a technique/ability NOT listed in <available_abilities>, OR
-- The action flatly contradicts <world_rules> or an impossible physical state in <scene>.
-
-Never mark INVALID because "the narrator must not voice the player" — that is a narration rule, not a validity rule."""
-
-
-def validate(response, world_rules, scene, technique_summary, player_character: str = ""):
-    who = (player_character or "the player character").strip()
-    prompt = f"""Player character: {who}
-<world_rules>\n{world_rules}\n</world_rules>
-<scene>\n{scene}\n</scene>
-<available_abilities>\n{technique_summary}\n</available_abilities>
-
-Does this action violate world mechanics or use a forbidden ability?
-Output EXACTLY one of these two formats. No other text:
-VALID
-INVALID: [State the exact mechanical reason why it fails]
-
-User Action: {response}"""
-
-    return ask(
+    content, p, c, status = ask(
         prompt,
         system=REF_VALIDATE_SYSTEM,
         temperature=0.0,
-        max_tokens=128,
+        max_tokens=192,
     )
+    return content, p, c, status, prompt

@@ -1,5 +1,6 @@
 import './studio.css';
 import { useCallback, useEffect, useState } from 'react';
+import { useNotifications } from '../context/NotificationContext';
 import StudioSidebar from './StudioSidebar';
 import CharacterEditor from './CharacterEditor';
 import WorldEditor from './WorldEditor';
@@ -7,6 +8,7 @@ import TechniqueLibrary from './TechniqueLibrary';
 import TrackLibrary from './TrackLibrary';
 import TechniqueModal from './components/TechniqueModal';
 import TrackModal from './components/TrackModal';
+import CharacterImportModal from './components/CharacterImportModal';
 
 export default function Studio({
     apiBase,
@@ -17,6 +19,7 @@ export default function Studio({
     /** When set and present in `worlds`, used for forge Technique/Track instead of first non-standalone. */
     preferredWorldId = null,
 }) {
+    const { notify, confirm: modalConfirm, prompt: modalPrompt } = useNotifications();
     const base = apiBase.replace(/\/$/, '');
     const [section, setSection] = useState('characters');
     const [selectedKey, setSelectedKey] = useState(null);
@@ -32,6 +35,8 @@ export default function Studio({
     const [focusTracksToken, setFocusTracksToken] = useState(0);
     const [modalTarget, setModalTarget] = useState(null);
     const [refreshToken, setRefreshToken] = useState(0);
+    const [characterImportOpen, setCharacterImportOpen] = useState(false);
+    const [characterImportWorld, setCharacterImportWorld] = useState('standalone');
 
     const refreshLists = useCallback(async () => {
         try {
@@ -130,18 +135,31 @@ export default function Studio({
             setCharPick(null);
             setIsNewChar(false);
             if (t.section === 'characters') setCharacterFilter('all');
+        } else if (t.type === 'import_character') {
+            setSection('characters');
+            const wid = typeof t.worldId === 'string' && t.worldId.trim() ? t.worldId.trim().toLowerCase() : 'standalone';
+            setCharacterImportWorld(wid);
+            setCharacterImportOpen(true);
         }
         onClearOpenTarget?.();
     }, [openTarget, onClearOpenTarget]);
 
-    const guard = (fn) => {
-        if (dirty && !window.confirm('You have unsaved changes. Leave anyway?')) return;
+    const guard = async (fn) => {
+        if (dirty) {
+            const ok = await modalConfirm({
+                title: 'Unsaved Changes',
+                message: 'You have unsaved changes. Leave anyway?',
+                confirmText: 'Leave',
+                type: 'warning'
+            });
+            if (!ok) return;
+        }
         setDirty(false);
         fn();
     };
 
     const onSelectCharacter = (worldId, charId, isNew) => {
-        guard(() => {
+        void guard(() => {
             setSection('characters');
             setCharPick({ worldId, charId });
             setIsNewChar(isNew);
@@ -152,7 +170,7 @@ export default function Studio({
     };
 
     const onSelectWorld = (wid) => {
-        guard(() => {
+        void guard(() => {
             setSection('worlds');
             setWorldPick(wid);
             setSelectedKey(`w:${wid}`);
@@ -164,7 +182,7 @@ export default function Studio({
     const onNewCharacter = () => onSelectCharacter('standalone', null, true);
 
     const onNewPersona = () =>
-        guard(() => {
+        void guard(() => {
             setSection('characters');
             setCharacterFilter('personas');
             setCharPick({ worldId: 'standalone', charId: null });
@@ -175,9 +193,19 @@ export default function Studio({
         });
 
     const onNewWorld = async () => {
-        const slug = window.prompt('World id (lowercase, e.g. my_world):', '');
+        const slug = await modalPrompt({
+            title: 'Create New World',
+            message: 'Enter a unique world ID (lowercase, e.g. my_world):',
+            defaultValue: ''
+        });
         if (!slug || !slug.trim()) return;
-        const name = window.prompt('Display name:', slug.trim()) || slug.trim();
+
+        const name = await modalPrompt({
+            title: 'World Display Name',
+            message: 'Enter a human-readable name for this world:',
+            defaultValue: slug.trim()
+        }) || slug.trim();
+
         const res = await fetch(`${base}/api/authoring/create-world`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -191,9 +219,10 @@ export default function Studio({
             }),
         });
         if (!res.ok) {
-            alert(await res.text());
+            notify(await res.text(), 'error');
             return;
         }
+        notify('World created successfully', 'success');
         await refreshLists();
         const j = await res.json();
         onSelectWorld(j.world || slug.trim().toLowerCase());
@@ -274,7 +303,7 @@ export default function Studio({
             <StudioSidebar
                 section={section}
                 onSection={(s) =>
-                    guard(() => {
+                    void guard(() => {
                         setSection(s);
                         if (s === 'characters') setCharacterFilter('all');
                     })
@@ -291,8 +320,34 @@ export default function Studio({
                 onNewWorld={onNewWorld}
                 onNewTechnique={onNewTechnique}
                 onNewTrack={onNewTrack}
+                onImportCharacter={() => {
+                    const pw =
+                        preferredWorldId && typeof preferredWorldId === 'string' && worlds.includes(preferredWorldId)
+                            ? preferredWorldId
+                            : 'standalone';
+                    setCharacterImportWorld(pw);
+                    setCharacterImportOpen(true);
+                }}
             />
             <main className="et-studio-main">{main}</main>
+
+            <CharacterImportModal
+                apiBase={apiBase}
+                open={characterImportOpen}
+                onClose={() => setCharacterImportOpen(false)}
+                defaultWorldId={characterImportWorld}
+                worlds={worlds}
+                onImported={({ worldId, charId }) => {
+                    setCharacterImportOpen(false);
+                    void refreshLists();
+                    setSection('characters');
+                    setCharPick({ worldId, charId });
+                    setIsNewChar(false);
+                    setSelectedKey(`c:${worldId}:${charId}`);
+                    setDefaultType('character');
+                    setCharacterFilter('all');
+                }}
+            />
 
             {modalTarget?.type === 'technique' && (
                 <TechniqueModal

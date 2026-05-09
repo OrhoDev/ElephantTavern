@@ -1,236 +1,460 @@
 """
 Retrieve typed memory for narrator prompt injection.
+Hybrid retrieval: BM25 (FTS5) + Semantic (sqlite-vec) + Graph (relations).
 """
 
 from __future__ import annotations
 
+import json
+import logging
 import re
+import threading
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from engine.memory_keywords import extract_keywords, keyword_tokens, score_keyword_overlap
-from engine.memory_store import (
-    fetch_active_semantic,
-    fetch_all_episodic_for_keywords,
-    fetch_procedural_for_retrieval,
-    fetch_recent_episodic,
-    load_embedding_blob,
-)
+import httpx
 
-from engine.memory_embedding import cosine_similarity, embed_text
+from engine.memory_store import get_db_connection
 
+logger = logging.getLogger(__name__)
 
-def _chars_for_tokens(approx_tokens: int) -> int:
-    return max(200, approx_tokens * 4)
+# sqlite-vec — optional; degrades gracefully when Ollama / sqlite-vec unavailable
+try:
+    import sqlite_vec as _sqlite_vec
+    _SQLITE_VEC_AVAILABLE = True
+except ImportError:
+    _sqlite_vec = None
+    _SQLITE_VEC_AVAILABLE = False
 
+# ---------------------------------------------------------------------------
+# Embedding config
+# ---------------------------------------------------------------------------
 
-def _recent_names_from_history(history: List[str], max_turns: int = 6) -> Set[str]:
-    names: Set[str] = set()
-    tail = history[-(max_turns * 2) :] if history else []
-    blob = "\n".join(tail)
-    for m in re.finditer(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\b", blob):
-        names.add(m.group(0))
-    return names
-
-
-def build_memory_query(
-    user_input: str,
-    scene: str,
-    active_characters: List[Dict[str, Any]],
-    history: List[str],
-    npc_decisions: str = "",
-    last_episodic_contents: Optional[List[str]] = None,
-) -> str:
-    npc_names = [c.get("name") or "" for c in (active_characters or []) if c.get("name")]
-    parts = [
-        user_input or "",
-        scene or "",
-        npc_decisions or "",
-        " ".join(npc_names),
-    ]
-    hist_names = _recent_names_from_history(history or [])
-    parts.append(" ".join(sorted(hist_names)))
-    if last_episodic_contents:
-        # Weight recent trajectory
-        parts.extend(last_episodic_contents * 2)
-    return " ".join(p for p in parts if p).strip()
+EMBEDDING_DIM = 768                                   # nomic-embed-text output dimension
+OLLAMA_EMBED_MODEL = "nomic-embed-text"
+OLLAMA_EMBED_URL = "http://localhost:11434/api/embeddings"
+OLLAMA_EMBED_TIMEOUT = 5.0                            # seconds — hard limit, never block the pipeline
 
 
-def _dedupe_lines(lines: List[str]) -> List[str]:
-    seen = set()
-    out = []
-    for ln in lines:
-        # Strip '- Turn N: ' prefix so identical content collapses
-        content = re.sub(r"^-\s*Turn\s*\d+:\s*", "", (ln or ""))
-        key = re.sub(r"\s+", " ", content.lower())[:96]
-        if not key or key in seen:
-            continue
-        seen.add(key)
-        out.append(ln)
-    return out
+# ---------------------------------------------------------------------------
+# BM25 / FTS5 layer
+# ---------------------------------------------------------------------------
 
+def _sanitize_fts_query(raw: str) -> str:
+    import re as _re
+    cleaned = _re.sub(r'[^\w\s]', ' ', raw.lower())
+    reserved = {'and', 'or', 'not', 'near'}
+    tokens = [t for t in cleaned.split() if t not in reserved and len(t) > 2]
+    return ' '.join(tokens)
+
+
+def search_events_bm25(
+    query: str,
+    session_id: int | None = None,
+    limit: int = 5,
+) -> list[dict]:
+    """
+    Search the event log using SQLite FTS5 BM25 ranking.
+    session_id=None searches across all sessions (standalone character mode).
+    Returns empty list if query sanitizes to nothing.
+    """
+    sanitized = _sanitize_fts_query(query)
+    if not sanitized:
+        return []
+
+    conn = get_db_connection()
+    try:
+        if session_id is not None:
+            rows = conn.execute(
+                """
+                SELECT
+                    e.id,
+                    e.turn_number,
+                    e.type,
+                    e.content,
+                    e.session_id,
+                    rank
+                FROM events_fts
+                JOIN events e ON events_fts.rowid = e.id
+                WHERE events_fts MATCH ?
+                  AND e.session_id = ?
+                ORDER BY rank
+                LIMIT ?
+                """,
+                (sanitized, session_id, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT
+                    e.id,
+                    e.turn_number,
+                    e.type,
+                    e.content,
+                    e.session_id,
+                    rank
+                FROM events_fts
+                JOIN events e ON events_fts.rowid = e.id
+                WHERE events_fts MATCH ?
+                ORDER BY rank
+                LIMIT ?
+                """,
+                (sanitized, limit),
+            ).fetchall()
+
+        return [dict(r) for r in rows]
+    except Exception as e:
+        logger.warning(f"BM25 search failed: {e}")
+        return []
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Embedding generation (Ollama)
+# ---------------------------------------------------------------------------
+
+def get_embedding(text: str) -> list[float] | None:
+    """
+    Generate embedding via Ollama.
+    Returns None on any failure — callers must handle gracefully.
+    Never raises. Never blocks more than OLLAMA_EMBED_TIMEOUT seconds.
+    """
+    try:
+        resp = httpx.post(
+            OLLAMA_EMBED_URL,
+            json={"model": OLLAMA_EMBED_MODEL, "prompt": text},
+            timeout=OLLAMA_EMBED_TIMEOUT,
+        )
+        resp.raise_for_status()
+        embedding = resp.json().get("embedding")
+        if not embedding or len(embedding) != EMBEDDING_DIM:
+            logger.warning(
+                f"Unexpected embedding dimension from Ollama: "
+                f"{len(embedding) if embedding else 0}"
+            )
+            return None
+        return embedding
+    except Exception as e:
+        logger.warning(f"Embedding generation failed (Ollama may be unavailable): {e}")
+        return None
+
+
+def _embed_and_store_event(event_id: int, content: str) -> None:
+    """
+    Generate and store an embedding for a completed event.
+    Must be called after the turn completes, in a background thread.
+    Failures are logged and silently swallowed — never propagated.
+    """
+    if not content or not content.strip():
+        return
+
+    if not _SQLITE_VEC_AVAILABLE or _sqlite_vec is None:
+        return
+
+    embedding = get_embedding(content)
+    if embedding is None:
+        return
+
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO event_embeddings
+                (event_id, embedding, model, created_at)
+            VALUES (?, ?, ?, unixepoch())
+            """,
+            (event_id, json.dumps(embedding), OLLAMA_EMBED_MODEL),
+        )
+
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO event_vec (rowid, embedding)
+            VALUES (?, ?)
+            """,
+            (event_id, _sqlite_vec.serialize_float32(embedding)),
+        )
+
+        conn.commit()
+    except Exception as e:
+        logger.warning(f"Failed to store embedding for event {event_id}: {e}")
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Semantic vector search (sqlite-vec)
+# ---------------------------------------------------------------------------
+
+def search_events_semantic(
+    query: str,
+    session_id: int | None = None,
+    limit: int = 5,
+) -> list[dict]:
+    """
+    Search event log by semantic similarity via sqlite-vec.
+    Returns empty list if Ollama is unavailable or no embeddings exist yet.
+    """
+    if not _SQLITE_VEC_AVAILABLE or _sqlite_vec is None:
+        return []
+
+    query_embedding = get_embedding(query)
+    if query_embedding is None:
+        return []
+
+    query_vec = _sqlite_vec.serialize_float32(query_embedding)
+
+    conn = get_db_connection()
+    try:
+        if session_id is not None:
+            rows = conn.execute(
+                """
+                SELECT
+                    e.id,
+                    e.turn_number,
+                    e.type,
+                    e.content,
+                    e.session_id,
+                    v.distance
+                FROM event_vec v
+                JOIN events e ON v.rowid = e.id
+                WHERE v.embedding MATCH ?
+                  AND k = ?
+                  AND e.session_id = ?
+                ORDER BY v.distance
+                """,
+                (query_vec, limit, session_id),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT
+                    e.id,
+                    e.turn_number,
+                    e.type,
+                    e.content,
+                    e.session_id,
+                    v.distance
+                FROM event_vec v
+                JOIN events e ON v.rowid = e.id
+                WHERE v.embedding MATCH ?
+                  AND k = ?
+                ORDER BY v.distance
+                """,
+                (query_vec, limit),
+            ).fetchall()
+
+        return [dict(r) for r in rows]
+    except Exception as e:
+        logger.warning(f"Semantic search failed: {e}")
+        return []
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Graph traversal (relations table)
+# ---------------------------------------------------------------------------
+
+def query_relations_graph(
+    subject_name: str | None = None,
+    predicate: str | None = None,
+    object_name: str | None = None,
+    min_strength: float = 0.0,
+    valence: str | None = None,
+    limit: int = 10,
+) -> list[dict]:
+    """
+    Query the knowledge graph with optional filters. Any param can be None (wildcard).
+
+    Examples:
+        query_relations_graph(subject_name="player")
+        query_relations_graph(object_name="player", valence="negative")
+        query_relations_graph(predicate="knows_about", object_name="ledger")
+    """
+    conditions = ["r.superseded_by IS NULL"]
+    params: list = []
+
+    if subject_name:
+        conditions.append("subject.name = ?")
+        params.append(subject_name)
+    if predicate:
+        conditions.append("r.predicate = ?")
+        params.append(predicate)
+    if object_name:
+        conditions.append("object.name = ?")
+        params.append(object_name)
+    if valence:
+        conditions.append("r.valence = ?")
+        params.append(valence)
+    if min_strength > 0.0:
+        conditions.append("r.strength >= ?")
+        params.append(min_strength)
+
+    params.append(limit)
+    where_clause = " AND ".join(conditions)
+
+    conn = get_db_connection()
+    try:
+        rows = conn.execute(
+            f"""
+            SELECT
+                subject.name AS subject,
+                r.predicate,
+                object.name  AS object,
+                r.strength,
+                r.valence,
+                r.memo
+            FROM relations r
+            JOIN entities subject ON r.subject_id = subject.id
+            JOIN entities object  ON r.object_id  = object.id
+            WHERE {where_clause}
+            ORDER BY r.strength DESC
+            LIMIT ?
+            """,
+            params,
+        ).fetchall()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        logger.warning(f"Graph query failed: {e}")
+        return []
+    finally:
+        conn.close()
+
+
+def query_relations_two_hop(
+    start_entity: str,
+    first_predicate: str,
+    second_predicate: str,
+    limit: int = 10,
+) -> list[dict]:
+    """
+    Two-hop graph traversal.
+    Example: start="player", first="allied_with", second="hostile_to"
+    Returns entities that the player's allies are hostile to.
+    """
+    conn = get_db_connection()
+    try:
+        rows = conn.execute(
+            """
+            SELECT
+                e1.name  AS start,
+                e2.name  AS intermediate,
+                e3.name  AS end,
+                r1.strength AS first_strength,
+                r2.strength AS second_strength
+            FROM relations r1
+            JOIN entities e1 ON r1.subject_id = e1.id
+            JOIN entities e2 ON r1.object_id  = e2.id
+            JOIN relations r2 ON r2.subject_id = e2.id
+            JOIN entities e3 ON r2.object_id  = e3.id
+            WHERE e1.name = ?
+              AND r1.predicate = ?
+              AND r2.predicate = ?
+              AND r1.superseded_by IS NULL
+              AND r2.superseded_by IS NULL
+            ORDER BY (r1.strength * r2.strength) DESC
+            LIMIT ?
+            """,
+            (start_entity, first_predicate, second_predicate, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        logger.warning(f"Two-hop graph query failed: {e}")
+        return []
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Hybrid retrieval (BM25 + semantic + graph)
+# ---------------------------------------------------------------------------
 
 def retrieve_memory_context(
-    *,
-    session_id: Optional[str],
-    world_id: str,
-    user_input: str,
-    scene: str,
-    characters: List[Dict[str, Any]],
-    history: List[str],
-    npc_decisions: str = "",
-    turn_number: int = 0,
-    max_tokens_budget: int = 300,
-    top_k_per_type: int = 5,
-    use_embeddings: bool = False,
-    embed_model: str = "nomic-embed-text",
-    embed_url: str = "http://127.0.0.1:11434",
-) -> Tuple[str, str, Dict[str, Any]]:
-    debug: Dict[str, Any] = {"mode": "keywords", "session_id": session_id}
-    if not session_id:
-        return "", "", debug
+    query: str,
+    session_id: int | None = None,
+    active_entity_names: list[str] | None = None,
+    limit_per_source: int = 3,
+    total_limit: int = 5,
+) -> list[dict]:
+    """
+    Hybrid retrieval: semantic (if available) + BM25 + graph relations.
+    Semantic results ranked first; BM25 fills remaining slots; graph appended last.
+    """
+    results: list[dict] = []
+    seen_ids: set = set()
 
-    recent = fetch_recent_episodic(session_id, limit=3)
-    last_epi = [r["content"] for r in reversed(recent)]
+    # Semantic (sqlite-vec + Ollama)
+    semantic = search_events_semantic(query, session_id, limit=limit_per_source)
+    for r in semantic:
+        if r['id'] not in seen_ids:
+            r['source'] = 'semantic'
+            results.append(r)
+            seen_ids.add(r['id'])
 
-    q_raw = build_memory_query(
-        user_input,
-        scene,
-        characters,
-        history,
-        npc_decisions=npc_decisions,
-        last_episodic_contents=last_epi,
-    )
-    q_tokens = keyword_tokens(extract_keywords(q_raw, max_terms=40)) | set(
-        t.lower() for t in re.findall(r"[a-zA-Z]{4,}", q_raw.lower())
-    )
+    # BM25
+    bm25 = search_events_bm25(query, session_id, limit=limit_per_source)
+    for r in bm25:
+        if r['id'] not in seen_ids:
+            r['source'] = 'bm25'
+            results.append(r)
+            seen_ids.add(r['id'])
 
-    budget = _chars_for_tokens(max_tokens_budget)
+    # Graph relations for active entities
+    # (graph results use string IDs, not integer rowids, so no collision with seen_ids)
+    if active_entity_names:
+        for entity_name in active_entity_names[:2]:
+            graph = query_relations_graph(subject_name=entity_name, limit=2)
+            for r in graph:
+                pseudo_id = f"graph_{r['subject']}_{r['predicate']}_{r['object']}"
+                if pseudo_id not in seen_ids:
+                    results.append({
+                        'id': pseudo_id,
+                        'content': (
+                            f"{r['subject']} {r['predicate']} {r['object']} "
+                            f"(strength: {r['strength']:.2f}, {r['valence']})"
+                        ),
+                        'source': 'graph',
+                        'turn_number': None,
+                        'type': 'relation',
+                    })
+                    seen_ids.add(pseudo_id)
 
-    q_emb: List[float] = []
-    if use_embeddings:
-        # Use the raw user input for vector search, not the scene-polluted query
-        q_emb = embed_text(user_input[:4000], embed_model, embed_url)
-        if q_emb:
-            debug["mode"] = "hybrid_embed"
-
-    # --- Episodic ---
-    episodic_rows = fetch_all_episodic_for_keywords(session_id, max_rows=800)
-    scored_epi: List[Tuple[float, Dict]] = []
-    for row in episodic_rows:
-        rdict = dict(row) if not isinstance(row, dict) else row
-        text = rdict.get("content") or ""
-        kw = rdict.get("keywords") or ""
-        s = score_keyword_overlap(q_tokens, kw, text)
-        emb = load_embedding_blob(rdict.get("embedding"))
-        if q_emb and emb:
-            s += cosine_similarity(q_emb, emb) * 3.0
-        scored_epi.append((s, rdict))
-    scored_epi.sort(key=lambda x: x[0], reverse=True)
-    epi_lines = []
-    seen_content = set()
-    
-    # Iterate through ALL scored candidates. Deduplicate first, then truncate to top_k.
-    for s, rdict in scored_epi:
-        if len(epi_lines) >= top_k_per_type:
-            break
-            
-        tn = int(rdict.get("turn_number") or 0)
-        tx = (rdict.get("content") or "").strip().replace("\n", " ")
-        
-        # Deduplication key strips the turn number so Turn 1 and Turn 2 with same content collapse
-        # (The actual prefix handling is inside the content var here essentially)
-        clean_tx = re.sub(r"\s+", " ", tx.lower())[:96]
-        if not clean_tx or clean_tx in seen_content:
-            continue
-            
-        seen_content.add(clean_tx)
-        
-        if len(tx) > 220:
-            tx = tx[:217] + "…"
-        epi_lines.append(f"- Turn {tn}: {tx}")
-    if not epi_lines and episodic_rows:
-        tail = list(episodic_rows)[-3:]
-        for rdict in tail:
-            rdict = dict(rdict) if not isinstance(rdict, dict) else rdict
-            tn = int(rdict.get("turn_number") or 0)
-            tx = (rdict.get("content") or "").strip().replace("\n", " ")
-            if len(tx) > 220:
-                tx = tx[:217] + "…"
-            epi_lines.append(f"- Turn {tn}: {tx}")
-        epi_lines = _dedupe_lines(epi_lines)[:top_k_per_type]
-
-    # --- Semantic ---
-    sem_rows = fetch_active_semantic(session_id, max_rows=1500)
-    scored_sem: List[Tuple[float, Dict]] = []
-    for row in sem_rows:
-        rdict = dict(row)
-        blob = f"{rdict.get('subject','')} {rdict.get('predicate','')} {rdict.get('object','')}"
-        s = score_keyword_overlap(q_tokens, rdict.get("keywords") or "", blob)
-        emb = load_embedding_blob(rdict.get("embedding"))
-        if q_emb and emb:
-            s += cosine_similarity(q_emb, emb) * 3.0
-        scored_sem.append((s, rdict))
-    scored_sem.sort(key=lambda x: x[0], reverse=True)
-    sem_lines = []
-    for s, rdict in scored_sem[: max(top_k_per_type * 2, 1)]:
-        if s <= 0 and len(scored_sem) > top_k_per_type:
-            continue
-        line = f"{rdict.get('subject')} {rdict.get('predicate')} {rdict.get('object')}."
-        sem_lines.append("- " + line.strip())
-    sem_lines = _dedupe_lines(sem_lines)[:top_k_per_type]
-
-    # --- Procedural (DB) ---
-    proc_rows = fetch_procedural_for_retrieval(world_id, session_id, max_rows=400)
-    scored_p: List[Tuple[float, Dict]] = []
-    for row in proc_rows:
-        rdict = dict(row)
-        text = rdict.get("content") or ""
-        s = score_keyword_overlap(q_tokens, rdict.get("keywords") or "", text)
-        emb = load_embedding_blob(rdict.get("embedding"))
-        if q_emb and emb:
-            s += cosine_similarity(q_emb, emb) * 3.0
-        scored_p.append((s, rdict))
-    scored_p.sort(key=lambda x: x[0], reverse=True)
-    proc_lines = []
-    for s, rdict in scored_p[: max(top_k_per_type * 2, 1)]:
-        if s <= 0 and len(scored_p) > top_k_per_type:
-            continue
-        tx = (rdict.get("content") or "").strip().replace("\n", " ")
-        if len(tx) > 200:
-            tx = tx[:197] + "…"
-        proc_lines.append(f"- {tx}")
-    proc_lines = _dedupe_lines(proc_lines)[:top_k_per_type]
-
-    sections = []
-    if epi_lines:
-        sections.append("[EPISODIC]\n" + "\n".join(epi_lines))
-    if sem_lines:
-        sections.append("[SEMANTIC]\n" + "\n".join(sem_lines))
-    if proc_lines:
-        sections.append("[PROCEDURAL]\n" + "\n".join(proc_lines))
-
-    body = "\n\n".join(sections)
-    if len(body) > budget:
-        body = body[: budget - 20].rstrip() + "\n[…]"
-
-    if not body.strip():
-        debug["empty"] = True
-        return "", "", debug
-
-    block = f"<memory_context>\n{body}\n</memory_context>\n"
-    mech_proc = format_procedural_for_mechanics_block(proc_lines) if proc_lines else ""
-    debug.update(
-        {
-            "episodic_hits": len(epi_lines),
-            "semantic_hits": len(sem_lines),
-            "procedural_hits": len(proc_lines),
-            "query_chars": len(q_raw),
-        }
-    )
-    return block, mech_proc, debug
+    return results[:total_limit]
 
 
-def format_procedural_for_mechanics_block(proc_lines: List[str]) -> str:
-    if not proc_lines:
-        return ""
-    return "Session-learned procedures / constraints:\n" + "\n".join(proc_lines)
+# ---------------------------------------------------------------------------
+# Backfill existing events
+# ---------------------------------------------------------------------------
+
+def backfill_embeddings(batch_size: int = 50) -> None:
+    """
+    Generate embeddings for all events that don't have one.
+    Run once after deployment. Safe to run multiple times.
+    """
+    conn = get_db_connection()
+    try:
+        unembedded = conn.execute(
+            """
+            SELECT e.id, e.content
+            FROM events e
+            LEFT JOIN event_embeddings ee ON ee.event_id = e.id
+            WHERE ee.id IS NULL
+              AND e.content IS NOT NULL
+              AND trim(e.content) != ''
+            """
+        ).fetchall()
+    finally:
+        conn.close()
+
+    total = len(unembedded)
+    if total == 0:
+        logger.info("No events to backfill.")
+        return
+
+    logger.info(f"Backfilling embeddings for {total} events...")
+    for i, row in enumerate(unembedded):
+        _embed_and_store_event(row['id'], row['content'])
+        if (i + 1) % batch_size == 0:
+            logger.info(f"  {i + 1}/{total} complete")
+
+    logger.info("Backfill complete.")

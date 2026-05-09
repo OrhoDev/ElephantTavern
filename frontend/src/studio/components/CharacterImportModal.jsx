@@ -1,0 +1,220 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import GhostButton from '../../components/ui/GhostButton';
+import PrimaryButton from '../../components/ui/PrimaryButton';
+import CustomSelect from '../../components/ui/CustomSelect';
+
+export default function CharacterImportModal({ apiBase, open, onClose, defaultWorldId, worlds, onImported }) {
+    const base = apiBase.replace(/\/$/, '');
+    const [tab, setTab] = useState('card');
+    const [worldId, setWorldId] = useState('standalone');
+    const [file, setFile] = useState(null);
+    const [preview, setPreview] = useState(null);
+    const [cardErr, setCardErr] = useState('');
+    const [paste, setPaste] = useState('');
+    const [pasteErr, setPasteErr] = useState('');
+    const [busy, setBusy] = useState(false);
+
+    useEffect(() => {
+        const onKey = (e) => {
+            if (e.key === 'Escape') onClose?.();
+        };
+        if (open) document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, [open, onClose]);
+
+    useEffect(() => {
+        if (!open) return;
+        setWorldId(defaultWorldId && worlds?.includes(defaultWorldId) ? defaultWorldId : 'standalone');
+        setTab('card');
+        setFile(null);
+        setPreview(null);
+        setCardErr('');
+        setPaste('');
+        setPasteErr('');
+        setBusy(false);
+    }, [open, defaultWorldId, worlds]);
+
+    const worldOptions = useMemo(() => {
+        const s = new Set((worlds || []).filter(Boolean));
+        if (defaultWorldId && defaultWorldId.trim()) {
+            s.add(defaultWorldId.trim());
+        }
+        return [...s].sort((a, b) => String(a).localeCompare(String(b))).map((w) => ({ label: w, value: w }));
+    }, [worlds, defaultWorldId]);
+
+    const runCardPreview = useCallback(
+        async (f) => {
+            setCardErr('');
+            setPreview(null);
+            if (!f) return;
+            const fd = new FormData();
+            fd.append('file', f);
+            const r = await fetch(`${base}/api/import/preview`, { method: 'POST', body: fd });
+            const txt = await r.text();
+            if (!r.ok) {
+                try {
+                    const j = JSON.parse(txt);
+                    setCardErr(typeof j.detail === 'string' ? j.detail : txt);
+                } catch {
+                    setCardErr(txt || `HTTP ${r.status}`);
+                }
+                return;
+            }
+            try {
+                setPreview(JSON.parse(txt));
+            } catch {
+                setCardErr('Invalid preview response');
+            }
+        },
+        [base],
+    );
+
+    const onPickFile = (f) => {
+        setFile(f || null);
+        if (f) void runCardPreview(f);
+    };
+
+    const confirmCardImport = async () => {
+        if (!file || busy) return;
+        setBusy(true);
+        setCardErr('');
+        try {
+            const fd = new FormData();
+            fd.append('file', file);
+            fd.append('world_id', worldId);
+            const r = await fetch(`${base}/api/import/card`, { method: 'POST', body: fd });
+            const data = await r.json().catch(() => ({}));
+            if (!r.ok || data.error) {
+                let msg = data.error;
+                if (!msg && data.detail) {
+                    msg = typeof data.detail === 'string' ? data.detail : Array.isArray(data.detail) ? data.detail.map((x) => x.msg || JSON.stringify(x)).join(' ') : JSON.stringify(data.detail);
+                }
+                setCardErr(msg || `HTTP ${r.status}`);
+                setBusy(false);
+                return;
+            }
+            const wid = String(data.world_id || worldId);
+            const cid = String(data.char_id || '');
+            onImported?.({ worldId: wid, charId: cid, name: data.name, reviewRequired: !!data.review_required });
+            onClose?.();
+        } catch (e) {
+            setCardErr(String(e));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const confirmPasteImport = async () => {
+        const t = paste.trim();
+        if (busy) return;
+        setPasteErr('');
+        if (!t || t.length < 20) {
+            setPasteErr('Need at least 20 characters.');
+            return;
+        }
+        setBusy(true);
+        try {
+            const r = await fetch(`${base}/api/import/plaintext`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text: t, world_id: worldId }),
+            });
+            const data = await r.json().catch(() => ({}));
+            if (!r.ok || data.error) {
+                setPasteErr(typeof data.detail === 'string' ? data.detail : data.error || `HTTP ${r.status}`);
+                setBusy(false);
+                return;
+            }
+            const wid = String(data.world_id || worldId);
+            const cid = String(data.char_id || '');
+            onImported?.({ worldId: wid, charId: cid, name: data.name, reviewRequired: !!data.review_required });
+            onClose?.();
+        } catch (e) {
+            setPasteErr(String(e));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    if (!open) return null;
+
+    const pv = preview?.preview || {};
+
+    return (
+        <div
+            className="et-studio-import-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Import character"
+        >
+            <button type="button" className="et-studio-import-backdrop" onClick={() => !busy && onClose?.()} aria-label="Close" />
+            <div className="et-studio-import-panel glass specular-edge">
+                <div className="et-studio-import-panel__head">
+                    <span className="et-studio-import-title">Import character</span>
+                    <GhostButton type="button" disabled={busy} className="et-studio-import-close" onClick={() => onClose?.()}>
+                        ×
+                    </GhostButton>
+                </div>
+                <label className="et-studio-import-world">
+                    <span className="et-studio-import-lbl">Target world</span>
+                    <CustomSelect value={worldId} onChange={(v) => setWorldId(v || 'standalone')} options={worldOptions} />
+                </label>
+                <div className="et-studio-import-tabs">
+                    <GhostButton type="button" className={`et-studio-import-tab ${tab === 'card' ? 'active' : ''}`} onClick={() => setTab('card')}>
+                        Upload card
+                    </GhostButton>
+                    <GhostButton type="button" className={`et-studio-import-tab ${tab === 'paste' ? 'active' : ''}`} onClick={() => setTab('paste')}>
+                        Paste text
+                    </GhostButton>
+                </div>
+                {tab === 'card' ? (
+                    <div className="et-studio-import-body">
+                        <label className="et-studio-import-drop">
+                            <input
+                                type="file"
+                                accept=".png,.json,image/png,application/json"
+                                disabled={busy}
+                                onChange={(e) => onPickFile(e.target.files?.[0] || null)}
+                            />
+                            <span>{file ? file.name : 'PNG or JSON — click or drag file here'}</span>
+                        </label>
+                        {cardErr ? <p className="et-studio-import-err">{cardErr}</p> : null}
+                        {preview ? (
+                            <div className="et-studio-import-preview">
+                                <div className="et-studio-import-preview__row">
+                                    <span className="et-studio-import-meta">Name</span>
+                                    <span>{pv.name || '—'}</span>
+                                </div>
+                                <div className="et-studio-import-preview__row">
+                                    <span className="et-studio-import-meta">Format</span>
+                                    <span>{pv.spec || preview?.preview?.keys_preview?.spec || '—'}</span>
+                                </div>
+                                {pv.personality ? (
+                                    <p className="et-studio-import-snippet">{String(pv.personality).slice(0, 280)}</p>
+                                ) : null}
+                            </div>
+                        ) : null}
+                        <PrimaryButton type="button" disabled={!file || busy} onClick={() => confirmCardImport()}>
+                            {busy ? 'Importing…' : 'Import'}
+                        </PrimaryButton>
+                    </div>
+                ) : (
+                    <div className="et-studio-import-body">
+                        <textarea
+                            className="et-studio-import-paste"
+                            rows={12}
+                            disabled={busy}
+                            placeholder="Paste any character description, bio, wiki text…"
+                            value={paste}
+                            onChange={(e) => setPaste(e.target.value)}
+                        />
+                        {pasteErr ? <p className="et-studio-import-err">{pasteErr}</p> : null}
+                        <PrimaryButton type="button" disabled={busy || paste.trim().length < 20} onClick={() => confirmPasteImport()}>
+                            {busy ? 'Extracting character…' : 'Import'}
+                        </PrimaryButton>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}

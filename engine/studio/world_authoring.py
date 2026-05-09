@@ -170,7 +170,12 @@ def write_techniques_file(world_id: str, techniques: Dict[str, Any]) -> None:
     with open(p, "w", encoding="utf-8") as f:
         json.dump(techniques, f, indent=2, ensure_ascii=False)
 
-def merge_world_lore_chunks(world_id: str, lore_chunks: List[str], display_name: Optional[str] = None) -> None:
+def merge_world_lore_chunks(
+    world_id: str,
+    lore_chunks: List[str],
+    display_name: Optional[str] = None,
+    intro_message: Optional[str] = None,
+) -> None:
     path = WORLDS_DIR / world_id / "world.json"
     data: Dict[str, Any] = {}
     if path.is_file():
@@ -188,6 +193,9 @@ def merge_world_lore_chunks(world_id: str, lore_chunks: List[str], display_name:
         if str(chunk).strip():
             sections[f"chunk_{i}"] = str(chunk).strip()
     data["sections"] = sections
+    # Keep intro message as top-level world key so runtime can inject it at chat start.
+    if intro_message is not None:
+        data["intro_message"] = str(intro_message).strip()
     if display_name and "world_name" not in data:
         pass
     path.parent.mkdir(parents=True, exist_ok=True)

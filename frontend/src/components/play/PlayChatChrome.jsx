@@ -1,9 +1,22 @@
 import './chat.css';
+import {
+    Books,
+    ClockClockwise,
+    Gavel,
+    Info,
+    Lightbulb,
+    Palette,
+    Plus,
+    UsersThree,
+    Wrench,
+} from '@phosphor-icons/react';
 import { useSpring, animated } from '@react-spring/web';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CharacterCard from '../hud/CharacterCard';
 import HistoryPanel from '../hud/HistoryPanel';
 import AnalystLogs from './AnalystLogs';
+import EngineActiveRules from './EngineActiveRules';
+import PlaySessionRulesScroll from './PlaySessionRulesScroll';
 import GhostButton from '../ui/GhostButton';
 import CustomSelect from '../ui/CustomSelect';
 import InteractiveItem from '../ui/InteractiveItem';
@@ -13,6 +26,8 @@ import { SPRING_SNAPPY } from '../../springs';
 import { buildMemoryFacts, factsAsTriples } from '../../utils/memoryFacts';
 
 const API_BASE = 'http://127.0.0.1:8000';
+
+const RAIL_ICON = 25;
 
 /** Global library row shape or legacy string filenames. */
 function playTrackSelectOptions(tracks) {
@@ -428,47 +443,25 @@ export default function PlayChatChrome({
     return (
         <div className="play-workspace">
             <aside className="play-rail play-rail--left glass specular-edge" aria-label="Story wing">
-                <RailIcon
-                    label="Social — scene roster"
-                    active={leftWingOpen && leftWingTab === 'social'}
-                    onClick={() => selectLeft('social')}
-                >
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                        <circle cx="9" cy="7" r="4" />
-                        <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
-                    </svg>
+                <RailIcon label="Scene — active roster" active={leftWingOpen && leftWingTab === 'social'} onClick={() => selectLeft('social')}>
+                    <UsersThree size={RAIL_ICON} aria-hidden />
                 </RailIcon>
                 <RailIcon
-                    label="Atlas — world lore"
-                    active={leftWingOpen && leftWingTab === 'atlas'}
-                    onClick={() => selectLeft('atlas')}
-                >
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                    </svg>
-                </RailIcon>
-                <RailIcon
-                    label="Chronicles — sessions & story search"
-                    active={leftWingOpen && leftWingTab === 'chronicles'}
-                    onClick={() => selectLeft('chronicles')}
-                >
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                        <path d="M14 2v6h6M16 13H8M16 17H8M10 9H8" />
-                    </svg>
-                </RailIcon>
-                <RailIcon
-                    label="Ambiance — layout & audio"
+                    label="Customization — layout, typeface & audio"
                     active={leftWingOpen && leftWingTab === 'ambiance'}
                     onClick={() => selectLeft('ambiance')}
                 >
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-                        <path d="M9 18V5l12-2v13" />
-                        <circle cx="6" cy="18" r="3" />
-                        <circle cx="18" cy="16" r="3" />
-                    </svg>
+                    <Palette size={RAIL_ICON} aria-hidden />
+                </RailIcon>
+                <RailIcon
+                    label="People, lore & setting"
+                    active={leftWingOpen && leftWingTab === 'atlas'}
+                    onClick={() => selectLeft('atlas')}
+                >
+                    <Books size={RAIL_ICON} aria-hidden />
+                </RailIcon>
+                <RailIcon label="Hard rules" active={leftWingOpen && leftWingTab === 'hard-rules'} onClick={() => selectLeft('hard-rules')}>
+                    <Gavel size={RAIL_ICON} aria-hidden />
                 </RailIcon>
             </aside>
 
@@ -477,42 +470,21 @@ export default function PlayChatChrome({
             </main>
 
             <aside className="play-rail play-rail--right right-rail glass specular-edge" aria-label="Engine wing">
-                <RailIcon
-                    label="Player vitals & inventory"
-                    active={rightWingOpen && rightWingTab === 'vitals'}
-                    onClick={() => selectRight('vitals')}
-                >
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-                        <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-                    </svg>
+                <RailIcon label="History — saves & transcript" active={rightWingOpen && rightWingTab === 'history'} onClick={() => selectRight('history')}>
+                    <ClockClockwise size={RAIL_ICON} aria-hidden />
                 </RailIcon>
-                <RailIcon
-                    label="Memory — injected context pulse"
-                    active={rightWingOpen && rightWingTab === 'memory'}
-                    onClick={() => selectRight('memory')}
-                >
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-                        <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z" />
-                        <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z" />
-                        <path d="M15 13h-5" />
-                        <path d="M15 17h-3" />
-                    </svg>
+                <RailIcon label="Settings — inference & Groq" active={rightWingOpen && rightWingTab === 'settings'} onClick={() => selectRight('settings')}>
+                    <Wrench size={RAIL_ICON} aria-hidden />
                 </RailIcon>
-                <RailIcon
-                    label="Inference & API settings"
-                    active={rightWingOpen && rightWingTab === 'settings'}
-                    onClick={() => selectRight('settings')}
-                >
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-                        <circle cx="12" cy="12" r="3" />
-                        <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
-                    </svg>
+                <RailIcon label="Character, time & inventory" active={rightWingOpen && rightWingTab === 'vitals'} onClick={() => selectRight('vitals')}>
+                    <Info size={RAIL_ICON} aria-hidden />
+                </RailIcon>
+                <RailIcon label="Diagnostics" active={rightWingOpen && rightWingTab === 'memory'} onClick={() => selectRight('memory')}>
+                    <Lightbulb size={RAIL_ICON} aria-hidden />
                 </RailIcon>
                 <div className="play-rail-spacer" aria-hidden />
                 <RailIcon label="New chat — return to setup" active={false} onClick={() => onNewChat?.()}>
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-                        <path d="M12 5v14M5 12h14" strokeLinecap="round" />
-                    </svg>
+                    <Plus size={RAIL_ICON} aria-hidden />
                 </RailIcon>
             </aside>
 
@@ -527,10 +499,10 @@ export default function PlayChatChrome({
                     <div className="play-drawer-inner">
                         <header className="play-drawer-head">
                             <h2 className="play-drawer-title">
-                                {leftWingTab === 'social' && 'Active roster'}
-                                {leftWingTab === 'atlas' && 'World encyclopedia'}
-                                {leftWingTab === 'chronicles' && 'Chronicles'}
-                                {leftWingTab === 'ambiance' && 'Ambiance'}
+                                {leftWingTab === 'social' && 'Scene'}
+                                {leftWingTab === 'atlas' && 'People, lore & setting'}
+                                {leftWingTab === 'ambiance' && 'Customization'}
+                                {leftWingTab === 'hard-rules' && 'Hard rules'}
                             </h2>
                         </header>
                         <div className="play-drawer-body">
@@ -652,49 +624,6 @@ export default function PlayChatChrome({
                                     </section>
                                 </div>
                             )}
-                            {leftWingTab === 'chronicles' && (
-                                <>
-                                    <div className="wing-sessions-block">
-                                        <div className="wing-subhead">Saved sessions</div>
-                                        <ul className="wing-session-list">
-                                            {(savedSessions || []).slice(0, 40).map((s) => (
-                                                <li key={s.session_id} className="wing-session-row">
-                                                    <GhostButton
-                                                        type="button"
-                                                        className="wing-session-load"
-                                                        onClick={() => loadSession(s.session_id)}
-                                                    >
-                                                        {s.label || s.scene || s.session_id}
-                                                    </GhostButton>
-                                                    <span className="wing-session-meta">
-                                                        {s.world} · {s.turn_log_count ?? s.turn_count ?? '—'} turns
-                                                    </span>
-                                                    <GhostButton
-                                                        type="button"
-                                                        className="wing-session-del"
-                                                        onClick={() => deleteSession(s.session_id)}
-                                                        title="Delete save"
-                                                    >
-                                                        ×
-                                                    </GhostButton>
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    </div>
-                                    <HistoryPanel
-                                        isOpen
-                                        embedInDrawer
-                                        dialogueOnly
-                                        turnLog={turnLog}
-                                        eventLog={eventLog}
-                                        worldState={worldState}
-                                        characters={characters}
-                                        turns={turns}
-                                        sessionId={sessionId}
-                                        onMemoryHoverEngineTurn={onMemoryHoverEngineTurn}
-                                    />
-                                </>
-                            )}
                             {leftWingTab === 'ambiance' && (
                                 <>
                                     <div className="hud-look">
@@ -794,6 +723,9 @@ export default function PlayChatChrome({
                                     )}
                                 </>
                             )}
+                            {leftWingTab === 'hard-rules' && (
+                                <PlaySessionRulesScroll apiBase={API_BASE} worldName={worldName} characters={characters} />
+                            )}
                         </div>
                     </div>
             </animated.aside>
@@ -809,12 +741,56 @@ export default function PlayChatChrome({
                     <div className="play-drawer-inner">
                         <header className="play-drawer-head">
                             <h2 className="play-drawer-title">
-                                {rightWingTab === 'vitals' && 'Player & loadout'}
-                                {rightWingTab === 'memory' && 'Context pulse'}
+                                {rightWingTab === 'history' && 'History'}
                                 {rightWingTab === 'settings' && 'Inference'}
+                                {rightWingTab === 'vitals' && 'Character & inventory'}
+                                {rightWingTab === 'memory' && 'Diagnostics'}
                             </h2>
                         </header>
                         <div className="play-drawer-body">
+                            {rightWingTab === 'history' && (
+                                <>
+                                    <div className="wing-sessions-block">
+                                        <div className="wing-subhead">Saved sessions</div>
+                                        <ul className="wing-session-list">
+                                            {(savedSessions || []).slice(0, 40).map((s) => (
+                                                <li key={s.session_id} className="wing-session-row">
+                                                    <GhostButton
+                                                        type="button"
+                                                        className="wing-session-load"
+                                                        onClick={() => loadSession(s.session_id)}
+                                                    >
+                                                        {s.label || s.scene || s.session_id}
+                                                    </GhostButton>
+                                                    <span className="wing-session-meta">
+                                                        {s.world} · {s.turn_log_count ?? s.turn_count ?? '—'} turns
+                                                    </span>
+                                                    <GhostButton
+                                                        type="button"
+                                                        className="wing-session-del"
+                                                        onClick={() => deleteSession(s.session_id)}
+                                                        title="Delete save"
+                                                    >
+                                                        ×
+                                                    </GhostButton>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                    <HistoryPanel
+                                        isOpen
+                                        embedInDrawer
+                                        dialogueOnly
+                                        turnLog={turnLog}
+                                        eventLog={eventLog}
+                                        worldState={worldState}
+                                        characters={characters}
+                                        turns={turns}
+                                        sessionId={sessionId}
+                                        onMemoryHoverEngineTurn={onMemoryHoverEngineTurn}
+                                    />
+                                </>
+                            )}
                             {rightWingTab === 'vitals' && (
                                 <>
                                     {!player && <p className="wing-muted">No player character in scene.</p>}
@@ -968,6 +944,14 @@ export default function PlayChatChrome({
                                 </>
                             )}
                         </div>
+                        <EngineActiveRules
+                            apiBase={API_BASE}
+                            rightWingOpen={rightWingOpen}
+                            onOpenRulesEditor={() => {
+                                setLeftWingTab('hard-rules');
+                                setLeftWingOpen(true);
+                            }}
+                        />
                     </div>
             </animated.aside>
         </div>

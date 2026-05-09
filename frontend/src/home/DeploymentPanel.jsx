@@ -3,6 +3,7 @@ import GhostButton from '../components/ui/GhostButton';
 import CustomSelect from '../components/ui/CustomSelect';
 import HomeCardButton from '../components/ui/HomeCardButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
+import LibraryRulesSection from '../components/library/LibraryRulesSection';
 
 function scoreCharacterMru(savedSessions, worldId, charKey, charName) {
     const targetWorld = String(worldId || '').toLowerCase();
@@ -250,6 +251,14 @@ export default function DeploymentPanel({
                                     </div>
                                 </div>
                                 <div className="et-home-deploy-summary">{worldSummary}</div>
+                                <div className="et-home-deploy-rules">
+                                    <LibraryRulesSection
+                                        apiBase={apiBase}
+                                        title="RULES (world)"
+                                        scope="world"
+                                        scopeKey={String(world?.id || '').trim().toLowerCase()}
+                                    />
+                                </div>
                                 <div className="et-home-deploy-persona-opt">
                                     <GhostButton
                                         type="button"
@@ -362,6 +371,14 @@ export default function DeploymentPanel({
                                     </div>
                                 </div>
                                 <div className="et-home-deploy-summary">{worldSummary}</div>
+                                <div className="et-home-deploy-rules">
+                                    <LibraryRulesSection
+                                        apiBase={apiBase}
+                                        title="RULES (world)"
+                                        scope="world"
+                                        scopeKey={String(world?.id || '').trim().toLowerCase()}
+                                    />
+                                </div>
                                 <div className="et-home-deploy-actions">
                                     <GhostButton type="button" onClick={() => setStep(1)}>
                                         Back
@@ -447,6 +464,14 @@ export default function DeploymentPanel({
                                 </div>
                             )}
                             <div className="et-home-deploy-summary">{personaSummary}</div>
+                            <div className="et-home-deploy-rules">
+                                <LibraryRulesSection
+                                    apiBase={apiBase}
+                                    title="RULES (character)"
+                                    scope="character"
+                                    scopeKey={charLabel(persona)}
+                                />
+                            </div>
                             <div className="et-home-deploy-actions">
                                 <GhostButton type="button" onClick={onClose}>
                                     Cancel

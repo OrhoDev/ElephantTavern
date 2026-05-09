@@ -8,6 +8,7 @@ import CustomSelect from '../components/ui/CustomSelect';
 import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import { Icons } from '../components/ui/Icons';
+import LibraryRulesSection from '../components/library/LibraryRulesSection';
 
 function slugify(name) {
     return (name || '')
@@ -36,6 +37,8 @@ function emptyCharacter() {
         world_fields: {},
         relationship_triples: [],
         base_techniques: [],
+        import_source: '',
+        import_review_recommended: false,
         _base: null,
     };
 }
@@ -138,6 +141,8 @@ export default function CharacterEditor({
                 Array.isArray(c.relationship_triples) && c.relationship_triples.length
                     ? c.relationship_triples.map((t) => ({ predicate: t.predicate || '', object: t.object || '' }))
                     : triplesFromRels,
+            import_source: c.import_source || c.imported_from || c.meta_import_source || '',
+            import_review_recommended: c.import_review_recommended === true,
             _base: c,
         };
         setChar(next);
@@ -276,6 +281,7 @@ export default function CharacterEditor({
         if (!body.inventory) body.inventory = [];
         if (!body.enemies) body.enemies = [];
         if (!body.base_techniques) body.base_techniques = [];
+        body.import_review_recommended = false;
         if (isPersona) {
             delete body.world_fields;
             delete body.base_techniques;
@@ -362,6 +368,22 @@ export default function CharacterEditor({
                     onDismissSuggestion={(i) => setRelSuggestions((prev) => prev.filter((_, j) => j !== i))}
                     otherNames={otherNames}
                 />
+                <section className="et-studio-section mt-4">
+                    <h3 className="et-studio-h3 mb-2">Hard rules</h3>
+                    <p className="et-studio-muted mb-2">
+                        Structural constraints checked by the Referee each turn.
+                    </p>
+                    {String(char.name || '').trim() ? (
+                        <LibraryRulesSection
+                            apiBase={apiBase}
+                            title={`RULES — ${char.name}`}
+                            scope="character"
+                            scopeKey={char.name}
+                        />
+                    ) : (
+                        <p className="et-studio-muted">Set a character name to attach rules.</p>
+                    )}
+                </section>
             </div>
             <div className="et-studio-editor__col et-studio-editor__col--fields">
                 <div className="et-studio-editor__head">
@@ -376,6 +398,20 @@ export default function CharacterEditor({
                     </PrimaryButton>
                 </div>
                 {isPersona ? <div className="et-studio-persona-tag">PERSONA</div> : null}
+                {(char.import_review_recommended && (char.import_source || '').trim()) ? (
+                    <div className="et-studio-import-hint-banner" role="status">
+                        imported from <span className="et-studio-import-hint-strong">{char.import_source}</span> —
+                        Review and edit before use
+                        <GhostButton
+                            type="button"
+                            className="et-studio-import-hint-dismiss"
+                            onClick={() => setChar((c) => ({ ...c, import_review_recommended: false }))}
+                            title="Dismiss (banner returns after reload until you save)"
+                        >
+                            dismiss
+                        </GhostButton>
+                    </div>
+                ) : null}
                 {analystBanner ? <div className="et-studio-banner et-studio-banner--ok">{analystBanner}</div> : null}
                 {analystErr ? <div className="et-studio-banner et-studio-banner--err">{analystErr}</div> : null}
                 {saveState.startsWith('err') ? (

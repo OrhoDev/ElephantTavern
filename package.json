@@ -23,5 +23,8 @@
   "homepage": "https://github.com/OrhoDev/OrhoRPEngine#readme",
   "devDependencies": {
     "concurrently": "^9.2.1"
+  },
+  "dependencies": {
+    "@phosphor-icons/react": "^2.1.10"
   }
 }

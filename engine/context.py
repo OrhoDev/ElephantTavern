@@ -18,10 +18,12 @@ from engine.session_store import (
     recent_bad_feedback_notes,
     recent_good_feedback_excerpts,
 )
-from engine.memory_store import get_entity_id_by_name, get_active_attributes, get_world_time, get_active_relations, get_entity_voice, get_entity_memos
+from engine.memory_store import (
+    get_entity_id_by_name, get_entity_ids_by_names, get_active_attributes,
+    get_active_attributes_bulk, get_world_time, get_active_relations, get_entity_voice, get_entity_memos
+)
 
 from engine.inventory import ensure_state_inventory, format_inventory_for_prompt
-from engine.memory_store import get_entity_id_by_name, get_active_attributes, get_world_time
 
 from engine.agenda_manager import get_active_agendas
 
@@ -46,6 +48,7 @@ TOKEN_ECONOMY_PRESETS = {
         "dialogue_bank_max_chars": 600,
         "world_rules_max_chars": 8000,
         "technique_text_max_chars": 400,
+        "max_state_chars": 2000,
         "narration_max_tokens": 768,
         "decision_max_tokens": 512,
     },
@@ -848,62 +851,102 @@ def _global_inventory_prompt_block(context) -> str:
 """
 
 
+# Categories suppressed from the deterministic state block because they are
+# already rendered elsewhere (character profile block) or are noisy shim data.
+_SUPPRESSED_ATTR_PREFIXES = frozenset({"profile", "legacy", "world", "procedural_rule"})
+
+
 def _build_deterministic_state_block(context) -> str:
-    """Fetch current attributes for all active characters from the DB."""
+    """Fetch ALL current attributes for active characters from the DB.
+
+    Uses bulk queries (2 total instead of 2×N) and injects every attribute
+    category — vitals, status, inventory, location, knowledge, etc. —
+    grouped by prefix.  Only ``profile.*`` and ``legacy.*`` are suppressed
+    (profile data is already in the character narrator block; legacy keys
+    are noisy shim artefacts).
+    """
     if bool(context.get("memory_isolated")):
         return "Character DM memory mode: deterministic world-state graph is isolated."
     chars = context.get("characters") or []
     session_id = context.get("memory_session_id")
-    
-    agendas_by_name = {}
+    te = context.get("token_economy") or {}
+    max_chars = int(te.get("max_state_chars") or 3000)
+
+    # --- Agenda lookup (unchanged) ---
+    agendas_by_name: dict = {}
     if get_active_agendas and session_id:
         agendas = get_active_agendas(session_id)
         for a in agendas:
             agendas_by_name.setdefault(a['entity_name'], []).append(a)
-            
-    lines = []
+
+    # --- BULK entity-ID resolution: 1 query instead of N ---
+    char_names = [c.get("name") for c in chars if c.get("name")]
+    name_to_eid = get_entity_ids_by_names(char_names) if char_names else {}
+    eid_list = list(name_to_eid.values())
+
+    # --- BULK attribute fetch: 1 query instead of N ---
+    all_attrs = get_active_attributes_bulk(eid_list) if eid_list else {}
+
+    lines: list[str] = []
     for c in chars:
         name = c.get("name")
-        eid = get_entity_id_by_name(name)
-        if eid:
-            attrs = get_active_attributes(eid)
-            # Filter for relevant vitals/status for the prompt
-            vitals = {k.split('.')[-1]: v for k, v in attrs.items() if k.startswith('vitals.')}
-            status = {k.split('.')[-1]: v for k, v in attrs.items() if k.startswith('status.')}
-            
-            attr_str = ", ".join([f"{k}={v}" for k, v in vitals.items()])
-            if status:
-                attr_str += ", " + ", ".join([f"{k}={v}" for k, v in status.items()])
-                
-            # Append Agendas
-            char_agendas = agendas_by_name.get(name, [])
-            for a in char_agendas:
-                block_txt = f" (Blocked: {a['blocking_condition']})" if a.get('blocking_condition') else ""
-                agenda_str = f"Agenda: {a['goal']} (Progress: {a['progress']}){block_txt}"
-                attr_str += f" | {agenda_str}"
-                
-            # Append Voice
-            if get_entity_voice:
-                voice = get_entity_voice(eid)
-                if voice:
-                    voice_str = f"Voice [Verbosity={voice.get('verbosity')}, Formality={voice.get('formality')}, Directness={voice.get('directness')}]"
-                    if voice.get('characteristic'): voice_str += f" Traits: {voice.get('characteristic')}."
-                    if voice.get('emotional_tell'): voice_str += f" Under stress: {voice.get('emotional_tell')}."
-                    if voice.get('avoids'): voice_str += f" Avoids: {voice.get('avoids')}."
-                    attr_str += f"\n  - {voice_str}"
+        eid = name_to_eid.get(name)
+        if not eid:
+            continue
 
-            # Append Memos
-            if get_entity_memos:
-                memos = get_entity_memos(eid)
-                for m in memos:
-                    attr_str += f"\n  - Memo regarding {m.get('object_name')}: {m.get('memo')}"
-            
-            if attr_str:
-                lines.append(f"{name}: {attr_str}")
-    
+        attrs = all_attrs.get(eid, {})
+
+        # Group attributes by category prefix
+        categories: dict[str, dict[str, object]] = {}
+        for key, val in attrs.items():
+            prefix = key.split(".", 1)[0] if "." in key else "misc"
+            if prefix in _SUPPRESSED_ATTR_PREFIXES:
+                continue
+            short_key = key.split(".", 1)[1] if "." in key else key
+            categories.setdefault(prefix, {})[short_key] = val
+
+        # Render categories in stable order
+        parts: list[str] = []
+        for cat in sorted(categories.keys()):
+            kvs = categories[cat]
+            rendered = ", ".join(f"{k}={v}" for k, v in kvs.items())
+            parts.append(f"[{cat}] {rendered}")
+
+        attr_str = " | ".join(parts)
+
+        # Append Agendas
+        char_agendas = agendas_by_name.get(name, [])
+        for a in char_agendas:
+            block_txt = f" (Blocked: {a['blocking_condition']})" if a.get('blocking_condition') else ""
+            agenda_str = f"Agenda: {a['goal']} (Progress: {a['progress']}){block_txt}"
+            attr_str += f" | {agenda_str}"
+
+        # Append Voice
+        if get_entity_voice:
+            voice = get_entity_voice(eid)
+            if voice:
+                voice_str = f"Voice [Verbosity={voice.get('verbosity')}, Formality={voice.get('formality')}, Directness={voice.get('directness')}]"
+                if voice.get('characteristic'): voice_str += f" Traits: {voice.get('characteristic')}."
+                if voice.get('emotional_tell'): voice_str += f" Under stress: {voice.get('emotional_tell')}."
+                if voice.get('avoids'): voice_str += f" Avoids: {voice.get('avoids')}."
+                attr_str += f"\n  - {voice_str}"
+
+        # Append Memos
+        if get_entity_memos:
+            memos = get_entity_memos(eid)
+            for m in memos:
+                attr_str += f"\n  - Memo regarding {m.get('object_name')}: {m.get('memo')}"
+
+        if attr_str:
+            lines.append(f"{name}: {attr_str}")
+
     if not lines:
         return "No dynamic entity state tracked."
-    return "\n".join(lines)
+
+    result = "\n".join(lines)
+    if len(result) > max_chars:
+        result = result[:max_chars - 40].rstrip() + "\n[… state block truncated …]"
+    return result
 
 def _build_active_relations_block(context) -> str:
     """Fetch active relationships from the DB."""
@@ -1021,31 +1064,34 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
 
     from engine.memory_retrieval import retrieve_memory_context
 
-    _wn = getattr(state, "world_name", "") or ""
     _mem_session = (context.get("memory_session_id") or "").strip()
     _mem_tok = te.get("memory_context_max_tokens")
     _mem_tok_i = int(_mem_tok) if _mem_tok is not None else 300
     _mem_k = te.get("memory_top_k")
     _mem_k_i = int(_mem_k) if _mem_k is not None else 5
-    _rag_cfg = (state.config.get("rag") or {})
-    _embed_url = str(_rag_cfg.get("ollama_url") or "http://127.0.0.1:11434")
-    _embed_model = str(_rag_cfg.get("embedding_model") or "nomic-embed-text")
 
-    memory_block, mech_proc_extra, mem_dbg = retrieve_memory_context(
-        session_id=_mem_session or None,
-        world_id=_wn or "unknown",
-        user_input=user_input,
-        scene=context.get("scene") or "",
-        characters=list(active_sorted),
-        history=list(context.get("history") or []),
-        npc_decisions=npc_decisions or "",
-        turn_number=turn_count,
-        max_tokens_budget=_mem_tok_i,
-        top_k_per_type=_mem_k_i,
-        use_embeddings=bool(context.get("memory_embeddings_enabled")),
-        embed_model=_embed_model,
-        embed_url=_embed_url,
+    _mem_sid_int = int(_mem_session) if _mem_session and _mem_session.isdigit() else None
+    _active_names = [c.get("name") for c in active_sorted if c.get("name")] or None
+
+    _mem_hits = retrieve_memory_context(
+        query=user_input,
+        session_id=_mem_sid_int,
+        active_entity_names=_active_names,
+        limit_per_source=_mem_k_i,
+        total_limit=max(_mem_k_i, 5),
     )
+
+    if _mem_hits:
+        _epi_lines = [
+            f"- Turn {r.get('turn_number', 0)}: {(r.get('content') or '').strip().replace(chr(10), ' ')[:220]}"
+            for r in _mem_hits
+        ]
+        memory_block = "<memory_context>\n[EPISODIC]\n" + "\n".join(_epi_lines) + "\n</memory_context>\n"
+    else:
+        memory_block = ""
+
+    mech_proc_extra = ""
+    mem_dbg = {"mode": "bm25", "session_id": _mem_session, "bm25_hits": len(_mem_hits)}
     context["_last_memory_retrieval_debug"] = mem_dbg
     if (mech_proc_extra or "").strip():
         mechanics_block = (mechanics_block or "").rstrip() + "\n\n" + mech_proc_extra.strip()

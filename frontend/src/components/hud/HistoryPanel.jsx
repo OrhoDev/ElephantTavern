@@ -16,7 +16,7 @@ export default function HistoryPanel({
     onMemoryHoverEngineTurn,
     /** When true, panel fills a parent drawer (no fixed overlay). */
     embedInDrawer = false,
-    /** Story-only: hide context facts tab (Chronicles drawer). */
+    /** Story-only: hide context facts tab (History drawer transcript). */
     dialogueOnly = false,
 }) {
     const [query, setQuery] = useState('');
@@ -140,7 +140,7 @@ export default function HistoryPanel({
         >
             <div className="rp-inner">
                 <div className="rp-header">
-                    <span className="rp-title">{dialogueOnly ? 'Chronicles' : 'Story & memory'}</span>
+                    <span className="rp-title">{dialogueOnly ? 'History' : 'Story & memory'}</span>
                     <span className="rp-sub">
                         {dialogueOnly
                             ? 'Search this timeline’s turns'

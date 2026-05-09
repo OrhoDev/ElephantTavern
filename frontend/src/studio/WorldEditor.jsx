@@ -8,6 +8,7 @@ import EntityCombobox from '../components/ui/EntityCombobox';
 import CoverUpload from './components/CoverUpload';
 import CustomSelect from '../components/ui/CustomSelect';
 import { Icons } from '../components/ui/Icons';
+import LibraryRulesSection from '../components/library/LibraryRulesSection';
 
 function worldSeedFromRules(wr) {
     if (!wr || typeof wr !== 'object') return '';
@@ -47,6 +48,7 @@ export default function WorldEditor({
     const [techniques, setTechniques] = useState({});
     const [techniqueIds, setTechniqueIds] = useState([]);
     const [coverImage, setCoverImage] = useState('');
+    const [introMessage, setIntroMessage] = useState('');
     const [analystBusy, setAnalystBusy] = useState(false);
     const [analystErr, setAnalystErr] = useState('');
     const [pendingLoreChunks, setPendingLoreChunks] = useState(null);
@@ -81,6 +83,7 @@ export default function WorldEditor({
         setSeed(worldSeedFromRules(d.world_rules));
         setTracks(Array.isArray(d.tracks) ? d.tracks : []); // Legacy tracks
         setCoverImage(d.cover_image || '');
+        setIntroMessage(typeof d.world_rules?.intro_message === 'string' ? d.world_rules.intro_message : '');
         setWorldCharIds(Array.isArray(d.characters) ? d.characters : []);
         setTechniqueIds(d.technique_ids || []);
         setTrackIds(d.track_ids || []);
@@ -226,6 +229,7 @@ export default function WorldEditor({
                 world_id: worldId,
                 lore_chunks: pendingLoreChunks,
                 name: displayName || undefined,
+                intro_message: introMessage,
             }),
         });
         setPendingLoreChunks(null);
@@ -367,6 +371,7 @@ export default function WorldEditor({
                                     world_id: worldId,
                                     lore_chunks: [],
                                     name: displayName || undefined,
+                                    intro_message: introMessage,
                                 }),
                             });
                             onDirtyChange?.(false);
@@ -397,6 +402,31 @@ export default function WorldEditor({
                         value={displayName}
                         onChange={(e) => {
                             setDisplayName(e.target.value);
+                            onDirtyChange?.(true);
+                        }}
+                    />
+                </label>
+                <section className="et-studio-section mt-3">
+                    <h3 className="et-studio-h3 mb-2">Hard rules</h3>
+                    <p className="et-studio-muted mb-2">
+                        World ceiling constraints enforced by the Referee.
+                    </p>
+                    <LibraryRulesSection
+                        apiBase={apiBase}
+                        title="WORLD RULES"
+                        scope="world"
+                        scopeKey={worldId}
+                    />
+                </section>
+                <label className="et-studio-field">
+                    <span className="et-studio-field__l">Intro message</span>
+                    <textarea
+                        className="et-studio-textarea"
+                        rows={3}
+                        placeholder="Shown once at chat start before the first user action."
+                        value={introMessage}
+                        onChange={(e) => {
+                            setIntroMessage(e.target.value);
                             onDirtyChange?.(true);
                         }}
                     />

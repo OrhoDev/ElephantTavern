@@ -1,6 +1,10 @@
 import json
 from typing import Any, Callable, Dict, List, Tuple
+from concurrent.futures import ThreadPoolExecutor
 from engine.memory_store import (
+    bulk_set_attributes,
+    bulk_set_relations,
+    get_active_attributes_bulk,
     create_entity,
     get_entity_id_by_name,
     get_active_attributes,
@@ -161,41 +165,39 @@ def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Call
     session_id = context.get("memory_session_id")
     turn_number = context.get("turn_count", 0)
     
-    # Build brief context for classifier
     scene = context.get("scene", "")
     chars = [c["name"] for c in context.get("characters", [])]
     brief_ctx = f"Scene: {scene}. Present: {', '.join(chars)}"
     
-    # Stage 1: Classifier
     classification = run_classifier(message, brief_ctx, ask_fn)
     if not classification.get("state_relevant", False) and classification.get("confidence", 0.0) >= 0.85:
         return {"status": "skipped", "reason": "Classifier determined no state change."}
         
-    # Build DB state context for extractor
     db_state = {}
-    # Include characters
+    
+    # Use get_active_attributes_bulk to fetch all at once
+    char_entities = {}
     for c in chars:
         eid = get_entity_id_by_name(c)
-        if eid:
-            db_state[c] = get_active_attributes(eid)
-    
-    # Include current scene/location if it exists as an entity
+        if eid: char_entities[eid] = c
     if scene:
-        # Try to find an entity that matches the scene name
         sid = get_entity_id_by_name(scene)
-        if sid:
-            db_state[scene] = get_active_attributes(sid)
-
+        if sid: char_entities[sid] = scene
+        
+    if char_entities:
+        bulk_attrs = get_active_attributes_bulk(list(char_entities.keys()))
+        for eid, name in char_entities.items():
+            db_state[name] = bulk_attrs.get(eid, {})
             
-    # Stage 2: Extractor
     extractions = run_extractor(message, json.dumps(db_state), ask_fn)
     if not extractions:
         return {"status": "no_extractions"}
         
     results = []
+    attr_changes = []
+    rel_changes = []
     
-    # Stage 3 & 4: Validator and Commit
-    for ext in extractions:
+    def validate_extraction(ext):
         ext_type = ext.get("type", "attribute")
         confidence = ext.get("confidence", 1.0)
         
@@ -205,7 +207,7 @@ def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Call
             object_name = ext.get("object")
             
             if not subject_name or not predicate or not object_name:
-                continue
+                return None
                 
             subj_id = get_entity_id_by_name(subject_name)
             obj_id = get_entity_id_by_name(object_name)
@@ -220,10 +222,8 @@ def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Call
                     obj_id = create_entity(object_name, 'character')
                     results.append({"type": "system", "text": f"DYNAMICS: Auto-registered object: {object_name}"})
 
-
             if not subj_id or not obj_id:
-                continue
-
+                return None
                 
             validation_status = run_validator(ext, db_state, ask_fn)
             ext["validation_status"] = validation_status
@@ -232,133 +232,103 @@ def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Call
                 ext["committed"] = False
                 ext["flag"] = "contradiction"
                 results.append(ext)
-                continue
+                return None
                 
             if confidence < 0.60:
                 ext["committed"] = False
                 ext["flag"] = "uncertain"
                 results.append(ext)
-                continue
+                return None
                 
-            set_relation(
-                subject_id=subj_id,
-                predicate=predicate,
-                object_id=obj_id,
-                strength=float(ext.get("strength", 0.5)),
-                valence=ext.get("valence", "neutral"),
-                memo=ext.get("memo", ""),
-                source='analyst',
-                session_id=session_id
-            )
+            rel_changes.append({
+                "subject_id": subj_id,
+                "predicate": predicate,
+                "object_id": obj_id,
+                "strength": float(ext.get("strength", 0.5)),
+                "valence": ext.get("valence", "neutral"),
+                "memo": ext.get("memo", ""),
+                "source": "analyst",
+                "session_id": session_id
+            })
             ext["committed"] = True
-            ext["flag"] = "auto_commit" if confidence >= 0.85 else "commit_with_warning"
+            
+            tier = get_confidence_tier(confidence)
+            if tier == 'flag':
+                ext["flag"] = "commit_with_warning"
+            
             results.append(ext)
-            continue
             
-        # Attribute extraction
-        entity_name = ext.get("entity")
-        attribute = ext.get("attribute")
-        new_val = ext.get("new_value")
-        
-        if not entity_name or not attribute:
-            continue
-            
-        eid = get_entity_id_by_name(entity_name)
-        if not eid:
-            # AUTO-CREATE: If an entity is confidently mentioned but not in DB, create it.
-            # This allows the world to expand dynamically (e.g. new NPCs, new items).
-            if confidence >= 0.90:
-                ent_type = 'character' # Default assumption
-                if any(k in attribute for k in ['status.door', 'status.gate', 'location.current']):
-                    ent_type = 'location'
-                
-                eid = create_entity(entity_name, ent_type)
-                results.append({"type": "system", "text": f"DYNAMICS: Auto-registered new {ent_type} entity: {entity_name}"})
-            else:
-                continue
-
-            
-        current_entity_state = get_active_attributes(eid)
-        
-        if str(current_entity_state.get(attribute)) == str(new_val):
-            ext["validation_status"] = "clean"
-            ext["committed"] = True
-            ext["flag"] = "redundant_update"
-            results.append(ext)
-            continue
-            
-        # Stage 3: Validate
-        is_fastpath = False
-        if attribute.startswith('status.emotional'):
-            is_fastpath = True
-            
-        if is_fastpath and confidence >= 0.85:
-            validation_status = 'clean'
         else:
-            # Provide the full db_state (all characters/entities in scene) for better context
+            entity_name = ext.get("entity")
+            attribute = ext.get("attribute")
+            new_val = ext.get("new_value")
+            
+            if not entity_name or not attribute:
+                return None
+                
+            eid = get_entity_id_by_name(entity_name)
+            if not eid:
+                if confidence >= 0.90:
+                    eid = create_entity(entity_name, 'character')
+                    results.append({"type": "system", "text": f"DYNAMICS: Auto-registered entity: {entity_name}"})
+                else:
+                    return None
+                    
             validation_status = run_validator(ext, db_state, ask_fn)
+            ext["validation_status"] = validation_status
+            
+            if validation_status == 'contradiction':
+                ext["committed"] = False
+                ext["flag"] = "contradiction"
+                results.append(ext)
+                return None
+                
+            if confidence < 0.60:
+                ext["committed"] = False
+                ext["flag"] = "uncertain"
+                results.append(ext)
+                return None
+                
+            val_type = 'str'
+            if isinstance(new_val, bool): val_type = 'bool'
+            elif isinstance(new_val, int): val_type = 'int'
+            elif isinstance(new_val, float): val_type = 'float'
+            elif isinstance(new_val, dict) or isinstance(new_val, list): val_type = 'json'
+            
+            attr_changes.append({
+                "entity_id": eid,
+                "key": attribute,
+                "value": new_val if val_type != 'json' else json.dumps(new_val),
+                "value_type": val_type,
+                "confidence": confidence,
+                "source": "analyst",
+                "session_id": session_id,
+                "turn_number": turn_number
+            })
+            
+            ext["committed"] = True
+            
+            tier = get_confidence_tier(confidence)
+            if tier == 'flag':
+                ext["flag"] = "commit_with_warning"
+                
+            results.append(ext)
 
+    # Run validators in parallel
+    with ThreadPoolExecutor(max_workers=5) as executor:
+        executor.map(validate_extraction, extractions)
         
-        ext["validation_status"] = validation_status
+    if attr_changes:
+        bulk_set_attributes(attr_changes)
+    if rel_changes:
+        bulk_set_relations(rel_changes)
 
-        
-        if validation_status == 'contradiction':
-            ext["committed"] = False
-            ext["flag"] = "contradiction"
-            results.append(ext)
-            continue
-            
-        if confidence < 0.60:
-            ext["committed"] = False
-            ext["flag"] = "uncertain"
-            results.append(ext)
-            continue
-            
-        if validation_status == 'ambiguous' and confidence < 0.85:
-            ext["committed"] = False
-            ext["flag"] = "review_needed"
-            results.append(ext)
-            continue
-            
-        val_type = 'text'
-        if isinstance(new_val, bool): val_type = 'bool'
-        elif isinstance(new_val, int): val_type = 'int'
-        elif isinstance(new_val, float): val_type = 'float'
-        
-        set_attribute(
-            entity_id=eid,
-            key=attribute,
-            value=new_val,
-            value_type=val_type,
-            confidence=confidence,
-            source='analyst',
-            session_id=session_id,
-            turn_number=turn_number
-        )
-        
-        ext["committed"] = True
-        if confidence >= 0.85:
-            ext["flag"] = "auto_commit"
-        else:
-            ext["flag"] = "commit_with_warning"
-            
-        results.append(ext)
-        
-        
-    # Log the event immutably
     log_event(
+        event_type="analyst_extraction",
+        description=f"Extracted {len(attr_changes)} attributes and {len(rel_changes)} relations.",
         session_id=session_id,
         turn_number=turn_number,
-        event_type="dialogue",
-        content=message,
-        extractions={
-            "classification": classification,
-            "extractions": results
-        }
+        raw_data=json.dumps({"extractions": extractions, "results": results})
     )
-        
-    return {
-        "status": "completed",
-        "classification": classification,
-        "extractions": results
-    }
+    
+    return {"status": "success", "extractions": results}

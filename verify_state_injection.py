@@ -32,8 +32,8 @@ ctx = create_context(
 # Mock the engine calls to avoid Ollama timeouts
 def mock_ask(p, s, **kwargs):
     return "<analysis>Intent: Attack</analysis><narration>Cyrus attacks.</narration>", 0, 0, "OK"
-def mock_validate(r, wr, sc, ts, pc):
-    return "VALID", 0, 0, "OK"
+def mock_validate(r, wr, sc, ts, pc, hard_rules_block=""):
+    return "VALID", 0, 0, "OK", ""
 
 # We must ensure process_turn uses our mocks. 
 # We'll patch them into the context or the module.

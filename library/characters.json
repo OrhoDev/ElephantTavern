@@ -266,7 +266,9 @@
         "predicate": "Parasitic tenant (Enemy)",
         "object": "Ryomen Sukuna"
       }
-    ]
+    ],
+    "first_message": "TESTING TESTING TESTING TESTING",
+    "import_review_recommended": false
   },
   "megumi": {
     "name": "Megumi Fushiguro",
@@ -329,7 +331,9 @@
         "predicate": "Unwanted stalker (Threat)",
         "object": "Ryomen Sukuna"
       }
-    ]
+    ],
+    "first_message": "TESTING TESTING TESTING TESTING",
+    "import_review_recommended": false
   },
   "sukuna": {
     "name": "Ryomen Sukuna",

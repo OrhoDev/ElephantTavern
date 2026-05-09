@@ -25,7 +25,7 @@ class TestSimulation(unittest.TestCase):
     @patch("engine.engine_groq.validate")
     def test_basic_turn(self, mock_validate, mock_ask):
         # Mock validation to be success
-        mock_validate.return_value = ("VALID", 10, 5, "ok")
+        mock_validate.return_value = ("VALID", 10, 5, "ok", "prompt")
         
         # No NPCs → decision engine skipped. Order: narration LLM, then analyst classifier (skipped path).
         mock_ask.side_effect = [
@@ -42,7 +42,7 @@ class TestSimulation(unittest.TestCase):
     @patch("engine.engine_groq.ask")
     @patch("engine.engine_groq.validate")
     def test_damage_command(self, mock_validate, mock_ask):
-        mock_validate.return_value = ("VALID", 0, 0, "ok")
+        mock_validate.return_value = ("VALID", 0, 0, "ok", "prompt")
         # Mock a response that triggers a /damage command
         mock_ask.side_effect = [
             ("<narration>The target is hit! [SYS_COMMAND: /damage 20 maki]</narration>", 100, 20, "ok"),

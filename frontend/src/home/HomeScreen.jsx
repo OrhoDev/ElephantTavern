@@ -1,5 +1,6 @@
 import './home.css';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNotifications } from '../context/NotificationContext';
 import HomeShelfRail from './HomeShelfRail';
 import HomeSessionCardShell from './HomeSessionCardMenu';
 import DeploymentPanel from './DeploymentPanel';
@@ -99,7 +100,9 @@ export default function HomeScreen({
     onStudioForgeWorld,
     onStudioForgeCharacter,
     onStudioForgePersona,
+    onStudioImportCharacter,
 }) {
+    const { notify, confirm: modalConfirm, prompt: modalPrompt } = useNotifications();
     const [catalog, setCatalog] = useState({ worlds: [], personas: [], resume: null });
     const [catalogError, setCatalogError] = useState('');
     /** After first /api/home/catalog response — avoids showing "Welcome back" then swapping to "Latest chat". */
@@ -264,26 +267,41 @@ export default function HomeScreen({
 
     const openRenameSession = useCallback(
         (sid, currentTitle) => {
-            const next = window.prompt('Session name', currentTitle || sid);
-            if (next === null) return;
             void (async () => {
+                const next = await modalPrompt({
+                    title: 'Rename Session',
+                    message: 'Enter a new label for this session:',
+                    defaultValue: currentTitle || sid
+                });
+                if (next === null) return;
                 const ok = await renameSession(sid, next);
-                if (ok) await fetchCatalog();
-                else window.alert("Couldn't rename that session.");
+                if (ok) {
+                    notify('Session renamed successfully', 'success');
+                    await fetchCatalog();
+                } else {
+                    notify("Couldn't rename that session.", 'error');
+                }
             })();
         },
-        [renameSession, fetchCatalog],
+        [renameSession, fetchCatalog, modalPrompt, notify],
     );
 
     const confirmDeleteSession = useCallback(
         (sid) => {
-            if (!window.confirm('Delete this session? This cannot be undone.')) return;
             void (async () => {
+                const ok = await modalConfirm({
+                    title: 'Delete Session?',
+                    message: 'Are you sure you want to delete this session? This action cannot be undone.',
+                    confirmText: 'Delete',
+                    type: 'danger'
+                });
+                if (!ok) return;
                 await deleteSession(sid);
+                notify('Session deleted', 'info');
                 await fetchCatalog();
             })();
         },
-        [deleteSession, fetchCatalog],
+        [deleteSession, fetchCatalog, modalConfirm, notify],
     );
 
     const runExportSession = useCallback(
@@ -499,26 +517,38 @@ export default function HomeScreen({
                                     const cover = worldCoverUrl(w.cover_image, apiBase);
                                     const monogram = w.display_name?.substring(0, 1).toUpperCase() || '?';
                                     return (
-                                        <HomeCardButton
-                                            key={w.id}
-                                            type="button"
-                                            className="et-home-card et-home-card--world"
-                                            onClick={() => openWorldDeploy(w)}
-                                        >
-                                            <div className="et-home-card__body">
-                                                {cover ? (
-                                                    <div className="et-home-card__img" style={{ backgroundImage: `url(${cover})` }} />
-                                                ) : (
-                                                    <div className="et-home-card__monogram">{monogram}</div>
-                                                )}
-                                            </div>
-                                            <div className="et-home-card__info">
-                                                <span className="et-home-card__title">{w.display_name}</span>
-                                                <span className="et-home-card__meta">
-                                                    {w.technique_count ?? 0} techniques · {w.lore_entry_count ?? 0} lore
-                                                </span>
-                                            </div>
-                                        </HomeCardButton>
+                                        <div key={w.id} className="et-home-world-card-slot">
+                                            <HomeCardButton
+                                                type="button"
+                                                className="et-home-card et-home-card--world"
+                                                onClick={() => openWorldDeploy(w)}
+                                            >
+                                                <div className="et-home-card__body">
+                                                    {cover ? (
+                                                        <div className="et-home-card__img" style={{ backgroundImage: `url(${cover})` }} />
+                                                    ) : (
+                                                        <div className="et-home-card__monogram">{monogram}</div>
+                                                    )}
+                                                </div>
+                                                <div className="et-home-card__info">
+                                                    <span className="et-home-card__title">{w.display_name}</span>
+                                                    <span className="et-home-card__meta">
+                                                        {w.technique_count ?? 0} techniques · {w.lore_entry_count ?? 0}{' '}
+                                                        lore
+                                                    </span>
+                                                </div>
+                                            </HomeCardButton>
+                                            {typeof onStudioImportCharacter === 'function' ? (
+                                                <GhostButton
+                                                    type="button"
+                                                    className="et-home-world-import"
+                                                    onClick={() => onStudioImportCharacter(String(w.id).toLowerCase())}
+                                                    title={`Import character into ${w.display_name || w.id}`}
+                                                >
+                                                    Import character to this world
+                                                </GhostButton>
+                                            ) : null}
+                                        </div>
                                     );
                                 })
                             ) : (

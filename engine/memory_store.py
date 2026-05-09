@@ -9,11 +9,23 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+import logging
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = ROOT / "saves" / "engine.db"
 
 _schema_ready = False
+
+# sqlite-vec extension — optional; loaded once per connection when available
+try:
+    import sqlite_vec as _sqlite_vec
+    _SQLITE_VEC_AVAILABLE = True
+except ImportError:
+    _sqlite_vec = None
+    _SQLITE_VEC_AVAILABLE = False
+
 
 def _connect() -> sqlite3.Connection:
     path_str = str(DB_PATH)
@@ -24,6 +36,13 @@ def _connect() -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.execute("PRAGMA foreign_keys=ON")
+    if _SQLITE_VEC_AVAILABLE and _sqlite_vec is not None:
+        try:
+            conn.enable_load_extension(True)
+            _sqlite_vec.load(conn)
+            conn.enable_load_extension(False)
+        except Exception as _e:
+            logger.debug(f"sqlite-vec failed to load (non-fatal): {_e}")
     return conn
 
 def ensure_schema() -> None:
@@ -180,8 +199,59 @@ def ensure_schema() -> None:
             
             -- Initialize world clock if not exists
             INSERT OR IGNORE INTO world_clock (id, ticks, display) VALUES (1, 0, 'Day 1, Morning');
+
+            -- Embedding store: one row per (event, model) pair
+            CREATE TABLE IF NOT EXISTS event_embeddings (
+                id          INTEGER PRIMARY KEY,
+                event_id    INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+                embedding   BLOB NOT NULL,
+                model       TEXT NOT NULL,
+                created_at  INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_event_embeddings_event_id
+                ON event_embeddings(event_id);
+
+            CREATE TABLE IF NOT EXISTS rules (
+                id          INTEGER PRIMARY KEY,
+                scope       TEXT NOT NULL,
+                scope_id    INTEGER NOT NULL,
+                rule_text   TEXT NOT NULL,
+                active      BOOLEAN DEFAULT TRUE,
+                created_at  INTEGER NOT NULL,
+                updated_at  INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_rules_scope
+                ON rules(scope, scope_id)
+                WHERE active = TRUE;
         """)
         conn.commit()
+
+        # sqlite-vec virtual table requires the extension to be loaded.
+        if _SQLITE_VEC_AVAILABLE and _sqlite_vec is not None:
+            try:
+                conn.execute(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS event_vec "
+                    "USING vec0(embedding float[768])"
+                )
+                conn.commit()
+            except Exception as _e:
+                logger.warning(f"Could not create event_vec table (sqlite-vec unavailable?): {_e}")
+
+        # Repair events_fts if the internal FTS5 index is inconsistent.
+        # This can happen when a prior process wrote shadow rows but the
+        # inverted-index segment was left in a partial state.
+        try:
+            conn.execute("INSERT INTO events_fts(events_fts) VALUES ('integrity-check')")
+            conn.commit()
+        except Exception:
+            try:
+                conn.execute("INSERT INTO events_fts(events_fts, rank) VALUES ('rebuild', NULL)")
+                conn.commit()
+            except Exception:
+                pass  # best-effort
+
         _schema_ready = True
     finally:
         conn.close()
@@ -315,6 +385,103 @@ def get_entity_id_by_name(name: str) -> Optional[int]:
     finally:
         conn.close()
 
+def get_entity_ids_by_names(names: List[str]) -> Dict[str, int]:
+    """Bulk name→entity_id lookup in a single query. Returns {name: id}."""
+    if not names:
+        return {}
+    ensure_schema()
+    conn = _connect()
+    try:
+        placeholders = ','.join('?' for _ in names)
+        cur = conn.execute(
+            f"SELECT id, name FROM entities WHERE name IN ({placeholders})",
+            list(names)
+        )
+        return {row['name']: row['id'] for row in cur.fetchall()}
+    finally:
+        conn.close()
+
+
+def get_entity_name(entity_id: int) -> Optional[str]:
+    ensure_schema()
+    conn = _connect()
+    try:
+        row = conn.execute("SELECT name FROM entities WHERE id = ?", (entity_id,)).fetchone()
+        return str(row["name"]) if row and row["name"] is not None else None
+    finally:
+        conn.close()
+
+
+def get_active_rules(scope: str, scope_id: int) -> List[Dict[str, Any]]:
+    """Get all active rules for a given scope (world or character)."""
+    ensure_schema()
+    conn = get_db_connection()
+    try:
+        rows = conn.execute(
+            """
+            SELECT id, scope, scope_id, rule_text
+            FROM rules
+            WHERE scope = ? AND scope_id = ? AND active = TRUE
+            ORDER BY id ASC
+            """,
+            (scope, scope_id),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def add_rule(scope: str, scope_id: int, rule_text: str) -> int:
+    """Add a rule. Returns the new rule id."""
+    ensure_schema()
+    conn = get_db_connection()
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO rules (scope, scope_id, rule_text, active, created_at, updated_at)
+            VALUES (?, ?, ?, TRUE, unixepoch(), unixepoch())
+            """,
+            (scope, scope_id, rule_text.strip()),
+        )
+        conn.commit()
+        return int(cur.lastrowid)
+    finally:
+        conn.close()
+
+
+def update_rule(rule_id: int, rule_text: str) -> None:
+    ensure_schema()
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            """
+            UPDATE rules SET rule_text = ?, updated_at = unixepoch()
+            WHERE id = ?
+            """,
+            (rule_text.strip(), rule_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def delete_rule(rule_id: int) -> None:
+    """Soft delete — sets active = FALSE."""
+    ensure_schema()
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            """
+            UPDATE rules SET active = FALSE, updated_at = unixepoch()
+            WHERE id = ?
+            """,
+            (rule_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def get_entity_voice(entity_id: int) -> Optional[Dict[str, Any]]:
     ensure_schema()
     conn = _connect()
@@ -359,7 +526,10 @@ def log_event(session_id: int, turn_number: int, event_type: str, content: str, 
         event_id = cur.lastrowid
         
         if content:
-            conn.execute("INSERT INTO events_fts (content, session_id, turn_number) VALUES (?, ?, ?)", (content, session_id, turn_number))
+            conn.execute(
+                "INSERT INTO events_fts(rowid, content) VALUES (last_insert_rowid(), ?)",
+                (content,)
+            )
             
         conn.commit()
         return event_id
@@ -525,64 +695,98 @@ def bootstrap_world_to_db(world_name: str, world_data: Dict[str, Any], character
     """
     Initial bootstrap of world rules and characters into the deterministic state layer.
     Called by The Architect (or legacy loader fallback).
+    Uses bulk_set_attributes for atomic commit.
     """
     ensure_schema()
-    conn = _connect()
-    try:
-        # 1. World Entity
-        world_id = create_entity(world_name, 'concept')
-        for key, val in world_data.items():
-            if isinstance(val, str):
-                set_attribute(world_id, f"world.{key}", val, 'text', source='architect')
-            elif isinstance(val, dict) and key == 'sections':
-                for sk, sv in val.items():
-                    set_attribute(world_id, f"world.rule.{sk}", str(sv), 'text', source='architect')
+    # 1. World Entity
+    world_id = create_entity(world_name, 'concept')
+    world_attrs = []
+    for key, val in world_data.items():
+        if isinstance(val, str):
+            world_attrs.append({
+                'entity_id': world_id, 'key': f"world.{key}",
+                'value': val, 'value_type': 'text', 'source': 'architect'
+            })
+        elif isinstance(val, dict) and key == 'sections':
+            for sk, sv in val.items():
+                world_attrs.append({
+                    'entity_id': world_id, 'key': f"world.rule.{sk}",
+                    'value': str(sv), 'value_type': 'text', 'source': 'architect'
+                })
+    if world_attrs:
+        bulk_set_attributes(world_attrs)
 
-        # 2. Characters
-        for char_key, cdata in characters.items():
-            is_player = cdata.get('type') == 'persona' or char_key == 'player'
-            char_id = create_entity(cdata.get('name', char_key), 'character', is_player=is_player)
-            
-            # Basic stats
-            stats = cdata.get('state', {}).get('stats', {})
-            for sk, sv in stats.items():
-                set_attribute(char_id, f"vitals.{sk}", sv, 'int' if isinstance(sv, int) else 'float', source='architect')
-            
-            # Appearance, Personality, etc.
-            for field in ['appearance', 'personality', 'psychology_and_rp', 'speech_style', 'combat_behavior']:
-                val = cdata.get(field)
-                if val:
-                    set_attribute(char_id, f"profile.{field}", val, 'text', source='architect')
-            
-            # Inventory
-            inv = cdata.get('state', {}).get('inventory', [])
-            if inv:
-                set_attribute(char_id, "inventory.json", json.dumps(inv), 'text', source='architect')
+    # 2. Characters — collect all attributes, then commit once
+    all_char_attrs = []
+    for char_key, cdata in characters.items():
+        is_player = cdata.get('type') == 'persona' or char_key == 'player'
+        char_id = create_entity(cdata.get('name', char_key), 'character', is_player=is_player)
 
-        conn.commit()
-    finally:
-        conn.close()
+        # Basic stats
+        stats = cdata.get('state', {}).get('stats', {})
+        for sk, sv in stats.items():
+            all_char_attrs.append({
+                'entity_id': char_id, 'key': f"vitals.{sk}",
+                'value': sv, 'value_type': 'int' if isinstance(sv, int) else 'float',
+                'source': 'architect'
+            })
+
+        # Appearance, Personality, etc.
+        for fld in ['appearance', 'personality', 'psychology_and_rp', 'speech_style', 'combat_behavior']:
+            val = cdata.get(fld)
+            if val:
+                all_char_attrs.append({
+                    'entity_id': char_id, 'key': f"profile.{fld}",
+                    'value': val, 'value_type': 'text', 'source': 'architect'
+                })
+
+        # Inventory
+        inv = cdata.get('state', {}).get('inventory', [])
+        if inv:
+            all_char_attrs.append({
+                'entity_id': char_id, 'key': 'inventory.json',
+                'value': json.dumps(inv), 'value_type': 'text', 'source': 'architect'
+            })
+    if all_char_attrs:
+        bulk_set_attributes(all_char_attrs)
 
 def push_state_to_db(character: Dict[str, Any], session_id: Optional[int] = None, turn_number: Optional[int] = None):
     """
     Push engine-modified state (like DoT damage or cooldowns) to the DB.
+    Uses bulk_set_attributes for atomic single-transaction commit.
     """
     name = character.get("name")
     eid = get_entity_id_by_name(name)
     if not eid:
         return
-    
+
+    changes = []
     stats = character.get("state", {}).get("stats", {})
     for sk, sv in stats.items():
-        set_attribute(eid, f"vitals.{sk}", sv, 'int' if isinstance(sv, int) else 'float', source='system', session_id=session_id, turn_number=turn_number)
-    
+        changes.append({
+            'entity_id': eid, 'key': f"vitals.{sk}",
+            'value': sv, 'value_type': 'int' if isinstance(sv, int) else 'float',
+            'source': 'system', 'session_id': session_id, 'turn_number': turn_number
+        })
+
     statuses = character.get("state", {}).get("status_effects", {})
     for sk, sv in statuses.items():
-        set_attribute(eid, f"status.{sk}", sv, 'int', source='system', session_id=session_id, turn_number=turn_number)
-    
+        changes.append({
+            'entity_id': eid, 'key': f"status.{sk}",
+            'value': sv, 'value_type': 'int',
+            'source': 'system', 'session_id': session_id, 'turn_number': turn_number
+        })
+
     conditions = character.get("state", {}).get("conditions", [])
     if conditions:
-        set_attribute(eid, "status.conditions", ",".join(conditions), 'text', source='system', session_id=session_id, turn_number=turn_number)
+        changes.append({
+            'entity_id': eid, 'key': 'status.conditions',
+            'value': ','.join(conditions), 'value_type': 'text',
+            'source': 'system', 'session_id': session_id, 'turn_number': turn_number
+        })
+
+    if changes:
+        bulk_set_attributes(changes)
 
 def pull_state_from_db(character: Dict[str, Any]):
     """
@@ -641,3 +845,114 @@ def rebind_session_memory(old_sid: str, new_sid: str):
     finally:
         conn.close()
 
+
+def bulk_set_attributes(changes: List[Dict[str, Any]]):
+    if not changes: return
+    ensure_schema()
+    conn = _connect()
+    try:
+        ts = int(datetime.now().timestamp())
+        for row in changes:
+            entity_id = row['entity_id']
+            key = row['key']
+            value = str(row['value'])
+            value_type = row['value_type']
+            confidence = row.get('confidence', 1.0)
+            source = row.get('source', 'analyst')
+            session_id = row.get('session_id')
+            turn_number = row.get('turn_number')
+
+            cur = conn.execute(
+                "SELECT id FROM attributes WHERE entity_id = ? AND key = ? AND superseded_by IS NULL",
+                (entity_id, key)
+            )
+            old_attr = cur.fetchone()
+
+            cur = conn.execute(
+                "INSERT INTO attributes (entity_id, key, value, value_type, confidence, source, session_id, turn_number, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (entity_id, key, value, value_type, confidence, source, session_id, turn_number, ts)
+            )
+            new_id = cur.lastrowid
+            
+            if old_attr:
+                conn.execute(
+                    "UPDATE attributes SET superseded_by = ? WHERE id = ?",
+                    (new_id, old_attr['id'])
+                )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+def bulk_set_relations(changes: List[Dict[str, Any]]):
+    if not changes: return
+    ensure_schema()
+    conn = _connect()
+    try:
+        ts = int(datetime.now().timestamp())
+        for row in changes:
+            subject_id = row['subject_id']
+            predicate = row['predicate']
+            object_id = row['object_id']
+            strength = row.get('strength', 0.5)
+            valence = row.get('valence', 'neutral')
+            memo = row.get('memo')
+            source = row.get('source', 'analyst')
+            session_id = row.get('session_id')
+
+            cur = conn.execute(
+                "SELECT id FROM relations WHERE subject_id = ? AND predicate = ? AND object_id = ? AND superseded_by IS NULL",
+                (subject_id, predicate, object_id)
+            )
+            old_rel = cur.fetchone()
+
+            cur = conn.execute(
+                "INSERT INTO relations (subject_id, predicate, object_id, strength, valence, memo, source, session_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (subject_id, predicate, object_id, strength, valence, memo, source, session_id, ts)
+            )
+            new_id = cur.lastrowid
+            
+            if old_rel:
+                conn.execute(
+                    "UPDATE relations SET superseded_by = ? WHERE id = ?",
+                    (new_id, old_rel['id'])
+                )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+def get_db_connection() -> sqlite3.Connection:
+    """Public alias for _connect(); used by memory_retrieval and future modules."""
+    return _connect()
+
+
+def get_active_attributes_bulk(entity_ids: List[int]) -> Dict[int, Dict[str, Any]]:
+    if not entity_ids: return {}
+    ensure_schema()
+    conn = _connect()
+    try:
+        placeholders = ','.join('?' for _ in entity_ids)
+        cur = conn.execute(
+            f"SELECT entity_id, key, value, value_type FROM attributes WHERE entity_id IN ({placeholders}) AND superseded_by IS NULL",
+            entity_ids
+        )
+        res = {eid: {} for eid in entity_ids}
+        for row in cur.fetchall():
+            val = row['value']
+            vt = row['value_type']
+            if vt == 'int': val = int(val)
+            elif vt == 'float': val = float(val)
+            elif vt == 'bool': val = val.lower() == 'true'
+            elif vt == 'json':
+                import json
+                try: val = json.loads(val)
+                except: pass
+            res[row['entity_id']][row['key']] = val
+        return res
+    finally:
+        conn.close()

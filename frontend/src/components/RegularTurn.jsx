@@ -37,7 +37,12 @@ function toBlocks(turn) {
             if (p.type === 'dialogue') blocks.push({ kind: 'dialogue', speaker: p.speaker || 'NPC', text: p.text || '' });
             else if (p.type === 'thought') blocks.push({ kind: 'thought', speaker: p.speaker || null, text: p.text || '' });
             else if (p.type === 'impact' || p.type === 'exclamation') blocks.push({ kind: 'impact', text: p.text || '' });
-            else if (p.type === 'system' || p.type === 'sys_event') blocks.push({ kind: 'system', text: p.text || '' });
+            else if (p.type === 'system' || p.type === 'sys_event')
+                blocks.push({
+                    kind: 'system',
+                    text: p.text || '',
+                    ruleBlock: p.subtype === 'rule_block' || !!turn?.blocked,
+                });
             else if (p.type === 'narration' || p.type === 'explanation') blocks.push({ kind: 'narration', text: p.text || '' });
         }
         return blocks;
@@ -335,7 +340,10 @@ export default function RegularTurn({
         }
         if (b.kind === 'system') {
             return (
-                <div key={i} className="rt-system rt-block rt-block--system rt-block--play">
+                <div
+                    key={i}
+                    className={`rt-system rt-block rt-block--system rt-block--play${b.ruleBlock ? ' rt-system--rule-block' : ''}`}
+                >
                     {b.text}
                 </div>
             );
@@ -610,7 +618,10 @@ export default function RegularTurn({
                         }
                         if (b.kind === 'system') {
                             return (
-                                <div key={i} className="rt-system rt-block rt-block--system">
+                                <div
+                                    key={i}
+                                    className={`rt-system rt-block rt-block--system${b.ruleBlock ? ' rt-system--rule-block' : ''}`}
+                                >
                                     {b.text}
                                 </div>
                             );

@@ -16,6 +16,7 @@ export default function StudioSidebar({
     onNewWorld,
     onNewTechnique,
     onNewTrack,
+    onImportCharacter,
 }) {
     const sortedChars = [...(characters || [])].sort((a, b) =>
         String(b.last_modified || '').localeCompare(String(a.last_modified || '')),
@@ -33,6 +34,16 @@ export default function StudioSidebar({
                 <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewPersona} title="New persona">
                     <Icons.Plus className="w-3.5 h-3.5 mr-1" /> Persona
                 </GhostButton>
+                {typeof onImportCharacter === 'function' ? (
+                    <GhostButton
+                        type="button"
+                        className="et-studio-btn et-studio-btn--sm et-studio-btn--import"
+                        onClick={onImportCharacter}
+                        title="Import from SillyTavern card or pasted text"
+                    >
+                        Import character
+                    </GhostButton>
+                ) : null}
                 <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={onNewWorld} title="New world">
                     <Icons.Plus className="w-3.5 h-3.5 mr-1" /> World
                 </GhostButton>
