@@ -191,29 +191,70 @@ def set_track_mood_tags(world_id: str, filename: str, tags: List[str]) -> None:
         meta.pop(name, None)
     save_music_metadata_file(world_id, meta)
 
-def find_portrait_path(world_id: str, char_id: str) -> Optional[Path]:
+def _portrait_stem_candidates(char_id: str) -> List[str]:
+    """
+  Generate filename stems to try when resolving library/world portraits.
+  Handles clone suffixes (`jack_doyle_2`) and standalone slugs (`geto_jjk_standalone`).
+  """
     cid = (char_id or "").strip()
+    if not cid:
+        return []
+    out: List[str] = []
+    seen: set[str] = set()
+
+    def _add(stem: str) -> None:
+        s = (stem or "").strip()
+        if not s:
+            return
+        key = s.lower()
+        if key in seen:
+            return
+        seen.add(key)
+        out.append(s)
+
+    _add(cid)
+    lowered = cid.lower()
+    for suffix in ("_jjk_standalone", "_standalone"):
+        if lowered.endswith(suffix):
+            _add(cid[: -len(suffix)])
+    m = re.match(r"^(?P<base>.+)_(\d+)$", cid)
+    if m:
+        _add(m.group("base"))
+    return out
+
+
+def _find_portrait_in_dir(base: Path, stems: List[str]) -> Optional[Path]:
+    if not base.is_dir():
+        return None
+    stem_set = {s.lower() for s in stems if s}
+    for p in base.iterdir():
+        if p.is_file() and p.stem.lower() in stem_set:
+            return p
+    return None
+
+
+def find_portrait_path(world_id: str, char_id: str) -> Optional[Path]:
+    stems = _portrait_stem_candidates(char_id)
+    if not stems:
+        return None
     wid = (world_id or "").strip()
-    # 1. World portraits/ (any image whose stem matches char_id)
+    # 1. World portraits/ (any image whose stem matches char_id or alias)
     if wid:
-        base = WORLDS_DIR / wid / "portraits"
-        if base.is_dir():
-            for p in base.iterdir():
-                if p.is_file() and p.stem.lower() == cid.lower():
-                    return p
+        hit = _find_portrait_in_dir(WORLDS_DIR / wid / "portraits", stems)
+        if hit:
+            return hit
         # 2. Card-ingest avatars/ (avatars/{char_id}.png etc.)
         av = WORLDS_DIR / wid / "avatars"
         if av.is_dir():
-            for ext in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
-                p = av / f"{cid}{ext}"
-                if p.is_file():
-                    return p
+            for stem in stems:
+                for ext in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
+                    p = av / f"{stem}{ext}"
+                    if p.is_file():
+                        return p
     # 3. Global library portraits
-    lib_base = library_portraits_dir()
-    if lib_base.is_dir():
-        for p in lib_base.iterdir():
-            if p.is_file() and p.stem.lower() == cid.lower():
-                return p
+    hit = _find_portrait_in_dir(library_portraits_dir(), stems)
+    if hit:
+        return hit
     return None
 
 def resolve_play_portrait_url(

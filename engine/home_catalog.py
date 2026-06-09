@@ -12,7 +12,7 @@ from engine.authoring import WORLDS_DIR, list_world_ids
 from engine.context import list_sessions, load_session
 from engine.session_store import coerce_session_world_slug
 from engine.studio.media_manager import find_world_cover_path, resolve_play_portrait_url
-from engine.studio.library_manager import load_character
+from engine.studio.library_manager import library_characters_path, load_character
 
 
 def _load_json(path: Path) -> Any:
@@ -161,6 +161,48 @@ def build_home_resume_snapshot() -> Optional[Dict[str, Any]]:
     return out
 
 
+def _library_key_already_listed(char_key: str, listed_keys: set[str]) -> bool:
+    """True when a library id is already represented by a world roster slug."""
+    ck = str(char_key or "").strip().lower()
+    if not ck:
+        return True
+    if ck in listed_keys:
+        return True
+    for k in listed_keys:
+        if k == ck or k.startswith(f"{ck}_") or ck.startswith(f"{k}_"):
+            return True
+    return False
+
+
+def _append_library_only_personas(personas_out: List[Dict[str, Any]]) -> None:
+    """
+    Surface global library characters on Home even when they are not linked
+    from a world's characters.json (e.g. Megumi only in library/).
+    """
+    listed_keys = {str(p.get("char_key") or "").strip().lower() for p in personas_out}
+    lib_data = _load_json(library_characters_path())
+    if not isinstance(lib_data, dict):
+        return
+    for char_key, cdata in lib_data.items():
+        if not isinstance(cdata, dict):
+            continue
+        ck = str(char_key).strip()
+        if not ck or _library_key_already_listed(ck, listed_keys):
+            continue
+        name = (cdata.get("name") or ck or "?").strip()
+        port_url = resolve_play_portrait_url(cdata.get("portrait"), "standalone", ck) or ""
+        personas_out.append(
+            {
+                "world_id": "standalone",
+                "char_key": ck,
+                "name": name,
+                "type_badge": _infer_persona_badge(cdata, ck),
+                "portrait": port_url,
+            }
+        )
+        listed_keys.add(ck.lower())
+
+
 def build_home_catalog() -> Dict[str, Any]:
     worlds_out: List[Dict[str, Any]] = []
     personas_out: List[Dict[str, Any]] = []
@@ -214,6 +256,8 @@ def build_home_catalog() -> Dict[str, Any]:
                         "portrait": port_url,
                     }
                 )
+
+    _append_library_only_personas(personas_out)
 
     resume = build_home_resume_snapshot()
 

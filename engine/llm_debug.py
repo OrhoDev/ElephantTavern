@@ -1,0 +1,115 @@
+"""
+Append-only LLM response logging for turn debugging.
+
+Every routed LLM call (via llm_router.ask_sync) records:
+  - console print (always)
+  - logs/llm_responses.log (always)
+  - in-memory turn buffer (when TurnPipeline.begin_turn_log / end_turn_log wrap a turn)
+
+Set LLM_DEBUG_QUIET=1 to suppress console prints while keeping the log file.
+"""
+
+from __future__ import annotations
+
+import os
+from contextvars import ContextVar
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Optional
+
+_LOG_DIR = Path(__file__).resolve().parent.parent / "logs"
+_LOG_FILE = _LOG_DIR / "llm_responses.log"
+
+_turn_buffer: ContextVar[Optional[list[dict[str, Any]]]] = ContextVar(
+    "llm_turn_buffer", default=None
+)
+
+
+def begin_turn_log() -> None:
+    _turn_buffer.set([])
+
+
+def end_turn_log() -> list[dict[str, Any]]:
+    buf = _turn_buffer.get()
+    _turn_buffer.set(None)
+    return list(buf or [])
+
+
+def record_stage_skip(stage: str, reason: str) -> None:
+    """Record a pipeline stage that did not call the LLM."""
+    entry = {
+        "stage": stage,
+        "skipped": True,
+        "reason": reason,
+        "content": "",
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "status": "skipped",
+    }
+    buf = _turn_buffer.get()
+    if buf is not None:
+        buf.append(entry)
+    _write_file(stage, "", 0, 0, "skipped", note=f"SKIPPED: {reason}")
+    if not os.environ.get("LLM_DEBUG_QUIET"):
+        print(f"\n[LLM:{stage}] (skipped) {reason}\n")
+
+
+def record_llm_response(
+    stage: str,
+    content: str,
+    prompt_tokens: int,
+    completion_tokens: int,
+    status: str = "",
+) -> None:
+    """Log one LLM completion (raw text + token counts)."""
+    text = content if content is not None else ""
+    entry = {
+        "stage": stage,
+        "skipped": False,
+        "content": text,
+        "prompt_tokens": int(prompt_tokens or 0),
+        "completion_tokens": int(completion_tokens or 0),
+        "status": status or "",
+    }
+    buf = _turn_buffer.get()
+    if buf is not None:
+        buf.append(entry)
+    _write_file(stage, text, prompt_tokens, completion_tokens, status)
+    if not os.environ.get("LLM_DEBUG_QUIET"):
+        border = "=" * 56
+        print(f"\n{border}")
+        print(f"[LLM:{stage}] {prompt_tokens}P / {completion_tokens}C  status={status or 'ok'}")
+        print(border)
+        print(text if text.strip() else "(empty response)")
+        print(f"{border}\n")
+
+
+def _write_file(
+    stage: str,
+    content: str,
+    prompt_tokens: int,
+    completion_tokens: int,
+    status: str,
+    *,
+    note: str = "",
+) -> None:
+    try:
+        _LOG_DIR.mkdir(parents=True, exist_ok=True)
+        ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        header = (
+            f"\n--- {ts} stage={stage} tokens={prompt_tokens}P/{completion_tokens}C "
+            f"status={status or 'ok'}"
+        )
+        if note:
+            header += f" {note}"
+        header += " ---\n"
+        with open(_LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(header)
+            if content and content.strip():
+                f.write(content)
+                if not content.endswith("\n"):
+                    f.write("\n")
+            elif note:
+                f.write(note + "\n")
+    except OSError as ex:
+        print(f"[llm_debug] could not write {_LOG_FILE}: {ex}")

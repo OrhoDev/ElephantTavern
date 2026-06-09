@@ -14,6 +14,7 @@ from engine.authoring import (
     slugify,
     validate_world_slug,
 )
+from engine.text_format import normalize_opening_message
 from engine.card_parser import (
     CardParseError,
     PNG_SIGNATURE,
@@ -105,7 +106,7 @@ def map_card_to_engine_character(norm: Dict[str, Any], warnings: List[str]) -> D
         "speech_style": "Natural speech.",
         "combat_behavior": "Reacts to context.",
         "scenario": scenario,
-        "first_message": str(first_mes).strip(),
+        "first_message": normalize_opening_message(str(first_mes).strip()),
         "example_dialogue": str(mes_example).strip(),
         "system_prompt": system_prompt,
         "post_history_instructions": phi,

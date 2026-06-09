@@ -434,7 +434,7 @@ export function useChatState({ musicCallbacks } = {}) {
                 setNavActiveView?.('CHAT');
                 const bt = d.bootstrap_turn && typeof d.bootstrap_turn === 'object' ? normalizeTurn(d.bootstrap_turn) : null;
                 if (bt && Array.isArray(bt.panels) && bt.panels.length > 0) {
-                    setTurns([bt]);
+                    setTurns([{ ...bt, bootstrap: true }]);
                     setTurnLog([
                         {
                             turn: 0,

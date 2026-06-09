@@ -1673,7 +1673,7 @@ def init_game(req: InitRequest):
             pass
 
     if req.persona_id:
-        from engine.studio_ops import find_persona_by_id
+        from engine.studio.library_manager import find_persona_by_id
 
         found = find_persona_by_id(req.persona_id)
         if not found:
@@ -1689,7 +1689,7 @@ def init_game(req: InitRequest):
 
     if req.persona_id:
         try:
-            from engine.studio_ops import find_persona_by_id
+            from engine.studio.library_manager import find_persona_by_id
 
             found = find_persona_by_id(req.persona_id)
             if not found:
@@ -1770,6 +1770,7 @@ def init_game(req: InitRequest):
         bootstrap_panels.append(
             {
                 "type": "dialogue",
+                "subtype": "opening",
                 "speaker": bootstrap["character_first_speaker"] or "Character",
                 "text": bootstrap["character_first_message"],
             }
@@ -1828,6 +1829,7 @@ def init_game(req: InitRequest):
                 "scene": req.scene,
                 "turn_count": 0,
                 "characters": active_chars,
+                "bootstrap": True,
             }
             if bootstrap_panels
             else None
@@ -2252,7 +2254,7 @@ def authoring_upsert_character(body: AuthoringCharacterBody):
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     try:
-        from engine.studio_ops import mark_studio_dirty_if_active
+        from engine.studio.world_authoring import mark_studio_dirty_if_active
 
         mark_studio_dirty_if_active(GAME_SESSION, body.world.strip().lower())
     except Exception:
@@ -2271,7 +2273,7 @@ def authoring_merge_techniques(body: AuthoringTechniquesBody):
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     try:
-        from engine.studio_ops import mark_studio_dirty_if_active
+        from engine.studio.world_authoring import mark_studio_dirty_if_active
 
         mark_studio_dirty_if_active(GAME_SESSION, body.world.strip().lower())
     except Exception:
@@ -4037,365 +4039,6 @@ def _persist_studio_relationship_semantics(character: Dict[str, Any]) -> None:
                 print(f"[studio] semantic triple: {ex}")
 
 
-@app.get("/api/studio/characters")
-def studio_list_characters():
-    from engine.studio_ops import ensure_standalone_world, list_studio_characters
-
-    ensure_standalone_world()
-    return list_studio_characters()
-
-
-@app.get("/api/studio/personas")
-def studio_list_personas():
-    from engine.studio_ops import ensure_standalone_world, list_personas
-
-    ensure_standalone_world()
-    return list_personas()
-
-
-@app.get("/api/studio/character")
-def studio_get_character(world_id: str, char_id: str):
-    from engine.studio_ops import load_character, world_exists
-
-    w = (world_id or "").strip().lower()
-    if not world_exists(w):
-        raise HTTPException(status_code=404, detail=f"World '{world_id}' not found")
-    c = load_character(w, char_id)
-    if not c:
-        raise HTTPException(status_code=404, detail="Character not found")
-    return {"world_id": w, "char_id": char_id, "character": c}
-
-
-@app.post("/api/studio/character/save")
-def studio_save_character(body: StudioCharacterSaveBody):
-    from engine.studio_ops import mark_studio_dirty_if_active, save_studio_character, world_exists
-
-    w = body.world_id.strip().lower()
-    if not world_exists(w):
-        raise HTTPException(status_code=404, detail=f"World '{body.world_id}' not found")
-    key = (body.char_key or "").strip()
-    if not key:
-        raise HTTPException(status_code=400, detail="char_key required")
-    try:
-        save_studio_character(w, key, dict(body.character))
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="World folder missing")
-    mark_studio_dirty_if_active(GAME_SESSION, w)
-    if body.persist_semantic:
-        _persist_studio_relationship_semantics(dict(body.character))
-    return {"status": "saved", "world_id": w, "char_key": key}
-
-
-@app.post("/api/studio/analyst/character")
-def studio_analyst_character(body: StudioAnalystCharacterBody):
-    from engine.studio_analyst import run_character_analyst
-
-    api_key = _studio_groq_override()
-    return run_character_analyst(
-        body.seed or "",
-        (body.world_id or "").strip().lower() or None,
-        list(body.schema_fields or []),
-        api_key_override=api_key,
-    )
-
-
-@app.post("/api/studio/analyst/world")
-def studio_analyst_world(body: StudioAnalystWorldBody):
-    from engine.studio_analyst import run_world_analyst
-
-    w = (body.world_id or "").strip().lower()
-    if not w:
-        raise HTTPException(status_code=400, detail="world_id required")
-    from engine.studio_ops import world_exists
-
-    if not world_exists(w):
-        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
-    api_key = _studio_groq_override()
-    return run_world_analyst(body.seed or "", w, api_key_override=api_key)
-
-
-@app.post("/api/studio/portrait")
-async def studio_post_portrait(
-    file: UploadFile = File(...),
-    world_id: str = Form(...),
-    char_id: str = Form(...),
-):
-    from engine.studio_ops import mark_studio_dirty_if_active, portrait_dir, world_exists
-
-    w = (world_id or "").strip().lower()
-    cid = (char_id or "").strip()
-    if not w or not cid:
-        raise HTTPException(status_code=400, detail="world_id and char_id required")
-    if not world_exists(w):
-        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
-    fn = (file.filename or "portrait.png").rsplit("/")[-1]
-    ext = ".png"
-    if "." in fn:
-        ext = "." + fn.rsplit(".", 1)[-1].lower()
-        if ext not in (".png", ".jpg", ".jpeg", ".webp"):
-            ext = ".png"
-    raw = await file.read()
-    if not raw:
-        raise HTTPException(status_code=400, detail="Empty file")
-    pd = portrait_dir(w)
-    for old in pd.glob(f"{cid}.*"):
-        try:
-            old.unlink()
-        except OSError:
-            pass
-    dest = pd / f"{cid}{ext}"
-    with open(dest, "wb") as out:
-        out.write(raw)
-    mark_studio_dirty_if_active(GAME_SESSION, w)
-    return {"portrait_url": f"/api/studio/portrait?world_id={w}&char_id={cid}"}
-
-
-@app.get("/api/studio/portrait")
-def studio_get_portrait(world_id: str, char_id: str):
-    from engine.studio_ops import find_portrait_path, world_exists
-
-    w = (world_id or "").strip().lower()
-    if not world_exists(w):
-        raise HTTPException(status_code=404, detail="World not found")
-    p = find_portrait_path(w, char_id)
-    if not p or not p.is_file():
-        raise HTTPException(status_code=404, detail="Portrait not found")
-    ext = p.suffix.lower()
-    media = {
-        ".png": "image/png",
-        ".jpg": "image/jpeg",
-        ".jpeg": "image/jpeg",
-        ".webp": "image/webp",
-        ".gif": "image/gif",
-    }.get(ext, "application/octet-stream")
-    return FileResponse(
-        str(p),
-        media_type=media,
-        headers={
-            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
-            "Pragma": "no-cache",
-            "Expires": "0",
-        },
-    )
-
-
-@app.post("/api/studio/world/config")
-def studio_world_config(body: StudioWorldConfigBody):
-    from engine.studio_ops import load_config, mark_studio_dirty_if_active, save_config, world_exists
-
-    w = body.world_id.strip().lower()
-    if not world_exists(w):
-        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
-    cfg = load_config(w)
-    cfg["mechanics"] = bool(body.mechanics)
-    cfg["lore"] = bool(body.lore)
-    save_config(w, cfg)
-    mark_studio_dirty_if_active(GAME_SESSION, w)
-    return {"status": "ok", "config": cfg}
-
-
-@app.post("/api/studio/world/schema")
-def studio_world_schema(body: StudioWorldSchemaBody):
-    from engine.studio_ops import load_config, mark_studio_dirty_if_active, save_config, world_exists
-
-    w = body.world_id.strip().lower()
-    if not world_exists(w):
-        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
-    cfg = load_config(w)
-    cfg["character_schema"] = list(body.character_schema or [])
-    save_config(w, cfg)
-    mark_studio_dirty_if_active(GAME_SESSION, w)
-    return {"status": "ok", "character_schema": cfg["character_schema"]}
-
-
-@app.post("/api/studio/world/techniques")
-def studio_world_techniques(body: StudioWorldTechniquesBody):
-    from engine.studio_ops import mark_studio_dirty_if_active, world_exists, write_techniques_file
-
-    w = body.world_id.strip().lower()
-    if not world_exists(w):
-        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
-    tech = body.techniques if isinstance(body.techniques, dict) else {}
-    write_techniques_file(w, tech)
-    mark_studio_dirty_if_active(GAME_SESSION, w)
-    return {"status": "saved", "count": len(tech)}
-
-
-@app.post("/api/studio/world/save")
-def studio_world_save(body: StudioWorldSaveBody):
-    from engine.studio_ops import load_config, mark_studio_dirty_if_active, merge_world_lore_chunks, save_config, world_exists
-
-    w = body.world_id.strip().lower()
-    if not world_exists(w):
-        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
-    if body.lore_chunks:
-        merge_world_lore_chunks(w, list(body.lore_chunks))
-    if body.name and str(body.name).strip():
-        cfg = load_config(w)
-        cfg["world_name"] = str(body.name).strip()
-        save_config(w, cfg)
-    mark_studio_dirty_if_active(GAME_SESSION, w)
-    return {"status": "saved"}
-
-
-@app.post("/api/studio/world/track/upload")
-async def studio_world_track_upload(
-    file: UploadFile = File(...),
-    world_id: str = Form(...),
-):
-    from engine.studio_ops import mark_studio_dirty_if_active, sanitize_track_filename, world_exists, write_world_track_file
-
-    w = (world_id or "").strip().lower()
-    if not world_exists(w):
-        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
-    raw_name = file.filename or "track.mp3"
-    safe, err = sanitize_track_filename(raw_name)
-    if err or not safe:
-        raise HTTPException(status_code=400, detail=err or "invalid filename")
-    raw = await file.read()
-    if not raw:
-        raise HTTPException(status_code=400, detail="Empty file")
-    if len(raw) > 80 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="File too large (max 80MB)")
-    try:
-        write_world_track_file(w, safe, raw)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    mark_studio_dirty_if_active(GAME_SESSION, w)
-    return {"status": "ok", "filename": safe}
-
-
-@app.delete("/api/studio/world/track")
-def studio_world_track_delete(world_id: str, filename: str):
-    from engine.studio_ops import delete_world_track_file, mark_studio_dirty_if_active, world_exists
-
-    w = (world_id or "").strip().lower()
-    if not world_exists(w):
-        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
-    if not delete_world_track_file(w, filename):
-        raise HTTPException(status_code=404, detail="Track not found")
-    mark_studio_dirty_if_active(GAME_SESSION, w)
-    return {"status": "deleted"}
-
-
-@app.post("/api/studio/world/track/metadata")
-def studio_world_track_metadata(body: StudioWorldTrackMetaBody):
-    from engine.studio_ops import mark_studio_dirty_if_active, set_track_mood_tags, world_exists
-
-    w = (body.world_id or "").strip().lower()
-    if not world_exists(w):
-        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
-    try:
-        set_track_mood_tags(w, body.filename, list(body.mood_tags or []))
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="Track not found") from None
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    mark_studio_dirty_if_active(GAME_SESSION, w)
-    return {"status": "ok"}
-
-
-@app.get("/api/studio/world/{world_id}")
-def studio_get_world(world_id: str):
-    from engine.studio_ops import studio_world_payload, world_exists
-
-    w = (world_id or "").strip().lower()
-    if not world_exists(w):
-        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
-    try:
-        return studio_world_payload(w)
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="World not found")
-
-
-@app.get("/api/world_web")
-def get_world_web():
-    """
-    Lightweight world-web graph from current context + universe metadata.
-    """
-    if "context" not in GAME_SESSION:
-        raise HTTPException(status_code=400, detail="Game not initialized")
-    ctx = GAME_SESSION["context"]
-    sm = ctx.get("state_manager")
-    world = getattr(sm, "world_name", "jjk")
-    uni = get_universe_state(world)
-
-    chars = ctx.get("characters", []) or []
-    nodes = []
-    edges = []
-    seen = set()
-
-    scene_name = ctx.get("scene") or "Current scene"
-    nodes.append({"id": "scene:current", "label": scene_name, "kind": "scene"})
-    seen.add("scene:current")
-
-    for c in chars:
-        nm = c.get("name") or "Unknown"
-        cid = f"char:{nm.lower().replace(' ', '_')}"
-        if cid not in seen:
-            nodes.append({"id": cid, "label": nm, "kind": "character"})
-            seen.add(cid)
-        edges.append({"id": f"e:{cid}:scene", "source": cid, "target": "scene:current", "label": "present"})
-        rels = (c.get("state", {}).get("relationships") or {})
-        if not isinstance(rels, dict):
-            rels = {}
-        for target, status in rels.items():
-            tid = f"char:{str(target).lower().replace(' ', '_')}"
-            if tid not in seen:
-                nodes.append({"id": tid, "label": str(target), "kind": "character"})
-                seen.add(tid)
-            edges.append({
-                "id": f"e:{cid}:{tid}:{status}",
-                "source": cid,
-                "target": tid,
-                "label": str(status)[:48] or "relationship",
-            })
-
-    for i, ev in enumerate((uni.get("global_events") or [])[-20:]):
-        eid = f"event:{i}"
-        if isinstance(ev, dict):
-            label = str(ev.get("description") or "event")
-        else:
-            label = str(ev or "event")
-        nodes.append({"id": eid, "label": label[:80], "kind": "event"})
-        edges.append({"id": f"e:scene:{eid}", "source": "scene:current", "target": eid, "label": "timeline"})
-
-    return {
-        "world": world,
-        "nodes": nodes,
-        "edges": edges,
-    }
-
-
-def _studio_groq_override() -> Optional[str]:
-    v = GAME_SESSION.get("groq_api_key_override")
-    return str(v).strip() if isinstance(v, str) and str(v).strip() else None
-
-
-def _persist_studio_relationship_semantics(character: Dict[str, Any]) -> None:
-    ctx = GAME_SESSION.get("context") or {}
-    sid = str(ctx.get("memory_session_id") or GAME_SESSION.get("session_id") or "").strip()
-    if not sid:
-        return
-    name = (character.get("name") or "").strip()
-    if not name:
-        return
-    triples = character.get("relationship_triples")
-    if not isinstance(triples, list):
-        return
-    from engine.memory_store import insert_semantic
-
-    tn = int(ctx.get("turn_count", 0) or 0)
-    for t in triples:
-        if not isinstance(t, dict):
-            continue
-        pred = str(t.get("predicate") or "").strip()
-        obj = str(t.get("object") or "").strip()
-        if pred and obj:
-            try:
-                insert_semantic(sid, name, pred, obj, tn, keywords="source:studio")
-            except Exception as ex:
-                print(f"[studio] semantic triple: {ex}")
 
 
 @app.get("/api/studio/characters")

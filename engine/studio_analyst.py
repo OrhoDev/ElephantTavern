@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import requests
 
 from engine.card_ingestor import _import_json_object
+from engine.text_format import normalize_opening_message, strip_outer_wrapping_quotes
 
 _OLLAMA_GEN = "http://127.0.0.1:11434/api/generate"
 
@@ -169,11 +170,12 @@ def _extract_seed_speaking_style(seed: str) -> str:
 
 
 def _extract_seed_first_message(seed: str) -> str:
-    return _extract_named_field(
+    explicit = _extract_named_field(
         seed,
         ["first message", "opening message", "first line", "opening line", "greeting"],
         max_len=1600,
     )
+    return strip_outer_wrapping_quotes(explicit) if explicit else ""
 
 
 def _seed_has_explicit_dialogue(seed: str) -> bool:
@@ -418,7 +420,7 @@ Grounding rules:
 - Only include suggested_relationships when relationships are explicitly stated in the seed.
 - Only include example_dialogue when sample dialogue is explicitly present in the seed.
 - If first_message is not explicit, infer an in-character opener with brief action prose + speech from provided traits only.
-- For first_message, use quotes when it's spoken dialogue; keep prose unquoted.'''
+- For first_message: mixed prose, *actions*, and quoted spoken lines only. Never wrap the entire first_message in outer quotation marks.'''
 
     system_b = "Extract character fields as JSON only. Be concise."
     user_b = user_a[:8000]
@@ -489,7 +491,7 @@ Grounding rules:
     out["personality"] = _sentence_case(out["personality"], max_len=1200)
     out["speaking_style"] = _sentence_case(out["speaking_style"], max_len=800)
     out["background"] = _sentence_case(out["background"], max_len=3000)
-    out["first_message"] = _sentence_case(out["first_message"], max_len=420)
+    out["first_message"] = normalize_opening_message(out["first_message"], max_len=420)
     out["goals"] = [_sentence_case(x, max_len=180) for x in out["goals"]]
     out["enemies"] = [_title_case_words(x, max_len=120) for x in out["enemies"]]
     out["inventory"] = [_title_case_words(x, max_len=120) for x in out["inventory"]]

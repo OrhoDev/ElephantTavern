@@ -6,7 +6,8 @@ from typing import Any, Dict, List, Optional
 from datetime import datetime
 
 from engine.context import (add_to_pinned, add_to_history,
-                         build_prompt, build_decision_prompt, get_active_character,
+                         build_prompt, build_decision_prompt,
+                         format_npc_decisions_for_narrator, get_active_character,
                          character_matches_user_token,
                          save_session, load_session, unpin, SYSTEM_PROMPTS,
                          _detect_tier, _update_seen_techniques, compile_system_prompt,
@@ -34,6 +35,7 @@ from engine.agenda_manager import tick_agendas
 from engine.state_manager import StateManager
 from engine.model_config import get_routing_config
 from engine.llm_router import ask as llm_ask
+from engine import llm_debug
 
 from engine.chat import (clean_json_output, extract_json_object, _extract_tag_block,
                         is_combat_move, is_technique_allowed, calculate_tech_cost,
@@ -356,6 +358,7 @@ class TurnPipeline:
         tc.diagnostics["referee_skip"] = {"skipped": skip_ref, "reason": ref_reason}
 
         if skip_ref:
+            llm_debug.record_stage_skip("referee", ref_reason)
             tc.verdict = "VALID"
             tc.rule_violation = None
             v_p, v_c = 0, 0
@@ -466,7 +469,7 @@ class TurnPipeline:
                 parsed = clean_json_output(raw)
                 if not parsed: raise ValueError()
                 tc.parsed_decisions = parsed
-                tc.npc_decisions = json.dumps(parsed, indent=2)
+                tc.npc_decisions = format_npc_decisions_for_narrator(parsed)
                 
                 for npc_name, decision in parsed.items():
                     if npc_name == "environment_event": continue
@@ -590,11 +593,6 @@ class TurnPipeline:
         }
         tc.diagnostics["memory_retrieval"] = tc.context.get("_last_memory_retrieval_debug", {})
         tc.diagnostics["waterfall"] = tc.context.get("_last_waterfall_debug", {})
-
-        print("\n" + "="*50)
-        print("--- [RAW AI RESPONSE] ---")
-        print(tc.response)
-        print("="*50 + "\n")
 
         tc.context["total_prompt_tokens"] += tc.turn_p_tokens
         tc.context["total_completion_tokens"] += tc.turn_c_tokens
@@ -785,6 +783,7 @@ class TurnPipeline:
         else:
             tc.diagnostics["analyst_pipeline"] = {"skipped": True}
             tc.diagnostics["agenda_tick"] = []
+            llm_debug.record_stage_skip("analyst", analyst_reason)
 
         # Log the turn content to events and kick off background embedding.
         # Always guarded by memory_isolated so isolated DM sessions are skipped.
@@ -861,9 +860,11 @@ class TurnPipeline:
         }
 
     async def run(self):
+        llm_debug.begin_turn_log()
         try:
             await self._stage_preflight_commands()
-            if self.tc.early_exit: return self.tc.result
+            if self.tc.early_exit:
+                return self.tc.result
 
             # Fast-path heuristic: mark before any LLM stage runs.
             fast_path, fast_reason = _is_fast_path_eligible(self.tc.user_input)
@@ -880,11 +881,13 @@ class TurnPipeline:
                 }
 
             await self._stage_combat_math()
-            if self.tc.early_exit: return self.tc.result
-            
+            if self.tc.early_exit:
+                return self.tc.result
+
             # Referee validation (skip logic evaluated inside the stage).
             await self._stage_llm_validation()
-            if self.tc.early_exit: return self.tc.result
+            if self.tc.early_exit:
+                return self.tc.result
             if self.tc.rule_violation:
                 self.tc.result = self._build_rule_blocked_turn()
                 return self.tc.result
@@ -892,25 +895,36 @@ class TurnPipeline:
             # NPC intent — skip when there are no NPCs.
             skip_intent, intent_reason = _should_skip_intent(self.tc)
             self.tc.diagnostics["intent_skip"] = {"skipped": skip_intent, "reason": intent_reason}
-            if not skip_intent:
+            if skip_intent:
+                llm_debug.record_stage_skip("intent", intent_reason)
+            else:
                 await self._stage_llm_decision()
-                if self.tc.early_exit: return self.tc.result
-            
+                if self.tc.early_exit:
+                    return self.tc.result
+
             await self._stage_sync_math()
-            if self.tc.early_exit: return self.tc.result
-            
+            if self.tc.early_exit:
+                return self.tc.result
+
             await self._stage_llm_narration()
-            if self.tc.early_exit: return self.tc.result
-            
+            if self.tc.early_exit:
+                return self.tc.result
+
             await self._stage_post_turn_sync()
-            
             return self.tc.result
-            
+
         except Exception as e:
             import traceback
             tb = traceback.format_exc()
             print(f"[PIPELINE] [ERROR] Turn failed:\n{tb}")
             return {
                 "error": f"Pipeline error: {type(e).__name__}",
-                "diagnostics": {"error_type": type(e).__name__}
+                "diagnostics": {
+                    "error_type": type(e).__name__,
+                    "llm_raw_responses": self.tc.diagnostics.get("llm_raw_responses", []),
+                },
             }
+        finally:
+            log = llm_debug.end_turn_log()
+            if log:
+                self.tc.diagnostics["llm_raw_responses"] = log

@@ -483,14 +483,14 @@ body {
   display: flex;
   align-items: flex-start;
   gap: 0.65rem;
-  padding: 0.7rem 0.85rem;
+  padding: 0.55rem 0.75rem;
   min-width: 260px;
   max-width: 400px;
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   color: var(--text);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+  box-shadow: none;
   font-size: 0.82rem;
   line-height: 1.45;
   font-family: var(--font-sans);
@@ -498,7 +498,7 @@ body {
 }
 
 .et-toast--error {
-  border-color: rgba(239, 68, 68, 0.4);
+  border-color: rgba(220, 90, 90, 0.4);
 }
 
 .et-toast--error .et-toast__icon {
@@ -506,7 +506,7 @@ body {
 }
 
 .et-toast--success {
-  border-color: rgba(34, 197, 94, 0.35);
+  border-color: rgba(90, 160, 140, 0.35);
 }
 
 .et-toast--success .et-toast__icon {
@@ -514,7 +514,7 @@ body {
 }
 
 .et-toast--warning {
-  border-color: rgba(234, 179, 8, 0.35);
+  border-color: rgba(220, 160, 60, 0.35);
 }
 
 .et-toast--warning .et-toast__icon {
@@ -543,7 +543,7 @@ body {
 }
 
 .et-toast__message {
-            flex: 1;
+  flex: 1;
   font-weight: 400;
   color: inherit;
 }

@@ -20,6 +20,11 @@ from engine.card_ingestor import (
 from engine.card_parser import CardParseError, PNG_SIGNATURE, read_character_card_png
 from engine.studio.library_manager import library_characters_path, save_studio_character
 from engine.studio.media_manager import library_portraits_dir, portrait_dir, remove_existing_portrait_variants
+from engine.text_format import normalize_opening_message
+
+
+def _normalize_import_first_message(value: str) -> str:
+    return normalize_opening_message(str(value or "").strip())
 
 
 def extract_chara_from_png(png_bytes: bytes) -> Optional[Dict[str, Any]]:
@@ -64,7 +69,9 @@ def normalize_card(raw: Dict[str, Any]) -> Dict[str, Any]:
         "description": str(data.get("description") or "").strip(),
         "personality": str(data.get("personality") or "").strip(),
         "scenario": str(data.get("scenario") or "").strip(),
-        "first_message": str(data.get("first_mes") or data.get("first_message") or "").strip(),
+        "first_message": _normalize_import_first_message(
+            str(data.get("first_mes") or data.get("first_message") or "").strip()
+        ),
         "example_dialogue": str(data.get("mes_example") or data.get("example_dialogue") or "").strip(),
         "system_prompt": str(data.get("system_prompt") or "").strip(),
         "creator_notes": str(data.get("creator_notes") or "").strip(),
@@ -386,7 +393,7 @@ def import_from_plaintext_struct(
         return out[:24]
 
     speaking = str(data.get("speaking_style") or "").strip() or "Natural speech."
-    first_mes = str(data.get("first_message") or "").strip()
+    first_mes = _normalize_import_first_message(str(data.get("first_message") or "").strip())
     goals = _expand_list(data.get("goals") or [])
     enemies = _expand_list(data.get("enemies") or [])
     inventory = _expand_list(data.get("inventory") or [])

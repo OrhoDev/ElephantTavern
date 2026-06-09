@@ -15,7 +15,9 @@ Background: Former city guard turned wandering fixer.
     assert "Stoic" in out["personality"]
     assert "Former city guard" in out["background"]
     assert out["first_message"]
-    assert '"' in out["first_message"]
+    fm = out["first_message"]
+    assert not (fm.startswith('"') and fm.endswith('"') and fm.count('"') == 2)
+    assert '"' in fm
     assert out["example_dialogue"] == ""
     assert out["suggested_relationships"] == []
 

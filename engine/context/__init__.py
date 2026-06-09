@@ -979,6 +979,34 @@ def _character_scene_stance_line(character: dict, context: dict) -> str:
     return "; ".join(bits[:4])
 
 
+def format_npc_decisions_for_narrator(parsed: dict) -> str:
+    """
+    Compact narrator-facing plan (parse JSON once in pipeline; avoid re-injecting pretty JSON).
+    """
+    if not parsed or not isinstance(parsed, dict):
+        return ""
+    lines: list[str] = []
+    env = parsed.get("environment_event")
+    if env and str(env).strip() not in ("", "..."):
+        lines.append(f"ENV: {str(env).strip()}")
+    for name, dec in parsed.items():
+        if name == "environment_event" or not isinstance(dec, dict):
+            continue
+        action = str(dec.get("action") or "").strip()
+        dialogue = str(dec.get("dialogue") or "").strip()
+        target = str(dec.get("target") or "").strip()
+        parts: list[str] = []
+        if dialogue:
+            parts.append(f'SAY "{dialogue}"')
+        if action:
+            parts.append(f"DO {action}")
+        if target:
+            parts.append(f"AT {target}")
+        if parts:
+            lines.append(f"- {name}: " + " | ".join(parts))
+    return "\n".join(lines)
+
+
 def build_decision_prompt(context, user_input):
     ut = context.get("user_character") or ""
     npcs = []
@@ -986,9 +1014,8 @@ def build_decision_prompt(context, user_input):
         if character_matches_user_token(c, ut):
             continue
         npcs.append(c)
-    
-    npcs.sort(key=lambda x: x["name"].lower())
 
+    npcs.sort(key=lambda x: x["name"].lower())
 
     if not npcs:
         return ""

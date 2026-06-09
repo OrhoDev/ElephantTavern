@@ -10,6 +10,7 @@ import PrimaryButton from '../components/ui/PrimaryButton';
 import { Icons } from '../components/ui/Icons';
 import LibraryRulesSection from '../components/library/LibraryRulesSection';
 import { useNotifications } from '../context/NotificationContext';
+import { normalizeOpeningMessage } from '../utils/openingMessage';
 
 function slugify(name) {
     return (name || '')
@@ -202,7 +203,7 @@ export default function CharacterEditor({
             personality: c.personality || '',
             speech_style: c.speech_style || '',
             background: c.background || c.appearance || '',
-            first_message: c.first_message || '',
+            first_message: normalizeOpeningMessage(c.first_message || ''),
             mes_example: c.mes_example || c.example_dialogue || '',
             portrait: c.portrait || '',
             world_fields: typeof c.world_fields === 'object' && c.world_fields ? c.world_fields : {},
@@ -263,7 +264,11 @@ export default function CharacterEditor({
             assign('personality');
             assign('speech_style', 'speaking_style');
             assign('background');
-            assign('first_message');
+            if (data?.first_message != null) {
+                next.first_message = normalizeOpeningMessage(
+                    typeof data.first_message === 'string' ? data.first_message : String(data.first_message),
+                );
+            }
             assign('mes_example', 'example_dialogue');
 
             const assignList = (targetKey, srcKey = targetKey) => {
@@ -349,7 +354,7 @@ export default function CharacterEditor({
             psychology_and_rp: char.personality || 'Not specified.',
             portrait: char.portrait || base.portrait,
             base_techniques: char.base_techniques || [],
-            first_message: char.first_message || undefined,
+            first_message: normalizeOpeningMessage(char.first_message || '') || undefined,
             mes_example: char.mes_example || undefined,
             example_dialogue: char.mes_example || undefined,
             background: char.background || undefined,
@@ -445,6 +450,10 @@ export default function CharacterEditor({
             setBaselineSnap(currentSnap);
             onDirtyChange?.(false);
             onSaved?.({ worldId: effectiveWorld, charKey: key, isNew });
+            notify(
+                isPersona ? 'Persona saved' : isNew ? 'Character created' : 'Character saved',
+                'success',
+            );
             setTimeout(() => setSaveState(''), 2000);
             return true;
         } catch (e) {
@@ -531,7 +540,7 @@ export default function CharacterEditor({
                 personality: parsed.personality || '',
                 speech_style: parsed.speech_style || '',
                 background: parsed.background || parsed.appearance || '',
-                first_message: parsed.first_message || '',
+                first_message: normalizeOpeningMessage(parsed.first_message || ''),
                 mes_example: parsed.mes_example || parsed.example_dialogue || '',
                 portrait: parsed.portrait || prev.portrait,
                 world_fields: parsed.world_fields || prev.world_fields,
@@ -585,6 +594,10 @@ export default function CharacterEditor({
             setBaselineSnap(currentSnap);
             onDirtyChange?.(false);
             onSaved?.({ worldId: effectiveWorld, charKey: key, isNew });
+            notify(
+                isPersona ? 'Persona saved' : isNew ? 'Character created' : 'Character saved',
+                'success',
+            );
             setTimeout(() => setSaveState(''), 2000);
         } catch (e) {
             setSaveState(`err:${e}`);
@@ -791,9 +804,15 @@ export default function CharacterEditor({
                         rows={3}
                         value={char.first_message}
                         onChange={(e) => setChar((c) => ({ ...c, first_message: e.target.value }))}
+                        onBlur={(e) => {
+                            const normalized = normalizeOpeningMessage(e.target.value);
+                            if (normalized !== e.target.value) {
+                                setChar((c) => ({ ...c, first_message: normalized }));
+                            }
+                        }}
                     />
                     <span className="et-studio-field__hint et-hint">
-                        Quotes for spoken lines; prose openers are fine unquoted.
+                        Mixed prose, *actions*, and quoted spoken lines — do not wrap the whole message in quotes.
                     </span>
                 </label>
                 <label className="et-studio-field">

@@ -13,6 +13,18 @@ import PlayChatSpinner from './play/PlayChatSpinner';
 import './play/playMessagePencil.css';
 import TurnTimelineActions from './play/TurnTimelineActions';
 
+function isOpeningPanel(panel, turn) {
+    if (!panel || panel.type !== 'dialogue') return false;
+    if (panel.subtype === 'opening') return true;
+    if (turn?.bootstrap) return true;
+    const turnNo = Number(turn?.turn);
+    if (turnNo === 0 && !String(turn?.user_input || '').trim()) {
+        const dialogues = (turn?.panels || []).filter((x) => x?.type === 'dialogue');
+        if (dialogues.length === 1 && dialogues[0] === panel) return true;
+    }
+    return false;
+}
+
 function toBlocks(turn) {
     const blocks = [];
     if (!turn) return blocks;
@@ -21,7 +33,23 @@ function toBlocks(turn) {
     if (panels.length) {
         for (const p of panels) {
             if (p.type === 'user_action') continue;
-            if (p.type === 'dialogue') blocks.push({ kind: 'dialogue', speaker: p.speaker || 'NPC', text: p.text || '' });
+            if (p.type === 'dialogue') {
+                if (isOpeningPanel(p, turn)) {
+                    blocks.push({
+                        kind: 'opening',
+                        speaker: p.speaker || 'NPC',
+                        text: p.text || '',
+                    });
+                } else {
+                    blocks.push({
+                        kind: 'dialogue',
+                        speaker: p.speaker || 'NPC',
+                        text: p.text || '',
+                        framed: true,
+                    });
+                }
+                continue;
+            }
             else if (p.type === 'thought') blocks.push({ kind: 'thought', speaker: p.speaker || null, text: p.text || '' });
             else if (p.type === 'impact' || p.type === 'exclamation') blocks.push({ kind: 'impact', text: p.text || '' });
             else if (p.type === 'system' || p.type === 'sys_event')
@@ -114,7 +142,9 @@ function thoughtBodyText(raw) {
 
 function firstAiPortraitSpeaker(blockList) {
     for (const b of blockList || []) {
-        if (b.kind === 'dialogue' && (b.speaker || '').trim()) return b.speaker.trim();
+        if ((b.kind === 'dialogue' || b.kind === 'opening') && (b.speaker || '').trim()) {
+            return b.speaker.trim();
+        }
         if (b.kind === 'thought' && (b.speaker || '').trim()) return b.speaker.trim();
     }
     return '';
@@ -310,6 +340,13 @@ export default function RegularTurn({
                 </div>
             );
         }
+        if (b.kind === 'opening') {
+            return (
+                <div key={i} className="rt-narration rt-block rt-block--description rt-block--play rt-opening-message">
+                    <GroundedText text={b.text} characters={characters} as="span" />
+                </div>
+            );
+        }
         if (b.kind === 'dialogue') {
             const ch = findCharacterByName(characters, b.speaker);
             return (
@@ -328,7 +365,11 @@ export default function RegularTurn({
                         </div>
                     )}
                     <div className="rt-dialogue-body">
-                        <span className="rt-play-dialogue-wrap rt-play-dialogue-wrap--framed">
+                        <span
+                            className={`rt-play-dialogue-wrap${
+                                b.framed !== false ? ' rt-play-dialogue-wrap--framed' : ''
+                            }`}
+                        >
                             <GroundedText text={b.text} characters={characters} as="span" />
                         </span>
                     </div>
@@ -649,6 +690,13 @@ export default function RegularTurn({
                                     className={`rt-system rt-block rt-block--system${b.ruleBlock ? ' rt-system--rule-block' : ''}`}
                                 >
                                     {b.text}
+                                </div>
+                            );
+                        }
+                        if (b.kind === 'opening') {
+                            return (
+                                <div key={i} className="rt-narration rt-block rt-block--description rt-opening-message">
+                                    <GroundedText text={b.text} characters={characters} as="span" />
                                 </div>
                             );
                         }

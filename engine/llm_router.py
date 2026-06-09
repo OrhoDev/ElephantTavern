@@ -171,6 +171,12 @@ def ask_sync(
                     f"[llm_router] task='{task}' using {assignment.provider}/{assignment.model} "
                     f"(skipped: {', '.join(skipped)})"
                 )
+            try:
+                from engine.llm_debug import record_llm_response
+
+                record_llm_response(task, content, p, c, status)
+            except Exception:
+                pass
             return content, p, c, status
         except Exception as e:
             last_error = e
@@ -191,7 +197,14 @@ def ask_sync(
         )
     else:
         logger.error(f"[llm_router] task='{task}' exhausted all fallbacks. Last: {last_error}")
-    return f"[All providers failed for task '{task}']", 0, 0, ""
+    fail_msg = f"[All providers failed for task '{task}']"
+    try:
+        from engine.llm_debug import record_llm_response
+
+        record_llm_response(task, fail_msg, 0, 0, "failed")
+    except Exception:
+        pass
+    return fail_msg, 0, 0, ""
 
 
 async def ask(

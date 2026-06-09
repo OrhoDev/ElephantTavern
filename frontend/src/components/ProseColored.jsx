@@ -46,7 +46,13 @@ function splitSingleQuotes(src) {
     return out.length ? out : [{ type: 'plain', text: src }];
 }
 
-export function tokenizeProseRich(src) {
+function asPlainQuote(seg) {
+    if (seg.type === 'dquote') return `"${seg.text}"`;
+    if (seg.type === 'squote') return `'${seg.text}'`;
+    return seg.text;
+}
+
+export function tokenizeProseRich(src, { decorateQuotes = true } = {}) {
     const flat = [];
     for (const seg of splitMarkdown(String(src ?? ''))) {
         if (seg.type !== 'plain') {
@@ -55,17 +61,32 @@ export function tokenizeProseRich(src) {
         }
         for (const seg2 of splitDoubleQuotes(seg.text)) {
             if (seg2.type !== 'plain') {
+                if (!decorateQuotes && (seg2.type === 'dquote' || seg2.type === 'squote')) {
+                    flat.push({ type: 'plain', text: asPlainQuote(seg2) });
+                    continue;
+                }
                 flat.push(seg2);
                 continue;
             }
-            flat.push(...splitSingleQuotes(seg2.text));
+            const singles = splitSingleQuotes(seg2.text);
+            if (!decorateQuotes) {
+                for (const seg3 of singles) {
+                    if (seg3.type === 'dquote' || seg3.type === 'squote') {
+                        flat.push({ type: 'plain', text: asPlainQuote(seg3) });
+                    } else {
+                        flat.push(seg3);
+                    }
+                }
+            } else {
+                flat.push(...singles);
+            }
         }
     }
     return flat;
 }
 
-export default function ProseColored({ text, className = '' }) {
-    const segments = useMemo(() => tokenizeProseRich(text), [text]);
+export default function ProseColored({ text, className = '', decorateQuotes = true }) {
+    const segments = useMemo(() => tokenizeProseRich(text, { decorateQuotes }), [text, decorateQuotes]);
 
     return (
         <span className={`prose-colored ${className}`.trim()}>

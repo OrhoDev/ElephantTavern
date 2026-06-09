@@ -18,7 +18,13 @@ function splitByCharacterNames(text, names) {
     return parts.length ? parts : [{ type: 'text', value: text }];
 }
 
-export default function GroundedText({ text, characters = [], as: Component = 'span', className = '' }) {
+export default function GroundedText({
+    text,
+    characters = [],
+    as: Component = 'span',
+    className = '',
+    decorateQuotes = true,
+}) {
     const names = useMemo(
         () =>
             [...(characters || [])]
@@ -34,7 +40,7 @@ export default function GroundedText({ text, characters = [], as: Component = 's
         if (p.type === 'text') {
             return (
                 <Component key={i} className={className}>
-                    <ProseColored text={p.value} />
+                    <ProseColored text={p.value} decorateQuotes={decorateQuotes} />
                 </Component>
             );
         }
@@ -42,7 +48,7 @@ export default function GroundedText({ text, characters = [], as: Component = 's
         if (!ch) {
             return (
                 <Component key={i} className={className}>
-                    <ProseColored text={p.value} />
+                    <ProseColored text={p.value} decorateQuotes={decorateQuotes} />
                 </Component>
             );
         }

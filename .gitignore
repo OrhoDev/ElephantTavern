@@ -21,6 +21,7 @@ saves/
 *.local
 
 # Development artifacts
+logs/
 scratch/
 *.bak
 *.db
