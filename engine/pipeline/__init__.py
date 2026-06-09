@@ -304,7 +304,17 @@ class TurnPipeline:
                 est_c = max(1, len(full) // 4)
                 tc.turn_c_tokens += est_c
                 try:
-                    llm_debug.record_llm_response("narrator", full, 0, est_c)
+                    from engine.llm_router import get_last_llm_route
+
+                    route = get_last_llm_route() or {}
+                    llm_debug.record_llm_response(
+                        "narrator",
+                        full,
+                        0,
+                        est_c,
+                        provider=route.get("provider", ""),
+                        model=route.get("model", ""),
+                    )
                 except Exception:
                     pass
                 return full, ""
@@ -940,6 +950,9 @@ class TurnPipeline:
 
     async def run(self):
         llm_debug.begin_turn_log()
+        self.tc.diagnostics["systems"] = dict(self.tc.context.get("systems") or {})
+        if self.tc.context.get("chat_mode"):
+            self.tc.diagnostics["chat_mode"] = self.tc.context.get("chat_mode")
         try:
             await self._stage_preflight_commands()
             if self.tc.early_exit:

@@ -37,6 +37,7 @@ import { Icons } from './components/ui/Icons';
 
 const API_BASE = 'http://127.0.0.1:8000';
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
+const LS_ET_WORLD_SELECTED = 'ET_WORLD_SELECTED';
 
 /** Portrait URLs from the API are often `/api/...`; the UI runs on Vite so we must use the API origin. */
 function resolveCharacterPortraitUrl(raw, apiBase, worldId) {
@@ -109,22 +110,22 @@ function loadPlayBackground() {
 
 export default function App() {
     const {
-        turns, setTurns,
-        characters, setCharacters,
+        turns,
+        characters,
         scene, setScene,
         input, setInput,
-        loading, setLoading,
-        turnCount, setTurnCount,
-        worldState, setWorldState,
-        turnLog, setTurnLog,
-        eventLog, setEventLog,
-        lastDiagnostics, setLastDiagnostics,
+        loading,
+        turnCount,
+        worldState,
+        turnLog,
+        eventLog,
+        lastDiagnostics,
         chronoState, setChronoState,
         sessionPrefs, setSessionPrefs,
-        globalInventory, setGlobalInventory,
-        sessionId, setSessionId,
+        globalInventory,
+        sessionId,
         chatMode,
-        savedSessions, setSavedSessions,
+        savedSessions,
         sessionsLoaded,
         draftBusyTurnIdx,
         latestUserPromptOverrideRef,
@@ -133,13 +134,11 @@ export default function App() {
         performInit: _hookPerformInit,
         parkPlaySession: _hookParkPlaySession,
         newSimulation: _hookNewSimulation,
-        patchTurnByTurnNumber,
         regenerateLatestTurn,
         patchLatestTurn,
         patchTurnAt,
         selectDraftAtTurn,
         patchCharacter,
-        refetchSessions,
         fetchSessionsOnMount,
         renameSession: _hookRenameSession,
         deleteSession,
@@ -800,6 +799,7 @@ export default function App() {
     const _uiSettersForInit = {
         setIsSetup, setSetupRoute, setNavActiveView, setMusicPlaybackActive,
         setWorldName, setUserChar, setUserCharLabel, setSessionLabel, setWorldConfig, setInitError,
+        setSessionSystems, setUseInventory,
     };
     const performInit = async (e, overrides = {}) => {
         await _hookPerformInit(e, overrides, {
@@ -912,8 +912,9 @@ export default function App() {
         await _hookLoadSession(sid, {
             setIsSetup, setNavActiveView, setMusicPlaybackActive,
             setWorldName, setUserChar, setUserCharLabel, setSessionLabel, setWorldConfig,
+            setSessionSystems, setUseInventory,
         });
-    }, [_hookLoadSession]);
+    }, [_hookLoadSession, setSessionSystems, setUseInventory]);
 
     const renameSession = useCallback(async (sid, label) => {
         const ok = await _hookRenameSession(sid, label);
@@ -1378,7 +1379,6 @@ export default function App() {
                             turnCount={turnCount}
                             patchCharacter={patchCharacter}
                             directStatEdit={directStatEdit}
-                            setDirectStatEdit={setDirectStatEdit}
                             fontMode={fontMode}
                             setFontMode={setFontMode}
                             viewMode={viewMode}
@@ -1534,7 +1534,6 @@ export default function App() {
                                                               idx={i}
                                                               userChar={userChar}
                                                               userCharLabel={userCharLabel}
-                                                              isLatest={i === turns.length - 1}
                                                               loading={loading}
                                                               portraitMap={portraitMap}
                                                               portraitUrlForSpeaker={portraitUrlForSpeaker}

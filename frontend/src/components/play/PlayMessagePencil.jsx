@@ -6,18 +6,17 @@ import { Icons } from '../ui/Icons';
 import { aiBlocksFromTurn, blocksToEditablePlain, plainToPanels } from '../../utils/turnEditing';
 
 /** Sync textarea draft to ref when user editor is open (draft-bar regenerate uses override). */
-export function useSyncUserOverrideRef(ref, editOpen, draftText, canonicalUser) {
+export function useSyncUserOverrideRef(overrideRef, editOpen, draftText, canonicalUser) {
     useEffect(() => {
-        const r = ref;
-        if (!r) return;
+        if (!overrideRef) return;
         if (!editOpen) {
-            r.current = null;
+            overrideRef.current = null;
             return;
         }
         const base = String(canonicalUser ?? '').trim();
         const cur = String(draftText ?? '').trim();
-        r.current = cur !== base ? String(draftText ?? '') : null;
-    }, [ref, editOpen, draftText, canonicalUser]);
+        overrideRef.current = cur !== base ? String(draftText ?? '') : null;
+    }, [overrideRef, editOpen, draftText, canonicalUser]);
 }
 
 /**

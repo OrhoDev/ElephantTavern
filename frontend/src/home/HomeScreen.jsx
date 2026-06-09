@@ -461,7 +461,6 @@ export default function HomeScreen({
     );
 
     const isLibraryEmpty = catalogHydrated && userWorlds.length === 0 && sortedPersonas.length === 0;
-    const isFreshInstall = isLibraryEmpty && recentChats.length === 0;
     /** No saved chats yet — show card-import welcome (works even when bundled worlds exist). */
     const showWelcomePanel =
         catalogHydrated && recentChats.length === 0 && !resumeSnapshot && typeof onQuickStartComplete === 'function';

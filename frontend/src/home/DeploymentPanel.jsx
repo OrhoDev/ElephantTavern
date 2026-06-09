@@ -42,7 +42,6 @@ export default function DeploymentPanel({
     savedSessions,
     onClose,
     onLaunchInit,
-    onEditWorld,
     onCreatePersona,
 }) {
     const [step, setStep] = useState(1);
@@ -157,12 +156,6 @@ export default function DeploymentPanel({
         const wid = String(persona?.world_id || '').trim().toLowerCase();
         return wid || 'standalone';
     }, [persona?.world_id]);
-
-    const characterDmSourceWorldLabel = useMemo(() => {
-        if (!characterDmSourceWorldId || characterDmSourceWorldId === 'standalone') return 'Studio library';
-        const w = worlds.find((x) => String(x.id || '').toLowerCase() === characterDmSourceWorldId);
-        return w?.display_name || characterDmSourceWorldId;
-    }, [characterDmSourceWorldId, worlds]);
 
     const filteredPersonas = useMemo(() => {
         const q = personaQuery.trim().toLowerCase();

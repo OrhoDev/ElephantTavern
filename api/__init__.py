@@ -751,6 +751,19 @@ class StudioCharacterUnlinkBody(BaseModel):
     char_key: str
 
 
+class StudioCharacterLinkBody(BaseModel):
+    world_id: str
+    char_key: str
+
+
+class YamlConvertBody(BaseModel):
+    yaml_string: str = ""
+
+
+class JsonConvertBody(BaseModel):
+    json_data: Any = None
+
+
 class StudioCharacterStandaloneCloneBody(BaseModel):
     world_id: str
     char_key: str
@@ -1117,6 +1130,16 @@ def park_game():
     return {"status": "parked", "session_id": sid}
 
 
+def _normalize_rp_style(raw: Optional[str]) -> str:
+    """Session RP style: balanced | romance | slice | tactical."""
+    s = str(raw or "balanced").strip().lower()
+    if s == "slice_of_life":
+        return "slice"
+    if s in {"balanced", "romance", "slice", "tactical"}:
+        return s
+    return "balanced"
+
+
 @app.post("/api/init")
 def init_game(req: InitRequest):
     dm_mode = str(req.chat_mode or "").strip().lower()
@@ -1262,8 +1285,7 @@ def init_game(req: InitRequest):
     # Backward-compatible defaults (functionality first):
     # - inventory follows explicit toggle, else legacy use_inventory, else on
     if is_character_dm:
-        # Sandbox DM is lore-only: no mechanics, no world hard rules, no NPC intent.
-        # Memory + analyst stay on so the chat can build private canon.
+        # DM defaults are conservative; explicit req.systems from the UI overrides these.
         systems.setdefault("inventory", False)
         systems.setdefault("techniques", False)
         systems.setdefault("npc_intent", False)
@@ -1278,6 +1300,7 @@ def init_game(req: InitRequest):
         systems.setdefault("analyst", True)
         systems.setdefault("memory", True)
 
+    rp_style = _normalize_rp_style(req.rp_style)
     GAME_SESSION["context"] = create_context(
         state_manager=state,
         characters=active_chars,
@@ -1285,7 +1308,7 @@ def init_game(req: InitRequest):
         scene=req.scene,
         mode=req.mode,
         token_economy_preset=req.token_economy_preset,
-        rp_style="balanced",
+        rp_style=rp_style,
         use_inventory=bool(systems.get("inventory", True)),
     )
     GAME_SESSION["context"]["systems"] = systems
@@ -3468,6 +3491,7 @@ def load_game(req: LoadRequest):
         "chrono": context.get("chrono") or {},
         "session_prefs": context.get("session_prefs") or _default_session_prefs(),
         "global_inventory": context.get("global_inventory") or [],
+        "systems": context.get("systems") or {},
     }
 
 
@@ -3881,6 +3905,41 @@ def _persist_studio_relationship_semantics(character: Dict[str, Any]) -> None:
 
 
 
+@app.post("/api/convert/yaml-to-json")
+def convert_yaml_to_json(body: YamlConvertBody):
+    """Studio raw editor: parse YAML (JSON is valid YAML 1.2) into a JSON object."""
+    import yaml
+
+    raw = (body.yaml_string or "").strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="yaml_string is empty")
+    try:
+        data = yaml.safe_load(raw)
+    except yaml.YAMLError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid YAML: {exc}") from exc
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Must be a YAML object (key → value map)")
+    return {"json_data": data}
+
+
+@app.post("/api/convert/json-to-yaml")
+def convert_json_to_yaml(body: JsonConvertBody):
+    """Studio raw editor: pretty-print a JSON object as YAML for bulk paste/edit."""
+    import yaml
+
+    data = body.json_data
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="json_data must be an object")
+    return {
+        "yaml_string": yaml.safe_dump(
+            data,
+            sort_keys=False,
+            allow_unicode=True,
+            default_flow_style=False,
+        )
+    }
+
+
 @app.get("/api/studio/characters")
 def studio_list_characters():
     from engine.studio.library_manager import list_studio_characters
@@ -3901,7 +3960,11 @@ def studio_list_personas():
 
 @app.get("/api/studio/character")
 def studio_get_character(world_id: str, char_id: str):
-    from engine.studio.library_manager import load_character
+    from engine.studio.library_manager import (
+        character_link_mode,
+        load_character,
+        worlds_linked_to_character,
+    )
     from engine.studio.world_authoring import world_exists
 
     w = (world_id or "").strip().lower()
@@ -3910,7 +3973,13 @@ def studio_get_character(world_id: str, char_id: str):
     c = load_character(w, char_id)
     if not c:
         raise HTTPException(status_code=404, detail="Character not found")
-    return {"world_id": w, "char_id": char_id, "character": c}
+    return {
+        "world_id": w,
+        "char_id": char_id,
+        "character": c,
+        "link_mode": character_link_mode(w, char_id),
+        "linked_worlds": worlds_linked_to_character(char_id),
+    }
 
 
 @app.post("/api/studio/character/save")
@@ -3962,6 +4031,30 @@ def studio_delete_world_endpoint(body: StudioWorldDeleteBody):
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="World not found") from None
     return {"status": "deleted", "world_id": wid}
+
+
+@app.post("/api/studio/character/link")
+def studio_link_character(body: StudioCharacterLinkBody):
+    from engine.studio.library_manager import link_character_to_world
+    from engine.studio.world_authoring import world_exists, mark_studio_dirty_if_active
+
+    w = body.world_id.strip().lower()
+    if w == "standalone" or not world_exists(w):
+        raise HTTPException(status_code=404, detail="World not found")
+    key = (body.char_key or "").strip()
+    if not key:
+        raise HTTPException(status_code=400, detail="char_key required")
+    try:
+        out = link_character_to_world(w, key)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="World not found") from None
+    if out.get("status") == "linked":
+        mark_studio_dirty_if_active(GAME_SESSION, w)
+    return out
 
 
 @app.post("/api/studio/character/unlink")
@@ -4338,7 +4431,7 @@ class StudioAnalystTechniqueBody(BaseModel):
     description: str = ""
 
 
-_MODEL_PROVIDER_CHOICES = {"anthropic", "openai", "groq", "ollama"}
+_MODEL_PROVIDER_CHOICES = {"anthropic", "openai", "groq", "gemini", "ollama"}
 
 
 def _normalize_and_validate_model_assignments(task: str, raw_assignments: Any) -> List[Dict[str, Any]]:
@@ -4766,12 +4859,13 @@ async def test_all_providers_route(request: Request):
 async def test_provider_route(provider: str, request: Request):
     """Test connection to a specific provider."""
     _require_localhost(request)
-    from engine.provider_tests import test_anthropic, test_openai, test_groq, test_ollama
+    from engine.provider_tests import test_anthropic, test_openai, test_groq, test_gemini, test_ollama
 
     tests = {
         "anthropic": test_anthropic,
         "openai": test_openai,
         "groq": test_groq,
+        "gemini": test_gemini,
         "ollama": test_ollama,
     }
 
@@ -4897,12 +4991,13 @@ async def test_all_providers_route(request: Request):
 async def test_provider_route(provider: str, request: Request):
     """Test connection to a specific provider."""
     _require_localhost(request)
-    from engine.provider_tests import test_anthropic, test_openai, test_groq, test_ollama
+    from engine.provider_tests import test_anthropic, test_openai, test_groq, test_gemini, test_ollama
 
     tests = {
         "anthropic": test_anthropic,
         "openai": test_openai,
         "groq": test_groq,
+        "gemini": test_gemini,
         "ollama": test_ollama,
     }
 

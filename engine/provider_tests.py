@@ -116,6 +116,45 @@ async def test_groq() -> dict:
         return {"ok": False, "error": str(e)}
 
 
+async def test_gemini() -> dict:
+    """Test Google AI Studio (Gemini) API key with a 1-token completion."""
+    key = get_key("GEMINI_API_KEY")
+    if not key:
+        return {"ok": False, "error": "No API key configured"}
+
+    def _probe() -> dict:
+        try:
+            from google import genai
+            from google.genai import types
+        except ImportError:
+            return {"ok": False, "error": "'google-genai' package not installed"}
+
+        try:
+            client = genai.Client(api_key=key)
+            # gemini-2.5-flash allocates "thinking" tokens; max_output_tokens=1
+            # often yields an empty .text even when the call succeeded.
+            response = client.models.generate_content(
+                model="gemini-3.5-flash",
+                contents="Reply with exactly: ok",
+                config=types.GenerateContentConfig(max_output_tokens=64),
+            )
+            if (response.text or "").strip():
+                return {"ok": True, "model": "gemini-3.5-flash"}
+            return {"ok": False, "error": "Empty response from Gemini"}
+        except Exception as e:
+            err = str(e)
+            if "API_KEY_INVALID" in err or "401" in err or "permission" in err.lower():
+                return {"ok": False, "error": "Invalid API key"}
+            if "429" in err or "RESOURCE_EXHAUSTED" in err:
+                return {"ok": True, "warning": "Key valid but rate limited"}
+            return {"ok": False, "error": err[:200]}
+
+    try:
+        return await asyncio.to_thread(_probe)
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
 async def test_ollama() -> dict:
     """Test Ollama connection by hitting the /api/tags endpoint."""
     base_url = get_ollama_base_url()
@@ -148,10 +187,11 @@ async def test_all() -> dict:
         test_anthropic(),
         test_openai(),
         test_groq(),
+        test_gemini(),
         test_ollama(),
         return_exceptions=True,
     )
-    providers = ["anthropic", "openai", "groq", "ollama"]
+    providers = ["anthropic", "openai", "groq", "gemini", "ollama"]
     return {
         provider: (
             result if isinstance(result, dict) else {"ok": False, "error": str(result)}

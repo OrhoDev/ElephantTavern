@@ -420,7 +420,7 @@ Grounding rules:
 - Only include suggested_relationships when relationships are explicitly stated in the seed.
 - Only include example_dialogue when sample dialogue is explicitly present in the seed.
 - If first_message is not explicit, infer an in-character opener with brief action prose + speech from provided traits only.
-- For first_message: mixed prose, *actions*, and quoted spoken lines only. Never wrap the entire first_message in outer quotation marks.'''
+- For first_message: mixed plain prose and quoted spoken lines only (no *asterisk* action wrappers). Never wrap the entire first_message in outer quotation marks.'''
 
     system_b = "Extract character fields as JSON only. Be concise."
     user_b = user_a[:8000]

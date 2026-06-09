@@ -13,6 +13,17 @@ const PRICE_PER_1K = {
     'openai:gpt-4o-mini':                    [0.00015, 0.0006],
     'groq:llama-3.3-70b-versatile':          [0.00059, 0.00079],
     'groq:llama-3.1-8b-instant':             [0.00005, 0.00008],
+    'gemini:gemini-3.5-flash':               [0.00015, 0.0006],
+    'gemini:gemini-3.1-flash-lite':          [0.000075, 0.0003],
+    'gemini:gemini-3.1-flash-lite-preview':  [0.000075, 0.0003],
+    'gemini:gemini-3.1-pro-preview':         [0.00125, 0.005],
+    'gemini:gemini-3-flash-preview':         [0.00015, 0.0006],
+    'gemini:gemini-3-pro-preview':           [0.00125, 0.005],
+    'gemini:gemini-2.5-flash':               [0.00015, 0.0006],
+    'gemini:gemini-2.5-flash-lite':          [0.000075, 0.0003],
+    'gemini:gemini-2.5-pro':                 [0.00125, 0.005],
+    'gemini:gemini-2.0-flash':               [0.0001, 0.0004],
+    'gemini:gemini-2.0-flash-lite':          [0.00005, 0.0002],
     'ollama:*':                              [0,       0],
 };
 
@@ -39,7 +50,7 @@ const TASK_LABELS = {
     embedder:   'Embedder',
 };
 
-const ALLOWED_PROVIDERS = ['ollama', 'groq', 'anthropic', 'openai'];
+const ALLOWED_PROVIDERS = ['ollama', 'groq', 'anthropic', 'openai', 'gemini'];
 const CUSTOM_MODEL_VALUE = '__custom__';
 const PROVIDER_MODELS = {
     ollama: [
@@ -58,6 +69,19 @@ const PROVIDER_MODELS = {
     openai: [
         'gpt-4o-mini',
         'gpt-4o',
+    ],
+    gemini: [
+        'gemini-3.5-flash',
+        'gemini-3.1-flash-lite',
+        'gemini-3.1-flash-lite-preview',
+        'gemini-3.1-pro-preview',
+        'gemini-3-flash-preview',
+        'gemini-3-pro-preview',
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+        'gemini-2.5-pro',
+        'gemini-2.0-flash',
+        'gemini-2.0-flash-lite',
     ],
 };
 
@@ -158,6 +182,7 @@ function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
                 <option value="groq">Groq</option>
                 <option value="anthropic">Anthropic</option>
                 <option value="openai">OpenAI</option>
+                <option value="gemini">Google AI Studio</option>
             </select>
             <div className="et-ms-model-cell">
                 <select
@@ -223,6 +248,7 @@ const KEY_ORDER = [
     'ANTHROPIC_API_KEY',
     'OPENAI_API_KEY',
     'GROQ_API_KEY',
+    'GEMINI_API_KEY',
     'OLLAMA_BASE_URL',
 ];
 
@@ -231,6 +257,7 @@ function providerStatusFromKeys(keysData, testFailures = {}) {
         anthropic: { state: 'missing', detail: 'No API key configured.' },
         openai: { state: 'missing', detail: 'No API key configured.' },
         groq: { state: 'missing', detail: 'No API key configured.' },
+        gemini: { state: 'missing', detail: 'No API key configured.' },
         ollama: { state: 'untested', detail: 'Run Test to verify local Ollama is reachable.' },
     };
     if (!keysData) return status;
@@ -273,6 +300,7 @@ const PROVIDER_DISPLAY = {
     anthropic: 'Anthropic',
     openai: 'OpenAI',
     groq: 'Groq',
+    gemini: 'Google AI Studio',
     ollama: 'Ollama',
 };
 
@@ -295,6 +323,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult }) {
     const [testing, setTesting] = useState({});
     const [testFlash, setTestFlash] = useState({});
     const [testingAll, setTestingAll] = useState(false);
+    const [saveError, setSaveError] = useState('');
 
     const load = useCallback(async () => {
         try {
@@ -348,6 +377,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult }) {
     };
 
     const saveKey = async (keyName, value) => {
+        setSaveError('');
         const r = await fetch(`${apiBase}/api/keys/${keyName}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -362,6 +392,12 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult }) {
         await load();
     };
 
+    const handleSaveKey = (keyName, value) => {
+        saveKey(keyName, value).catch((err) => {
+            setSaveError(err?.message || 'Save failed');
+        });
+    };
+
     const clearKey = async (keyName) => {
         await fetch(`${apiBase}/api/keys/${keyName}`, { method: 'DELETE' });
         setConfirmClear(null);
@@ -374,8 +410,11 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult }) {
         <div className="et-ms-keys">
             <h3 className="et-ms-section-title">API keys</h3>
             <p className="et-ms-keys-hint et-hint">
-                Stored locally in <code className="et-ms-code">.env</code>.
+                Stored locally in <code className="et-ms-code">.env</code>. Paste a key here — no manual file edit needed.
             </p>
+            {saveError ? (
+                <p className="et-ms-keys-hint" style={{ color: 'var(--et-coral, #e07a5f)' }}>{saveError}</p>
+            ) : null}
             <div className="et-ms-keys-table">
                 <div className="et-ms-keys-header">
                     <span>Provider</span>
@@ -403,7 +442,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult }) {
                                         onChange={(e) => setDraft(e.target.value)}
                                         onKeyDown={(e) => {
                                             if (e.key === 'Enter' && draft.trim()) {
-                                                saveKey(keyName, draft).catch(() => {});
+                                                handleSaveKey(keyName, draft);
                                             }
                                             if (e.key === 'Escape') {
                                                 setEditing(null);
@@ -433,7 +472,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult }) {
                                         <GhostButton
                                             className="et-ms-keys-action"
                                             onClick={() => {
-                                                if (draft.trim()) saveKey(keyName, draft).catch(() => {});
+                                                if (draft.trim()) handleSaveKey(keyName, draft);
                                             }}
                                         >
                                             Save

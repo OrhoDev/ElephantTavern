@@ -13,14 +13,19 @@ def test_record_llm_response_writes_file(tmp_path, monkeypatch):
     monkeypatch.setenv("LLM_DEBUG_QUIET", "1")
 
     llm_debug.begin_turn_log()
-    llm_debug.record_llm_response("intent", '{"a":1}', 10, 5, "ok")
+    llm_debug.record_llm_response(
+        "intent", '{"a":1}', 10, 5, "ok", provider="gemini", model="gemini-2.5-flash"
+    )
     llm_debug.record_stage_skip("referee", "no_rules")
     entries = llm_debug.end_turn_log()
 
     assert len(entries) == 2
     assert entries[0]["stage"] == "intent"
     assert entries[0]["content"] == '{"a":1}'
+    assert entries[0]["provider"] == "gemini"
+    assert entries[0]["model"] == "gemini-2.5-flash"
     assert entries[1]["skipped"] is True
     text = log_file.read_text(encoding="utf-8")
     assert "stage=intent" in text
+    assert "route=gemini/gemini-2.5-flash" in text
     assert "SKIPPED: no_rules" in text

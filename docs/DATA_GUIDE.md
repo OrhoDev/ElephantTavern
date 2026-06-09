@@ -59,12 +59,30 @@ How to write **good** characters, worlds, techniques, and items — in **Studio*
 
 ## 3. Studio vs hand-edited JSON
 
-| Use **Studio** when… | Use **JSON** when… |
-|----------------------|---------------------|
+### What is YAML vs JSON in ElephantTavern?
+
+| Layer | Format | Notes |
+|-------|--------|--------|
+| **On disk (authoritative)** | **JSON only** | `library/characters.json`, `worlds/<id>/config.json`, `world.json`, `characters.json`, techniques/items, session SQLite exports |
+| **Engine prompts** | **YAML** | `engine/prompts/library.yaml` — kernel laws and protocols (not user content) |
+| **Studio raw editor** | **YAML or JSON** | UI label says “YAML”; paste **JSON objects** too — JSON is valid YAML 1.2. Converted via `/api/convert/yaml-to-json` before save |
+
+The runtime **never** reads your character or world folders as YAML. YAML is only a Studio convenience for bulk paste/edit.
+
+| Use **Studio** when… | Use **JSON files** when… |
+|----------------------|---------------------------|
 | Creating/editing one entity at a time | Bulk find-replace across many NPCs |
 | Uploading portraits / item icons | Pasting a large lore dump into `world.json` |
 | Linking techniques/items via search | Scripted migration or generation |
 | Analyst seed → fill fields | You already have a repo of ST cards as JSON |
+| Import `.json` SillyTavern card | Hand-authoring `worlds/<slug>/` tree |
+
+**If your data is already JSON:**
+
+1. **Character** — Studio → Character → **YAML** toggle → paste JSON → Save (or **Import** → upload `.json` card).
+2. **World lore** — Studio → World → **YAML** toggle → paste JSON object (`{ "setting": "...", "factions": "..." }`) → Save lore.
+3. **Direct** — Write/edit the `.json` files under `library/` and `worlds/<id>/` (see §2). Restart session or wait for `studio_dirty` reload.
+4. **API** — `POST /api/studio/character/save` with a JSON `character` object; `POST /api/studio/world/save` for lore chunks.
 
 **Rules for JSON editing:**
 
@@ -73,7 +91,7 @@ How to write **good** characters, worlds, techniques, and items — in **Studio*
 - Reload the session (new run or next turn after `studio_dirty`) so `StateManager` picks up disk changes.
 - Keep **IDs stable** (`kebab-case` slugs). Renaming an ID breaks links in `config.techniques`, `base_techniques`, and `inventory`.
 
-**Studio YAML mode** (Character Editor): raw edit → **Save** writes straight to disk. Use when pasting a full card; switch back to Form to verify fields parsed.
+**Studio raw mode** (Character / World editors): paste JSON or YAML → **Save** persists JSON to disk. Switch back to **Form** to verify fields parsed.
 
 ---
 
@@ -208,7 +226,7 @@ Example:
 
 - Used when **starting a session** (bootstrap chat), not every narration turn.
 - Good for opening beat; does not replace `mes_example` for ongoing voice.
-- `"quoted speech"` = dialogue; `*asterisk prose*` = action/description (any order). Do not wrap the entire message in outer quotes — the play UI colors quotes and actions separately.
+- `"quoted speech"` = dialogue; actions and description = **plain prose** (no asterisk wrappers). Do not wrap the entire message in outer quotes — the play UI colors quoted dialogue separately; optional `*asterisks*` are visual styling only.
 - `{{user}}` and `{{char}}` placeholders expand at session start (`{{user}}` needs a player name from the Character DM wizard).
 
 #### World ensemble bank (`dialogue_exchanges.jsonl`)
@@ -249,10 +267,24 @@ Example:
 
 ### World linking (characters)
 
-- **Library + stub:** character lives in `library/characters.json`; world file has `"char_id": {}`.
-- **Override:** full record in `worlds/<w>/characters.json` with `"is_override": true` for world-specific variants.
+Characters are **reusable blocks**: one canonical card in the library, linked into any number of worlds.
 
-Use overrides for “same person, different timeline” without forking the global library entry.
+| Layer | Path | Meaning |
+|-------|------|---------|
+| **Library base** | `library/characters.json` | Canonical “Maki” (or any NPC/PC card). Edit in Studio → **Standalone**. |
+| **World stub** | `worlds/<w>/characters.json` → `"maki": {}` | Linked into this world; play loads library base until you fork. |
+| **World override** | same file → full record + `"is_override": true` | World-specific fork (JJK Maki vs MHA Maki). Library base unchanged. |
+
+**Studio workflow**
+
+1. Create or import the character in **Standalone** (library).
+2. Open the target **World** → **Characters in this world** → **Link library character…**
+3. To fork for that setting only, open the character **from that world** and save — Studio writes an override, not a new library ID.
+4. **Unlink** removes the world entry only; **Delete** from Standalone removes the library card (and breaks links that depended on it).
+
+**API:** `POST /api/studio/character/link` with `{ world_id, char_key }` adds a stub without copying JSON. Personas (`type: "persona"`) cannot be linked as cast — they are player shells.
+
+Use overrides for “same person, different timeline/power scale” without duplicating the global library entry.
 
 ---
 
@@ -518,7 +550,19 @@ Everything you write has a **cost**:
 - Duplicate facts in one canonical place (technique in library, not also 2k chars on character).
 - Use **Moderate/Aggressive** token preset while testing bloated worlds.
 - Prefer library **IDs** over embedding full text on characters.
-- Romance/slice RP styles **suppress inventory** blocks — do not rely on gear prompts in those modes.
+- Romance/slice RP styles **suppress inventory** blocks when `rp_style` is `romance` or `slice` (and when `systems.inventory` is off) — do not rely on gear prompts in those modes.
+
+### RP style (`rp_style`)
+
+Set at session init (`balanced` | `romance` | `slice` | `tactical`). It is injected into the narrator `<turn_frame>` and influences defaults:
+
+| Style | Typical effect |
+|-------|----------------|
+| `balanced` | Default — mechanics + social mix. |
+| `tactical` | Emphasizes combat/mechanics in prompts. |
+| `romance` / `slice` | Softer mechanical friction; inventory prompt blocks suppressed unless you explicitly enable `systems.inventory`. |
+
+Explicit **Deployment / Setup toggles** (`systems.inventory`, `systems.techniques`, …) override style-derived defaults. The Setup UI may not expose every style yet; the API accepts `rp_style` on `/api/init`.
 
 ---
 

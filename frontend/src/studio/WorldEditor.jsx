@@ -168,39 +168,36 @@ export default function WorldEditor({
         lastTrackCount.current = trackIds.length;
     }, [trackIds.length]);
 
-    const handleLinkCharacter = async (val) => {
-        if (!val || !worldId) return;
-        const [oldWid, cid] = val.split(':');
+    const handleLinkCharacter = async (charId) => {
+        const cid = String(charId || '').trim();
+        if (!cid || !worldId) return;
         try {
-            // 1. Fetch full data from old location
-            const r = await fetch(`${base}/api/studio/character?world_id=${encodeURIComponent(oldWid)}&char_id=${encodeURIComponent(cid)}`);
-            if (!r.ok) {
-                return;
-            }
-            const d = await r.json();
-            const characterData = d.character;
-            
-            // 2. Save to current world
-            const res = await fetch(`${base}/api/studio/character/save`, {
+            const res = await fetch(`${base}/api/studio/character/link`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     world_id: worldId,
                     char_key: cid,
-                    character: characterData,
-                    persist_semantic: false,
-                    is_override: false
                 }),
             });
-            if (res.ok) {
-                // 3. Refresh
-                load();
-                onSchemaSaved?.();
-            } else {
-                console.error('Failed to link save:', res.status);
+            if (!res.ok) {
+                const txt = await res.text();
+                notify?.(txt || `Link failed (${res.status})`, 'error');
+                return;
             }
+            const d = await res.json();
+            const label = (allCharacters || []).find((c) => c.char_id === cid)?.name || cid;
+            notify?.(
+                d.status === 'already_linked'
+                    ? `${label} is already in this world`
+                    : `Linked ${label} to ${displayName || worldId}`,
+                'success',
+            );
+            load();
+            onSchemaSaved?.();
+            onDirtyChange?.(true);
         } catch (err) {
-            console.error('Failed to link character:', err);
+            notify?.(String(err?.message || err), 'error');
         }
     };
 
@@ -500,16 +497,24 @@ export default function WorldEditor({
                 {worldId ? (
                     <section className="et-studio-section">
                         <h3 className="et-studio-h3">Characters in this world</h3>
+                        <p className="et-studio-muted mb-2">
+                            Link library characters into this world. The base card stays in the library; edits here create a world-specific variant.
+                        </p>
                         <CustomSelect
                             className="mb-3"
                             value=""
-                            placeholder="Link character..."
+                            placeholder="Link library character..."
                             options={(allCharacters || [])
+                                .filter((c) => String(c.type || '').toLowerCase() !== 'persona')
                                 .filter((c) => !worldCharIds.includes(c.char_id))
-                                .map((c) => ({
-                                    label: c.name,
-                                    value: `standalone:${c.char_id}`,
-                                }))}
+                                .map((c) => {
+                                    const also = Array.isArray(c.linked_worlds) ? c.linked_worlds.filter((w) => w !== worldId) : [];
+                                    const suffix = also.length ? ` · also in ${also.join(', ')}` : '';
+                                    return {
+                                        label: `${c.name} (library${suffix})`,
+                                        value: c.char_id,
+                                    };
+                                })}
                             onChange={handleLinkCharacter}
                         />
                         <div className="et-studio-nav-scroll et-studio-nav-scroll--in-pane">
@@ -624,7 +629,7 @@ export default function WorldEditor({
                             placeholder='{"section_key": "Lore text content..."}'
                         />
                         <p className="et-hint" style={{ marginTop: '8px' }}>
-                            Keys become lore entries. Save lore YAML writes to disk.
+                            Keys become lore entries. Paste JSON or YAML — saved as JSON on disk.
                         </p>
                     </div>
                 ) : (

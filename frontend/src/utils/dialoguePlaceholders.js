@@ -22,6 +22,19 @@ export function expandDialoguePlaceholders(text, { user = '', character = '', wo
     return t;
 }
 
+function stageHeader(row) {
+    const stage = String(row?.stage || 'stage').trim();
+    const provider = String(row?.provider || '').trim();
+    const model = String(row?.model || '').trim();
+    if (row?.skipped) {
+        const reason = String(row?.reason || '').trim();
+        return `=== ${stage} (skipped${reason ? `: ${reason}` : ''}) ===`;
+    }
+    if (provider && model) return `=== ${stage} [${provider}/${model}] ===`;
+    if (provider) return `=== ${stage} [${provider}] ===`;
+    return `=== ${stage} ===`;
+}
+
 /** Build one plain-text dump of all captured LLM payloads for a turn. */
 export function collectRawModelOutput(diagnostics) {
     if (!diagnostics || typeof diagnostics !== 'object') return '';
@@ -29,13 +42,11 @@ export function collectRawModelOutput(diagnostics) {
     const stages = Array.isArray(diagnostics.llm_raw_responses) ? diagnostics.llm_raw_responses : [];
     if (stages.length) {
         for (const row of stages) {
-            const stage = String(row?.stage || 'stage').trim();
             const content = String(row?.content ?? '');
             if (content.trim()) {
-                parts.push(`=== ${stage} ===\n${content}`);
+                parts.push(`${stageHeader(row)}\n${content}`);
             } else if (row?.skipped) {
-                const reason = String(row?.reason || '').trim();
-                parts.push(`=== ${stage} (skipped${reason ? `: ${reason}` : ''}) ===`);
+                parts.push(stageHeader(row));
             }
         }
         return parts.join('\n\n');

@@ -1,6 +1,50 @@
 import { useState } from 'react';
 import { collectRawModelOutput } from '../../utils/dialoguePlaceholders';
 
+const SYSTEM_LABELS = {
+    inventory: 'Inventory',
+    techniques: 'Techniques',
+    npc_intent: 'NPC intent',
+    rules_validation: 'Rules validation',
+    analyst: 'Analyst',
+    memory: 'Memory',
+};
+
+const STAGE_LABELS = {
+    referee: 'Referee',
+    intent: 'Intent',
+    narrator: 'Narrator',
+    analyst: 'Analyst',
+};
+
+function formatSystemsSummary(diagnostics) {
+    const systems = diagnostics?.systems;
+    if (!systems || typeof systems !== 'object') return null;
+    const rows = Object.entries(SYSTEM_LABELS).map(([key, label]) => {
+        const on = systems[key] !== false;
+        return `${label}: ${on ? 'on' : 'off'}`;
+    });
+    const mode = String(diagnostics?.chat_mode || '').trim();
+    if (mode) rows.unshift(`Mode: ${mode}`);
+    return rows.join(' · ');
+}
+
+function formatStageSummary(diagnostics) {
+    const stages = diagnostics?.llm_stages;
+    if (!stages || typeof stages !== 'object') return null;
+    const skip = {
+        referee: diagnostics?.referee_skip,
+        intent: diagnostics?.intent_skip,
+        analyst: diagnostics?.analyst_skip,
+    };
+    return Object.entries(STAGE_LABELS).map(([key, label]) => {
+        const ran = stages[key] === true;
+        if (ran) return `${label}: ran`;
+        const reason = String(skip[key]?.reason || 'skipped').trim();
+        return `${label}: skipped (${reason})`;
+    }).join(' · ');
+}
+
 const PROMPT_BLOCK_LABELS = {
     context_manifest: 'Context manifest',
     world_context: 'World context',
@@ -20,17 +64,19 @@ const PROMPT_BLOCK_LABELS = {
 };
 
 export default function AnalystLogs({ diagnostics }) {
+    const [reverted, setReverted] = useState({});
+    const [reverting, setReverting] = useState({});
+
     if (!diagnostics) return <div className="analyst-logs-empty">No active diagnostics.</div>;
 
     const pipeline = diagnostics.analyst_pipeline || {};
     const agendas = diagnostics.agenda_tick || [];
     const fullRawDump = collectRawModelOutput(diagnostics);
+    const systemsSummary = formatSystemsSummary(diagnostics);
+    const stageSummary = formatStageSummary(diagnostics);
     const promptBlocks = diagnostics.prompt_blocks && typeof diagnostics.prompt_blocks === 'object'
         ? Object.entries(diagnostics.prompt_blocks).filter(([, v]) => v != null && String(v).trim())
         : [];
-
-    const [reverted, setReverted] = useState({});
-    const [reverting, setReverting] = useState({});
 
     const handleRevert = async (ext, idx) => {
         const key = `${idx}`;
@@ -109,6 +155,21 @@ export default function AnalystLogs({ diagnostics }) {
 
     return (
         <div className="analyst-logs">
+            {systemsSummary || stageSummary ? (
+                <section className="analyst-section">
+                    <header className="analyst-header">
+                        <span className="analyst-title">Pipeline</span>
+                    </header>
+                    {systemsSummary ? (
+                        <div className="analyst-muted">{systemsSummary}</div>
+                    ) : null}
+                    {stageSummary ? (
+                        <div className="analyst-muted" style={{ marginTop: systemsSummary ? '0.35rem' : 0 }}>
+                            {stageSummary}
+                        </div>
+                    ) : null}
+                </section>
+            ) : null}
             <section className="analyst-section">
                 <header className="analyst-header">
                     <span className="analyst-title">Raw model output</span>

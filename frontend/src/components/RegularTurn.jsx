@@ -225,7 +225,6 @@ export default function RegularTurn({
     portraitUrlForSpeaker,
     characters = [],
     inPlay = false,
-    isLatest = false,
     worldPortraitUrl = '',
     /** Authored world slug (jjk, dm_*, etc.). Conversation layout when not world-scoped play. */
     worldName = '',
@@ -436,7 +435,12 @@ export default function RegularTurn({
                 onBranch={onBranchTurn}
             />
         ) : null;
-        const nameRow = (label) => (
+        const userNameRow = (label) => (
+            <div className="rt-play-msg__head">
+                <div className="rt-play-msg__name">{label}</div>
+            </div>
+        );
+        const aiNameRow = (label) => (
             <div className="rt-play-msg__head">
                 <div className="rt-play-msg__name">{label}</div>
                 {timelineControls}
@@ -458,7 +462,7 @@ export default function RegularTurn({
                             />
                         </div>
                         <div className="rt-play-msg__main">
-                            {nameRow(userCharName)}
+                            {userNameRow(userCharName)}
                             <div
                                 className={`rt-play-msg__bubble rt-play-msg__bubble--user${
                                     userBubbleEditOpen ? ' rt-play-msg__bubble--user-editor' : ''
@@ -569,11 +573,7 @@ export default function RegularTurn({
                             />
                         </div>
                         <div className="rt-play-msg__main">
-                            {showUser ? (
-                                <div className="rt-play-msg__name rt-play-msg__name--ai-only">{aiHeaderName}</div>
-                            ) : (
-                                nameRow(aiHeaderName)
-                            )}
+                            {aiNameRow(aiHeaderName)}
                             <div
                                 className={`rt-play-msg__bubble rt-play-msg__bubble--ai${
                                     aiBubbleEditOpen ? ' rt-play-msg__bubble--ai-editor' : ''

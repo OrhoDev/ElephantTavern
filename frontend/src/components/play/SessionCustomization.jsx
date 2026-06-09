@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import CustomSelect from '../ui/CustomSelect';
 import GhostButton from '../ui/GhostButton';
 
@@ -41,13 +41,20 @@ export default function SessionCustomization({
     const [timeMode, setTimeMode] = useState('5');
     const [customMinutes, setCustomMinutes] = useState('5');
     const [sceneDraft, setSceneDraft] = useState(scene || '');
+    const [chapterTurnsDraft, setChapterTurnsDraft] = useState(20);
+    const [weatherDraft, setWeatherDraft] = useState('');
+    const [tempDraft, setTempDraft] = useState('');
+    const [hpColorDraft, setHpColorDraft] = useState('#e05252');
+    const [energyColorDraft, setEnergyColorDraft] = useState('#5b8af5');
     const debounceRef = useRef(null);
     const onSceneChangeRef = useRef(onSceneChange);
     const onChronoChangeRef = useRef(onChronoChange);
     const onSessionPrefsChangeRef = useRef(onSessionPrefsChange);
-    onSceneChangeRef.current = onSceneChange;
-    onChronoChangeRef.current = onChronoChange;
-    onSessionPrefsChangeRef.current = onSessionPrefsChange;
+    useLayoutEffect(() => {
+        onSceneChangeRef.current = onSceneChange;
+        onChronoChangeRef.current = onChronoChange;
+        onSessionPrefsChangeRef.current = onSessionPrefsChange;
+    });
     const hasFetchedRef = useRef(false);
 
     const loadPrefs = useCallback(() => {
@@ -121,13 +128,8 @@ export default function SessionCustomization({
 
     const p = prefs || {};
     const chapterSaved = Number(sessionPrefs?.chapter_turns ?? p.chapter_turns) || 20;
-    const [chapterTurnsDraft, setChapterTurnsDraft] = useState(chapterSaved);
-    const [weatherDraft, setWeatherDraft] = useState('');
-    const [tempDraft, setTempDraft] = useState('');
     const hpSaved = String(p.hp_color ?? sessionPrefs?.hp_color ?? '#e05252');
     const energySaved = String(p.energy_color ?? sessionPrefs?.energy_color ?? '#5b8af5');
-    const [hpColorDraft, setHpColorDraft] = useState(hpSaved);
-    const [energyColorDraft, setEnergyColorDraft] = useState(energySaved);
     const customMinutesSaved = String(p.minutes_per_turn ?? customMinutes);
 
     useEffect(() => {

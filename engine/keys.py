@@ -19,6 +19,7 @@ MANAGED_KEYS: dict[str, dict[str, str]] = {
     "ANTHROPIC_API_KEY": {"provider": "anthropic", "label": "Anthropic", "prefix": "sk-ant-"},
     "OPENAI_API_KEY": {"provider": "openai", "label": "OpenAI", "prefix": "sk-"},
     "GROQ_API_KEY": {"provider": "groq", "label": "Groq", "prefix": "gsk_"},
+    "GEMINI_API_KEY": {"provider": "gemini", "label": "Google AI Studio", "prefix": "AI"},
     "OLLAMA_BASE_URL": {"provider": "ollama", "label": "Ollama URL", "prefix": "http"},
 }
 

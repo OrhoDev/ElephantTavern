@@ -314,7 +314,10 @@ export function useChatState({ musicCallbacks } = {}) {
 
     // ── Public action: Load a session ──────────────────────────
 
-    const loadSession = useCallback(async (sid, { setIsSetup, setNavActiveView, setMusicPlaybackActive, setWorldName, setUserChar, setUserCharLabel, setSessionLabel, setWorldConfig } = {}) => {
+    const loadSession = useCallback(async (sid, {
+        setIsSetup, setNavActiveView, setMusicPlaybackActive, setWorldName, setUserChar, setUserCharLabel,
+        setSessionLabel, setWorldConfig, setSessionSystems, setUseInventory,
+    } = {}) => {
         setLoading(true);
         try {
             const res = await fetch(`${API_BASE}/api/load`, {
@@ -337,6 +340,12 @@ export function useChatState({ musicCallbacks } = {}) {
                 if (data.chrono) setChronoState(data.chrono);
                 if (data.session_prefs) setSessionPrefs(data.session_prefs);
                 if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
+                if (data.systems && typeof data.systems === 'object') {
+                    setSessionSystems?.(data.systems);
+                    if (typeof data.systems.inventory === 'boolean') {
+                        setUseInventory?.(data.systems.inventory);
+                    }
+                }
                 if (data.config) setWorldConfig?.(data.config);
                 setWorldName?.(data.metadata?.world || 'jjk');
                 setChatMode(String(data.metadata?.chat_mode || '').trim());
@@ -365,9 +374,10 @@ export function useChatState({ musicCallbacks } = {}) {
 
     const performInit = useCallback(async (e, overrides = {}, {
         worldName, userChar, setupScene, npcList, playMode,
-        sessionLabel, tokenEconomyPreset, rpStyle, useInventory, roster,
+        sessionLabel, tokenEconomyPreset, rpStyle, useInventory, sessionSystems, roster,
         setIsSetup, setSetupRoute, setNavActiveView, setMusicPlaybackActive,
         setWorldName, setUserChar, setUserCharLabel, setSessionLabel, setWorldConfig, setInitError,
+        setSessionSystems, setUseInventory,
     } = {}) => {
         if (e?.preventDefault) e.preventDefault();
         setInitError?.('');
@@ -394,6 +404,13 @@ export function useChatState({ musicCallbacks } = {}) {
 
         setLoading(true);
         let entered = false;
+        const systemsPayload = {
+            ...(sessionSystems && typeof sessionSystems === 'object' ? sessionSystems : {}),
+            ...(overrides.systems && typeof overrides.systems === 'object' ? overrides.systems : {}),
+        };
+        if (typeof useInventory === 'boolean') {
+            systemsPayload.inventory = useInventory;
+        }
         try {
             const res = await fetch(`${API_BASE}/api/init`, {
                 method: 'POST',
@@ -408,6 +425,7 @@ export function useChatState({ musicCallbacks } = {}) {
                     token_economy_preset: tokenEconomyPreset && tokenEconomyPreset !== 'off' ? tokenEconomyPreset : null,
                     rp_style: rpStyle,
                     use_inventory: useInventory,
+                    ...(Object.keys(systemsPayload).length ? { systems: systemsPayload } : {}),
                     ...(overrides.persona_only ? { persona_only: true } : {}),
                     ...(overrides.persona_id ? { persona_id: overrides.persona_id } : {}),
                     ...(overrides.user_character_label
@@ -429,6 +447,12 @@ export function useChatState({ musicCallbacks } = {}) {
                 else setWorldState('');
                 setChronoState(d.chrono || null);
                 if (d.session_prefs) setSessionPrefs(d.session_prefs);
+                if (d.systems && typeof d.systems === 'object') {
+                    setSessionSystems?.(d.systems);
+                    if (typeof d.systems.inventory === 'boolean') {
+                        setUseInventory?.(d.systems.inventory);
+                    }
+                }
                 if (d.session_id) {
                     setSessionId(d.session_id);
                     try {

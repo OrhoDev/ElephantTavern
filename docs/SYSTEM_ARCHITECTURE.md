@@ -75,7 +75,7 @@ ElephantTavern separates two concerns:
 | `engine/dialogue_bank.py` | Ensemble dialogue JSONL selection |
 | `engine/hard_rules.py` | Referee prompt + verdict parsing |
 | `engine/prompt_budget.py` | Waterfall char allocation (partially integrated) |
-| `engine/message_format.py` | RP markup block (`"dialogue"` vs `*action*`) |
+| `engine/message_format.py` | RP markup block (`"dialogue"` vs plain prose) |
 | `engine/session_store.py` | Saved chat sessions (turn log, metadata) |
 | `engine/dm_sandbox.py` | Per-chat Character DM sandbox worlds |
 | `frontend/src/hooks/useChatState.jsx` | Client turn/init/session state |
@@ -227,7 +227,7 @@ For each task, ordered assignments (provider + model + temperature + max_tokens)
 **Provider availability:**
 
 - `groq` — `GROQ_API_KEY` or session `api_key` override
-- `anthropic` / `openai` — env keys
+- `anthropic` / `openai` / `gemini` — env keys (`GEMINI_API_KEY` for Google AI Studio)
 - `ollama` — probes `OLLAMA_BASE_URL/api/tags` (15s cache)
 
 **Session overrides** (`context["inference"]`):
@@ -242,16 +242,31 @@ For each task, ordered assignments (provider + model + temperature + max_tokens)
 - OpenAI adapter has no streaming implementation.
 - Legacy `get_engine(context)` returns `engine_groq.ask` but pipeline uses `llm_ask` router, not `tc.ask`.
 
+### Session systems toggles (`context["systems"]`)
+
+Set at **`POST /api/init`** via `systems` (Setup advanced panel or Deployment checkboxes). Persisted in saves and restored on **`POST /api/load`**.
+
+| Key | When `false`, pipeline skips |
+|-----|------------------------------|
+| `rules_validation` | Referee LLM (`systems_rules_validation_off`) |
+| `npc_intent` | Intent LLM (`systems_npc_intent_off`) |
+| `analyst` | Post-turn analyst (`systems_analyst_off`) |
+| `memory` | Memory retrieval + analyst persistence |
+
+**Character DM** defaults these off for mechanics (`inventory`, `techniques`, `npc_intent`, `rules_validation`) unless the init request sends explicit `systems` overrides.
+
+Turn **diagnostics** include `systems`, `llm_stages`, per-stage skip reasons, and `provider/model` on each LLM call in `llm_raw_responses`.
+
 ### Per-turn LLM call sequence (typical)
 
-1. **Referee** — small model, temp 0
-2. **Intent** — medium model, temp ~0.15
+1. **Referee** — small model, temp 0 (skipped when `rules_validation` off or fast-path dialogue)
+2. **Intent** — medium model, temp ~0.15 (skipped when `npc_intent` off)
 3. **Narrator** — large model, temp ~0.35, largest prompt
-4. **Analyst** (post-turn) — 1–3 calls on `analyst` route
+4. **Analyst** (post-turn) — 1–3 calls on `analyst` route (skipped on pure-dialogue fast path or `analyst` off)
 
 ### Streaming
 
-`llm_router.ask_stream` supports Groq, Ollama, Anthropic. **`/api/turn` returns full JSON** after pipeline completes; frontend does not consume SSE today.
+`llm_router.ask_stream` supports Groq, Ollama, Anthropic, Gemini. **`/api/turn` returns full JSON** after pipeline completes; frontend does not consume SSE today.
 
 ---
 

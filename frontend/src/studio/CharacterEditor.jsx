@@ -428,12 +428,53 @@ export default function CharacterEditor({
         setSaveState('saving');
         try {
             const { key, body } = buildPayload();
+            const saveKey = isNew ? key : charId;
+
+            if (isNew && !isPersona && effectiveWorld !== 'standalone') {
+                const libRes = await fetch(`${base}/api/studio/character/save`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        world_id: 'standalone',
+                        char_key: saveKey,
+                        character: body,
+                        persist_semantic: true,
+                        is_override: false,
+                    }),
+                });
+                if (!libRes.ok) {
+                    const t = await libRes.text();
+                    setSaveState(`err:${t}`);
+                    return false;
+                }
+                const linkRes = await fetch(`${base}/api/studio/character/link`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        world_id: effectiveWorld,
+                        char_key: saveKey,
+                    }),
+                });
+                if (!linkRes.ok) {
+                    const t = await linkRes.text();
+                    setSaveState(`err:${t}`);
+                    return false;
+                }
+                setSaveState('ok');
+                setBaselineSnap(currentSnap);
+                onDirtyChange?.(false);
+                onSaved?.({ worldId: effectiveWorld, charKey: saveKey, isNew: true });
+                notify(`Character saved to library and linked to ${effectiveWorld}`, 'success');
+                setTimeout(() => setSaveState(''), 2000);
+                return true;
+            }
+
             const res = await fetch(`${base}/api/studio/character/save`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     world_id: effectiveWorld,
-                    char_key: isNew ? key : charId,
+                    char_key: saveKey,
                     character: body,
                     persist_semantic: true,
                     is_override: effectiveWorld !== 'standalone',
@@ -447,7 +488,7 @@ export default function CharacterEditor({
             setSaveState('ok');
             setBaselineSnap(currentSnap);
             onDirtyChange?.(false);
-            onSaved?.({ worldId: effectiveWorld, charKey: key, isNew });
+            onSaved?.({ worldId: effectiveWorld, charKey: saveKey, isNew });
             notify(
                 isPersona ? 'Persona saved' : isNew ? 'Character created' : 'Character saved',
                 'success',
@@ -560,38 +601,55 @@ export default function CharacterEditor({
         setJsonErr('');
         setSaveState('saving');
         try {
-            let key = charId;
-            if (isNew) {
-                const r = await fetch(`${base}/api/convert/yaml-to-json`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ yaml_string: jsonText })
-                });
-                if (!r.ok) throw new Error(await r.text());
-                const d = await r.json();
-                if (!d.json_data.name) throw new Error('YAML must include a "name" field');
-                key = slugify(d.json_data.name);
-            }
-            const res = await fetch(`${base}/api/studio/character/save`, {
+            const r = await fetch(`${base}/api/convert/yaml-to-json`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    world_id: effectiveWorld,
-                    char_key: key,
-                    character: jsonText,
-                    persist_semantic: true,
-                    is_override: effectiveWorld !== 'standalone',
-                }),
+                body: JSON.stringify({ yaml_string: jsonText }),
             });
-            if (!res.ok) {
-                const t = await res.text();
-                setSaveState(`err:${t}`);
-                return;
+            if (!r.ok) throw new Error(await r.text());
+            const d = await r.json();
+            const parsed = d.json_data;
+            if (!parsed?.name) throw new Error('Paste must include a "name" field (JSON or YAML object).');
+            const saveKey = isNew ? slugify(parsed.name) : charId;
+
+            if (isNew && !isPersona && effectiveWorld !== 'standalone') {
+                const libRes = await fetch(`${base}/api/studio/character/save`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        world_id: 'standalone',
+                        char_key: saveKey,
+                        character: parsed,
+                        persist_semantic: true,
+                        is_override: false,
+                    }),
+                });
+                if (!libRes.ok) throw new Error(await libRes.text());
+                const linkRes = await fetch(`${base}/api/studio/character/link`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ world_id: effectiveWorld, char_key: saveKey }),
+                });
+                if (!linkRes.ok) throw new Error(await linkRes.text());
+            } else {
+                const res = await fetch(`${base}/api/studio/character/save`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        world_id: effectiveWorld,
+                        char_key: saveKey,
+                        character: parsed,
+                        persist_semantic: true,
+                        is_override: effectiveWorld !== 'standalone',
+                    }),
+                });
+                if (!res.ok) throw new Error(await res.text());
             }
+
             setSaveState('ok');
             setBaselineSnap(currentSnap);
             onDirtyChange?.(false);
-            onSaved?.({ worldId: effectiveWorld, charKey: key, isNew });
+            onSaved?.({ worldId: effectiveWorld, charKey: saveKey, isNew });
             notify(
                 isPersona ? 'Persona saved' : isNew ? 'Character created' : 'Character saved',
                 'success',
@@ -607,7 +665,7 @@ export default function CharacterEditor({
             <div className="et-studio-editor__col et-studio-editor__col--seed">
                 {effectiveWorld !== 'standalone' && (
                     <div style={{ background: 'var(--accent)', color: 'var(--accent-text)', padding: '12px', borderRadius: 'var(--radius)', marginBottom: '16px', fontSize: '12px', fontWeight: '500' }}>
-                        You are editing this character for <strong>{effectiveWorld}</strong>. These changes will only take place in the {effectiveWorld} world.
+                        Editing the <strong>{effectiveWorld}</strong> variant. The library base card is unchanged — link this character into other worlds from the World editor.
                     </div>
                 )}
                 <NarrativeSeed
@@ -721,7 +779,7 @@ export default function CharacterEditor({
                             onChange={(e) => { setJsonText(e.target.value); setJsonErr(''); }}
                             rows={28}
                             spellCheck={false}
-                            placeholder="Paste character YAML here..."
+                            placeholder="Paste character JSON or YAML here..."
                         />
                         <p className="et-hint" style={{ marginTop: '8px' }}>
                             Form parses YAML back into fields. Save writes as-is.
@@ -804,7 +862,7 @@ export default function CharacterEditor({
                         onChange={(e) => setChar((c) => ({ ...c, first_message: e.target.value }))}
                     />
                     <span className="et-studio-field__hint et-hint">
-                        &quot;Quotes&quot; = speech, *asterisks* = action/description. {'{{user}}'} expands to the player&apos;s name at session start.
+                        &quot;Quotes&quot; = speech; actions are plain prose (no *asterisk* wrappers). {'{{user}}'} expands to the player&apos;s name at session start.
                     </span>
                 </label>
                 <label className="et-studio-field">

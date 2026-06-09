@@ -18,7 +18,11 @@ from engine.card_ingestor import (
     map_card_to_engine_character,
 )
 from engine.card_parser import CardParseError, PNG_SIGNATURE, read_character_card_png
-from engine.studio.library_manager import library_characters_path, save_studio_character
+from engine.studio.library_manager import (
+    library_characters_path,
+    link_character_to_world,
+    save_studio_character,
+)
 from engine.studio.media_manager import library_portraits_dir, portrait_dir, remove_existing_portrait_variants
 from engine.text_format import normalize_opening_message
 
@@ -135,7 +139,10 @@ def import_character_to_db(
     if rr is not None:
         merged["import_review_recommended"] = bool(rr)
 
-    save_studio_character(world_id, char_key, merged, is_override=is_world_scoped)
+    wid = (world_id or "standalone").strip().lower() or "standalone"
+    save_studio_character("standalone", char_key, merged, is_override=False)
+    if is_world_scoped and wid != "standalone":
+        link_character_to_world(wid, char_key)
 
     nm = str(merged.get("name") or character_data.get("name") or "").strip()
     eid = 0

@@ -14,12 +14,32 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Optional
+from contextvars import ContextVar
+from typing import Any, Optional
 
 from engine.keys import get_key, ollama_url
 from engine.model_config import ModelAssignment, get_routing_config
 
 logger = logging.getLogger(__name__)
+
+_last_llm_route: ContextVar[Optional[dict[str, str]]] = ContextVar(
+    "last_llm_route", default=None
+)
+
+
+def _resolved_model(assignment: ModelAssignment, kwargs: dict) -> str:
+    override = str(kwargs.get("model") or "").strip()
+    return override or assignment.model
+
+
+def get_last_llm_route() -> Optional[dict[str, str]]:
+    """Provider/model used by the most recent successful routed LLM call in this context."""
+    route = _last_llm_route.get()
+    return dict(route) if route else None
+
+
+def _set_last_llm_route(provider: str, model: str) -> None:
+    _last_llm_route.set({"provider": provider, "model": model})
 
 # Cached Ollama reachability — avoid hammering /api/tags on every sub-call.
 _OLLAMA_PROBE_AT: float = 0.0
@@ -73,6 +93,8 @@ def _provider_available(provider: str, kwargs: dict) -> bool:
         return bool(get_key("ANTHROPIC_API_KEY"))
     if provider == "openai":
         return bool(get_key("OPENAI_API_KEY"))
+    if provider == "gemini":
+        return bool(get_key("GEMINI_API_KEY"))
     if provider == "ollama":
         return _ollama_available()
     return False
@@ -124,6 +146,10 @@ def _call_provider_sync(
         from engine.engine_openai import ask as _ask
         return _ask(prompt, system, **call_kwargs)
 
+    if provider == "gemini":
+        from engine.engine_gemini import ask as _ask
+        return _ask(prompt, system, **call_kwargs)
+
     raise ValueError(f"Unknown provider: {provider!r}")
 
 
@@ -166,15 +192,29 @@ def ask_sync(
                 raise RuntimeError(
                     (content or "(empty response)")[:240],
                 )
+            resolved_model = _resolved_model(assignment, kwargs)
             if skipped:
                 logger.info(
-                    f"[llm_router] task='{task}' using {assignment.provider}/{assignment.model} "
+                    f"[llm_router] task='{task}' using {assignment.provider}/{resolved_model} "
                     f"(skipped: {', '.join(skipped)})"
                 )
+            else:
+                logger.info(
+                    f"[llm_router] task='{task}' using {assignment.provider}/{resolved_model}"
+                )
+            _set_last_llm_route(assignment.provider, resolved_model)
             try:
                 from engine.llm_debug import record_llm_response
 
-                record_llm_response(task, content, p, c, status)
+                record_llm_response(
+                    task,
+                    content,
+                    p,
+                    c,
+                    status,
+                    provider=assignment.provider,
+                    model=resolved_model,
+                )
             except Exception:
                 pass
             return content, p, c, status
@@ -237,7 +277,10 @@ async def _call_provider_stream(assignment, prompt, system, **kwargs):
     if provider == "anthropic":
         from engine.engine_anthropic import ask_stream as _ask_stream
         return _ask_stream(prompt, system, **call_kwargs)
-    
+    if provider == "gemini":
+        from engine.engine_gemini import ask_stream as _ask_stream
+        return _ask_stream(prompt, system, **call_kwargs)
+
     # Fallback to sync wrapper
     async def _fallback_stream():
         yield f"API Error: stream not supported for provider '{provider}'"
@@ -271,6 +314,11 @@ async def ask_stream(
             stream = await _call_provider_stream(assignment, prompt, system, **kwargs)
             async for chunk in stream:
                 yield chunk
+            resolved_model = _resolved_model(assignment, kwargs)
+            _set_last_llm_route(assignment.provider, resolved_model)
+            logger.info(
+                f"[llm_router] task='{task}' using {assignment.provider}/{resolved_model} (stream)"
+            )
             return
         except Exception as e:
             last_error = e

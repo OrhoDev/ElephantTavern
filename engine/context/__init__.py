@@ -1730,7 +1730,7 @@ FORBIDDEN TO ACT/SPEAK: {user_cn}
 4. If damage is 0, DO NOT output a /damage command.
 5. Follow CONTRAST_RULES in style_constraints — physical evidence over abstract clichés.
 6. Style intent: {style_hint}
-7. In <narration>, "..." is dialogue; *asterisk prose* or plain text is non-dialogue (see <message_format>).
+7. In <narration>, "..." is dialogue; plain prose is everything else — no *asterisk* action wrappers (see <message_format>).
 8. {length_hint}
 {kinetic_directive}
 Start immediately with <analysis>.

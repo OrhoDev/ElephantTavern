@@ -197,10 +197,10 @@ export default function PlayChatChrome({
     onSceneChange,
     onChronoChange,
     onSessionPrefsChange,
-    playMode,
-    tokenEconomyPreset,
+    playMode: _playMode,
+    tokenEconomyPreset: _tokenEconomyPreset,
     setTokenEconomyPreset: _setTokenEconomyPreset,
-    setPlayTopTab,
+    setPlayTopTab: _setPlayTopTab,
     /** Last engine diagnostics (prompt_blocks ≈ injected prompt sections). */
     diagnostics = null,
     leftWingOpen,

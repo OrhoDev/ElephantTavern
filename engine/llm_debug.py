@@ -54,14 +54,27 @@ def record_stage_skip(stage: str, reason: str) -> None:
         print(f"\n[LLM:{stage}] (skipped) {reason}\n")
 
 
+def _route_note(provider: str = "", model: str = "") -> str:
+    p = str(provider or "").strip()
+    m = str(model or "").strip()
+    if p and m:
+        return f"route={p}/{m}"
+    if p:
+        return f"route={p}"
+    return ""
+
+
 def record_llm_response(
     stage: str,
     content: str,
     prompt_tokens: int,
     completion_tokens: int,
     status: str = "",
+    *,
+    provider: str = "",
+    model: str = "",
 ) -> None:
-    """Log one LLM completion (raw text + token counts)."""
+    """Log one LLM completion (raw text + token counts + route when known)."""
     text = content if content is not None else ""
     entry = {
         "stage": stage,
@@ -70,15 +83,29 @@ def record_llm_response(
         "prompt_tokens": int(prompt_tokens or 0),
         "completion_tokens": int(completion_tokens or 0),
         "status": status or "",
+        "provider": str(provider or "").strip(),
+        "model": str(model or "").strip(),
     }
     buf = _turn_buffer.get()
     if buf is not None:
         buf.append(entry)
-    _write_file(stage, text, prompt_tokens, completion_tokens, status)
+    route_note = _route_note(provider, model)
+    _write_file(
+        stage,
+        text,
+        prompt_tokens,
+        completion_tokens,
+        status,
+        note=route_note,
+    )
     if not os.environ.get("LLM_DEBUG_QUIET"):
         border = "=" * 56
+        route_label = f" {provider}/{model}" if provider and model else ""
         print(f"\n{border}")
-        print(f"[LLM:{stage}] {prompt_tokens}P / {completion_tokens}C  status={status or 'ok'}")
+        print(
+            f"[LLM:{stage}{route_label}] {prompt_tokens}P / {completion_tokens}C  "
+            f"status={status or 'ok'}"
+        )
         print(border)
         print(text if text.strip() else "(empty response)")
         print(f"{border}\n")

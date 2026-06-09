@@ -13,7 +13,7 @@ from typing import Literal, Optional
 
 logger = logging.getLogger(__name__)
 
-Provider = Literal["anthropic", "openai", "groq", "ollama"]
+Provider = Literal["anthropic", "openai", "groq", "gemini", "ollama"]
 
 TASKS = Literal[
     "classifier",   # binary state-relevance check
@@ -82,18 +82,21 @@ DEFAULT_ROUTING: dict[str, FallbackChain] = {
     "narrator": FallbackChain([
         ModelAssignment("anthropic", "claude-sonnet-4-6", max_tokens=1000, temperature=0.8),
         ModelAssignment("openai", "gpt-4o", max_tokens=1000, temperature=0.8),
+        ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=1000, temperature=0.8),
         ModelAssignment("groq", "llama-3.3-70b-versatile", max_tokens=1000, temperature=0.8),
         ModelAssignment("ollama", "llama3.1:8b", max_tokens=1000, temperature=0.8),
     ]),
 
     "architect": FallbackChain([
         ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=800, temperature=0.3),
+        ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=800, temperature=0.3),
         ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=800, temperature=0.3),
         ModelAssignment("ollama", "llama3.1:8b", max_tokens=800, temperature=0.3),
     ]),
 
     "summarizer": FallbackChain([
         ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=400, temperature=0.3),
+        ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=400, temperature=0.3),
         ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=400, temperature=0.3),
         ModelAssignment("ollama", "llama3.1:8b", max_tokens=400, temperature=0.3),
     ]),

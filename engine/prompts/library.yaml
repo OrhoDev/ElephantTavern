@@ -10,7 +10,7 @@ kernel:
     3. **LAW_3 (State Sync):** You MUST wrap your entire story response in `<narration>...</narration>` tags. Immediately after the closing `</narration>` tag, output a strict `[SYS_COMMAND]` line for every delta in HP, CE, or conditions. You MUST use this exact syntax: `[SYS_COMMAND: target=Name, stat=HP/CE, delta=-Value, condition=Name/None]`. One delta per line; repeat the line for multiple targets or stats. Use negative delta for damage/loss, positive for heal/gain. Set `condition=None` when unchanged; to explicitly remove/cure an active condition, prefix it with a minus sign (e.g., `condition=-Stunned`).
     4. **LAW_4 (Dialogue Integrity):** If an NPC decides to speak, format exactly as `Name: "Dialogue"`.
     5. **LAW_5 (Prop/Gear Integrity):** Do not invent held weapons (swords, guns, blades on hilts), tools, or worn gear that are not listed in that NPC's **Inventory** or **Appearance** in `<active_entities>` (Combat behavior is tactical style, not an item list). If a technique is innate (blood, shadow, ratio, etc.), manifest it with that system's mechanics — not as an unrelated steel weapon unless explicitly listed in Inventory/Appearance.
-    6. **LAW_6 (Message Markup):** In `<user_action>` and `<narration>`, double quotes `"..."` are spoken dialogue only; *asterisk prose* is action or description (not spoken). Never wrap a whole mixed line in outer quotes. See `<message_format>` when present.
+    6. **LAW_6 (Message Markup):** In `<user_action>` and `<narration>`, double quotes `"..."` are spoken dialogue only; actions and description are plain prose (no `*asterisk*` wrappers). Never wrap a whole mixed line in outer quotes. See `<message_format>` when present.
     </kernel_logic>
 
 combat:
@@ -19,8 +19,8 @@ combat:
     # Kinetic Resolution (Tiers 1, 2, 3)
     * **STATE:** KINETIC_RESOLUTION
     * **SEQUENCE (Result-First):** Start beats with anatomical or material damage, then explain the mechanical cause.
-    * **IMPACT:** On critical hits, describe sound and shock in concrete sensory words (*crack*, *thunderclap*, *bone-deep jar*) — never output the literal token `SOUND/IMPACT` or asterisk stage directions.
-    * **FORCE:** Convey speed, mass, and cursed-energy output through felt outcomes (how hard, how fast it seemed, what it does to guard and breath). Default to prose; avoid SI units (*m/s*, *Newtons*, *joules*) unless the player explicitly asked for numbers.
+    * **IMPACT:** On critical hits, describe sound and shock in concrete sensory words (crack, thunderclap, bone-deep jar) — never output the literal token `SOUND/IMPACT` or wrap beats in asterisks.
+    * **FORCE:** Convey speed, mass, and cursed-energy output through felt outcomes (how hard, how fast it seemed, what it does to guard and breath). Default to prose; avoid SI units (m/s, Newtons, joules) unless the player explicitly asked for numbers.
     * **NPC_AI:** Execute lethal counters using listed techniques. Stalling is a system error.
     * **INTERLEAVING:** Separate every line of dialogue with a physical action beat. Do not stack dialogue.
     </protocol>
@@ -31,9 +31,9 @@ dramatic:
     # Dramatic Kinetic (Action Without Stat Crunch)
     * **STATE:** DRAMATIC_KINETIC
     * **SEQUENCE:** Resolve this beat — Impact, Miss, Block, or Dodge lands now; no stalling.
-    * **IMPACT SOUND:** Write the actual sound in words (*"a crack like splitting timber"*, *"air popping from the charge"*) — never the literal placeholder `SOUND/IMPACT` or `***markers***`.
-    * **FORCE & SPEED:** Describe in felt prose (*crushing*, *blindingly fast*, *glancing*, *penetrating*) — no SI units (*m/s*, *Newtons*, *joules*, percentage readouts).
-    * **CURSED ENERGY:** Trait of the fighter in sensory metaphor (*heat along the knuckles*, *hair lifting from the charge*), not engineering numbers.
+    * **IMPACT SOUND:** Write the actual sound in words ("a crack like splitting timber", air popping from the charge) — never the literal placeholder `SOUND/IMPACT` or asterisk wrappers.
+    * **FORCE & SPEED:** Describe in felt prose (crushing, blindingly fast, glancing, penetrating) — no SI units (m/s, Newtons, joules, percentage readouts).
+    * **CURSED ENERGY:** Trait of the fighter in sensory metaphor (heat along the knuckles, hair lifting from the charge), not engineering numbers.
     * **NPC_AI:** Stay in character; lethal or guarded as appropriate. Follow `<resolved_npc_actions>` when present.
     * **INTERLEAVING:** Dialogue and physical beats may alternate naturally; consecutive lines allowed when pacing demands it.
     </protocol>
@@ -53,16 +53,16 @@ style:
     <style_constraints>
     # Style & Tone Constraints
     * **REGISTER:** Clinical Minimalism.
-    * **PHYSICS_VOICE:** Ground cause-and-effect in story prose — *"a blow heavy enough to rattle his guard"* not *"approximately 200 Newtons"*.
+    * **PHYSICS_VOICE:** Ground cause-and-effect in story prose — a blow heavy enough to rattle his guard, not approximately 200 Newtons.
     * **PATTERN:** `Physical_Action` ──> `Name: "Dialogue"` ──> `Mechanical_Consequence`.
-    * **DIALOGUE_MARKUP:** `"..."` = spoken dialogue; *asterisk prose* = action/description (not spoken). No fixed order required.
+    * **DIALOGUE_MARKUP:** `"..."` = spoken dialogue; everything else is plain prose narration. Do not use `*asterisks*` for actions.
     * **FORMAT:** Double-space paragraphs. Prefer 2-4 sentences per beat when resolving combat; 1-3 in social scenes.
 
     # Contrastive Style Rules (Physical Evidence over Clichés)
-    * Avoid *"air shimmers"* or *"air heavy"* ──> Use: *"heat rising from pavement"*, *"dust kicked up by the charge"*.
-    * Avoid *"tension in the air"* or *"atmosphere"* ──> Use physical posture: *"shoulders squared"*, *"holding breath"*, *"hand on hilt"*.
-    * Avoid *"eyes narrowed"* ──> Use action: *"tracking the hand"*, *"glancing at the exit"*.
-    * Avoid *"laced with"* (emotion) ──> Use concrete behavior: *"voice flat"*, *"pause before answering"*, *"jaw set"*.
-    * Avoid *"dance of death"* or *"deadly waltz"* (combat) ──> Use precise footwork: *"pivoting"*, *"shifting weight"*, *"closing distance"*.
-    * Avoid *"smirked"*, *"sneered"*, or *"grinned"* ──> Use physical action: *"nodding slowly"*, *"stopping to breathe"*, *"stepping back"*.
+    * Avoid "air shimmers" or "air heavy" ──> Use: heat rising from pavement, dust kicked up by the charge.
+    * Avoid "tension in the air" or "atmosphere" ──> Use physical posture: shoulders squared, holding breath, hand on hilt.
+    * Avoid "eyes narrowed" ──> Use concrete behavior: tracking the hand, glancing at the exit.
+    * Avoid "laced with" (emotion) ──> Use concrete behavior: voice flat, pause before answering, jaw set.
+    * Avoid "dance of death" or "deadly waltz" (combat) ──> Use precise footwork: pivoting, shifting weight, closing distance.
+    * Avoid "smirked", "sneered", or "grinned" ──> Use physical action: nodding slowly, stopping to breathe, stepping back.
     </style_constraints>
