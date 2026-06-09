@@ -24,7 +24,6 @@ import CustomSelect from '../ui/CustomSelect';
 import InteractiveItem from '../ui/InteractiveItem';
 import { Icons } from '../ui/Icons';
 import { SPRING_SNAPPY } from '../../springs';
-import { buildMemoryFacts, factsAsTriples } from '../../utils/memoryFacts';
 import { characterMatchesUserToken } from '../../utils/userDisplayName';
 
 const API_BASE = 'http://127.0.0.1:8000';
@@ -171,7 +170,6 @@ export default function PlayChatChrome({
     turnCount,
     patchCharacter,
     directStatEdit,
-    setDirectStatEdit,
     fontMode,
     setFontMode,
     viewMode,
@@ -344,31 +342,6 @@ export default function PlayChatChrome({
         () => (characters || []).filter((c) => !characterMatchesUserToken(c, userChar)),
         [characters, userChar],
     );
-    const memoryFacts = useMemo(
-        () => buildMemoryFacts({ worldState, eventLog, characters }),
-        [worldState, eventLog, characters],
-    );
-    const blockTriples = useMemo(() => {
-        const pb = diagnostics?.prompt_blocks;
-        if (!pb || typeof pb !== 'object') return [];
-        return Object.entries(pb)
-            .filter(([, v]) => v != null && String(v).trim())
-            .map(([k, v]) => ({
-                id: `diag-pb-${k}`,
-                subj: String(k).replace(/_/g, ' '),
-                pred: '§',
-                obj: String(v).trim().split('\n')[0].slice(0, 240),
-            }));
-    }, [diagnostics]);
-
-    const triples = useMemo(() => [...blockTriples, ...factsAsTriples(memoryFacts)], [blockTriples, memoryFacts]);
-    const pulseRef = useRef(null);
-    useEffect(() => {
-        const el = pulseRef.current;
-        if (!el) return;
-        el.scrollTop = el.scrollHeight;
-    }, [triples.length, rightWingTab, rightWingOpen]);
-
     const SAMPLING_DEFAULTS = {
         narration_temperature: 0.35,
         decision_temperature: 0.15,
@@ -434,16 +407,6 @@ export default function PlayChatChrome({
         const keys = ['narration_temperature', 'decision_temperature', 'failure_temperature', 'top_p'];
         return keys.some((k) => Number(prefsDraft[k]) !== Number(prefsSaved[k]));
     }, [prefsDraft, prefsSaved]);
-
-    const toggleDirectOverrides = useCallback(() => {
-        const next = !directStatEdit;
-        try {
-            localStorage.setItem('ET_ADV_DIRECT_STATS', next ? '1' : '0');
-        } catch {
-            // ignore localStorage failures
-        }
-        setDirectStatEdit?.(next);
-    }, [directStatEdit, setDirectStatEdit]);
 
     const patchPrefsDraft = useCallback((patch) => {
         setPrefsDraft((prev) => ({ ...prev, ...patch }));
@@ -942,39 +905,6 @@ export default function PlayChatChrome({
                                         sessionPrefs={sessionPrefs}
                                         placement="footer"
                                     />
-                                    <div className="wing-subhead wing-subhead--sp">State overrides</div>
-                                    <div className="wing-routing-summary" aria-label="State override controls">
-                                        <div className="wing-routing-row">
-                                            <span className="wing-routing-task">Direct stat editing</span>
-                                            <span className="wing-routing-model font-mono">
-                                                {directStatEdit ? 'ENABLED' : 'DISABLED'}
-                                            </span>
-                                        </div>
-                                        <div className="wing-routing-row" style={{ marginTop: 8 }}>
-                                            <GhostButton
-                                                type="button"
-                                                className="wing-linkish"
-                                                onClick={toggleDirectOverrides}
-                                            >
-                                                {directStatEdit ? 'Disable direct overrides' : 'Enable direct overrides'}
-                                            </GhostButton>
-                                        </div>
-                                        <div className="wing-routing-row" style={{ marginTop: 4 }}>
-                                            <GhostButton
-                                                type="button"
-                                                className="wing-linkish"
-                                                onClick={() => {
-                                                    setRightWingTab('memory');
-                                                    setRightWingOpen(true);
-                                                }}
-                                            >
-                                                Open diagnostics + analyst reverts
-                                            </GhostButton>
-                                        </div>
-                                        <p className="wing-muted" style={{ marginTop: 8 }}>
-                                            Use this before sending your next message whenever extracted state looks wrong.
-                                        </p>
-                                    </div>
                                 </>
                             )}
                             {rightWingTab === 'memory' && (

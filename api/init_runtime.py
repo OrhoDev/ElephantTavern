@@ -204,12 +204,20 @@ def _derive_bootstrap_messages(
     from engine.authoring import expand_dialogue_placeholders
 
     out = {"world_intro": "", "character_first_message": "", "character_first_speaker": ""}
+    user_name = str(user_display_name or "").strip() or "the user"
+    world_slug = str(getattr(state, "world_name", "") or "").strip()
+
     try:
         if not standalone_mode:
             wr = getattr(state, "world_rules", {}) or {}
             wi = str(wr.get("intro_message") or "").strip()
             if wi:
-                out["world_intro"] = wi
+                out["world_intro"] = expand_dialogue_placeholders(
+                    wi,
+                    user=user_name,
+                    character_name="",
+                    world=world_slug,
+                )
     except Exception:
         pass
 
@@ -219,8 +227,6 @@ def _derive_bootstrap_messages(
             char_name = str(
                 target_seed.get("name") or target_seed.get("character_id") or "Character"
             ).strip()
-            user_name = str(user_display_name or "").strip() or "the user"
-            world_slug = str(getattr(state, "world_name", "") or "").strip()
             first = expand_dialogue_placeholders(
                 first,
                 user=user_name,

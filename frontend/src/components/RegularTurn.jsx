@@ -8,43 +8,67 @@ import { Icons } from './ui/Icons';
 import { useSyncUserOverrideRef } from './play/PlayMessagePencil';
 import { aiBlocksFromTurn, blocksToEditablePlain, plainToPanels } from '../utils/turnEditing';
 import { characterMatchesUserToken, resolveUserDisplayName } from '../utils/userDisplayName';
-import { extractStreamingNarration, isCharacterDmSession } from '../utils/streamNarration';
+import { isCharacterDmSession } from '../utils/streamNarration';
+import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
 import PlayChatSpinner from './play/PlayChatSpinner';
 import './play/playMessagePencil.css';
 import TurnTimelineActions from './play/TurnTimelineActions';
 
-function isOpeningPanel(panel, turn) {
-    if (!panel || panel.type !== 'dialogue') return false;
-    if (panel.subtype === 'opening') return true;
-    if (turn?.bootstrap) return true;
+/** Mechanical echoes from [SYS_COMMAND] — applied in sim, not shown in chat. */
+function isMechanicalCommandPanel(panel) {
+    if (!panel || (panel.type !== 'system' && panel.type !== 'sys_event')) return false;
+    const t = String(panel.text || '').trim();
+    if (!t) return false;
+    return (
+        /\bCE\s*[+-]?\d+\s*\.?\s*$/i.test(t)
+        || /\btook \d+ damage\.?$/i.test(t)
+        || /\bhealed \d+/i.test(t)
+        || /^Summoned /i.test(t)
+        || /^Removed .+ from scene\.?$/i.test(t)
+        || /^No character in scene matching/i.test(t)
+        || /^SYSTEM WARNING:/i.test(t)
+    );
+}
+
+function isIntroPanel(panel, turn) {
+    if (!panel || !turn) return false;
+    if (panel.subtype === 'opening' || panel.subtype === 'world_intro') return true;
     const turnNo = Number(turn?.turn);
     if (turnNo === 0 && !String(turn?.user_input || '').trim()) {
-        const dialogues = (turn?.panels || []).filter((x) => x?.type === 'dialogue');
-        if (dialogues.length === 1 && dialogues[0] === panel) return true;
+        if (panel.type === 'dialogue') {
+            const dialogues = (turn?.panels || []).filter((x) => x?.type === 'dialogue');
+            if (dialogues.length === 1 && dialogues[0] === panel) return true;
+        }
+        if (panel.type === 'system' && panel.subtype === 'world_intro') return true;
     }
     return false;
 }
 
-function toBlocks(turn) {
+function toBlocks(turn, { userLabel = '', worldName = '' } = {}) {
     const blocks = [];
     if (!turn) return blocks;
+
+    const expandText = (text, speaker = '') =>
+        expandDialoguePlaceholders(text || '', {
+            user: userLabel,
+            character: speaker,
+            world: worldName,
+        });
 
     const panels = turn.panels || [];
     if (panels.length) {
         for (const p of panels) {
             if (p.type === 'user_action') continue;
             if (p.type === 'dialogue') {
-                if (isOpeningPanel(p, turn)) {
-                    blocks.push({
-                        kind: 'opening',
-                        speaker: p.speaker || 'NPC',
-                        text: p.text || '',
-                    });
+                const speaker = p.speaker || 'NPC';
+                const text = isIntroPanel(p, turn) ? expandText(p.text, speaker) : p.text || '';
+                if (isIntroPanel(p, turn)) {
+                    blocks.push({ kind: 'narration', text });
                 } else {
                     blocks.push({
                         kind: 'dialogue',
-                        speaker: p.speaker || 'NPC',
-                        text: p.text || '',
+                        speaker,
+                        text,
                         framed: true,
                     });
                 }
@@ -52,23 +76,28 @@ function toBlocks(turn) {
             }
             else if (p.type === 'thought') blocks.push({ kind: 'thought', speaker: p.speaker || null, text: p.text || '' });
             else if (p.type === 'impact' || p.type === 'exclamation') blocks.push({ kind: 'impact', text: p.text || '' });
-            else if (p.type === 'system' || p.type === 'sys_event')
+            else if (p.type === 'system' || p.type === 'sys_event') {
+                if (isMechanicalCommandPanel(p)) continue;
+                if (p.subtype === 'world_intro' || isIntroPanel(p, turn)) {
+                    blocks.push({
+                        kind: 'narration',
+                        text: expandText(p.text),
+                    });
+                    continue;
+                }
                 blocks.push({
                     kind: 'system',
                     text: p.text || '',
                     ruleBlock: p.subtype === 'rule_block' || !!turn?.blocked,
                 });
+            }
             else if (p.type === 'narration' || p.type === 'explanation') blocks.push({ kind: 'narration', text: p.text || '' });
         }
         return blocks;
     }
 
     if (turn.narration_text) {
-        let prose = turn.narration_text;
-        if (turn._isStreaming) {
-            prose = extractStreamingNarration(prose);
-        }
-        prose
+        String(turn.narration_text)
             .split('\n')
             .map((s) => s.trim())
             .filter(Boolean)
@@ -142,7 +171,7 @@ function thoughtBodyText(raw) {
 
 function firstAiPortraitSpeaker(blockList) {
     for (const b of blockList || []) {
-        if ((b.kind === 'dialogue' || b.kind === 'opening') && (b.speaker || '').trim()) {
+        if (b.kind === 'dialogue' && (b.speaker || '').trim()) {
             return b.speaker.trim();
         }
         if (b.kind === 'thought' && (b.speaker || '').trim()) return b.speaker.trim();
@@ -209,9 +238,12 @@ export default function RegularTurn({
     onBranchTurn = null,
     timelineDisabled = false,
 }) {
-    const blocks = useMemo(() => toBlocks(turn), [turn]);
+    const userCharName = resolveUserDisplayName(userChar, characters, userCharLabel);
+    const blocks = useMemo(
+        () => toBlocks(turn, { userLabel: userCharName, worldName }),
+        [turn, userCharName, worldName],
+    );
     const userInput = turn?.user_input || '';
-
     const isCharacterDm = isCharacterDmSession(chatMode, worldName);
     const isOmniscientWorldPlay =
         !isCharacterDm && String(worldName || '').trim().toLowerCase() !== 'standalone';
@@ -223,7 +255,6 @@ export default function RegularTurn({
 
     const displayBlocks = blocks;
     const userPlayKind = inPlay ? classifyUserPlayInput(userInput) : null;
-    const userCharName = resolveUserDisplayName(userChar, characters, userCharLabel);
     const aiFaceSpeaker = useMemo(() => firstAiPortraitSpeaker(displayBlocks), [displayBlocks]);
     const aiHeaderName =
         aiFaceSpeaker ||
@@ -340,13 +371,6 @@ export default function RegularTurn({
                 </div>
             );
         }
-        if (b.kind === 'opening') {
-            return (
-                <div key={i} className="rt-narration rt-block rt-block--description rt-block--play rt-opening-message">
-                    <GroundedText text={b.text} characters={characters} as="span" />
-                </div>
-            );
-        }
         if (b.kind === 'dialogue') {
             const ch = findCharacterByName(characters, b.speaker);
             return (
@@ -401,8 +425,7 @@ export default function RegularTurn({
 
     if (inPlay) {
         const showUser = !!(userInput || '').trim();
-        const streamingAi = !!(turn?._isStreaming && loading);
-        const showAi = displayBlocks.length > 0 || streamingAi;
+        const showAi = displayBlocks.length > 0 || !!(turn?._pending && loading);
         const turnNo = turn?.turn ?? turn?.turn_count;
         const showTimeline = !turn?.isError && (onRewindTurn || onBranchTurn);
         const timelineControls = showTimeline ? (
@@ -597,7 +620,7 @@ export default function RegularTurn({
                                         <div className="rt-blocks rt-blocks--ai-bubble">
                                             {displayBlocks.length > 0
                                                 ? displayBlocks.map(renderAiBlock)
-                                                : streamingAi
+                                                : turn?._pending && loading
                                                   ? <PlayChatSpinner label="Writing" />
                                                   : null}
                                         </div>
@@ -690,13 +713,6 @@ export default function RegularTurn({
                                     className={`rt-system rt-block rt-block--system${b.ruleBlock ? ' rt-system--rule-block' : ''}`}
                                 >
                                     {b.text}
-                                </div>
-                            );
-                        }
-                        if (b.kind === 'opening') {
-                            return (
-                                <div key={i} className="rt-narration rt-block rt-block--description rt-opening-message">
-                                    <GroundedText text={b.text} characters={characters} as="span" />
                                 </div>
                             );
                         }

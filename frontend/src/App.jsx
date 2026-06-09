@@ -136,6 +136,7 @@ export default function App() {
         patchTurnByTurnNumber,
         regenerateLatestTurn,
         patchLatestTurn,
+        patchTurnAt,
         selectDraftAtTurn,
         patchCharacter,
         refetchSessions,
@@ -1444,7 +1445,7 @@ export default function App() {
                                                   const draftCount = Array.isArray(t?.drafts) ? t.drafts.length : 0;
                                                   const activeIdx = activeDraft?.idx ?? 0;
                                                   const isLatestTurn = i === turns.length - 1;
-                                                  const hasDraftUi = !t?.isError && draftCount > 0 && isLatestTurn;
+                                                  const hasDraftUi = !t?.isError && draftCount > 0 && (isLatestTurn || t?.bootstrap);
                                                   const showMessageEdit = hasDraftUi && !t?.diagnostics?.command_mode;
                                                   const isDraftBusy = draftBusyTurnIdx === i;
                                                   const messageEdit = showMessageEdit
@@ -1455,14 +1456,17 @@ export default function App() {
                                                             busy: loading || isDraftBusy,
                                                             userOverrideRef: latestUserPromptOverrideRef,
                                                             onRegenerateUser: regenerateLatestTurn,
-                                                            draftControls: hasDraftUi ? {
+                                                            draftControls: hasDraftUi && isLatestTurn ? {
                                                                 current: activeIdx,
                                                                 total: draftCount,
                                                                 onPrev: () => selectDraftAtTurn(i, activeIdx - 1),
                                                                 onNext: () => selectDraftAtTurn(i, activeIdx + 1),
                                                                 onRegen: regenerateLatestTurn,
                                                             } : null,
-                                                            onPatchAiPanels: patchLatestTurn,
+                                                            onPatchAiPanels: (body) =>
+                                                                isLatestTurn
+                                                                    ? patchLatestTurn(body)
+                                                                    : patchTurnAt(i, body),
                                                         }
                                                       : null;
                                                   return (
@@ -1495,7 +1499,7 @@ export default function App() {
                                                   const draftCount = Array.isArray(t?.drafts) ? t.drafts.length : 0;
                                                   const activeIdx = activeDraft?.idx ?? 0;
                                                   const isLatestTurn = i === turns.length - 1;
-                                                  const hasDraftUi = !t?.isError && draftCount > 0 && isLatestTurn;
+                                                  const hasDraftUi = !t?.isError && draftCount > 0 && (isLatestTurn || t?.bootstrap);
                                                   const showMessageEdit = hasDraftUi && !t?.diagnostics?.command_mode;
                                                   const isDraftBusy = draftBusyTurnIdx === i;
                                                   const messageEdit = showMessageEdit
@@ -1506,14 +1510,17 @@ export default function App() {
                                                             busy: loading || isDraftBusy,
                                                             userOverrideRef: latestUserPromptOverrideRef,
                                                             onRegenerateUser: regenerateLatestTurn,
-                                                            draftControls: hasDraftUi ? {
+                                                            draftControls: hasDraftUi && isLatestTurn ? {
                                                                 current: activeIdx,
                                                                 total: draftCount,
                                                                 onPrev: () => selectDraftAtTurn(i, activeIdx - 1),
                                                                 onNext: () => selectDraftAtTurn(i, activeIdx + 1),
                                                                 onRegen: regenerateLatestTurn,
                                                             } : null,
-                                                            onPatchAiPanels: patchLatestTurn,
+                                                            onPatchAiPanels: (body) =>
+                                                                isLatestTurn
+                                                                    ? patchLatestTurn(body)
+                                                                    : patchTurnAt(i, body),
                                                         }
                                                       : null;
                                                   return (
@@ -1544,11 +1551,6 @@ export default function App() {
                                                        </div>
                                                    );
                                               })}
-                                        {turns.length > 0 && loading && !turns[turns.length - 1]?._isStreaming && (
-                                            <div className="play-chat-pending">
-                                                <PlayChatSpinner />
-                                            </div>
-                                        )}
                 </div>
                 <div className="input-zone">
                                         {input.startsWith('/') && filteredCommands.length > 0 && (

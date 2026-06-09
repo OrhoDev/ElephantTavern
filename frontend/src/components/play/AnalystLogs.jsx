@@ -1,29 +1,40 @@
 import { useState } from 'react';
+import { collectRawModelOutput } from '../../utils/dialoguePlaceholders';
+
+const PROMPT_BLOCK_LABELS = {
+    context_manifest: 'Context manifest',
+    world_context: 'World context',
+    logic_constraints: 'Logic constraints',
+    session_snapshot: 'Session snapshot',
+    current_state: 'Current state',
+    active_entities: 'Active entities',
+    player_feedback: 'Player feedback',
+    history: 'History',
+    user_action: 'User action',
+    turn_frame: 'Turn frame',
+    resolved_npc_actions: 'NPC actions',
+    ensemble_examples: 'Examples',
+    memory_context: 'Memory',
+    recall_context: 'Recall',
+    immediate_lore: 'Immediate lore',
+};
 
 export default function AnalystLogs({ diagnostics }) {
     if (!diagnostics) return <div className="analyst-logs-empty">No active diagnostics.</div>;
 
     const pipeline = diagnostics.analyst_pipeline || {};
     const agendas = diagnostics.agenda_tick || [];
-    const llmStages = Array.isArray(diagnostics.llm_raw_responses) ? diagnostics.llm_raw_responses : [];
-    const fallbackStages = [
-        diagnostics.npc_decisions_raw
-            ? { stage: 'intent', content: diagnostics.npc_decisions_raw, skipped: false }
-            : null,
-        diagnostics.validation_raw_response
-            ? { stage: 'referee', content: diagnostics.validation_raw_response, skipped: false }
-            : null,
-        diagnostics.raw_response
-            ? { stage: 'narrator', content: diagnostics.raw_response, skipped: false }
-            : null,
-    ].filter(Boolean);
-    const stageRows = llmStages.length ? llmStages : fallbackStages;
+    const fullRawDump = collectRawModelOutput(diagnostics);
+    const promptBlocks = diagnostics.prompt_blocks && typeof diagnostics.prompt_blocks === 'object'
+        ? Object.entries(diagnostics.prompt_blocks).filter(([, v]) => v != null && String(v).trim())
+        : [];
+
     const [reverted, setReverted] = useState({});
     const [reverting, setReverting] = useState({});
 
     const handleRevert = async (ext, idx) => {
         const key = `${idx}`;
-        setReverting(r => ({ ...r, [key]: true }));
+        setReverting((r) => ({ ...r, [key]: true }));
         try {
             const body = ext.type === 'relation'
                 ? { entity_name: ext.subject, predicate: ext.predicate, object_name: ext.object }
@@ -35,10 +46,10 @@ export default function AnalystLogs({ diagnostics }) {
             });
             const data = await res.json();
             if (res.ok && data.status === 'reverted') {
-                setReverted(r => ({ ...r, [key]: true }));
+                setReverted((r) => ({ ...r, [key]: true }));
             }
-        } catch {}
-        setReverting(r => ({ ...r, [key]: false }));
+        } catch { /* ignore */ }
+        setReverting((r) => ({ ...r, [key]: false }));
     };
 
     const renderExtraction = (ext, idx) => {
@@ -46,9 +57,12 @@ export default function AnalystLogs({ diagnostics }) {
         const key = `${idx}`;
         const isReverted = reverted[key];
         const isReverting = reverting[key];
-        
+
         return (
-            <div key={idx} className={`extraction-card ${isReverted ? 'reverted' : ext.committed ? 'committed' : 'flagged'} ${isRelation ? 'relation' : 'attribute'}`}>
+            <div
+                key={idx}
+                className={`extraction-card ${isReverted ? 'reverted' : ext.committed ? 'committed' : 'flagged'} ${isRelation ? 'relation' : 'attribute'}`}
+            >
                 <div className="extraction-main">
                     {isRelation ? (
                         <>
@@ -97,16 +111,46 @@ export default function AnalystLogs({ diagnostics }) {
         <div className="analyst-logs">
             <section className="analyst-section">
                 <header className="analyst-header">
+                    <span className="analyst-title">Raw model output</span>
+                </header>
+                {!fullRawDump.trim() ? (
+                    <div className="analyst-muted">No raw model payloads captured for this turn.</div>
+                ) : (
+                    <pre className="raw-model-output__body raw-model-output__body--wing">{fullRawDump}</pre>
+                )}
+            </section>
+
+            {promptBlocks.length > 0 ? (
+                <section className="analyst-section">
+                    <header className="analyst-header">
+                        <span className="analyst-title">Prompt sections</span>
+                    </header>
+                    <div className="agenda-list">
+                        {promptBlocks.map(([key, value]) => (
+                            <details key={key} className="agenda-card">
+                                <summary className="agenda-main" style={{ cursor: 'pointer' }}>
+                                    <span className="agenda-entity">
+                                        {PROMPT_BLOCK_LABELS[key] || String(key).replace(/_/g, ' ')}
+                                    </span>
+                                </summary>
+                                <pre className="offscreen-text raw-model-output__stage">{String(value)}</pre>
+                            </details>
+                        ))}
+                    </div>
+                </section>
+            ) : null}
+
+            <section className="analyst-section">
+                <header className="analyst-header">
                     <div className="analyst-header-left">
-                        <span className="analyst-title">Analyst pipeline</span>
-                        <div className="analyst-badge">DETERMINISTIC V2</div>
+                        <span className="analyst-title">State analyst</span>
                     </div>
                     <span className={`analyst-status ${pipeline.status === 'completed' ? 'status-ok' : 'status-skip'}`}>
                         {pipeline.status || 'SKIPPED'}
                     </span>
                 </header>
-                
-                {pipeline.classification && (
+
+                {pipeline.classification ? (
                     <div className="analyst-classification">
                         <div className="class-node">
                             <span className="class-label">Relevance</span>
@@ -121,7 +165,7 @@ export default function AnalystLogs({ diagnostics }) {
                             </span>
                         </div>
                     </div>
-                )}
+                ) : null}
 
                 <div className="analyst-extractions">
                     {pipeline.extractions && pipeline.extractions.length > 0 ? (
@@ -146,72 +190,26 @@ export default function AnalystLogs({ diagnostics }) {
                                 </div>
                                 <div className="agenda-progress-row">
                                     <div className="agenda-bar-bg">
-                                        <div 
-                                            className="agenda-bar-fill" 
+                                        <div
+                                            className="agenda-bar-fill"
                                             style={{ width: `${ag.new_progress * 100}%` }}
                                         />
                                     </div>
                                     <span className="agenda-percent">{(ag.new_progress * 100).toFixed(0)}%</span>
                                     {ag.resolved && <span className="agenda-resolved">Goal reached</span>}
                                 </div>
-                                {ag.offscreen_event && (
+                                {ag.offscreen_event ? (
                                     <div className="agenda-offscreen">
                                         <span className="offscreen-label">WORLD EVENT:</span>
                                         <span className="offscreen-text">{ag.offscreen_event}</span>
                                     </div>
-                                )}
+                                ) : null}
                             </div>
                         ))
                     ) : (
                         <div className="analyst-muted">No active NPC plans in this region.</div>
                     )}
                 </div>
-            </section>
-
-            <section className="analyst-section">
-                <header className="analyst-header">
-                    <span className="analyst-title">Raw AI responses</span>
-                </header>
-                {stageRows.length === 0 ? (
-                    <div className="analyst-muted">No raw model payloads captured for this turn.</div>
-                ) : (
-                    <div className="agenda-list">
-                        {stageRows.map((row, idx) => {
-                            const stage = String(row?.stage || `stage_${idx}`);
-                            const skipped = !!row?.skipped;
-                            const status = String(row?.status || '').trim();
-                            const reason = String(row?.reason || '').trim();
-                            const content = String(row?.content || '').trim();
-                            const promptTok = Number(row?.prompt_tokens || 0);
-                            const completionTok = Number(row?.completion_tokens || 0);
-                            return (
-                                <details key={`${stage}-${idx}`} className="agenda-card">
-                                    <summary className="agenda-main" style={{ cursor: 'pointer' }}>
-                                        <span className="agenda-entity">{stage}</span>
-                                        <span className="agenda-goal">
-                                            {skipped
-                                                ? `skipped${reason ? ` - ${reason}` : ''}`
-                                                : `${status || 'ok'} - ${promptTok}P/${completionTok}C`}
-                                        </span>
-                                    </summary>
-                                    <div className="agenda-offscreen" style={{ marginTop: 8 }}>
-                                        <pre
-                                            className="offscreen-text"
-                                            style={{
-                                                whiteSpace: 'pre-wrap',
-                                                maxHeight: 320,
-                                                overflow: 'auto',
-                                                margin: 0,
-                                            }}
-                                        >
-                                            {content || (skipped ? '(stage skipped)' : '(empty response)')}
-                                        </pre>
-                                    </div>
-                                </details>
-                            );
-                        })}
-                    </div>
-                )}
             </section>
         </div>
     );

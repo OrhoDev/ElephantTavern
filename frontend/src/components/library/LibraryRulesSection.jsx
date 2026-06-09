@@ -106,7 +106,10 @@ export default function LibraryRulesSection({ apiBase, title = 'Rules', scope, s
             <div className="et-library-rules__hr" />
             {scopeId == null ? (
                 <p className="wing-muted et-library-rules__hint">
-                    No entity for “{String(scopeKey)}” yet — play one turn or save in Studio.
+                    Hard rules for “{String(scopeKey)}” are not in memory yet.
+                    {scope === 'character'
+                        ? ' Start a session with this character in the roster, or save them in Studio.'
+                        : ' Start a session in this world, or save the world in Studio.'}
                 </p>
             ) : (
                 <>

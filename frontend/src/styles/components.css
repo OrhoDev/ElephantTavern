@@ -2423,3 +2423,26 @@
   }
   .et-ms-provider-warn { margin-right: 0.15rem; font-size: 0.55rem; }
 
+  .raw-model-output__body {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      line-height: 1.45;
+      color: var(--text-secondary);
+      max-height: 420px;
+      overflow: auto;
+  }
+  .raw-model-output__body--wing {
+      max-height: 560px;
+  }
+  .raw-model-output__stage {
+      margin: 0.35rem 0 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      max-height: 240px;
+      overflow: auto;
+  }

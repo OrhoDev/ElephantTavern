@@ -463,10 +463,11 @@ class TurnRegenerateRequest(BaseModel):
 
 
 class TurnPatchLatestRequest(BaseModel):
-    """Patch the latest non-command turn — optional user prompt and/or AI panels (truth for save + prompt history)."""
+    """Patch a turn — optional user prompt and/or AI panels (truth for save + prompt history)."""
 
     user_input: Optional[str] = None
     panels: Optional[List[Dict[str, Any]]] = None
+    turn: Optional[int] = None
 
 
 class TurnDraftSelectRequest(BaseModel):
@@ -518,10 +519,11 @@ class TurnRegenerateRequest(BaseModel):
 
 
 class TurnPatchLatestRequest(BaseModel):
-    """Patch the latest non-command turn — optional user prompt and/or AI panels (truth for save + prompt history)."""
+    """Patch a turn — optional user prompt and/or AI panels (truth for save + prompt history)."""
 
     user_input: Optional[str] = None
     panels: Optional[List[Dict[str, Any]]] = None
+    turn: Optional[int] = None
 
 
 class TurnDraftSelectRequest(BaseModel):
@@ -803,6 +805,23 @@ def _sync_turn_entry_active_fields(turn_entry: Dict[str, Any]) -> None:
         return
     for field in _TURN_DRAFT_FIELDS:
         turn_entry[field] = copy.deepcopy(active_draft.get(field))
+
+
+def _ensure_turn_entry_drafts(turn_entry: Dict[str, Any]) -> None:
+    """Bootstrap / legacy turns may only have top-level panels — promote to editable drafts."""
+    if isinstance(turn_entry.get("drafts"), list) and turn_entry["drafts"]:
+        return
+    panels = turn_entry.get("panels")
+    if not isinstance(panels, list) or not panels:
+        return
+    turn_entry["drafts"] = [
+        {
+            "panels": copy.deepcopy(panels),
+            "scene": str(turn_entry.get("scene") or ""),
+        }
+    ]
+    turn_entry["active_draft_index"] = 0
+    _sync_turn_entry_active_fields(turn_entry)
 
 
 def _build_runtime_snapshot(
@@ -1349,10 +1368,10 @@ def init_game(req: InitRequest):
         persona_display_name = str((((found or {}).get("character") or {}).get("name") or "")).strip()
 
     explicit_player_label = str(req.user_character_label or "").strip()
-    label_seed = persona_display_name or explicit_player_label
-    ensure_user_character_label(GAME_SESSION["context"], persona_name=label_seed)
-    if explicit_player_label and not persona_display_name:
+    if explicit_player_label:
         GAME_SESSION["context"]["user_character_label"] = explicit_player_label
+    else:
+        ensure_user_character_label(GAME_SESSION["context"], persona_name=persona_display_name)
 
     if is_character_dm:
         resolved_label = str(GAME_SESSION["context"].get("user_character_label") or "").strip()
@@ -1409,16 +1428,16 @@ def init_game(req: InitRequest):
             }
         )
     if bootstrap_panels:
-        GAME_SESSION["turn_log"] = [
-            {
-                "turn": 0,
-                "user_input": None,
-                "panels": bootstrap_panels,
-                "scene": req.scene,
-                "timestamp": datetime.now().isoformat(),
-                "bootstrap": True,
-            }
-        ]
+        bootstrap_entry: Dict[str, Any] = {
+            "turn": 0,
+            "user_input": None,
+            "panels": bootstrap_panels,
+            "scene": req.scene,
+            "timestamp": datetime.now().isoformat(),
+            "bootstrap": True,
+        }
+        _ensure_turn_entry_drafts(bootstrap_entry)
+        GAME_SESSION["turn_log"] = [bootstrap_entry]
         try:
             init_sid = _autosave_game_session_turn_log()
             if init_sid:
@@ -2396,24 +2415,69 @@ def rules_session_active():
     return {"world_entity_id": world_eid, "rules": merged}
 
 
+def _resolve_rules_scope_id(scope: str, key: str) -> Optional[int]:
+    """Resolve HARD RULE scope to memory-store entity id; provision from active session when missing."""
+    from engine.memory_store import create_entity, get_entity_id_by_name
+
+    k = str(key or "").strip()
+    if not k:
+        return None
+    eid = get_entity_id_by_name(k)
+    if eid is not None:
+        return eid
+
+    sc = str(scope or "").strip().lower()
+    ctx = GAME_SESSION.get("context") if isinstance(GAME_SESSION.get("context"), dict) else None
+    if sc == "world" and ctx:
+        state = ctx.get("state_manager")
+        world_slug = str(getattr(state, "world_name", "") or "").strip().lower()
+        if world_slug and k.lower() == world_slug:
+            try:
+                return create_entity(k, "world", is_player=False)
+            except Exception:
+                return None
+        return None
+
+    if sc == "character" and ctx:
+        user_token = str(ctx.get("user_character") or "").strip().lower()
+        user_label = str(ctx.get("user_character_label") or "").strip()
+        for c in ctx.get("characters") or []:
+            if not isinstance(c, dict):
+                continue
+            cname = str(c.get("name") or "").strip()
+            cid = str(c.get("character_id") or c.get("char_key") or "").strip().lower()
+            if not cname:
+                continue
+            if cname.lower() != k.lower() and cid != k.lower():
+                continue
+            is_player = bool(
+                (user_token and cid == user_token)
+                or (user_label and cname.lower() == user_label.lower())
+                or c.get("is_player")
+            )
+            try:
+                return create_entity(cname, "character", is_player=is_player)
+            except Exception:
+                return None
+    return None
+
+
 @app.get("/api/rules/lookup")
 def rules_lookup(scope: str, slug: Optional[str] = None, name: Optional[str] = None):
     """Resolve catalog slug / character display name → SQLite entities.id for HARD RULE scopes."""
-    from engine.memory_store import get_entity_id_by_name
-
     s = str(scope or "").strip().lower()
     if s == "world":
         key = (slug or "").strip()
         if not key:
             return JSONResponse({"error": "slug required"}, status_code=400)
-        eid = get_entity_id_by_name(key)
+        eid = _resolve_rules_scope_id("world", key)
         return {"scope": "world", "scope_id": eid}
 
     if s == "character":
         key = (name or slug or "").strip()
         if not key:
             return JSONResponse({"error": "name or slug required"}, status_code=400)
-        eid = get_entity_id_by_name(key)
+        eid = _resolve_rules_scope_id("character", key)
         return {"scope": "character", "scope_id": eid}
 
     return JSONResponse({"error": "scope must be 'world' or 'character'"}, status_code=400)
@@ -3024,13 +3088,29 @@ def patch_latest_turn(body: TurnPatchLatestRequest):
     if not turn_log:
         raise HTTPException(status_code=400, detail="No turn to patch")
 
-    latest_entry = turn_log[-1]
-    if bool((latest_entry.get("diagnostics") or {}).get("command_mode")):
-        raise HTTPException(status_code=400, detail="Cannot patch command-mode turns")
-    if not isinstance(latest_entry.get("drafts"), list) or not latest_entry.get("drafts"):
-        raise HTTPException(status_code=400, detail="Latest turn has no editable draft")
+    target_entry: Optional[Dict[str, Any]] = None
+    target_idx = -1
+    if body.turn is not None:
+        want = int(body.turn)
+        for i, entry in enumerate(turn_log):
+            if int(entry.get("turn") or 0) == want:
+                target_entry = entry
+                target_idx = i
+                break
+        if target_entry is None:
+            raise HTTPException(status_code=404, detail=f"Turn {want} not found")
+    else:
+        target_entry = turn_log[-1]
+        target_idx = len(turn_log) - 1
 
-    active_draft, _ = _active_draft_from_entry(latest_entry)
+    if bool((target_entry.get("diagnostics") or {}).get("command_mode")):
+        raise HTTPException(status_code=400, detail="Cannot patch command-mode turns")
+
+    _ensure_turn_entry_drafts(target_entry)
+    if not isinstance(target_entry.get("drafts"), list) or not target_entry.get("drafts"):
+        raise HTTPException(status_code=400, detail="Turn has no editable draft")
+
+    active_draft, _ = _active_draft_from_entry(target_entry)
     if not isinstance(active_draft, dict):
         raise HTTPException(status_code=400, detail="Active draft missing")
 
@@ -3039,43 +3119,46 @@ def patch_latest_turn(body: TurnPatchLatestRequest):
             raise HTTPException(status_code=400, detail="panels must be a non-empty list")
 
     if body.user_input is not None:
-        latest_entry["user_input"] = str(body.user_input).strip()
+        target_entry["user_input"] = str(body.user_input).strip()
 
     if body.panels is not None:
         blob = _assistant_plain_from_panels(body.panels)
         active_draft["panels"] = copy.deepcopy(body.panels)
         active_draft["narration_text"] = blob or str(active_draft.get("narration_text") or "")
 
-    _sync_turn_entry_active_fields(latest_entry)
+    _sync_turn_entry_active_fields(target_entry)
 
-    runtime = _coerce_latest_runtime(latest_entry)
-    if isinstance(runtime, dict):
-        if body.user_input is not None:
-            runtime["user_input"] = str(body.user_input).strip()
-        latest_entry["_runtime"] = copy.deepcopy(runtime)
-        GAME_SESSION["latest_turn_runtime"] = runtime
+    is_bootstrap = bool(target_entry.get("bootstrap"))
+    is_latest = target_idx == len(turn_log) - 1
+    if is_latest and not is_bootstrap:
+        runtime = _coerce_latest_runtime(target_entry)
+        if isinstance(runtime, dict):
+            if body.user_input is not None:
+                runtime["user_input"] = str(body.user_input).strip()
+            target_entry["_runtime"] = copy.deepcopy(runtime)
+            GAME_SESSION["latest_turn_runtime"] = runtime
 
-    ctx = GAME_SESSION.get("context")
-    if isinstance(ctx, dict):
-        hist = ctx.get("history")
-        if isinstance(hist, list) and hist:
-            ui_line = str(latest_entry.get("user_input") or "").strip()
-            if body.panels is not None:
-                blob = _assistant_plain_from_panels(body.panels)
-                if len(hist) >= 2:
-                    if body.user_input is not None:
-                        hist[-2] = ui_line
-                    hist[-1] = blob
-                elif len(hist) == 1:
-                    hist[-1] = blob
-            elif body.user_input is not None and len(hist) >= 2:
-                hist[-2] = ui_line
+        ctx = GAME_SESSION.get("context")
+        if isinstance(ctx, dict):
+            hist = ctx.get("history")
+            if isinstance(hist, list) and hist:
+                ui_line = str(target_entry.get("user_input") or "").strip()
+                if body.panels is not None:
+                    blob = _assistant_plain_from_panels(body.panels)
+                    if len(hist) >= 2:
+                        if body.user_input is not None:
+                            hist[-2] = ui_line
+                        hist[-1] = blob
+                    elif len(hist) == 1:
+                        hist[-1] = blob
+                elif body.user_input is not None and len(hist) >= 2:
+                    hist[-2] = ui_line
 
-    turn_log[-1] = latest_entry
+    turn_log[target_idx] = target_entry
     GAME_SESSION["turn_log"] = turn_log
 
     sid = _autosave_game_session_turn_log()
-    payload = _public_turn_payload(latest_entry)
+    payload = _public_turn_payload(target_entry)
     if sid:
         payload["session_id"] = sid
     return payload

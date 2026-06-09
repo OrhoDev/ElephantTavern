@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef } from 'react';
 import { userInputFromTurnLog } from '../utils/turnEditing';
 import { scoreMusicMood } from '../utils/playPreferences';
+import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
 
 const API_BASE = 'http://127.0.0.1:8000';
 
@@ -244,6 +245,8 @@ export function useChatState({ musicCallbacks } = {}) {
             if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
             const isCommand = cur.startsWith('/');
             if (!normalizedTurn.user_input && !isCommand) normalizedTurn.user_input = cur;
+            delete normalizedTurn._pending;
+            delete normalizedTurn._isStreaming;
             replaceOrAppendTurn(normalizedTurn);
             if (data.diagnostics) setLastDiagnostics(data.diagnostics);
             if (data.characters) setCharacters(data.characters);
@@ -285,68 +288,11 @@ export function useChatState({ musicCallbacks } = {}) {
             const res = await fetch(`${API_BASE}/api/turn`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ user_input: cur, stream: true }),
+                body: JSON.stringify({ user_input: cur, stream: false }),
                 signal: AbortSignal.timeout(180000),
             });
-
-            const contentType = String(res.headers.get('content-type') || '').toLowerCase();
-            const isNdjson = contentType.includes('ndjson') || contentType.includes('jsonl');
-
-            if (!isNdjson) {
-                const data = await res.json();
-                applyCompletedTurn(data);
-            } else if (!res.body) {
-                throw new Error('Streaming body unavailable');
-            } else {
-                const reader = res.body.getReader();
-                const decoder = new TextDecoder();
-                let buffer = '';
-                let rawAccum = '';
-                let streamTurnNo = Number.isFinite(turnCount) ? turnCount + 1 : null;
-
-                while (true) {
-                    const { done, value } = await reader.read();
-                    if (done) break;
-                    buffer += decoder.decode(value, { stream: true });
-                    const lines = buffer.split('\n');
-                    buffer = lines.pop() || '';
-
-                    for (const line of lines) {
-                        const trimmed = line.trim();
-                        if (!trimmed) continue;
-                        let evt;
-                        try {
-                            evt = JSON.parse(trimmed);
-                        } catch {
-                            continue;
-                        }
-
-                        if (evt.type === 'meta') {
-                            streamTurnNo = Number(evt.turn) || streamTurnNo;
-                            replaceOrAppendTurn({
-                                user_input: cur,
-                                turn: streamTurnNo,
-                                _isStreaming: true,
-                                narration_text: '',
-                            });
-                        } else if (evt.type === 'chunk') {
-                            rawAccum += String(evt.text || '');
-                            replaceOrAppendTurn({
-                                user_input: cur,
-                                turn: streamTurnNo,
-                                _isStreaming: true,
-                                narration_text: rawAccum,
-                            });
-                        } else if (evt.type === 'sync_complete') {
-                            const { type: _type, ...payload } = evt;
-                            applyCompletedTurn(payload);
-                        } else if (evt.type === 'error') {
-                            const { type: _type, ...payload } = evt;
-                            applyCompletedTurn(payload);
-                        }
-                    }
-                }
-            }
+            const data = await res.json();
+            applyCompletedTurn(data);
         } catch (_err) {
             setTurns((prev) => {
                 const errTurn = {
@@ -505,7 +451,24 @@ export function useChatState({ musicCallbacks } = {}) {
                     String(d.user_character_label || d.metadata?.user_character_label || '').trim(),
                 );
                 setNavActiveView?.('CHAT');
-                const bt = d.bootstrap_turn && typeof d.bootstrap_turn === 'object' ? normalizeTurn(d.bootstrap_turn) : null;
+                const playerLabel = String(
+                    d.user_character_label || d.metadata?.user_character_label || '',
+                ).trim();
+                const targetName = String(d.metadata?.target_character_name || '').trim();
+                const rawBt = d.bootstrap_turn && typeof d.bootstrap_turn === 'object' ? d.bootstrap_turn : null;
+                const expandedBt = rawBt && Array.isArray(rawBt.panels)
+                    ? {
+                          ...rawBt,
+                          panels: rawBt.panels.map((p) => ({
+                              ...p,
+                              text: expandDialoguePlaceholders(p.text || '', {
+                                  user: playerLabel,
+                                  character: p.speaker || targetName,
+                              }),
+                          })),
+                      }
+                    : rawBt;
+                const bt = expandedBt ? normalizeTurn(expandedBt) : null;
                 if (bt && Array.isArray(bt.panels) && bt.panels.length > 0) {
                     setTurns([{ ...bt, bootstrap: true }]);
                     setTurnLog([
@@ -687,6 +650,29 @@ export function useChatState({ musicCallbacks } = {}) {
         } catch { /* patch failed */ }
         finally { setDraftBusyTurnIdx(null); }
     }, [loading, turns.length, patchTurnByTurnNumber]);
+
+    const patchTurnAt = useCallback(async (turnIdx, patchBody) => {
+        if (loading) return;
+        if (turnIdx < 0 || turnIdx >= turns.length) return;
+        const target = turns[turnIdx];
+        const turnNo = Number(target?.turn ?? target?.turn_count);
+        setDraftBusyTurnIdx(turnIdx);
+        try {
+            const res = await fetch(`${API_BASE}/api/turn/patch_latest`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    ...patchBody,
+                    ...(Number.isFinite(turnNo) ? { turn: turnNo } : {}),
+                }),
+                signal: AbortSignal.timeout(120000),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.error) return;
+            patchTurnByTurnNumber(data);
+        } catch { /* patch failed */ }
+        finally { setDraftBusyTurnIdx(null); }
+    }, [loading, turns, patchTurnByTurnNumber]);
 
     // ── Public action: Select draft at turn ────────────────────
 
@@ -1032,6 +1018,7 @@ export function useChatState({ musicCallbacks } = {}) {
         patchTurnByTurnNumber,
         regenerateLatestTurn,
         patchLatestTurn,
+        patchTurnAt,
         selectDraftAtTurn,
         patchCharacter,
         refetchSessions,

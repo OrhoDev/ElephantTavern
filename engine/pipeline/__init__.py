@@ -715,6 +715,8 @@ class TurnPipeline:
                 clean_cmd = normalize_sys_command(cmd.strip(' .,"\''))
                 if clean_cmd.startswith("/damage") and " 0 " in clean_cmd:
                     continue
+                if re.match(r"^/stat\s+ce\s+0\s+", clean_cmd, re.I):
+                    continue
                 handle_command(clean_cmd, tc.context, tc.turn_events)
 
         tc.final_output = narration_match.group(1).strip() if narration_match else "(No narration block returned.)"
@@ -746,7 +748,8 @@ class TurnPipeline:
             else:
                 tc.panels.append({"type": "narration", "text": paragraph})
 
-        tc.panels.extend(tc.turn_events)
+        # Mechanical SYS_COMMAND echoes (CE deltas, heals, etc.) stay off the chat UI;
+        # state still updates via handle_command and selective event_log entries below.
 
         if truth.get("enabled") and not truth.get("ok"):
             bits = [f"{v.get('character', '?')}: matched {v.get('match', '')!r} (state disallows this weapon class)" for v in truth.get("violations", [])]
