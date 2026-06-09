@@ -77,7 +77,7 @@ def _provenance_from_envelope(envelope: Dict[str, Any], raw_card: Dict[str, Any]
 
 
 def map_card_to_engine_character(norm: Dict[str, Any], warnings: List[str]) -> Dict[str, Any]:
-    """Build ElephanTavern characters.json entry from normalized card fields."""
+    """Build ElephantTavern characters.json entry from normalized card fields."""
     envelope = norm.get("_envelope") or {}
     raw_card = norm.get("_raw_card") or {}
 
@@ -141,6 +141,12 @@ def map_card_to_engine_character(norm: Dict[str, Any], warnings: List[str]) -> D
 
 
 def _parse_character_book_entries(character_book: Any, warnings: List[str]) -> List[Dict[str, Any]]:
+    """
+    Translate ST `character_book.entries` into our on-disk lorebook shape,
+    preserving the ST activation knobs the NCE engine consumes: `constant`,
+    `insertion_order` (camelCase tolerated), `group`, `comment`, and a stable
+    `id` so authors editing a card don't churn NCE chunk identities.
+    """
     if not character_book:
         return []
     if not isinstance(character_book, dict):
@@ -160,11 +166,34 @@ def _parse_character_book_entries(character_book: Any, warnings: List[str]) -> L
         if not isinstance(keys, list):
             keys = []
         keys = [str(k).strip() for k in keys if str(k).strip()]
-        content = (ent.get("content") or ent.get("comment") or "").strip()
-        enabled = bool(ent.get("enabled", True))
+        content = (ent.get("content") or "").strip()
+        # Don't fall back to `comment` for content — comment is a title, not
+        # body text; using it as content corrupts the NCE chunker.
         if not content:
             continue
-        out.append({"keys": keys, "content": content, "enabled": enabled})
+        enabled = bool(ent.get("enabled", True))
+        constant = bool(ent.get("constant", False))
+        insertion_order_raw = ent.get("insertion_order")
+        if insertion_order_raw is None:
+            insertion_order_raw = ent.get("insertionOrder")
+        try:
+            insertion_order = int(insertion_order_raw) if insertion_order_raw is not None else 100
+        except (TypeError, ValueError):
+            insertion_order = 100
+        out.append({
+            "id": str(ent.get("id") or "").strip() or None,
+            "keys": keys,
+            "content": content,
+            "enabled": enabled,
+            "constant": constant,
+            "insertion_order": insertion_order,
+            "group": str(ent.get("group") or "").strip(),
+            "comment": str(ent.get("comment") or "").strip(),
+        })
+    # Drop the optional id when missing so the NCE compiler can synthesise one.
+    for o in out:
+        if not o.get("id"):
+            o.pop("id", None)
     return out
 
 
@@ -175,6 +204,31 @@ def _write_lorebook(world_id: str, char_id: str, entries: List[Dict[str, Any]]) 
     path = lb_dir / f"{char_id}.json"
     with open(path, "w", encoding="utf-8") as f:
         json.dump({"character_key": char_id, "entries": entries}, f, indent=2, ensure_ascii=False)
+    _recompile_nce_index(world_id)
+
+
+def _recompile_nce_index(world_id: str) -> None:
+    """Force NCE to rebuild its compiled index after a lorebook change so the
+    next StateManager load sees the new entries without restarting the engine."""
+    try:
+        from engine.nce import NceEngine
+
+        world_dir = WORLDS_DIR / world_id
+        if not world_dir.is_dir():
+            return
+        cfg_path = world_dir / "config.json"
+        world_cfg: Dict[str, Any] = {}
+        if cfg_path.is_file():
+            try:
+                with open(cfg_path, "r", encoding="utf-8") as f:
+                    world_cfg = json.load(f)
+            except (OSError, json.JSONDecodeError):
+                world_cfg = {}
+        NceEngine.recompile(world_dir, world_config=world_cfg)
+    except Exception:
+        # Recompile is best-effort — fall through silently and let the next
+        # StateManager load lazily rebuild via `is_stale`.
+        pass
 
 
 def _save_avatar_png(world_id: str, char_id: str, png_bytes: bytes) -> str:
@@ -302,7 +356,7 @@ def ingest_from_text(
     model: Optional[str] = None,
 ) -> Dict[str, Any]:
     """LLM-assisted structuring then ingest_card."""
-    from engine import engine_groq
+    from engine.llm_router import ask_sync as llm_ask_sync
 
     desc = (description or "").strip()
     if not desc:
@@ -327,15 +381,15 @@ Generate a character card in JSON. Return JSON only, no other text:
 
 Use {{{{user}}}} and {{{{char}}}} as placeholders in mes_example.'''
 
+    # Pass api_key/model as extra kwargs — llm_router forwards them to the provider.
+    extra: Dict[str, Any] = {"temperature": 0.35, "max_tokens": 2048}
+    if api_key:
+        extra["api_key"] = api_key
+    if model:
+        extra["model"] = model
+
     try:
-        raw, _p, _c, _st = engine_groq.ask(
-            user_p,
-            sys_p,
-            temperature=0.35,
-            max_tokens=2048,
-            model=model,
-            api_key=api_key,
-        )
+        raw, _p, _c, _st = llm_ask_sync("architect", user_p, system=sys_p, **extra)
     except Exception as e:
         err = LLMIngestionError(f"LLM call failed: {e}")
         setattr(err, "description", desc)

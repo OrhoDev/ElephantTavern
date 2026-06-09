@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 from datetime import datetime
 from engine.authoring import WORLDS_DIR, list_world_ids
 from engine.studio.media_manager import find_portrait_path, remove_existing_portrait_variants, library_portraits_dir
-from engine.studio.world_authoring import ensure_standalone_world
+from engine.studio.world_authoring import ensure_standalone_world, world_exists
 STANDALONE_SLUG = "standalone"
 
 
@@ -323,3 +323,60 @@ def unlink_character(world_id: str, char_id: str) -> bool:
             json.dump(data, f, indent=2, ensure_ascii=False)
         return True
     return False
+
+
+def delete_studio_character(world_id: str, char_key: str) -> Dict[str, Any]:
+    """
+    Remove a character from disk.
+
+    - standalone (or empty): delete canonical entry from library/characters.json,
+      drop stub from worlds/standalone/characters.json, remove portraits.
+    - other worlds: remove char_key from that world's characters.json only (unlink);
+      canonical library data is unchanged.
+    """
+    wid = (world_id or "").strip().lower()
+    ck = (char_key or "").strip()
+    if not ck:
+        raise ValueError("char_key required")
+
+    if not wid or wid == STANDALONE_SLUG:
+        lib_path = library_characters_path()
+        data: Dict[str, Any] = {}
+        if lib_path.is_file():
+            try:
+                with open(lib_path, "r", encoding="utf-8") as f:
+                    raw = json.load(f)
+                if isinstance(raw, dict):
+                    data = raw
+            except Exception:
+                data = {}
+        if ck not in data:
+            return {"status": "not_found", "scope": "library"}
+
+        del data[ck]
+        with open(lib_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+
+        st_path = WORLDS_DIR / STANDALONE_SLUG / "characters.json"
+        if st_path.is_file():
+            try:
+                with open(st_path, "r", encoding="utf-8") as f:
+                    st = json.load(f)
+                if isinstance(st, dict) and ck in st:
+                    del st[ck]
+                    with open(st_path, "w", encoding="utf-8") as f:
+                        json.dump(st, f, indent=2, ensure_ascii=False)
+            except Exception:
+                pass
+
+        remove_existing_portrait_variants(STANDALONE_SLUG, ck)
+        return {"status": "deleted", "scope": "library", "char_key": ck}
+
+    if not world_exists(wid):
+        raise FileNotFoundError(wid)
+
+    ok = unlink_character(wid, ck)
+    if ok:
+        remove_existing_portrait_variants(wid, ck)
+        return {"status": "removed_from_world", "world_id": wid, "char_key": ck}
+    return {"status": "not_found", "world_id": wid, "char_key": ck}

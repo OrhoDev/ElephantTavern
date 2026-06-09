@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { animated, useSpring } from '@react-spring/web';
 import GhostButton from '../../components/ui/GhostButton';
+import { Icons } from '../../components/ui/Icons';
 import { SPRING_SNAPPY } from '../../springs';
 
 export default function TechniqueList({ techniques, onChange, suggestionChips, onAddSuggestion, onDismissSuggestion }) {
@@ -86,11 +87,23 @@ export default function TechniqueList({ techniques, onChange, suggestionChips, o
                     {suggestionChips.map((s, i) => (
                         <div key={`${s.name}-${i}`} className="et-studio-chip">
                             <span>{s.name}</span>
-                            <GhostButton type="button" className="et-studio-chip__btn" onClick={() => onAddSuggestion(s)}>
-                                Add
+                            <GhostButton
+                                type="button"
+                                className="et-studio-chip__btn et-btn--icon"
+                                onClick={() => onAddSuggestion(s)}
+                                title="Add technique"
+                                aria-label="Add technique"
+                            >
+                                <Icons.Plus className="et-studio-chip__icon" aria-hidden />
                             </GhostButton>
-                            <GhostButton type="button" className="et-studio-chip__x" onClick={() => onDismissSuggestion(i)}>
-                                ×
+                            <GhostButton
+                                type="button"
+                                className="et-studio-chip__x et-btn--icon"
+                                onClick={() => onDismissSuggestion(i)}
+                                title="Dismiss"
+                                aria-label="Dismiss suggestion"
+                            >
+                                <Icons.X className="et-studio-chip__icon" aria-hidden />
                             </GhostButton>
                         </div>
                     ))}
@@ -123,8 +136,14 @@ export default function TechniqueList({ techniques, onChange, suggestionChips, o
                     ) : null}
                 </ul>
             </div>
-            <GhostButton type="button" className="et-studio-btn et-studio-btn--ghost" onClick={addBlank}>
-                + Add technique
+            <GhostButton
+                type="button"
+                className="et-studio-btn et-studio-btn--ghost et-btn--icon"
+                onClick={addBlank}
+                title="Add technique"
+                aria-label="Add technique"
+            >
+                <Icons.Plus className="et-studio-chip__icon" aria-hidden />
             </GhostButton>
         </section>
     );

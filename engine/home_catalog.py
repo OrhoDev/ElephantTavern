@@ -127,16 +127,18 @@ def build_home_resume_snapshot() -> Optional[Dict[str, Any]]:
     meta = data.get("metadata") or {}
     readout = _resume_readout_from_session(data)
     ctx = data.get("context") or {}
+    if not isinstance(ctx, dict):
+        ctx = {}
     wslug = coerce_session_world_slug(
         meta.get("world") or top.get("world"),
-        context=ctx if isinstance(ctx, dict) else {},
+        context=ctx,
         session_id=sid,
     )
     try:
         tc = int(readout.get("TURN_COUNT") or 0)
     except (TypeError, ValueError):
         tc = 0
-    return {
+    out = {
         "session_id": sid,
         "title": (meta.get("label") or meta.get("scene") or title)[:200],
         "world": wslug,
@@ -145,6 +147,18 @@ def build_home_resume_snapshot() -> Optional[Dict[str, Any]]:
         "turn_count": tc,
         "readout": readout,
     }
+    for key in (
+        "chat_mode",
+        "target_character_id",
+        "target_character_name",
+        "target_world_id",
+        "sandbox_world_id",
+        "source_world_id",
+    ):
+        val = ctx.get(key) or meta.get(key)
+        if val:
+            out[key] = val
+    return out
 
 
 def build_home_catalog() -> Dict[str, Any]:

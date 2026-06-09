@@ -1,6 +1,10 @@
+import { useEffect, useState } from 'react';
 import CustomSelect from '../components/ui/CustomSelect';
+import GhostButton from '../components/ui/GhostButton';
+import PrimaryButton from '../components/ui/PrimaryButton';
 
 export default function SetupNewRun({
+    apiBase,
     onBack,
     onStart,
     loading,
@@ -24,25 +28,64 @@ export default function SetupNewRun({
     setFontMode,
     tokenEconomyPreset,
     setTokenEconomyPreset,
-    rpStyle,
-    setRpStyle,
     useInventory,
     setUseInventory,
+    sessionSystems,
+    setSessionSystems,
     initError = '',
     onDismissInitError = () => {},
     rosterFetchFailed = false,
 }) {
+    const [catalogWorlds, setCatalogWorlds] = useState([]);
+    const [loadingCatalog, setLoadingCatalog] = useState(true);
+
+    useEffect(() => {
+        if (!apiBase) {
+            setLoadingCatalog(false);
+            return;
+        }
+        let isMounted = true;
+        fetch(`${apiBase}/api/home/catalog`, { signal: AbortSignal.timeout(10000) })
+            .then((r) => {
+                if (!r.ok) throw new Error();
+                return r.json();
+            })
+            .then((d) => {
+                if (isMounted && Array.isArray(d.worlds)) {
+                    setCatalogWorlds(d.worlds);
+                }
+            })
+            .catch(() => {})
+            .finally(() => {
+                if (isMounted) setLoadingCatalog(false);
+            });
+        return () => {
+            isMounted = false;
+        };
+    }, [apiBase]);
+
+    // Format options for CustomSelect. Ensure the current worldName is an option even if catalog fails/misses it.
+    const worldOptions = catalogWorlds.map(w => ({
+        label: w.display_name || w.id,
+        value: w.id
+    }));
+    
+    // If the current world isn't in the catalog, add it manually
+    if (worldName && !worldOptions.some(o => o.value === worldName.toLowerCase())) {
+        worldOptions.push({ label: worldName, value: worldName.toLowerCase() });
+    }
+
     return (
         <div className="setup-wrap">
             <div className="setup-card setup-card--screen">
-                <button type="button" className="setup-back" onClick={onBack}>
+                <GhostButton type="button" className="setup-back et-btn--link" onClick={onBack}>
                     ← Back
-                </button>
+                </GhostButton>
                 <h1 className="setup-screen-title">New run</h1>
 
                 {isDemoMode && (
                     <div className="setup-demo-banner">
-                        Backend unreachable — demo roster only.
+                        Backend offline. Demo roster only.
                     </div>
                 )}
 
@@ -56,10 +99,12 @@ export default function SetupNewRun({
                     <div className="sf-grid">
                         <div className="sf">
                             <label>World</label>
-                            <input
+                            <CustomSelect
                                 value={worldName}
-                                onChange={(e) => setWorldName(e.target.value.toLowerCase())}
-                                autoComplete="off"
+                                onChange={(v) => setWorldName(v.toLowerCase())}
+                                disabled={loadingCatalog}
+                                placeholder={loadingCatalog ? "Loading worlds..." : "Select world..."}
+                                options={worldOptions}
                             />
                         </div>
                         <div className="sf">
@@ -68,7 +113,7 @@ export default function SetupNewRun({
                                 value={userChar}
                                 onChange={handleUserChange}
                                 disabled={!roster.length}
-                                placeholder={!roster.length ? "No characters — pick another world or add one" : "Select character..."}
+                                placeholder={!roster.length ? 'No characters. Pick another world.' : 'Select character...'}
                                 options={(roster || []).map(c => ({ label: c, value: c.toLowerCase() }))}
                             />
                         </div>
@@ -130,27 +175,9 @@ export default function SetupNewRun({
                                     onChange={setTokenEconomyPreset}
                                     upwards
                                     options={[
-                                        { label: 'Off — full prompts', value: 'off' },
-                                        { label: 'Moderate — smaller context', value: 'moderate' },
-                                        { label: 'Aggressive — minimal (skips referee LLM)', value: 'aggressive' },
-                                    ]}
-                                />
-                                <p className="setup-sub setup-sub--muted" style={{ marginTop: '0.35rem' }}>
-                                    Moderate trims history, RAG, dialogue examples, and caps output length.
-                                    Aggressive also skips the pre-turn validation API call.
-                                </p>
-                            </div>
-                            <div className="sf">
-                                <label>RP style</label>
-                                <CustomSelect 
-                                    value={rpStyle} 
-                                    onChange={setRpStyle} 
-                                    upwards
-                                    options={[
-                                        { label: 'Balanced', value: 'balanced' },
-                                        { label: 'Romance / character-first', value: 'romance' },
-                                        { label: 'Slice of life', value: 'slice' },
-                                        { label: 'Tactical / systems-heavy', value: 'tactical' },
+                                        { label: 'Off (full prompts)', value: 'off' },
+                                        { label: 'Moderate', value: 'moderate' },
+                                        { label: 'Aggressive', value: 'aggressive' },
                                     ]}
                                 />
                             </div>
@@ -158,7 +185,71 @@ export default function SetupNewRun({
                                 <label>Inventory system</label>
                                 <CustomSelect
                                     value={useInventory ? 'on' : 'off'}
-                                    onChange={(v) => setUseInventory(v === 'on')}
+                                    onChange={(v) => {
+                                        const on = v === 'on';
+                                        setUseInventory(on);
+                                        setSessionSystems?.((s) => ({ ...(s || {}), inventory: on }));
+                                    }}
+                                    upwards
+                                    options={[
+                                        { label: 'Enabled', value: 'on' },
+                                        { label: 'Disabled', value: 'off' },
+                                    ]}
+                                />
+                            </div>
+                            <div className="sf">
+                                <label>Techniques / combat mechanics</label>
+                                <CustomSelect
+                                    value={sessionSystems?.techniques ? 'on' : 'off'}
+                                    onChange={(v) => setSessionSystems?.((s) => ({ ...(s || {}), techniques: v === 'on' }))}
+                                    upwards
+                                    options={[
+                                        { label: 'Enabled', value: 'on' },
+                                        { label: 'Disabled', value: 'off' },
+                                    ]}
+                                />
+                            </div>
+                            <div className="sf">
+                                <label>NPC tactical decision stage</label>
+                                <CustomSelect
+                                    value={sessionSystems?.npc_intent ? 'on' : 'off'}
+                                    onChange={(v) => setSessionSystems?.((s) => ({ ...(s || {}), npc_intent: v === 'on' }))}
+                                    upwards
+                                    options={[
+                                        { label: 'Enabled', value: 'on' },
+                                        { label: 'Disabled', value: 'off' },
+                                    ]}
+                                />
+                            </div>
+                            <div className="sf">
+                                <label>Rule validation stage</label>
+                                <CustomSelect
+                                    value={sessionSystems?.rules_validation ? 'on' : 'off'}
+                                    onChange={(v) => setSessionSystems?.((s) => ({ ...(s || {}), rules_validation: v === 'on' }))}
+                                    upwards
+                                    options={[
+                                        { label: 'Enabled', value: 'on' },
+                                        { label: 'Disabled', value: 'off' },
+                                    ]}
+                                />
+                            </div>
+                            <div className="sf">
+                                <label>Analyst state extraction</label>
+                                <CustomSelect
+                                    value={sessionSystems?.analyst ? 'on' : 'off'}
+                                    onChange={(v) => setSessionSystems?.((s) => ({ ...(s || {}), analyst: v === 'on' }))}
+                                    upwards
+                                    options={[
+                                        { label: 'Enabled', value: 'on' },
+                                        { label: 'Disabled', value: 'off' },
+                                    ]}
+                                />
+                            </div>
+                            <div className="sf">
+                                <label>Memory retrieval/updates</label>
+                                <CustomSelect
+                                    value={sessionSystems?.memory ? 'on' : 'off'}
+                                    onChange={(v) => setSessionSystems?.((s) => ({ ...(s || {}), memory: v === 'on' }))}
                                     upwards
                                     options={[
                                         { label: 'Enabled', value: 'on' },
@@ -190,15 +281,15 @@ export default function SetupNewRun({
                         </div>
                     </div>
 
-                    <button className="setup-btn" type="submit" disabled={loading}>
+                    <PrimaryButton className="setup-btn" type="submit" disabled={loading}>
                         {loading ? 'Starting…' : 'Enter'}
-                    </button>
+                    </PrimaryButton>
                     {initError ? (
                         <div className="setup-init-error" role="alert">
                             {initError}
-                        <button type="button" className="setup-init-error__dismiss" onClick={onDismissInitError}>
+                        <GhostButton type="button" className="setup-init-error__dismiss et-btn--icon et-btn--ghost" onClick={onDismissInitError} aria-label="Dismiss">
                             ×
-                        </button>
+                        </GhostButton>
                         </div>
                     ) : null}
                 </form>

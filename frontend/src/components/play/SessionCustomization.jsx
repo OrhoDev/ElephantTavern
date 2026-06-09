@@ -1,0 +1,355 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import CustomSelect from '../ui/CustomSelect';
+import GhostButton from '../ui/GhostButton';
+
+const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
+
+const TIME_PRESETS = [
+    { label: 'Frozen (clock off)', value: 'off' },
+    { label: 'No advance per turn', value: 'pause' },
+    { label: '1 min / turn', value: '1' },
+    { label: '5 min / turn', value: '5' },
+    { label: '15 min / turn', value: '15' },
+    { label: '30 min / turn', value: '30' },
+    { label: '1 hour / turn', value: '60' },
+    { label: 'Custom…', value: 'custom' },
+];
+
+const VERBOSITY_OPTIONS = [
+    { label: 'Brief', value: 'brief' },
+    { label: 'Normal', value: 'normal' },
+    { label: 'Vivid', value: 'vivid' },
+];
+
+function timeModeFromPrefs(p) {
+    if (!p?.chrono_enabled) return 'off';
+    const mpt = Number(p.minutes_per_turn);
+    if (mpt <= 0) return 'pause';
+    const hit = TIME_PRESETS.find((x) => x.value === String(mpt));
+    return hit ? String(mpt) : 'custom';
+}
+
+export default function SessionCustomization({
+    scene = '',
+    chronoState = null,
+    sessionPrefs = null,
+    onSceneChange,
+    onChronoChange,
+    onSessionPrefsChange,
+}) {
+    const [prefs, setPrefs] = useState(null);
+    const [timeMode, setTimeMode] = useState('5');
+    const [customMinutes, setCustomMinutes] = useState('5');
+    const [sceneDraft, setSceneDraft] = useState(scene || '');
+    const debounceRef = useRef(null);
+    const onSceneChangeRef = useRef(onSceneChange);
+    const onChronoChangeRef = useRef(onChronoChange);
+    const onSessionPrefsChangeRef = useRef(onSessionPrefsChange);
+    onSceneChangeRef.current = onSceneChange;
+    onChronoChangeRef.current = onChronoChange;
+    onSessionPrefsChangeRef.current = onSessionPrefsChange;
+    const hasFetchedRef = useRef(false);
+
+    const loadPrefs = useCallback(() => {
+        fetch(`${API_BASE}/api/session/play_prefs`)
+            .then((r) => r.json())
+            .then((d) => {
+                if (d.prefs) {
+                    setPrefs(d.prefs);
+                    setSceneDraft(d.prefs.scene || scene || '');
+                    const mode = timeModeFromPrefs(d.prefs);
+                    setTimeMode(mode);
+                    if (mode === 'custom') setCustomMinutes(String(d.prefs.minutes_per_turn ?? 5));
+                    onSceneChangeRef.current?.(d.prefs.scene || '');
+                    onChronoChangeRef.current?.(d.chrono || chronoState);
+                    onSessionPrefsChangeRef.current?.(d.session_prefs || d.prefs);
+                }
+            })
+            .catch(() => {});
+    }, [scene, chronoState]);
+
+    useEffect(() => {
+        if (hasFetchedRef.current) return;
+        hasFetchedRef.current = true;
+        loadPrefs();
+    }, [loadPrefs]);
+
+    useEffect(() => {
+        setSceneDraft(scene || '');
+    }, [scene]);
+
+    const commitPatch = useCallback((patch) => {
+        fetch(`${API_BASE}/api/session/play_prefs`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(patch),
+        })
+            .then((r) => r.json())
+            .then((d) => {
+                if (d.prefs) setPrefs(d.prefs);
+                if (d.scene != null) onSceneChangeRef.current?.(d.scene);
+                if (d.chrono) onChronoChangeRef.current?.(d.chrono);
+                if (d.session_prefs) onSessionPrefsChangeRef.current?.(d.session_prefs);
+            })
+            .catch(() => {});
+    }, []);
+
+    const pushPatch = useCallback(
+        (patch, { immediate = false } = {}) => {
+            if (debounceRef.current) window.clearTimeout(debounceRef.current);
+            if (immediate) {
+                commitPatch(patch);
+                return;
+            }
+            debounceRef.current = window.setTimeout(() => commitPatch(patch), 350);
+        },
+        [commitPatch],
+    );
+
+    const applyTimeMode = (mode) => {
+        setTimeMode(mode);
+        if (mode === 'off') {
+            pushPatch({ chrono_enabled: false, minutes_per_turn: 5 });
+        } else if (mode === 'pause') {
+            pushPatch({ chrono_enabled: true, minutes_per_turn: 0 });
+        } else if (mode === 'custom') {
+            // Custom minutes save via Apply custom pace.
+        } else {
+            pushPatch({ chrono_enabled: true, minutes_per_turn: parseInt(mode, 10) || 5 });
+        }
+    };
+
+    const p = prefs || {};
+    const chapterSaved = Number(sessionPrefs?.chapter_turns ?? p.chapter_turns) || 20;
+    const [chapterTurnsDraft, setChapterTurnsDraft] = useState(chapterSaved);
+    const [weatherDraft, setWeatherDraft] = useState('');
+    const [tempDraft, setTempDraft] = useState('');
+    const hpSaved = String(p.hp_color ?? sessionPrefs?.hp_color ?? '#e05252');
+    const energySaved = String(p.energy_color ?? sessionPrefs?.energy_color ?? '#5b8af5');
+    const [hpColorDraft, setHpColorDraft] = useState(hpSaved);
+    const [energyColorDraft, setEnergyColorDraft] = useState(energySaved);
+    const customMinutesSaved = String(p.minutes_per_turn ?? customMinutes);
+
+    useEffect(() => {
+        setChapterTurnsDraft(chapterSaved);
+    }, [chapterSaved]);
+
+    useEffect(() => {
+        setWeatherDraft(String(p.weather ?? sessionPrefs?.weather ?? ''));
+        setTempDraft(String(p.temp ?? sessionPrefs?.temp ?? ''));
+    }, [p.weather, p.temp, sessionPrefs?.weather, sessionPrefs?.temp]);
+
+    useEffect(() => {
+        setHpColorDraft(hpSaved);
+        setEnergyColorDraft(energySaved);
+    }, [hpSaved, energySaved]);
+
+    const atmosphereDirty =
+        weatherDraft !== String(p.weather ?? sessionPrefs?.weather ?? '')
+        || tempDraft !== String(p.temp ?? sessionPrefs?.temp ?? '');
+
+    const chapterDirty = Number(chapterTurnsDraft) !== chapterSaved;
+
+    const customMinutesDirty =
+        timeMode === 'custom'
+        && String(customMinutes).trim() !== String(p.minutes_per_turn ?? customMinutesSaved).trim();
+
+    const applyAtmosphere = () => {
+        pushPatch({ weather: weatherDraft, temp: tempDraft }, { immediate: true });
+    };
+
+    const applyChapterPacing = () => {
+        const n = Math.max(1, Math.min(500, parseInt(String(chapterTurnsDraft), 10) || 20));
+        setChapterTurnsDraft(n);
+        pushPatch({ chapter_turns: n }, { immediate: true });
+    };
+
+    const applyCustomMinutes = () => {
+        const n = Math.max(0, parseInt(customMinutes, 10) || 0);
+        pushPatch({ chrono_enabled: true, minutes_per_turn: n }, { immediate: true });
+    };
+
+    return (
+        <div className="wing-custom-stack">
+            <section className="wing-custom-section">
+                <div className="hud-audio-label">Scene</div>
+                <input
+                    className="wing-search wing-custom-input"
+                    value={sceneDraft}
+                    onChange={(e) => {
+                        const v = e.target.value;
+                        setSceneDraft(v);
+                        pushPatch({ scene: v });
+                    }}
+                    placeholder="Location or scene title…"
+                    aria-label="Scene name"
+                />
+            </section>
+
+            <section className="wing-custom-section">
+                <div className="hud-audio-label">World time</div>
+                <CustomSelect
+                    value={timeMode}
+                    onChange={(v) => applyTimeMode(v)}
+                    options={TIME_PRESETS}
+                />
+                {timeMode === 'custom' ? (
+                    <>
+                        <div className="wing-custom-row">
+                            <input
+                                type="number"
+                                min={0}
+                                max={1440}
+                                className="wing-search wing-custom-input wing-custom-input--narrow"
+                                value={customMinutes}
+                                onChange={(e) => setCustomMinutes(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        applyCustomMinutes();
+                                    }
+                                }}
+                                aria-label="Minutes advanced per turn"
+                            />
+                        </div>
+                        <div className="wing-custom-row">
+                            <GhostButton
+                                type="button"
+                                className="wing-custom-apply"
+                                onClick={applyCustomMinutes}
+                                disabled={!customMinutesDirty}
+                            >
+                                Apply custom pace
+                            </GhostButton>
+                        </div>
+                    </>
+                ) : null}
+            </section>
+
+            <section className="wing-custom-section">
+                <div className="hud-audio-label">Chapter pacing</div>
+                <div className="wing-custom-row">
+                    <input
+                        type="number"
+                        min={1}
+                        max={500}
+                        className="wing-search wing-custom-input wing-custom-input--narrow"
+                        value={chapterTurnsDraft}
+                        onChange={(e) => setChapterTurnsDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                                e.preventDefault();
+                                applyChapterPacing();
+                            }
+                        }}
+                        aria-label="Turns per chapter"
+                    />
+                </div>
+                <div className="wing-custom-row">
+                    <GhostButton
+                        type="button"
+                        className="wing-custom-apply"
+                        onClick={applyChapterPacing}
+                        disabled={!chapterDirty}
+                    >
+                        Apply chapter pacing
+                    </GhostButton>
+                </div>
+            </section>
+
+            <section className="wing-custom-section">
+                <div className="hud-audio-label">Atmosphere</div>
+                <div className="wing-custom-row wing-custom-row--stack">
+                    <input
+                        className="wing-search wing-custom-input"
+                        value={weatherDraft}
+                        onChange={(e) => setWeatherDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                                e.preventDefault();
+                                applyAtmosphere();
+                            }
+                        }}
+                        placeholder="Weather (e.g. overcast)"
+                        aria-label="Weather"
+                    />
+                    <input
+                        className="wing-search wing-custom-input"
+                        value={tempDraft}
+                        onChange={(e) => setTempDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                                e.preventDefault();
+                                applyAtmosphere();
+                            }
+                        }}
+                        placeholder="Temperature (e.g. chilly)"
+                        aria-label="Temperature"
+                    />
+                </div>
+                <div className="wing-custom-row">
+                    <GhostButton
+                        type="button"
+                        className="wing-custom-apply"
+                        onClick={applyAtmosphere}
+                        disabled={!atmosphereDirty}
+                    >
+                        Apply atmosphere
+                    </GhostButton>
+                </div>
+            </section>
+
+            <section className="wing-custom-section">
+                <div className="hud-audio-label">Narration length</div>
+                <CustomSelect
+                    value={p.narration_verbosity || sessionPrefs?.narration_verbosity || 'normal'}
+                    onChange={(v) => pushPatch({ narration_verbosity: v })}
+                    options={VERBOSITY_OPTIONS}
+                />
+            </section>
+
+            <section className="wing-custom-section">
+                <div className="hud-audio-label">Bar colors</div>
+                <div className="wing-custom-row">
+                    <label className="wing-color-field">
+                        <span className="wing-muted">HP</span>
+                        <input
+                            type="color"
+                            value={hpColorDraft}
+                            onChange={(e) => {
+                                const v = e.target.value;
+                                setHpColorDraft(v);
+                                onSessionPrefsChangeRef.current?.({
+                                    ...(sessionPrefs || {}),
+                                    hp_color: v,
+                                    energy_color: energyColorDraft,
+                                });
+                                pushPatch({ hp_color: v, energy_color: energyColorDraft });
+                            }}
+                            className="wing-color-input"
+                        />
+                    </label>
+                    <label className="wing-color-field">
+                        <span className="wing-muted">Energy</span>
+                        <input
+                            type="color"
+                            value={energyColorDraft}
+                            onChange={(e) => {
+                                const v = e.target.value;
+                                setEnergyColorDraft(v);
+                                onSessionPrefsChangeRef.current?.({
+                                    ...(sessionPrefs || {}),
+                                    hp_color: hpColorDraft,
+                                    energy_color: v,
+                                });
+                                pushPatch({ hp_color: hpColorDraft, energy_color: v });
+                            }}
+                            className="wing-color-input"
+                        />
+                    </label>
+                </div>
+            </section>
+
+        </div>
+    );
+}

@@ -49,7 +49,7 @@ export default function EngineActiveRules({ apiBase, rightWingOpen, onOpenRulesE
                 onClick={() => setExpanded((e) => !e)}
                 aria-expanded={expanded}
             >
-                <span className="et-engine-active-rules__title">ACTIVE RULES</span>
+                <span className="et-engine-active-rules__title">Active rules</span>
                 <span className="et-engine-active-rules__count">{count}</span>
                 <span className="et-engine-active-rules__chev">{expanded ? '▼' : '▶'}</span>
                 <span className="et-engine-active-rules__expand-hint">{expanded ? 'collapse' : 'expand'}</span>

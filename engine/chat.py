@@ -12,7 +12,14 @@ from engine.context import (add_to_pinned, add_to_history,
                          prepend_style_reference, user_character_label_for_prompt)
 from engine import engine_groq, engine_local
 from engine.universe_manager import mark_character_dead
-from engine.inventory import add_item, remove_item, ensure_state_inventory, format_inventory_for_prompt
+from engine.inventory import (
+    add_item,
+    lookup_catalog_entry,
+    remove_item,
+    ensure_state_inventory,
+    format_inventory_for_prompt,
+    resolve_item_input,
+)
 from engine.narration_checks import run_post_narration_checks
 from engine.analyst import execute_analyst_pipeline
 from engine.memory_store import push_state_to_db, pull_state_from_db, advance_world_time
@@ -137,30 +144,46 @@ def calculate_tech_cost(tech_name, character, config):
     return int(cost * multiplier), cd
 
 
-def _build_validation_rules(state, scene, user_input):
-    """Use a compact rules subset for referee validation to save tokens."""
-    if not state.world_rules:
+def _build_referee_world_context(state, scene, user_input, budget_chars: int = 800) -> str:
+    """
+    World-rules context for the referee LLM. Uses the NCE canon index so the
+    referee sees the same activated lore the narrator does (just with a much
+    smaller char budget). Falls back to a flat dump of `state.world_rules`
+    when NCE is unavailable.
+    """
+    nce_engine = getattr(state, "nce", None)
+    if nce_engine is not None:
+        try:
+            picked = nce_engine.build_referee_world_context(
+                scene=scene or "",
+                user_input=user_input or "",
+                budget_chars=budget_chars,
+            )
+            if picked:
+                return json.dumps(picked, sort_keys=True)
+        except Exception:
+            # Fall through to baseline on any compile/runtime issue.
+            pass
+
+    # Baseline fallback — first two world-rule sections, each clamped so the
+    # whole JSON stays under the budget.
+    if not getattr(state, "world_rules", None):
         return "{}"
-    rule_triggers = {
-        "physics": ["ce", "cursed energy", "reinforcement", "output"],
-        "soul": ["soul", "incarnation", "vessel", "heal"],
-        "vows": ["vow", "binding", "contract", "promise", "pact"],
-        "advanced_operations": ["rct", "reverse", "burnout", "brain"],
-        "barriers": ["domain", "barrier", "simple domain", "hwb", "sure-hit"],
-        "phenomena": ["black flash", "zone", "heavenly restriction", "zero ce"],
-    }
-    search_text = f"{user_input} {scene}".lower()
+    per_section = max(120, budget_chars // 2)
     selected = {}
-    if "physics" in state.world_rules:
-        selected["physics"] = state.world_rules["physics"]
-    for key, triggers in rule_triggers.items():
-        if key in state.world_rules and any(t in search_text for t in triggers):
-            selected[key] = state.world_rules[key]
-    # Fallback guard: never send empty rule map
-    if not selected:
-        for k in list(state.world_rules.keys())[:2]:
-            selected[k] = state.world_rules[k]
+    for k in list(state.world_rules.keys())[:2]:
+        v = state.world_rules[k]
+        if not isinstance(v, str) or not v.strip():
+            continue
+        snippet = v.strip()
+        if len(snippet) > per_section:
+            snippet = snippet[: per_section - 1].rstrip() + "…"
+        selected[k] = snippet
     return json.dumps(selected, sort_keys=True)
+
+
+# Back-compat alias — older imports still reference _build_validation_rules.
+_build_validation_rules = _build_referee_world_context
 
 
 def _parse_quoted_target_payload(rest: str):
@@ -203,6 +226,103 @@ import re
 
 
 
+_WEEKDAY_ALIASES = {
+    "sun": 0, "sunday": 0,
+    "mon": 1, "monday": 1,
+    "tue": 2, "tues": 2, "tuesday": 2,
+    "wed": 3, "wednesday": 3,
+    "thu": 4, "thur": 4, "thurs": 4, "thursday": 4,
+    "fri": 5, "friday": 5,
+    "sat": 6, "saturday": 6,
+}
+
+
+def _format_clock_from_minutes(minutes: int) -> str:
+    m = int(minutes) % (24 * 60)
+    hh = m // 60
+    mm = m % 60
+    return f"{hh:02d}:{mm:02d}"
+
+
+def _parse_time_to_minutes(raw: str):
+    """Parse HH:MM, HH:MM am/pm, or minutes-from-midnight. Returns int or None."""
+    s = (raw or "").strip().lower()
+    if not s:
+        return None
+    if s.isdigit():
+        return max(0, min(24 * 60 - 1, int(s)))
+    m = re.match(r"^(\d{1,2}):(\d{2})(?:\s*(am|pm))?$", s)
+    if not m:
+        return None
+    hh = int(m.group(1))
+    mm = int(m.group(2))
+    mer = m.group(3)
+    if mer == "pm" and hh < 12:
+        hh += 12
+    if mer == "am" and hh == 12:
+        hh = 0
+    if not mer and hh <= 12 and "am" not in s and "pm" not in s:
+        pass
+    return max(0, min(24 * 60 - 1, hh * 60 + mm))
+
+
+def _session_prefs(context) -> dict:
+    sp = context.setdefault("session_prefs", {
+        "chapter_turns": 20,
+        "weather": "",
+        "temp": "",
+        "narration_verbosity": "normal",
+    })
+    if not isinstance(sp, dict):
+        sp = {"chapter_turns": 20, "weather": "", "temp": "", "narration_verbosity": "normal"}
+        context["session_prefs"] = sp
+    return sp
+
+
+def normalize_sys_command(raw: str) -> str:
+    """Map strict key=value SYS_COMMAND payloads to slash commands (legacy slash passthrough)."""
+    raw = (raw or "").strip(' .,"\'')
+    if not raw or raw.startswith("/"):
+        return raw
+
+    pairs = {}
+    for part in raw.split(","):
+        part = part.strip()
+        if "=" not in part:
+            continue
+        key, val = part.split("=", 1)
+        pairs[key.strip().lower()] = val.strip()
+
+    target = pairs.get("target", "")
+    stat = pairs.get("stat", "").upper()
+    delta = pairs.get("delta", "")
+    condition = (pairs.get("condition") or "None").strip()
+
+    if not target:
+        return raw
+
+    if condition.lower() not in ("none", ""):
+        return f'/condition "{condition}" 1 {target}'
+
+    if stat not in ("HP", "CE") or not delta:
+        return raw
+
+    try:
+        delta_val = int(str(delta).lstrip("+"))
+    except ValueError:
+        return raw
+
+    if stat == "HP":
+        if delta_val < 0:
+            return f"/damage {abs(delta_val)} {target}"
+        if delta_val > 0:
+            return f"/heal {delta_val} {target}"
+        return raw
+
+    sign = "" if delta_val < 0 else "+"
+    return f"/stat ce {sign}{delta_val} {target}"
+
+
 def handle_command(cmd_input, context, turn_events=None):
     """Processes commands and optionally appends UI events"""
     state = context["state_manager"]
@@ -224,23 +344,37 @@ def handle_command(cmd_input, context, turn_events=None):
                     
                     if command == "/damage":
                         stats["hp"] -= amt
-                        if turn_events is not None: turn_events.append({"type": "impact", "text": f"{target['name']} took {amt} DAMAGE!"})
+                        if turn_events is not None: turn_events.append({"type": "impact", "text": f"{target['name']} took {amt} damage."})
                         if stats["hp"] <= 0:
                             stats["hp"] = 0
                             target["state"].setdefault("conditions",[]).append("Incapacitated")
-                            if turn_events is not None: turn_events.append({"type": "impact", "text": f"CRITICAL: {target['name']} DEFEATED!"})
+                            if turn_events is not None: turn_events.append({"type": "impact", "text": f"{target['name']} is defeated."})
                     else:
                         stats["hp"] = min(stats["max_hp"], stats["hp"] + amt)
                         if turn_events is not None: turn_events.append({"type": "system", "text": f"{target['name']} healed {amt} {h_name}."})
             except ValueError:
                 pass
+    elif command == "/stat":
+        stat_parts = rest.split(None, 2)
+        if len(stat_parts) >= 3:
+            stat_name = stat_parts[0].lower()
+            try:
+                amt = int(stat_parts[1])
+            except ValueError:
+                return
+            target = get_active_character(context, stat_parts[2])
+            if target and stat_name == "ce":
+                stats = target["state"].setdefault("stats", {})
+                stats["ce"] = max(0, int(stats.get("ce", 0)) + amt)
+                if turn_events is not None:
+                    turn_events.append({"type": "system", "text": f"{target['name']} CE {amt:+d}."})
     elif command == "/spawn":
         match = re.search(r'"([^"]+)"', rest)
         char_name = match.group(1) if match else rest.strip()
         char = state.get_character(char_name)
         if char and not any(c["name"].lower() == char["name"].lower() for c in context["characters"]):
             context["characters"].append(char)
-            if turn_events is not None: turn_events.append({"type": "system", "text": f"SUMMONED: {char['name']}"})
+            if turn_events is not None: turn_events.append({"type": "system", "text": f"Summoned {char['name']}."})
     elif command in ["/remove", "/dead"]:
         raw = rest.strip()
         if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
@@ -260,9 +394,9 @@ def handle_command(cmd_input, context, turn_events=None):
             removed = context["characters"].pop(idx)
             if turn_events is not None:
                 if command == "/dead":
-                    turn_events.append({"type": "system", "text": f"DEFEATED: {removed['name']} removed from scene"})
+                    turn_events.append({"type": "system", "text": f"{removed['name']} defeated and removed from scene."})
                 else:
-                    turn_events.append({"type": "system", "text": f"REMOVED: {removed['name']} from scene"})
+                    turn_events.append({"type": "system", "text": f"Removed {removed['name']} from scene."})
             if command == "/dead":
                 try:
                     world_name = state.world_name if hasattr(state, "world_name") else "jjk"
@@ -332,7 +466,8 @@ def handle_command(cmd_input, context, turn_events=None):
                 if turn_events is not None:
                     turn_events.append({"type": "system", "text": f"No character in scene matching '{target_name}'."})
             else:
-                add_item(who, item_payload)
+                catalog = getattr(context.get("state_manager"), "items_catalog", None) or {}
+                add_item(who, item_payload, catalog=catalog)
                 if turn_events is not None:
                     inv = format_inventory_for_prompt(who["state"]["inventory"], max_chars=300)
                     turn_events.append({
@@ -417,10 +552,15 @@ def handle_command(cmd_input, context, turn_events=None):
                 if isinstance(it, dict) and str(it.get("name", "")).lower() == item_name.lower():
                     matched = it
                     break
+            catalog = getattr(context.get("state_manager"), "items_catalog", None) or {}
             if matched:
                 matched["qty"] = int(matched.get("qty", 1) or 1) + 1
             else:
-                inv.append({"id": item_name.lower().replace(" ", "_")[:64], "name": item_name, "qty": 1})
+                lib = lookup_catalog_entry(catalog, item_name)
+                if lib:
+                    inv.append(resolve_item_input({"id": lib.get("id"), "qty": 1}, catalog))
+                else:
+                    inv.append({"id": item_name.lower().replace(" ", "_")[:64], "name": item_name, "qty": 1})
             if turn_events is not None:
                 turn_events.append({"type": "system", "text": f"Added to global inventory: {item_name}"})
     elif command == "/guse":
@@ -447,6 +587,80 @@ def handle_command(cmd_input, context, turn_events=None):
                     it["qty"] = qty
                 if turn_events is not None:
                     turn_events.append({"type": "system", "text": f"Used global item: {item_name}"})
+    elif command in ("/time", "/clock"):
+        mins = _parse_time_to_minutes(rest)
+        if mins is None:
+            if turn_events is not None:
+                turn_events.append({
+                    "type": "system",
+                    "text": "Usage: /time 14:30  or  /time 870  (minutes from midnight)",
+                })
+        else:
+            ch = context.setdefault("chrono", {})
+            ch["minutes"] = mins
+            if turn_events is not None:
+                turn_events.append({
+                    "type": "system",
+                    "text": f"World time set to {_format_clock_from_minutes(mins)}.",
+                })
+    elif command == "/day":
+        try:
+            day_n = max(1, int(rest.strip()))
+        except ValueError:
+            day_n = None
+        if day_n is None:
+            if turn_events is not None:
+                turn_events.append({"type": "system", "text": "Usage: /day 3"})
+        else:
+            context.setdefault("chrono", {})["day"] = day_n
+            if turn_events is not None:
+                turn_events.append({"type": "system", "text": f"In-world day set to {day_n}."})
+    elif command in ("/location", "/scene", "/loc"):
+        label = rest.strip().strip('"')
+        if not label:
+            if turn_events is not None:
+                turn_events.append({"type": "system", "text": "Usage: /location Market square"})
+        else:
+            context["scene"] = label
+            if turn_events is not None:
+                turn_events.append({"type": "system", "text": f"Scene location set to {label}."})
+    elif command == "/weekday":
+        key = rest.strip().lower()
+        target = _WEEKDAY_ALIASES.get(key)
+        if target is None:
+            if turn_events is not None:
+                turn_events.append({
+                    "type": "system",
+                    "text": "Usage: /weekday mon  (sun–sat)",
+                })
+        else:
+            ch = context.setdefault("chrono", {})
+            day = max(1, int(ch.get("day", 1)))
+            ch["start_weekday"] = (target - (day - 1)) % 7
+            if turn_events is not None:
+                turn_events.append({"type": "system", "text": f"Weekday anchor set to {key.title()}."})
+    elif command == "/weather":
+        label = rest.strip().strip('"')
+        sp = _session_prefs(context)
+        sp["weather"] = label
+        if turn_events is not None:
+            turn_events.append({
+                "type": "system",
+                "text": f"Weather set to {label or '—'}." if label else "Weather cleared.",
+            })
+    elif command == "/chapter":
+        try:
+            n = max(1, min(500, int(rest.strip())))
+        except ValueError:
+            n = None
+        if n is None:
+            if turn_events is not None:
+                turn_events.append({"type": "system", "text": "Usage: /chapter 20  (turns per chapter)"})
+        else:
+            sp = _session_prefs(context)
+            sp["chapter_turns"] = n
+            if turn_events is not None:
+                turn_events.append({"type": "system", "text": f"Chapter length set to {n} turns."})
 
 
 # --- TERMINAL WRAPPER (Preserves your CLI functionality!) ---

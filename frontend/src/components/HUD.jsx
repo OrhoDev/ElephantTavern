@@ -3,6 +3,7 @@ import { SPRING_SNAPPY } from '../../springs';
 import CharacterCard from './hud/CharacterCard';
 import TurnTracker from './hud/TurnTracker';
 import CustomSelect from './ui/CustomSelect';
+import GhostButton from './ui/GhostButton';
 
 function playTrackSelectOptions(tracks) {
     return (tracks || [])
@@ -20,9 +21,9 @@ function playTrackSelectOptions(tracks) {
 }
 
 const MOODS = [
-    { id: 'dusk', label: 'Dusk', hint: 'Cool indigo' },
-    { id: 'paper', label: 'Paper', hint: 'Warm light' },
-    { id: 'noir', label: 'Noir', hint: 'High contrast' },
+    { id: 'dusk', label: 'Dusk' },
+    { id: 'paper', label: 'Paper' },
+    { id: 'noir', label: 'Noir' },
 ];
 
 export default function HUD({
@@ -79,7 +80,6 @@ export default function HUD({
             <animated.div className="hud-inner glass-panel" style={drawerSpring}>
                 <div className="hud-title">
                     <span className="hud-brand">ElephantTavern</span>
-                    <span className="hud-tagline">Your story, grounded</span>
                 </div>
                 <div className="hud-scene-line">
                     <span className="hud-scene-label">Scene</span>
@@ -112,38 +112,37 @@ export default function HUD({
                     <div className="hud-look-label">Mood</div>
                     <div className="hud-mood-row">
                         {MOODS.map((m) => (
-                            <button
+                            <GhostButton
                                 key={m.id}
                                 type="button"
-                                className={`hud-mood-btn ${visualMood === m.id ? 'active' : ''}`}
-                                title={m.hint}
+                                className={`hud-mood-btn et-btn--sm ${visualMood === m.id ? 'active' : ''}`}
                                 onClick={() => setVisualMood(m.id)}
                             >
                                 {m.label}
-                            </button>
+                            </GhostButton>
                         ))}
                     </div>
                     <div className="hud-look-row">
-                        <button type="button" className="hud-look-btn" onClick={toggleView} title="How the story is laid out">
+                        <GhostButton type="button" className="hud-look-btn et-btn--sm" onClick={toggleView}>
                             {viewMode === 'panels' ? 'Storybook layout' : 'Reader layout'}
-                        </button>
-                        <button
+                        </GhostButton>
+                        <GhostButton
                             type="button"
-                            className="hud-look-btn"
+                            className="hud-look-btn et-btn--sm"
                             onClick={() => setFontMode(fontMode === 'jjk' ? 'neutral' : 'jjk')}
                             title="Typography"
                         >
                             {fontMode === 'jjk' ? 'Themed type' : 'Clean type'}
-                        </button>
+                        </GhostButton>
                     </div>
                 </div>
 
                 <div className="hud-audio">
                     <div className="hud-audio-label">Sound</div>
                     <div className="hud-audio-row">
-                        <button type="button" className="hud-icon-btn" onClick={() => setIsMuted(!isMuted)}>
+                        <GhostButton type="button" className="hud-icon-btn et-btn--icon" onClick={() => setIsMuted(!isMuted)}>
                             {isMuted ? 'Unmute' : 'Mute'}
-                        </button>
+                        </GhostButton>
                     </div>
                     {playTrackSelectOptions(tracks).length > 0 ? (
                         <CustomSelect

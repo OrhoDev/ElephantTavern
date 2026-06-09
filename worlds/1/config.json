@@ -60,5 +60,8 @@
     }
   },
   "mechanics": true,
-  "lore": true
+  "lore": true,
+  "items": [
+    "aaaa"
+  ]
 }

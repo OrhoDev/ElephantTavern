@@ -7,24 +7,11 @@ import PrimaryButton from './ui/PrimaryButton';
 import { Icons } from './ui/Icons';
 import { useSyncUserOverrideRef } from './play/PlayMessagePencil';
 import { aiBlocksFromTurn, blocksToEditablePlain, plainToPanels } from '../utils/turnEditing';
+import { characterMatchesUserToken, resolveUserDisplayName } from '../utils/userDisplayName';
+import { extractStreamingNarration, isCharacterDmSession } from '../utils/streamNarration';
+import PlayChatSpinner from './play/PlayChatSpinner';
 import './play/playMessagePencil.css';
-
-/** Same rules as PlayChatChrome: match roster row to session `userChar` (id or display name). */
-function characterIsSessionUser(c, userToken) {
-    const ut = String(userToken ?? '').trim().toLowerCase();
-    if (!ut) return false;
-    const cid = String(c?.character_id ?? c?.char_key ?? '')
-        .trim()
-        .toLowerCase();
-    if (cid && cid === ut) return true;
-    const name = String(c?.name ?? '')
-        .trim()
-        .toLowerCase();
-    if (!name) return false;
-    if (name === ut) return true;
-    if (ut.includes(name) || name.includes(ut)) return true;
-    return false;
-}
+import TurnTimelineActions from './play/TurnTimelineActions';
 
 function toBlocks(turn) {
     const blocks = [];
@@ -49,7 +36,11 @@ function toBlocks(turn) {
     }
 
     if (turn.narration_text) {
-        turn.narration_text
+        let prose = turn.narration_text;
+        if (turn._isStreaming) {
+            prose = extractStreamingNarration(prose);
+        }
+        prose
             .split('\n')
             .map((s) => s.trim())
             .filter(Boolean)
@@ -165,26 +156,11 @@ function PlaySpeakerLabel({ speaker, character, variant = 'speaking' }) {
     return inner;
 }
 
-function streamBlocks(blocks, totalLen) {
-    let budget = totalLen;
-    const finalBlocks = [];
-    for (const b of blocks) {
-        if (budget <= 0) break;
-        if (b.text.length <= budget) {
-            finalBlocks.push(b);
-            budget -= b.text.length;
-        } else {
-            finalBlocks.push({ ...b, text: b.text.slice(0, budget) });
-            break;
-        }
-    }
-    return finalBlocks;
-}
-
 export default function RegularTurn({
     turn,
     idx,
     userChar,
+    userCharLabel = '',
     loading,
     portraitMap,
     portraitUrlForSpeaker,
@@ -192,46 +168,32 @@ export default function RegularTurn({
     inPlay = false,
     isLatest = false,
     worldPortraitUrl = '',
-    /** When not `standalone`, play is an authored world: label omniscient bundle as Narrator. Character DMs use `standalone`. */
+    /** Authored world slug (jjk, dm_*, etc.). Conversation layout when not world-scoped play. */
     worldName = '',
+    /** `character_dm` for private one-on-one chats; hides per-line NPC speaker labels. */
+    chatMode = '',
     /** Latest-turn only: inline pencil editors under user / AI bubbles. */
     messageEdit = null,
+    /** Turn-level timeline (rewind / branch). */
+    onRewindTurn = null,
+    onBranchTurn = null,
+    timelineDisabled = false,
 }) {
     const blocks = useMemo(() => toBlocks(turn), [turn]);
     const userInput = turn?.user_input || '';
 
-    const isOmniscientWorldPlay = String(worldName || '').trim().toLowerCase() !== 'standalone';
+    const isCharacterDm = isCharacterDmSession(chatMode, worldName);
+    const isOmniscientWorldPlay =
+        !isCharacterDm && String(worldName || '').trim().toLowerCase() !== 'standalone';
     const soleNpcName = useMemo(() => {
-        const roster = (characters || []).filter((c) => !characterIsSessionUser(c, userChar));
+        const roster = (characters || []).filter((c) => !characterMatchesUserToken(c, userChar));
         if (roster.length !== 1) return '';
         return String(roster[0]?.name || '').trim();
     }, [characters, userChar]);
 
-    const totalChars = useMemo(() => blocks.reduce((acc, b) => acc + (b.text?.length || 0), 0), [blocks]);
-    const [revealed, setRevealed] = useState(isLatest && !loading ? 0 : totalChars);
-
-    useEffect(() => {
-        if (isLatest && !loading && revealed < totalChars) {
-            const chunk = Math.max(1, Math.floor(totalChars / 90));
-            const t = setInterval(() => {
-                setRevealed((v) => {
-                    const next = v + chunk;
-                    if (next >= totalChars) {
-                        clearInterval(t);
-                        return totalChars;
-                    }
-                    return next;
-                });
-            }, 10);
-            return () => clearInterval(t);
-        } else if (!isLatest || loading) {
-            setRevealed(totalChars);
-        }
-    }, [isLatest, loading, revealed, totalChars]);
-
-    const displayBlocks = isLatest && !loading && revealed < totalChars ? streamBlocks(blocks, revealed) : blocks;
+    const displayBlocks = blocks;
     const userPlayKind = inPlay ? classifyUserPlayInput(userInput) : null;
-    const userCharName = userChar || 'You';
+    const userCharName = resolveUserDisplayName(userChar, characters, userCharLabel);
     const aiFaceSpeaker = useMemo(() => firstAiPortraitSpeaker(displayBlocks), [displayBlocks]);
     const aiHeaderName =
         aiFaceSpeaker ||
@@ -355,7 +317,16 @@ export default function RegularTurn({
                     key={i}
                     className="rt-dialogue-row rt-dialogue-row--play-label rt-block rt-block--speaking rt-block--play rt-dialogue-strip"
                 >
-                    <PlaySpeakerLabel speaker={b.speaker} character={ch} variant="speaking" />
+                    {isOmniscientWorldPlay && (
+                        <div className="rt-dialogue-strip-header">
+                            <Portrait
+                                speaker={b.speaker}
+                                portraitMap={portraitMap}
+                                portraitUrlForSpeaker={portraitUrlForSpeaker}
+                            />
+                            <PlaySpeakerLabel speaker={b.speaker} character={ch} variant="speaking" />
+                        </div>
+                    )}
                     <div className="rt-dialogue-body">
                         <span className="rt-play-dialogue-wrap rt-play-dialogue-wrap--framed">
                             <GroundedText text={b.text} characters={characters} as="span" />
@@ -389,7 +360,24 @@ export default function RegularTurn({
 
     if (inPlay) {
         const showUser = !!(userInput || '').trim();
-        const showAi = displayBlocks.length > 0 || (loading && isLatest);
+        const streamingAi = !!(turn?._isStreaming && loading);
+        const showAi = displayBlocks.length > 0 || streamingAi;
+        const turnNo = turn?.turn ?? turn?.turn_count;
+        const showTimeline = !turn?.isError && (onRewindTurn || onBranchTurn);
+        const timelineControls = showTimeline ? (
+            <TurnTimelineActions
+                turnNo={turnNo}
+                disabled={timelineDisabled}
+                onRewind={onRewindTurn}
+                onBranch={onBranchTurn}
+            />
+        ) : null;
+        const nameRow = (label) => (
+            <div className="rt-play-msg__head">
+                <div className="rt-play-msg__name">{label}</div>
+                {timelineControls}
+            </div>
+        );
         return (
             <div
                 className={`regular-turn regular-turn--play${
@@ -406,7 +394,7 @@ export default function RegularTurn({
                             />
                         </div>
                         <div className="rt-play-msg__main">
-                            <div className="rt-play-msg__name">{userCharName}</div>
+                            {nameRow(userCharName)}
                             <div
                                 className={`rt-play-msg__bubble rt-play-msg__bubble--user${
                                     userBubbleEditOpen ? ' rt-play-msg__bubble--user-editor' : ''
@@ -517,7 +505,11 @@ export default function RegularTurn({
                             />
                         </div>
                         <div className="rt-play-msg__main">
-                            <div className="rt-play-msg__name">{aiHeaderName}</div>
+                            {showUser ? (
+                                <div className="rt-play-msg__name rt-play-msg__name--ai-only">{aiHeaderName}</div>
+                            ) : (
+                                nameRow(aiHeaderName)
+                            )}
                             <div
                                 className={`rt-play-msg__bubble rt-play-msg__bubble--ai${
                                     aiBubbleEditOpen ? ' rt-play-msg__bubble--ai-editor' : ''
@@ -525,10 +517,6 @@ export default function RegularTurn({
                             >
                                 {aiBubbleEditOpen ? (
                                     <>
-                                        <p className="et-msg-pencil__hint rt-play-ai-edit-hint">
-                                            Paragraphs → narration;{' '}
-                                            <code>Name: &quot;…&quot;</code> → dialogue.
-                                        </p>
                                         <textarea
                                             ref={aiBubbleTextareaRef}
                                             className="rt-play-bubble-edit"
@@ -566,16 +554,54 @@ export default function RegularTurn({
                                 ) : (
                                     <>
                                         <div className="rt-blocks rt-blocks--ai-bubble">
-                                            {displayBlocks.map(renderAiBlock)}
+                                            {streamingAi && displayBlocks.length === 0 ? (
+                                                <PlayChatSpinner label="Writing" />
+                                            ) : (
+                                                displayBlocks.map(renderAiBlock)
+                                            )}
                                         </div>
-                                        {loading && isLatest ? (
-                                            <span className="rt-loading-caret">▌</span>
-                                        ) : null}
                                     </>
                                 )}
                             </div>
                             {messageEdit?.canEditAi && !aiBubbleEditOpen ? (
                                 <div className="et-msg-pencil et-msg-pencil--ai">
+                                    {messageEdit?.draftControls && (
+                                        <div className="et-draft-bar et-draft-bar--inline" aria-label="Draft controls">
+                                            <GhostButton
+                                                type="button"
+                                                className="et-draft-btn et-draft-btn--icon"
+                                                onClick={messageEdit.draftControls.onPrev}
+                                                disabled={messageEdit.busy || messageEdit.draftControls.current <= 0}
+                                                aria-label="Previous draft"
+                                            >
+                                                <Icons.ChevronLeft className="et-draft-icon" aria-hidden />
+                                            </GhostButton>
+                                            <span className="et-draft-counter" aria-live="polite">
+                                                {messageEdit.draftControls.current + 1} / {messageEdit.draftControls.total}
+                                            </span>
+                                            <GhostButton
+                                                type="button"
+                                                className="et-draft-btn et-draft-btn--icon"
+                                                onClick={messageEdit.draftControls.onNext}
+                                                disabled={messageEdit.busy || messageEdit.draftControls.current >= messageEdit.draftControls.total - 1}
+                                                aria-label="Next draft"
+                                            >
+                                                <Icons.ChevronRight className="et-draft-icon" aria-hidden />
+                                            </GhostButton>
+                                            <GhostButton
+                                                type="button"
+                                                className="et-draft-btn et-draft-btn--icon et-draft-regen"
+                                                onClick={messageEdit.draftControls.onRegen}
+                                                disabled={messageEdit.busy}
+                                                aria-label="Regenerate response"
+                                            >
+                                                <Icons.RegenerateLoop
+                                                    className={`et-draft-icon${messageEdit.busy ? ' et-draft-icon--spin' : ''}`}
+                                                    aria-hidden
+                                                />
+                                            </GhostButton>
+                                        </div>
+                                    )}
                                     <GhostButton
                                         type="button"
                                         className="et-msg-pencil__btn et-draft-btn et-draft-btn--icon"
@@ -628,8 +654,8 @@ export default function RegularTurn({
                         }
                         if (b.kind === 'dialogue') {
                             const ch = findCharacterByName(characters, b.speaker);
-                            const ident = (
-                                <div className="rt-dialogue-ident">
+                            const ident = isOmniscientWorldPlay ? (
+                                <div className="rt-dialogue-strip-header">
                                     <Portrait
                                         speaker={b.speaker}
                                         portraitMap={portraitMap}
@@ -637,10 +663,10 @@ export default function RegularTurn({
                                     />
                                     <span className="rt-dialogue-speaker">{b.speaker}</span>
                                 </div>
-                            );
+                            ) : null;
                             return (
-                                <div key={i} className="rt-dialogue-row rt-block rt-block--speaking">
-                                    {ch ? <CharacterHoverTip character={ch}>{ident}</CharacterHoverTip> : ident}
+                                <div key={i} className="rt-dialogue-strip">
+                                    {ident && (ch ? <CharacterHoverTip character={ch}>{ident}</CharacterHoverTip> : ident)}
                                     <div className="rt-dialogue-body">
                                         <GroundedText text={b.text} characters={characters} as="span" />
                                     </div>
@@ -683,7 +709,6 @@ export default function RegularTurn({
                             </div>
                         );
                     })}
-                    {loading && isLatest && <span className="rt-loading-caret">▌</span>}
                 </div>
             </div>
         </div>

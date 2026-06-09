@@ -1,6 +1,6 @@
-# ElephanTavern Backend Testing Suite
+# ElephantTavern Backend Testing Suite
 
-This directory contains the comprehensive test suite for the deterministic state layer and Analyst pipeline of the ElephanTavern backend.
+This directory contains the comprehensive test suite for the deterministic state layer and Analyst pipeline of the ElephantTavern backend.
 
 ## Structure
 

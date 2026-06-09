@@ -141,6 +141,46 @@ export const Icons = {
             <path d="m9 18 6-6-6-6" />
         </svg>
     ),
+    /** Rewind timeline to this turn (destructive). */
+    Rewind: ({ className = 'w-4 h-4', ...props }) => (
+        <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={className}
+            aria-hidden
+            {...props}
+        >
+            <path d="M3 12a9 9 0 1 1 3 6.7" />
+            <path d="M3 3v6h6" />
+            <path d="M12 8v5l3 3" />
+        </svg>
+    ),
+    /** Branch a new session from this turn. */
+    Branch: ({ className = 'w-4 h-4', ...props }) => (
+        <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={className}
+            aria-hidden
+            {...props}
+        >
+            <path d="M6 3v12" />
+            <circle cx="6" cy="18" r="3" />
+            <path d="M18 6v12" />
+            <circle cx="18" cy="6" r="3" />
+            <path d="M6 15a9 9 0 0 0 12-6" />
+        </svg>
+    ),
     RegenerateLoop: ({ className = 'w-4 h-4', ...props }) => (
         <svg
             xmlns="http://www.w3.org/2000/svg"

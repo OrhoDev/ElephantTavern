@@ -17,7 +17,7 @@ export default function CoverUpload({
                     <img src={src} alt="" className="et-studio-portrait__img" />
                 ) : (
                     <div className="et-studio-portrait__placeholder">
-                        <span className="et-studio-portrait__initials">WORLD</span>
+                        <span className="et-studio-portrait__initials">Cover</span>
                     </div>
                 )}
                 <input

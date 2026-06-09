@@ -9,6 +9,7 @@ import CoverUpload from './components/CoverUpload';
 import CustomSelect from '../components/ui/CustomSelect';
 import { Icons } from '../components/ui/Icons';
 import LibraryRulesSection from '../components/library/LibraryRulesSection';
+import { useNotifications } from '../context/NotificationContext';
 
 function worldSeedFromRules(wr) {
     if (!wr || typeof wr !== 'object') return '';
@@ -40,6 +41,8 @@ export default function WorldEditor({
     notify,
     onWorldCreated,
     onCancelNewWorld,
+    /** After successful world folder delete (parent clears selection). */
+    onWorldDeleted,
     allCharacters,
     onSelectCharacter,
     onDirtyChange,
@@ -47,6 +50,7 @@ export default function WorldEditor({
     focusTechniquesToken = 0,
     focusTracksToken = 0,
 }) {
+    const { confirm: modalConfirm } = useNotifications();
     const base = apiBase.replace(/\/$/, '');
     const techScrollRef = useRef(null);
     const lastTechCount = useRef(0);
@@ -59,6 +63,8 @@ export default function WorldEditor({
     const [schemaRows, setSchemaRows] = useState([]);
     const [techniques, setTechniques] = useState({});
     const [techniqueIds, setTechniqueIds] = useState([]);
+    const [items, setItems] = useState({});
+    const [itemIds, setItemIds] = useState([]);
     const [coverImage, setCoverImage] = useState('');
     const [introMessage, setIntroMessage] = useState('');
     const [analystBusy, setAnalystBusy] = useState(false);
@@ -73,6 +79,9 @@ export default function WorldEditor({
     const [worldCharIds, setWorldCharIds] = useState([]);
     const [worldSlugDraft, setWorldSlugDraft] = useState('');
     const [createBusy, setCreateBusy] = useState(false);
+    const [jsonMode, setJsonMode] = useState(false);
+    const [jsonText, setJsonText] = useState('');
+    const [jsonErr, setJsonErr] = useState('');
 
     useEffect(() => {
         if (!focusTechniquesToken) return;
@@ -100,6 +109,8 @@ export default function WorldEditor({
         setIntroMessage(typeof d.world_rules?.intro_message === 'string' ? d.world_rules.intro_message : '');
         setWorldCharIds(Array.isArray(d.characters) ? d.characters : []);
         setTechniqueIds(d.technique_ids || []);
+        setItems(d.items && typeof d.items === 'object' ? d.items : {});
+        setItemIds(d.item_ids || []);
         setTrackIds(d.track_ids || []);
         lastTechCount.current = (d.technique_ids || []).length;
         lastTrackCount.current = (d.track_ids || []).length;
@@ -281,6 +292,30 @@ export default function WorldEditor({
         } catch { /* */ }
     };
 
+    const linkItem = async (item) => {
+        try {
+            await fetch(`${base}/api/library/items/${encodeURIComponent(item.id)}/link`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ world_id: worldId }),
+            });
+            load();
+            onDirtyChange?.(true);
+        } catch { /* */ }
+    };
+
+    const unlinkItem = async (iid) => {
+        try {
+            await fetch(`${base}/api/library/items/${encodeURIComponent(iid)}/unlink`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ world_id: worldId }),
+            });
+            load();
+            onDirtyChange?.(true);
+        } catch { /* */ }
+    };
+
     const linkTrack = async (track) => {
         try {
             await fetch(`${base}/api/library/tracks/${encodeURIComponent(track.id)}/link`, {
@@ -346,6 +381,108 @@ export default function WorldEditor({
         }
     };
 
+    const handleDeleteWorld = async () => {
+        if (!worldId || isNewWorld) return;
+        const ok = await modalConfirm({
+            title: 'Delete world',
+            message: `Permanently delete "${displayName || worldId}" (${worldId})? The entire world folder and its assets will be removed. This cannot be undone.`,
+            confirmText: 'Delete world',
+            type: 'danger',
+        });
+        if (!ok) return;
+        try {
+            const res = await fetch(`${base}/api/studio/world/delete`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ world_id: worldId }),
+            });
+            const txt = await res.text();
+            if (!res.ok) {
+                notify?.(txt || `Delete failed (${res.status})`, 'error');
+                return;
+            }
+            notify?.('World deleted', 'success');
+            onWorldDeleted?.();
+        } catch (e) {
+            notify?.(String(e), 'error');
+        }
+    };
+
+    const enterWorldJson = async () => {
+        if (!worldId) return;
+        try {
+            const r = await fetch(`${base}/api/world_lore?world=${encodeURIComponent(worldId)}`);
+            const d = r.ok ? await r.json() : {};
+            const loreObj = {};
+            (d.entries || []).forEach((e) => { if (e.id && e.body) loreObj[e.id] = e.body; });
+            
+            const res = await fetch(`${base}/api/convert/json-to-yaml`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ json_data: loreObj })
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setJsonText(data.yaml_string);
+            } else {
+                setJsonText(JSON.stringify(loreObj, null, 2));
+            }
+        } catch {
+            setJsonText('{}');
+        }
+        setJsonErr('');
+        setJsonMode(true);
+    };
+
+    const saveWorldJson = async () => {
+        if (!jsonText.trim() || !worldId) return;
+        let parsed;
+        try {
+            const r = await fetch(`${base}/api/convert/yaml-to-json`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ yaml_string: jsonText })
+            });
+            if (!r.ok) throw new Error(await r.text());
+            const d = await r.json();
+            parsed = d.json_data;
+        } catch (e) {
+            setJsonErr(`Invalid YAML: ${e.message}`);
+            return;
+        }
+        if (typeof parsed !== 'object' || Array.isArray(parsed)) {
+            setJsonErr('Must be a YAML object (key → text)');
+            return;
+        }
+        setJsonErr('');
+        const chunks = Object.entries(parsed).map(([key, val]) => ({
+            key,
+            text: String(val || ''),
+        }));
+        try {
+            const res = await fetch(`${base}/api/studio/world/save`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    world_id: worldId,
+                    lore_chunks: chunks,
+                    name: displayName || undefined,
+                    intro_message: introMessage,
+                }),
+            });
+            if (!res.ok) {
+                setJsonErr(await res.text());
+                return;
+            }
+            notify?.('World lore saved from JSON', 'success');
+            setJsonMode(false);
+            onDirtyChange?.(false);
+            load();
+        } catch (e) {
+            setJsonErr(String(e));
+        }
+    };
+
     return (
         <div className="et-studio-editor et-studio-editor--world">
             <div className="et-studio-editor__col et-studio-editor__col--seed">
@@ -358,6 +495,7 @@ export default function WorldEditor({
                     }}
                     onRunAnalyst={runAnalyst}
                     analystBusy={analystBusy}
+                    placeholder="Paste setting lore, factions, history, magic rules… Run Analyst to structure it."
                 />
                 {worldId ? (
                     <section className="et-studio-section">
@@ -419,11 +557,21 @@ export default function WorldEditor({
             <div className="et-studio-editor__col et-studio-editor__col--fields">
                 <div className="et-studio-editor__head">
                     <h2 className="et-studio-h2">World</h2>
+                    {!isNewWorld && worldId ? (
+                        <GhostButton
+                            type="button"
+                            className={`et-studio-btn et-studio-btn--sm et-studio-json-toggle ${jsonMode ? 'active' : ''}`}
+                            onClick={jsonMode ? () => setJsonMode(false) : enterWorldJson}
+                            title={jsonMode ? 'Switch to form view' : 'Edit world config as raw YAML'}
+                        >
+                            {jsonMode ? 'Form' : 'YAML'}
+                        </GhostButton>
+                    ) : null}
                     {!isNewWorld ? (
                         <PrimaryButton
                             type="button"
                             className="et-studio-btn et-studio-btn--primary"
-                            onClick={async () => {
+                            onClick={jsonMode ? saveWorldJson : async () => {
                                 await fetch(`${base}/api/studio/world/save`, {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'application/json' },
@@ -437,7 +585,7 @@ export default function WorldEditor({
                                 onDirtyChange?.(false);
                             }}
                         >
-                            Save world meta
+                            {jsonMode ? 'Save lore YAML' : 'Save world meta'}
                         </PrimaryButton>
                     ) : (
                         <div className="et-studio-world-create-actions">
@@ -464,6 +612,23 @@ export default function WorldEditor({
                     </p>
                 ) : null}
 
+                {jsonMode && !isNewWorld ? (
+                    <div className="et-studio-json-editor">
+                        {jsonErr && <div className="et-studio-banner et-studio-banner--err">{jsonErr}</div>}
+                        <textarea
+                            className="et-studio-textarea et-studio-textarea--json"
+                            value={jsonText}
+                            onChange={(e) => { setJsonText(e.target.value); setJsonErr(''); }}
+                            rows={28}
+                            spellCheck={false}
+                            placeholder='{"section_key": "Lore text content..."}'
+                        />
+                        <p className="et-hint" style={{ marginTop: '8px' }}>
+                            Keys become lore entries. Save lore YAML writes to disk.
+                        </p>
+                    </div>
+                ) : (
+                <>
                 {isNewWorld ? (
                     <label className="et-studio-field">
                         <span className="et-studio-field__l">World id</span>
@@ -510,7 +675,7 @@ export default function WorldEditor({
                     </p>
                     <LibraryRulesSection
                         apiBase={apiBase}
-                        title="WORLD RULES"
+                        title="World rules"
                         scope="world"
                         scopeKey={worldId}
                     />
@@ -568,7 +733,7 @@ placeholder="Intro message..."
                                         </span>
                                         <GhostButton
                                             type="button"
-                                            className="et-studio-chip__btn"
+                                            className="et-studio-chip__btn et-btn--icon"
                                             onClick={() => {
                                                 setSchemaRows((rows) => [
                                                     ...rows,
@@ -580,15 +745,19 @@ placeholder="Intro message..."
                                                 ]);
                                                 setSchemaSuggest((x) => x.filter((_, j) => j !== i));
                                             }}
+                                            title="Add field"
+                                            aria-label="Add field"
                                         >
-                                            Add
+                                            <Icons.Plus className="et-studio-chip__icon" aria-hidden />
                                         </GhostButton>
                                         <GhostButton
                                             type="button"
-                                            className="et-studio-chip__x"
+                                            className="et-studio-chip__x et-btn--icon"
                                             onClick={() => setSchemaSuggest((x) => x.filter((_, j) => j !== i))}
+                                            title="Dismiss"
+                                            aria-label="Dismiss suggestion"
                                         >
-                                            ×
+                                            <Icons.X className="et-studio-chip__icon" aria-hidden />
                                         </GhostButton>
                                     </div>
                                 ))}
@@ -640,6 +809,53 @@ placeholder="Search techniques..."
                                 </ul>
                             </div>
                         </div>
+
+                        <div className="et-studio-section mt-4">
+                            <h3 className="et-studio-h3 mb-2">Items</h3>
+                            <EntityCombobox
+                                apiBase={apiBase}
+                                endpoint="/api/library/items"
+                                placeholder="Search items..."
+                                onSelect={(it) => { if (!itemIds.includes(it.id)) linkItem(it); }}
+                                onCreatenew={() => window.dispatchEvent(new CustomEvent('forge', { detail: 'item' }))}
+                            />
+                            <div className="et-studio-nav-scroll et-studio-nav-scroll--sm">
+                                <ul className="et-library-list mt-3">
+                                    {itemIds.map((iid) => {
+                                        const it = items[iid];
+                                        return (
+                                            <li key={iid} className="et-library-row et-library-row--sm">
+                                                <div className="et-library-row__info">
+                                                    {it?.image ? (
+                                                        <img
+                                                            src={`${base}${it.image}`}
+                                                            alt=""
+                                                            className="et-library-row__thumb"
+                                                        />
+                                                    ) : null}
+                                                    <div className="et-library-row__main-content">
+                                                        <span className="et-library-row__name">{it?.name || iid}</span>
+                                                        <div className="et-library-row__meta">
+                                                            {it?.slot && <span className="et-library-tag">{it.slot}</span>}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div className="et-library-row__actions">
+                                                    <GhostButton
+                                                        type="button"
+                                                        className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
+                                                        onClick={() => unlinkItem(iid)}
+                                                        title="Unlink item"
+                                                    >
+                                                        <Icons.X className="w-3.5 h-3.5" />
+                                                    </GhostButton>
+                                                </div>
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            </div>
+                        </div>
             </>
         ) : null}
 
@@ -679,11 +895,26 @@ placeholder="Search tracks..."
                 </ul>
             </div>
         </section>
+
+                        <div className="et-studio-danger-zone">
+                            <GhostButton
+                                type="button"
+                                className="et-studio-btn et-studio-btn--danger"
+                                onClick={() => void handleDeleteWorld()}
+                            >
+                                Delete world
+                            </GhostButton>
+                            <p className="et-studio-muted et-studio-danger-zone__hint">
+                                Removes the whole world directory from disk (not available for Standalone).
+                            </p>
+                        </div>
                     </>
                 ) : (
                     <p className="et-studio-muted mt-4" style={{ maxWidth: '26rem', lineHeight: 1.45 }}>
-                        Finish by clicking Create world — then rules, intro, mechanics, techniques, and music show up exactly like when editing any existing world.
+                        Click Create world to finish. Rules, intro, mechanics, and music appear like any other world.
                     </p>
+                )}
+                </>
                 )}
             </div>
         </div>

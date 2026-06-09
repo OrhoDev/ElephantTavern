@@ -103,9 +103,6 @@ export default function PlayMessagePencil({
                         />
                     ) : (
                         <>
-                            <p className="et-msg-pencil__hint">
-                                Paragraphs → narration; <code>Name: &quot;…&quot;</code> → dialogue.
-                            </p>
                             <textarea
                                 className="et-msg-pencil__textarea et-msg-pencil__textarea--tall"
                                 value={aiDraft}

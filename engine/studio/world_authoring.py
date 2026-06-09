@@ -1,4 +1,5 @@
 import json
+import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from engine.authoring import WORLDS_DIR
@@ -33,7 +34,7 @@ def ensure_standalone_world() -> None:
             },
         }
         cfg.write_text(json.dumps(minimal, indent=2, ensure_ascii=False), encoding="utf-8")
-    for name in ("world.json", "techniques.json", "examples.json"):
+    for name in ("world.json", "techniques.json", "items.json", "examples.json"):
         p = d / name
         if not p.exists():
             if name == "world.json":
@@ -48,6 +49,16 @@ def world_exists(world_id: str) -> bool:
     if not wid:
         return False
     return (WORLDS_DIR / wid).is_dir() and (WORLDS_DIR / wid / "config.json").is_file()
+
+
+def delete_world_folder(world_id: str) -> None:
+    """Remove worlds/<slug>/ entirely. Refuses standalone."""
+    wid = (world_id or "").strip().lower()
+    if not wid or wid == STANDALONE_SLUG:
+        raise ValueError("cannot delete standalone world")
+    if not world_exists(wid):
+        raise FileNotFoundError(wid)
+    shutil.rmtree(WORLDS_DIR / wid)
 
 def mark_studio_dirty_if_active(game_session: Dict[str, Any], world_id: str) -> None:
     ctx = game_session.get("context")
@@ -98,32 +109,12 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
         raise FileNotFoundError(world_id)
     cfg = load_config(world_id)
 
-    # Resolve techniques from global library
+    from engine.catalog_resolve import resolve_items_catalog, resolve_techniques_catalog
+
+    tech = resolve_techniques_catalog(world_id)
+    items = resolve_items_catalog(world_id)
     technique_ids = cfg.get("techniques")
-    tech: Dict[str, Any] = {}
-    if isinstance(technique_ids, list):
-        # New style: resolve from library
-        lib_path = Path(__file__).parent.parent / "library" / "techniques.json"
-        all_lib: Dict[str, Any] = {}
-        if lib_path.is_file():
-            try:
-                with open(lib_path, "r", encoding="utf-8") as f:
-                    all_lib = json.load(f)
-            except Exception:
-                all_lib = {}
-        for tid in technique_ids:
-            entry = all_lib.get(tid)
-            if isinstance(entry, dict):
-                tech[tid] = entry
-    else:
-        # Legacy: read world-scoped file
-        tech_path = wdir / "techniques.json"
-        if tech_path.is_file():
-            try:
-                with open(tech_path, "r", encoding="utf-8") as f:
-                    tech = json.load(f)
-            except Exception:
-                tech = {}
+    item_ids = cfg.get("items")
 
     world_path = wdir / "world.json"
     wr: Dict[str, Any] = {}
@@ -155,6 +146,8 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
         "config": cfg,
         "techniques": tech if isinstance(tech, dict) else {},
         "technique_ids": list(technique_ids) if isinstance(technique_ids, list) else [],
+        "items": items if isinstance(items, dict) else {},
+        "item_ids": list(item_ids) if isinstance(item_ids, list) else [],
         "track_ids": list(track_ids) if isinstance(track_ids, list) else [],
         "world_rules": wr if isinstance(wr, dict) else {},
         "characters": char_keys,
@@ -169,6 +162,14 @@ def write_techniques_file(world_id: str, techniques: Dict[str, Any]) -> None:
         raise FileNotFoundError(world_id)
     with open(p, "w", encoding="utf-8") as f:
         json.dump(techniques, f, indent=2, ensure_ascii=False)
+
+
+def write_items_file(world_id: str, items: Dict[str, Any]) -> None:
+    p = WORLDS_DIR / world_id / "items.json"
+    if not p.parent.is_dir():
+        raise FileNotFoundError(world_id)
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(items, f, indent=2, ensure_ascii=False)
 
 def merge_world_lore_chunks(
     world_id: str,
@@ -201,3 +202,12 @@ def merge_world_lore_chunks(
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
+
+    # Refresh the NCE canon index so the next StateManager load sees the new
+    # lore chunks without waiting for a stale-mtime check.
+    try:
+        from engine.card_ingestor import _recompile_nce_index
+
+        _recompile_nce_index(world_id)
+    except Exception:
+        pass

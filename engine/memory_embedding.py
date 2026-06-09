@@ -1,5 +1,5 @@
 """
-Optional text embeddings via the same Ollama endpoints as HybridRetriever.
+Optional text embeddings via Ollama (used by Lane B session memory only).
 """
 
 from __future__ import annotations

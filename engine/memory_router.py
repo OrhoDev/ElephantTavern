@@ -1,5 +1,15 @@
 """
 Post-turn memory extraction (tiered LLM + fallbacks) and pinned-memory heuristics.
+
+DEPRECATED FOR PLAY (2026-05). The narrator pipeline no longer calls
+``run_post_turn_memory``; the canonical episodic write path is the analyst
+stage in :mod:`engine.pipeline` plus background event embedding via
+``_embed_and_store_event``. This module remains in the tree for:
+
+- Unit tests that exercise the legacy tiered-write logic.
+
+Adding a second writer to the play loop creates race conditions on the
+event log; please route new memory needs through the analyst pipeline.
 """
 
 from __future__ import annotations

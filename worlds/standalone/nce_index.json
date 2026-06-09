@@ -1,0 +1,30 @@
+{
+  "format_version": 1,
+  "source_mtime": 1775945035.2239,
+  "entries": [
+    {
+      "id": "world:setting::7598b05b5b",
+      "title": "Setting",
+      "keys": [
+        "setting"
+      ],
+      "content": "Standalone mode.",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 200,
+      "group": "",
+      "source": "world:setting"
+    }
+  ],
+  "chunks": [
+    {
+      "chunk_id": "world:setting::7598b05b5b#0",
+      "parent_entry_id": "world:setting::7598b05b5b",
+      "text": "Standalone mode.",
+      "token_count": 4
+    }
+  ],
+  "adjacency": {
+    "world:setting::7598b05b5b": []
+  }
+}

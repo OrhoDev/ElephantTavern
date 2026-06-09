@@ -1,13 +1,9 @@
 import requests
 import time
-from dotenv import load_dotenv
-import os
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type, retry_if_result
 
 from engine.hard_rules import REF_VALIDATE_SYSTEM, compose_validate_prompt
-
-load_dotenv()
-GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+from engine.keys import get_key
 
 TEMPERATURE = 0.4
 
@@ -48,7 +44,7 @@ def ask(
 
     temp = TEMPERATURE if temperature is None else float(temperature)
     mt = 1024 if max_tokens is None else int(max_tokens)
-    key = (api_key or "").strip() or GROQ_API_KEY
+    key = (api_key or "").strip() or get_key("GROQ_API_KEY") or ""
     if not key:
         return "API Error: No GROQ_API_KEY configured.", 0, 0, ""
 
@@ -117,6 +113,97 @@ def ask(
     except Exception as e:
         print(f"[GROQ] [CRITICAL] Unexpected error in ask(): {e}")
         return f"System Error: {str(e)}", 0, 0, ""
+
+async def ask_stream(
+    prompt,
+    system="",
+    few_shot=None,
+    temperature=None,
+    max_tokens=None,
+    top_p=None,
+    model=None,
+    api_key=None,
+    seed=None,
+    frequency_penalty=None,
+    presence_penalty=None,
+):
+    import json
+    import asyncio
+    messages = [{"role": "system", "content": system}]
+
+    if few_shot:
+        messages.append({"role": "user", "content": few_shot["input"]})
+        messages.append({"role": "assistant", "content": few_shot["output"]})
+
+    messages.append({"role": "user", "content": prompt})
+
+    temp = TEMPERATURE if temperature is None else float(temperature)
+    mt = 1024 if max_tokens is None else int(max_tokens)
+    key = (api_key or "").strip() or get_key("GROQ_API_KEY") or ""
+    if not key:
+        yield "API Error: No GROQ_API_KEY configured."
+        return
+
+    model_id = (model or "").strip() or "llama-3.3-70b-versatile"
+    payload = {
+        "model": model_id,
+        "messages": messages,
+        "temperature": temp,
+        "max_tokens": mt,
+        "stream": True,
+    }
+    if top_p is not None:
+        try: payload["top_p"] = float(top_p)
+        except (TypeError, ValueError): pass
+    if seed is not None:
+        try: payload["seed"] = int(seed)
+        except (TypeError, ValueError): pass
+    if frequency_penalty is not None:
+        try: payload["frequency_penalty"] = float(frequency_penalty)
+        except (TypeError, ValueError): pass
+    if presence_penalty is not None:
+        try: payload["presence_penalty"] = float(presence_penalty)
+        except (TypeError, ValueError): pass
+
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+    }
+
+    try:
+        # We run the blocking requests.post stream in a separate thread so we don't block the async event loop
+        def _get_stream():
+            return requests.post(url, headers=headers, json=payload, stream=True, timeout=30)
+            
+        response = await asyncio.to_thread(_get_stream)
+        
+        if response.status_code != 200:
+            try: err = response.json()
+            except Exception: err = response.text
+            yield f"API Error: {err}"
+            return
+            
+        def _iter_lines():
+            return response.iter_lines()
+            
+        for line in response.iter_lines():
+            if line:
+                decoded = line.decode('utf-8')
+                if decoded.startswith("data: "):
+                    data_str = decoded[6:]
+                    if data_str == "[DONE]":
+                        break
+                    try:
+                        data = json.loads(data_str)
+                        chunk = data["choices"][0]["delta"].get("content", "")
+                        if chunk:
+                            yield chunk
+                    except json.JSONDecodeError:
+                        pass
+            await asyncio.sleep(0) # yield control to event loop
+    except Exception as e:
+        yield f"\n[Stream Error: {e}]"
 
 def validate(
     response,

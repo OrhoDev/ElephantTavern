@@ -1,14 +1,19 @@
 import './studio.css';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNotifications } from '../context/NotificationContext';
 import StudioSidebar from './StudioSidebar';
 import CharacterEditor from './CharacterEditor';
 import WorldEditor from './WorldEditor';
 import TechniqueLibrary from './TechniqueLibrary';
+import ItemLibrary from './ItemLibrary';
 import TrackLibrary from './TrackLibrary';
 import TechniqueModal from './components/TechniqueModal';
+import ItemModal from './components/ItemModal';
 import TrackModal from './components/TrackModal';
 import CharacterImportModal from './components/CharacterImportModal';
+import DeploymentPanel from '../home/DeploymentPanel';
+
+let _lastFetchTime = 0;
 
 export default function Studio({
     apiBase,
@@ -18,6 +23,13 @@ export default function Studio({
     onClearOpenTarget,
     /** When set and present in `worlds`, used for forge Technique/Track instead of first non-standalone. */
     preferredWorldId = null,
+    initialCharacters,
+    initialWorlds,
+    onListsLoaded,
+    catalog = { worlds: [], personas: [], resume: null },
+    savedSessions = [],
+    onLaunchInit,
+    onCreatePersona,
 }) {
     const { notify, confirm: modalConfirm } = useNotifications();
     const base = apiBase.replace(/\/$/, '');
@@ -28,8 +40,8 @@ export default function Studio({
     const [isNewChar, setIsNewChar] = useState(false);
     const [defaultType, setDefaultType] = useState('character');
     const [characterFilter, setCharacterFilter] = useState('all');
-    const [characters, setCharacters] = useState([]);
-    const [worlds, setWorlds] = useState([]);
+    const [characters, setCharacters] = useState(initialCharacters || []);
+    const [worlds, setWorlds] = useState(initialWorlds || []);
     const [dirty, setDirty] = useState(false);
     const [focusTechniquesToken, setFocusTechniquesToken] = useState(0);
     const [focusTracksToken, setFocusTracksToken] = useState(0);
@@ -37,17 +49,26 @@ export default function Studio({
     const [refreshToken, setRefreshToken] = useState(0);
     const [characterImportOpen, setCharacterImportOpen] = useState(false);
     const [characterImportWorld, setCharacterImportWorld] = useState('standalone');
+    const [characterDeploy, setCharacterDeploy] = useState(null);
+ 
+    const onListsLoadedRef = useRef(onListsLoaded);
+    onListsLoadedRef.current = onListsLoaded;
 
     const refreshLists = useCallback(async () => {
+        const now = Date.now();
+        if (now - _lastFetchTime < 2000) return;
+        _lastFetchTime = now;
         try {
             const [cr, wr] = await Promise.all([
                 fetch(`${base}/api/studio/characters`).then((r) => r.json()),
                 fetch(`${base}/api/worlds`).then((r) => r.json()),
             ]);
-            setCharacters(Array.isArray(cr) ? cr : []);
+            const newChars = Array.isArray(cr) ? cr : [];
             let wl = Array.isArray(wr?.worlds) ? [...wr.worlds] : [];
             if (!wl.includes('standalone')) wl.unshift('standalone');
+            setCharacters(newChars);
             setWorlds(wl);
+            onListsLoadedRef.current?.(newChars, wl);
         } catch {
             setCharacters([]);
             setWorlds([]);
@@ -56,7 +77,8 @@ export default function Studio({
 
     useEffect(() => {
         refreshLists();
-    }, [refreshLists]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     useEffect(() => {
         if (!forgeIntent) return;
@@ -86,6 +108,17 @@ export default function Studio({
                 null;
             setSection('techniques');
             setModalTarget({ type: 'technique', existing: null, linkContext: targetWorld ? { worldId: targetWorld } : null });
+            setSelectedKey(null);
+            setWorldPick(null);
+            setCharPick(null);
+        } else if (forgeIntent === 'item') {
+            const targetWorld =
+                (preferredWorldId && worlds.includes(preferredWorldId) ? preferredWorldId : null) ||
+                worlds.find((w) => w !== 'standalone') ||
+                worlds[0] ||
+                null;
+            setSection('items');
+            setModalTarget({ type: 'item', existing: null, linkContext: targetWorld ? { worldId: targetWorld } : null });
             setSelectedKey(null);
             setWorldPick(null);
             setCharPick(null);
@@ -221,6 +254,27 @@ export default function Studio({
         setCharPick(null);
     };
 
+    const onNewItem = () => {
+        const targetWorld = worlds.find((w) => w !== 'standalone') || worlds[0] || null;
+        setSection('items');
+        setModalTarget({ type: 'item', existing: null, linkContext: targetWorld ? { worldId: targetWorld } : null });
+        setSelectedKey(null);
+        setWorldPick(null);
+        setCharPick(null);
+    };
+
+    const openCharacterDeploy = useCallback(({ worldId, charId, charName, portrait }) => {
+        const wid = String(worldId || 'standalone').trim().toLowerCase();
+        const key = String(charId || '').trim().toLowerCase();
+        if (!key) return;
+        setCharacterDeploy({
+            world_id: wid,
+            char_key: key,
+            name: String(charName || key).trim(),
+            portrait: portrait || '',
+        });
+    }, []);
+
     const onNewTrack = () => {
         const targetWorld = worlds.find((w) => w !== 'standalone') || worlds[0] || null;
         setSection('tracks');
@@ -260,6 +314,14 @@ export default function Studio({
                     setCharacterImportWorld(wid);
                     setCharacterImportOpen(true);
                 }}
+                onDeleted={() => {
+                    void refreshLists();
+                    setDirty(false);
+                    setCharPick(null);
+                    setSelectedKey(null);
+                    setIsNewChar(false);
+                }}
+                onOpenCharacterDeploy={openCharacterDeploy}
             />
         );
     } else if (section === 'worlds' && (worldPick || selectedKey === 'new:world')) {
@@ -283,6 +345,12 @@ export default function Studio({
                 onSchemaSaved={() => refreshLists()}
                 focusTechniquesToken={focusTechniquesToken}
                 focusTracksToken={focusTracksToken}
+                onWorldDeleted={() => {
+                    void refreshLists();
+                    setDirty(false);
+                    setWorldPick(null);
+                    setSelectedKey(null);
+                }}
             />
         );
     } else if (section === 'techniques') {
@@ -291,6 +359,12 @@ export default function Studio({
             setModalTarget({ type, existing, linkContext: targetWorld ? { worldId: targetWorld } : null });
         };
         main = <TechniqueLibrary apiBase={apiBase} onOpenModal={(t, existing) => handleOpenParams(t, existing)} onRefreshToken={refreshToken} />;
+    } else if (section === 'items') {
+        const handleOpenParams = (type, existing = null) => {
+            const targetWorld = worlds.find((w) => w !== 'standalone') || worlds[0] || null;
+            setModalTarget({ type, existing, linkContext: targetWorld ? { worldId: targetWorld } : null });
+        };
+        main = <ItemLibrary apiBase={apiBase} onOpenModal={(t, existing) => handleOpenParams(t, existing)} onRefreshToken={refreshToken} />;
     } else if (section === 'tracks') {
         const handleOpenParams = (type, existing = null) => {
             const targetWorld = worlds.find((w) => w !== 'standalone') || worlds[0] || null;
@@ -320,6 +394,7 @@ export default function Studio({
                 onNewPersona={onNewPersona}
                 onNewWorld={onStartNewWorld}
                 onNewTechnique={onNewTechnique}
+                onNewItem={onNewItem}
                 onNewTrack={onNewTrack}
             />
             <main className="et-studio-main">{main}</main>
@@ -352,6 +427,16 @@ export default function Studio({
                     onCreated={() => setRefreshToken((n) => n + 1)}
                 />
             )}
+            {modalTarget?.type === 'item' && (
+                <ItemModal
+                    key={modalTarget.existing?.id || 'new'}
+                    apiBase={apiBase}
+                    existing={modalTarget.existing}
+                    linkContext={modalTarget.linkContext}
+                    onClose={() => setModalTarget(null)}
+                    onCreated={() => setRefreshToken((n) => n + 1)}
+                />
+            )}
             {modalTarget?.type === 'track' && (
                 <TrackModal
                     key={modalTarget.existing?.id || 'new'}
@@ -362,6 +447,25 @@ export default function Studio({
                     onCreated={() => setRefreshToken((n) => n + 1)}
                 />
             )}
+
+            {characterDeploy ? (
+                <DeploymentPanel
+                    apiBase={apiBase}
+                    mode="persona"
+                    persona={characterDeploy}
+                    catalog={catalog}
+                    savedSessions={savedSessions}
+                    onClose={() => setCharacterDeploy(null)}
+                    onLaunchInit={(overrides) => {
+                        onLaunchInit?.(overrides);
+                        setCharacterDeploy(null);
+                    }}
+                    onCreatePersona={() => {
+                        setCharacterDeploy(null);
+                        onCreatePersona?.();
+                    }}
+                />
+            ) : null}
         </div>
     );
 }

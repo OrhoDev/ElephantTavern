@@ -105,6 +105,47 @@ class TestCardIngestor(unittest.TestCase):
         self.assertIn("unit", data)
         self.assertEqual(data["unit"]["name"], "Unit")
 
+    def test_ingest_v2_card_book_preserves_st_fields(self):
+        card = {
+            "spec": "chara_card_v2",
+            "spec_version": "2.0",
+            "data": {
+                "name": "Lorist",
+                "description": "d",
+                "personality": "p",
+                "scenario": "s",
+                "first_mes": "Hi",
+                "mes_example": "",
+                "character_book": {
+                    "entries": [
+                        {
+                            "id": "fixed-id-1",
+                            "keys": ["Crimson Blade"],
+                            "content": "A jagged sword.",
+                            "constant": True,
+                            "insertionOrder": 250,
+                            "group": "weapons",
+                            "comment": "Crimson Blade",
+                            "enabled": True,
+                        }
+                    ],
+                },
+            },
+        }
+        out = ingest_card(card, self.world)
+        self.assertTrue(out["character"].get("has_lorebook"))
+        lb_path = self.wdir / "lorebooks" / f"{out['char_id']}.json"
+        self.assertTrue(lb_path.is_file())
+        book = json.loads(lb_path.read_text(encoding="utf-8"))
+        entries = book["entries"]
+        self.assertEqual(len(entries), 1)
+        e = entries[0]
+        self.assertEqual(e["id"], "fixed-id-1")
+        self.assertTrue(e["constant"])
+        self.assertEqual(e["insertion_order"], 250)
+        self.assertEqual(e["group"], "weapons")
+        self.assertEqual(e["comment"], "Crimson Blade")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import CustomSelect from './ui/CustomSelect';
+import GhostButton from './ui/GhostButton';
+import PrimaryButton from './ui/PrimaryButton';
 
 const emptyChar = {
     name: '',
@@ -175,19 +177,14 @@ export default function AuthoringPanel({ apiBase, worldName, setWorldName, onRos
 
             <div style={{ display: 'flex', gap: '0.35rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
                 {['world', 'character', 'techniques'].map((t) => (
-                    <button
+                    <GhostButton
                         key={t}
                         type="button"
-                        className={`btn-knt authoring-tab ${tab === t ? 'authoring-tab--active' : ''}`}
+                        className={`et-btn--sm authoring-tab ${tab === t ? 'active' : ''}`}
                         onClick={() => setTab(t)}
-                        style={{
-                            opacity: tab === t ? 1 : 0.65,
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.06em',
-                        }}
                     >
                         {t}
-                    </button>
+                    </GhostButton>
                 ))}
             </div>
 
@@ -212,7 +209,7 @@ export default function AuthoringPanel({ apiBase, worldName, setWorldName, onRos
                         </div>
                         <div className="sf" style={{ gridColumn: '1 / -1' }}>
                             <label>Setting &amp; rules (big text dump)</label>
-                            <textarea value={wSetting} onChange={(e) => setWSetting(e.target.value)} rows={8} placeholder="Lore, physics, factions — everything the model should respect." />
+                            <textarea value={wSetting} onChange={(e) => setWSetting(e.target.value)} rows={8} placeholder="Lore, physics, factions..." />
                         </div>
                         <div className="sf">
                             <label>Fantasy “power” label (optional)</label>
@@ -239,9 +236,9 @@ export default function AuthoringPanel({ apiBase, worldName, setWorldName, onRos
                             </label>
                         </div>
                     </div>
-                    <button type="submit" className="setup-btn" style={{ marginTop: '0.75rem', fontSize: '0.85rem' }}>
+                    <PrimaryButton type="submit" className="setup-btn" style={{ marginTop: '0.75rem' }}>
                         Create world files
-                    </button>
+                    </PrimaryButton>
                 </form>
             )}
 
@@ -313,7 +310,7 @@ export default function AuthoringPanel({ apiBase, worldName, setWorldName, onRos
                         </div>
                         <div className="sf" style={{ gridColumn: '1 / -1' }}>
                             <label>Combat or activity behavior</label>
-                            <textarea value={char.combat_behavior} onChange={(e) => setField('combat_behavior', e.target.value)} rows={2} placeholder="Fighting style — or how they act under pressure in non-fantasy RP" />
+                            <textarea value={char.combat_behavior} onChange={(e) => setField('combat_behavior', e.target.value)} rows={2} placeholder="Fighting style or under-pressure behavior" />
                         </div>
                         <div className="sf" style={{ gridColumn: '1 / -1' }}>
                             <label>Goals (comma or one per line)</label>
@@ -332,11 +329,11 @@ export default function AuthoringPanel({ apiBase, worldName, setWorldName, onRos
                             <textarea value={char.conditions} onChange={(e) => setField('conditions', e.target.value)} rows={2} />
                         </div>
                         <div className="sf" style={{ gridColumn: '1 / -1' }}>
-                            <label>Base abilities (comma or lines) — optional</label>
+                            <label>Base abilities (optional)</label>
                             <textarea value={char.base_techniques} onChange={(e) => setField('base_techniques', e.target.value)} rows={2} />
                         </div>
                         <div className="sf" style={{ gridColumn: '1 / -1' }}>
-                            <label>Unlocked abilities (comma or lines) — optional</label>
+                            <label>Unlocked abilities (optional)</label>
                             <textarea value={char.unlocked_techniques} onChange={(e) => setField('unlocked_techniques', e.target.value)} rows={2} />
                         </div>
                         <div className="sf">
@@ -348,9 +345,9 @@ export default function AuthoringPanel({ apiBase, worldName, setWorldName, onRos
                             <textarea value={char.dialogue_templates} onChange={(e) => setField('dialogue_templates', e.target.value)} rows={4} placeholder={'{character}: "Example line"\n{user}: "Reply pattern"'} />
                         </div>
                     </div>
-                    <button type="submit" className="setup-btn" style={{ marginTop: '0.75rem', fontSize: '0.85rem' }}>
+                    <PrimaryButton type="submit" className="setup-btn" style={{ marginTop: '0.75rem' }}>
                         Save character into world
-                    </button>
+                    </PrimaryButton>
                 </form>
             )}
 
@@ -375,9 +372,9 @@ export default function AuthoringPanel({ apiBase, worldName, setWorldName, onRos
                         <input type="checkbox" checked={techReplace} onChange={(e) => setTechReplace(e.target.checked)} />
                         Replace entire techniques file (destructive)
                     </label>
-                    <button type="submit" className="setup-btn" style={{ marginTop: '0.75rem', fontSize: '0.85rem' }}>
+                    <PrimaryButton type="submit" className="setup-btn" style={{ marginTop: '0.75rem' }}>
                         Merge techniques
-                    </button>
+                    </PrimaryButton>
                 </form>
             )}
         </>
@@ -404,7 +401,7 @@ export default function AuthoringPanel({ apiBase, worldName, setWorldName, onRos
             </summary>
             <p style={{ fontSize: '0.65rem', color: '#777', margin: '0.5rem 0 0.75rem', lineHeight: 1.45 }}>
                 The server maps your fields to JSON. Use {'{user}'}, {'{character}'}, {'{world}'} in dialogue templates; they expand in prompts.
-                Abilities field names stay generic — leave blank for pure slice-of-life.
+                Leave abilities blank for slice-of-life.
             </p>
             {core}
         </details>

@@ -176,7 +176,7 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
                                 disabled={busy}
                                 onChange={(e) => onPickFile(e.target.files?.[0] || null)}
                             />
-                            <span>{file ? file.name : 'PNG or JSON — click or drag file here'}</span>
+                            <span>{file ? file.name : 'PNG or JSON. Click or drag here.'}</span>
                         </label>
                         {cardErr ? <p className="et-studio-import-err">{cardErr}</p> : null}
                         {preview ? (

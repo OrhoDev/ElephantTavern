@@ -93,3 +93,25 @@ export function plainToPanels(plain) {
     }
     return panels;
 }
+
+/** User message text for a turn number (rewind → input draft). */
+export function userInputFromTurnLog(turnLog, turnNo) {
+    const n = Number(turnNo);
+    if (!Number.isFinite(n) || n < 1) return '';
+
+    const entry = (turnLog || []).find((e) => Number(e?.turn ?? e?.turn_count) === n);
+    if (!entry) return '';
+
+    const direct = String(entry.user_input ?? '').trim();
+    if (direct) return direct;
+
+    const panels = entry.panels;
+    if (!Array.isArray(panels)) return '';
+
+    const ua = panels.find((p) => p?.type === 'user_action');
+    if (!ua?.text) return '';
+
+    const text = String(ua.text).trim();
+    const labeled = /^[^:]+:\s*(.+)$/.exec(text);
+    return (labeled ? labeled[1] : text).trim();
+}

@@ -397,27 +397,138 @@ def list_sessions_meta() -> List[Dict[str, Any]]:
         conn.close()
 
 
-def delete_session(session_id: str) -> bool:
+def truncate_session_turns(session_id: str, max_turn: int) -> None:
+    """Remove indexed turn rows and FTS entries after ``max_turn`` (inclusive keep)."""
+    sid = str(session_id or "").strip()
+    if not sid:
+        return
+    max_turn = int(max_turn)
     conn = _connect()
     try:
         _ensure_schema(conn)
+        conn.execute(
+            "DELETE FROM session_turns WHERE session_id = ? AND turn_no > ?",
+            (sid, max_turn),
+        )
+        conn.execute(
+            "DELETE FROM turns_fts WHERE session_id = ? AND turn_no > ?",
+            (sid, max_turn),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def replace_session_turn_index(session_id: str, turn_log: List[Dict[str, Any]]) -> None:
+    """
+    Rebuild session_turns + turns_fts from a truncated turn_log after rewind.
+    Safer than leaving orphan FTS rows when turns were deleted in JSON only.
+    """
+    sid = str(session_id or "").strip()
+    if not sid:
+        return
+    conn = _connect()
+    try:
+        _ensure_schema(conn)
+        conn.execute("DELETE FROM session_turns WHERE session_id = ?", (sid,))
+        conn.execute("DELETE FROM turns_fts WHERE session_id = ?", (sid,))
+        now = datetime.now().isoformat()
+        for entry in turn_log or []:
+            if not isinstance(entry, dict):
+                continue
+            tno = int(entry.get("turn") or 0)
+            if tno < 1:
+                continue
+            ui = (entry.get("user_input") or "").strip()
+            nar = _extract_narration_from_turn_entry(entry)
+            ts = entry.get("timestamp") or now
+            conn.execute(
+                """
+                INSERT INTO session_turns (session_id, turn_no, user_input, narration_text, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (sid, tno, ui, nar, ts),
+            )
+            body = f"{ui}\n{nar}".strip()
+            if body:
+                conn.execute(
+                    "INSERT INTO turns_fts (session_id, turn_no, body) VALUES (?, ?, ?)",
+                    (sid, tno, body),
+                )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def delete_session(session_id: str) -> bool:
+    sid = str(session_id or "").strip()
+    if not sid:
+        return False
+    legacy_path = LEGACY_JSON_DIR / f"{sid}.json"
+    conn = _connect()
+    try:
+        _ensure_schema(conn)
+        cur = conn.execute(
+            """
+            SELECT 1 FROM save_sessions WHERE session_id = ?
+            UNION ALL
+            SELECT 1 FROM sessions WHERE session_id = ?
+            LIMIT 1
+            """,
+            (sid, sid),
+        )
+        in_db = cur.fetchone() is not None
+        if not in_db and not legacy_path.is_file():
+            return False
+
+        # Resolve any DM sandbox tied to this save before we drop its metadata,
+        # so we can rmtree the worlds/dm_<id>/ folder on the way out.
+        sandbox_world_id = ""
+        try:
+            cur = conn.execute(
+                "SELECT meta_json FROM save_sessions WHERE session_id = ?",
+                (sid,),
+            )
+            row = cur.fetchone()
+            if row and row["meta_json"]:
+                meta = json.loads(row["meta_json"])
+                sandbox_world_id = str(meta.get("sandbox_world_id") or "").strip().lower()
+                if not sandbox_world_id:
+                    w = str(meta.get("world") or "").strip().lower()
+                    if w.startswith("dm_"):
+                        sandbox_world_id = w
+        except Exception:
+            sandbox_world_id = ""
+
         try:
             from engine.memory_store import delete_session_memory
 
-            delete_session_memory(session_id)
+            delete_session_memory(sid)
         except Exception:
             try:
                 from memory_store import delete_session_memory  # type: ignore
 
-                delete_session_memory(session_id)
+                delete_session_memory(sid)
             except Exception:
                 pass
-        conn.execute("DELETE FROM turns_fts WHERE session_id = ?", (session_id,))
-        conn.execute("DELETE FROM session_turns WHERE session_id = ?", (session_id,))
-        conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
-        cur = conn.execute("DELETE FROM save_sessions WHERE session_id = ?", (session_id,))
+        conn.execute("DELETE FROM turns_fts WHERE session_id = ?", (sid,))
+        conn.execute("DELETE FROM session_turns WHERE session_id = ?", (sid,))
+        conn.execute("DELETE FROM sessions WHERE session_id = ?", (sid,))
+        conn.execute("DELETE FROM save_sessions WHERE session_id = ?", (sid,))
         conn.commit()
-        return cur.rowcount > 0
+        if legacy_path.is_file():
+            try:
+                legacy_path.unlink()
+            except OSError:
+                pass
+        if sandbox_world_id:
+            try:
+                from engine.dm_sandbox import delete_dm_sandbox
+
+                delete_dm_sandbox(sandbox_world_id)
+            except Exception:
+                pass
+        return True
     finally:
         conn.close()
 
@@ -471,6 +582,70 @@ def search_turns(query: str, limit: int = 25) -> List[Dict[str, Any]]:
             (like, like, limit),
         )
         return [dict(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def search_session_turns(
+    session_id: str,
+    query: str,
+    limit: int = 5,
+) -> List[Dict[str, Any]]:
+    """FTS5 search within a specific session's turns.
+
+    Returns list of {turn_no, snippet} dicts ordered by relevance.
+    Used for on-demand historical recall injection into prompts.
+    """
+    q = (query or "").strip()
+    session_id = (session_id or "").strip()
+    if not q or not session_id:
+        return []
+    tokens = [t for t in re.split(r"\s+", q) if len(t) > 2]  # skip very short tokens
+    if not tokens:
+        return []
+    fts_parts = []
+    for t in tokens[:10]:  # cap token count to avoid overly complex FTS queries
+        safe = t.replace('"', '""')[:60]
+        fts_parts.append(f'"{safe}"')
+    fts_q = " OR ".join(fts_parts)
+
+    conn = _connect()
+    try:
+        _ensure_schema(conn)
+        cur = conn.execute(
+            """
+            SELECT turn_no,
+                   snippet(turns_fts, 2, '[', ']', '…', 20) AS snippet,
+                   rank
+            FROM turns_fts
+            WHERE turns_fts MATCH ?
+              AND session_id = ?
+            ORDER BY rank
+            LIMIT ?
+            """,
+            (fts_q, session_id, limit),
+        )
+        rows = [dict(r) for r in cur.fetchall()]
+        if rows:
+            return rows
+        # Fallback: substring match within the session
+        like = f"%{tokens[0].replace('%', '\\%').replace('_', '\\_')}%"
+        cur = conn.execute(
+            """
+            SELECT turn_no,
+                   substr(user_input || ' ' || narration_text, 1, 180) AS snippet,
+                   0 AS rank
+            FROM session_turns
+            WHERE session_id = ?
+              AND (user_input LIKE ? ESCAPE '\\' OR narration_text LIKE ? ESCAPE '\\')
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (session_id, like, like, limit),
+        )
+        return [dict(r) for r in cur.fetchall()]
+    except sqlite3.OperationalError:
+        return []
     finally:
         conn.close()
 

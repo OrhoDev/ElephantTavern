@@ -4,6 +4,7 @@ import { useNotifications } from './context/NotificationContext';
 import MangaPage from './components/MangaPage';
 import PlayChatChrome from './components/play/PlayChatChrome';
 import { aiBlocksFromTurn } from './utils/turnEditing.js';
+import { resolveUserDisplayName } from './utils/userDisplayName';
 import RegularTurn from './components/RegularTurn';
 import { findCharacterByName } from './components/CharacterHoverTip';
 import SetupHub from './setup/SetupHub';
@@ -12,9 +13,21 @@ import SetupNewRun from './setup/SetupNewRun';
 import SetupSessionsScreen from './setup/SetupSessionsScreen';
 import SetupWorldBuilderScreen from './setup/SetupWorldBuilderScreen';
 import FirstRunChooser from './setup/FirstRunChooser';
-import BackendSetupModal from './components/BackendSetupModal';
-import AnalystPulse from './components/AnalystPulse';
+import PlayChatSpinner from './components/play/PlayChatSpinner';
 import AdvancedPanel, { loadDirectStatPref } from './components/play/AdvancedPanel';
+import {
+    applyPlayPreferences,
+    loadCustomFont,
+    loadFontMode,
+    loadProseSize,
+    loadSmartBgm,
+    loadSmartBgmAutoplay,
+    persistCustomFont,
+    persistFontMode,
+    persistProseSize,
+    persistSmartBgm,
+    persistSmartBgmAutoplay,
+} from './utils/playPreferences';
 import GlobalNavbar from './components/nav/GlobalNavbar';
 import { ChatGateView, SettingsView } from './views/NavViews';
 import Studio from './studio/Studio';
@@ -107,8 +120,10 @@ export default function App() {
         eventLog, setEventLog,
         lastDiagnostics, setLastDiagnostics,
         chronoState, setChronoState,
+        sessionPrefs, setSessionPrefs,
         globalInventory, setGlobalInventory,
         sessionId, setSessionId,
+        chatMode,
         savedSessions, setSavedSessions,
         sessionsLoaded,
         draftBusyTurnIdx,
@@ -116,6 +131,7 @@ export default function App() {
         submitTurn: _hookSubmitTurn,
         loadSession: _hookLoadSession,
         performInit: _hookPerformInit,
+        parkPlaySession: _hookParkPlaySession,
         newSimulation: _hookNewSimulation,
         patchTurnByTurnNumber,
         regenerateLatestTurn,
@@ -129,13 +145,16 @@ export default function App() {
         exportSession,
         importSession: _hookImportSession,
         syncProgression,
+        rewindToTurn: _hookRewindToTurn,
+        branchFromTurn: _hookBranchFromTurn,
     } = useChatState();
 
-    const { notify, confirm: modalConfirm } = useNotifications();
+    const { notify, confirm: modalConfirm, prompt: modalPrompt } = useNotifications();
     
     const [isSetup, setIsSetup] = useState(false);
     const [isDemoMode, setIsDemoMode] = useState(false);
-    const [smartBgm, setSmartBgm] = useState(true);
+    const [smartBgm, setSmartBgm] = useState(() => loadSmartBgm());
+    const [smartBgmAutoplay, setSmartBgmAutoplay] = useState(() => loadSmartBgmAutoplay());
     const [musicMeta, setMusicMeta] = useState({});
     const [apiStatus, setApiStatus] = useState({ groq: "ACTIVE", reset_time: "" });
     const [worldConfig, setWorldConfig] = useState({});
@@ -144,6 +163,15 @@ export default function App() {
     const [roster, setRoster] = useState([]);
     const [worldName, setWorldName] = useState('jjk');
     const [userChar, setUserChar] = useState('');
+    const [userCharLabel, setUserCharLabel] = useState('');
+
+    useEffect(() => {
+        if (!userChar || userCharLabel) return;
+        const resolved = resolveUserDisplayName(userChar, characters, '');
+        if (resolved && resolved.toLowerCase() !== String(userChar).toLowerCase()) {
+            setUserCharLabel(resolved);
+        }
+    }, [userChar, characters, userCharLabel]);
     const [npcList, setNpcList] = useState([]);
     const [startChapter, setStartChapter] = useState('');
     const [sessionLabel, setSessionLabel] = useState('');
@@ -153,11 +181,13 @@ export default function App() {
     const [leftWingOpen, setLeftWingOpen] = useState(true);
     const [leftWingTab, setLeftWingTab] = useState('social');
     const [rightWingOpen, setRightWingOpen] = useState(true);
-    const [rightWingTab, setRightWingTab] = useState('memory');
+    const [rightWingTab, setRightWingTab] = useState('vitals');
     /** Top-level play screen: browser-style tab, not a modal */
     const [playTopTab, setPlayTopTab] = useState('chat');
     const [directStatEdit, setDirectStatEdit] = useState(() => loadDirectStatPref());
-    const [fontMode, setFontMode] = useState('neutral');
+    const [fontMode, setFontMode] = useState(() => loadFontMode());
+    const [customFont, setCustomFont] = useState(() => loadCustomFont());
+    const [proseSize, setProseSize] = useState(() => loadProseSize());
     const [viewMode, setViewMode] = useState('reader');
     const [rosterNonce, setRosterNonce] = useState(0);
     const [setupRoute, setSetupRoute] = useState('home');
@@ -165,13 +195,20 @@ export default function App() {
     const [playMode, setPlayMode] = useState('api');
     const [tokenEconomyPreset, setTokenEconomyPreset] = useState(() => {
         try {
-            return localStorage.getItem('ELEPHANTTAVERN_TOKEN_ECONOMY') || 'off';
+            return localStorage.getItem('ELEPHANTTAVERN_TOKEN_ECONOMY') || 'moderate';
         } catch {
-            return 'off';
+            return 'moderate';
         }
     });
-    const [rpStyle, setRpStyle] = useState('balanced');
     const [useInventory, setUseInventory] = useState(true);
+    const [sessionSystems, setSessionSystems] = useState({
+        inventory: true,
+        techniques: true,
+        npc_intent: true,
+        rules_validation: true,
+        analyst: true,
+        memory: true,
+    });
     const [playBackgroundDataUrl, setPlayBackgroundDataUrl] = useState(() => loadPlayBackground());
 
     const [health, setHealth] = useState(null);
@@ -183,18 +220,49 @@ export default function App() {
 
 
     const [navActiveView, setNavActiveView] = useState('HOME');
+    const [settingsTab, setSettingsTab] = useState('advanced');
     const [isForgeMenuOpen, setIsForgeMenuOpen] = useState(false);
     const [studioCreationType, setStudioCreationType] = useState(null);
     const [studioOpenTarget, setStudioOpenTarget] = useState(null);
 
+    const [cachedCatalog, setCachedCatalog] = useState({ worlds: [], personas: [], resume: null });
+    const [catalogHydrated, setCatalogHydrated] = useState(false);
+
+    const onCatalogLoaded = useCallback((newCat) => {
+        setCachedCatalog(newCat);
+        setCatalogHydrated(true);
+    }, []);
+    const [studioCharacters, setStudioCharacters] = useState([]);
+    const [studioWorlds, setStudioWorlds] = useState([]);
+
     const initialHealthDoneRef = useRef(false);
+    const prevTurnForChapterRef = useRef(null);
+
+    useEffect(() => {
+        if (!isSetup) {
+            prevTurnForChapterRef.current = null;
+            return;
+        }
+        const span = Math.max(1, Number(sessionPrefs?.chapter_turns) || 20);
+        const chapter = Math.floor(turnCount / span) + 1;
+        const prevTurn = prevTurnForChapterRef.current;
+        if (prevTurn !== null && turnCount > prevTurn) {
+            const prevChapter = Math.floor(prevTurn / span) + 1;
+            if (chapter > prevChapter) {
+                notify(`Chapter ${chapter} begins.`, 'info', 4500);
+            }
+        }
+        prevTurnForChapterRef.current = turnCount;
+    }, [turnCount, sessionPrefs?.chapter_turns, isSetup, notify]);
 
     const loadHealth = useCallback(async () => {
         if (!initialHealthDoneRef.current) {
             setBootstrapDone(false);
         }
         try {
-            const r = await fetch(`${API_BASE}/api/health`, { signal: AbortSignal.timeout(5000) });
+            const ping = await fetch(`${API_BASE}/api/ping`, { signal: AbortSignal.timeout(4000) });
+            if (!ping.ok) throw new Error('ping failed');
+            const r = await fetch(`${API_BASE}/api/health`, { signal: AbortSignal.timeout(12000) });
             if (!r.ok) throw new Error('bad status');
             setHealth(await r.json());
             setServerUnreachable(false);
@@ -268,6 +336,64 @@ export default function App() {
         return () => window.removeEventListener('keydown', onKey);
     }, [playTopTab]);
 
+    const timelineUiCallbacks = useMemo(
+        () => ({
+            setNavActiveView,
+            setIsSetup,
+            setSessionLabel,
+            setWorldName,
+            setUserChar,
+            setUserCharLabel,
+            setWorldConfig,
+            confirm: modalConfirm,
+            prompt: modalPrompt,
+        }),
+        [setNavActiveView, setIsSetup, setSessionLabel, setWorldName, setUserChar, setUserCharLabel, setWorldConfig, modalConfirm, modalPrompt],
+    );
+
+    const handleRewindTurn = useCallback(
+        async (turnNo) => {
+            const result = await _hookRewindToTurn(turnNo, timelineUiCallbacks);
+            if (result?.cancelled) return;
+            if (!result?.ok) {
+                notify(result?.error || 'Rewind failed.', 'error');
+                return;
+            }
+            notify(`Back at turn ${turnNo}.`, 'info', 2400);
+        },
+        [_hookRewindToTurn, timelineUiCallbacks, notify],
+    );
+
+    const handleBranchTurn = useCallback(
+        async (turnNo) => {
+            const result = await _hookBranchFromTurn(turnNo, timelineUiCallbacks);
+            if (result?.cancelled) return;
+            if (!result?.ok) {
+                notify(result?.error || 'Branch failed.', 'error');
+                return;
+            }
+            notify('Branch opened.', 'info', 2400);
+        },
+        [_hookBranchFromTurn, timelineUiCallbacks, notify],
+    );
+
+    const handleDeleteSession = useCallback(
+        async (sid) => {
+            const id = String(sid || '').trim();
+            if (!id) return;
+            if (!savedSessions.some((s) => s.session_id === id)) return;
+            const ok = await modalConfirm({
+                title: 'Delete session?',
+                message: 'Delete this save?',
+            });
+            if (!ok) return;
+            const deleted = await deleteSession(id);
+            if (!deleted) notify('Could not delete session.', 'error');
+            else notify('Session deleted.', 'info', 2400);
+        },
+        [savedSessions, modalConfirm, deleteSession, notify],
+    );
+
     const jumpToEngineTurn = useCallback((engineTurn) => {
         if (engineTurn == null) return;
         const idx = turns.findIndex((t) => (t.turn_count ?? t.turn) === engineTurn);
@@ -337,6 +463,13 @@ export default function App() {
         { command: '/ginv', description: 'List global inventory', syntax: '/ginv' },
         { command: '/gadd', description: 'Add item to global inventory', syntax: '/gadd "Item name"' },
         { command: '/guse', description: 'Use/remove one global item', syntax: '/guse "Item name"' },
+        { command: '/time', description: 'Set in-world clock', syntax: '/time 14:30' },
+        { command: '/day', description: 'Set in-world day number', syntax: '/day 3' },
+        { command: '/location', description: 'Rename scene / location', syntax: '/location Market square' },
+        { command: '/scene', description: 'Rename scene (alias)', syntax: '/scene Tavern' },
+        { command: '/weekday', description: 'Set weekday anchor', syntax: '/weekday fri' },
+        { command: '/weather', description: 'Set weather label', syntax: '/weather light rain' },
+        { command: '/chapter', description: 'Turns per chapter', syntax: '/chapter 20' },
     ];
 
     // Handle input changes with autocomplete
@@ -483,8 +616,37 @@ export default function App() {
     };
 
     useEffect(() => {
-        document.body.setAttribute('data-font-mode', fontMode);
+        applyPlayPreferences({ fontMode, customFont, proseSize });
+    }, [fontMode, customFont, proseSize]);
+
+    useEffect(() => {
+        persistFontMode(fontMode);
     }, [fontMode]);
+
+    useEffect(() => {
+        persistProseSize(proseSize);
+    }, [proseSize]);
+
+    useEffect(() => {
+        persistSmartBgm(smartBgm);
+    }, [smartBgm]);
+
+    useEffect(() => {
+        persistSmartBgmAutoplay(smartBgmAutoplay);
+    }, [smartBgmAutoplay]);
+
+    useEffect(() => {
+        if (customFont) persistCustomFont(customFont);
+    }, [customFont]);
+
+    useEffect(() => {
+        if (!sessionId || !isSetup) return;
+        fetch(`${API_BASE}/api/session/play_prefs`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token_economy_preset: tokenEconomyPreset }),
+        }).catch(() => {});
+    }, [sessionId, isSetup, tokenEconomyPreset]);
 
     // ══ Sync sessionId to localStorage whenever it changes ══
     useEffect(() => {
@@ -622,27 +784,30 @@ export default function App() {
     }, [turns, loading]);
 
     useEffect(() => {
-        if (isSetup) {
-            const poll = setInterval(() => {
-                fetch(`${API_BASE}/api/api_status`)
-                    .then(res => res.json())
-                    .then(data => setApiStatus(data))
-                    .catch(() => setApiStatus({ groq: "OFFLINE", reset_time: "" }));
-            }, 3000);
-            return () => clearInterval(poll);
-        }
-    }, [isSetup]);
+        if (!isSetup || loading) return undefined;
+        const poll = () => {
+            fetch(`${API_BASE}/api/api_status`)
+                .then(res => res.json())
+                .then(data => setApiStatus(data))
+                .catch(() => setApiStatus({ groq: "OFFLINE", reset_time: "" }));
+        };
+        poll();
+        const id = setInterval(poll, 5000);
+        return () => clearInterval(id);
+    }, [isSetup, loading]);
 
     const _uiSettersForInit = {
         setIsSetup, setSetupRoute, setNavActiveView, setMusicPlaybackActive,
-        setWorldName, setUserChar, setWorldConfig, setInitError,
+        setWorldName, setUserChar, setUserCharLabel, setSessionLabel, setWorldConfig, setInitError,
     };
     const performInit = async (e, overrides = {}) => {
         await _hookPerformInit(e, overrides, {
             worldName, userChar, setupScene, npcList, playMode,
-            sessionLabel, tokenEconomyPreset, rpStyle, useInventory, roster,
+            sessionLabel, tokenEconomyPreset, useInventory, sessionSystems, roster,
             ..._uiSettersForInit,
         });
+        setRightWingTab('vitals');
+        setRightWingOpen(true);
     };
 
     const startEngine = (e) => performInit(e, {});
@@ -650,26 +815,53 @@ export default function App() {
     const handleFirstRunImportComplete = async (payload) => {
         const { world, char_id, character } = payload;
         const scn = (character?.scenario && String(character.scenario).trim()) || 'Open scene';
-        const uc = String(char_id || character?.name || 'character').trim().toLowerCase();
-        setWorldName(world);
-        setUserChar(uc);
+        const sourceWorld = String(world || 'imported').trim().toLowerCase();
+        const targetKey = String(char_id || character?.name || 'character').trim().toLowerCase();
+        setWorldName(sourceWorld);
+        setUserChar('you');
         setSetupScene(scn);
         setNpcList([]);
         setPlayMode('api');
         setRosterNonce((n) => n + 1);
         await _hookPerformInit(null, {
-            world, user_character: uc, scene: scn, characters: [], skipRosterCheck: true,
-        }, { worldName: world, userChar: uc, setupScene: scn, npcList: [], playMode: 'api',
-            sessionLabel, tokenEconomyPreset, rpStyle, useInventory, roster,
-            ..._uiSettersForInit });
+            world: sourceWorld,
+            user_character: 'you',
+            scene: scn,
+            characters: [],
+            chat_mode: 'character_dm',
+            target_character_id: targetKey,
+            target_world_id: sourceWorld,
+            skipRosterCheck: true,
+        }, {
+            worldName: sourceWorld,
+            userChar: 'you',
+            setupScene: scn,
+            npcList: [],
+            playMode: 'api',
+            sessionLabel,
+            tokenEconomyPreset,
+            useInventory,
+            sessionSystems,
+            roster,
+            ..._uiSettersForInit,
+        });
     };
 
     const submitTurn = useCallback(async (e) => {
         await _hookSubmitTurn(e, {
-            smartBgm, musicPlaybackActive, musicMeta, currentTrack, setCurrentTrack,
-            setShowCommandHelp, setFilteredCommands, setShowParamSuggestions, setParameterSuggestions,
+            smartBgm,
+            smartBgmAutoplay,
+            musicPlaybackActive,
+            musicMeta,
+            currentTrack,
+            setCurrentTrack,
+            setMusicPlaybackActive,
+            setShowCommandHelp,
+            setFilteredCommands,
+            setShowParamSuggestions,
+            setParameterSuggestions,
         });
-    }, [_hookSubmitTurn, smartBgm, musicPlaybackActive, musicMeta, currentTrack]);
+    }, [_hookSubmitTurn, smartBgm, smartBgmAutoplay, musicPlaybackActive, musicMeta, currentTrack]);
 
     const portraitMap = useMemo(() => {
         const m = {};
@@ -715,7 +907,7 @@ export default function App() {
     const loadSession = useCallback(async (sid) => {
         await _hookLoadSession(sid, {
             setIsSetup, setNavActiveView, setMusicPlaybackActive,
-            setWorldName, setUserChar, setSessionLabel, setWorldConfig,
+            setWorldName, setUserChar, setUserCharLabel, setSessionLabel, setWorldConfig,
         });
     }, [_hookLoadSession]);
 
@@ -729,16 +921,29 @@ export default function App() {
         await _hookImportSession(loadSession);
     }, [_hookImportSession, loadSession]);
 
+    const parkPlaySession = useCallback(async (targetView = 'HOME') => {
+        const result = await _hookParkPlaySession({
+            setIsSetup, setSetupRoute, setNavActiveView, setMusicPlaybackActive, setInitError,
+        }, targetView);
+        if (!result?.ok) {
+            notify('Could not save before leaving.', 'error');
+        } else {
+            setSessionLabel('');
+        }
+        return result;
+    }, [_hookParkPlaySession, notify]);
+
     const newSimulation = useCallback(async (targetView = 'HOME') => {
         await _hookNewSimulation({
             setIsSetup, setSetupRoute, setNavActiveView, setMusicPlaybackActive, setInitError,
         }, targetView);
+        setSessionLabel('');
     }, [_hookNewSimulation]);
 
     const requestNewChat = async () => {
         const ok = await modalConfirm({
-            title: 'Reset Simulation?',
-            message: 'This will clear the current session and return you to setup. All unsaved progress in this run will be lost.',
+            title: 'Reset session?',
+            message: 'Clear this run and return to setup?',
             confirmText: 'Reset',
             type: 'danger'
         });
@@ -753,22 +958,22 @@ export default function App() {
         }
     }, [health?.status]);
 
-    const showGlobalNav = bootstrapDone && !serverUnreachable && Boolean(health?.has_any_backend);
+    const showGlobalNav = bootstrapDone && !serverUnreachable;
     const hasResumableChat = savedSessions.some((s) => Boolean(s?.session_id));
     const canOpenChat = isSetup || hasResumableChat;
     const latestResumableSessionId =
         savedSessions.find((s) => Boolean(s?.session_id))?.session_id || null;
 
-    const navigateView = (view) => {
+    const navigateView = async (view) => {
         setIsForgeMenuOpen(false);
         if (view === 'HOME') {
             setStudioOpenTarget(null);
             if (isSetup) {
-                newSimulation();
+                await parkPlaySession('HOME');
             } else {
                 setSetupRoute('home');
+                setNavActiveView('HOME');
             }
-            setNavActiveView('HOME');
             return;
         }
         if (view === 'CHAT') {
@@ -828,10 +1033,15 @@ export default function App() {
             return (
                 <div className="app-shell app-shell--setup et-server-down" data-ambient="home">
                     <div className="setup-card et-server-down__panel">
-                        <h1 className="setup-screen-title">Can't reach the server</h1>
+                        <h1 className="setup-screen-title">Backend isn&apos;t running</h1>
                         <p>
-                            Start the API from the project folder, then retry. Usually:{' '}
+                            Start the backend from the project folder, then retry. In a terminal at{' '}
+                            <code className="et-backend-gate__code">ElephantTavern</code>, run:{' '}
                             <code className="et-backend-gate__code">npm start</code>
+                        </p>
+                        <p className="setup-sub setup-sub--muted">
+                            After fixing errors, stop the server (Ctrl+C) and run{' '}
+                            <code className="et-backend-gate__code">npm start</code> again.
                         </p>
                         <PrimaryButton type="button" className="setup-btn" onClick={() => loadHealth()}>
                             Retry
@@ -840,14 +1050,6 @@ export default function App() {
                                         </div>
             );
         }
-        if (health && !health.has_any_backend) {
-            return (
-                <div className="app-shell app-shell--setup" data-ambient="home">
-                    <BackendSetupModal apiBase={API_BASE} onContinue={loadHealth} />
-                                    </div>
-            );
-        }
-
         let setupInner = null;
         if (setupRoute === 'first-run') {
             setupInner = (
@@ -868,6 +1070,7 @@ export default function App() {
         } else if (setupRoute === 'new-run') {
             setupInner = (
                 <SetupNewRun
+                    apiBase={API_BASE}
                     onBack={() => setSetupRoute('home')}
                     onStart={startEngine}
                     loading={loading}
@@ -891,10 +1094,10 @@ export default function App() {
                     setFontMode={setFontMode}
                     tokenEconomyPreset={tokenEconomyPreset}
                     setTokenEconomyPreset={setTokenEconomyPreset}
-                    rpStyle={rpStyle}
-                    setRpStyle={setRpStyle}
                     useInventory={useInventory}
                     setUseInventory={setUseInventory}
+                    sessionSystems={sessionSystems}
+                    setSessionSystems={setSessionSystems}
                     initError={initError}
                     onDismissInitError={() => setInitError('')}
                     rosterFetchFailed={rosterFetchFailed}
@@ -947,9 +1150,13 @@ export default function App() {
                     setRosterNonce={setRosterNonce}
                     isDemoMode={isDemoMode}
                     degradedHealthMessage={
-                        health?.status === 'degraded' && !degradedHealthDismissed ? health.message : null
+                        (health?.status === 'degraded' || health?.status === 'no_backend') && !degradedHealthDismissed ? health.message : null
                     }
                     onDismissDegradedHealth={() => setDegradedHealthDismissed(true)}
+                    onConfigureKeys={() => {
+                        setSettingsTab('models');
+                        navigateView('SETTINGS');
+                    }}
                     initError={initError}
                     onDismissInitError={() => setInitError('')}
                     loading={loading}
@@ -967,6 +1174,10 @@ export default function App() {
                     onStudioImportCharacter={(worldId) =>
                         openStudioFromHome({ type: 'import_character', worldId })
                     }
+                    onQuickStartComplete={handleFirstRunImportComplete}
+                    initialCatalog={cachedCatalog}
+                    initialHydrated={catalogHydrated}
+                    onCatalogLoaded={onCatalogLoaded}
                 />
             );
         }
@@ -981,6 +1192,16 @@ export default function App() {
                     onClearForgeIntent={() => setStudioCreationType(null)}
                     openTarget={studioOpenTarget}
                     onClearOpenTarget={() => setStudioOpenTarget(null)}
+                    initialCharacters={studioCharacters}
+                    initialWorlds={studioWorlds}
+                    onListsLoaded={(chars, worlds) => {
+                        setStudioCharacters(chars);
+                        setStudioWorlds(worlds);
+                    }}
+                    catalog={cachedCatalog}
+                    savedSessions={savedSessions}
+                    onLaunchInit={(overrides) => performInit(null, overrides)}
+                    onCreatePersona={() => forgePick('persona')}
                 />
             ) : navActiveView === 'SETTINGS' ? (
                 <SettingsView
@@ -999,14 +1220,23 @@ export default function App() {
                     setTokenEconomyPreset={setTokenEconomyPreset}
                     smartBgm={smartBgm}
                     setSmartBgm={setSmartBgm}
+                    smartBgmAutoplay={smartBgmAutoplay}
+                    setSmartBgmAutoplay={setSmartBgmAutoplay}
                     fontMode={fontMode}
                     setFontMode={setFontMode}
+                    customFont={customFont}
+                    setCustomFont={setCustomFont}
+                    proseSize={proseSize}
+                    setProseSize={setProseSize}
+                    sessionActive={Boolean(sessionId && isSetup)}
                     playMode={playMode}
                     directStatEdit={directStatEdit}
                     setDirectStatEdit={setDirectStatEdit}
                     worldName={worldName}
                     chronoState={chronoState}
                     globalInventory={globalInventory}
+                    activeTab={settingsTab}
+                    onTabChange={setSettingsTab}
                 />
             ) : (
                 setupInner
@@ -1028,7 +1258,6 @@ export default function App() {
                     />
                 ) : null}
                 <div
-                    key={`${navActiveView}-${setupRoute}`}
                     className="et-nav-screen screen-enter"
                 >
                     {setupBody}
@@ -1074,6 +1303,16 @@ export default function App() {
                         openTarget={studioOpenTarget}
                         onClearOpenTarget={() => setStudioOpenTarget(null)}
                         preferredWorldId={worldName || null}
+                        initialCharacters={studioCharacters}
+                        initialWorlds={studioWorlds}
+                        onListsLoaded={(chars, worlds) => {
+                            setStudioCharacters(chars);
+                            setStudioWorlds(worlds);
+                        }}
+                        catalog={cachedCatalog}
+                        savedSessions={savedSessions}
+                        onLaunchInit={(overrides) => performInit(null, overrides)}
+                        onCreatePersona={() => forgePick('persona')}
                     />
                 </div>
             ) : navActiveView === 'SETTINGS' ? (
@@ -1094,14 +1333,23 @@ export default function App() {
                         setTokenEconomyPreset={setTokenEconomyPreset}
                         smartBgm={smartBgm}
                         setSmartBgm={setSmartBgm}
+                        smartBgmAutoplay={smartBgmAutoplay}
+                        setSmartBgmAutoplay={setSmartBgmAutoplay}
                         fontMode={fontMode}
                         setFontMode={setFontMode}
+                        customFont={customFont}
+                        setCustomFont={setCustomFont}
+                        proseSize={proseSize}
+                        setProseSize={setProseSize}
+                        sessionActive={Boolean(sessionId && isSetup)}
                         playMode={playMode}
                         directStatEdit={directStatEdit}
                         setDirectStatEdit={setDirectStatEdit}
                         worldName={worldName}
                         chronoState={chronoState}
                         globalInventory={globalInventory}
+                        activeTab={settingsTab}
+                        onTabChange={setSettingsTab}
                     />
                 </div>
             ) : (
@@ -1143,11 +1391,16 @@ export default function App() {
                             worldState={worldState}
                             turns={turns}
                 sessionId={sessionId}
+                            sessionLabel={sessionLabel}
                             onMemoryHoverEngineTurn={jumpToEngineTurn}
                             savedSessions={savedSessions}
                             loadSession={loadSession}
-                            deleteSession={deleteSession}
+                            deleteSession={handleDeleteSession}
                             chronoState={chronoState}
+                            sessionPrefs={sessionPrefs}
+                            onSceneChange={setScene}
+                            onChronoChange={setChronoState}
+                            onSessionPrefsChange={setSessionPrefs}
                             playMode={playMode}
                             tokenEconomyPreset={tokenEconomyPreset}
                             setTokenEconomyPreset={setTokenEconomyPreset}
@@ -1162,6 +1415,10 @@ export default function App() {
                             setRightWingOpen={setRightWingOpen}
                             setRightWingTab={setRightWingTab}
                             onNewChat={requestNewChat}
+                            onOpenModelSettings={() => {
+                                setSettingsTab('models');
+                                setNavActiveView('SETTINGS');
+                            }}
                             playBackgroundDataUrl={playBackgroundDataUrl}
                             setPlayBackgroundDataUrl={setPlayBackgroundDataUrl}
                             narrative={
@@ -1174,7 +1431,7 @@ export default function App() {
                                         )}
                                         {turns.length === 0 && loading && (
                                             <div className="play-empty-wrap">
-                                                <AnalystPulse active centered />
+                                                <PlayChatSpinner />
                                             </div>
                                         )}
                                         {viewMode === 'panels'
@@ -1194,6 +1451,13 @@ export default function App() {
                                                             busy: loading || isDraftBusy,
                                                             userOverrideRef: latestUserPromptOverrideRef,
                                                             onRegenerateUser: regenerateLatestTurn,
+                                                            draftControls: hasDraftUi ? {
+                                                                current: activeIdx,
+                                                                total: draftCount,
+                                                                onPrev: () => selectDraftAtTurn(i, activeIdx - 1),
+                                                                onNext: () => selectDraftAtTurn(i, activeIdx + 1),
+                                                                onRegen: regenerateLatestTurn,
+                                                            } : null,
                                                             onPatchAiPanels: patchLatestTurn,
                                                         }
                                                       : null;
@@ -1210,64 +1474,17 @@ export default function App() {
                                                               portraitMap={portraitMap}
                                                               portraitUrlForSpeaker={portraitUrlForSpeaker}
                                                               userChar={userChar}
+                                                              userCharLabel={userCharLabel}
                                                               startChapter={startChapter}
                                                               characters={characters}
                                                               isLatestTurn={isLatestTurn}
                                                               messageEdit={messageEdit}
+                                                              onRewindTurn={handleRewindTurn}
+                                                              onBranchTurn={handleBranchTurn}
+                                                              timelineDisabled={loading}
                                                           />
-                                                          {hasDraftUi ? (
-                                                              <div className="et-draft-bar" aria-label="Draft controls">
-                                                                  <GhostButton
-                                                                      type="button"
-                                                                      className="et-draft-btn et-draft-btn--icon"
-                                                                      onClick={() => selectDraftAtTurn(i, activeIdx - 1)}
-                                                                      disabled={isDraftBusy || activeIdx <= 0}
-                                                                      aria-label="Previous draft"
-                                                                  >
-                                                                      <Icons.ChevronLeft className="et-draft-icon" aria-hidden />
-                                                                  </GhostButton>
-                                                                  <span className="et-draft-counter" aria-live="polite">
-                                                                      <span className="et-draft-counter-visually-muted">
-                                                                          {activeIdx + 1}
-                                                                      </span>
-                                                                      <span className="et-draft-counter-sep" aria-hidden>
-                                                                          /
-                                                                      </span>
-                                                                      <span className="et-draft-counter-visually-muted">
-                                                                          {draftCount}
-                                                                      </span>
-                                                                  </span>
-                                                                  <GhostButton
-                                                                      type="button"
-                                                                      className="et-draft-btn et-draft-btn--icon"
-                                                                      onClick={() => selectDraftAtTurn(i, activeIdx + 1)}
-                                                                      disabled={isDraftBusy || activeIdx >= draftCount - 1}
-                                                                      aria-label="Next draft"
-                                                                  >
-                                                                      <Icons.ChevronRight className="et-draft-icon" aria-hidden />
-                                                                  </GhostButton>
-                                                                  {isLatestTurn ? (
-                                                                      <GhostButton
-                                                                          type="button"
-                                                                          className="et-draft-btn et-draft-btn--icon et-draft-regen"
-                                                                          onClick={regenerateLatestTurn}
-                                                                          disabled={loading || isDraftBusy}
-                                                                          aria-label={
-                                                                              isDraftBusy
-                                                                                  ? 'Regenerating response'
-                                                                                  : 'Regenerate response'
-                                                                          }
-                                                                      >
-                                                                          <Icons.RegenerateLoop
-                                                                              className={`et-draft-icon${isDraftBusy ? ' et-draft-icon--spin' : ''}`}
-                                                                              aria-hidden
-                                                                          />
-                                                                      </GhostButton>
-                                                                  ) : null}
-                                                              </div>
-                                                          ) : null}
-                                                      </div>
-                                                  );
+                                                       </div>
+                                                   );
                                               })
                                             : turns.map((t, i) => {
                                                   const activeDraft = readActiveDraft(t);
@@ -1285,6 +1502,13 @@ export default function App() {
                                                             busy: loading || isDraftBusy,
                                                             userOverrideRef: latestUserPromptOverrideRef,
                                                             onRegenerateUser: regenerateLatestTurn,
+                                                            draftControls: hasDraftUi ? {
+                                                                current: activeIdx,
+                                                                total: draftCount,
+                                                                onPrev: () => selectDraftAtTurn(i, activeIdx - 1),
+                                                                onNext: () => selectDraftAtTurn(i, activeIdx + 1),
+                                                                onRegen: regenerateLatestTurn,
+                                                            } : null,
                                                             onPatchAiPanels: patchLatestTurn,
                                                         }
                                                       : null;
@@ -1298,6 +1522,7 @@ export default function App() {
                                                               turn={t}
                                                               idx={i}
                                                               userChar={userChar}
+                                                              userCharLabel={userCharLabel}
                                                               isLatest={i === turns.length - 1}
                                                               loading={loading}
                                                               portraitMap={portraitMap}
@@ -1306,104 +1531,69 @@ export default function App() {
                                                               inPlay
                                                               worldPortraitUrl={worldPortraitUrl}
                                                               worldName={worldName}
+                                                              chatMode={chatMode}
                                                               messageEdit={messageEdit}
+                                                              onRewindTurn={handleRewindTurn}
+                                                              onBranchTurn={handleBranchTurn}
+                                                              timelineDisabled={loading}
                                                           />
-                                                          {hasDraftUi ? (
-                                                              <div className="et-draft-bar" aria-label="Draft controls">
-                                                                  <GhostButton
-                                                                      type="button"
-                                                                      className="et-draft-btn et-draft-btn--icon"
-                                                                      onClick={() => selectDraftAtTurn(i, activeIdx - 1)}
-                                                                      disabled={isDraftBusy || activeIdx <= 0}
-                                                                      aria-label="Previous draft"
-                                                                  >
-                                                                      <Icons.ChevronLeft className="et-draft-icon" aria-hidden />
-                                                                  </GhostButton>
-                                                                  <span className="et-draft-counter" aria-live="polite">
-                                                                      <span className="et-draft-counter-visually-muted">
-                                                                          {activeIdx + 1}
-                                                                      </span>
-                                                                      <span className="et-draft-counter-sep" aria-hidden>
-                                                                          /
-                                                                      </span>
-                                                                      <span className="et-draft-counter-visually-muted">
-                                                                          {draftCount}
-                                                                      </span>
-                                                                  </span>
-                                                                  <GhostButton
-                                                                      type="button"
-                                                                      className="et-draft-btn et-draft-btn--icon"
-                                                                      onClick={() => selectDraftAtTurn(i, activeIdx + 1)}
-                                                                      disabled={isDraftBusy || activeIdx >= draftCount - 1}
-                                                                      aria-label="Next draft"
-                                                                  >
-                                                                      <Icons.ChevronRight className="et-draft-icon" aria-hidden />
-                                                                  </GhostButton>
-                                                                  {isLatestTurn ? (
-                                                                      <GhostButton
-                                                                          type="button"
-                                                                          className="et-draft-btn et-draft-btn--icon et-draft-regen"
-                                                                          onClick={regenerateLatestTurn}
-                                                                          disabled={loading || isDraftBusy}
-                                                                          aria-label={
-                                                                              isDraftBusy
-                                                                                  ? 'Regenerating response'
-                                                                                  : 'Regenerate response'
-                                                                          }
-                                                                      >
-                                                                          <Icons.RegenerateLoop
-                                                                              className={`et-draft-icon${isDraftBusy ? ' et-draft-icon--spin' : ''}`}
-                                                                              aria-hidden
-                                                                          />
-                                                                      </GhostButton>
-                                                                  ) : null}
-                                                              </div>
-                                                          ) : null}
-                                                      </div>
-                                                  );
+                                                       </div>
+                                                   );
                                               })}
-                                        {turns.length > 0 && loading && (
-                                            <div className="play-loading-overlay" aria-live="polite">
-                                                <AnalystPulse active centered />
-                        </div>
-                    )}
+                                        {turns.length > 0 && loading && !turns[turns.length - 1]?._isStreaming && (
+                                            <div className="play-chat-pending">
+                                                <PlayChatSpinner />
+                                            </div>
+                                        )}
                 </div>
                 <div className="input-zone">
                                         {input.startsWith('/') && filteredCommands.length > 0 && (
-                                            <div ref={commandMenuRef} className="command-autocomplete">
-                                                {filteredCommands.map((cmd, i) => (
-                                                    <div
-                                                        key={cmd.command}
-                                                        data-ac-index={i}
-                                                        className={`command-autocomplete-item ${i === selectedCommandIndex ? 'selected' : ''}`}
-                                                        onClick={() => selectCommand(cmd.command)}
-                                                    >
-                                                        <code>{cmd.command}</code>
-                                                        <span>{cmd.description}</span>
-                                                    </div>
-                                                ))}
+                                            <div ref={commandMenuRef} className="et-slash-menu">
+                                                <ul className="et-combobox__list et-combobox__list--up" role="listbox" aria-label="Slash commands">
+                                                    {filteredCommands.map((cmd, i) => (
+                                                        <li key={cmd.command} role="option" aria-selected={i === selectedCommandIndex}>
+                                                            <GhostButton
+                                                                type="button"
+                                                                data-ac-index={i}
+                                                                className={`et-combobox__item et-slash-menu__item ${i === selectedCommandIndex ? 'active' : ''}`}
+                                                                onClick={() => selectCommand(cmd.command)}
+                                                            >
+                                                                <code className="et-slash-menu__cmd">{cmd.command}</code>
+                                                                <span className="et-slash-menu__desc">{cmd.description}</span>
+                                                            </GhostButton>
+                                                        </li>
+                                                    ))}
+                                                </ul>
                                             </div>
                                         )}
                                         {input.startsWith('/') && showParamSuggestions && parameterSuggestions.length > 0 && (
-                                            <div ref={paramMenuRef} className="parameter-autocomplete">
-                                                {parameterSuggestions.map((param, i) => (
-                                                    <div
-                                                        key={param}
-                                                        data-ac-index={i}
-                                                        className={`parameter-autocomplete-item ${i === selectedParamIndex ? 'selected' : ''}`}
-                                                        onClick={() => selectParameter(param)}
-                                                    >
-                                                        <code>{param}</code>
-                                                        {input.trim().split(' ')[0] === '/spawn' && <span className="param-type">Character</span>}
-                                                        {(input.trim().split(' ')[0] === '/damage' ||
-                                                            input.trim().split(' ')[0] === '/heal' ||
-                                                            input.trim().split(' ')[0] === '/remove' ||
-                                                            input.trim().split(' ')[0] === '/dead') && <span className="param-type">Target</span>}
-                                                        {input.trim().split(' ')[0] === '/condition' && (
-                                                            <span className="param-type">Status Effect</span>
-                                                        )}
-                                                    </div>
-                                                ))}
+                                            <div ref={paramMenuRef} className="et-slash-menu">
+                                                <ul className="et-combobox__list et-combobox__list--up" role="listbox" aria-label="Command parameters">
+                                                    {parameterSuggestions.map((param, i) => (
+                                                        <li key={param} role="option" aria-selected={i === selectedParamIndex}>
+                                                            <GhostButton
+                                                                type="button"
+                                                                data-ac-index={i}
+                                                                className={`et-combobox__item et-slash-menu__item ${i === selectedParamIndex ? 'active' : ''}`}
+                                                                onClick={() => selectParameter(param)}
+                                                            >
+                                                                <code className="et-slash-menu__cmd">{param}</code>
+                                                                {input.trim().split(' ')[0] === '/spawn' && (
+                                                                    <span className="et-slash-menu__tag">Character</span>
+                                                                )}
+                                                                {(input.trim().split(' ')[0] === '/damage' ||
+                                                                    input.trim().split(' ')[0] === '/heal' ||
+                                                                    input.trim().split(' ')[0] === '/remove' ||
+                                                                    input.trim().split(' ')[0] === '/dead') && (
+                                                                    <span className="et-slash-menu__tag">Target</span>
+                                                                )}
+                                                                {input.trim().split(' ')[0] === '/condition' && (
+                                                                    <span className="et-slash-menu__tag">Status effect</span>
+                                                                )}
+                                                            </GhostButton>
+                                                        </li>
+                                                    ))}
+                                                </ul>
                                             </div>
                                         )}
                                         <form className="input-form glass specular-edge" onSubmit={submitTurn}>
@@ -1413,18 +1603,17 @@ export default function App() {
                                                 onKeyDown={handleInputKeyDown}
                                                 placeholder={
                                                     input.startsWith('/')
-                                                        ? 'Enter slash command...'
-                                                        : 'Declare your action… (Shift+Enter new line)'
+                                                        ? 'Slash command…'
+                                                        : 'Your turn…'
                                                 }
                                                 disabled={loading}
                                                 autoFocus
                                                 autoComplete="off"
                                                 rows={2}
-                                                className={`input-field ${input.startsWith('/') ? 'command-input' : ''}`}
-                                                title="Enter sends. Shift+Enter adds a new line."
+                                                className="input-field"
                                             />
                                             <PrimaryButton
-                                                className="input-btn play-input-send"
+                                                className="play-input-send"
                                                 type="submit"
                                                 disabled={loading}
                                                 aria-label={loading ? 'Sending…' : 'Send message'}
@@ -1449,29 +1638,21 @@ export default function App() {
                         hidden={playTopTab !== 'advanced'}
                     >
                         <AdvancedPanel
-                            apiBase={API_BASE}
-                            diagnostics={lastDiagnostics}
-                            turns={turns}
-                eventLog={eventLog}
-                            loading={loading}
-                            scene={scene}
-                            apiStatus={apiStatus}
-                            sessionId={sessionId}
-                onExport={() => exportSession()}
-                onSyncProgression={syncProgression}
-                            onNewSimulation={newSimulation}
                             tokenEconomyPreset={tokenEconomyPreset}
                             setTokenEconomyPreset={setTokenEconomyPreset}
                             smartBgm={smartBgm}
                             setSmartBgm={setSmartBgm}
+                            smartBgmAutoplay={smartBgmAutoplay}
+                            setSmartBgmAutoplay={setSmartBgmAutoplay}
                             fontMode={fontMode}
                             setFontMode={setFontMode}
-                            playMode={playMode}
+                            customFont={customFont}
+                            setCustomFont={setCustomFont}
+                            proseSize={proseSize}
+                            setProseSize={setProseSize}
+                            sessionActive={Boolean(sessionId && isSetup)}
                             directStatEdit={directStatEdit}
                             setDirectStatEdit={setDirectStatEdit}
-                            worldName={worldName}
-                            chronoState={chronoState}
-                            globalInventory={globalInventory}
                         />
                     </div>
                 </div>

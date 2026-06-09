@@ -46,9 +46,39 @@
   }
 
   body[data-font-mode="neutral"],
-  body[data-font-mode="readable"],
-  body[data-font-mode="jjk"] {
+  body[data-font-mode="readable"] {
       --font-body-manga: var(--font-ui);
       --font-caption-manga: var(--font-ui);
       --font-heading-manga: var(--font-ui);
+      --font-rp: var(--font-ui);
+  }
+
+  body[data-font-mode="jjk"],
+  body[data-font-mode="themed"] {
+      --font-body-manga: var(--font-rp);
+      --font-caption-manga: var(--font-rp);
+      --font-heading-manga: var(--font-technical);
+      --font-rp: 'Arimo', system-ui, sans-serif;
+  }
+
+  body[data-font-mode="custom"] {
+      --font-body-manga: var(--font-custom, var(--font-rp));
+      --font-caption-manga: var(--font-custom, var(--font-rp));
+      --font-heading-manga: var(--font-technical);
+      --font-rp: var(--font-custom, 'Arimo', system-ui, sans-serif);
+  }
+
+  body[data-prose-size="compact"] {
+      --prose-font-size: clamp(0.94rem, 2.1vw, 1.08rem);
+      --prose-line-height: 1.55;
+  }
+
+  body[data-prose-size="comfortable"] {
+      --prose-font-size: clamp(1.06rem, 2.35vw, 1.28rem);
+      --prose-line-height: 1.62;
+  }
+
+  body[data-prose-size="spacious"] {
+      --prose-font-size: clamp(1.14rem, 2.55vw, 1.38rem);
+      --prose-line-height: 1.72;
   }

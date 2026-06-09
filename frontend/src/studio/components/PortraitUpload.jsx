@@ -1,3 +1,10 @@
+/** Mirrors App.jsx: dead third-party placeholders break with ERR_CONNECTION_CLOSED; show initials instead. */
+function sanitizedPortraitRaw(raw) {
+    const s = String(raw || '').trim();
+    if (!s || /via\.placeholder\.com|placehold\.co/i.test(s)) return '';
+    return s;
+}
+
 export default function PortraitUpload({
     apiBase,
     worldId,
@@ -14,11 +21,12 @@ export default function PortraitUpload({
         .slice(0, 2)
         .toUpperCase();
 
+    const raw = sanitizedPortraitRaw(portraitUrl);
     const src =
-        portraitUrl && (portraitUrl.startsWith('http') || portraitUrl.startsWith('data:'))
-            ? portraitUrl
-            : portraitUrl
-              ? `${apiBase.replace(/\/$/, '')}${portraitUrl.startsWith('/') ? '' : '/'}${portraitUrl}`
+        raw && (raw.startsWith('http') || raw.startsWith('data:'))
+            ? raw
+            : raw
+              ? `${apiBase.replace(/\/$/, '')}${raw.startsWith('/') ? '' : '/'}${raw}`
               : '';
 
     if (isCardPortrait && src) {

@@ -1,7 +1,12 @@
+import logging
+
 import requests
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 
 from engine.hard_rules import REF_VALIDATE_SYSTEM, compose_validate_prompt
+from engine.keys import ollama_url
+
+_log = logging.getLogger(__name__)
 
 TEMPERATURE = 0.30
 TOP_K = 40
@@ -16,7 +21,7 @@ _OLLAMA_STATUS = None
 )
 def _do_ollama_request(json_payload):
     return requests.post(
-        "http://localhost:11434/api/generate",
+        ollama_url("/api/generate"),
         json=json_payload,
         timeout=REQUEST_TIMEOUT,
     )
@@ -66,16 +71,75 @@ def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None, **k
         p_tokens = response_data.get("prompt_eval_count", 0)
         c_tokens = response_data.get("eval_count", 0)
         if _OLLAMA_STATUS is not True:
-            print("[LOCAL MODEL] Ollama generation endpoint reachable.")
+            _log.debug("Ollama generation endpoint reachable.")
             _OLLAMA_STATUS = True
-        
+
         return content, p_tokens, c_tokens, ""
     except requests.exceptions.RequestException as e:
         if _OLLAMA_STATUS is not False:
-            print("[LOCAL MODEL] Ollama generation endpoint unreachable.")
+            _log.debug("Ollama unreachable (%s); router may use another provider.", type(e).__name__)
             _OLLAMA_STATUS = False
-        print(f"\n[ENGINE ERROR]: Local AI failed to respond (Is Ollama running?). Detail: {e}")
-        return "(Local engine error.)", 0, 0, ""
+        return f"API Error: Local engine unavailable ({type(e).__name__})", 0, 0, ""
+
+async def ask_stream(prompt, system="", few_shot=None, temperature=None, max_tokens=None, **kwargs):
+    import json
+    import asyncio
+    global _OLLAMA_STATUS
+    if few_shot:
+        system += f"\n\nExample Output Pattern:\n{few_shot['output']}"
+        prompt = f"Example Action:\n{few_shot['input']}\n\nNow process this action:\n{prompt}"
+
+    temp = TEMPERATURE if temperature is None else float(temperature)
+    options = {
+        "num_ctx": 4096,
+        "temperature": temp,
+        "top_k": TOP_K,
+        "repeat_penalty": 1.1,
+    }
+    if max_tokens is not None:
+        options["num_predict"] = int(max_tokens)
+    seed = kwargs.get("seed")
+    if seed is not None:
+        try: options["seed"] = int(seed)
+        except (TypeError, ValueError): pass
+    top_p = kwargs.get("top_p")
+    if top_p is not None:
+        try: options["top_p"] = float(top_p)
+        except (TypeError, ValueError): pass
+
+    payload = {
+        "prompt": prompt,
+        "model": "qwen2.5:7b",
+        "system": system,
+        "stream": True,
+        "options": options,
+    }
+
+    try:
+        def _get_stream():
+            return requests.post(ollama_url("/api/generate"), json=payload, stream=True, timeout=REQUEST_TIMEOUT)
+            
+        response = await asyncio.to_thread(_get_stream)
+        response.raise_for_status()
+        
+        for line in response.iter_lines():
+            if line:
+                decoded = line.decode('utf-8')
+                try:
+                    data = json.loads(decoded)
+                    chunk = data.get("response", "")
+                    if chunk:
+                        yield chunk
+                    if data.get("done"):
+                        break
+                except json.JSONDecodeError:
+                    pass
+            await asyncio.sleep(0)
+    except Exception as e:
+        if _OLLAMA_STATUS is not False:
+            _log.debug("Ollama stream unreachable (%s).", type(e).__name__)
+            _OLLAMA_STATUS = False
+        yield f"API Error: Local engine unavailable ({type(e).__name__})"
 
 def validate(
     response,

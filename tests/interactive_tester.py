@@ -56,7 +56,7 @@ def print_help():
     print("---------------------------\n")
 
 def main():
-    print("=== ElephanTavern Analyst Interactive Tester ===")
+    print("=== ElephantTavern Analyst Interactive Tester ===")
     setup_fresh_test_db()
     
     ctx = {

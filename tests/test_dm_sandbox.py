@@ -1,0 +1,259 @@
+"""
+Tests for per-chat character DM sandboxes (`engine/dm_sandbox.py`).
+
+We monkeypatch the worlds folder onto a temp directory so every test starts
+with a clean filesystem and never touches the real `worlds/` tree.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from engine import authoring as authoring_mod
+from engine import dm_sandbox
+from engine.studio import library_manager
+from engine.studio import world_authoring
+
+
+@pytest.fixture
+def isolated_worlds(tmp_path, monkeypatch):
+    """Point WORLDS_DIR at a temp folder + seed a source world with one character."""
+    worlds = tmp_path / "worlds"
+    worlds.mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr(authoring_mod, "WORLDS_DIR", worlds)
+    monkeypatch.setattr(dm_sandbox, "WORLDS_DIR", worlds)
+    monkeypatch.setattr(library_manager, "WORLDS_DIR", worlds)
+    monkeypatch.setattr(world_authoring, "WORLDS_DIR", worlds)
+
+    # Library file used by load_character is rooted at worlds.parent / "library".
+    lib_dir = tmp_path / "library"
+    lib_dir.mkdir(parents=True, exist_ok=True)
+    lib_path = lib_dir / "characters.json"
+    lib_path.write_text(
+        json.dumps(
+            {
+                "maki": {
+                    "name": "Maki Zenin",
+                    "personality": "Sharp, blunt, driven.",
+                    "speech_style": "Curt and direct.",
+                    "base_techniques": ["Heavenly Restriction"],
+                    "state": {
+                        "form": "base",
+                        "unlocked_techniques": ["Cursed Tools"],
+                        "relationships": {"Mai": "twin sister"},
+                    },
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # Source world that the character originally belongs to.
+    jjk = worlds / "jjk"
+    jjk.mkdir()
+    (jjk / "config.json").write_text("{}", encoding="utf-8")
+    (jjk / "characters.json").write_text("{}", encoding="utf-8")
+
+    # Standalone library scaffold so list_studio_characters() doesn't fail.
+    standalone = worlds / "standalone"
+    standalone.mkdir()
+    (standalone / "config.json").write_text("{}", encoding="utf-8")
+    (standalone / "characters.json").write_text("{}", encoding="utf-8")
+
+    yield worlds
+
+
+def test_provision_creates_isolated_sandbox(isolated_worlds):
+    out = dm_sandbox.provision_dm_sandbox("jjk", "maki")
+
+    wid = out["world_id"]
+    assert wid.startswith("dm_") and len(wid) > 3
+    assert out["char_key"] == "maki"
+    assert out["target_name"] == "Maki Zenin"
+
+    root = isolated_worlds / wid
+    assert (root / "config.json").is_file()
+    assert (root / "world.json").is_file()
+    assert (root / "characters.json").is_file()
+    assert (root / "meta.json").is_file()
+
+    cfg = json.loads((root / "config.json").read_text(encoding="utf-8"))
+    assert cfg["mechanics"] is False
+    assert cfg["lore"] is True
+
+    world = json.loads((root / "world.json").read_text(encoding="utf-8"))
+    assert world == {"setting": "", "sections": {}}
+
+    chars = json.loads((root / "characters.json").read_text(encoding="utf-8"))
+    assert "maki" in chars
+    forked = chars["maki"]
+    # World-mechanical fields are stripped from the fork.
+    assert "base_techniques" not in forked
+    assert "unlocked_techniques" not in forked.get("state", {})
+    # Personality survives the fork so the character still feels right.
+    assert forked["name"] == "Maki Zenin"
+
+    meta = json.loads((root / "meta.json").read_text(encoding="utf-8"))
+    assert meta["chat_mode"] == "character_dm"
+    assert meta["forked_from"] == {"world_id": "jjk", "char_key": "maki"}
+
+
+def test_each_provision_gets_a_fresh_sandbox(isolated_worlds):
+    a = dm_sandbox.provision_dm_sandbox("jjk", "maki")["world_id"]
+    b = dm_sandbox.provision_dm_sandbox("jjk", "maki")["world_id"]
+    assert a != b, "Each new chat must get its own sandbox; no lore sharing"
+
+    # Adding lore to A must not show up in B.
+    (isolated_worlds / a / "world.json").write_text(
+        json.dumps({"setting": "", "sections": {"t1_lore_0": "Maki broke a vase"}}),
+        encoding="utf-8",
+    )
+    b_world = json.loads((isolated_worlds / b / "world.json").read_text(encoding="utf-8"))
+    assert b_world["sections"] == {}
+
+
+def test_copy_dm_sandbox_is_independent(isolated_worlds):
+    parent = dm_sandbox.provision_dm_sandbox("jjk", "maki")["world_id"]
+    (isolated_worlds / parent / "world.json").write_text(
+        json.dumps({"setting": "", "sections": {"t1_lore_0": "Parent fact"}}),
+        encoding="utf-8",
+    )
+
+    child = dm_sandbox.copy_dm_sandbox(parent)
+    assert child != parent
+
+    child_world = json.loads(
+        (isolated_worlds / child / "world.json").read_text(encoding="utf-8")
+    )
+    assert child_world["sections"] == {"t1_lore_0": "Parent fact"}
+
+    # Writing to the parent after the copy must not leak into the child.
+    (isolated_worlds / parent / "world.json").write_text(
+        json.dumps(
+            {
+                "setting": "",
+                "sections": {"t1_lore_0": "Parent fact", "t2_lore_0": "Parent only"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    child_world_after = json.loads(
+        (isolated_worlds / child / "world.json").read_text(encoding="utf-8")
+    )
+    assert "t2_lore_0" not in child_world_after["sections"]
+
+
+def test_delete_dm_sandbox_removes_folder(isolated_worlds):
+    wid = dm_sandbox.provision_dm_sandbox("jjk", "maki")["world_id"]
+    assert (isolated_worlds / wid).is_dir()
+
+    assert dm_sandbox.delete_dm_sandbox(wid) is True
+    assert not (isolated_worlds / wid).exists()
+    assert dm_sandbox.delete_dm_sandbox(wid) is False  # already gone
+
+    # Refuses to touch non-DM worlds.
+    assert dm_sandbox.delete_dm_sandbox("jjk") is False
+    assert (isolated_worlds / "jjk").is_dir()
+
+
+def test_list_world_ids_excludes_dm_sandboxes(isolated_worlds):
+    dm_sandbox.provision_dm_sandbox("jjk", "maki")
+    dm_sandbox.provision_dm_sandbox("jjk", "maki")
+
+    public = authoring_mod.list_world_ids()
+    assert "jjk" in public
+    assert "standalone" in public
+    assert all(not w.startswith("dm_") for w in public), public
+
+    full = authoring_mod.list_world_ids(include_dm_sandboxes=True)
+    assert any(w.startswith("dm_") for w in full)
+
+
+def test_is_dm_sandbox_world_helper():
+    assert dm_sandbox.is_dm_sandbox_world("dm_abc123")
+    assert dm_sandbox.is_dm_sandbox_world("DM_ABC")  # case-insensitive
+    assert not dm_sandbox.is_dm_sandbox_world("jjk")
+    assert not dm_sandbox.is_dm_sandbox_world("")
+    assert not dm_sandbox.is_dm_sandbox_world(None)
+
+
+def test_promote_sandbox_lore_appends_world_json(isolated_worlds, monkeypatch):
+    wid = dm_sandbox.provision_dm_sandbox("jjk", "maki")["world_id"]
+
+    # Skip NCE recompile in tests; it depends on the broader card_ingestor setup.
+    import engine.card_ingestor as ci
+
+    monkeypatch.setattr(ci, "_recompile_nce_index", lambda *_a, **_kw: None)
+
+    ctx = {
+        "chat_mode": "character_dm",
+        "sandbox_world_id": wid,
+        "turn_count": 4,
+    }
+    extractions = [
+        {"type": "milestone", "content": "Maki opened up about her sister", "confidence": 0.9},
+        {
+            "type": "relation",
+            "subject": "Sukuna",
+            "predicate": "attacked",
+            "object": "village",
+            "confidence": 0.95,
+            "flag": "firewalled",
+        },
+        # Below the confidence threshold — must be ignored.
+        {"type": "milestone", "content": "Maybe she liked the tea", "confidence": 0.4},
+    ]
+    out = dm_sandbox.maybe_promote_sandbox_lore(ctx, extractions)
+    assert out["promoted"] == 2
+    assert out["turn"] == 4
+
+    world = json.loads(
+        (isolated_worlds / wid / "world.json").read_text(encoding="utf-8")
+    )
+    sections = world["sections"]
+    assert any("Maki opened up" in v for v in sections.values())
+    assert any("Sukuna" in v and "attacked" in v for v in sections.values())
+    # Low-confidence extraction must not have leaked in.
+    assert not any("liked the tea" in v for v in sections.values())
+
+
+def test_promote_sandbox_lore_skips_non_dm_context(isolated_worlds):
+    out = dm_sandbox.maybe_promote_sandbox_lore(
+        {"chat_mode": "world", "sandbox_world_id": "dm_abc"},
+        [{"type": "milestone", "content": "x", "confidence": 0.99}],
+    )
+    assert out == {"skipped": True, "reason": "not_character_dm"}
+
+
+def test_analyst_firewall_blocks_third_party_create(isolated_worlds):
+    """
+    The analyst firewall must keep DM sandboxes from registering new entities
+    for anyone besides the player and the target NPC. Third-party relations
+    are flagged for lore promotion instead of committed to the entity graph.
+    """
+    from engine.analyst import _build_dm_firewall, _firewall_blocks
+
+    ctx = {
+        "chat_mode": "character_dm",
+        "target_character_name": "Maki Zenin",
+        "user_character_label": "You",
+        "user_character": "you",
+    }
+    allowed = _build_dm_firewall(ctx)
+    assert allowed is not None
+
+    # Player + target are allowed (substring match handles "Maki" vs "Maki Zenin").
+    assert not _firewall_blocks("Maki", allowed)
+    assert not _firewall_blocks("you", allowed)
+    assert not _firewall_blocks("You", allowed)
+
+    # Third parties are blocked.
+    assert _firewall_blocks("Sukuna", allowed)
+    assert _firewall_blocks("Gojo Satoru", allowed)
+
+    # Off-mode: firewall returns None (passes everything through).
+    assert _build_dm_firewall({"chat_mode": "world"}) is None

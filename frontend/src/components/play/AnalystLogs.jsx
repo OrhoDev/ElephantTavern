@@ -1,14 +1,41 @@
+import { useState } from 'react';
+
 export default function AnalystLogs({ diagnostics }) {
     if (!diagnostics) return <div className="analyst-logs-empty">No active diagnostics.</div>;
 
     const pipeline = diagnostics.analyst_pipeline || {};
     const agendas = diagnostics.agenda_tick || [];
+    const [reverted, setReverted] = useState({});
+    const [reverting, setReverting] = useState({});
+
+    const handleRevert = async (ext, idx) => {
+        const key = `${idx}`;
+        setReverting(r => ({ ...r, [key]: true }));
+        try {
+            const body = ext.type === 'relation'
+                ? { entity_name: ext.subject, predicate: ext.predicate, object_name: ext.object }
+                : { entity_name: ext.entity, attribute: ext.attribute };
+            const res = await fetch('/api/memory/analyst/revert', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+            });
+            const data = await res.json();
+            if (res.ok && data.status === 'reverted') {
+                setReverted(r => ({ ...r, [key]: true }));
+            }
+        } catch {}
+        setReverting(r => ({ ...r, [key]: false }));
+    };
 
     const renderExtraction = (ext, idx) => {
         const isRelation = ext.type === 'relation';
+        const key = `${idx}`;
+        const isReverted = reverted[key];
+        const isReverting = reverting[key];
         
         return (
-            <div key={idx} className={`extraction-card ${ext.committed ? 'committed' : 'flagged'} ${isRelation ? 'relation' : 'attribute'}`}>
+            <div key={idx} className={`extraction-card ${isReverted ? 'reverted' : ext.committed ? 'committed' : 'flagged'} ${isRelation ? 'relation' : 'attribute'}`}>
                 <div className="extraction-main">
                     {isRelation ? (
                         <>
@@ -37,6 +64,17 @@ export default function AnalystLogs({ diagnostics }) {
                     </span>
                     {ext.flag && <span className="ext-flag">[{ext.flag.replace(/_/g, ' ')}]</span>}
                     {ext.memo && <div className="ext-memo">"{ext.memo}"</div>}
+                    {ext.committed && !isReverted && (
+                        <button
+                            className="ext-revert-btn"
+                            onClick={() => handleRevert(ext, idx)}
+                            disabled={isReverting}
+                            title="Undo this state change"
+                        >
+                            {isReverting ? '…' : 'Revert'}
+                        </button>
+                    )}
+                    {isReverted && <span className="ext-reverted-badge">Reverted</span>}
                 </div>
             </div>
         );
@@ -47,7 +85,7 @@ export default function AnalystLogs({ diagnostics }) {
             <section className="analyst-section">
                 <header className="analyst-header">
                     <div className="analyst-header-left">
-                        <span className="analyst-title">ANALYST PIPELINE</span>
+                        <span className="analyst-title">Analyst pipeline</span>
                         <div className="analyst-badge">DETERMINISTIC V2</div>
                     </div>
                     <span className={`analyst-status ${pipeline.status === 'completed' ? 'status-ok' : 'status-skip'}`}>
@@ -58,13 +96,13 @@ export default function AnalystLogs({ diagnostics }) {
                 {pipeline.classification && (
                     <div className="analyst-classification">
                         <div className="class-node">
-                            <span className="class-label">RELEVANCE</span>
+                            <span className="class-label">Relevance</span>
                             <span className={`class-value ${pipeline.classification.state_relevant ? 'yes' : 'no'}`}>
                                 {pipeline.classification.state_relevant ? 'RELEVANT' : 'FLAVOR'}
                             </span>
                         </div>
                         <div className="class-node">
-                            <span className="class-label">CATEGORIES</span>
+                            <span className="class-label">Categories</span>
                             <span className="class-value">
                                 {(pipeline.classification.categories || []).join(' · ')}
                             </span>
@@ -83,7 +121,7 @@ export default function AnalystLogs({ diagnostics }) {
 
             <section className="analyst-section">
                 <header className="analyst-header">
-                    <span className="analyst-title">NPC AGENDAS</span>
+                    <span className="analyst-title">NPC agendas</span>
                 </header>
                 <div className="agenda-list">
                     {agendas.length > 0 ? (
@@ -101,7 +139,7 @@ export default function AnalystLogs({ diagnostics }) {
                                         />
                                     </div>
                                     <span className="agenda-percent">{(ag.new_progress * 100).toFixed(0)}%</span>
-                                    {ag.resolved && <span className="agenda-resolved">GOAL REACHED</span>}
+                                    {ag.resolved && <span className="agenda-resolved">Goal reached</span>}
                                 </div>
                                 {ag.offscreen_event && (
                                     <div className="agenda-offscreen">

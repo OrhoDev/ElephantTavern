@@ -1,5 +1,6 @@
 import sqlite3
 import os
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -8,6 +9,16 @@ OLD_SESSIONS_DB = DB_DIR / "sessions.db"
 OLD_ELEPHANT_DB = DB_DIR / "elephantavern.db"
 NEW_ENGINE_DB = DB_DIR / "engine.db"
 
+_SAFE_TABLE_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,127}$")
+
+
+def _safe_identifier(name: str) -> str:
+    """Validate that a name is a safe SQL identifier, raising if not."""
+    if not _SAFE_TABLE_RE.fullmatch(name):
+        raise ValueError(f"Unsafe SQL identifier rejected: {name!r}")
+    return name
+
+
 def _migrate_db(old_path: Path, conn: sqlite3.Connection, table_map: dict = None):
     if not old_path.exists():
         return
@@ -15,10 +26,8 @@ def _migrate_db(old_path: Path, conn: sqlite3.Connection, table_map: dict = None
     if table_map is None: table_map = {}
     print(f"[migration] Migrating from {old_path.name}...")
     
-    # Attach old database
-    conn.execute(f"ATTACH DATABASE '{old_path}' AS old_db")
+    conn.execute("ATTACH DATABASE ? AS old_db", (str(old_path),))
     
-    # Get all tables from the old database
     cur = conn.cursor()
     cur.execute("SELECT name, sql FROM old_db.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
     tables = cur.fetchall()
@@ -27,13 +36,14 @@ def _migrate_db(old_path: Path, conn: sqlite3.Connection, table_map: dict = None
         target_name = table_map.get(table_name, table_name)
         print(f"[migration] Migrating table {table_name} -> {target_name}")
         
-        # We assume the schema has already been created in engine.db via ensure_schema() calls
         try:
-            # We use INSERT OR IGNORE so we don't duplicate data if migration is run twice
-            conn.execute(f"INSERT OR IGNORE INTO {target_name} SELECT * FROM old_db.{table_name}")
+            safe_target = _safe_identifier(target_name)
+            safe_source = _safe_identifier(table_name)
+            conn.execute(f"INSERT OR IGNORE INTO {safe_target} SELECT * FROM old_db.{safe_source}")
             conn.commit()
+        except ValueError as e:
+            print(f"[migration] Skipping unsafe table name: {e}")
         except sqlite3.OperationalError as e:
-            # Table might not exist or columns might mismatch if schema changed (virtual tables like FTS might fail direct INSERT)
             if "fts" in table_name.lower():
                 print(f"[migration] Skipping FTS virtual table {table_name} (will be rebuilt or isn't migratable this way)")
             else:
@@ -42,7 +52,6 @@ def _migrate_db(old_path: Path, conn: sqlite3.Connection, table_map: dict = None
     conn.execute("DETACH DATABASE old_db")
     print(f"[migration] Finished migrating from {old_path.name}")
     
-    # Rename old database so it doesn't run again
     try:
         os.rename(old_path, old_path.with_name(old_path.name + ".bak"))
     except Exception as e:

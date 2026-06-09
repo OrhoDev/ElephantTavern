@@ -47,13 +47,25 @@ export default function RelationshipList({
                     {suggestionChips.map((s, i) => (
                         <div key={`${s.predicate}-${s.object}-${i}`} className="et-studio-chip">
                             <span>
-                                {s.predicate} → {s.object}
+                                {s.object} → {s.predicate}
                             </span>
-                            <GhostButton type="button" className="et-studio-chip__btn" onClick={() => onAddSuggestion(s)} title="Add relationship">
-                                <Icons.Plus className="w-3.5 h-3.5" />
+                            <GhostButton
+                                type="button"
+                                className="et-studio-chip__btn et-btn--icon"
+                                onClick={() => onAddSuggestion(s)}
+                                title="Add relationship"
+                                aria-label="Add relationship"
+                            >
+                                <Icons.Plus className="et-studio-chip__icon" aria-hidden />
                             </GhostButton>
-                            <GhostButton type="button" className="et-studio-chip__x" onClick={() => onDismissSuggestion(i)} title="Dismiss">
-                                <Icons.X className="w-3.5 h-3.5" />
+                            <GhostButton
+                                type="button"
+                                className="et-studio-chip__x et-btn--icon"
+                                onClick={() => onDismissSuggestion(i)}
+                                title="Dismiss"
+                                aria-label="Dismiss suggestion"
+                            >
+                                <Icons.X className="et-studio-chip__icon" aria-hidden />
                             </GhostButton>
                         </div>
                     ))}
@@ -69,19 +81,19 @@ export default function RelationshipList({
                                 <input
                                     type="text"
                                     className="et-studio-input et-studio-input--sm"
-                                    value={row.predicate}
-                                    onChange={(e) => update(i, 'predicate', e.target.value)}
-                                    list="studio-predicates"
-                                    placeholder="e.g. friend"
+                                    value={row.object}
+                                    onChange={(e) => update(i, 'object', e.target.value)}
+                                    list="studio-entity-names"
+                                    placeholder="Name"
                                 />
                                 <span className="et-studio-muted">→</span>
                                 <input
                                     type="text"
                                     className="et-studio-input et-studio-input--sm"
-                                    value={row.object}
-                                    onChange={(e) => update(i, 'object', e.target.value)}
-                                    list="studio-entity-names"
-                                    placeholder="Name"
+                                    value={row.predicate}
+                                    onChange={(e) => update(i, 'predicate', e.target.value)}
+                                    list="studio-predicates"
+                                    placeholder="e.g. friend"
                                 />
                             </div>
                             <button
@@ -90,7 +102,7 @@ export default function RelationshipList({
                                 onClick={() => remove(i)}
                                 title="Remove relationship"
                             >
-                                <Icons.X className="w-3.5 h-3.5" />
+                                <Icons.X className="et-studio-chip__icon" />
                             </button>
                         </li>
                     ))}
@@ -106,9 +118,15 @@ export default function RelationshipList({
                     <option key={n} value={n} />
                 ))}
             </datalist>
-            <button type="button" className="et-studio-add-rel-btn" onClick={addRow}>
-                <Icons.Plus className="w-3 h-3 mr-1" /> Add relationship
-            </button>
+            <GhostButton
+                type="button"
+                className="et-studio-add-rel-btn et-btn--ghost et-btn--block et-btn--icon"
+                onClick={addRow}
+                title="Add relationship"
+                aria-label="Add relationship"
+            >
+                <Icons.Plus className="et-studio-chip__icon" aria-hidden />
+            </GhostButton>
         </section>
     );
 }

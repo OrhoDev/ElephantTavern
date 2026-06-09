@@ -1,0 +1,262 @@
+"""
+Model routing configuration — single source of truth for which provider/model
+handles each pipeline task.  DB rows override defaults; missing tasks fall through
+to DEFAULT_ROUTING.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass, asdict, field
+from typing import Literal, Optional
+
+logger = logging.getLogger(__name__)
+
+Provider = Literal["anthropic", "openai", "groq", "ollama"]
+
+TASKS = Literal[
+    "classifier",   # binary state-relevance check
+    "analyst",      # structured fact extraction
+    "referee",      # rule and validity checking
+    "intent",       # NPC decision making (JSON)
+    "narrator",     # main creative narration
+    "architect",    # seed-to-character/world extraction
+    "summarizer",   # chronicle and memo generation
+    "embedder",     # vector embeddings (always Ollama)
+]
+
+
+@dataclass
+class ModelAssignment:
+    provider: Provider
+    model: str          # exact model string for the provider's API
+    max_tokens: int     # hard cap for this task
+    temperature: float  # appropriate for task type
+
+
+@dataclass
+class FallbackChain:
+    """
+    Ordered list of model assignments for a task.
+    First entry is primary; if it fails or is unconfigured the system tries the next.
+    """
+    assignments: list[ModelAssignment]
+
+    def primary(self) -> ModelAssignment:
+        return self.assignments[0]
+
+    def fallback(self) -> Optional[ModelAssignment]:
+        return self.assignments[1] if len(self.assignments) > 1 else None
+
+
+# ---------------------------------------------------------------------------
+# Default routing — users override via the settings UI (stored in engine.db)
+# ---------------------------------------------------------------------------
+
+DEFAULT_ROUTING: dict[str, FallbackChain] = {
+    "classifier": FallbackChain([
+        ModelAssignment("ollama", "llama3.2:3b", max_tokens=100, temperature=0.0),
+        ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=100, temperature=0.0),
+        ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=100, temperature=0.0),
+    ]),
+
+    "analyst": FallbackChain([
+        ModelAssignment("ollama", "llama3.1:8b", max_tokens=500, temperature=0.1),
+        ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=500, temperature=0.1),
+        ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=500, temperature=0.1),
+    ]),
+
+    "referee": FallbackChain([
+        ModelAssignment("ollama", "llama3.2:3b", max_tokens=200, temperature=0.0),
+        ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=200, temperature=0.0),
+        ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=200, temperature=0.0),
+    ]),
+
+    "intent": FallbackChain([
+        ModelAssignment("ollama", "llama3.1:8b", max_tokens=300, temperature=0.2),
+        ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=300, temperature=0.2),
+        ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=300, temperature=0.2),
+    ]),
+
+    "narrator": FallbackChain([
+        ModelAssignment("anthropic", "claude-sonnet-4-6", max_tokens=1000, temperature=0.8),
+        ModelAssignment("openai", "gpt-4o", max_tokens=1000, temperature=0.8),
+        ModelAssignment("groq", "llama-3.3-70b-versatile", max_tokens=1000, temperature=0.8),
+        ModelAssignment("ollama", "llama3.1:8b", max_tokens=1000, temperature=0.8),
+    ]),
+
+    "architect": FallbackChain([
+        ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=800, temperature=0.3),
+        ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=800, temperature=0.3),
+        ModelAssignment("ollama", "llama3.1:8b", max_tokens=800, temperature=0.3),
+    ]),
+
+    "summarizer": FallbackChain([
+        ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=400, temperature=0.3),
+        ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=400, temperature=0.3),
+        ModelAssignment("ollama", "llama3.1:8b", max_tokens=400, temperature=0.3),
+    ]),
+
+    "embedder": FallbackChain([
+        # No API fallback for embeddings — if Ollama is down, skip silently.
+        ModelAssignment("ollama", "nomic-embed-text", max_tokens=0, temperature=0.0),
+    ]),
+}
+
+# ---------------------------------------------------------------------------
+# Token budget config
+# ---------------------------------------------------------------------------
+
+@dataclass
+class TokenBudgetConfig:
+    history_turns: int = 10
+    rag_max_tokens: int = 400
+    rag_min_score: float = 0.3
+    inject_inactive_memos: bool = False
+    max_active_entities: int = 5
+    # Waterfall budget — chars are used as a tokens*4 v1 proxy. The total cap
+    # bounds tier1+tier2+tier3 retriever output; remaining char share is split
+    # between techniques, NCE, and session memory.
+    prompt_total_max_chars: int = 12000
+    waterfall_dialogue_chars: int = 600
+    waterfall_technique_share: float = 0.15
+    waterfall_nce_share: float = 0.70
+    waterfall_memory_share: float = 0.30
+
+
+DEFAULT_BUDGET = TokenBudgetConfig()
+
+# ---------------------------------------------------------------------------
+# DB loaders — lazy import to avoid circular deps at module level
+# ---------------------------------------------------------------------------
+
+def _get_db():
+    from engine.memory_store import get_db_connection
+    return get_db_connection()
+
+
+def _ensure_model_config_table() -> None:
+    """Create model_config table if it doesn't exist yet (idempotent)."""
+    conn = _get_db()
+    try:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS model_config (
+                id          INTEGER PRIMARY KEY,
+                task        TEXT NOT NULL UNIQUE,
+                config_json TEXT NOT NULL,
+                updated_at  INTEGER NOT NULL
+            )
+        """)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_routing_config() -> dict[str, FallbackChain]:
+    """
+    Load the active routing config.
+    DB overrides take precedence over defaults.  Missing tasks fall back to DEFAULT_ROUTING.
+    """
+    try:
+        _ensure_model_config_table()
+        conn = _get_db()
+        try:
+            rows = conn.execute(
+                "SELECT task, config_json FROM model_config"
+            ).fetchall()
+        finally:
+            conn.close()
+    except Exception as e:
+        logger.warning(f"[model_config] Could not load DB overrides: {e}")
+        return dict(DEFAULT_ROUTING)
+
+    config = dict(DEFAULT_ROUTING)
+    for row in rows:
+        task = row["task"]
+        # Budget settings share this table but use a different JSON shape.
+        if task == "budget" or task not in DEFAULT_ROUTING:
+            continue
+        try:
+            data = json.loads(row["config_json"])
+            assignments = [ModelAssignment(**a) for a in data["assignments"]]
+            config[task] = FallbackChain(assignments)
+        except Exception as e:
+            logger.warning(f"[model_config] Bad config for task '{task}': {e}")
+    return config
+
+
+def save_task_config(task: str, chain: FallbackChain) -> None:
+    """Persist a user's model assignment for a task."""
+    _ensure_model_config_table()
+    payload = json.dumps({
+        "assignments": [
+            {
+                "provider": a.provider,
+                "model": a.model,
+                "max_tokens": a.max_tokens,
+                "temperature": a.temperature,
+            }
+            for a in chain.assignments
+        ]
+    })
+    conn = _get_db()
+    try:
+        conn.execute("""
+            INSERT INTO model_config (task, config_json, updated_at)
+            VALUES (?, ?, unixepoch())
+            ON CONFLICT(task) DO UPDATE SET
+                config_json = excluded.config_json,
+                updated_at  = excluded.updated_at
+        """, (task, payload))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def load_budget_config() -> TokenBudgetConfig:
+    """Load token budget from DB (stored as task='budget'). Falls back to defaults."""
+    try:
+        _ensure_model_config_table()
+        conn = _get_db()
+        try:
+            row = conn.execute(
+                "SELECT config_json FROM model_config WHERE task = 'budget'"
+            ).fetchone()
+        finally:
+            conn.close()
+        if row:
+            data = json.loads(row["config_json"])
+            return TokenBudgetConfig(**{k: v for k, v in data.items() if hasattr(TokenBudgetConfig, k)})
+    except Exception as e:
+        logger.warning(f"[model_config] Could not load budget config: {e}")
+    return TokenBudgetConfig()
+
+
+def save_budget_config(budget: TokenBudgetConfig) -> None:
+    """Persist token budget config under task='budget'."""
+    _ensure_model_config_table()
+    payload = json.dumps({
+        "history_turns": budget.history_turns,
+        "rag_max_tokens": budget.rag_max_tokens,
+        "rag_min_score": budget.rag_min_score,
+        "inject_inactive_memos": budget.inject_inactive_memos,
+        "max_active_entities": budget.max_active_entities,
+        "prompt_total_max_chars": budget.prompt_total_max_chars,
+        "waterfall_dialogue_chars": budget.waterfall_dialogue_chars,
+        "waterfall_technique_share": budget.waterfall_technique_share,
+        "waterfall_nce_share": budget.waterfall_nce_share,
+        "waterfall_memory_share": budget.waterfall_memory_share,
+    })
+    conn = _get_db()
+    try:
+        conn.execute("""
+            INSERT INTO model_config (task, config_json, updated_at)
+            VALUES ('budget', ?, unixepoch())
+            ON CONFLICT(task) DO UPDATE SET
+                config_json = excluded.config_json,
+                updated_at  = excluded.updated_at
+        """, (payload,))
+        conn.commit()
+    finally:
+        conn.close()

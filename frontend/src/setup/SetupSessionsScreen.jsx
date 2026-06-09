@@ -1,3 +1,6 @@
+import GhostButton from '../components/ui/GhostButton';
+import PrimaryButton from '../components/ui/PrimaryButton';
+
 export default function SetupSessionsScreen({
     onBack,
     savedSessions,
@@ -10,11 +13,10 @@ export default function SetupSessionsScreen({
     return (
         <div className="setup-wrap">
             <div className="setup-card setup-card--screen setup-card--sessions">
-                <button type="button" className="setup-back" onClick={onBack}>
+                <GhostButton type="button" className="setup-back et-btn--link" onClick={onBack}>
                     ← Back
-                </button>
+                </GhostButton>
                 <h1 className="setup-screen-title">Saved sessions</h1>
-                <p className="setup-sub setup-sub--muted">Load a previous run or bring in a file</p>
 
                 <div className="session-section" style={{ marginTop: '1rem', border: 'none', padding: 0 }}>
                     {savedSessions.length > 0 ? (
@@ -25,20 +27,22 @@ export default function SetupSessionsScreen({
                                         <div className="sc-top">
                                             <span className="sc-label">{s.label || s.session_id}</span>
                                             <div style={{ display: 'flex', gap: '4px' }}>
-                                                <button
+                                                <GhostButton
                                                     type="button"
-                                                    className="sc-export btn-knt"
+                                                    className="sc-export et-btn--sm et-btn--icon"
                                                     onClick={() => exportSession(s.session_id)}
+                                                    title="Export"
                                                 >
                                                     ↓
-                                                </button>
-                                                <button
+                                                </GhostButton>
+                                                <GhostButton
                                                     type="button"
-                                                    className="sc-delete btn-knt"
+                                                    className="sc-delete et-btn--sm et-btn--icon et-btn--danger"
                                                     onClick={() => deleteSession(s.session_id)}
+                                                    title="Delete"
                                                 >
                                                     ✕
-                                                </button>
+                                                </GhostButton>
                                             </div>
                                         </div>
                                         <div className="sc-meta">
@@ -49,35 +53,25 @@ export default function SetupSessionsScreen({
                                         <div className="sc-meta">
                                             <span>{s.updated_at ? new Date(s.updated_at).toLocaleDateString() : ''}</span>
                                         </div>
-                                        <button
+                                        <PrimaryButton
                                             type="button"
-                                            className="sc-load btn-knt"
+                                            className="sc-load et-btn--sm et-btn--block"
                                             onClick={() => loadSession(s.session_id)}
                                             disabled={loading}
                                         >
                                             Load
-                                        </button>
+                                        </PrimaryButton>
                                     </div>
                                 ))}
                             </div>
-                            <button
-                                type="button"
-                                className="setup-btn"
-                                onClick={importSession}
-                                style={{ marginTop: '1rem', background: '#222', fontSize: '1rem' }}
-                            >
+                            <PrimaryButton type="button" className="setup-btn" onClick={importSession}>
                                 Import session file
-                            </button>
+                            </PrimaryButton>
                         </>
                     ) : (
-                        <button
-                            type="button"
-                            className="setup-btn"
-                            onClick={importSession}
-                            style={{ background: '#222', fontSize: '1rem' }}
-                        >
+                        <PrimaryButton type="button" className="setup-btn" onClick={importSession}>
                             Import session file
-                        </button>
+                        </PrimaryButton>
                     )}
                 </div>
             </div>

@@ -4,6 +4,7 @@ Character inventory: canonical loadout + runtime state.
 - Top-level ``inventory`` on each character record is the default loadout (from JSON).
 - ``state["inventory"]`` is a deep copy created on first use and persists in sessions
   (pickups, drops, quest items) without editing the world file until you export/sync.
+- Library item IDs resolve through ``items_catalog`` (global + world overrides).
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import copy
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 ItemInput = Union[str, Dict[str, Any]]
+Catalog = Optional[Dict[str, Dict[str, Any]]]
 
 
 def normalize_item(raw: ItemInput) -> Dict[str, Any]:
@@ -30,27 +32,89 @@ def normalize_item(raw: ItemInput) -> Dict[str, Any]:
     except (TypeError, ValueError):
         q = 1
     item: Dict[str, Any] = {"id": iid, "name": name, "qty": max(0, q)}
-    for k in ("tags", "slot", "notes"):
+    for k in ("tags", "slot", "notes", "image", "library_id", "effects"):
         if k in raw and raw[k] is not None:
             item[k] = raw[k]
     return item
 
 
-def default_inventory_list(char: Dict[str, Any]) -> List[Dict[str, Any]]:
+def lookup_catalog_entry(catalog: Catalog, spec: str) -> Optional[Dict[str, Any]]:
+    if not catalog or not spec:
+        return None
+    needle = spec.strip()
+    if not needle:
+        return None
+    if needle in catalog:
+        return catalog[needle]
+    low = needle.lower()
+    for iid, entry in catalog.items():
+        if not isinstance(entry, dict):
+            continue
+        if str(entry.get("id") or iid).lower() == low:
+            return entry
+        if str(entry.get("name") or "").lower() == low:
+            return entry
+    return None
+
+
+def item_prompt_blurb(entry: Optional[Dict[str, Any]]) -> str:
+    if not entry or not isinstance(entry, dict):
+        return ""
+    blurb = (entry.get("prompt_blurb") or "").strip()
+    if blurb:
+        return blurb
+    desc = (entry.get("description") or "").strip()
+    if not desc:
+        effects = (entry.get("effects") or "").strip()
+        return effects[:120] + ("…" if len(effects) > 120 else "")
+    return desc[:120] + ("…" if len(desc) > 120 else "")
+
+
+def merge_catalog_into_item(inst: Dict[str, Any], lib: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(inst)
+    lib_id = str(lib.get("id") or out.get("library_id") or out.get("id") or "")
+    if lib_id:
+        out["library_id"] = lib_id
+        out["id"] = lib_id
+    if lib.get("name"):
+        out["name"] = lib["name"]
+    for k in ("tags", "slot", "effects", "image"):
+        if lib.get(k) is not None and k not in out:
+            out[k] = lib[k]
+    notes = (lib.get("effects") or lib.get("description") or "").strip()
+    if notes and not out.get("notes"):
+        blurb = item_prompt_blurb(lib)
+        if blurb:
+            out["notes"] = blurb
+    return out
+
+
+def resolve_item_input(raw: ItemInput, catalog: Catalog = None) -> Dict[str, Any]:
+    it = normalize_item(raw)
+    if not catalog:
+        return it
+    spec = str(it.get("library_id") or it.get("id") or it.get("name") or "")
+    lib = lookup_catalog_entry(catalog, spec)
+    if lib:
+        return merge_catalog_into_item(it, lib)
+    return it
+
+
+def default_inventory_list(char: Dict[str, Any], catalog: Catalog = None) -> List[Dict[str, Any]]:
     raw = char.get("inventory")
     if raw is None:
         return []
     if not isinstance(raw, list):
-        return [normalize_item(raw)]
-    return [normalize_item(x) for x in raw]
+        return [resolve_item_input(raw, catalog)]
+    return [resolve_item_input(x, catalog) for x in raw]
 
 
-def ensure_state_inventory(char: Dict[str, Any]) -> None:
+def ensure_state_inventory(char: Dict[str, Any], catalog: Catalog = None) -> None:
     """Ensure ``char['state']['inventory']`` exists; seed from top-level ``inventory`` once."""
     st = char.setdefault("state", {})
     if "inventory" in st:
         return
-    st["inventory"] = copy.deepcopy(default_inventory_list(char))
+    st["inventory"] = copy.deepcopy(default_inventory_list(char, catalog))
 
 
 def add_item(
@@ -58,13 +122,14 @@ def add_item(
     item: ItemInput,
     *,
     merge_by_id: bool = True,
+    catalog: Catalog = None,
 ) -> Dict[str, Any]:
     """
     Append or stack-merge an item into ``char['state']['inventory']``.
     Stacks match on normalized ``id`` when ``merge_by_id`` is True.
     """
-    ensure_state_inventory(char)
-    it = normalize_item(item)
+    ensure_state_inventory(char, catalog)
+    it = resolve_item_input(item, catalog)
     inv: List[Dict[str, Any]] = char["state"]["inventory"]
     if merge_by_id:
         iid = it.get("id")
@@ -131,3 +196,61 @@ def format_inventory_for_prompt(items: List[Dict[str, Any]], max_chars: int = 22
     if len(s) <= max_chars:
         return s
     return s[: max_chars - 3].rstrip() + "…"
+
+
+def format_carried_items_detail(
+    characters: List[Dict[str, Any]],
+    catalog: Catalog,
+    *,
+    max_chars: int = 400,
+    global_inventory: Optional[List[Any]] = None,
+) -> str:
+    """Short blurbs for items currently carried (library-linked when possible)."""
+    if not catalog or max_chars <= 0:
+        return ""
+    lines: List[str] = []
+    seen: set = set()
+
+    if global_inventory:
+        for raw in global_inventory:
+            it = resolve_item_input(raw, catalog)
+            lib_id = str(it.get("library_id") or it.get("id") or "")
+            lib = lookup_catalog_entry(catalog, lib_id) if lib_id else None
+            if not lib:
+                lib = lookup_catalog_entry(catalog, str(it.get("name") or ""))
+            blurb = item_prompt_blurb(lib) if lib else (str(it.get("notes") or "").strip()[:80])
+            if not blurb:
+                continue
+            key = f"global:{lib_id or it.get('name')}"
+            if key in seen:
+                continue
+            seen.add(key)
+            label = str((lib or it).get("name") or it.get("name") or "?")
+            lines.append(f"{label} (shared stash): {blurb}")
+
+    for char in characters:
+        inv = (char.get("state") or {}).get("inventory") or char.get("inventory") or []
+        if not isinstance(inv, list):
+            continue
+        cname = str(char.get("name") or "?")
+        for raw in inv:
+            it = resolve_item_input(raw, catalog) if not isinstance(raw, dict) or "name" not in raw else normalize_item(raw)
+            lib_id = str(it.get("library_id") or it.get("id") or "")
+            lib = lookup_catalog_entry(catalog, lib_id) if lib_id else None
+            if not lib:
+                lib = lookup_catalog_entry(catalog, str(it.get("name") or ""))
+            blurb = item_prompt_blurb(lib) if lib else (str(it.get("notes") or "").strip()[:80])
+            if not blurb:
+                continue
+            key = f"{lib_id or it.get('name')}:{cname}"
+            if key in seen:
+                continue
+            seen.add(key)
+            label = str((lib or it).get("name") or it.get("name") or "?")
+            lines.append(f"{label} ({cname}): {blurb}")
+    if not lines:
+        return ""
+    text = "\n".join(lines)
+    if len(text) <= max_chars:
+        return text
+    return text[: max_chars - 3].rstrip() + "…"

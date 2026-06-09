@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
+import GhostButton from '../components/ui/GhostButton';
 import { Icons } from '../components/ui/Icons';
 
 const NotificationContext = createContext(null);
@@ -72,17 +73,23 @@ export function NotificationProvider({ children }) {
             {/* Toast Container */}
             <div className="et-notification-container">
                 {toasts.map(toast => (
-                    <div key={toast.id} className={`et-toast et-toast--${toast.type} glass specular-edge`}>
-                        <div className="et-toast__icon">
-                            {toast.type === 'error' && <Icons.AlertCircle className="text-danger" />}
-                            {toast.type === 'success' && <Icons.CheckCircle className="text-success" />}
-                            {toast.type === 'info' && <Icons.Info className="text-accent" />}
-                            {toast.type === 'warning' && <Icons.AlertTriangle className="text-warning" />}
+                    <div key={toast.id} className={`et-toast et-toast--${toast.type || 'info'}`} role="status">
+                        <div className="et-toast__icon" aria-hidden>
+                            {toast.type === 'error' && <Icons.AlertCircle />}
+                            {toast.type === 'success' && <Icons.CheckCircle />}
+                            {toast.type === 'info' && <Icons.Info />}
+                            {toast.type === 'warning' && <Icons.AlertTriangle />}
                         </div>
                         <div className="et-toast__message">{toast.message}</div>
-                        <button className="et-toast__close" onClick={() => removeToast(toast.id)}>
-                            <Icons.X className="w-3.5 h-3.5" />
-                        </button>
+                        <GhostButton
+                            type="button"
+                            className="et-toast__close et-btn--icon et-btn--ghost"
+                            onClick={() => removeToast(toast.id)}
+                            title="Dismiss"
+                            aria-label="Dismiss notification"
+                        >
+                            <Icons.X className="w-3.5 h-3.5" aria-hidden />
+                        </GhostButton>
                     </div>
                 ))}
             </div>

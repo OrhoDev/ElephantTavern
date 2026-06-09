@@ -1,4 +1,5 @@
 import json
+import time
 from typing import Dict, Any, Callable, List
 from engine.memory_store import _connect, ensure_schema
 
@@ -25,8 +26,10 @@ def update_agenda_progress(agenda_id: int, new_progress: float, is_resolved: boo
     conn = _connect()
     try:
         if is_resolved:
-            # Need to get current world clock for resolved_at, or just use time/turn
-            conn.execute("UPDATE agendas SET progress = ?, resolved_at = 1 WHERE id = ?", (new_progress, agenda_id))
+            conn.execute(
+                "UPDATE agendas SET progress = ?, resolved_at = ? WHERE id = ?",
+                (new_progress, int(time.time()), agenda_id),
+            )
         else:
             conn.execute("UPDATE agendas SET progress = ? WHERE id = ?", (new_progress, agenda_id))
         conn.commit()

@@ -1,6 +1,7 @@
 import json
-from typing import Any, Callable, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Tuple, Union, Literal, Optional
 from concurrent.futures import ThreadPoolExecutor
+from pydantic import BaseModel, Field, ValidationError
 from engine.memory_store import (
     bulk_set_attributes,
     bulk_set_relations,
@@ -23,6 +24,157 @@ def _clean_json(text: str) -> str:
     if text.endswith("```"):
         text = text[:-3]
     return text.strip()
+
+
+_TYPE_ALIASES = {
+    "attribute": "attribute",
+    "state": "attribute",
+    "state change": "attribute",
+    "state_change": "attribute",
+    "status": "attribute",
+    "status declaration": "attribute",
+    "status_declaration": "attribute",
+    "relation": "relation",
+    "relationship": "relation",
+    "relationship change": "relation",
+    "relationship_change": "relation",
+    "milestone": "milestone",
+    "hard milestone": "milestone",
+    "hard_milestone": "milestone",
+    "event": "milestone",
+}
+
+
+def _infer_change_type(item: dict) -> Optional[str]:
+    raw_type = str(item.get("type") or "").strip().lower()
+    if raw_type in _TYPE_ALIASES:
+        return _TYPE_ALIASES[raw_type]
+    if item.get("content") or item.get("description") or item.get("milestone"):
+        return "milestone"
+    if item.get("subject") or item.get("predicate") or item.get("object"):
+        return "relation"
+    if item.get("entity") or item.get("entity_name") or item.get("attribute") or item.get("key"):
+        return "attribute"
+    return None
+
+
+def _normalize_change_item(item: Any) -> Optional[dict]:
+    if not isinstance(item, dict):
+        return None
+
+    norm = dict(item)
+    canonical = _infer_change_type(norm)
+    if not canonical:
+        return None
+    norm["type"] = canonical
+
+    if canonical == "attribute":
+        norm["entity"] = (
+            norm.get("entity")
+            or norm.get("entity_name")
+            or norm.get("name")
+            or norm.get("subject")
+        )
+        norm["attribute"] = norm.get("attribute") or norm.get("key") or norm.get("field")
+        if norm.get("new_value") is None and "value" in norm:
+            norm["new_value"] = norm.get("value")
+        if norm.get("old_value") is None and "previous_value" in norm:
+            norm["old_value"] = norm.get("previous_value")
+    elif canonical == "relation":
+        norm["subject"] = norm.get("subject") or norm.get("entity") or norm.get("from")
+        norm["predicate"] = norm.get("predicate") or norm.get("relation") or norm.get("relationship")
+        norm["object"] = norm.get("object") or norm.get("target") or norm.get("to")
+    elif canonical == "milestone":
+        norm["content"] = (
+            norm.get("content")
+            or norm.get("description")
+            or norm.get("text")
+            or norm.get("milestone")
+        )
+
+    if norm.get("confidence") is None:
+        norm["confidence"] = 1.0
+    else:
+        try:
+            norm["confidence"] = float(norm["confidence"])
+        except (TypeError, ValueError):
+            norm["confidence"] = 1.0
+
+    return norm
+
+
+class AttributeChange(BaseModel):
+    type: Literal['attribute']
+    entity: str
+    attribute: str
+    old_value: Any = None
+    new_value: Any
+    confidence: float
+
+class RelationChange(BaseModel):
+    type: Literal['relation']
+    subject: str
+    predicate: str
+    object: str
+    strength: float = 0.5
+    valence: str = 'neutral'
+    confidence: float
+    memo: Optional[str] = None
+
+class MilestoneChange(BaseModel):
+    type: Literal['milestone']
+    content: str
+    confidence: float
+
+ExtractionChange = Union[AttributeChange, RelationChange, MilestoneChange]
+
+class AnalystExtraction(BaseModel):
+    changes: List[ExtractionChange] = Field(default_factory=list)
+
+
+def _validate_change_item(norm: dict) -> Optional[ExtractionChange]:
+    try:
+        if norm.get("type") == "attribute":
+            return AttributeChange.model_validate(norm)
+        if norm.get("type") == "relation":
+            return RelationChange.model_validate(norm)
+        if norm.get("type") == "milestone":
+            return MilestoneChange.model_validate(norm)
+    except ValidationError:
+        return None
+    return None
+
+
+def parse_analyst_extraction(response: str) -> List[Dict[str, Any]]:
+    """Parse extractor JSON with alias normalization; keep valid items only."""
+    try:
+        raw = json.loads(_clean_json(response))
+    except (json.JSONDecodeError, ValueError):
+        return []
+
+    changes = raw.get("changes", []) if isinstance(raw, dict) else []
+    if not isinstance(changes, list):
+        return []
+
+    parsed: List[Dict[str, Any]] = []
+    for item in changes:
+        norm = _normalize_change_item(item)
+        if not norm:
+            continue
+        validated = _validate_change_item(norm)
+        if validated is not None:
+            parsed.append(validated.model_dump())
+    return parsed
+
+
+def resolve_entity(name: str, char_entities: Dict[int, str]) -> Optional[int]:
+    if not name: return None
+    name_lower = name.lower()
+    for eid, cname in char_entities.items():
+        cname_lower = cname.lower()
+        if name_lower == cname_lower or name_lower in cname_lower or cname_lower in name_lower:
+            return eid
+    return None
 
 import re
 
@@ -68,8 +220,18 @@ Return JSON: {{"state_relevant": bool, "confidence": float, "categories": ["list
     except json.JSONDecodeError:
         return {"state_relevant": True, "confidence": 0.5, "categories": []}  # Fallback
 
+def _skip_validator_llm(ext: Dict[str, Any], dm_firewall: Optional[set]) -> bool:
+    """Skip per-extraction validator LLM when prose-first DM or already confident."""
+    if dm_firewall is not None:
+        return True
+    try:
+        return float(ext.get("confidence", 0)) >= 0.88
+    except (TypeError, ValueError):
+        return False
+
+
 def run_extractor(message: str, relevant_db_state: str, ask_fn: Callable) -> List[Dict[str, Any]]:
-    system = "You are a state extraction analyst. Return ONLY a valid JSON array of objects."
+    system = "You are a state extraction analyst. Return ONLY a valid JSON object matching the requested schema."
     
     # Extract keys from relevant_db_state to provide as a 'Known Schema'
     try:
@@ -82,7 +244,12 @@ def run_extractor(message: str, relevant_db_state: str, ask_fn: Callable) -> Lis
     except:
         schema_info = "No existing schema keys provided."
 
-    prompt = f"""Extract all state changes, status declarations, or relationship changes from this message.
+    prompt = f"""Extract durable world-state deltas from this message.
+
+TYPE FIELD (critical): every change object MUST set "type" to exactly one of these lowercase literals — no other strings:
+- "attribute" — entity field updates (health, inventory, location, status)
+- "relation" — relationship edges between entities
+- "milestone" — irreversible story beats worth logging
 
 KEY NAMING RULES (follow strictly):
 - Physical status: status.condition (e.g. "unconscious"), status.form
@@ -100,23 +267,23 @@ Known Schema:
 
 Message: {message}
 
-Return JSON array of changes:
-1. Attribute changes: {{"type": "attribute", "entity": "Cyrus", "attribute": "status.emotional_state", "old_value": "calm", "new_value": "enraged", "confidence": 1.0}}
-2. Relation changes: {{"type": "relation", "subject": "Lyra", "predicate": "stole_from", "object": "Cyrus", "strength": 1.0, "valence": "negative", "confidence": 0.9}}
+Return JSON object with a single key "changes" containing a list of changes:
+{{
+  "changes": [
+    {{"type": "attribute", "entity": "Cyrus", "attribute": "status.emotional_state", "old_value": "calm", "new_value": "enraged", "confidence": 1.0}},
+    {{"type": "relation", "subject": "Lyra", "predicate": "stole_from", "object": "Cyrus", "strength": 1.0, "valence": "negative", "confidence": 0.9}},
+    {{"type": "milestone", "content": "Discovered the hidden entrance to the catacombs", "confidence": 1.0}}
+  ]
+}}"""
 
-Return ONLY a JSON array.
-[
-  ...
-]"""
-
-    response, _, _, _ = ask_fn(prompt, system, temperature=0.2, max_tokens=1024)
-    try:
-        data = json.loads(_clean_json(response))
-        if isinstance(data, list):
-            return data
-        return []
-    except json.JSONDecodeError:
-        return []
+    response, _, _, _ = ask_fn(prompt, system, temperature=0.2, max_tokens=512)
+    parsed = parse_analyst_extraction(response)
+    if not parsed:
+        import logging
+        logging.getLogger(__name__).warning(
+            "Extraction validation failed: no valid changes after normalization"
+        )
+    return parsed
 
 def run_validator(extraction: Dict[str, Any], current_db_state: Dict[str, Any], ask_fn: Callable) -> str:
     """Returns 'clean', 'contradiction', or 'ambiguous'"""
@@ -160,27 +327,70 @@ Return JSON ONLY: {{"status": "clean|contradiction|ambiguous", "reason": "brief 
     except json.JSONDecodeError:
         return "ambiguous"
 
+def _build_dm_firewall(context: Dict[str, Any]) -> Optional[set]:
+    """
+    Character DM mode: only the target NPC + the player are allowed as tracked
+    entities. Returns a lowercased name allowlist, or None if firewall is off.
+    """
+    if str(context.get("chat_mode") or "").lower() != "character_dm":
+        return None
+    allowed: set = set()
+    target = str(context.get("target_character_name") or "").strip().lower()
+    if target:
+        allowed.add(target)
+    target_id = str(context.get("target_character_id") or "").strip().lower()
+    if target_id:
+        allowed.add(target_id)
+    label = str(context.get("user_character_label") or "").strip().lower()
+    if label:
+        allowed.add(label)
+    user_id = str(context.get("user_character") or "").strip().lower()
+    if user_id:
+        allowed.add(user_id)
+    # Always permit the generic player handle so prose-mentioned "you" doesn't trip the firewall.
+    allowed.add("you")
+    for c in context.get("characters") or []:
+        if not isinstance(c, dict):
+            continue
+        nm = str(c.get("name") or "").strip().lower()
+        if nm:
+            allowed.add(nm)
+    return allowed
+
+
+def _firewall_blocks(name: str, allowed: Optional[set]) -> bool:
+    if allowed is None:
+        return False
+    n = str(name or "").strip().lower()
+    if not n:
+        return True
+    if n in allowed:
+        return False
+    # Permit substring match for honorific-style names ("the player", "Maki Zenin").
+    for ok in allowed:
+        if ok and (n in ok or ok in n):
+            return False
+    return True
+
+
 def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Callable) -> Dict[str, Any]:
     """Runs the 4-stage Analyst pipeline."""
     session_id = context.get("memory_session_id")
     turn_number = context.get("turn_count", 0)
-    
+    dm_firewall = _build_dm_firewall(context)
+
     scene = context.get("scene", "")
     chars = [c["name"] for c in context.get("characters", [])]
     brief_ctx = f"Scene: {scene}. Present: {', '.join(chars)}"
-    
-    classification = run_classifier(message, brief_ctx, ask_fn)
-    if not classification.get("state_relevant", False) and classification.get("confidence", 0.0) >= 0.85:
-        return {"status": "skipped", "reason": "Classifier determined no state change."}
-        
+
+    import concurrent.futures
+
     db_state = {}
-    
-    # Use get_active_attributes_bulk to fetch all at once
     char_entities = {}
     for c in chars:
         eid = get_entity_id_by_name(c)
         if eid: char_entities[eid] = c
-    if scene:
+    if scene and dm_firewall is None:
         sid = get_entity_id_by_name(scene)
         if sid: char_entities[sid] = scene
         
@@ -189,7 +399,16 @@ def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Call
         for eid, name in char_entities.items():
             db_state[name] = bulk_attrs.get(eid, {})
             
-    extractions = run_extractor(message, json.dumps(db_state), ask_fn)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+        future_class = executor.submit(run_classifier, message, brief_ctx, ask_fn)
+        future_ext = executor.submit(run_extractor, message, json.dumps(db_state), ask_fn)
+        
+        classification = future_class.result()
+        if not classification.get("state_relevant", False) and classification.get("confidence", 0.0) >= 0.85:
+            return {"status": "skipped", "reason": "Classifier determined no state change."}
+            
+        extractions = future_ext.result()
+        
     if not extractions:
         return {"status": "no_extractions"}
         
@@ -201,6 +420,21 @@ def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Call
         ext_type = ext.get("type", "attribute")
         confidence = ext.get("confidence", 1.0)
         
+        if ext_type == "milestone":
+            content = ext.get("content")
+            if not content: return None
+            if confidence >= 0.60:
+                log_event(
+                    session_id=session_id,
+                    turn_number=turn_number,
+                    event_type="milestone",
+                    content=content,
+                    is_milestone=True
+                )
+                ext["committed"] = True
+                results.append(ext)
+            return None
+
         if ext_type == "relation":
             subject_name = ext.get("subject")
             predicate = ext.get("predicate")
@@ -209,8 +443,19 @@ def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Call
             if not subject_name or not predicate or not object_name:
                 return None
                 
-            subj_id = get_entity_id_by_name(subject_name)
-            obj_id = get_entity_id_by_name(object_name)
+            subj_id = resolve_entity(subject_name, char_entities) or get_entity_id_by_name(subject_name)
+            obj_id = resolve_entity(object_name, char_entities) or get_entity_id_by_name(object_name)
+
+            # Character DM firewall: any third-party relation becomes a lore
+            # candidate, never a graph node.
+            if dm_firewall is not None and (
+                _firewall_blocks(subject_name, dm_firewall)
+                or _firewall_blocks(object_name, dm_firewall)
+            ):
+                ext["committed"] = False
+                ext["flag"] = "firewalled"
+                results.append(ext)
+                return None
 
             if not subj_id:
                 if confidence >= 0.90:
@@ -225,21 +470,24 @@ def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Call
             if not subj_id or not obj_id:
                 return None
                 
-            validation_status = run_validator(ext, db_state, ask_fn)
+            if _skip_validator_llm(ext, dm_firewall):
+                validation_status = "clean"
+            else:
+                validation_status = run_validator(ext, db_state, ask_fn)
             ext["validation_status"] = validation_status
-            
+
             if validation_status == 'contradiction':
                 ext["committed"] = False
                 ext["flag"] = "contradiction"
                 results.append(ext)
                 return None
-                
+
             if confidence < 0.60:
                 ext["committed"] = False
                 ext["flag"] = "uncertain"
                 results.append(ext)
                 return None
-                
+
             rel_changes.append({
                 "subject_id": subj_id,
                 "predicate": predicate,
@@ -266,7 +514,16 @@ def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Call
             if not entity_name or not attribute:
                 return None
                 
-            eid = get_entity_id_by_name(entity_name)
+            eid = resolve_entity(entity_name, char_entities) or get_entity_id_by_name(entity_name)
+
+            # Character DM firewall: drop attribute changes about anyone who
+            # isn't the target NPC or the player.
+            if dm_firewall is not None and _firewall_blocks(entity_name, dm_firewall):
+                ext["committed"] = False
+                ext["flag"] = "firewalled"
+                results.append(ext)
+                return None
+
             if not eid:
                 if confidence >= 0.90:
                     eid = create_entity(entity_name, 'character')
@@ -274,21 +531,24 @@ def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Call
                 else:
                     return None
                     
-            validation_status = run_validator(ext, db_state, ask_fn)
+            if _skip_validator_llm(ext, dm_firewall):
+                validation_status = "clean"
+            else:
+                validation_status = run_validator(ext, db_state, ask_fn)
             ext["validation_status"] = validation_status
-            
+
             if validation_status == 'contradiction':
                 ext["committed"] = False
                 ext["flag"] = "contradiction"
                 results.append(ext)
                 return None
-                
+
             if confidence < 0.60:
                 ext["committed"] = False
                 ext["flag"] = "uncertain"
                 results.append(ext)
                 return None
-                
+
             val_type = 'str'
             if isinstance(new_val, bool): val_type = 'bool'
             elif isinstance(new_val, int): val_type = 'int'
@@ -324,11 +584,11 @@ def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Call
         bulk_set_relations(rel_changes)
 
     log_event(
-        event_type="analyst_extraction",
-        description=f"Extracted {len(attr_changes)} attributes and {len(rel_changes)} relations.",
         session_id=session_id,
         turn_number=turn_number,
-        raw_data=json.dumps({"extractions": extractions, "results": results})
+        event_type="analyst_extraction",
+        content=f"Extracted {len(attr_changes)} attributes and {len(rel_changes)} relations.",
+        extractions={"extractions": extractions, "results": results}
     )
     
     return {"status": "success", "extractions": results}

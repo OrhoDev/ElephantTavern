@@ -15,6 +15,7 @@ export default function StudioSidebar({
     onNewPersona,
     onNewWorld,
     onNewTechnique,
+    onNewItem,
     onNewTrack,
 }) {
     const sortedChars = [...(characters || [])].sort((a, b) =>
@@ -50,6 +51,10 @@ export default function StudioSidebar({
                         <GhostButton type="button" className="et-studio-action-chip" onClick={onNewTechnique} title="New technique">
                             <Icons.Plus className="et-studio-action-chip__icon" aria-hidden />
                             <span>Technique</span>
+                        </GhostButton>
+                        <GhostButton type="button" className="et-studio-action-chip" onClick={onNewItem} title="New item">
+                            <Icons.Plus className="et-studio-action-chip__icon" aria-hidden />
+                            <span>Item</span>
                         </GhostButton>
                         <GhostButton type="button" className="et-studio-action-chip" onClick={onNewTrack} title="New track">
                             <Icons.Plus className="et-studio-action-chip__icon" aria-hidden />
@@ -140,6 +145,14 @@ export default function StudioSidebar({
                     onClick={() => onSection('techniques')}
                 >
                     TECHNIQUES
+                </GhostButton>
+
+                <GhostButton
+                    type="button"
+                    className={`et-studio-nav-h ${section === 'items' ? 'active' : ''}`}
+                    onClick={() => onSection('items')}
+                >
+                    ITEMS
                 </GhostButton>
 
                 <GhostButton

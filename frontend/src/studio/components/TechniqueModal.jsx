@@ -77,7 +77,7 @@ export default function TechniqueModal({ apiBase, existing, linkContext, onClose
             className="et-modal-overlay"
             onClick={(e) => { if (e.target === overlayRef.current) onClose?.(); }}
         >
-            <div className="et-modal">
+            <div className="et-modal et-modal--wide">
                 <div className="et-modal-content">
                     <h3 className="et-modal-title">{isEdit ? 'Edit technique' : 'New technique'}</h3>
                     {error && <div className="et-studio-banner et-studio-banner--err">{error}</div>}

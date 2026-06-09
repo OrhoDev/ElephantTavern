@@ -1,0 +1,383 @@
+import { useEffect, useRef, useState } from 'react';
+import GhostButton from '../../components/ui/GhostButton';
+import { Icons } from '../../components/ui/Icons';
+
+function attrsFromObject(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+        return [{ key: '', value: '' }];
+    }
+    const entries = Object.entries(obj);
+    if (!entries.length) return [{ key: '', value: '' }];
+    return entries.map(([key, value]) => ({ key, value: String(value ?? '') }));
+}
+
+function attrsToObject(rows) {
+    const out = {};
+    for (const { key, value } of rows) {
+        const k = key.trim();
+        if (!k) continue;
+        out[k] = value.trim();
+    }
+    return out;
+}
+
+function toDisplayUrl(apiBase, raw) {
+    if (!raw) return '';
+    if (raw.startsWith('blob:') || raw.startsWith('http') || raw.startsWith('data:')) return raw;
+    const path = raw.startsWith('/') ? raw : `/${raw}`;
+    return `${apiBase.replace(/\/$/, '')}${path}`;
+}
+
+export default function ItemModal({ apiBase, existing, linkContext, onClose, onCreated }) {
+    const base = apiBase.replace(/\/$/, '');
+    const isEdit = Boolean(existing?.id);
+    const [name, setName] = useState(existing?.name || '');
+    const [description, setDescription] = useState(existing?.description || '');
+    const [promptBlurb, setPromptBlurb] = useState(existing?.prompt_blurb || '');
+    const [slot, setSlot] = useState(existing?.slot || '');
+    const [effects, setEffects] = useState(existing?.effects || '');
+    const [tags, setTags] = useState((existing?.tags || []).join(', '));
+    const [attrRows, setAttrRows] = useState(() => attrsFromObject(existing?.attributes));
+    const [stackable, setStackable] = useState(existing?.stackable !== false);
+    const [defaultCount, setDefaultCount] = useState(String(existing?.default_qty ?? 1));
+    const [imageUrl, setImageUrl] = useState(existing?.image || '');
+    const [previewSrc, setPreviewSrc] = useState('');
+    const [iconBusy, setIconBusy] = useState(false);
+    const [iconError, setIconError] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const overlayRef = useRef(null);
+    const pendingIconRef = useRef(null);
+    const blobUrlRef = useRef(null);
+
+    useEffect(() => {
+        const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, [onClose]);
+
+    useEffect(() => {
+        if (existing?.image) {
+            const busted = existing.image.includes('?')
+                ? existing.image
+                : `${existing.image}?t=${Date.now()}`;
+            setPreviewSrc(toDisplayUrl(base, busted));
+            setImageUrl(existing.image);
+        } else {
+            setPreviewSrc('');
+            setImageUrl('');
+        }
+        pendingIconRef.current = null;
+        return () => {
+            if (blobUrlRef.current) {
+                URL.revokeObjectURL(blobUrlRef.current);
+                blobUrlRef.current = null;
+            }
+        };
+    }, [base, existing?.id, existing?.image]);
+
+    const uploadIcon = async (itemId, file) => {
+        const fd = new FormData();
+        fd.append('file', file);
+        const r = await fetch(`${base}/api/library/items/${encodeURIComponent(itemId)}/icon`, {
+            method: 'POST',
+            body: fd,
+        });
+        if (!r.ok) throw new Error(await r.text());
+        const data = await r.json();
+        const path = data.image || '';
+        const busted = path.includes('?') ? `${path}&t=${Date.now()}` : `${path}?t=${Date.now()}`;
+        return busted;
+    };
+
+    const handleIconChange = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        setIconError('');
+        pendingIconRef.current = file;
+        if (blobUrlRef.current) {
+            URL.revokeObjectURL(blobUrlRef.current);
+        }
+        const blob = URL.createObjectURL(file);
+        blobUrlRef.current = blob;
+        setPreviewSrc(blob);
+
+        if (!isEdit || !existing?.id) return;
+
+        setIconBusy(true);
+        try {
+            const busted = await uploadIcon(existing.id, file);
+            if (blobUrlRef.current) {
+                URL.revokeObjectURL(blobUrlRef.current);
+                blobUrlRef.current = null;
+            }
+            pendingIconRef.current = null;
+            setImageUrl(busted);
+            setPreviewSrc(toDisplayUrl(base, busted));
+        } catch (err) {
+            setIconError(String(err.message || err));
+        }
+        setIconBusy(false);
+    };
+
+    const submit = async () => {
+        if (!name.trim()) return;
+        setBusy(true);
+        setError('');
+        const tagList = tags.split(',').map((t) => t.trim()).filter(Boolean);
+        const count = Math.max(1, parseInt(defaultCount, 10) || 1);
+        try {
+            let r;
+            const payload = {
+                name,
+                description,
+                prompt_blurb: promptBlurb,
+                slot,
+                effects,
+                tags: tagList,
+                attributes: attrsToObject(attrRows),
+                stackable,
+                default_qty: count,
+            };
+            if (isEdit) {
+                r = await fetch(`${base}/api/library/items/${encodeURIComponent(existing.id)}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+            } else {
+                r = await fetch(`${base}/api/library/items`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+            }
+            if (!r.ok) {
+                setError(await r.text());
+                setBusy(false);
+                return;
+            }
+            const created = await r.json();
+            const itemId = created.id;
+
+            const pendingFile = pendingIconRef.current;
+            if (pendingFile && itemId) {
+                const busted = await uploadIcon(itemId, pendingFile);
+                if (blobUrlRef.current) {
+                    URL.revokeObjectURL(blobUrlRef.current);
+                    blobUrlRef.current = null;
+                }
+                pendingIconRef.current = null;
+                setImageUrl(busted);
+                setPreviewSrc(toDisplayUrl(base, busted));
+            }
+
+            if (!isEdit && itemId && linkContext) {
+                const linkBody = {};
+                if (linkContext.worldId) linkBody.world_id = linkContext.worldId;
+                if (linkContext.charId) {
+                    linkBody.char_id = linkContext.charId;
+                    linkBody.char_world = linkContext.worldId;
+                }
+                if (linkBody.world_id || linkBody.char_id) {
+                    await fetch(`${base}/api/library/items/${encodeURIComponent(itemId)}/link`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(linkBody),
+                    });
+                }
+            }
+
+            onCreated?.(created);
+            onClose?.();
+        } catch (e) {
+            setError(String(e));
+        }
+        setBusy(false);
+    };
+
+    return (
+        <div
+            ref={overlayRef}
+            className="et-modal-overlay"
+            onClick={(e) => { if (e.target === overlayRef.current) onClose?.(); }}
+        >
+            <div className="et-modal et-modal--wide">
+                <div className="et-modal-content">
+                    <h3 className="et-modal-title">{isEdit ? 'Edit item' : 'New item'}</h3>
+                    {error && <div className="et-studio-banner et-studio-banner--err">{error}</div>}
+
+                    <div className="et-modal-grid">
+                        <label className="et-modal-field">
+                            <span className="et-studio-field__l">Name</span>
+                            <input
+                                type="text"
+                                className="et-studio-input"
+                                value={name}
+                                onChange={(e) => setName(e.target.value)}
+                                autoFocus
+                            />
+                        </label>
+                        <label className="et-modal-field">
+                            <span className="et-studio-field__l">Slot</span>
+                            <input
+                                type="text"
+                                className="et-studio-input"
+                                value={slot}
+                                placeholder="weapon"
+                                onChange={(e) => setSlot(e.target.value)}
+                            />
+                        </label>
+                    </div>
+
+                    <label className="et-modal-field">
+                        <span className="et-studio-field__l">AI hint</span>
+                        <textarea
+                            className="et-studio-textarea"
+                            rows={2}
+                            value={promptBlurb}
+                            onChange={(e) => setPromptBlurb(e.target.value)}
+                        />
+                    </label>
+
+                    <label className="et-modal-field">
+                        <span className="et-studio-field__l">Description</span>
+                        <textarea
+                            className="et-studio-textarea"
+                            rows={4}
+                            value={description}
+                            onChange={(e) => setDescription(e.target.value)}
+                        />
+                    </label>
+
+                    <label className="et-modal-field">
+                        <span className="et-studio-field__l">Effects</span>
+                        <textarea
+                            className="et-studio-textarea"
+                            rows={2}
+                            value={effects}
+                            onChange={(e) => setEffects(e.target.value)}
+                        />
+                    </label>
+
+                    <div className="et-modal-field">
+                        <span className="et-studio-field__l">Attributes</span>
+                        <ul className="et-attr-rows">
+                            {attrRows.map((row, idx) => (
+                                <li key={idx} className="et-attr-row">
+                                    <input
+                                        type="text"
+                                        className="et-studio-input"
+                                        placeholder="Name"
+                                        value={row.key}
+                                        onChange={(e) => {
+                                            const next = [...attrRows];
+                                            next[idx] = { ...next[idx], key: e.target.value };
+                                            setAttrRows(next);
+                                        }}
+                                    />
+                                    <input
+                                        type="text"
+                                        className="et-studio-input"
+                                        placeholder="Value"
+                                        value={row.value}
+                                        onChange={(e) => {
+                                            const next = [...attrRows];
+                                            next[idx] = { ...next[idx], value: e.target.value };
+                                            setAttrRows(next);
+                                        }}
+                                    />
+                                    <GhostButton
+                                        type="button"
+                                        className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
+                                        title="Remove"
+                                        onClick={() => setAttrRows((rows) => rows.filter((_, i) => i !== idx))}
+                                    >
+                                        <Icons.X className="w-3.5 h-3.5" />
+                                    </GhostButton>
+                                </li>
+                            ))}
+                        </ul>
+                        <GhostButton
+                            type="button"
+                            className="et-studio-btn et-studio-btn--sm"
+                            onClick={() => setAttrRows((rows) => [...rows, { key: '', value: '' }])}
+                        >
+                            Add attribute
+                        </GhostButton>
+                    </div>
+
+                    <div className="et-modal-row-split">
+                        <label className="et-modal-field">
+                            <span className="et-studio-field__l">Tags</span>
+                            <input
+                                type="text"
+                                className="et-studio-input"
+                                value={tags}
+                                placeholder="cursed, weapon"
+                                onChange={(e) => setTags(e.target.value)}
+                            />
+                        </label>
+                        <label className="et-modal-field">
+                            <span className="et-studio-field__l">Starting count</span>
+                            <input
+                                type="number"
+                                min={1}
+                                className="et-studio-input"
+                                value={defaultCount}
+                                onChange={(e) => setDefaultCount(e.target.value)}
+                            />
+                        </label>
+                    </div>
+
+                    <label className="et-studio-check-inline">
+                        <input
+                            type="checkbox"
+                            checked={stackable}
+                            onChange={(e) => setStackable(e.target.checked)}
+                        />
+                        <span className="et-studio-field__l">Stackable</span>
+                    </label>
+
+                    <div className="et-modal-field et-item-icon-field">
+                        <span className="et-studio-field__l">Icon</span>
+                        <input
+                            type="file"
+                            accept="image/*"
+                            className="et-studio-input"
+                            disabled={iconBusy}
+                            onChange={handleIconChange}
+                        />
+                        {iconError ? (
+                            <div className="et-studio-banner et-studio-banner--err">{iconError}</div>
+                        ) : null}
+                        {previewSrc ? (
+                            <img
+                                src={previewSrc}
+                                alt=""
+                                className="et-item-modal-preview"
+                            />
+                        ) : null}
+                        {iconBusy ? (
+                            <span className="et-studio-muted">Uploading…</span>
+                        ) : null}
+                    </div>
+                </div>
+                <div className="et-modal-footer">
+                    <GhostButton type="button" className="et-studio-btn" onClick={onClose}>
+                        Cancel
+                    </GhostButton>
+                    <GhostButton
+                        type="button"
+                        className="et-studio-btn et-studio-btn--primary"
+                        disabled={!name.trim() || busy}
+                        onClick={submit}
+                    >
+                        {busy ? 'Saving…' : isEdit ? 'Save' : 'Create'}
+                    </GhostButton>
+                </div>
+            </div>
+        </div>
+    );
+}

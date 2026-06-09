@@ -1,0 +1,595 @@
+# ElephantTavern — Data Authoring Guide
+
+How to write **good** characters, worlds, techniques, and items — in **Studio** or **JSON**. This complements [USER_GUIDE.md](./USER_GUIDE.md) (how to use the app).
+
+---
+
+## Table of contents
+
+1. [Core ideas](#1-core-ideas)
+2. [Where data lives](#2-where-data-lives)
+3. [Studio vs hand-edited JSON](#3-studio-vs-hand-edited-json)
+4. [Characters](#4-characters)
+5. [Personas](#5-personas)
+6. [Worlds](#6-worlds)
+7. [Techniques](#7-techniques)
+8. [Items](#8-items)
+9. [Music tracks](#9-music-tracks)
+10. [Relationships & social data](#10-relationships--social-data)
+11. [Hard rules vs lore](#11-hard-rules-vs-lore)
+12. [Token discipline](#12-token-discipline)
+13. [Checklists](#13-checklists)
+14. [Anti-patterns](#14-anti-patterns)
+
+---
+
+## 1. Core ideas
+
+**Data is law; the LLM is the camera.**
+
+- Fields on a character or world are not “flavor suggestions.” They are what the engine **injects** into prompts and what slash commands **enforce**.
+- If something is not in **Appearance**, **Inventory**, or an active **technique** entry, the narrator is instructed **not** to treat it as carried gear.
+- Empty fields are **omitted** from prompts (no `"none"` spam). Write only what you need; leave the rest blank.
+
+**Write for two readers:**
+
+1. **The engine** — structured, consistent IDs, linkable library refs.
+2. **The model** — short, concrete, testable sentences (not wiki essays in every field).
+
+---
+
+## 2. Where data lives
+
+| Layer | Path | Holds |
+|-------|------|--------|
+| **Global library** | `library/characters.json` | Canonical character/persona records |
+| | `library/techniques.json` | Technique definitions |
+| | `library/items.json` | Item definitions |
+| | `library/tracks/` | Shared BGM |
+| **Per world** | `worlds/<id>/config.json` | World rules, math, **ID lists** linking library |
+| | `worlds/<id>/world.json` | Lore sections (setting, physics, factions…) |
+| | `worlds/<id>/characters.json` | `{}` stubs (linked) or **overrides** |
+| | `worlds/<id>/techniques.json` | Optional **patches** to library techniques |
+| | `worlds/<id>/items.json` | Optional **patches** to library items |
+| **Runtime** | Session SQLite | Live HP, inventory, scene, history |
+
+**Linking pattern:** Worlds and characters store **IDs** (`base_techniques`, `inventory`, `config.techniques`, `config.items`). The engine merges library + world override files at load time.
+
+---
+
+## 3. Studio vs hand-edited JSON
+
+| Use **Studio** when… | Use **JSON** when… |
+|----------------------|---------------------|
+| Creating/editing one entity at a time | Bulk find-replace across many NPCs |
+| Uploading portraits / item icons | Pasting a large lore dump into `world.json` |
+| Linking techniques/items via search | Scripted migration or generation |
+| Analyst seed → fill fields | You already have a repo of ST cards as JSON |
+
+**Rules for JSON editing:**
+
+- Valid UTF-8, `.json` extension, trailing commas **not** allowed.
+- Prefer **Studio save** after manual JSON edits so `is_override` / library sync stay consistent.
+- Reload the session (new run or next turn after `studio_dirty`) so `StateManager` picks up disk changes.
+- Keep **IDs stable** (`kebab-case` slugs). Renaming an ID breaks links in `config.techniques`, `base_techniques`, and `inventory`.
+
+**Studio JSON mode** (Character Editor): raw edit → **Save** writes straight to disk. Use when pasting a full card; switch back to Form to verify fields parsed.
+
+---
+
+## 4. Characters
+
+### What a “good” character contains
+
+A playable NPC or PC should let the engine answer, without guessing:
+
+| Question | Field(s) |
+|----------|----------|
+| What do they look like? | `appearance` |
+| How do they talk? | `speech_style` |
+| What do they want in scenes? | `goals` |
+| How do they fight? | `combat_behavior`, `base_techniques`, `state.unlocked_techniques` |
+| What can they do mechanically? | Library technique IDs in `base_techniques` |
+| What are they carrying? | `inventory` (library IDs or names) → `state.inventory` in play |
+| Who do they care about in scene? | `state.relationships` |
+
+Optional but useful: `gender`, `height`, `species`, `eye_color`, `enemies`, `conditions`, `dialogue_templates`, `portrait`.
+
+### What actually enters prompts
+
+**Turn 0 (full profile)** — for each character in scene:
+
+- Name, optional profile bits (gender, height, …)
+- **Appearance**
+- **Inventory** (compact list)
+- **Goals**, **Psychology**, **Speech style**
+- **Base / unlocked techniques** (IDs/names)
+- Expanded **dialogue_templates** (if set)
+
+**Later turns (pruned profile)** — every turn still gets:
+
+- **Appearance** (gear lock)
+- **Inventory** (shorter cap)
+- **Goals** and **Speech style** (social voice + agenda)
+- **Combat behavior** (trimmed ~240 chars)
+- **Techniques** lists
+- **Scene stance** (relationships/enemies vs everyone in scene, including the PC)
+- **Psychology** (trimmed ~420 chars)
+- **Voice anchor** or full example dialogue if the character has not spoken recently
+
+**NPC decision pass** (separate prompt) uses:
+
+- Goals, enemies, psychology, speech-relevant example dialogue, combat behavior, techniques
+- **`<social_map>`** for everyone in scene (PC + NPCs), not NPC-to-NPC only
+
+So: put **fight-relevant** truth in `combat_behavior` and techniques; put **voice** in `speech_style` and psychology; put **look** in `appearance`.
+
+### Field-by-field writing tips
+
+#### `name`
+
+- Display name as you want it in prose: `Yuji Itadori`, not `yuji_itadori`.
+- JSON **key** (file id) is slugified: `yuji_itadori` — stable, lowercase, underscores.
+
+#### `appearance`
+
+- **Concrete and visible:** clothing, injuries, weapons **on the body**, silhouette, distinguishing marks.
+- **Not** a full backstory (that belongs in psychology/background).
+- Good: *"Black uniform jacket, white hair, Six Eyes visible; no weapon drawn."*
+- Weak: *"A powerful sorcerer who suffered tragedy."*
+
+#### `personality` / `psychology_and_rp`
+
+- `personality` is the short summary; `psychology_and_rp` can be deeper. If both exist, psychology wins in NPC prompts.
+- Write **behavioral rules**: what they do under stress, what they refuse, how they misread social cues.
+- Good: *"Defuses with humor until allies are threatened; then stops talking and closes distance."*
+
+#### `speech_style`
+
+- Diction, sentence length, taboos, catchphrases — **examples help**.
+- Good: *"Short clauses. No honorifics. Swears when CE spikes."*
+
+#### `combat_behavior`
+
+- **Always loaded** (pruned). This is your combat AI brief.
+- Include: range preference, risk tolerance, when they spend resource, what they do when low HP.
+- Good: *"Opens with mobility tool; commits finisher only if ally is down or target is sealed."*
+
+#### `goals` / `enemies`
+
+- **Goals:** active agenda strings the decision model can plan against.
+- **Enemies:** faction or names they will aggress toward.
+
+#### `base_techniques` / `state.unlocked_techniques`
+
+- Prefer **library IDs** (`blood-manipulation`), not display names, when linked in Studio.
+- `base_techniques` = innate kit; `unlocked_techniques` = learned or situational extras.
+- Technique **descriptions** live in the library; retrieval pulls them when relevant — you do not need to paste full technique text on the character.
+
+#### `inventory`
+
+- Prefer library item **IDs** with `qty`:
+
+```json
+"inventory": [
+  { "id": "grade-1-cursed-tool", "qty": 1 },
+  { "id": "healing-potion", "qty": 3 }
+]
+```
+
+- Plain strings still work for one-off loot: `"Rusty key"`.
+- Runtime picks up in `state.inventory`; `/give` and play modify **state**, not the world file.
+
+#### `state.relationships`
+
+- Map **other character name → stance string** (see [Relationships](#10-relationships--social-data)).
+- Only relationships toward **present** NPCs matter in the decision prompt.
+
+#### `mes_example` / `example_dialogue` (Studio: **Example dialogue**)
+
+- **This is the main voice field.** Injected into narrator prompts **every turn** (full on turn 0, trimmed later) and into **NPC decision** prompts.
+- Use SillyTavern-style placeholders: `{{char}}`, `{{user}}` — or `{character}`, `{user}`.
+- Write 2–6 lines showing how they speak under pressure. Label: *voice reference — do not copy verbatim*.
+
+Example:
+
+```
+{{char}}: "You're late."
+{{user}}: "Traffic."
+{{char}}: "Traffic isn't an excuse. Sit."
+```
+
+#### `dialogue_templates`
+
+- Optional extra lines; merged with `mes_example` if both are set.
+- Same placeholders as above.
+
+#### `first_message`
+
+- Used when **starting a session** (bootstrap chat), not every narration turn.
+- Good for opening beat; does not replace `mes_example` for ongoing voice.
+
+#### World ensemble bank (`dialogue_exchanges.jsonl`)
+
+- Per-**world** file: multi-character scripted exchanges (see `worlds/jjk/dialogue_exchanges.jsonl`).
+- Selected by who is in scene + combat/downtime + tier; injected as `<ensemble_examples>` for **chemistry**, not single-character voice.
+- Use when you need "how Nobara and Shou banter together," not "how Choso talks."
+
+#### `portrait`
+
+- Upload in Studio (library or world path). Avoid dead `via.placeholder.com` URLs.
+- Used in UI/HUD, not dumped into narrator prompts.
+
+### Example (minimal but solid)
+
+```json
+{
+  "name": "Mika Tanaka",
+  "appearance": "Worn courier leathers, bandaged left hand, short blade on hip.",
+  "personality": "Dry, observant, allergic to bullshit.",
+  "psychology_and_rp": "Trust is earned in small proofs. Bails if the plan has no exit.",
+  "speech_style": "Understated. Asks one precise question at a time.",
+  "combat_behavior": "Fights to disengage unless cornered; uses smoke and throws.",
+  "goals": ["Deliver the parcel", "Stay anonymous"],
+  "enemies": ["City watch"],
+  "base_techniques": ["smoke-step", "needle-throw"],
+  "inventory": [{ "id": "sealed-parcel", "qty": 1 }],
+  "state": {
+    "form": "base",
+    "conditions": [],
+    "unlocked_techniques": [],
+    "relationships": {
+      "Ken": "Employer (distrust)"
+    }
+  }
+}
+```
+
+### World linking (characters)
+
+- **Library + stub:** character lives in `library/characters.json`; world file has `"char_id": {}`.
+- **Override:** full record in `worlds/<w>/characters.json` with `"is_override": true` for world-specific variants.
+
+Use overrides for “same person, different timeline” without forking the global library entry.
+
+---
+
+## 5. Personas
+
+**Personas** are player shells (`type: "persona"`), always **standalone** library.
+
+**Include:** name, personality, speech, background, portrait, first message, example dialogue.
+
+**Stripped on save:** `world_fields`, `base_techniques`, `goals`, `enemies`, `inventory`.
+
+Use personas when **you** are the constant across worlds; use a **character** when the PC is defined inside a setting (stats, techniques, gear).
+
+---
+
+## 6. Worlds
+
+### What a good world contains
+
+| Piece | Purpose |
+|-------|---------|
+| `config.json` | Simulation law: tone, math, retrieval, linked libraries |
+| `world.json` | **Lore** the NCE/RAG can pull (setting, factions, physics) |
+| Linked techniques/items/tracks | Playable content catalog for this setting |
+| Cast in Studio | PCs and NPCs with stubs or overrides |
+| `intro_message` (in `world.json`) | Optional opening line when session starts |
+
+### `config.json` — write for the engine
+
+**Must-have for mechanics worlds:**
+
+- `system_directive` — One tight paragraph: what the sim **is** and what it must **track**.
+- `narrator_style` — Voice of prose (clinical, lyrical, etc.).
+- `system_math` — HP/energy labels, tier costs/cooldowns, trait overrides.
+- `terminology` — Rename “magic” / “ultimate” for your setting.
+- `techniques` / `items` / `tracks` — Arrays of **library IDs** enabled in this world.
+
+**Optional but powerful:**
+
+- `forbidden_words` — Clichés to ban (see JJK example: “the air shimmers”).
+- `character_schema` — Custom fields (rank, clan, curse grade) when `mechanics: true`.
+- `rag` / `nce` — Retrieval tuning (leave defaults until you need perf).
+- `system_runtime.token_economy` — Default token preset for this world.
+
+Example directive style:
+
+> *"You simulate a post-collapse salvage economy. Track scarcity, reputation, and injuries. Death is permanent."*
+
+Not:
+
+> *"Be creative and have fun :)"*
+
+### `world.json` — write for retrieval
+
+Lore is stored as **named sections** (keys → markdown-ish text). Studio merges chunks into sections like `chunk_0`, `physics`, `factions`.
+
+**Good lore section:**
+
+- **Scoped** — one topic per key (`physics`, `factions`, `locations`).
+- **Bullet or numbered rules** the model can cite.
+- **Keywords** in the text that match what players will type (faction names, place names).
+
+**Weak lore section:**
+
+- One 40k-word essay in a single key (retrieval will only pull slices — structure helps).
+- Duplicate info across ten keys (confuses salience).
+
+Example structure:
+
+```json
+{
+  "intro_message": "Rain hammers the neon quarter. Your contact is late.",
+  "setting": "Year 2140. Orbital habitats...",
+  "factions": "1. Dock Union — controls airlocks...\n2. Grey Ledger — ...",
+  "physics": "FTL corrupts biology over 3 jumps..."
+}
+```
+
+### World-local overrides
+
+`worlds/<w>/techniques.json` and `items.json` **patch** library entries by ID:
+
+```json
+{
+  "blood-manipulation": {
+    "description": "In THIS campaign, blood techniques require open wounds on self..."
+  }
+}
+```
+
+Only include keys you want to differ from global. Empty strings do not override.
+
+### `examples.json` (advanced)
+
+Narration few-shot examples per tier (`downtime`, `tier1`, …). Edit when you want the narrator to mimic specific XML/analysis format. Most authors can ignore until tuning output shape.
+
+---
+
+## 7. Techniques
+
+### What a good technique entry contains
+
+| Field | Role |
+|-------|------|
+| `id` | Stable slug (`domain-expansion-void`) |
+| `name` | Display name |
+| `description` | **Mechanics text** for retrieval + narrator |
+| `cost` | Optional resource hint (shown in Studio, appended in retrieval) |
+| `requirements` | When it is legal |
+| `tags` | Filter/search (`offensive`, `domain`) |
+
+### How techniques reach prompts
+
+- Characters list **allowed** technique IDs.
+- Each turn, **BM25 retrieval** picks relevant techniques from those IDs (not the whole library).
+- Descriptions are **budget-capped** (`technique_text_max_chars` / token preset).
+
+So descriptions should be **dense and structured**, not prose stories.
+
+### Recommended description format (JJK-style)
+
+The shipped JJK library uses a consistent pattern:
+
+```
+ROOT. <one-line identity>
+MECHANISM: <how it works>
+OUTPUT: <what happens on success>
+LIMITATION: <costs, failure, cooldown narrative>
+```
+
+Sub-techniques can use `RootName:SubName` keys in data; retrieval respects prefix rules.
+
+Example:
+
+```json
+{
+  "id": "smoke-step",
+  "name": "Smoke Step",
+  "description": "ROOT. Short-range reposition via smoke burst. MECHANISM: Expends 8 CE to create a 3m smoke shell. OUTPUT: User may move to line-of-sight within 15m. LIMITATION: Cannot pass sealed barriers; second use same turn costs double CE.",
+  "cost": "8 CE",
+  "requirements": "Must have smoke source or Smoke Tag item",
+  "tags": ["movement", "stealth"]
+}
+```
+
+### Linking
+
+1. Create in **Studio → Techniques**.
+2. **World Editor** → link to world (`config.techniques`).
+3. **Character Editor** → add to `base_techniques` (and optionally `unlocked_techniques` in JSON).
+
+### Common mistakes
+
+- Putting technique prose only in `combat_behavior` but not in the library (retrieval never sees it).
+- Listing a technique on the character that is **not** linked to the world (ID missing from catalog).
+- Description that only says *"a powerful attack"* — retrieval cannot distinguish it from fifty others.
+
+---
+
+## 8. Items
+
+### What a good item entry contains
+
+| Field | Role |
+|-------|------|
+| `name` | Display |
+| `slot` | `weapon`, `consumable`, `key`, … |
+| `prompt_blurb` / **AI hint** | **One line** injected when carried (cheap) |
+| `description` | Studio / author reference; long lore OK |
+| `effects` | Mechanical notes; fallback for blurb if empty |
+| `attributes` | Freeform key/value (`damage`, `rarity`) — UI/metadata, not auto-prompt |
+| `tags` | Search/filter |
+| `stackable` | Whether stacks merge |
+| `default_qty` / **Starting count** | Default when linking to character or `/gadd` |
+| `image` | Icon for HUD |
+
+### How items reach prompts
+
+- **Always:** character **Inventory** line lists names (and quantities).
+- **When carried:** optional `<carried_item_detail>` with **AI hint** (or trimmed description) — budget-limited.
+- **Global stash:** same for `global_inventory` items.
+
+Write **AI hint** as the single sentence the narrator must respect:
+
+> *"Healing potion — restores a small amount of HP once per fight; glass vial."*
+
+Put backstory in **description**, not in the hint.
+
+### Character inventory
+
+```json
+"inventory": [
+  { "id": "healing-potion", "qty": 2 },
+  "Rusty gate key"
+]
+```
+
+`/give "Name" "healing-potion"` resolves library metadata into `state.inventory`.
+
+### World overrides
+
+Same as techniques — patch `prompt_blurb` or `description` per world in `worlds/<w>/items.json`.
+
+---
+
+## 9. Music tracks
+
+- **Global library:** `library/tracks/` + `metadata.json`.
+- **Link** to world via `config.tracks` ID list.
+- Tags (combat, calm, boss) help you pick in UI — not sent to narrator.
+
+Legacy worlds may still have `worlds/<w>/tracks/*.mp3` only; prefer library + links for new work.
+
+---
+
+## 10. Relationships & social data
+
+**Storage** (`state.relationships`):
+
+```json
+"relationships": {
+  "Yuji Itadori": "Younger brother (protective)",
+  "Kenjaku": "Enemy (obsessive)"
+}
+```
+
+Studio **relationship triples** (object + predicate) compile to this map.
+
+**Tips:**
+
+- Use names that match roster **display names** exactly.
+- Stances should imply **behavior**: *"Ally (will flank)"* not *"friend"*.
+- Decision pass only uses edges to **other NPCs in scene** — no need to list the whole cast.
+
+---
+
+## 11. Hard rules vs lore
+
+| | **Lore** (`world.json`, NCE) | **Hard rules** (`/api/rules`) |
+|---|------------------------------|-------------------------------|
+| **Purpose** | Setting truth, retrieved when relevant | Always-on constraints |
+| **Length** | Can be long (chunked) | Keep **short** |
+| **Example** | How CE works | *"Never speak for the PC."* |
+
+Put “how the world works” in lore; put “what the model must never do” in hard rules.
+
+---
+
+## 12. Token discipline
+
+Everything you write has a **cost**:
+
+| Data | Cost profile |
+|------|----------------|
+| Character appearance + inventory | Every turn (pruned) |
+| Character psychology | Turn 0 + NPC decisions |
+| Technique descriptions | Retrieved subset per turn |
+| Item AI hints | Only **carried** items + stash |
+| Lore | Retrieved slices (NCE/RAG), not full dump |
+
+**Practices:**
+
+- Duplicate facts in one canonical place (technique in library, not also 2k chars on character).
+- Use **Moderate/Aggressive** token preset while testing bloated worlds.
+- Prefer library **IDs** over embedding full text on characters.
+- Romance/slice RP styles **suppress inventory** blocks — do not rely on gear prompts in those modes.
+
+---
+
+## 13. Checklists
+
+### Before publishing a character
+
+- [ ] `appearance` describes visible gear/body
+- [ ] `speech_style` is distinct from `psychology_and_rp`
+- [ ] `combat_behavior` fits pruned length (~2–4 sentences of substance)
+- [ ] `base_techniques` IDs exist in library **and** world `config.techniques`
+- [ ] `inventory` IDs exist in library **and** world `config.items` (if library items)
+- [ ] Portrait uploaded or intentionally omitted
+- [ ] Relationships use names that match other cast members
+- [ ] Playtest one scene: `/inv`, `/damage`, narration respects gear
+
+### Before publishing a world
+
+- [ ] `system_directive` states simulation contract in ≤120 words
+- [ ] `narrator_style` matches genre
+- [ ] `system_math` labels match your fiction (HP/CE/Mana…)
+- [ ] Lore split into topical `world.json` keys
+- [ ] Techniques/items **linked** in config, not only defined in library
+- [ ] At least one PC and one NPC linked and playtested
+- [ ] `intro_message` set if you want a guided opening
+
+### Before adding a technique
+
+- [ ] Description has ROOT + mechanism + limitation (or equivalent structure)
+- [ ] Linked to world; granted to at least one test character
+- [ ] Retrieval test: mention technique keyword in play, check Systems → retrieval debug
+
+### Before adding an item
+
+- [ ] AI hint is one clear sentence
+- [ ] Linked to world; on a test character or given via `/give`
+- [ ] Icon uploaded if HUD matters
+
+---
+
+## 14. Anti-patterns
+
+| Anti-pattern | Why it hurts |
+|--------------|--------------|
+| Novel in every field | Token bloat; pruned fields drop psychology anyway |
+| Techniques only in prose backstory | Retrieval never fires; engine allows wrong abilities |
+| Same item name, different meanings | Use library IDs |
+| Changing technique/item IDs without updating links | Silent missing data |
+| `appearance` lists items not in `inventory` | Gear lock contradicts; model confusion |
+| Lore that contradicts `system_math` | Narrator vs referee conflict |
+| Placeholder portraits | Broken HUD, 404 noise |
+| `"Not specified."` everywhere | Prefer **empty** — engine skips empty fields |
+| 50 techniques on one character | Permission list huge; retrieval noisy — curate kit |
+| World with no `config.techniques` but huge legacy `techniques.json` only | Works in legacy mode; prefer ID lists + library for new worlds |
+
+---
+
+## Quick reference — field → prompt
+
+| Field | Narrator (PC/NPC) | NPC decisions | Retrieval |
+|-------|-------------------|---------------|-----------|
+| appearance | Every turn | — | — |
+| inventory | Every turn | — | — |
+| combat_behavior | Every turn (trimmed) | Yes | — |
+| psychology / personality | Turn 0 / decisions | Yes | — |
+| speech_style | Turn 0 | — | — |
+| goals / enemies | Turn 0 / decisions | Yes | — |
+| base_techniques | Listed | Yes | Technique body |
+| technique description | If retrieved | — | BM25 |
+| item AI hint | If carried | — | — |
+| world lore | If retrieved | — | NCE/RAG |
+| hard rules | If active | — | — |
+
+---
+
+*Write less, structure more, link everything through IDs — the engine does the rest.*

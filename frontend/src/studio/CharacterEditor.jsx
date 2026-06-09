@@ -9,6 +9,7 @@ import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import { Icons } from '../components/ui/Icons';
 import LibraryRulesSection from '../components/library/LibraryRulesSection';
+import { useNotifications } from '../context/NotificationContext';
 
 function slugify(name) {
     return (name || '')
@@ -16,6 +17,56 @@ function slugify(name) {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '_')
         .replace(/^_|_$/g, '') || 'character';
+}
+
+function titleCase(value) {
+    return String(value || '')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(' ');
+}
+
+function splitSuggestionValues(value) {
+    if (value == null) return [];
+    const raw = String(value).trim();
+    if (!raw) return [];
+    return raw
+        .split(/[\n,;|•]+|\s(?:and|&)\s/i)
+        .map((x) => titleCase(x))
+        .filter(Boolean);
+}
+
+function normalizeTechniqueSuggestions(items) {
+    if (!Array.isArray(items)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const it of items) {
+        for (const val of splitSuggestionValues(it)) {
+            const key = val.toLowerCase();
+            if (seen.has(key)) continue;
+            seen.add(key);
+            out.push(val);
+        }
+    }
+    return out;
+}
+
+function normalizeInventorySuggestions(items) {
+    if (!Array.isArray(items)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const it of items) {
+        const base = typeof it === 'object' && it !== null ? (it.name || it.id || '') : it;
+        for (const val of splitSuggestionValues(base)) {
+            const key = val.toLowerCase();
+            if (seen.has(key)) continue;
+            seen.add(key);
+            out.push(val);
+        }
+    }
+    return out;
 }
 
 function stripPersistChar(c) {
@@ -37,6 +88,7 @@ function emptyCharacter() {
         world_fields: {},
         relationship_triples: [],
         base_techniques: [],
+        inventory: [],
         import_source: '',
         import_review_recommended: false,
         _base: null,
@@ -55,10 +107,17 @@ export default function CharacterEditor({
     defaultType = 'character',
     /** Open character import modal; receives current assign-world for default target. */
     onRequestImport,
+    /** Called after successful delete (selection cleared by parent). */
+    onDeleted,
+    /** Open the same character-DM deploy wizard used from Home. */
+    onOpenCharacterDeploy,
 }) {
     const base = apiBase.replace(/\/$/, '');
+    const { notify, confirm: modalConfirm } = useNotifications();
     const techScrollRef = useRef(null);
     const lastTechCount = useRef(0);
+    const invScrollRef = useRef(null);
+    const [adHocItem, setAdHocItem] = useState('');
     const [seed, setSeed] = useState('');
     const [char, setChar] = useState(emptyCharacter);
     const [assignWorld, setAssignWorld] = useState(worldId || 'standalone');
@@ -67,8 +126,14 @@ export default function CharacterEditor({
     const [analystErr, setAnalystErr] = useState('');
     const [saveState, setSaveState] = useState('');
     const [relSuggestions, setRelSuggestions] = useState([]);
+    const [techSuggestions, setTechSuggestions] = useState([]);
+    const [inventorySuggestions, setInventorySuggestions] = useState([]);
     const [baselineSnap, setBaselineSnap] = useState(null);
     const [hydrating, setHydrating] = useState(false);
+    const [jsonMode, setJsonMode] = useState(false);
+    const [jsonText, setJsonText] = useState('');
+    const [jsonErr, setJsonErr] = useState('');
+    const [chatBusy, setChatBusy] = useState(false);
 
     const isPersona = String(char.type || '').toLowerCase() === 'persona';
     const effectiveWorld = isPersona ? 'standalone' : assignWorld === 'standalone' ? 'standalone' : assignWorld;
@@ -109,6 +174,9 @@ export default function CharacterEditor({
             setChar(empty);
             setAssignWorld(aw);
             setSeed('');
+            setRelSuggestions([]);
+            setTechSuggestions([]);
+            setInventorySuggestions([]);
             setBaselineSnap(JSON.stringify({ seed: '', assignWorld: aw, char: stripPersistChar(empty) }));
             return;
         }
@@ -139,6 +207,7 @@ export default function CharacterEditor({
             portrait: c.portrait || '',
             world_fields: typeof c.world_fields === 'object' && c.world_fields ? c.world_fields : {},
             base_techniques: Array.isArray(c.base_techniques) ? c.base_techniques : [],
+            inventory: Array.isArray(c.inventory) ? c.inventory : [],
             relationship_triples:
                 Array.isArray(c.relationship_triples) && c.relationship_triples.length
                     ? c.relationship_triples.map((t) => ({ predicate: t.predicate || '', object: t.object || '' }))
@@ -148,6 +217,9 @@ export default function CharacterEditor({
             _base: c,
         };
         setChar(next);
+        setRelSuggestions([]);
+        setTechSuggestions([]);
+        setInventorySuggestions([]);
         setAssignWorld(worldId);
         setBaselineSnap(JSON.stringify({ seed: '', assignWorld: worldId, char: stripPersistChar(next) }));
         setHydrating(false);
@@ -182,33 +254,43 @@ export default function CharacterEditor({
         setChar((prev) => {
             const next = { ...prev };
             const keepBase = prev._base;
-            const pick = (k, from) => {
-                const v = from[k];
-                if (v == null || String(v).trim() === '') return;
-                if (prev[k] != null && String(prev[k]).trim() !== '') return;
-                next[k] = v;
+            const assign = (targetKey, srcKey = targetKey) => {
+                const v = data?.[srcKey];
+                if (v == null) return;
+                next[targetKey] = typeof v === 'string' ? v : String(v);
             };
-            pick('name', data);
-            pick('personality', data);
-            if (data.speaking_style && !(prev.speech_style || '').trim()) next.speech_style = data.speaking_style;
-            pick('background', data);
-            pick('first_message', data);
-            if (data.example_dialogue && !(prev.mes_example || '').trim()) next.mes_example = data.example_dialogue;
+            assign('name');
+            assign('personality');
+            assign('speech_style', 'speaking_style');
+            assign('background');
+            assign('first_message');
+            assign('mes_example', 'example_dialogue');
+
+            const assignList = (targetKey, srcKey = targetKey) => {
+                const raw = data?.[srcKey];
+                if (!Array.isArray(raw)) return;
+                next[targetKey] = raw
+                    .map((x) => (typeof x === 'string' ? x.trim() : String(x || '').trim()))
+                    .filter(Boolean);
+            };
+            assignList('goals');
+            assignList('enemies');
+
             const wf = data.world_fields;
-            if (wf && typeof wf === 'object') {
-                const merged = { ...prev.world_fields };
-                for (const [k, v] of Object.entries(wf)) {
-                    if (merged[k] == null || String(merged[k]).trim() === '') merged[k] = v;
-                }
-                next.world_fields = merged;
+            if (wf && typeof wf === 'object' && !Array.isArray(wf)) {
+                next.world_fields = { ...wf };
             }
             next._base = keepBase;
             return next;
         });
         const rel = data.suggested_relationships;
-        if (Array.isArray(rel) && rel.length) {
-            setRelSuggestions(rel.map((r) => ({ predicate: r.predicate || '', object: r.object || '' })));
-        }
+        setRelSuggestions(
+            Array.isArray(rel)
+                ? rel.map((r) => ({ predicate: r.predicate || '', object: r.object || '' }))
+                : [],
+        );
+        setTechSuggestions(normalizeTechniqueSuggestions(data?.base_techniques));
+        setInventorySuggestions(normalizeInventorySuggestions(data?.inventory));
     };
 
     const runAnalyst = async () => {
@@ -233,7 +315,7 @@ export default function CharacterEditor({
             }
             const data = await res.json();
             mergeAnalyst(data);
-            setAnalystBanner('Analyst complete — review and save.');
+            setAnalystBanner('Analyst complete. Review and save.');
             setTimeout(() => setAnalystBanner(''), 5000);
         } catch (e) {
             setAnalystErr(String(e));
@@ -279,7 +361,7 @@ export default function CharacterEditor({
                 relationships: relMap,
             },
         };
-        if (!body.goals) body.goals = ['Survive the scene'];
+        if (!body.goals) body.goals = [];
         if (!body.inventory) body.inventory = [];
         if (!body.enemies) body.enemies = [];
         if (!body.base_techniques) body.base_techniques = [];
@@ -307,8 +389,39 @@ export default function CharacterEditor({
         lastTechCount.current = count;
     }, [char.base_techniques?.length]);
 
-    const save = async () => {
-        if (!char.name.trim()) return;
+    const handleDeleteCharacter = async () => {
+        if (isNew || !charId) return;
+        const scopeWorld = effectiveWorld;
+        const isLibrary = !scopeWorld || scopeWorld === 'standalone';
+        const ok = await modalConfirm({
+            title: isLibrary ? 'Delete character' : 'Remove from world',
+            message: isLibrary
+                ? `Permanently delete "${char.name || charId}" from the library? This cannot be undone.`
+                : `Remove "${char.name || charId}" from world "${scopeWorld}" only? The library copy is unchanged; delete from Standalone to remove it entirely.`,
+            confirmText: isLibrary ? 'Delete' : 'Remove',
+            type: 'danger',
+        });
+        if (!ok) return;
+        try {
+            const res = await fetch(`${base}/api/studio/character/delete`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ world_id: scopeWorld, char_key: charId }),
+            });
+            const txt = await res.text();
+            if (!res.ok) {
+                notify(txt || `Delete failed (${res.status})`, 'error');
+                return;
+            }
+            notify(isLibrary ? 'Character deleted' : 'Removed from world', 'success');
+            onDeleted?.();
+        } catch (e) {
+            notify(String(e), 'error');
+        }
+    };
+
+    const persistCharacter = async () => {
+        if (!char.name.trim()) return false;
         setSaveState('saving');
         try {
             const { key, body } = buildPayload();
@@ -319,6 +432,146 @@ export default function CharacterEditor({
                     world_id: effectiveWorld,
                     char_key: isNew ? key : charId,
                     character: body,
+                    persist_semantic: true,
+                    is_override: effectiveWorld !== 'standalone',
+                }),
+            });
+            if (!res.ok) {
+                const t = await res.text();
+                setSaveState(`err:${t}`);
+                return false;
+            }
+            setSaveState('ok');
+            setBaselineSnap(currentSnap);
+            onDirtyChange?.(false);
+            onSaved?.({ worldId: effectiveWorld, charKey: key, isNew });
+            setTimeout(() => setSaveState(''), 2000);
+            return true;
+        } catch (e) {
+            setSaveState(`err:${e}`);
+            return false;
+        }
+    };
+
+    const save = async () => {
+        await persistCharacter();
+    };
+
+    const isDirty = baselineSnap !== null && currentSnap !== baselineSnap;
+    const canOpenCharacterDeploy = Boolean(
+        onOpenCharacterDeploy && !isPersona && !isNew && charId && char.name.trim(),
+    );
+
+    const handleOpenCharacterDeploy = async () => {
+        if (!canOpenCharacterDeploy || hydrating || jsonMode) return;
+        setChatBusy(true);
+        try {
+            if (isDirty) {
+                const saved = await persistCharacter();
+                if (!saved) {
+                    notify('Save the character before starting chat.', 'error');
+                    return;
+                }
+            }
+            onOpenCharacterDeploy({
+                worldId: effectiveWorld,
+                charId,
+                charName: char.name,
+                portrait: char.portrait,
+            });
+        } catch (e) {
+            notify(String(e?.message || e), 'error');
+        } finally {
+            setChatBusy(false);
+        }
+    };
+
+    const charKeyForPortrait = isNew ? slugify(char.name) || 'draft' : charId;
+
+    const enterJsonMode = async () => {
+        const { body } = buildPayload();
+        try {
+            const res = await fetch(`${base}/api/convert/json-to-yaml`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ json_data: body })
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setJsonText(data.yaml_string);
+            } else {
+                setJsonText(JSON.stringify(body, null, 2));
+            }
+        } catch {
+            setJsonText(JSON.stringify(body, null, 2));
+        }
+        setJsonErr('');
+        setJsonMode(true);
+    };
+
+    const exitJsonMode = async () => {
+        if (!jsonText.trim()) {
+            setJsonMode(false);
+            return;
+        }
+        try {
+            const res = await fetch(`${base}/api/convert/yaml-to-json`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ yaml_string: jsonText })
+            });
+            if (!res.ok) throw new Error(await res.text());
+            const data = await res.json();
+            const parsed = data.json_data;
+            
+            setChar((prev) => ({
+                ...prev,
+                name: parsed.name || prev.name,
+                type: parsed.type || prev.type,
+                personality: parsed.personality || '',
+                speech_style: parsed.speech_style || '',
+                background: parsed.background || parsed.appearance || '',
+                first_message: parsed.first_message || '',
+                mes_example: parsed.mes_example || parsed.example_dialogue || '',
+                portrait: parsed.portrait || prev.portrait,
+                world_fields: parsed.world_fields || prev.world_fields,
+                base_techniques: Array.isArray(parsed.base_techniques) ? parsed.base_techniques : prev.base_techniques,
+                relationship_triples: Array.isArray(parsed.relationship_triples)
+                    ? parsed.relationship_triples
+                    : prev.relationship_triples,
+                _base: prev._base,
+            }));
+            setJsonErr('');
+            setJsonMode(false);
+        } catch (e) {
+            setJsonErr(`Invalid YAML: ${e.message}`);
+        }
+    };
+
+    const saveFromJson = async () => {
+        if (!jsonText.trim()) return;
+        setJsonErr('');
+        setSaveState('saving');
+        try {
+            let key = charId;
+            if (isNew) {
+                const r = await fetch(`${base}/api/convert/yaml-to-json`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ yaml_string: jsonText })
+                });
+                if (!r.ok) throw new Error(await r.text());
+                const d = await r.json();
+                if (!d.json_data.name) throw new Error('YAML must include a "name" field');
+                key = slugify(d.json_data.name);
+            }
+            const res = await fetch(`${base}/api/studio/character/save`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    world_id: effectiveWorld,
+                    char_key: key,
+                    character: jsonText,
                     persist_semantic: true,
                     is_override: effectiveWorld !== 'standalone',
                 }),
@@ -337,8 +590,6 @@ export default function CharacterEditor({
             setSaveState(`err:${e}`);
         }
     };
-
-    const charKeyForPortrait = isNew ? slugify(char.name) || 'draft' : charId;
 
     return (
         <div className="et-studio-editor et-studio-editor--char">
@@ -378,7 +629,7 @@ export default function CharacterEditor({
                     {String(char.name || '').trim() ? (
                         <LibraryRulesSection
                             apiBase={apiBase}
-                            title={`RULES — ${char.name}`}
+                            title={`Rules: ${char.name}`}
                             scope="character"
                             scopeKey={char.name}
                         />
@@ -390,27 +641,52 @@ export default function CharacterEditor({
             <div className="et-studio-editor__col et-studio-editor__col--fields">
                 <div className="et-studio-editor__head">
                     <h2 className="et-studio-h2">Character</h2>
-                    <PrimaryButton
-                        type="button"
-                        className="et-studio-btn et-studio-btn--primary"
-                        disabled={!char.name.trim() || saveState === 'saving'}
-                        onClick={save}
-                    >
-                        {saveState === 'saving' ? 'Saving…' : saveState === 'ok' ? 'Saved' : 'Save'}
-                    </PrimaryButton>
-                </div>
-                {isPersona ? <div className="et-studio-persona-tag">PERSONA</div> : null}
-                {(char.import_review_recommended && (char.import_source || '').trim()) ? (
-                    <div className="et-studio-import-hint-banner" role="status">
-                        imported from <span className="et-studio-import-hint-strong">{char.import_source}</span> —
-                        Review and edit before use
+                    <div className="et-studio-editor__head-actions">
                         <GhostButton
                             type="button"
-                            className="et-studio-import-hint-dismiss"
+                            className={`et-studio-btn et-studio-btn--sm et-studio-json-toggle ${jsonMode ? 'active' : ''}`}
+                            onClick={jsonMode ? exitJsonMode : enterJsonMode}
+                            title={jsonMode ? 'Switch to form view' : 'Switch to raw YAML'}
+                        >
+                            {jsonMode ? 'Form' : 'YAML'}
+                        </GhostButton>
+                        <div className="et-studio-editor__head-primary-actions">
+                            {canOpenCharacterDeploy ? (
+                                <button
+                                    type="button"
+                                    className="et-btn et-type-btn et-studio-btn et-studio-btn--primary et-studio-btn--chat"
+                                    disabled={chatBusy || saveState === 'saving' || hydrating || jsonMode}
+                                    onClick={() => void handleOpenCharacterDeploy()}
+                                    title="Chat with this character"
+                                    aria-label="Chat with this character"
+                                >
+                                    {chatBusy ? 'Saving…' : 'Chat'}
+                                </button>
+                            ) : null}
+                            <PrimaryButton
+                                type="button"
+                                className="et-studio-btn et-studio-btn--primary"
+                                disabled={jsonMode ? !jsonText.trim() : (!char.name.trim() || saveState === 'saving')}
+                                onClick={jsonMode ? saveFromJson : save}
+                            >
+                                {saveState === 'saving' ? 'Saving…' : saveState === 'ok' ? 'Saved' : 'Save'}
+                            </PrimaryButton>
+                        </div>
+                    </div>
+                </div>
+                {isPersona ? <div className="et-studio-persona-tag">Persona</div> : null}
+                {(char.import_review_recommended && (char.import_source || '').trim()) ? (
+                    <div className="et-studio-import-hint-banner" role="status">
+                        Imported from <span className="et-studio-import-hint-strong">{char.import_source}</span>.
+                        Review before use.
+                        <GhostButton
+                            type="button"
+                            className="et-studio-import-hint-dismiss et-btn--icon"
                             onClick={() => setChar((c) => ({ ...c, import_review_recommended: false }))}
                             title="Dismiss (banner returns after reload until you save)"
+                            aria-label="Dismiss import notice"
                         >
-                            dismiss
+                            <Icons.X className="et-studio-chip__icon" aria-hidden />
                         </GhostButton>
                     </div>
                 ) : null}
@@ -425,6 +701,23 @@ export default function CharacterEditor({
                     </p>
                 ) : null}
 
+                {jsonMode ? (
+                    <div className="et-studio-json-editor">
+                        {jsonErr && <div className="et-studio-banner et-studio-banner--err">{jsonErr}</div>}
+                        <textarea
+                            className="et-studio-textarea et-studio-textarea--json"
+                            value={jsonText}
+                            onChange={(e) => { setJsonText(e.target.value); setJsonErr(''); }}
+                            rows={28}
+                            spellCheck={false}
+                            placeholder="Paste character YAML here..."
+                        />
+                        <p className="et-hint" style={{ marginTop: '8px' }}>
+                            Form parses YAML back into fields. Save writes as-is.
+                        </p>
+                    </div>
+                ) : (
+                <>
                 <PortraitUpload
                     apiBase={apiBase}
                     worldId={effectiveWorld}
@@ -499,15 +792,22 @@ export default function CharacterEditor({
                         value={char.first_message}
                         onChange={(e) => setChar((c) => ({ ...c, first_message: e.target.value }))}
                     />
+                    <span className="et-studio-field__hint et-hint">
+                        Quotes for spoken lines; prose openers are fine unquoted.
+                    </span>
                 </label>
                 <label className="et-studio-field">
                     <span className="et-studio-field__l">Example dialogue</span>
                     <textarea
                         className="et-studio-textarea"
-                        rows={4}
+                        rows={6}
                         value={char.mes_example}
+                        placeholder={'{{char}}: "Short line in their voice."\n{{user}}: "Reply."\n{{char}}: "Another line."'}
                         onChange={(e) => setChar((c) => ({ ...c, mes_example: e.target.value }))}
                     />
+                    <span className="et-studio-field__hint et-hint">
+                        Voice reference each turn. {'{{char}}'} / {'{{user}}'} tokens ok.
+                    </span>
                 </label>
 
                 {!isPersona ? (
@@ -520,6 +820,42 @@ export default function CharacterEditor({
 
                         <div className="et-studio-section mt-4 mb-2">
                             <h3 className="et-studio-h3 mb-2">Techniques</h3>
+                            {techSuggestions.length ? (
+                                <div className="et-studio-chips">
+                                    {techSuggestions.map((tid, i) => (
+                                        <div key={`${tid}-${i}`} className="et-studio-chip">
+                                            <span>{tid}</span>
+                                            <GhostButton
+                                                type="button"
+                                                className="et-studio-chip__btn et-btn--icon"
+                                                onClick={() => {
+                                                    setChar((c) => {
+                                                        const exists = (c.base_techniques || []).some(
+                                                            (x) => String(x).toLowerCase() === String(tid).toLowerCase(),
+                                                        );
+                                                        if (exists) return c;
+                                                        return { ...c, base_techniques: [...(c.base_techniques || []), tid] };
+                                                    });
+                                                    setTechSuggestions((prev) => prev.filter((x) => x !== tid));
+                                                }}
+                                                title="Add technique"
+                                                aria-label="Add technique"
+                                            >
+                                                <Icons.Plus className="et-studio-chip__icon" aria-hidden />
+                                            </GhostButton>
+                                            <GhostButton
+                                                type="button"
+                                                className="et-studio-chip__x et-btn--icon"
+                                                onClick={() => setTechSuggestions((prev) => prev.filter((x) => x !== tid))}
+                                                title="Dismiss"
+                                                aria-label="Dismiss suggestion"
+                                            >
+                                                <Icons.X className="et-studio-chip__icon" aria-hidden />
+                                            </GhostButton>
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : null}
                             <EntityCombobox
                                 apiBase={apiBase}
                                 endpoint="/api/library/techniques"
@@ -559,7 +895,164 @@ export default function CharacterEditor({
                                 </ul>
                             </div>
                         </div>
+
+                        <div className="et-studio-section mt-4 mb-2">
+                            <h3 className="et-studio-h3 mb-2">Starting inventory</h3>
+                            {inventorySuggestions.length ? (
+                                <div className="et-studio-chips">
+                                    {inventorySuggestions.map((item, i) => (
+                                        <div key={`${item}-${i}`} className="et-studio-chip">
+                                            <span>{item}</span>
+                                            <GhostButton
+                                                type="button"
+                                                className="et-studio-chip__btn et-btn--icon"
+                                                onClick={() => {
+                                                    setChar((c) => {
+                                                        const inv = c.inventory || [];
+                                                        const exists = inv.some((x) => {
+                                                            const label = typeof x === 'string'
+                                                                ? x
+                                                                : (x?.name || x?.id || '');
+                                                            return String(label).toLowerCase() === String(item).toLowerCase();
+                                                        });
+                                                        if (exists) return c;
+                                                        return { ...c, inventory: [...inv, item] };
+                                                    });
+                                                    setInventorySuggestions((prev) => prev.filter((x) => x !== item));
+                                                }}
+                                                title="Add item"
+                                                aria-label="Add item"
+                                            >
+                                                <Icons.Plus className="et-studio-chip__icon" aria-hidden />
+                                            </GhostButton>
+                                            <GhostButton
+                                                type="button"
+                                                className="et-studio-chip__x et-btn--icon"
+                                                onClick={() => setInventorySuggestions((prev) => prev.filter((x) => x !== item))}
+                                                title="Dismiss"
+                                                aria-label="Dismiss suggestion"
+                                            >
+                                                <Icons.X className="et-studio-chip__icon" aria-hidden />
+                                            </GhostButton>
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : null}
+                            <EntityCombobox
+                                apiBase={apiBase}
+                                endpoint="/api/library/items"
+                                placeholder="Search items…"
+                                upwards
+                                onSelect={(it) => {
+                                    const inv = char.inventory || [];
+                                    if (inv.some((x) => typeof x === 'object' && x?.id === it.id)) return;
+                                    setChar((c) => ({
+                                        ...c,
+                                        inventory: [...(c.inventory || []), { id: it.id, name: it.name, qty: it.default_qty || 1 }],
+                                    }));
+                                }}
+                                onCreatenew={() => window.dispatchEvent(new CustomEvent('forge', { detail: 'item' }))}
+                            />
+                            <div className="et-studio-inv-adhoc">
+                                <input
+                                    type="text"
+                                    className="et-studio-input"
+                                    value={adHocItem}
+                                    placeholder="Custom item name"
+                                    onChange={(e) => setAdHocItem(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key !== 'Enter') return;
+                                        const label = adHocItem.trim();
+                                        if (!label) return;
+                                        setChar((c) => ({ ...c, inventory: [...(c.inventory || []), label] }));
+                                        setAdHocItem('');
+                                    }}
+                                />
+                                <GhostButton
+                                    type="button"
+                                    className="et-studio-btn et-studio-btn--sm"
+                                    disabled={!adHocItem.trim()}
+                                    onClick={() => {
+                                        const label = adHocItem.trim();
+                                        if (!label) return;
+                                        setChar((c) => ({ ...c, inventory: [...(c.inventory || []), label] }));
+                                        setAdHocItem('');
+                                    }}
+                                >
+                                    Add
+                                </GhostButton>
+                            </div>
+                            <div ref={invScrollRef} className="et-studio-nav-scroll et-studio-nav-scroll--sm">
+                                <ul className="et-library-list mt-3">
+                                    {(char.inventory || []).map((entry, idx) => {
+                                        const label = typeof entry === 'string'
+                                            ? entry
+                                            : (entry?.name || entry?.id || '?');
+                                        const qty = typeof entry === 'object' ? (entry?.qty ?? 1) : 1;
+                                        return (
+                                            <li key={`${label}-${idx}`} className="et-library-row et-library-row--sm">
+                                                <div className="et-library-row__info">
+                                                    <span className="et-library-row__name">{label}</span>
+                                                    {typeof entry === 'object' ? (
+                                                        <label className="et-studio-inv-count">
+                                                            <span className="et-studio-field__l">Count</span>
+                                                            <input
+                                                            type="number"
+                                                            min={1}
+                                                            className="et-studio-input et-studio-input--qty"
+                                                            value={qty}
+                                                            onChange={(e) => {
+                                                                const q = Math.max(1, parseInt(e.target.value, 10) || 1);
+                                                                setChar((c) => {
+                                                                    const inv = [...(c.inventory || [])];
+                                                                    inv[idx] = { ...entry, qty: q };
+                                                                    return { ...c, inventory: inv };
+                                                                });
+                                                            }}
+                                                        />
+                                                        </label>
+                                                    ) : null}
+                                                </div>
+                                                <div className="et-library-row__actions">
+                                                    <GhostButton
+                                                        type="button"
+                                                        className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
+                                                        onClick={() => setChar((c) => ({
+                                                            ...c,
+                                                            inventory: (c.inventory || []).filter((_, i) => i !== idx),
+                                                        }))}
+                                                        title="Remove"
+                                                    >
+                                                        <Icons.X className="w-3.5 h-3.5" />
+                                                    </GhostButton>
+                                                </div>
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            </div>
+                        </div>
                     </>
+                ) : null}
+
+                </>
+                )}
+
+                {!isNew && charId ? (
+                    <div className="et-studio-danger-zone">
+                        <GhostButton
+                            type="button"
+                            className="et-studio-btn et-studio-btn--danger"
+                            onClick={() => void handleDeleteCharacter()}
+                        >
+                            {effectiveWorld === 'standalone' ? 'Delete character' : 'Remove from world'}
+                        </GhostButton>
+                        <p className="et-studio-muted et-studio-danger-zone__hint">
+                            {effectiveWorld === 'standalone'
+                                ? 'Removes this character from the library and deletes portraits.'
+                                : 'Removes this character from this world only (overrides and links).'}
+                        </p>
+                    </div>
                 ) : null}
             </div>
         </div>

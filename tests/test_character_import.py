@@ -1,4 +1,4 @@
-"""Unit checks for ElephanTavern character import helpers."""
+"""Unit checks for ElephantTavern character import helpers."""
 
 import pytest
 
@@ -54,6 +54,39 @@ def test_extract_png_reads_minimal_placeholder(monkeypatch):
     d = extract_chara_from_png(png_header)
     assert d is not None
     assert d.get("name") == "Patched"
+
+
+def _patch_worlds_dir(monkeypatch, worlds_root):
+    for mod in (
+        "engine.authoring",
+        "engine.card_ingestor",
+        "engine.studio.world_authoring",
+    ):
+        monkeypatch.setattr(f"{mod}.WORLDS_DIR", worlds_root)
+
+
+def test_import_world_scaffold_creates_imported(tmp_path, monkeypatch):
+    """Welcome-flow imports target worlds/imported/ — scaffold on first use."""
+    worlds = tmp_path / "worlds"
+    _patch_worlds_dir(monkeypatch, worlds)
+    from engine.card_ingestor import _ensure_world_scaffold
+
+    _ensure_world_scaffold("imported")
+    assert (worlds / "imported" / "config.json").is_file()
+    assert (worlds / "imported" / "characters.json").is_file()
+
+
+def test_import_resolve_world_id_scaffolds_missing_world(tmp_path, monkeypatch):
+    from engine.studio.world_authoring import world_exists
+
+    worlds = tmp_path / "worlds"
+    _patch_worlds_dir(monkeypatch, worlds)
+
+    from api import _import_resolve_world_id
+
+    wid = _import_resolve_world_id("imported")
+    assert wid == "imported"
+    assert world_exists("imported")
 
 
 @pytest.mark.skip(reason="requires real SillyTavern PNG fixture on disk")

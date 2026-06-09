@@ -1,0 +1,8 @@
+/** Minimal inline spinner for play chat loading (empty or in-thread). */
+export default function PlayChatSpinner({ label = 'Thinking' }) {
+    return (
+        <div className="play-chat-spinner-wrap" role="status" aria-live="polite" aria-busy="true" aria-label={label}>
+            <span className="play-chat-spinner" aria-hidden />
+        </div>
+    );
+}

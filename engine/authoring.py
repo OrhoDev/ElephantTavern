@@ -46,6 +46,83 @@ def expand_authoring_placeholders(
     return t
 
 
+def expand_dialogue_placeholders(
+    text: str,
+    *,
+    user: str = "",
+    character_name: str = "",
+    world: str = "",
+) -> str:
+    """Expand {user}/{character} and SillyTavern-style {{user}}/{{char}} placeholders."""
+    if not text:
+        return ""
+    t = text
+    u = user or "the user"
+    c = character_name or "the character"
+    for pair in (
+        ("{{user}}", u),
+        ("{{char}}", c),
+        ("{{Char}}", c),
+        ("{{User}}", (u or "The user").title() if u != "the user" else "The user"),
+        ("{{USER}}", u),
+        ("{{CHAR}}", c),
+    ):
+        t = t.replace(pair[0], pair[1])
+    return expand_authoring_placeholders(t, user=user, character_name=character_name, world=world)
+
+
+def character_example_dialogue_for_prompt(
+    character: Dict[str, Any],
+    *,
+    user: str = "",
+    world: str = "",
+    max_chars: Optional[int] = None,
+    voice_anchor_only: bool = False,
+) -> str:
+    """
+    Build an example-dialogue block from mes_example / example_dialogue / dialogue_templates.
+    Used in narrator and NPC-decision prompts so cast stay in voice.
+
+    When `voice_anchor_only=True`, returns a compact single-line speaking-style
+    hint (~100 chars) instead of the full example block. Used on turns where the
+    character has spoken recently and the full block would waste context budget.
+    """
+    parts: List[str] = []
+    for key in ("mes_example", "example_dialogue"):
+        raw = (character.get(key) or "").strip()
+        if raw:
+            parts.append(raw)
+            break
+    tmpl = (character.get("dialogue_templates") or "").strip()
+    if tmpl and tmpl not in parts:
+        parts.append(tmpl)
+    if not parts:
+        # Fallback: speech_style field as anchor when no example dialogue exists.
+        if voice_anchor_only:
+            ss = (character.get("speech_style") or "").strip()
+            if ss:
+                return ss[:100].rstrip() + ("…" if len(ss) > 100 else "")
+        return ""
+    merged = "\n\n".join(parts)
+    expanded = expand_dialogue_placeholders(
+        merged,
+        user=user,
+        character_name=str(character.get("name") or ""),
+        world=world,
+    )
+    if voice_anchor_only:
+        # Extract first meaningful line (non-empty, not a tag/header)
+        for line in expanded.splitlines():
+            line = line.strip()
+            if line and not line.startswith("<") and not line.startswith("[") and not line.startswith("#"):
+                anchor = line[:100].rstrip() + ("…" if len(line) > 100 else "")
+                return anchor
+        return expanded[:100].rstrip() + ("…" if len(expanded) > 100 else "")
+    if max_chars is not None and max_chars > 0 and len(expanded) > max_chars:
+        expanded = expanded[: max_chars - 1].rstrip() + "…"
+    return expanded
+
+
 def parse_lines(text: str) -> List[str]:
     return [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
 
@@ -262,6 +339,16 @@ def create_world_bundle(
                 "weapon_proximity_chars": 160,
             },
         },
+        "nce": {
+            "enabled": True,
+            "scan_depth": 4,
+            "max_token_budget": 1500,
+            "decay_rate": 0.65,
+            "min_salience": 0.1,
+            "max_graph_depth": 1,
+            "max_chunks_per_entry": 2,
+            "match_whole_words": False,
+        },
     }
     if include_second_resource:
         config["ui_config"]["resources"].append(
@@ -295,11 +382,18 @@ def create_world_bundle(
             json.dump(_default_universe(), f, indent=2, default=str)
 
 
-def list_world_ids() -> List[str]:
+def list_world_ids(include_dm_sandboxes: bool = False) -> List[str]:
+    """
+    Authored world ids. Per-chat DM sandboxes (`dm_*`) are excluded by default
+    so they never appear in user-facing world catalogs.
+    """
     if not WORLDS_DIR.is_dir():
         return []
     out = []
     for p in sorted(WORLDS_DIR.iterdir()):
-        if p.is_dir() and (p / "config.json").exists():
-            out.append(p.name)
+        if not (p.is_dir() and (p / "config.json").exists()):
+            continue
+        if not include_dm_sandboxes and p.name.startswith("dm_"):
+            continue
+        out.append(p.name)
     return out

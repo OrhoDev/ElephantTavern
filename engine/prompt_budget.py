@@ -1,0 +1,201 @@
+"""
+Waterfall token budget for `build_prompt`.
+
+The prompt is allocated in tiers: fixed scaffolding (Tier 1) is non-negotiable,
+the dialogue bank gets a fixed reservation (Tier 2), and what's left is split
+between retrievers (Tier 3): techniques first (small slice), then the
+NCE / session-memory pool with a 70/30 default split. Empty memory donates its
+budget back to NCE.
+
+We work in characters as a v1 proxy for tokens (~4 chars/token). Switching to
+a real tokenizer is a one-line change inside `_estimate`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, asdict
+from typing import Any, Dict, Iterable
+
+# ---------------------------------------------------------------------------
+# Accurate token estimation — tiktoken when available, char-count fallback.
+# ---------------------------------------------------------------------------
+try:
+    import tiktoken as _tiktoken
+    _enc = _tiktoken.get_encoding("cl100k_base")
+    _has_tiktoken = True
+except Exception:
+    _enc = None
+    _has_tiktoken = False
+
+
+def estimate_tokens(text: str | None) -> int:
+    """Return approximate token count. Uses tiktoken (cl100k_base) when
+    available; otherwise falls back to len(text) // 4."""
+    if not isinstance(text, str) or not text:
+        return 0
+    if _has_tiktoken and _enc is not None:
+        return len(_enc.encode(text, disallowed_special=()))
+    return max(1, len(text) // 4)
+
+
+def _estimate(text: str | None) -> int:
+    """Character count used for internal waterfall budget allocation."""
+    return len(text) if isinstance(text, str) else 0
+
+
+@dataclass
+class WaterfallBudget:
+    """Resolved per-turn budget. All values are character counts."""
+
+    total_cap: int = 12000
+    dialogue_reserved: int = 600
+    technique_share: float = 0.15
+    nce_share: float = 0.70
+    memory_share: float = 0.30
+
+    # Computed during allocation.
+    tier1_used: int = 0
+    tier2_used: int = 0
+    tier3_remainder: int = 0
+    technique_budget: int = 0
+    nce_budget: int = 0
+    memory_budget: int = 0
+    nce_realloc_from_memory: int = 0
+    memory_realloc_from_nce: int = 0
+
+    def to_debug(self) -> Dict[str, Any]:
+        return {
+            "total_cap": self.total_cap,
+            "tier1_used": self.tier1_used,
+            "tier2_dialogue_used": self.tier2_used,
+            "tier3_remainder": self.tier3_remainder,
+            "technique_budget": self.technique_budget,
+            "nce_budget": self.nce_budget,
+            "memory_budget": self.memory_budget,
+            "nce_realloc_from_memory": self.nce_realloc_from_memory,
+            "memory_realloc_from_nce": self.memory_realloc_from_nce,
+            "shares": {
+                "dialogue_reserved": self.dialogue_reserved,
+                "technique_share": self.technique_share,
+                "nce_share": self.nce_share,
+                "memory_share": self.memory_share,
+            },
+        }
+
+
+@dataclass
+class WaterfallSettings:
+    total_cap: int = 12000
+    dialogue_reserved: int = 600
+    technique_share: float = 0.15
+    nce_share: float = 0.70
+    memory_share: float = 0.30
+
+    @classmethod
+    def from_token_budget(cls, budget) -> "WaterfallSettings":
+        """Build settings from a `TokenBudgetConfig` instance (or any object
+        that exposes the matching attributes). Missing attrs fall back to
+        dataclass defaults."""
+        if budget is None:
+            return cls()
+        return cls(
+            total_cap=int(getattr(budget, "prompt_total_max_chars", cls.total_cap)),
+            dialogue_reserved=int(getattr(budget, "waterfall_dialogue_chars", cls.dialogue_reserved)),
+            technique_share=float(getattr(budget, "waterfall_technique_share", cls.technique_share)),
+            nce_share=float(getattr(budget, "waterfall_nce_share", cls.nce_share)),
+            memory_share=float(getattr(budget, "waterfall_memory_share", cls.memory_share)),
+        )
+
+
+def measure_tier1(parts: Iterable[str | None]) -> int:
+    """Sum char counts for the fixed-tier blocks. Anything `None` counts as 0."""
+    return sum(_estimate(p) for p in parts)
+
+
+def allocate(
+    settings: WaterfallSettings,
+    tier1_chars: int,
+    *,
+    technique_ceiling: int | None = None,
+) -> WaterfallBudget:
+    """
+    Compute the initial Tier 3 split. Caller still has to call
+    `reallocate_unused` after running retrievers if memory came back empty.
+    """
+    budget = WaterfallBudget(
+        total_cap=max(0, int(settings.total_cap)),
+        dialogue_reserved=max(0, int(settings.dialogue_reserved)),
+        technique_share=max(0.0, float(settings.technique_share)),
+        nce_share=max(0.0, float(settings.nce_share)),
+        memory_share=max(0.0, float(settings.memory_share)),
+    )
+    budget.tier1_used = max(0, int(tier1_chars))
+    budget.tier2_used = min(budget.dialogue_reserved, max(0, budget.total_cap - budget.tier1_used))
+    remainder = max(0, budget.total_cap - budget.tier1_used - budget.tier2_used)
+    budget.tier3_remainder = remainder
+
+    if remainder <= 0:
+        budget.technique_budget = 0
+        budget.nce_budget = 0
+        budget.memory_budget = 0
+        return budget
+
+    tech_b = int(remainder * budget.technique_share)
+    if technique_ceiling is not None:
+        tech_b = min(tech_b, max(0, int(technique_ceiling)))
+    budget.technique_budget = tech_b
+
+    pool = max(0, remainder - tech_b)
+    share_total = budget.nce_share + budget.memory_share
+    if share_total <= 0:
+        budget.nce_budget = pool
+        budget.memory_budget = 0
+    else:
+        budget.nce_budget = int(pool * (budget.nce_share / share_total))
+        budget.memory_budget = pool - budget.nce_budget
+    return budget
+
+
+def reallocate_unused(
+    budget: WaterfallBudget,
+    *,
+    nce_used: int = 0,
+    memory_used: int = 0,
+    favor: str = "nce",
+) -> WaterfallBudget:
+    """
+    Donate unused share between NCE and memory. `favor` controls which lane
+    gets the leftovers when both are partially filled — defaults to NCE because
+    canon lore is always relevant whereas session memory often saturates fast.
+    """
+    nce_used = max(0, int(nce_used))
+    memory_used = max(0, int(memory_used))
+
+    mem_slack = max(0, budget.memory_budget - memory_used)
+    nce_slack = max(0, budget.nce_budget - nce_used)
+
+    if memory_used == 0 and budget.memory_budget > 0:
+        budget.nce_budget += budget.memory_budget
+        budget.nce_realloc_from_memory += budget.memory_budget
+        budget.memory_budget = 0
+        return budget
+
+    if favor == "nce" and mem_slack > 0:
+        budget.nce_budget += mem_slack
+        budget.nce_realloc_from_memory += mem_slack
+        budget.memory_budget -= mem_slack
+    elif favor == "memory" and nce_slack > 0:
+        budget.memory_budget += nce_slack
+        budget.memory_realloc_from_nce += nce_slack
+        budget.nce_budget -= nce_slack
+    return budget
+
+
+__all__ = [
+    "WaterfallBudget",
+    "WaterfallSettings",
+    "allocate",
+    "estimate_tokens",
+    "measure_tier1",
+    "reallocate_unused",
+]

@@ -37,7 +37,7 @@ export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken 
                     className="et-studio-btn et-studio-btn--primary"
                     onClick={() => onOpenModal?.('technique', null)}
                 >
-                    <Icons.Plus className="w-3.5 h-3.5 mr-1.5" /> New technique
+                    New technique
                 </GhostButton>
             </div>
             {techniques.length === 0 && <p className="et-studio-muted">No techniques in the library yet.</p>}

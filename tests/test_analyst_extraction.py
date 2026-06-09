@@ -1,0 +1,84 @@
+from engine.analyst import _skip_validator_llm, parse_analyst_extraction
+
+
+def test_normalizes_state_change_alias_to_attribute():
+    raw = """{
+      "changes": [
+        {
+          "type": "state change",
+          "entity": "Hajime Kashimo",
+          "attribute": "status.emotional_state",
+          "new_value": "enraged",
+          "confidence": 1.0
+        }
+      ]
+    }"""
+    parsed = parse_analyst_extraction(raw)
+    assert len(parsed) == 1
+    assert parsed[0]["type"] == "attribute"
+    assert parsed[0]["entity"] == "Hajime Kashimo"
+    assert parsed[0]["attribute"] == "status.emotional_state"
+
+
+def test_normalizes_relationship_change_alias_to_relation():
+    raw = """{
+      "changes": [
+        {
+          "type": "relationship change",
+          "subject": "Joh Persona",
+          "predicate": "rivalry_with",
+          "object": "Hajime Kashimo",
+          "confidence": 1.0
+        }
+      ]
+    }"""
+    parsed = parse_analyst_extraction(raw)
+    assert len(parsed) == 1
+    assert parsed[0]["type"] == "relation"
+    assert parsed[0]["predicate"] == "rivalry_with"
+
+
+def test_normalizes_hard_milestone_alias_to_milestone():
+    raw = """{
+      "changes": [
+        {
+          "type": "hard milestone",
+          "content": "First direct clash between the fighters",
+          "confidence": 1.0
+        }
+      ]
+    }"""
+    parsed = parse_analyst_extraction(raw)
+    assert len(parsed) == 1
+    assert parsed[0]["type"] == "milestone"
+    assert "clash" in parsed[0]["content"]
+
+
+def test_keeps_valid_items_and_drops_invalid_ones():
+    raw = """{
+      "changes": [
+        {
+          "type": "attribute",
+          "entity": "Maki",
+          "attribute": "inventory.sword",
+          "new_value": true,
+          "confidence": 0.9
+        },
+        {
+          "type": "state change",
+          "confidence": 1.0
+        }
+      ]
+    }"""
+    parsed = parse_analyst_extraction(raw)
+    assert len(parsed) == 1
+    assert parsed[0]["entity"] == "Maki"
+
+
+def test_skip_validator_llm_character_dm():
+    assert _skip_validator_llm({"confidence": 0.5}, {"player"}) is True
+
+
+def test_skip_validator_llm_high_confidence_world():
+    assert _skip_validator_llm({"confidence": 0.9}, None) is True
+    assert _skip_validator_llm({"confidence": 0.7}, None) is False

@@ -1,8 +1,33 @@
 # ElephantTavern
 
-## Purpose
+**Simulation-first RP engine** — HP, inventory, techniques, and world rules live in structured state, not in whatever the model remembers. Import a SillyTavern card and chat one-on-one in minutes, or deploy a world pack when you want full mechanics.
 
-General-purpose chat UIs optimize for maximum flexibility. ElephantTavern focuses on authoritative simulation state and inspectable context.
+📖 **[User guide](docs/USER_GUIDE.md)** · 🧪 **[Beta invite templates](docs/BETA_INVITE.md)** · 📁 **[Data layout](docs/DATA_GUIDE.md)**
+
+<!-- Screenshot: add docs/assets/home-import.png then uncomment -->
+<!-- ![Home — import a character card](docs/assets/home-import.png) -->
+
+---
+
+## Quick start
+
+1. **Prerequisites:** Python 3.10+, Node.js 18+, a [Groq API key](https://console.groq.com) (or local Ollama only).
+2. **Install** (from repo root):
+
+   ```bash
+   python -m venv .venv
+   # Windows: .\.venv\Scripts\Activate.ps1  |  macOS/Linux: source .venv/bin/activate
+   pip install -r requirements.txt
+   npm run setup
+   cp .env.example .env   # set GROQ_API_KEY
+   ```
+
+3. **Run:** `npm start` → open the app in your browser.
+4. **First chat:** import a SillyTavern PNG/JSON or describe a character on the home screen. World deploy is under **Worlds** (advanced).
+
+---
+
+## What it does
 
 ### Authoritative simulation state
 
@@ -30,55 +55,21 @@ The narration orders slow-moving context first and high-churn content last.
 
 ---
 
-**Scope:** This is a **narrow engine**: world JSON + kernel + narrator, best for mechanics-heavy scenes.
+**Scope:** A **narrow engine** — world JSON + kernel + narrator, best for mechanics-heavy scenes. For casual character chat, use **character DM** (card import path).
 
 **Stack:** FastAPI + Python state kernel, Groq or local Ollama for language, optional Ollama embeddings for RAG, React UI.
 
-## Prerequisites
+## Extensions (post-launch)
 
-- **Python 3.10+**
-- **Node.js 18+**
-- A **Groq API key** ([console.groq.com](https://console.groq.com))
+There is **no plugin or extension API** before public launch. Customization today:
 
-## Setup
+- **World packs** — `worlds/<id>/` JSON (characters, techniques, rules, lore)
+- **Card import** — SillyTavern PNG/JSON into the global library
+- **Studio** — in-app authoring for worlds and characters
 
-From the repository root:
+A formal extension surface (hooks, third-party modules) is planned **after** the core import → chat → world-deploy loop is stable. See [roadmap.md](roadmap.md).
 
-1. **Virtual environment**
-
-   ```bash
-   python -m venv .venv
-   ```
-
-   Activate it:
-
-   - **Windows (PowerShell):** `\.venv\Scripts\Activate.ps1`
-   - **Windows (cmd):** `.venv\Scripts\activate.bat`
-   - **macOS / Linux:** `source .venv/bin/activate`
-
-2. **Python dependencies**
-
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-3. **JavaScript dependencies**
-
-   ```bash
-   npm run setup
-   ```
-
-4. **Environment**
-
-   Copy `.env.example` to `.env` and set `GROQ_API_KEY`.
-
-## Run
-
-```bash
-npm start
-```
-
-### Token saving
+## Token saving
 
 Under **New run → Advanced → Token budget**, choose **Moderate** or **Aggressive**.
 
@@ -108,6 +99,7 @@ You can also set defaults in a world's `config.json` under `system_runtime.token
 | `engine/` | Turns, prompts, RAG, dialogue bank, state |
 | `worlds/<world>/` | World JSON, characters, techniques, rules, tracks |
 | `frontend/` | React + Vite UI |
+| `docs/` | User guide, beta kit, data reference |
 
 ## Git hygiene
 

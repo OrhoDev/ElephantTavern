@@ -16,14 +16,10 @@ export default function PlaySessionRulesScroll({ apiBase, worldName, characters 
 
     return (
         <div className="play-hard-rules-drawer">
-            <p className="wing-muted play-hard-rules-drawer__intro">
-                Constraints are enforced by the Referee before narration. Edit statements here apply to memory entities by
-                name.
-            </p>
             {!standalone ? (
                 <LibraryRulesSection
                     apiBase={apiBase}
-                    title="WORLD RULES"
+                    title="World rules"
                     scope="world"
                     scopeKey={worldName}
                 />
@@ -32,7 +28,7 @@ export default function PlaySessionRulesScroll({ apiBase, worldName, characters 
                 <LibraryRulesSection
                     key={n}
                     apiBase={apiBase}
-                    title={`RULES — ${n}`}
+                    title={`Rules: ${n}`}
                     scope="character"
                     scopeKey={n}
                 />

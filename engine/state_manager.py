@@ -3,18 +3,20 @@ Engine core: authoritative world/character state for ElephantTavern.
 
 Design wedge (vs. prose-only chat UIs): HP, CE, techniques, cooldowns, and world
 JSON are loaded here and enforced in Python (see chat.process_turn). The LLM
-narrates; it does not own the save file. HybridRetriever adds optional semantic
-ranking with permission gating on technique docs.
+narrates; it does not own the save file. Lane M (techniques) uses an FTS5/BM25
+retriever; Lane A (canon lore) uses the Narrative Context Engine.
 """
 
 import json
 from pathlib import Path
 
 from engine.universe_manager import apply_universe_to_character, get_universe_state
-from engine.retrieval import HybridRetriever
+from engine.technique_retrieval import TechniqueRetriever
 from engine.dialogue_bank import DialogueExchangeBank
+from engine.catalog_resolve import resolve_items_catalog, resolve_techniques_catalog
 from engine.inventory import ensure_state_inventory
 from engine.memory_store import ensure_schema, bootstrap_world_to_db, get_entity_id_by_name
+from engine.nce import NceEngine, NceInjectionResult
 
 
 ROOT_DIR = Path(__file__).parent.parent
@@ -64,16 +66,35 @@ class StateManager:
         
         self.characters = self._load_characters()
         self.techniques = self._load_techniques()
+        self.items_catalog = resolve_items_catalog(self.world_name)
         wr = self._load_json("world.json")
         if not isinstance(wr, dict):
             wr = {}
         wr = _flatten_world_json_sections(wr)
-        self.world_rules = self._merge_lorebooks_into_world_rules(wr)
+        # Lorebooks are NOT merged into `world_rules` anymore — that feed went
+        # exclusively to the narrator via legacy injection paths and produced
+        # double exposure with NCE. They still bootstrap into the deterministic
+        # state DB on first load, and the NCE compiler reads them directly off
+        # disk for canon retrieval. `self.world_rules` is `world.json` only and
+        # exists to back `_baseline_world_rules_text` when NCE is unavailable.
+        self.world_rules = dict(wr)
         self.examples = self._load_json("examples.json")
         self.config = self._load_json("config.json")
         self.universe = get_universe_state(world_name)
-        self.retriever = HybridRetriever(self.techniques, self.world_rules, self.config) if enable_retriever else None
+        # Lane M — techniques only, FTS5/BM25 (no Ollama). `world_rules` live on
+        # the state for legacy bootstrap / fallbacks but are NOT indexed here;
+        # Lane A canon retrieval is owned by `self.nce`.
+        self.retriever = TechniqueRetriever(self.techniques, self.config) if enable_retriever else None
         self.dialogue_bank = DialogueExchangeBank(self.world_path, self.characters, self.config)
+
+        # Lane A — Narrative Context Engine (NCE)
+        self.nce: NceEngine | None = None
+        if enable_retriever:
+            try:
+                self.nce = NceEngine.load(self.world_path, world_config=self.config)
+            except Exception as exc:
+                print(f"[NCE] failed to load index for world '{world_name}': {exc}")
+                self.nce = None
 
         # State Layer Bootstrap
         ensure_schema()
@@ -89,40 +110,38 @@ class StateManager:
             return json.load(f)
 
     def _load_characters(self):
-        return self._load_json("characters.json")
+        """Merge world character stubs with global library records (same as Studio/home catalog)."""
+        raw = self._load_json("characters.json")
+        if not isinstance(raw, dict):
+            return {}
+        from engine.studio.library_manager import load_character
+
+        out: dict = {}
+        for char_id, stub in raw.items():
+            cid = str(char_id)
+            if isinstance(stub, dict) and stub.get("is_override"):
+                out[cid] = stub
+                continue
+            if isinstance(stub, dict) and (stub.get("name") or stub.get("personality")):
+                out[cid] = stub
+                continue
+            full = load_character(self.world_name, cid)
+            if full:
+                out[cid] = full
+            elif isinstance(stub, dict) and stub:
+                out[cid] = stub
+        return out
 
     def _load_techniques(self) -> dict:
-        """Resolve techniques from global library, falling back to legacy world file."""
-        library_path = ROOT_DIR / "library" / "techniques.json"
-        config = self._load_json("config.json")
-        technique_ids = config.get("techniques")
-
-        # New style: config has a list of library IDs
-        if isinstance(technique_ids, list) and library_path.is_file():
-            try:
-                with open(library_path, "r", encoding="utf-8") as f:
-                    all_techniques = json.load(f)
-            except Exception:
-                all_techniques = {}
-            resolved = {}
-            for tid in technique_ids:
-                entry = all_techniques.get(tid)
-                if entry is None:
-                    print(f"[state] technique '{tid}' not found in library, skipping")
-                    continue
-                if isinstance(entry, dict):
-                    resolved[tid] = entry
-                else:
-                    resolved[tid] = str(entry)
-            return _normalize_techniques_dict(resolved)
-
-        # Legacy fallback: world-scoped techniques.json
-        return _normalize_techniques_dict(self._load_json("techniques.json"))
+        """Resolve techniques (library + per-world overrides, or legacy world file)."""
+        return _normalize_techniques_dict(resolve_techniques_catalog(self.world_name))
 
     def _merge_lorebooks_into_world_rules(self, world_rules: dict) -> dict:
         """
-        Append character card lorebooks (worlds/<id>/lorebooks/*.json) as extra
-        world_rule sections for HybridRetriever — additive to world.json.
+        Legacy: append character card lorebooks (worlds/<id>/lorebooks/*.json)
+        as extra `world_rules` sections. Kept for DB bootstrap and the
+        deterministic `_baseline_world_rules_text` fallback only — the narrator
+        and referee both go through `self.nce` (Lane A) for canon retrieval.
         """
         merged = dict(world_rules)
         lb_dir = self.world_path / "lorebooks"
@@ -206,7 +225,7 @@ class StateManager:
                 
             # Apply universe-level progression overrides
             found_char = apply_universe_to_character(self.world_name, found_char)
-            ensure_state_inventory(found_char)
+            ensure_state_inventory(found_char, self.items_catalog)
 
         return found_char
 
@@ -260,3 +279,39 @@ class StateManager:
         if not self.dialogue_bank:
             return {}
         return self.dialogue_bank.last_debug
+
+    def run_lore_context(
+        self,
+        history,
+        scene,
+        extras=None,
+        active_state=None,
+        max_token_budget=None,
+    ) -> "NceInjectionResult | None":
+        """
+        Lane A canon retrieval. Returns None when NCE is disabled or unavailable
+        so that callers can fall through to the deterministic baseline.
+        """
+        if not self.nce:
+            return None
+        return self.nce.run_turn(
+            history=history,
+            scene=scene or "",
+            extras=extras,
+            active_state=active_state or [],
+            max_token_budget=max_token_budget,
+        )
+
+    def reload_lore_index(self) -> None:
+        """Force a fresh NCE compile after card import or world.json save."""
+        if not self.nce:
+            try:
+                self.nce = NceEngine.load(self.world_path, world_config=self.config)
+            except Exception as exc:
+                print(f"[NCE] reload failed: {exc}")
+                self.nce = None
+            return
+        try:
+            self.nce = NceEngine.recompile(self.world_path, world_config=self.config)
+        except Exception as exc:
+            print(f"[NCE] recompile failed: {exc}")

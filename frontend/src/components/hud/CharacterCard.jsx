@@ -1,6 +1,12 @@
 import { useRef, useEffect, useState, useMemo } from 'react';
 import InteractiveItem from '../ui/InteractiveItem';
 import GhostButton from '../ui/GhostButton';
+import {
+    inventoryItemImageUrl,
+    inventoryItemInitial,
+    inventoryItemTooltip,
+    normalizeInventoryList,
+} from './inventoryUi';
 
 function compactPreviewLine(character) {
     const raw = [character?.appearance, character?.personality, character?.psychology_and_rp]
@@ -63,15 +69,18 @@ function SegmentedMeter({ label, current, max, color, segments = 10, statKey, on
                         autoFocus
                         aria-label={`Edit ${label}`}
                     />
-                ) : (
+                ) : godMode && onCommit && statKey ? (
                     <InteractiveItem
-                        className={`seg-val ${godMode && onCommit && statKey ? 'seg-val--editable' : ''}`}
-                        onClick={() => godMode && onCommit && statKey && setEditing(true)}
-                        title={godMode && onCommit ? 'Click to edit (source of truth)' : undefined}
-                        disabled={!(godMode && onCommit && statKey)}
+                        className="seg-val seg-val--editable"
+                        onClick={() => setEditing(true)}
+                        title="Click to edit"
                     >
                         {displayValue}/{safeMax}
                     </InteractiveItem>
+                ) : (
+                    <span className="seg-val" aria-label={`${label} ${displayValue} of ${safeMax}`}>
+                        {displayValue}/{safeMax}
+                    </span>
                 )}
             </div>
             <div className={`seg-track ${dense ? `seg-track--${nSeg}` : ''}`}>
@@ -92,6 +101,81 @@ function SegmentedMeter({ label, current, max, color, segments = 10, statKey, on
     );
 }
 
+function InventoryStrip({ items, maxVisible = 6 }) {
+    if (!items?.length) return null;
+    const visible = items.slice(0, maxVisible);
+    const hidden = items.slice(maxVisible);
+    const extra = hidden.length;
+    const moreTip =
+        extra > 0
+            ? hidden.map((it) => inventoryItemTooltip(it)).join(' · ')
+            : '';
+    return (
+        <div className="cc-inv-block">
+            <span className="cc-inv-title">Items</span>
+            <div className="cc-inv-grid" role="list" aria-label="Inventory">
+                {visible.map((it) => {
+                    const q = Number(it?.qty || 1);
+                    const tip = inventoryItemTooltip(it);
+                    const key = it?.id || `${tip}-${q}`;
+                    const img = inventoryItemImageUrl(it);
+                    return (
+                        <div
+                            key={key}
+                            className="cc-inv-slot"
+                            role="listitem"
+                            tabIndex={0}
+                            aria-label={tip}
+                        >
+                            <div className="cc-inv-slot-tile">
+                                {img ? (
+                                    <img
+                                        src={img}
+                                        alt=""
+                                        className="cc-inv-slot-img"
+                                        onError={(e) => {
+                                            e.currentTarget.style.display = 'none';
+                                        }}
+                                    />
+                                ) : (
+                                    <span className="cc-inv-slot-initial" aria-hidden>
+                                        {inventoryItemInitial(it)}
+                                    </span>
+                                )}
+                                {q > 1 ? (
+                                    <span className="cc-inv-slot-badge" aria-hidden>
+                                        {q}
+                                    </span>
+                                ) : null}
+                            </div>
+                            <span className="cc-inv-tooltip" role="tooltip">
+                                {tip}
+                            </span>
+                        </div>
+                    );
+                })}
+                {extra > 0 ? (
+                    <div
+                        className="cc-inv-slot cc-inv-slot--more"
+                        role="listitem"
+                        tabIndex={0}
+                        aria-label={`${extra} more item${extra === 1 ? '' : 's'}`}
+                    >
+                        <div className="cc-inv-slot-tile cc-inv-slot-tile--more">
+                            <span className="cc-inv-slot-initial" aria-hidden>
+                                +{extra}
+                            </span>
+                        </div>
+                        <span className="cc-inv-tooltip cc-inv-tooltip--wide" role="tooltip">
+                            {moreTip}
+                        </span>
+                    </div>
+                ) : null}
+            </div>
+        </div>
+    );
+}
+
 export default function CharacterCard({
     character,
     resourceConfig,
@@ -101,10 +185,14 @@ export default function CharacterCard({
     onPatch,
     godMode,
     userCharacterName,
-    /** Compact roster / player card: name, portrait, bars, cooldowns only */
+    /** Compact roster / player card: name, portrait, bars, cooldowns, inventory */
     compact = false,
     /** @deprecated use compact */
     sceneDrawer = false,
+    showInventory = false,
+    showEmptyInventory = false,
+    showPreview = true,
+    inventoryMaxVisible = 5,
 }) {
     const stats = character.state?.stats || {};
     const cooldowns = character.state?.cooldowns || {};
@@ -113,8 +201,19 @@ export default function CharacterCard({
     const seEntries = Object.entries(statusEffects);
 
     const isCompact = compact || sceneDrawer;
-    const isUser = userCharacterName && character.name?.toLowerCase() === String(userCharacterName).toLowerCase();
+    const isUser = Boolean(
+        userCharacterName
+        && (() => {
+            const ut = String(userCharacterName).trim().toLowerCase();
+            const cid = String(character?.character_id ?? character?.char_key ?? '').trim().toLowerCase();
+            if (cid && cid === ut) return true;
+            const nm = String(character?.name ?? '').trim().toLowerCase();
+            if (nm && (nm === ut || ut.includes(nm) || nm.includes(ut))) return true;
+            return false;
+        })(),
+    );
     const previewLine = useMemo(() => compactPreviewLine(character), [character]);
+    const invList = useMemo(() => normalizeInventoryList(character), [character]);
 
     const prevHpRef = useRef(stats.hp);
     const [damaged, setDamaged] = useState(false);
@@ -160,7 +259,11 @@ export default function CharacterCard({
                 </div>
                 <div className="cc-name-wrap">
                     <div className={`cc-name ${isCompact ? 'cc-name--compact' : ''}`}>{character.name}</div>
-                    {previewLine ? <div className="cc-preview" title={previewLine}>{previewLine}</div> : null}
+                    {showPreview && previewLine ? (
+                        <div className="cc-preview" title={previewLine}>
+                            {previewLine}
+                        </div>
+                    ) : null}
                 </div>
             </div>
 
@@ -200,22 +303,30 @@ export default function CharacterCard({
                 </div>
             )}
 
-            {showCooldowns && (
+            {showCooldowns && cdEntries.length > 0 && (
                 <div className={`cc-section ${isCompact ? 'cc-section--compact' : ''}`}>
                     {!isCompact && <span className="cc-section-label">Cooldowns</span>}
-                    {cdEntries.length > 0 ? (
-                        <div className={`cc-cd-list ${isCompact ? 'cc-cd-list--compact' : ''}`}>
-                            {cdEntries.map(([tech, turns]) => (
-                                <div key={tech} className="cc-cd-item">
-                                    <span className="cc-cd-name">{tech}</span>
-                                    <span className="cc-cd-turns">{turns}T</span>
-                                </div>
-                            ))}
-                        </div>
-                    ) : (
-                        <span className="cc-none">{isCompact ? '—' : 'None'}</span>
-                    )}
+                    <div className={`cc-cd-list ${isCompact ? 'cc-cd-list--compact' : ''}`}>
+                        {cdEntries.map(([tech, turns]) => (
+                            <div key={tech} className="cc-cd-item">
+                                <span className="cc-cd-name">{tech}</span>
+                                <span className="cc-cd-turns">
+                                    {turns}
+                                    <span className="cc-cd-turns-unit">
+                                        {isCompact ? ' tr' : ' turns'}
+                                    </span>
+                                </span>
+                            </div>
+                        ))}
+                    </div>
                 </div>
+            )}
+
+            {showInventory && invList.length > 0 && (
+                <InventoryStrip items={invList} maxVisible={inventoryMaxVisible} />
+            )}
+            {showInventory && showEmptyInventory && invList.length === 0 && (
+                <p className="cc-inv-empty wing-muted">No items</p>
             )}
 
             {!isCompact && showStatusEffects && (
@@ -225,7 +336,7 @@ export default function CharacterCard({
                         <div className="cc-status-list">
                             {seEntries.map(([effect, turns]) => (
                                 <span key={effect} className="cc-status-badge">
-                                    {effect} <em>{turns}T</em>
+                                    {effect} <em>{turns} turns</em>
                                 </span>
                             ))}
                         </div>

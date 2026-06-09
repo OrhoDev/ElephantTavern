@@ -1,5 +1,5 @@
 """
-ElephanTavern Deterministic State Layer (SQLite).
+ElephantTavern Deterministic State Layer (SQLite).
 Implementation of the Tier 1 Hard Structured memory system.
 """
 
@@ -157,6 +157,7 @@ def ensure_schema() -> None:
                 content TEXT, -- raw text of the turn
                 extractions_json TEXT, -- what the Analyst extracted
                 injected_state_json TEXT, -- what was injected into the prompt
+                is_milestone BOOLEAN DEFAULT 0, -- true if this is a key plot event
                 created_at INTEGER -- wall clock (unix timestamp)
             );
 
@@ -251,6 +252,13 @@ def ensure_schema() -> None:
                 conn.commit()
             except Exception:
                 pass  # best-effort
+
+        # Ensure is_milestone column exists for legacy databases
+        try:
+            conn.execute("ALTER TABLE events ADD COLUMN is_milestone BOOLEAN DEFAULT 0")
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass  # column likely exists already
 
         _schema_ready = True
     finally:
@@ -355,6 +363,70 @@ def set_relation(subject_id: int, predicate: str, object_id: int, strength: floa
         conn.commit()
     finally:
         conn.close()
+
+def delete_attribute(entity_id: int, key: str) -> bool:
+    """Remove the active attribute value for an entity key (Analyst revert).
+    Marks the active row as superseded by a sentinel so get_active_attributes
+    omits it. Returns True if a row was actually cleared."""
+    ensure_schema()
+    conn = _connect()
+    try:
+        # Find the currently active attribute row
+        cur = conn.execute(
+            "SELECT id FROM attributes WHERE entity_id = ? AND key = ? AND superseded_by IS NULL",
+            (entity_id, key),
+        )
+        row = cur.fetchone()
+        if not row:
+            return False
+        # Insert a tombstone (empty string value) to supersede it
+        from datetime import datetime
+        cur2 = conn.execute(
+            "INSERT INTO attributes (entity_id, key, value, value_type, confidence, source, created_at) "
+            "VALUES (?, ?, '', 'string', 1.0, 'manual_revert', ?)",
+            (entity_id, key, int(datetime.now().timestamp())),
+        )
+        tombstone_id = cur2.lastrowid
+        conn.execute(
+            "UPDATE attributes SET superseded_by = ? WHERE id = ?",
+            (tombstone_id, row["id"]),
+        )
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+
+def delete_relation(subject_id: int, predicate: str, object_id: int) -> bool:
+    """Remove an active relation (Analyst revert). Marks the row superseded.
+    Returns True if a row was actually cleared."""
+    ensure_schema()
+    conn = _connect()
+    try:
+        cur = conn.execute(
+            "SELECT id FROM relations "
+            "WHERE subject_id = ? AND predicate = ? AND object_id = ? AND superseded_by IS NULL",
+            (subject_id, predicate, object_id),
+        )
+        row = cur.fetchone()
+        if not row:
+            return False
+        from datetime import datetime
+        cur2 = conn.execute(
+            "INSERT INTO relations (subject_id, predicate, object_id, strength, valence, source, created_at) "
+            "VALUES (?, ?, ?, 0, 'neutral', 'manual_revert', ?)",
+            (subject_id, predicate, object_id, int(datetime.now().timestamp())),
+        )
+        tombstone_id = cur2.lastrowid
+        conn.execute(
+            "UPDATE relations SET superseded_by = ? WHERE id = ?",
+            (tombstone_id, row["id"]),
+        )
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
 
 def get_active_attributes(entity_id: int) -> Dict[str, Any]:
     ensure_schema()
@@ -506,7 +578,7 @@ def get_entity_memos(entity_id: int) -> List[Dict[str, Any]]:
     finally:
         conn.close()
 
-def log_event(session_id: int, turn_number: int, event_type: str, content: str, extractions: Optional[Dict] = None, injected_state: Optional[Dict] = None):
+def log_event(session_id: int, turn_number: int, event_type: str, content: str, extractions: Optional[Dict] = None, injected_state: Optional[Dict] = None, is_milestone: bool = False):
     ensure_schema()
     conn = _connect()
     try:
@@ -514,12 +586,13 @@ def log_event(session_id: int, turn_number: int, event_type: str, content: str, 
         now = int(datetime.now().timestamp())
         cur = conn.execute(
             """INSERT INTO events 
-               (session_id, turn_number, world_clock, type, content, extractions_json, injected_state_json, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+               (session_id, turn_number, world_clock, type, content, extractions_json, injected_state_json, is_milestone, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 session_id, turn_number, ticks, event_type, content,
                 json.dumps(extractions) if extractions else None,
                 json.dumps(injected_state) if injected_state else None,
+                int(is_milestone),
                 now
             )
         )
@@ -830,6 +903,211 @@ def get_active_relations(session_id: Optional[str] = None) -> List[Dict[str, Any
         return [dict(r) for r in cur.fetchall()]
     finally:
         conn.close()
+
+def rollback_session_memory(session_id: str, max_turn: int) -> None:
+    """
+    Drop episodic events and analyst attribute rows recorded after ``max_turn``.
+    Repairs attribute heads when the current row for a key was deleted.
+    """
+    sid = str(session_id or "").strip()
+    if not sid:
+        return
+    max_turn = int(max_turn)
+    ensure_schema()
+    conn = _connect()
+    try:
+        conn.execute(
+            "DELETE FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) > ?",
+            (sid, max_turn),
+        )
+        cur = conn.execute(
+            """
+            SELECT id, entity_id, key
+            FROM attributes
+            WHERE session_id = ? AND COALESCE(turn_number, 0) > ?
+            """,
+            (sid, max_turn),
+        )
+        doomed = [dict(r) for r in cur.fetchall()]
+        if doomed:
+            doomed_ids = [r["id"] for r in doomed]
+            placeholders = ",".join("?" * len(doomed_ids))
+            conn.execute(
+                f"UPDATE attributes SET superseded_by = NULL WHERE superseded_by IN ({placeholders})",
+                doomed_ids,
+            )
+            conn.execute(
+                f"DELETE FROM attributes WHERE id IN ({placeholders})",
+                doomed_ids,
+            )
+            for row in doomed:
+                cur2 = conn.execute(
+                    """
+                    SELECT id FROM attributes
+                    WHERE entity_id = ? AND key = ? AND superseded_by IS NULL
+                      AND (session_id IS NULL OR session_id = ?)
+                      AND COALESCE(turn_number, 0) <= ?
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (row["entity_id"], row["key"], sid, max_turn),
+                )
+                if cur2.fetchone() is None:
+                    cur3 = conn.execute(
+                        """
+                        SELECT id FROM attributes
+                        WHERE entity_id = ? AND key = ?
+                          AND COALESCE(turn_number, 0) <= ?
+                        ORDER BY id DESC LIMIT 1
+                        """,
+                        (row["entity_id"], row["key"], max_turn),
+                    )
+                    pick = cur3.fetchone()
+                    if pick:
+                        conn.execute(
+                            "UPDATE attributes SET superseded_by = NULL WHERE id = ?",
+                            (pick["id"],),
+                        )
+        cur_ev = conn.execute(
+            "SELECT MAX(created_at) AS ts FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) = ?",
+            (sid, max_turn),
+        )
+        row_ev = cur_ev.fetchone()
+        cutoff = row_ev["ts"] if row_ev and row_ev["ts"] is not None else None
+        if cutoff is not None:
+            conn.execute(
+                "DELETE FROM relations WHERE session_id = ? AND created_at > ?",
+                (sid, cutoff),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def clone_session_memory_upto(src_sid: str, dst_sid: str, max_turn: int) -> None:
+    """Copy episodic events through ``max_turn`` into a new branch memory session.
+
+    Also copies the active attribute snapshot (head values at or before
+    ``max_turn``) and all active relations for the source session so that the
+    branched timeline inherits the exact simulation state at the fork point.
+    """
+    src = str(src_sid or "").strip()
+    dst = str(dst_sid or "").strip()
+    if not src or not dst or src == dst:
+        return
+    max_turn = int(max_turn)
+    ensure_schema()
+    conn = _connect()
+    try:
+        # ── 1. Events ─────────────────────────────────────────────────────────
+        conn.execute(
+            """
+            INSERT INTO events (
+                session_id, turn_number, world_clock, type, content,
+                extractions_json, injected_state_json, is_milestone, created_at
+            )
+            SELECT ?, turn_number, world_clock, type, content,
+                   extractions_json, injected_state_json, is_milestone, created_at
+            FROM events
+            WHERE session_id = ? AND COALESCE(turn_number, 0) <= ?
+            """,
+            (dst, src, max_turn),
+        )
+
+        # ── 2. Active attributes at the fork point ────────────────────────────
+        # "Active at max_turn" = the most-recent row per (entity_id, key) that
+        # was written at or before max_turn and is not superseded by any row
+        # that was also written at or before max_turn.
+        cur_attrs = conn.execute(
+            """
+            SELECT a.entity_id, a.key, a.value, a.value_type, a.confidence, a.source
+            FROM attributes a
+            WHERE a.session_id = ?
+              AND COALESCE(a.turn_number, 0) <= ?
+              AND NOT EXISTS (
+                  SELECT 1 FROM attributes s
+                  WHERE s.session_id = a.session_id
+                    AND s.entity_id = a.entity_id
+                    AND s.key = a.key
+                    AND s.id != a.id
+                    AND COALESCE(s.turn_number, 0) <= ?
+                    AND s.id > a.id
+              )
+              AND a.value != ''
+            """,
+            (src, max_turn, max_turn),
+        )
+        attr_rows = cur_attrs.fetchall()
+        ts_now = int(datetime.now().timestamp())
+        for ar in attr_rows:
+            # Insert fresh row for the branch — no superseded_by chain to carry over
+            conn.execute(
+                """
+                INSERT INTO attributes
+                    (entity_id, key, value, value_type, confidence, source,
+                     session_id, turn_number, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ar["entity_id"], ar["key"], ar["value"], ar["value_type"],
+                    ar["confidence"], ar["source"],
+                    dst, max_turn, ts_now,
+                ),
+            )
+
+        # ── 3. Active relations at the fork point ─────────────────────────────
+        cur_ev = conn.execute(
+            "SELECT MAX(created_at) AS ts FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) <= ?",
+            (src, max_turn),
+        )
+        rel_cutoff_row = cur_ev.fetchone()
+        rel_cutoff = rel_cutoff_row["ts"] if rel_cutoff_row and rel_cutoff_row["ts"] is not None else None
+        if rel_cutoff is not None:
+            cur_rels = conn.execute(
+                """
+                SELECT subject_id, predicate, object_id, strength, valence, memo, source
+                FROM relations
+                WHERE session_id = ?
+                  AND superseded_by IS NULL
+                  AND COALESCE(created_at, 0) <= ?
+                """,
+                (src, rel_cutoff),
+            )
+        else:
+            cur_rels = conn.execute(
+                """
+                SELECT subject_id, predicate, object_id, strength, valence, memo, source
+                FROM relations
+                WHERE session_id = ?
+                  AND superseded_by IS NULL
+                """,
+                (src,),
+            )
+        for rr in cur_rels.fetchall():
+            conn.execute(
+                """
+                INSERT INTO relations
+                    (subject_id, predicate, object_id, strength, valence,
+                     memo, source, session_id, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rr["subject_id"], rr["predicate"], rr["object_id"],
+                    rr["strength"], rr["valence"], rr["memo"], rr["source"],
+                    dst, ts_now,
+                ),
+            )
+
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 
 def rebind_session_memory(old_sid: str, new_sid: str):
     """

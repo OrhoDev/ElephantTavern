@@ -59,7 +59,7 @@ export default function TrackLibrary({ apiBase, onOpenModal, onRefreshToken }) {
                     className="et-studio-btn et-studio-btn--primary"
                     onClick={() => onOpenModal?.('track', null)}
                 >
-                    <Icons.Plus className="w-3.5 h-3.5 mr-1.5" /> New track
+                    New track
                 </GhostButton>
             </div>
             {tracks.length === 0 && <p className="et-studio-muted">No tracks in the library yet.</p>}

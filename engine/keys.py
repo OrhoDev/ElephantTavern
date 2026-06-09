@@ -1,0 +1,128 @@
+"""
+API key management via .env file.
+Keys are read from environment variables (loaded from .env at startup).
+Writing keys updates the .env file directly.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from dotenv import dotenv_values, load_dotenv
+
+# Resolve .env path relative to project root
+ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+
+# The canonical set of keys ElephantTavern manages
+MANAGED_KEYS: dict[str, dict[str, str]] = {
+    "ANTHROPIC_API_KEY": {"provider": "anthropic", "label": "Anthropic", "prefix": "sk-ant-"},
+    "OPENAI_API_KEY": {"provider": "openai", "label": "OpenAI", "prefix": "sk-"},
+    "GROQ_API_KEY": {"provider": "groq", "label": "Groq", "prefix": "gsk_"},
+    "OLLAMA_BASE_URL": {"provider": "ollama", "label": "Ollama URL", "prefix": "http"},
+}
+
+DEFAULT_VALUES = {
+    "OLLAMA_BASE_URL": "http://localhost:11434",
+}
+
+
+def load_keys() -> None:
+    """Load .env into environment. Call once at startup."""
+    if ENV_PATH.exists():
+        load_dotenv(ENV_PATH, override=True)
+
+
+def get_key(key_name: str) -> str | None:
+    """Get a key from the environment. Returns None if not set or empty."""
+    value = os.environ.get(key_name, "").strip()
+    return value if value else None
+
+
+def get_ollama_base_url() -> str:
+    """Normalized Ollama base URL (no trailing slash)."""
+    raw = get_key("OLLAMA_BASE_URL") or DEFAULT_VALUES["OLLAMA_BASE_URL"]
+    return str(raw).strip().rstrip("/")
+
+
+def ollama_url(path: str) -> str:
+    """Build a full Ollama API URL from a path like /api/tags."""
+    p = path if path.startswith("/") else f"/{path}"
+    return f"{get_ollama_base_url()}{p}"
+
+
+def get_all_key_status() -> dict:
+    """
+    Return status of all managed keys for the frontend.
+    Never returns actual key values — only masked previews.
+    """
+    result: dict = {}
+    for env_var, meta in MANAGED_KEYS.items():
+        if env_var == "OLLAMA_BASE_URL":
+            raw = get_key(env_var)
+            display = raw or DEFAULT_VALUES["OLLAMA_BASE_URL"]
+            result[env_var] = {
+                "provider": meta["provider"],
+                "label": meta["label"],
+                "set": raw is not None,
+                "preview": display,
+            }
+            continue
+        value = get_key(env_var)
+        result[env_var] = {
+            "provider": meta["provider"],
+            "label": meta["label"],
+            "set": value is not None,
+            "preview": _mask_key(value) if value else None,
+        }
+    return result
+
+
+def set_key(key_name: str, value: str) -> None:
+    """
+    Write or update a key in the .env file.
+    Also updates the current process environment immediately.
+    """
+    if key_name not in MANAGED_KEYS:
+        raise ValueError(f"Unknown key: {key_name}")
+
+    value = value.strip()
+
+    existing: dict = {}
+    if ENV_PATH.exists():
+        existing = {k: v for k, v in dotenv_values(ENV_PATH).items() if v is not None}
+
+    existing[key_name] = value
+    _write_env_file(existing)
+    os.environ[key_name] = value
+
+
+def clear_key(key_name: str) -> None:
+    """Remove a key from the .env file and current environment."""
+    if key_name not in MANAGED_KEYS:
+        raise ValueError(f"Unknown key: {key_name}")
+
+    existing: dict = {}
+    if ENV_PATH.exists():
+        existing = {k: v for k, v in dotenv_values(ENV_PATH).items() if v is not None}
+
+    existing.pop(key_name, None)
+    _write_env_file(existing)
+    os.environ.pop(key_name, None)
+
+
+def _write_env_file(data: dict) -> None:
+    """Write a dict of key=value pairs to the .env file."""
+    ENV_PATH.parent.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for key, value in data.items():
+        safe_value = str(value).replace('"', '\\"')
+        lines.append(f'{key}="{safe_value}"')
+    ENV_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _mask_key(value: str) -> str:
+    """Return a masked preview: first 8 chars + dots + last 4 chars."""
+    if len(value) <= 12:
+        return "•" * len(value)
+    return value[:8] + "••••••••" + value[-4:]

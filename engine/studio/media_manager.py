@@ -64,6 +64,25 @@ def library_portraits_dir() -> Path:
     d.mkdir(parents=True, exist_ok=True)
     return d
 
+
+def remove_existing_item_icon_variants(item_id: str) -> None:
+    """Delete old icon files for a library item across supported extensions."""
+    from engine.library_ops import item_icon_dir
+
+    iid = (item_id or "").strip()
+    if not iid:
+        return
+    root = item_icon_dir(iid)
+    if not root.is_dir():
+        return
+    for ext in PORTRAIT_EXTS:
+        p = root / f"icon{ext}"
+        try:
+            if p.is_file():
+                p.unlink()
+        except OSError:
+            continue
+
 def portrait_dir(world_id: str) -> Path:
     d = WORLDS_DIR / world_id / "portraits"
     d.mkdir(parents=True, exist_ok=True)

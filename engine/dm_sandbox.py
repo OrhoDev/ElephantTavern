@@ -1,0 +1,302 @@
+"""
+Per-chat Character DM sandboxes.
+
+A sandbox is a private throwaway world (`worlds/dm_<id>/`) that backs a single
+character DM save. The character card is forked from the source world; lore
+that the analyst extracts during play is promoted into the sandbox's
+``world.json`` so it accumulates only inside that one chat.
+
+Sandboxes are tied 1:1 to a save session and are deleted with it. They are
+hidden from the user-facing worlds shelf via :func:`is_dm_sandbox_world`.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from engine.authoring import WORLDS_DIR
+
+DM_PREFIX = "dm_"
+
+
+def is_dm_sandbox_world(world_id: Any) -> bool:
+    """True when ``world_id`` is a per-chat DM sandbox slug (e.g. ``dm_ab12cd34``)."""
+    s = str(world_id or "").strip().lower()
+    return bool(s) and s.startswith(DM_PREFIX)
+
+
+def _new_sandbox_id() -> str:
+    return f"{DM_PREFIX}{uuid.uuid4().hex[:12]}"
+
+
+def sandbox_path(world_id: str) -> Path:
+    return WORLDS_DIR / str(world_id).strip().lower()
+
+
+def _load_source_card(source_world: str, char_id: str) -> Dict[str, Any]:
+    """Resolve the source character card via library + world override merge."""
+    from engine.studio.library_manager import load_character
+
+    src = load_character(source_world, char_id)
+    if not isinstance(src, dict):
+        src = load_character("standalone", char_id)
+    if not isinstance(src, dict):
+        raise FileNotFoundError(f"Character '{char_id}' not found (world='{source_world}')")
+    return src
+
+
+def _fork_character(src_card: Dict[str, Any]) -> Dict[str, Any]:
+    """Strip world-coupled fields so the forked card stands alone in the sandbox."""
+    forked = dict(src_card)
+    forked.pop("is_override", None)
+    # Techniques are world-mechanical — sandbox starts without them.
+    forked.pop("base_techniques", None)
+    state = forked.get("state")
+    if isinstance(state, dict):
+        new_state = dict(state)
+        new_state.pop("unlocked_techniques", None)
+        new_state.pop("cooldowns", None)
+        new_state.pop("status_effects", None)
+        forked["state"] = new_state
+    return forked
+
+
+def _write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+
+
+def _sandbox_config(target_name: str) -> Dict[str, Any]:
+    """Minimal config for a DM sandbox: lore-only, no mechanics, neutral narrator."""
+    label = (target_name or "Character").strip() or "Character"
+    return {
+        "world_name": f"DM: {label}",
+        "system_directive": (
+            "Private one-on-one chat. The world emerges from the conversation; "
+            "do not invoke external lore or other characters as canon."
+        ),
+        "narrator_style": "Clear, character-focused narrator. Stay grounded in what has happened in this chat.",
+        "mechanics": False,
+        "lore": True,
+        "forbidden_words": [],
+        "terminology": {"magic_system": "Abilities", "ultimate_move": "Ultimate"},
+        "system_math": {
+            "health_stat": "HP",
+            "energy_stat": "Energy",
+            "base_max_health": 100,
+            "base_max_energy": 100,
+            "ability_tiers": [],
+            "trait_overrides": {},
+        },
+        "nce": {
+            "enabled": True,
+            "scan_depth": 4,
+            "max_token_budget": 1200,
+            "decay_rate": 0.65,
+            "min_salience": 0.1,
+            "max_graph_depth": 1,
+            "max_chunks_per_entry": 2,
+            "match_whole_words": False,
+        },
+    }
+
+
+def provision_dm_sandbox(
+    source_world_id: str,
+    target_char_id: str,
+    *,
+    sandbox_world_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Create a fresh per-chat sandbox world that hosts one forked character.
+
+    Returns ``{"world_id", "char_key", "target_name"}``. The folder layout is:
+
+        worlds/<world_id>/
+            config.json
+            world.json
+            characters.json
+            techniques.json
+            items.json
+            examples.json
+            meta.json
+    """
+    src_w = (source_world_id or "").strip().lower() or "standalone"
+    char_key = (target_char_id or "").strip().lower()
+    if not char_key:
+        raise ValueError("target_char_id is required")
+
+    src_card = _load_source_card(src_w, char_key)
+    forked = _fork_character(src_card)
+    target_name = str(forked.get("name") or char_key).strip() or char_key
+
+    wid = (sandbox_world_id or "").strip().lower() or _new_sandbox_id()
+    if not wid.startswith(DM_PREFIX):
+        wid = f"{DM_PREFIX}{wid}"
+    root = sandbox_path(wid)
+    root.mkdir(parents=True, exist_ok=True)
+
+    _write_json(root / "config.json", _sandbox_config(target_name))
+    _write_json(root / "world.json", {"setting": "", "sections": {}})
+    _write_json(root / "characters.json", {char_key: forked})
+    _write_json(root / "techniques.json", {})
+    _write_json(root / "items.json", {})
+    _write_json(root / "examples.json", {})
+    _write_json(
+        root / "meta.json",
+        {
+            "chat_mode": "character_dm",
+            "forked_from": {"world_id": src_w, "char_key": char_key},
+            "created_at": datetime.now().isoformat(),
+        },
+    )
+
+    return {"world_id": wid, "char_key": char_key, "target_name": target_name}
+
+
+def copy_dm_sandbox(parent_world_id: str, *, new_world_id: Optional[str] = None) -> str:
+    """
+    Filesystem copy of a sandbox so a branched chat starts as a parallel timeline
+    with the same accumulated lore. Returns the new sandbox world id.
+    """
+    parent = (parent_world_id or "").strip().lower()
+    if not is_dm_sandbox_world(parent):
+        raise ValueError(f"not a DM sandbox: {parent_world_id!r}")
+    src = sandbox_path(parent)
+    if not src.is_dir():
+        raise FileNotFoundError(parent)
+
+    wid = (new_world_id or "").strip().lower() or _new_sandbox_id()
+    if not wid.startswith(DM_PREFIX):
+        wid = f"{DM_PREFIX}{wid}"
+    dst = sandbox_path(wid)
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst)
+
+    # Stale NCE index — rebuilt on next StateManager load against fresh world.json.
+    stale_nce = dst / "nce_index.json"
+    if stale_nce.is_file():
+        try:
+            stale_nce.unlink()
+        except OSError:
+            pass
+
+    meta_path = dst / "meta.json"
+    meta: Dict[str, Any] = {}
+    if meta_path.is_file():
+        try:
+            with open(meta_path, "r", encoding="utf-8") as f:
+                meta = json.load(f) or {}
+        except Exception:
+            meta = {}
+    meta["forked_from_sandbox"] = parent
+    meta["created_at"] = datetime.now().isoformat()
+    _write_json(meta_path, meta)
+    return wid
+
+
+def delete_dm_sandbox(world_id: str) -> bool:
+    """Remove the sandbox folder. Returns True when something was deleted."""
+    if not is_dm_sandbox_world(world_id):
+        return False
+    root = sandbox_path(world_id)
+    if not root.is_dir():
+        return False
+    try:
+        shutil.rmtree(root)
+        return True
+    except OSError:
+        return False
+
+
+def maybe_promote_sandbox_lore(
+    context: Dict[str, Any],
+    extractions: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """
+    Promote analyst milestones and "third-party" relations into the sandbox's
+    ``world.json`` as story lore. Only runs for character DM sessions and only
+    keeps high-confidence facts.
+
+    Returns a debug dict; does nothing when called outside a DM sandbox.
+    """
+    if str(context.get("chat_mode") or "").lower() != "character_dm":
+        return {"skipped": True, "reason": "not_character_dm"}
+    wid = str(context.get("sandbox_world_id") or "").strip().lower()
+    if not is_dm_sandbox_world(wid):
+        return {"skipped": True, "reason": "no_sandbox"}
+    if not extractions:
+        return {"promoted": 0}
+
+    turn_no = int(context.get("turn_count") or 0)
+    promoted: List[str] = []
+
+    for ext in extractions:
+        if not isinstance(ext, dict):
+            continue
+        conf = float(ext.get("confidence") or 0.0)
+        if conf < 0.70:
+            continue
+        ext_type = str(ext.get("type") or "").lower()
+        text = ""
+        if ext_type == "milestone":
+            text = str(ext.get("content") or "").strip()
+        elif ext_type == "relation" and ext.get("flag") == "firewalled":
+            subj = str(ext.get("subject") or "").strip()
+            pred = str(ext.get("predicate") or "").strip().replace("_", " ")
+            obj = str(ext.get("object") or "").strip()
+            memo = str(ext.get("memo") or "").strip()
+            if subj and pred and obj:
+                text = f"{subj} {pred} {obj}".strip()
+                if memo:
+                    text = f"{text}. {memo}"
+        if text:
+            promoted.append(f"t{turn_no}: {text}")
+
+    if not promoted:
+        return {"promoted": 0}
+
+    root = sandbox_path(wid)
+    world_path = root / "world.json"
+    data: Dict[str, Any] = {}
+    if world_path.is_file():
+        try:
+            with open(world_path, "r", encoding="utf-8") as f:
+                data = json.load(f) or {}
+        except Exception:
+            data = {}
+    if not isinstance(data, dict):
+        data = {}
+    sections = data.get("sections")
+    if not isinstance(sections, dict):
+        sections = {}
+
+    next_idx = sum(1 for k in sections if isinstance(k, str) and k.startswith("t"))
+    for i, line in enumerate(promoted):
+        sections[f"t{turn_no}_lore_{next_idx + i}"] = line
+    data["sections"] = sections
+    _write_json(world_path, data)
+
+    # Rebuild NCE so the next turn sees the new lore.
+    try:
+        from engine.card_ingestor import _recompile_nce_index
+
+        _recompile_nce_index(wid)
+    except Exception:
+        pass
+
+    sm = context.get("state_manager")
+    try:
+        if sm is not None and hasattr(sm, "reload_lore_index"):
+            sm.reload_lore_index()
+    except Exception:
+        pass
+
+    return {"promoted": len(promoted), "turn": turn_no}

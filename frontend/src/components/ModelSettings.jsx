@@ -1,0 +1,830 @@
+import { useCallback, useEffect, useState } from 'react';
+import GhostButton from './ui/GhostButton';
+import PrimaryButton from './ui/PrimaryButton';
+
+// ---------------------------------------------------------------------------
+// Cost tables (approximate — updated when models change)
+// ---------------------------------------------------------------------------
+const PRICE_PER_1K = {
+    // provider:model → [input $/1k tokens, output $/1k tokens]
+    'anthropic:claude-sonnet-4-6':           [0.003,  0.015],
+    'anthropic:claude-haiku-4-5-20251001':   [0.00025, 0.00125],
+    'openai:gpt-4o':                         [0.0025, 0.010],
+    'openai:gpt-4o-mini':                    [0.00015, 0.0006],
+    'groq:llama-3.3-70b-versatile':          [0.00059, 0.00079],
+    'groq:llama-3.1-8b-instant':             [0.00005, 0.00008],
+    'ollama:*':                              [0,       0],
+};
+
+// Approximate token counts per task per turn
+const TASK_TOKENS = {
+    narrator:   { input: 1800, output: 350 },
+    intent:     { input: 800,  output: 200 },
+    referee:    { input: 500,  output: 50  },
+    classifier: { input: 200,  output: 30  },
+    analyst:    { input: 600,  output: 150 },
+    summarizer: { input: 400,  output: 100 },
+    architect:  { input: 600,  output: 200 },
+    embedder:   { input: 0,    output: 0   },
+};
+
+const TASK_LABELS = {
+    narrator:   'Narrator',
+    intent:     'Intent (NPC)',
+    referee:    'Referee',
+    classifier: 'Classifier',
+    analyst:    'Analyst',
+    summarizer: 'Summarizer',
+    architect:  'Architect',
+    embedder:   'Embedder',
+};
+
+const ALLOWED_PROVIDERS = ['ollama', 'groq', 'anthropic', 'openai'];
+const CUSTOM_MODEL_VALUE = '__custom__';
+const PROVIDER_MODELS = {
+    ollama: [
+        'llama3.2:3b',
+        'llama3.1:8b',
+        'nomic-embed-text',
+    ],
+    groq: [
+        'llama-3.1-8b-instant',
+        'llama-3.3-70b-versatile',
+    ],
+    anthropic: [
+        'claude-haiku-4-5-20251001',
+        'claude-sonnet-4-6',
+    ],
+    openai: [
+        'gpt-4o-mini',
+        'gpt-4o',
+    ],
+};
+
+function providerLabel(provider) {
+    return provider === 'ollama' ? 'local' : provider;
+}
+
+function defaultModelForProvider(provider) {
+    const list = PROVIDER_MODELS[provider] || [];
+    return list[0] || '';
+}
+
+function validateAssignments(task, assignments) {
+    if (!Array.isArray(assignments) || assignments.length === 0) {
+        return 'At least one assignment is required.';
+    }
+    for (let i = 0; i < assignments.length; i += 1) {
+        const a = assignments[i] || {};
+        const rank = i + 1;
+        const provider = String(a.provider || '').trim().toLowerCase();
+        const model = String(a.model || '').trim();
+        const maxTokens = Number(a.max_tokens);
+        const temperature = Number(a.temperature);
+
+        if (!ALLOWED_PROVIDERS.includes(provider)) {
+            return `Assignment ${rank}: provider must be one of ${ALLOWED_PROVIDERS.join(', ')}.`;
+        }
+        if (!model) {
+            return `Assignment ${rank}: choose or enter a model.`;
+        }
+        if (!Number.isFinite(maxTokens) || maxTokens < 0 || maxTokens > 32000) {
+            return `Assignment ${rank}: max tokens must be between 0 and 32000.`;
+        }
+        if (!Number.isFinite(temperature) || temperature < 0 || temperature > 2) {
+            return `Assignment ${rank}: temperature must be between 0 and 2.`;
+        }
+    }
+    if (task === 'embedder') {
+        if (assignments.length !== 1) return 'Embedder must have exactly one assignment.';
+        const a = assignments[0] || {};
+        if (a.provider !== 'ollama') return 'Embedder must use Ollama.';
+        if (Number(a.max_tokens) !== 0) return 'Embedder max tokens must be 0.';
+        if (Number(a.temperature) !== 0) return 'Embedder temperature must be 0.';
+    }
+    return '';
+}
+
+function modelKey(provider, model) {
+    if (provider === 'ollama') return 'ollama:*';
+    return `${provider}:${model}`;
+}
+
+function estimateCost(assignment) {
+    const key = modelKey(assignment.provider, assignment.model);
+    const [ip, op] = PRICE_PER_1K[key] || [0, 0];
+    return { ip, op };
+}
+
+function taskCost(task, assignment) {
+    const tokens = TASK_TOKENS[task] || { input: 0, output: 0 };
+    const { ip, op } = estimateCost(assignment);
+    return tokens.input * ip / 1000 + tokens.output * op / 1000;
+}
+
+function fmt$(n) {
+    if (n === 0) return '$0.000';
+    if (n < 0.001) return `<$0.001`;
+    return `$${n.toFixed(3)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Sub-components
+// ---------------------------------------------------------------------------
+
+function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
+    const provider = String(a.provider || 'ollama');
+    const presets = PROVIDER_MODELS[provider] || [];
+    const model = String(a.model || '');
+    const isCustomModel = model !== '' && !presets.includes(model);
+    const modelSelectValue = isCustomModel ? CUSTOM_MODEL_VALUE : (model || defaultModelForProvider(provider));
+
+    return (
+        <div className="et-ms-assign-row">
+            <span className="et-ms-assign-rank">{idx === 0 ? 'Primary' : `Fallback ${idx}`}</span>
+            <select
+                className="et-ms-select"
+                value={provider}
+                onChange={(e) => {
+                    const nextProvider = e.target.value;
+                    onChange({
+                        ...a,
+                        provider: nextProvider,
+                        model: defaultModelForProvider(nextProvider),
+                    });
+                }}
+            >
+                <option value="ollama">Ollama (local)</option>
+                <option value="groq">Groq</option>
+                <option value="anthropic">Anthropic</option>
+                <option value="openai">OpenAI</option>
+            </select>
+            <div className="et-ms-model-cell">
+                <select
+                    className="et-ms-select et-ms-select--model"
+                    value={modelSelectValue}
+                    onChange={(e) => {
+                        const next = e.target.value;
+                        if (next === CUSTOM_MODEL_VALUE) {
+                            onChange({ ...a, model: '' });
+                            return;
+                        }
+                        onChange({ ...a, model: next });
+                    }}
+                >
+                    {presets.map((m) => (
+                        <option key={m} value={m}>{m}</option>
+                    ))}
+                    <option value={CUSTOM_MODEL_VALUE}>Custom model…</option>
+                </select>
+                {(modelSelectValue === CUSTOM_MODEL_VALUE || !model) ? (
+                    <input
+                        className="et-ms-input et-ms-input--model"
+                        value={model}
+                        onChange={(e) => onChange({ ...a, model: e.target.value })}
+                        placeholder="Type exact model id"
+                        spellCheck={false}
+                    />
+                ) : null}
+            </div>
+            <input
+                className="et-ms-input et-ms-input--narrow"
+                type="number"
+                min={0}
+                max={32000}
+                value={a.max_tokens}
+                onChange={(e) => onChange({ ...a, max_tokens: parseInt(e.target.value, 10) || 0 })}
+                title="Max output tokens"
+            />
+            <input
+                className="et-ms-input et-ms-input--narrow"
+                type="number"
+                min={0}
+                max={2}
+                step={0.05}
+                value={a.temperature}
+                onChange={(e) => onChange({ ...a, temperature: parseFloat(e.target.value) || 0 })}
+                title="Temperature"
+            />
+            {canRemove && (
+                <GhostButton
+                    className="et-ms-remove-btn"
+                    onClick={onRemove}
+                    title="Remove fallback"
+                >
+                    ✕
+                </GhostButton>
+            )}
+        </div>
+    );
+}
+
+const KEY_ORDER = [
+    'ANTHROPIC_API_KEY',
+    'OPENAI_API_KEY',
+    'GROQ_API_KEY',
+    'OLLAMA_BASE_URL',
+];
+
+function providerStatusFromKeys(keysData, testFailures = {}) {
+    const status = {
+        anthropic: { state: 'missing', detail: 'No API key configured.' },
+        openai: { state: 'missing', detail: 'No API key configured.' },
+        groq: { state: 'missing', detail: 'No API key configured.' },
+        ollama: { state: 'untested', detail: 'Run Test to verify local Ollama is reachable.' },
+    };
+    if (!keysData) return status;
+
+    const byProvider = {};
+    Object.values(keysData).forEach((row) => {
+        if (row?.provider) byProvider[row.provider] = row;
+    });
+
+    ALLOWED_PROVIDERS.forEach((p) => {
+        const row = byProvider[p] || {};
+        const test = testFailures[p];
+        if (p !== 'ollama' && !row.set) {
+            status[p] = { state: 'missing', detail: `No API key configured for ${PROVIDER_DISPLAY[p] || p}.` };
+            return;
+        }
+        if (test?.ok) {
+            status[p] = {
+                state: test.warning ? 'warn' : 'ok',
+                detail: test.warning || 'Connection test passed.',
+            };
+            return;
+        }
+        if (test && !test.ok) {
+            status[p] = {
+                state: 'fail',
+                detail: test.error || 'Connection test failed.',
+            };
+            return;
+        }
+        status[p] = {
+            state: 'untested',
+            detail: `Provider configured but untested. Run Test for ${PROVIDER_DISPLAY[p] || p}.`,
+        };
+    });
+    return status;
+}
+
+const PROVIDER_DISPLAY = {
+    anthropic: 'Anthropic',
+    openai: 'OpenAI',
+    groq: 'Groq',
+    ollama: 'Ollama',
+};
+
+function formatTestResult(result) {
+    if (!result) return null;
+    if (result.ok && result.warning) return { kind: 'warn', text: `⚠ ${result.warning}` };
+    if (result.ok) {
+        if (result.model_count != null) return { kind: 'ok', text: `✓ Connected · ${result.model_count} models` };
+        if (result.model) return { kind: 'ok', text: `✓ Connected` };
+        return { kind: 'ok', text: '✓ Connected' };
+    }
+    return { kind: 'err', text: `✗ ${result.error || 'Failed'}` };
+}
+
+function ApiKeysSection({ apiBase, onKeysChanged, onTestResult }) {
+    const [keys, setKeys] = useState(null);
+    const [editing, setEditing] = useState(null);
+    const [draft, setDraft] = useState('');
+    const [confirmClear, setConfirmClear] = useState(null);
+    const [testing, setTesting] = useState({});
+    const [testFlash, setTestFlash] = useState({});
+    const [testingAll, setTestingAll] = useState(false);
+
+    const load = useCallback(async () => {
+        try {
+            const r = await fetch(`${apiBase}/api/keys`);
+            if (!r.ok) throw new Error('Failed to load keys');
+            const data = await r.json();
+            setKeys(data);
+            onKeysChanged?.(data);
+        } catch {
+            setKeys({});
+            onKeysChanged?.({});
+        }
+    }, [apiBase, onKeysChanged]);
+
+    useEffect(() => { load(); }, [load]);
+
+    const flashTest = (provider, result) => {
+        onTestResult?.(provider, result);
+        setTestFlash((f) => ({ ...f, [provider]: formatTestResult(result) }));
+        setTimeout(() => {
+            setTestFlash((f) => {
+                const next = { ...f };
+                delete next[provider];
+                return next;
+            });
+        }, 3000);
+    };
+
+    const runTest = async (provider) => {
+        setTesting((t) => ({ ...t, [provider]: true }));
+        try {
+            const r = await fetch(`${apiBase}/api/keys/test/${provider}`, { method: 'POST' });
+            const d = await r.json();
+            flashTest(provider, d);
+        } catch (e) {
+            flashTest(provider, { ok: false, error: e.message });
+        } finally {
+            setTesting((t) => ({ ...t, [provider]: false }));
+        }
+    };
+
+    const runTestAll = async () => {
+        setTestingAll(true);
+        try {
+            const r = await fetch(`${apiBase}/api/keys/test/all`, { method: 'POST' });
+            const d = await r.json();
+            Object.entries(d).forEach(([p, res]) => flashTest(p, res));
+        } finally {
+            setTestingAll(false);
+        }
+    };
+
+    const saveKey = async (keyName, value) => {
+        const r = await fetch(`${apiBase}/api/keys/${keyName}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ value }),
+        });
+        if (!r.ok) {
+            const d = await r.json().catch(() => ({}));
+            throw new Error(d.detail || 'Save failed');
+        }
+        setEditing(null);
+        setDraft('');
+        await load();
+    };
+
+    const clearKey = async (keyName) => {
+        await fetch(`${apiBase}/api/keys/${keyName}`, { method: 'DELETE' });
+        setConfirmClear(null);
+        await load();
+    };
+
+    if (!keys) return <p className="et-ms-loading">Loading API keys…</p>;
+
+    return (
+        <div className="et-ms-keys">
+            <h3 className="et-ms-section-title">API keys</h3>
+            <p className="et-ms-keys-hint et-hint">
+                Stored locally in <code className="et-ms-code">.env</code>.
+            </p>
+            <div className="et-ms-keys-table">
+                <div className="et-ms-keys-header">
+                    <span>Provider</span>
+                    <span>Key / URL</span>
+                    <span>Actions</span>
+                    <span>Status</span>
+                </div>
+                {KEY_ORDER.map((keyName) => {
+                    const row = keys[keyName] || {};
+                    const provider = row.provider || '';
+                    const isUrl = keyName === 'OLLAMA_BASE_URL';
+                    const isEditing = editing === keyName;
+                    const isConfirming = confirmClear === keyName;
+                    const flash = testFlash[provider];
+
+                    return (
+                        <div className="et-ms-keys-row" key={keyName}>
+                            <span className="et-ms-keys-label">{row.label || keyName}</span>
+                            <span className="et-ms-keys-value">
+                                {isEditing ? (
+                                    <input
+                                        className="et-ms-input et-ms-keys-input"
+                                        type={isUrl ? 'text' : 'password'}
+                                        value={draft}
+                                        onChange={(e) => setDraft(e.target.value)}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter' && draft.trim()) {
+                                                saveKey(keyName, draft).catch(() => {});
+                                            }
+                                            if (e.key === 'Escape') {
+                                                setEditing(null);
+                                                setDraft('');
+                                            }
+                                        }}
+                                        placeholder={isUrl ? 'http://localhost:11434' : 'Paste API key…'}
+                                        autoFocus
+                                    />
+                                ) : (
+                                    <button
+                                        type="button"
+                                        className="et-ms-keys-preview-btn"
+                                        onClick={() => {
+                                            setEditing(keyName);
+                                            setDraft(isUrl ? (row.preview || 'http://localhost:11434') : '');
+                                        }}
+                                        title={row.set || isUrl ? 'Click to edit' : 'Click to set'}
+                                    >
+                                        {row.set || isUrl ? (row.preview || '—') : 'not configured'}
+                                    </button>
+                                )}
+                            </span>
+                            <span className="et-ms-keys-actions">
+                                {isEditing ? (
+                                    <>
+                                        <GhostButton
+                                            className="et-ms-keys-action"
+                                            onClick={() => {
+                                                if (draft.trim()) saveKey(keyName, draft).catch(() => {});
+                                            }}
+                                        >
+                                            Save
+                                        </GhostButton>
+                                        <GhostButton
+                                            className="et-ms-keys-action"
+                                            onClick={() => { setEditing(null); setDraft(''); }}
+                                        >
+                                            Cancel
+                                        </GhostButton>
+                                    </>
+                                ) : (
+                                    <>
+                                        <GhostButton
+                                            className="et-ms-keys-action"
+                                            onClick={() => runTest(provider)}
+                                            disabled={testing[provider] || testingAll}
+                                        >
+                                            {testing[provider] ? '…' : 'Test'}
+                                        </GhostButton>
+                                        {row.set && !isUrl ? (
+                                            isConfirming ? (
+                                                <>
+                                                    <span className="et-ms-keys-confirm">Remove?</span>
+                                                    <GhostButton className="et-ms-keys-action" onClick={() => clearKey(keyName)}>Yes</GhostButton>
+                                                    <GhostButton className="et-ms-keys-action" onClick={() => setConfirmClear(null)}>No</GhostButton>
+                                                </>
+                                            ) : (
+                                                <GhostButton className="et-ms-keys-action" onClick={() => setConfirmClear(keyName)}>Clear</GhostButton>
+                                            )
+                                        ) : !row.set ? (
+                                            <GhostButton
+                                                className="et-ms-keys-action"
+                                                onClick={() => { setEditing(keyName); setDraft(isUrl ? (row.preview || 'http://localhost:11434') : ''); }}
+                                            >
+                                                Set
+                                            </GhostButton>
+                                        ) : null}
+                                    </>
+                                )}
+                            </span>
+                            <span className={`et-ms-keys-status et-ms-keys-status--${flash?.kind || (row.set || isUrl ? 'idle' : 'muted')}`}>
+                                {flash?.text || (row.set || isUrl ? '○ Ready' : '○ Not set')}
+                            </span>
+                        </div>
+                    );
+                })}
+            </div>
+            <div className="et-ms-editor-actions">
+                <GhostButton onClick={runTestAll} disabled={testingAll}>
+                    {testingAll ? 'Testing all…' : 'Test all providers'}
+                </GhostButton>
+            </div>
+        </div>
+    );
+}
+
+function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) {
+    const [expanded, setExpanded] = useState(false);
+    const [assignments, setAssignments] = useState(chain.assignments);
+    const [saving, setSaving] = useState(false);
+    const [msg, setMsg] = useState('');
+
+    const primary = assignments[0] || {};
+    const fallbacks = assignments.slice(1);
+    const cost = taskCost(task, primary);
+    const provKey = primary.provider === 'ollama' ? 'ollama' : (primary.provider || '');
+    const providerHealth = providerKeyStatus?.[provKey] || { state: 'untested', detail: undefined };
+    const keyStatus = providerHealth.state;
+    const providerBadgeClass = keyStatus === 'missing' || keyStatus === 'warn'
+        ? 'et-ms-task-provider et-ms-task-provider--warn'
+        : keyStatus === 'fail'
+            ? 'et-ms-task-provider et-ms-task-provider--fail'
+            : keyStatus === 'untested'
+                ? 'et-ms-task-provider et-ms-task-provider--untested'
+            : 'et-ms-task-provider';
+    const providerTip = providerHealth.detail;
+
+    useEffect(() => { setAssignments(chain.assignments); }, [chain]);
+
+    const save = async () => {
+        const validationErr = validateAssignments(task, assignments);
+        if (validationErr) {
+            setMsg(`Error: ${validationErr}`);
+            return;
+        }
+        setSaving(true);
+        setMsg('');
+        try {
+            const r = await fetch(`${apiBase}/api/settings/models/${task}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ assignments }),
+            });
+            const d = await r.json();
+            if (d.error) { setMsg(`Error: ${d.error}`); }
+            else { setMsg('Saved'); onSaved(); setTimeout(() => setMsg(''), 2000); }
+        } catch (e) {
+            setMsg(`Error: ${e.message}`);
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const reset = async () => {
+        setSaving(true);
+        try {
+            await fetch(`${apiBase}/api/settings/models/${task}/reset`, { method: 'POST' });
+            setMsg('Reset to default');
+            onReset();
+            setTimeout(() => setMsg(''), 2000);
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <div className={`et-ms-task-row ${expanded ? 'et-ms-task-row--open' : ''}`}>
+            <button
+                className="et-ms-task-head"
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+            >
+                <span className="et-ms-task-label">{TASK_LABELS[task] || task}</span>
+                <span className="et-ms-task-model">
+                    {primary.model || '—'}
+                    <span
+                        className={providerBadgeClass}
+                        title={providerTip}
+                    >
+                        {(keyStatus === 'missing' || keyStatus === 'warn') && <span className="et-ms-provider-warn" aria-hidden>⚠</span>}
+                        {keyStatus === 'fail' && <span className="et-ms-provider-warn" aria-hidden>✕</span>}
+                        {keyStatus === 'untested' && <span className="et-ms-provider-warn" aria-hidden>•</span>}
+                        {providerLabel(primary.provider || '')}
+                    </span>
+                </span>
+                {fallbacks.length > 0 && (
+                    <span className="et-ms-task-fallbacks">
+                        → {fallbacks.map((f) => f.model || '?').join(' → ')}
+                    </span>
+                )}
+                <span className="et-ms-task-cost">{cost > 0 ? fmt$(cost) : <span className="et-ms-free">local</span>}</span>
+                <span className="et-ms-chevron">{expanded ? '▲' : '▼'}</span>
+            </button>
+
+            {expanded && (
+                <div className="et-ms-task-editor">
+                    {assignments.map((a, i) => (
+                        <AssignmentRow
+                            key={i}
+                            a={a}
+                            idx={i}
+                            onChange={(updated) =>
+                                setAssignments((prev) => prev.map((x, j) => (j === i ? updated : x)))
+                            }
+                            onRemove={() =>
+                                setAssignments((prev) => prev.filter((_, j) => j !== i))
+                            }
+                            canRemove={i > 0}
+                        />
+                    ))}
+                    <div className="et-ms-editor-actions">
+                        <GhostButton
+                            className="et-ms-add-btn"
+                            onClick={() =>
+                                setAssignments((prev) => [
+                                    ...prev,
+                                    { provider: 'groq', model: 'llama-3.1-8b-instant', max_tokens: 512, temperature: 0.1 },
+                                ])
+                            }
+                        >
+                            + Add fallback
+                        </GhostButton>
+                        <GhostButton onClick={reset} disabled={saving}>Reset default</GhostButton>
+                        <PrimaryButton onClick={save} disabled={saving}>
+                            {saving ? 'Saving…' : 'Save'}
+                        </PrimaryButton>
+                        {msg && <span className="et-ms-msg">{msg}</span>}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Budget section
+// ---------------------------------------------------------------------------
+
+function BudgetSection({ apiBase }) {
+    const [budget, setBudget] = useState(null);
+    const [saving, setSaving] = useState(false);
+    const [msg, setMsg] = useState('');
+
+    const load = useCallback(async () => {
+        try {
+            const r = await fetch(`${apiBase}/api/settings/budget`);
+            setBudget(await r.json());
+        } catch { /* ignore */ }
+    }, [apiBase]);
+
+    useEffect(() => { load(); }, [load]);
+
+    const save = async () => {
+        if (!budget) return;
+        setSaving(true);
+        setMsg('');
+        try {
+            const r = await fetch(`${apiBase}/api/settings/budget`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(budget),
+            });
+            const d = await r.json();
+            if (d.error) setMsg(`Error: ${d.error}`);
+            else { setMsg('Saved'); setTimeout(() => setMsg(''), 2000); }
+        } catch (e) {
+            setMsg(`Error: ${e.message}`);
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    if (!budget) return <p className="et-ms-loading">Loading budget settings…</p>;
+
+    const field = (label, key, type, opts = {}) => (
+        <label className="et-ms-budget-field">
+            <span className="et-ms-budget-label">{label}</span>
+            {type === 'checkbox' ? (
+                <input
+                    type="checkbox"
+                    checked={!!budget[key]}
+                    onChange={(e) => setBudget((b) => ({ ...b, [key]: e.target.checked }))}
+                />
+            ) : (
+                <input
+                    className="et-ms-input et-ms-input--narrow"
+                    type="number"
+                    value={budget[key] ?? ''}
+                    min={opts.min ?? 0}
+                    max={opts.max}
+                    step={opts.step ?? 1}
+                    onChange={(e) => {
+                        const v = type === 'float'
+                            ? parseFloat(e.target.value)
+                            : parseInt(e.target.value, 10);
+                        setBudget((b) => ({ ...b, [key]: isNaN(v) ? 0 : v }));
+                    }}
+                />
+            )}
+            {opts.unit && <span className="et-ms-budget-unit">{opts.unit}</span>}
+        </label>
+    );
+
+    return (
+        <div className="et-ms-budget">
+            <h3 className="et-ms-section-title">Token budget</h3>
+            {field('History window', 'history_turns', 'int', { min: 1, max: 40, unit: 'turns' })}
+            {field('RAG memory cap', 'rag_max_tokens', 'int', { min: 0, max: 4000, unit: 'tokens' })}
+            {field('RAG min relevance', 'rag_min_score', 'float', { min: 0, max: 1, step: 0.05 })}
+            {field('Max active entities', 'max_active_entities', 'int', { min: 1, max: 20 })}
+            {field('Inject all memos', 'inject_inactive_memos', 'checkbox')}
+            <div className="et-ms-editor-actions">
+                <PrimaryButton onClick={save} disabled={saving}>
+                    {saving ? 'Saving…' : 'Save budget'}
+                </PrimaryButton>
+                {msg && <span className="et-ms-msg">{msg}</span>}
+            </div>
+        </div>
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Cost summary
+// ---------------------------------------------------------------------------
+
+function CostSummary({ config }) {
+    const rows = Object.entries(TASK_TOKENS)
+        .filter(([t]) => t !== 'embedder')
+        .map(([task]) => {
+            const chain = config[task];
+            if (!chain) return null;
+            const primary = chain.assignments[0];
+            const cost = taskCost(task, primary);
+            return { task, primary, cost };
+        })
+        .filter(Boolean);
+
+    const total = rows.reduce((s, r) => s + r.cost, 0);
+
+    return (
+        <div className="et-ms-cost">
+            <h3 className="et-ms-section-title">Estimated cost per turn</h3>
+            <table className="et-ms-cost-table">
+                <tbody>
+                    {rows.map(({ task, primary, cost }) => (
+                        <tr key={task}>
+                            <td className="et-ms-cost-task">{TASK_LABELS[task]}</td>
+                            <td className="et-ms-cost-model">{primary.model}</td>
+                            <td className="et-ms-cost-val">
+                                {cost === 0 ? <span className="et-ms-free">$0.000</span> : fmt$(cost)}
+                            </td>
+                        </tr>
+                    ))}
+                    <tr className="et-ms-cost-total">
+                        <td colSpan={2}>Total per turn</td>
+                        <td className="et-ms-cost-val">{fmt$(total)}</td>
+                    </tr>
+                    <tr className="et-ms-cost-total">
+                        <td colSpan={2}>Per 100 turns</td>
+                        <td className="et-ms-cost-val">{fmt$(total * 100)}</td>
+                    </tr>
+                </tbody>
+            </table>
+            <p className="et-ms-cost-note">
+                Estimates based on approximate per-turn token counts. Actual costs vary.
+            </p>
+        </div>
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Root component
+// ---------------------------------------------------------------------------
+
+export default function ModelSettings({ apiBase }) {
+    const base = (apiBase || '').replace(/\/$/, '');
+    const [config, setConfig] = useState(null);
+    const [keysSnapshot, setKeysSnapshot] = useState(null);
+    const [providerTests, setProviderTests] = useState({});
+
+    const handleTestResult = useCallback((provider, result) => {
+        setProviderTests((prev) => ({ ...prev, [provider]: result }));
+    }, []);
+
+    const providerKeyStatus = providerStatusFromKeys(keysSnapshot, providerTests);
+
+    const loadConfig = useCallback(async () => {
+        try {
+            const r = await fetch(`${base}/api/settings/models`);
+            setConfig(await r.json());
+        } catch { /* ignore */ }
+    }, [base]);
+
+    useEffect(() => { loadConfig(); }, [loadConfig]);
+
+    if (!config) return <p className="et-ms-loading">Loading model settings…</p>;
+
+    const TASK_ORDER = ['narrator', 'intent', 'referee', 'classifier', 'analyst', 'summarizer', 'architect', 'embedder'];
+
+    return (
+        <div className="et-ms-root">
+            <section className="et-ms-section">
+                <ApiKeysSection
+                    apiBase={base}
+                    onKeysChanged={setKeysSnapshot}
+                    onTestResult={handleTestResult}
+                />
+            </section>
+
+            <section className="et-ms-section">
+                <h3 className="et-ms-section-title">Model assignments</h3>
+                <p className="et-ms-assign-hint et-hint">
+                    Pick a preset model or enter a custom ID. Test providers above first.
+                </p>
+                <div className="et-ms-table-header">
+                    <span>Task</span>
+                    <span>Primary model</span>
+                    <span>Fallbacks</span>
+                    <span>Est. cost / turn</span>
+                </div>
+                {TASK_ORDER.filter((t) => config[t]).map((task) => (
+                    <TaskRow
+                        key={task}
+                        task={task}
+                        chain={config[task]}
+                        apiBase={base}
+                        providerKeyStatus={providerKeyStatus}
+                        onSaved={loadConfig}
+                        onReset={loadConfig}
+                    />
+                ))}
+            </section>
+
+            <section className="et-ms-section">
+                <CostSummary config={config} />
+            </section>
+
+            <section className="et-ms-section">
+                <BudgetSection apiBase={base} />
+            </section>
+        </div>
+    );
+}

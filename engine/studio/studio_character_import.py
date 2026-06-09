@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import struct
 from typing import Any, Dict, List, Optional, Set
 
@@ -314,7 +315,7 @@ def import_from_plaintext_struct(
     Architect (run_character_analyst) → Studio character sheet.
     On empty LLM extraction, fall back to background = raw text (user spec fallback).
     """
-    from engine.studio.world_authoring import ensure_standalone_world
+    from engine.studio.world_authoring import ensure_standalone_world, load_config
     from engine.studio_analyst import resolve_studio_tier, run_character_analyst
 
     ensure_standalone_world()
@@ -323,7 +324,25 @@ def import_from_plaintext_struct(
     wid = (world_id or "standalone").strip().lower() or "standalone"
     is_world = wid != "standalone"
 
-    data = run_character_analyst(seed, wid if is_world else None, [], api_key_override=api_key_override)
+    schema_fields: List[str] = []
+    try:
+        cfg = load_config(wid)
+        raw_schema = cfg.get("character_schema") if isinstance(cfg, dict) else []
+        if isinstance(raw_schema, list):
+            for row in raw_schema:
+                if isinstance(row, dict):
+                    nm = str(row.get("name") or "").strip()
+                    if nm:
+                        schema_fields.append(nm)
+    except Exception:
+        schema_fields = []
+
+    data = run_character_analyst(
+        seed,
+        wid if is_world else None,
+        schema_fields,
+        api_key_override=api_key_override,
+    )
 
     fallback_parse = tid == "C" or not any(
         str(data.get(k) or "").strip() for k in ("name", "personality", "background", "first_message")
@@ -339,8 +358,39 @@ def import_from_plaintext_struct(
     if not name:
         name = "Imported Character"
 
+    def _title_case(value: Any, max_len: int = 140) -> str:
+        raw = str(value or "").strip()[:max_len]
+        if not raw:
+            return ""
+        return " ".join(part[:1].upper() + part[1:] if part else "" for part in raw.split())
+
+    def _expand_list(values: Any) -> List[str]:
+        if not isinstance(values, list):
+            return []
+        out: List[str] = []
+        seen = set()
+        for entry in values:
+            base = entry
+            if isinstance(entry, dict):
+                base = entry.get("name") or entry.get("id") or ""
+            chunks = re.split(r"[\n,;|•]+|\s(?:and|&)\s", str(base or ""))
+            for chunk in chunks:
+                val = _title_case(chunk, max_len=140)
+                if not val:
+                    continue
+                key = val.lower()
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append(val)
+        return out[:24]
+
     speaking = str(data.get("speaking_style") or "").strip() or "Natural speech."
     first_mes = str(data.get("first_message") or "").strip()
+    goals = _expand_list(data.get("goals") or [])
+    enemies = _expand_list(data.get("enemies") or [])
+    inventory = _expand_list(data.get("inventory") or [])
+    base_techniques = _expand_list(data.get("base_techniques") or [])
 
     src = (
         "Imported from plaintext (parse failed — review required)"
@@ -359,10 +409,10 @@ def import_from_plaintext_struct(
         "first_message": first_mes,
         "example_dialogue": str(data.get("example_dialogue") or "").strip(),
         "mes_example": str(data.get("example_dialogue") or "").strip(),
-        "goals": ["Survive the scene"],
-        "enemies": [],
-        "base_techniques": [],
-        "inventory": [],
+        "goals": goals,
+        "enemies": enemies,
+        "base_techniques": base_techniques,
+        "inventory": inventory,
         "import_source": src,
         "meta_import_source": src,
         "import_review_recommended": fallback_parse or not str(data.get("name") or "").strip(),

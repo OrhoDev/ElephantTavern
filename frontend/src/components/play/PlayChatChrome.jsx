@@ -13,17 +13,19 @@ import {
 import { useSpring, animated } from '@react-spring/web';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CharacterCard from '../hud/CharacterCard';
+import TurnTracker from '../hud/TurnTracker';
 import HistoryPanel from '../hud/HistoryPanel';
 import AnalystLogs from './AnalystLogs';
 import EngineActiveRules from './EngineActiveRules';
 import PlaySessionRulesScroll from './PlaySessionRulesScroll';
+import SessionCustomization from './SessionCustomization';
 import GhostButton from '../ui/GhostButton';
 import CustomSelect from '../ui/CustomSelect';
 import InteractiveItem from '../ui/InteractiveItem';
-import PrimaryButton from '../ui/PrimaryButton';
 import { Icons } from '../ui/Icons';
 import { SPRING_SNAPPY } from '../../springs';
 import { buildMemoryFacts, factsAsTriples } from '../../utils/memoryFacts';
+import { characterMatchesUserToken } from '../../utils/userDisplayName';
 
 const API_BASE = 'http://127.0.0.1:8000';
 
@@ -43,37 +45,6 @@ function playTrackSelectOptions(tracks) {
             return { label: lbl, value: f };
         })
         .filter(Boolean);
-}
-
-function inventoryItemImageUrl(it) {
-    if (!it || typeof it !== 'object') return null;
-    const keys = ['image', 'img', 'icon', 'portrait', 'image_url', 'thumbnail', 'sprite', 'url'];
-    for (const k of keys) {
-        const v = it[k];
-        if (typeof v === 'string' && /^https?:\/\//i.test(v.trim())) return v.trim();
-    }
-    return null;
-}
-
-function inventoryItemLabel(it) {
-    return String(it?.name || it?.id || '?').trim() || '?';
-}
-
-/** Roster entry is the session player (canonical id/char_key or display name fuzzy match). */
-function characterMatchesUserToken(c, userToken) {
-    const ut = String(userToken ?? '').trim().toLowerCase();
-    if (!ut) return false;
-    const cid = String(c?.character_id ?? c?.char_key ?? '')
-        .trim()
-        .toLowerCase();
-    if (cid && cid === ut) return true;
-    const name = String(c?.name ?? '')
-        .trim()
-        .toLowerCase();
-    if (!name) return false;
-    if (name === ut) return true;
-    if (ut.includes(name) || name.includes(ut)) return true;
-    return false;
 }
 
 function RailIcon({ label, active, onClick, children }) {
@@ -120,9 +91,9 @@ function LoreEntryBody({ text }) {
     );
 }
 
-const CHRONO_DOW = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+const CHRONO_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-function ChronoLiveBlock({ chronoState, scene, placement = 'top' }) {
+function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top' }) {
     const ch = chronoState || {};
     const enabled = !!ch.enabled;
     const day = Number(ch.day) || 1;
@@ -168,11 +139,15 @@ function ChronoLiveBlock({ chronoState, scene, placement = 'top' }) {
             <div className="wing-chrono-grid">
                 <div className="wing-chrono-cell">
                     <span className="wing-chrono-lbl">Weather</span>
-                    <span className="wing-chrono-val wing-chrono-placeholder">—</span>
+                    <span className="wing-chrono-val">
+                        {sessionPrefs?.weather?.trim() ? sessionPrefs.weather : '—'}
+                    </span>
                 </div>
                 <div className="wing-chrono-cell">
                     <span className="wing-chrono-lbl">Temp</span>
-                    <span className="wing-chrono-val wing-chrono-placeholder">—</span>
+                    <span className="wing-chrono-val">
+                        {sessionPrefs?.temp?.trim() ? sessionPrefs.temp : '—'}
+                    </span>
                 </div>
             </div>
             <p className="wing-chrono-meta">
@@ -213,11 +188,16 @@ export default function PlayChatChrome({
     worldState,
     turns,
     sessionId,
+    sessionLabel = '',
     onMemoryHoverEngineTurn,
     savedSessions,
     loadSession,
     deleteSession,
     chronoState,
+    sessionPrefs,
+    onSceneChange,
+    onChronoChange,
+    onSessionPrefsChange,
     playMode,
     tokenEconomyPreset,
     setTokenEconomyPreset: _setTokenEconomyPreset,
@@ -233,6 +213,7 @@ export default function PlayChatChrome({
     setRightWingOpen,
     setRightWingTab,
     onNewChat,
+    onOpenModelSettings,
     playBackgroundDataUrl = '',
     setPlayBackgroundDataUrl,
 }) {
@@ -271,19 +252,25 @@ export default function PlayChatChrome({
     const uiCfg = worldConfig?.ui_config || {};
     const resourceConfig = uiCfg.resources || [];
     const showCooldowns = uiCfg.show_cooldowns !== false;
+    const hpColor = sessionPrefs?.hp_color || 'var(--resource-hp)';
+    const energyColor = sessionPrefs?.energy_color || 'var(--resource-energy)';
     const fallbackResources =
         resourceConfig.length > 0
-            ? resourceConfig
+            ? resourceConfig.map((r) => {
+                  if (r.key === 'hp' && sessionPrefs?.hp_color) return { ...r, color: sessionPrefs.hp_color };
+                  if (r.key === 'energy' && sessionPrefs?.energy_color) return { ...r, color: sessionPrefs.energy_color };
+                  return r;
+              })
             : (() => {
                   const math = worldConfig?.system_math || {};
                   const res = [];
                   if (math.health_stat)
-                      res.push({ key: 'hp', display: math.health_stat, color: 'var(--resource-hp)', max_key: 'max_hp' });
+                      res.push({ key: 'hp', display: math.health_stat, color: hpColor, max_key: 'max_hp' });
                   if (math.energy_stat)
                       res.push({
                           key: 'energy',
                           display: math.energy_stat,
-                          color: 'var(--resource-energy)',
+                          color: energyColor,
                           max_key: 'max_energy',
                       });
                   return res;
@@ -350,12 +337,12 @@ export default function PlayChatChrome({
         [characters, userChar],
     );
 
+    const chapterTurns = Math.max(1, Number(sessionPrefs?.chapter_turns) || 20);
+
     const rosterWithoutPlayer = useMemo(
         () => (characters || []).filter((c) => !characterMatchesUserToken(c, userChar)),
         [characters, userChar],
     );
-    const invList = player?.state?.inventory || player?.inventory || [];
-
     const memoryFacts = useMemo(
         () => buildMemoryFacts({ worldState, eventLog, characters }),
         [worldState, eventLog, characters],
@@ -381,15 +368,35 @@ export default function PlayChatChrome({
         el.scrollTop = el.scrollHeight;
     }, [triples.length, rightWingTab, rightWingOpen]);
 
-    const [prefs, setPrefs] = useState({
+    const SAMPLING_DEFAULTS = {
         narration_temperature: 0.35,
         decision_temperature: 0.15,
         failure_temperature: 0.25,
         top_p: 0.95,
-        model: 'llama-3.3-70b-versatile',
-    });
-    const [groqDraft, setGroqDraft] = useState('');
-    const [hasKeyOverride, setHasKeyOverride] = useState(false);
+    };
+    const [prefsDraft, setPrefsDraft] = useState(SAMPLING_DEFAULTS);
+    const [prefsSaved, setPrefsSaved] = useState(SAMPLING_DEFAULTS);
+    const [routingSummary, setRoutingSummary] = useState(null);
+
+    const samplingPayload = useCallback((src) => {
+        const out = {};
+        for (const k of ['narration_temperature', 'decision_temperature', 'failure_temperature', 'top_p']) {
+            if (src[k] !== undefined && src[k] !== null && !Number.isNaN(Number(src[k]))) {
+                out[k] = src[k];
+            }
+        }
+        return out;
+    }, []);
+
+    const mergeSamplingPrefs = useCallback((base, inf) => {
+        if (!inf || typeof inf !== 'object') return base;
+        return {
+            narration_temperature: inf.narration_temperature ?? base.narration_temperature,
+            decision_temperature: inf.decision_temperature ?? base.decision_temperature,
+            failure_temperature: inf.failure_temperature ?? base.failure_temperature,
+            top_p: inf.top_p ?? base.top_p,
+        };
+    }, []);
 
     useEffect(() => {
         if (rightWingTab !== 'settings' || !rightWingOpen) return;
@@ -397,44 +404,44 @@ export default function PlayChatChrome({
             .then((r) => r.json())
             .then((d) => {
                 if (d.inference && typeof d.inference === 'object') {
-                    setPrefs((p) => ({ ...p, ...d.inference }));
+                    const merged = mergeSamplingPrefs(SAMPLING_DEFAULTS, d.inference);
+                    setPrefsDraft(merged);
+                    setPrefsSaved(merged);
                 }
-                setHasKeyOverride(!!d.has_groq_override);
             })
             .catch(() => {});
-    }, [rightWingTab, rightWingOpen]);
+        fetch(`${API_BASE}/api/settings/models`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => setRoutingSummary(data && typeof data === 'object' ? data : null))
+            .catch(() => setRoutingSummary(null));
+    }, [rightWingTab, rightWingOpen, mergeSamplingPrefs]);
 
-    const pushPrefs = useCallback((nextInf) => {
-        fetch(`${API_BASE}/api/session_ui_prefs`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ inference: nextInf }),
-        }).catch(() => {});
+    const pushPrefs = useCallback(
+        (nextInf) => {
+            const payload = samplingPayload(nextInf);
+            if (!Object.keys(payload).length) return;
+            fetch(`${API_BASE}/api/session_ui_prefs`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ inference: payload }),
+            }).catch(() => {});
+        },
+        [samplingPayload],
+    );
+
+    const samplingDirty = useMemo(() => {
+        const keys = ['narration_temperature', 'decision_temperature', 'failure_temperature', 'top_p'];
+        return keys.some((k) => Number(prefsDraft[k]) !== Number(prefsSaved[k]));
+    }, [prefsDraft, prefsSaved]);
+
+    const patchPrefsDraft = useCallback((patch) => {
+        setPrefsDraft((prev) => ({ ...prev, ...patch }));
     }, []);
 
-    const debounceRef = useRef(null);
-    const schedulePush = useCallback((patch) => {
-        setPrefs((prev) => {
-            const merged = { ...prev, ...patch };
-            if (debounceRef.current) window.clearTimeout(debounceRef.current);
-            debounceRef.current = window.setTimeout(() => pushPrefs(merged), 400);
-            return merged;
-        });
-    }, [pushPrefs]);
-
-    const submitGroqKey = () => {
-        fetch(`${API_BASE}/api/session_ui_prefs`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ groq_api_key: groqDraft }),
-        })
-            .then((r) => r.json())
-            .then((d) => {
-                setHasKeyOverride(!!d.has_groq_override);
-                setGroqDraft('');
-            })
-            .catch(() => {});
-    };
+    const applySamplingPrefs = useCallback(() => {
+        pushPrefs(prefsDraft);
+        setPrefsSaved({ ...prefsDraft });
+    }, [prefsDraft, pushPrefs]);
 
     const toggleView = () => {
         setViewMode(viewMode === 'panels' ? 'reader' : 'panels');
@@ -443,11 +450,11 @@ export default function PlayChatChrome({
     return (
         <div className="play-workspace">
             <aside className="play-rail play-rail--left glass specular-edge" aria-label="Story wing">
-                <RailIcon label="Scene — active roster" active={leftWingOpen && leftWingTab === 'social'} onClick={() => selectLeft('social')}>
+                <RailIcon label="Scene roster" active={leftWingOpen && leftWingTab === 'social'} onClick={() => selectLeft('social')}>
                     <UsersThree size={RAIL_ICON} aria-hidden />
                 </RailIcon>
                 <RailIcon
-                    label="Customization — layout, typeface & audio"
+                    label="Layout and audio"
                     active={leftWingOpen && leftWingTab === 'ambiance'}
                     onClick={() => selectLeft('ambiance')}
                 >
@@ -470,20 +477,20 @@ export default function PlayChatChrome({
             </main>
 
             <aside className="play-rail play-rail--right right-rail glass specular-edge" aria-label="Engine wing">
-                <RailIcon label="History — saves & transcript" active={rightWingOpen && rightWingTab === 'history'} onClick={() => selectRight('history')}>
-                    <ClockClockwise size={RAIL_ICON} aria-hidden />
-                </RailIcon>
-                <RailIcon label="Settings — inference & Groq" active={rightWingOpen && rightWingTab === 'settings'} onClick={() => selectRight('settings')}>
-                    <Wrench size={RAIL_ICON} aria-hidden />
-                </RailIcon>
                 <RailIcon label="Character, time & inventory" active={rightWingOpen && rightWingTab === 'vitals'} onClick={() => selectRight('vitals')}>
                     <Info size={RAIL_ICON} aria-hidden />
+                </RailIcon>
+                <RailIcon label="History" active={rightWingOpen && rightWingTab === 'history'} onClick={() => selectRight('history')}>
+                    <ClockClockwise size={RAIL_ICON} aria-hidden />
+                </RailIcon>
+                <RailIcon label="Sampling" active={rightWingOpen && rightWingTab === 'settings'} onClick={() => selectRight('settings')}>
+                    <Wrench size={RAIL_ICON} aria-hidden />
                 </RailIcon>
                 <RailIcon label="Diagnostics" active={rightWingOpen && rightWingTab === 'memory'} onClick={() => selectRight('memory')}>
                     <Lightbulb size={RAIL_ICON} aria-hidden />
                 </RailIcon>
                 <div className="play-rail-spacer" aria-hidden />
-                <RailIcon label="New chat — return to setup" active={false} onClick={() => onNewChat?.()}>
+                <RailIcon label="New chat" active={false} onClick={() => onNewChat?.()}>
                     <Plus size={RAIL_ICON} aria-hidden />
                 </RailIcon>
             </aside>
@@ -511,7 +518,9 @@ export default function PlayChatChrome({
                                     <div className="wing-scene-strip">
                                         <span className="wing-scene-lbl">Scene</span>
                                         <span className="wing-scene-val">{scene || '—'}</span>
-                                        <span className="wing-turn-pill font-mono">T{turnCount}</span>
+                                        <span className="wing-turn-pill" title="Total turns this session">
+                                            T{turnCount}
+                                        </span>
                                         {isDemoMode && <span className="hud-demo-pill">demo</span>}
                                     </div>
                                     <div className="wing-char-stack">
@@ -525,6 +534,8 @@ export default function PlayChatChrome({
                                                 resourceConfig={fallbackResources}
                                                 showCooldowns={showCooldowns}
                                                 showStatusEffects={false}
+                                                showInventory
+                                                showPreview={false}
                                                 index={i}
                                                 onPatch={directStatEdit ? patchCharacter : undefined}
                                                 godMode={!!directStatEdit && !!patchCharacter}
@@ -629,12 +640,12 @@ export default function PlayChatChrome({
                                     <div className="hud-look">
                                         <div className="hud-look-label">Layout & type</div>
                                         <div className="hud-look-row">
-                                            <GhostButton type="button" className="hud-look-btn" onClick={toggleView} title="Layout">
+                                            <GhostButton type="button" className="hud-look-btn et-btn--sm" onClick={toggleView} title="Layout">
                                                 {viewMode === 'panels' ? 'Storybook layout' : 'Reader layout'}
                                             </GhostButton>
                                             <GhostButton
                                                 type="button"
-                                                className="hud-look-btn"
+                                                className="hud-look-btn et-btn--sm"
                                                 onClick={() => setFontMode(fontMode === 'jjk' ? 'neutral' : 'jjk')}
                                                 title="Typography"
                                             >
@@ -647,24 +658,19 @@ export default function PlayChatChrome({
                                         <div className="hud-audio-row">
                                             <GhostButton
                                                 type="button"
-                                                className="hud-icon-btn"
+                                                className="hud-icon-btn et-btn--sm et-btn--icon"
                                                 onClick={() => setMusicPlaybackActive(!musicPlaybackActive)}
                                                 title={musicPlaybackActive ? 'Pause background music' : 'Play background music'}
+                                                aria-label={musicPlaybackActive ? 'Pause background music' : 'Play background music'}
                                                 aria-pressed={musicPlaybackActive}
                                             >
                                                 {musicPlaybackActive ? (
-                                                    <>
-                                                        <Icons.Pause className="hud-audio-glyph" aria-hidden />
-                                                        Pause
-                                                    </>
+                                                    <Icons.Pause className="hud-audio-glyph" aria-hidden />
                                                 ) : (
-                                                    <>
-                                                        <Icons.Play className="hud-audio-glyph" aria-hidden />
-                                                        Play
-                                                    </>
+                                                    <Icons.Play className="hud-audio-glyph" aria-hidden />
                                                 )}
                                             </GhostButton>
-                                            <GhostButton type="button" className="hud-icon-btn" onClick={() => setIsMuted(!isMuted)}>
+                                            <GhostButton type="button" className="hud-icon-btn et-btn--sm" onClick={() => setIsMuted(!isMuted)}>
                                                 {isMuted ? 'Unmute' : 'Mute'}
                                             </GhostButton>
                                         </div>
@@ -679,6 +685,14 @@ export default function PlayChatChrome({
                                             <p className="hud-muted">No tracks yet. Add audio in Studio → Library.</p>
                                         )}
                                     </div>
+                                    <SessionCustomization
+                                        scene={scene}
+                                        chronoState={chronoState}
+                                        sessionPrefs={sessionPrefs}
+                                        onSceneChange={onSceneChange}
+                                        onChronoChange={onChronoChange}
+                                        onSessionPrefsChange={onSessionPrefsChange}
+                                    />
                                     {setPlayBackgroundDataUrl && (
                                         <div className="wing-bg-panel">
                                             <div className="hud-audio-label">Stage background</div>
@@ -704,7 +718,7 @@ export default function PlayChatChrome({
                                             <div className="wing-bg-actions">
                                                 <GhostButton
                                                     type="button"
-                                                    className="hud-look-btn"
+                                                    className="hud-look-btn et-btn--sm"
                                                     onClick={() => bgFileRef.current?.click()}
                                                 >
                                                     Choose image…
@@ -712,7 +726,7 @@ export default function PlayChatChrome({
                                                 {playBackgroundDataUrl ? (
                                                     <GhostButton
                                                         type="button"
-                                                        className="hud-look-btn"
+                                                        className="hud-look-btn et-btn--sm"
                                                         onClick={() => setPlayBackgroundDataUrl('')}
                                                     >
                                                         Remove
@@ -742,55 +756,152 @@ export default function PlayChatChrome({
                         <header className="play-drawer-head">
                             <h2 className="play-drawer-title">
                                 {rightWingTab === 'history' && 'History'}
-                                {rightWingTab === 'settings' && 'Inference'}
+                                {rightWingTab === 'settings' && 'Sampling'}
                                 {rightWingTab === 'vitals' && 'Character & inventory'}
                                 {rightWingTab === 'memory' && 'Diagnostics'}
                             </h2>
                         </header>
                         <div className="play-drawer-body">
-                            {rightWingTab === 'history' && (
-                                <>
-                                    <div className="wing-sessions-block">
-                                        <div className="wing-subhead">Saved sessions</div>
-                                        <ul className="wing-session-list">
-                                            {(savedSessions || []).slice(0, 40).map((s) => (
-                                                <li key={s.session_id} className="wing-session-row">
-                                                    <GhostButton
-                                                        type="button"
-                                                        className="wing-session-load"
-                                                        onClick={() => loadSession(s.session_id)}
-                                                    >
-                                                        {s.label || s.scene || s.session_id}
-                                                    </GhostButton>
-                                                    <span className="wing-session-meta">
-                                                        {s.world} · {s.turn_log_count ?? s.turn_count ?? '—'} turns
-                                                    </span>
+                            {rightWingTab === 'history' && (() => {
+                                    const persistedIds = new Set(
+                                        (savedSessions || []).map((s) => s.session_id).filter(Boolean),
+                                    );
+                                    let sessions = [...(savedSessions || [])];
+                                    if (sessionId && !persistedIds.has(sessionId)) {
+                                        sessions.unshift({
+                                            session_id: sessionId,
+                                            label: sessionLabel || scene || sessionId,
+                                            scene: scene || '',
+                                            world: worldName || '',
+                                            turn_log_count: turnCount,
+                                            turn_count: turnCount,
+                                            updated_at: new Date().toISOString(),
+                                            _unsaved: true,
+                                        });
+                                    }
+
+                                    const sesById = Object.fromEntries(sessions.map((s) => [s.session_id, s]));
+                                    const sortSessions = (list) =>
+                                        [...list].sort((a, b) =>
+                                            String(b.updated_at || b.created_at || '').localeCompare(
+                                                String(a.updated_at || a.created_at || ''),
+                                            ),
+                                        );
+
+                                    const getLineageRoot = (sid) => {
+                                        let cur = sid;
+                                        const seen = new Set();
+                                        while (cur && sesById[cur]?.parent_session_id && !seen.has(cur)) {
+                                            seen.add(cur);
+                                            cur = sesById[cur].parent_session_id;
+                                        }
+                                        return cur;
+                                    };
+
+                                    const lineageRoot = sessionId ? getLineageRoot(sessionId) : null;
+                                    const lineageIds = new Set();
+                                    if (lineageRoot) {
+                                        const collectLineage = (parentId) => {
+                                            lineageIds.add(parentId);
+                                            sessions.forEach((s) => {
+                                                if (s.parent_session_id === parentId) collectLineage(s.session_id);
+                                            });
+                                        };
+                                        collectLineage(lineageRoot);
+                                    }
+
+                                    const timelineSessions = sortSessions(
+                                        sessions.filter((s) => lineageIds.has(s.session_id)),
+                                    );
+                                    const otherSessions = sortSessions(
+                                        sessions.filter((s) => !lineageIds.has(s.session_id)),
+                                    );
+
+                                    const renderSessionRow = (s) => {
+                                        const isActive = s.session_id === sessionId;
+                                        const turns = s.turn_log_count ?? s.turn_count ?? '—';
+                                        const branchNote =
+                                            s.branch_point_turn != null ? ` · branch @ T${s.branch_point_turn}` : '';
+                                        const title = s.label || s.scene || s.session_id;
+                                        return (
+                                            <li
+                                                key={s.session_id}
+                                                className={`wing-session-row${isActive ? ' wing-session-row--active' : ''}`}
+                                            >
+                                                <GhostButton
+                                                    type="button"
+                                                    className="wing-session-load"
+                                                    onClick={() => loadSession(s.session_id)}
+                                                    title={title}
+                                                >
+                                                    {title}
+                                                </GhostButton>
+                                                <span className="wing-session-meta">
+                                                    {s.world || worldName} · {turns} turns{branchNote}
+                                                </span>
+                                                {!s._unsaved ? (
                                                     <GhostButton
                                                         type="button"
                                                         className="wing-session-del"
                                                         onClick={() => deleteSession(s.session_id)}
-                                                        title="Delete save"
+                                                        title="Delete"
+                                                        aria-label={`Delete ${title}`}
                                                     >
                                                         ×
                                                     </GhostButton>
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    </div>
-                                    <HistoryPanel
-                                        isOpen
-                                        embedInDrawer
-                                        dialogueOnly
-                                        turnLog={turnLog}
-                                        eventLog={eventLog}
-                                        worldState={worldState}
-                                        characters={characters}
-                                        turns={turns}
-                                        sessionId={sessionId}
-                                        onMemoryHoverEngineTurn={onMemoryHoverEngineTurn}
-                                    />
-                                </>
-                            )}
+                                                ) : null}
+                                            </li>
+                                        );
+                                    };
+
+                                    return (
+                                        <>
+                                            <div className="wing-sessions-block">
+                                                {timelineSessions.length > 0 ? (
+                                                    <>
+                                                        <div className="wing-subhead">This timeline</div>
+                                                        <ul className="wing-session-list">
+                                                            {timelineSessions.map(renderSessionRow)}
+                                                        </ul>
+                                                    </>
+                                                ) : null}
+
+                                                {otherSessions.length > 0 ? (
+                                                    <details className="wing-other-sessions">
+                                                        <summary className="wing-other-sessions__summary">
+                                                            Other saved chats ({otherSessions.length})
+                                                        </summary>
+                                                        <ul className="wing-session-list">
+                                                            {otherSessions.slice(0, 40).map(renderSessionRow)}
+                                                        </ul>
+                                                    </details>
+                                                ) : timelineSessions.length === 0 ? (
+                                                    <>
+                                                        <div className="wing-subhead">Saved sessions</div>
+                                                        <ul className="wing-session-list">
+                                                            {sortSessions(sessions)
+                                                                .slice(0, 40)
+                                                                .map(renderSessionRow)}
+                                                        </ul>
+                                                    </>
+                                                ) : null}
+                                            </div>
+                                            <HistoryPanel
+                                                isOpen
+                                                embedInDrawer
+                                                dialogueOnly
+                                                turnLog={turnLog}
+                                                eventLog={eventLog}
+                                                worldState={worldState}
+                                                characters={characters}
+                                                turns={turns}
+                                                sessionId={sessionId}
+                                                onMemoryHoverEngineTurn={onMemoryHoverEngineTurn}
+                                            />
+                                        </>
+                                    );
+                                })()}
+
                             {rightWingTab === 'vitals' && (
                                 <>
                                     {!player && <p className="wing-muted">No player character in scene.</p>}
@@ -801,53 +912,25 @@ export default function PlayChatChrome({
                                                 resourceConfig={fallbackResources}
                                                 showCooldowns={showCooldowns}
                                                 showStatusEffects={false}
+                                                showInventory
+                                                showEmptyInventory
+                                                inventoryMaxVisible={8}
                                                 index={0}
                                                 onPatch={directStatEdit ? patchCharacter : undefined}
                                                 godMode={!!directStatEdit && !!patchCharacter}
                                                 userCharacterName={userChar}
                                                 compact
                                             />
-                                            <div className="wing-subhead wing-subhead--sp">Inventory</div>
-                                            <div className="wing-inv-hud" role="list" aria-label="Inventory">
-                                                {(!invList || invList.length === 0) && (
-                                                    <span className="wing-inv-hud-empty wing-muted">Empty</span>
-                                                )}
-                                                {Array.isArray(invList) &&
-                                                    invList.map((it) => {
-                                                        const label = inventoryItemLabel(it);
-                                                        const img = inventoryItemImageUrl(it);
-                                                        const q = Number(it.qty || 1);
-                                                        const short =
-                                                            label.length > 12 ? `${label.slice(0, 10)}…` : label;
-                                                        return (
-                                                            <div
-                                                                key={it.id || `${label}-${q}`}
-                                                                className="wing-inv-slot font-mono"
-                                                                role="listitem"
-                                                                title={q > 1 ? `${label} ×${q}` : label}
-                                                            >
-                                                                {img ? (
-                                                                    <img
-                                                                        src={img}
-                                                                        alt=""
-                                                                        className="wing-inv-slot-img"
-                                                                        onError={(e) => {
-                                                                            e.target.style.display = 'none';
-                                                                        }}
-                                                                    />
-                                                                ) : (
-                                                                    <span className="wing-inv-slot-text">{short}</span>
-                                                                )}
-                                                                {q > 1 ? (
-                                                                    <span className="wing-inv-slot-qty">×{q}</span>
-                                                                ) : null}
-                                                            </div>
-                                                        );
-                                                    })}
-                                            </div>
                                         </>
                                     )}
-                                    <ChronoLiveBlock chronoState={chronoState} scene={scene} placement="footer" />
+                                    <div className="wing-subhead wing-subhead--sp">Chapter & time</div>
+                                    <TurnTracker turnCount={turnCount} chapterTurns={chapterTurns} />
+                                    <ChronoLiveBlock
+                                        chronoState={chronoState}
+                                        scene={scene}
+                                        sessionPrefs={sessionPrefs}
+                                        placement="footer"
+                                    />
                                 </>
                             )}
                             {rightWingTab === 'memory' && (
@@ -855,92 +938,109 @@ export default function PlayChatChrome({
                             )}
                             {rightWingTab === 'settings' && (
                                 <>
-                                    <label className="wing-set-label">Groq API key</label>
-                                    <div className="wing-key-row">
-                                        <input
-                                            type="password"
-                                            className="wing-search"
-                                            placeholder={hasKeyOverride ? '•••• override active' : 'Paste key…'}
-                                            value={groqDraft}
-                                            onChange={(e) => setGroqDraft(e.target.value)}
-                                        />
-                                        <PrimaryButton type="button" className="wing-btn" onClick={submitGroqKey}>
-                                            Apply
-                                        </PrimaryButton>
-                                    </div>
-                                    <GhostButton
-                                        type="button"
-                                        className="wing-linkish"
-                                        onClick={() =>
-                                            fetch(`${API_BASE}/api/session_ui_prefs`, {
-                                                method: 'POST',
-                                                headers: { 'Content-Type': 'application/json' },
-                                                body: JSON.stringify({ groq_api_key: '' }),
-                                            }).then(() => {
-                                                setHasKeyOverride(false);
-                                            })
-                                        }
-                                    >
-                                        Clear override (use .env)
-                                    </GhostButton>
+                                    {onOpenModelSettings ? (
+                                        <GhostButton
+                                            type="button"
+                                            className="wing-linkish wing-inference-open-settings"
+                                            onClick={onOpenModelSettings}
+                                        >
+                                            Open model settings
+                                        </GhostButton>
+                                    ) : null}
+                                    {routingSummary ? (
+                                        <div className="wing-routing-summary" aria-label="Active model routes">
+                                            <div className="wing-subhead">Active routes</div>
+                                            <ul className="wing-routing-list">
+                                                {[
+                                                    ['narrator', 'Narration'],
+                                                    ['intent', 'NPC decisions'],
+                                                    ['referee', 'Referee'],
+                                                ].map(([task, label]) => {
+                                                    const chain = routingSummary[task];
+                                                    const primary = chain?.assignments?.[0];
+                                                    const prov = primary?.provider === 'ollama' ? 'local' : primary?.provider;
+                                                    const line = primary
+                                                        ? `${prov || '?'} · ${primary.model || '?'}`
+                                                        : '—';
+                                                    return (
+                                                        <li key={task} className="wing-routing-row">
+                                                            <span className="wing-routing-task">{label}</span>
+                                                            <span className="wing-routing-model font-mono">{line}</span>
+                                                        </li>
+                                                    );
+                                                })}
+                                            </ul>
+                                        </div>
+                                    ) : (
+                                        <p className="wing-muted">Loading routes…</p>
+                                    )}
 
-                                    <label className="wing-set-label">Model</label>
-                                    <input
-                                        className="wing-search font-mono"
-                                        value={prefs.model || ''}
-                                        onChange={(e) => schedulePush({ model: e.target.value })}
-                                    />
+                                    <div className="wing-subhead wing-subhead--sp">Session sampling</div>
 
                                     <label className="wing-set-label">
-                                        Narration temperature <span className="wing-val">{prefs.narration_temperature}</span>
+                                        Narration temperature{' '}
+                                        <span className="wing-val">{prefsDraft.narration_temperature}</span>
                                     </label>
                                     <input
                                         type="range"
                                         min={0}
                                         max={1.2}
                                         step={0.05}
-                                        value={prefs.narration_temperature ?? 0.35}
-                                        onChange={(e) => schedulePush({ narration_temperature: parseFloat(e.target.value) })}
+                                        value={prefsDraft.narration_temperature ?? 0.35}
+                                        onChange={(e) =>
+                                            patchPrefsDraft({ narration_temperature: parseFloat(e.target.value) })
+                                        }
                                     />
                                     <label className="wing-set-label">
-                                        Decision temperature <span className="wing-val">{prefs.decision_temperature}</span>
+                                        Decision temperature{' '}
+                                        <span className="wing-val">{prefsDraft.decision_temperature}</span>
                                     </label>
                                     <input
                                         type="range"
                                         min={0}
                                         max={0.8}
                                         step={0.05}
-                                        value={prefs.decision_temperature ?? 0.15}
-                                        onChange={(e) => schedulePush({ decision_temperature: parseFloat(e.target.value) })}
+                                        value={prefsDraft.decision_temperature ?? 0.15}
+                                        onChange={(e) =>
+                                            patchPrefsDraft({ decision_temperature: parseFloat(e.target.value) })
+                                        }
                                     />
                                     <label className="wing-set-label">
-                                        Failure-path temperature <span className="wing-val">{prefs.failure_temperature}</span>
+                                        Failure-path temperature{' '}
+                                        <span className="wing-val">{prefsDraft.failure_temperature}</span>
                                     </label>
                                     <input
                                         type="range"
                                         min={0}
                                         max={0.8}
                                         step={0.05}
-                                        value={prefs.failure_temperature ?? 0.25}
-                                        onChange={(e) => schedulePush({ failure_temperature: parseFloat(e.target.value) })}
+                                        value={prefsDraft.failure_temperature ?? 0.25}
+                                        onChange={(e) =>
+                                            patchPrefsDraft({ failure_temperature: parseFloat(e.target.value) })
+                                        }
                                     />
                                     <label className="wing-set-label">
-                                        Top-P <span className="wing-val">{prefs.top_p}</span>
+                                        Top-P <span className="wing-val">{prefsDraft.top_p}</span>
                                     </label>
                                     <input
                                         type="range"
                                         min={0.05}
                                         max={1}
                                         step={0.05}
-                                        value={prefs.top_p ?? 0.95}
-                                        onChange={(e) => schedulePush({ top_p: parseFloat(e.target.value) })}
+                                        value={prefsDraft.top_p ?? 0.95}
+                                        onChange={(e) => patchPrefsDraft({ top_p: parseFloat(e.target.value) })}
                                     />
+                                    <div className="wing-custom-row">
+                                        <GhostButton
+                                            type="button"
+                                            className="wing-custom-apply"
+                                            onClick={applySamplingPrefs}
+                                            disabled={!samplingDirty}
+                                        >
+                                            Apply sampling
+                                        </GhostButton>
+                                    </div>
 
-                                    <div className="wing-subhead wing-subhead--sp">Also in Advanced</div>
-                                    <p className="wing-muted">
-                                        Mode: <strong className="font-mono">{playMode}</strong> · Token economy:{' '}
-                                        <strong className="font-mono">{tokenEconomyPreset}</strong>
-                                    </p>
                                 </>
                             )}
                         </div>

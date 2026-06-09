@@ -1,0 +1,59 @@
+"""Example dialogue reaches narrator and NPC decision prompts."""
+
+from engine.authoring import character_example_dialogue_for_prompt, expand_dialogue_placeholders
+from engine.context import _char_to_narrator_block, build_decision_prompt
+
+
+def test_expand_st_placeholders():
+    out = expand_dialogue_placeholders(
+        '{{char}}: "Yo."\n{{user}}: "Hi."',
+        user="Alice",
+        character_name="Bob",
+    )
+    assert "Bob" in out
+    assert "Alice" in out
+    assert "{{char}}" not in out
+
+
+def test_example_dialogue_in_narrator_block():
+    char = {
+        "name": "Test NPC",
+        "appearance": "Tall.",
+        "mes_example": '{{char}}: "Flat delivery."',
+        "state": {"stats": {"hp": 10, "max_hp": 10, "energy": 10, "max_energy": 10}},
+    }
+    ctx = {
+        "user_character": "player",
+        "characters": [{"name": "player"}, char],
+        "use_inventory": True,
+        "rp_style": "balanced",
+        "state_manager": type("SM", (), {"world_name": "test"})(),
+    }
+    block = _char_to_narrator_block(char, turn_count=0, context=ctx)
+    assert "Example dialogue" in block
+    assert "Flat delivery" in block
+
+
+def test_example_dialogue_in_npc_decision():
+    ctx = {
+        "scene": "Alley",
+        "user_character": "player",
+        "characters": [
+            {
+                "name": "player",
+                "state": {"stats": {"hp": 10, "max_hp": 10}},
+            },
+            {
+                "name": "Rival",
+                "goals": ["Win"],
+                "psychology_and_rp": "Proud",
+                "combat_behavior": "Aggressive",
+                "mes_example": '{{char}}: "You call that a punch?"',
+                "state": {"stats": {"hp": 10, "max_hp": 10}, "relationships": {}},
+            },
+        ],
+        "state_manager": type("SM", (), {"world_name": "test", "config": {}})(),
+    }
+    prompt = build_decision_prompt(ctx, "I swing at Rival")
+    assert "Example dialogue" in prompt
+    assert "You call that a punch" in prompt

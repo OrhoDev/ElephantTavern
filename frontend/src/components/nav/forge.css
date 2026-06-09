@@ -43,7 +43,7 @@
   }
 
   .et-global-nav__tabs .et-btn.et-global-nav__tab--active {
-      color: #FFFAFA;
+      color: var(--text);
   }
 
   .et-global-nav__tabs .et-btn.et-global-nav__forge {
@@ -51,10 +51,10 @@
       min-width: 46px;
       width: 46px;
       height: 46px;
-      border-radius: 50%;
-      border: 1px solid #FFFAFA;
+      border-radius: var(--radius);
+      border: 1px solid var(--border-active);
       background: transparent;
-      color: #FFFAFA;
+      color: var(--text);
   }
 
   .et-global-nav__tab {
@@ -65,7 +65,7 @@
       height: 44px;
       padding: 0;
       border: none;
-      border-radius: var(--radius-lg);
+      border-radius: var(--radius);
       background: transparent;
       color: var(--text-muted);
       cursor: pointer;
@@ -74,7 +74,7 @@
 
   .et-global-nav__tab:hover {
       color: var(--text);
-      background: var(--surface);
+      background: var(--state-hover-bg);
   }
 
   .et-global-nav__tab.et-global-nav__tab--disabled,
@@ -116,7 +116,7 @@
       width: 46px;
       height: 46px;
       padding: 0;
-      border-radius: 50%;
+      border-radius: var(--radius);
       border: 1px solid var(--border-active);
       background: var(--text);
       color: var(--bg);
@@ -126,14 +126,14 @@
 
   .et-global-nav__forge:hover {
       background: var(--surface);
-      border-color: #FFFAFA;
-      color: #FFFAFA;
+      border-color: var(--border-active);
+      color: var(--text);
   }
 
   .et-global-nav__forge--open {
       background: var(--surface);
-      border-color: #FFFAFA;
-      color: #FFFAFA;
+      border-color: var(--border-active);
+      color: var(--text);
   }
 
   .et-forge-menu-wrap {
@@ -150,7 +150,7 @@
       min-width: 12rem;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
+      border-radius: var(--radius);
       font-family: var(--font-ui);
   }
 
@@ -194,7 +194,7 @@
 
   .et-forge-menu__btn:hover {
       background: var(--surface);
-      color: #FFFAFA;
+      color: var(--text);
   }
 
   .app-shell--setup.et-has-global-nav {
@@ -240,14 +240,14 @@
       font-family: var(--font-mono);
       font-size: 0.75rem;
       padding: 0.35rem 0.6rem;
-      border-radius: 6px;
+      border-radius: var(--radius);
       background: rgba(0, 0, 0, 0.45) /* TODO: token */;
-      border: 1px solid rgba(255, 255, 255, 0.1) /* TODO: token */;
+      border: 1px solid var(--border) /* TODO: token */;
       color: rgba(255, 255, 255, 0.65) /* TODO: token */;
       text-transform: lowercase;
   }
 
-  /* Settings (global nav): AdvancedPanel — match play Advanced look + scroll */
+  /* Settings (global nav): AdvancedPanel + ModelSettings — constrained height + inner scroll */
   .app-shell--setup .et-settings-advanced,
   .app-shell--play .et-settings-advanced {
       flex: 1;
@@ -255,16 +255,39 @@
       display: flex;
       flex-direction: column;
       width: 100%;
-    max-height: calc(100vh - var(--nav-height));
-    /* Let shell `::before` ambient show through (was opaque --bg). */
-    background: transparent;
+      max-height: calc(100vh - var(--nav-height));
+      overflow: hidden;
+      /* Let shell `::before` ambient show through (was opaque --bg). */
+      background: transparent;
+  }
+
+  /* Override generic .et-nav-view min-height so flex child can shrink and scroll */
+  .et-settings-advanced.et-nav-view {
+      min-height: 0;
+  }
+
+  .app-shell--setup .et-settings-advanced .et-settings-tabs,
+  .app-shell--play .et-settings-advanced .et-settings-tabs {
+      flex-shrink: 0;
   }
 
   .app-shell--setup .et-settings-advanced .adv-screen,
   .app-shell--play .et-settings-advanced .adv-screen {
       flex: 1;
       min-height: 0;
-    background: transparent;
+      background: transparent;
       border-top: none;
+      overflow: hidden;
+  }
+
+  /* Models & Cost tab — same scroll pattern as .adv-body */
+  .app-shell--setup .et-settings-advanced .et-ms-root,
+  .app-shell--play .et-settings-advanced .et-ms-root {
+      flex: 1;
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding-bottom: 2.5rem;
   }
 

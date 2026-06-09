@@ -1,0 +1,160 @@
+{
+  "format_version": 1,
+  "source_mtime": 1774959873.2172081,
+  "entries": [
+    {
+      "id": "world:physics::bee68071cc",
+      "title": "Physics",
+      "keys": [
+        "physics"
+      ],
+      "content": "1. CURSED ENERGY (CE) DYNAMICS:\n- Generation & Flow: CE originates in the gut/abdomen and flows outward. Sorcerers must manually route it through their circulatory system. Delay in flow creates kinetic vulnerability (Divergent Fist).\n- Output vs. Reserves: 'Capacity' is the total fuel tank. 'Output' is the maximum CE expelled per second. A sorcerer with high capacity but low output cannot deal fatal burst damage.\n- CE Reinforcement: Coating the body in CE exponentially multiplies kinetic durability and physical striking force. If an attack's CE output exceeds the defender's CE reinforcement output, biological damage occurs.\n- Cursed Energy Traits: CE can possess physical properties (e.g., electrical friction, extreme heat, heavy viscosity) that apply unblockable secondary effects during physical contact.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:physics"
+    },
+    {
+      "id": "world:soul::f6ef80c723",
+      "title": "Soul",
+      "keys": [
+        "soul"
+      ],
+      "content": "2. SOUL & BODY ARCHITECTURE:\n- The Blueprint Rule: The soul acts as the architectural blueprint; the physical body shapes itself to match the soul. Modifying the soul's shape forcefully alters the biological flesh.\n- Soul Damage: Attacks that strike the soul bypass all physical CE reinforcement. \n- Healing Constraints: Standard Reverse Cursed Technique (RCT) heals flesh by reading the soul's blueprint. If the soul itself is damaged, standard RCT fails. Healing soul damage requires explicit conscious perception of the soul's contours.\n- Incarnation: When a cursed object (containing a soul) is ingested, the foreign soul overwrites the vessel's body and brain, effectively killing the original host unless consciously suppressed.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:soul"
+    },
+    {
+      "id": "world:vows::baae385c05",
+      "title": "Vows",
+      "keys": [
+        "vows"
+      ],
+      "content": "3. BINDING VOWS (SHIBARI):\n- Self-Imposed Vows: A mathematical equivalent exchange. Sacrificing a parameter (e.g., giving up an escape route, sealing an arm, requiring a chant) multiplies the technique's output, range, or lethality proportionally. \n- Revealing One's Hand: A universal micro-vow. Audibly explaining a technique's mechanics to the target removes the advantage of surprise. In exchange, the technique's CE output and effectiveness are instantly multiplied.\n- Vows with Others: Contracts forged in CE. If broken, the violator suffers catastrophic, unpredictable karmic retribution (loss of abilities, sudden death). Cannot be broken once agreed upon.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:vows"
+    },
+    {
+      "id": "world:advanced_operations::3219bd7bb8",
+      "title": "Advanced Operations",
+      "keys": [
+        "advanced operations"
+      ],
+      "content": "4. ADVANCED CE OPERATIONS:\n- Reverse Cursed Technique (RCT): Negative CE multiplied by Negative CE yields Positive Energy. Processed exclusively in the right prefrontal cortex. Requires exactly double the CE cost of normal techniques. Instantly disintegrates Cursed Spirits on contact.\n- Technique Burnout: Deactivating a Domain Expansion overloads the right prefrontal cortex. The user's Innate Technique becomes completely inaccessible for a temporary cooldown period.\n- Brain Destruction/Restoration: Extremely advanced sorcerers can bypass Technique Burnout by using CE to destroy the burned-out section of their own brain and instantly regrowing it via RCT. Carries a massive risk of sudden brain death.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:advanced_operations"
+    },
+    {
+      "id": "world:barriers::77afca54eb",
+      "title": "Barriers",
+      "keys": [
+        "barriers"
+      ],
+      "content": "5. BARRIER PHYSICS:\n- Domain Expansion: Materializing an innate domain via a CE barrier. Imbues the enclosed space with the innate technique. Applies a strict 'Guaranteed-Hit' parameter to all coordinates inside the barrier.\n- Domain Clashes: When two domains expand simultaneously, the barriers contest the same physical space. The Guaranteed-Hit parameters overlap and mathematically cancel each other out. The victor is determined by 'Domain Refinement' (mastery) and raw CE output. The loser's barrier collapses.\n- External Vulnerability: Domain barriers are universally strong against internal attacks (preventing escape) but structurally weak against external attacks. Striking a domain from the outside can shatter the shell.\n- Anti-Domain (Simple Domain / HWB): Does NOT neutralize the opponent's technique. It neutralizes the domain's BARRIER. By disrupting the barrier, the guaranteed-hit algorithm loses its tracking coordinate, forcing the opponent to aim manually. Against highly refined domains, Simple Domain buys seconds before being overpowered.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:barriers"
+    },
+    {
+      "id": "world:phenomena::21473411a5",
+      "title": "Phenomena",
+      "keys": [
+        "phenomena"
+      ],
+      "content": "6. ANOMALOUS PHENOMENA:\n- Black Flash: A spatial distortion triggered when CE is applied within 0.000001 seconds of a physical kinetic impact. Scales the destructive force to the power of 2.5.\n- The Zone: Landing a Black Flash puts the sorcerer in a state of 120% potential. CE manipulation becomes instinctive rather than manual. Can occasionally rewire the brain's CE pathways, instantly ending Technique Burnout.\n- Heavenly Restriction (Physical): An involuntary congenital Binding Vow. Cursed Energy is reduced to absolute zero (or near-zero). In exchange, the physical body is elevated to supernatural absolute limits, granting passive regeneration, microscopic sensory perception, and total immunity to Domain guaranteed-hits (as the domain targets CE, and zero-CE registers as an inanimate object).",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:phenomena"
+    },
+    {
+      "id": "world:locations::735ef84c52",
+      "title": "Locations",
+      "keys": [
+        "locations"
+      ],
+      "content": "7. METAPHYSICAL AND PHYSICAL LOCATIONS:\n- Jujutsu High (Tokyo/Kyoto): Educational and administrative hubs hidden behind topological barriers.\n- The Star Tombs: Deep subterranean architecture housing Japan's foundational barrier arrays. Tengen's immortality technique continuously evolves — without a merger with an 'Idol', Tengen eventually loses individual identity and becomes a threat to humanity.\n- Jujutsu Headquarters: The administrative core governed by conservative elders. Issues execution orders, controls grade assignments, and operates as the political counterweight to reform efforts.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:locations"
+    }
+  ],
+  "chunks": [
+    {
+      "chunk_id": "world:physics::bee68071cc#0",
+      "parent_entry_id": "world:physics::bee68071cc",
+      "text": "1. CURSED ENERGY (CE) DYNAMICS:\n- Generation & Flow: CE originates in the gut/abdomen and flows outward. Sorcerers must manually route it through their circulatory system. Delay in flow creates kinetic vulnerability (Divergent Fist).\n- Output vs. Reserves: 'Capacity' is the total fuel tank. 'Output' is the maximum CE expelled per second. A sorcerer with high capacity but low output cannot deal fatal burst damage.\n- CE Reinforcement: Coating the body in CE exponentially multiplies kinetic durability and physical striking force. If an attack's CE output exceeds the defender's CE reinforcement output, biological damage occurs.\n- Cursed Energy Traits: CE can possess physical properties (e.g., electrical friction, extreme heat, heavy viscosity) that apply unblockable secondary effects during physical contact.",
+      "token_count": 203
+    },
+    {
+      "chunk_id": "world:soul::f6ef80c723#0",
+      "parent_entry_id": "world:soul::f6ef80c723",
+      "text": "2. SOUL & BODY ARCHITECTURE:\n- The Blueprint Rule: The soul acts as the architectural blueprint; the physical body shapes itself to match the soul. Modifying the soul's shape forcefully alters the biological flesh.\n- Soul Damage: Attacks that strike the soul bypass all physical CE reinforcement. \n- Healing Constraints: Standard Reverse Cursed Technique (RCT) heals flesh by reading the soul's blueprint. If the soul itself is damaged, standard RCT fails. Healing soul damage requires explicit conscious perception of the soul's contours.\n- Incarnation: When a cursed object (containing a soul) is ingested, the foreign soul overwrites the vessel's body and brain, effectively killing the original host unless consciously suppressed.",
+      "token_count": 183
+    },
+    {
+      "chunk_id": "world:vows::baae385c05#0",
+      "parent_entry_id": "world:vows::baae385c05",
+      "text": "3. BINDING VOWS (SHIBARI):\n- Self-Imposed Vows: A mathematical equivalent exchange. Sacrificing a parameter (e.g., giving up an escape route, sealing an arm, requiring a chant) multiplies the technique's output, range, or lethality proportionally. \n- Revealing One's Hand: A universal micro-vow. Audibly explaining a technique's mechanics to the target removes the advantage of surprise. In exchange, the technique's CE output and effectiveness are instantly multiplied.\n- Vows with Others: Contracts forged in CE. If broken, the violator suffers catastrophic, unpredictable karmic retribution (loss of abilities, sudden death). Cannot be broken once agreed upon.",
+      "token_count": 165
+    },
+    {
+      "chunk_id": "world:advanced_operations::3219bd7bb8#0",
+      "parent_entry_id": "world:advanced_operations::3219bd7bb8",
+      "text": "4. ADVANCED CE OPERATIONS:\n- Reverse Cursed Technique (RCT): Negative CE multiplied by Negative CE yields Positive Energy. Processed exclusively in the right prefrontal cortex. Requires exactly double the CE cost of normal techniques. Instantly disintegrates Cursed Spirits on contact.\n- Technique Burnout: Deactivating a Domain Expansion overloads the right prefrontal cortex. The user's Innate Technique becomes completely inaccessible for a temporary cooldown period.\n- Brain Destruction/Restoration: Extremely advanced sorcerers can bypass Technique Burnout by using CE to destroy the burned-out section of their own brain and instantly regrowing it via RCT. Carries a massive risk of sudden brain death.",
+      "token_count": 177
+    },
+    {
+      "chunk_id": "world:barriers::77afca54eb#0",
+      "parent_entry_id": "world:barriers::77afca54eb",
+      "text": "5. BARRIER PHYSICS:\n- Domain Expansion: Materializing an innate domain via a CE barrier. Imbues the enclosed space with the innate technique. Applies a strict 'Guaranteed-Hit' parameter to all coordinates inside the barrier.\n- Domain Clashes: When two domains expand simultaneously, the barriers contest the same physical space. The Guaranteed-Hit parameters overlap and mathematically cancel each other out. The victor is determined by 'Domain Refinement' (mastery) and raw CE output. The loser's barrier collapses.\n- External Vulnerability: Domain barriers are universally strong against internal attacks (preventing escape) but structurally weak against external attacks. Striking a domain from the outside can shatter the shell.\n- Anti-Domain (Simple Domain / HWB): Does NOT neutralize the opponent's technique. It neutralizes the domain's BARRIER. By disrupting the barrier, the guaranteed-hit algorithm loses its tracking coordinate, forcing the opponent to aim manually. Against highly refined domains, Simple Domain buys seconds before being overpowered.",
+      "token_count": 265
+    },
+    {
+      "chunk_id": "world:phenomena::21473411a5#0",
+      "parent_entry_id": "world:phenomena::21473411a5",
+      "text": "6. ANOMALOUS PHENOMENA:\n- Black Flash: A spatial distortion triggered when CE is applied within 0.000001 seconds of a physical kinetic impact. Scales the destructive force to the power of 2.5.\n- The Zone: Landing a Black Flash puts the sorcerer in a state of 120% potential. CE manipulation becomes instinctive rather than manual. Can occasionally rewire the brain's CE pathways, instantly ending Technique Burnout.\n- Heavenly Restriction (Physical): An involuntary congenital Binding Vow. Cursed Energy is reduced to absolute zero (or near-zero). In exchange, the physical body is elevated to supernatural absolute limits, granting passive regeneration, microscopic sensory perception, and total immunity to Domain guaranteed-hits (as the domain targets CE, and zero-CE registers as an inanimate object).",
+      "token_count": 201
+    },
+    {
+      "chunk_id": "world:locations::735ef84c52#0",
+      "parent_entry_id": "world:locations::735ef84c52",
+      "text": "7. METAPHYSICAL AND PHYSICAL LOCATIONS:\n- Jujutsu High (Tokyo/Kyoto): Educational and administrative hubs hidden behind topological barriers.\n- The Star Tombs: Deep subterranean architecture housing Japan's foundational barrier arrays. Tengen's immortality technique continuously evolves — without a merger with an 'Idol', Tengen eventually loses individual identity and becomes a threat to humanity.\n- Jujutsu Headquarters: The administrative core governed by conservative elders. Issues execution orders, controls grade assignments, and operates as the political counterweight to reform efforts.",
+      "token_count": 149
+    }
+  ],
+  "adjacency": {
+    "world:physics::bee68071cc": [],
+    "world:soul::f6ef80c723": [],
+    "world:vows::baae385c05": [],
+    "world:advanced_operations::3219bd7bb8": [],
+    "world:barriers::77afca54eb": [
+      {
+        "target_id": "world:physics::bee68071cc",
+        "weight": 1.0
+      }
+    ],
+    "world:phenomena::21473411a5": [],
+    "world:locations::735ef84c52": [
+      {
+        "target_id": "world:barriers::77afca54eb",
+        "weight": 1.0
+      }
+    ]
+  }
+}

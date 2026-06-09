@@ -3,7 +3,7 @@ import { buildMemoryFacts } from '../../utils/memoryFacts';
 
 /**
  * Right drawer: chat-first — story search + grounded context facts only.
- * Events, techniques, export, and raw diagnostics live in Advanced.
+ * Events and techniques live in the play timeline drawer.
  */
 export default function HistoryPanel({
     isOpen,
@@ -141,10 +141,8 @@ export default function HistoryPanel({
             <div className="rp-inner">
                 <div className="rp-header">
                     <span className="rp-title">{dialogueOnly ? 'History' : 'Story & memory'}</span>
-                    <span className="rp-sub">
-                        {dialogueOnly
-                            ? 'Search this timeline’s turns'
-                            : 'Search the thread · peek what the world remembers'}
+                    <span className="rp-sub et-caption">
+                        {dialogueOnly ? 'Search turns' : 'Search story or context'}
                     </span>
                 </div>
 
@@ -181,12 +179,11 @@ export default function HistoryPanel({
                 <div className="hp-results">
                     {effectiveTab === 'context' && (
                         <>
-                            <div className="ctx-rail-hint ctx-rail-hint--soft">
-                                Hover a fact with a turn number to jump there in the main view. Pin or dismiss is
-                                saved per session (UI).
+                            <div className="ctx-rail-hint ctx-rail-hint--soft et-hint">
+                                Hover to jump · pin or dismiss per session
                             </div>
                             {visibleFacts.length === 0 && (
-                                <div className="hp-empty">Nothing here yet — keep playing.</div>
+                                <div className="hp-empty">Nothing here yet.</div>
                             )}
                             {visibleFacts
                                 .filter((f) => !query.trim() || f.label.toLowerCase().includes(query.toLowerCase()))

@@ -3,7 +3,9 @@ import Panel from './panels/Panel';
 import PortraitUnit from './panels/PortraitUnit';
 import UserAction from './panels/UserAction';
 import PlayMessagePencil from './play/PlayMessagePencil';
+import TurnTimelineActions from './play/TurnTimelineActions';
 import { parseNarration } from '../utils/parser';
+import { resolveUserDisplayName } from '../utils/userDisplayName';
 
 export default function MangaPage({
     turn,
@@ -12,10 +14,14 @@ export default function MangaPage({
     portraitMap,
     portraitUrlForSpeaker,
     userChar,
+    userCharLabel = '',
     startChapter,
     characters = [],
     isLatestTurn = false,
     messageEdit = null,
+    onRewindTurn,
+    onBranchTurn,
+    timelineDisabled,
 }) {
     if (turn.isError) return (
         <div className="manga-page asl">
@@ -56,6 +62,8 @@ export default function MangaPage({
         rawPanels = parseNarration(turn.narration || turn.text || '');
     }
 
+    const userDisplayName = resolveUserDisplayName(userChar, characters, userCharLabel);
+
     const wu = (turn.world_update || '').trim();
     if (wu && wu.toLowerCase() !== 'none.' && wu !== '') rawPanels.push({ type: 'world_update', text: wu });
 
@@ -75,9 +83,17 @@ export default function MangaPage({
                     <span className="pg-ch">CH.{chN}</span>
                     {currentChName && <span className="pg-ch-name">: {currentChName}</span>}
                 </div>
-                <div className="header-right">
+                <div className="header-right" style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
                     <span className="pg-s">{scene}</span>
                     <span className="pg-n">{String(idx + 1).padStart(2, '0')}</span>
+                    {(onRewindTurn || onBranchTurn) ? (
+                        <TurnTimelineActions
+                            turnNo={turn?.turn ?? turn?.turn_count ?? idx + 1}
+                            disabled={timelineDisabled}
+                            onRewind={onRewindTurn}
+                            onBranch={onBranchTurn}
+                        />
+                    ) : null}
                 </div>
             </div>
             <div className="page-rule" />
@@ -85,7 +101,7 @@ export default function MangaPage({
             <div className="manga-canvas">
                 {userActionText && (
                     <div className="manga-user-block">
-                        <UserAction text={userActionText} userName={userChar} />
+                        <UserAction text={userActionText} userName={userDisplayName} />
                         {isLatestTurn && messageEdit ? (
                             <PlayMessagePencil
                                 role="user"

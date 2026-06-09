@@ -10,7 +10,7 @@ const GhostButton = forwardRef(function GhostButton(
             type={type}
             disabled={disabled}
             className={`et-btn et-btn--ghost et-type-btn ${className}`.trim()}
-            style={{ ...style, opacity: disabled ? 0.5 : 1 }}
+            style={style}
             onClick={disabled ? undefined : onClick}
             {...rest}
         >

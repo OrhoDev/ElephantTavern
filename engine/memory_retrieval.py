@@ -120,8 +120,9 @@ def get_embedding(text: str) -> list[float] | None:
     Never raises. Never blocks more than OLLAMA_EMBED_TIMEOUT seconds.
     """
     try:
+        from engine.keys import ollama_url
         resp = httpx.post(
-            OLLAMA_EMBED_URL,
+            ollama_url("/api/embeddings"),
             json={"model": OLLAMA_EMBED_MODEL, "prompt": text},
             timeout=OLLAMA_EMBED_TIMEOUT,
         )
@@ -375,10 +376,15 @@ def retrieve_memory_context(
     active_entity_names: list[str] | None = None,
     limit_per_source: int = 3,
     total_limit: int = 5,
+    include_graph: bool = True,
 ) -> list[dict]:
     """
     Hybrid retrieval: semantic (if available) + BM25 + graph relations.
     Semantic results ranked first; BM25 fills remaining slots; graph appended last.
+
+    Pass `include_graph=False` when the caller already injects an authoritative
+    relations block (e.g. `[3] ACTIVE RELATIONS` in the narrator prompt) to
+    avoid duplicating the same edges in `<memory_context>`.
     """
     results: list[dict] = []
     seen_ids: set = set()
@@ -401,7 +407,7 @@ def retrieve_memory_context(
 
     # Graph relations for active entities
     # (graph results use string IDs, not integer rowids, so no collision with seen_ids)
-    if active_entity_names:
+    if include_graph and active_entity_names:
         for entity_name in active_entity_names[:2]:
             graph = query_relations_graph(subject_name=entity_name, limit=2)
             for r in graph:

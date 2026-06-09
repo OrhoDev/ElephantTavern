@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import GhostButton from '../ui/GhostButton';
 import PrimaryButton from '../ui/PrimaryButton';
+import { Icons } from '../ui/Icons';
 
 /** Inline HARD RULES editor for a world slug or character display name (resolves via /api/rules/lookup). */
 export default function LibraryRulesSection({ apiBase, title = 'Rules', scope, scopeKey }) {
@@ -105,8 +106,7 @@ export default function LibraryRulesSection({ apiBase, title = 'Rules', scope, s
             <div className="et-library-rules__hr" />
             {scopeId == null ? (
                 <p className="wing-muted et-library-rules__hint">
-                    No memory entity for “{String(scopeKey)}” yet. Run a short session in this world once so the rule
-                    layer can attach — or open Studio and save the world/character card.
+                    No entity for “{String(scopeKey)}” yet — play one turn or save in Studio.
                 </p>
             ) : (
                 <>
@@ -137,14 +137,15 @@ export default function LibraryRulesSection({ apiBase, title = 'Rules', scope, s
                                     <div className="et-library-rules__row-actions">
                                         <GhostButton
                                             type="button"
-                                            className="et-library-rules__icon-btn"
+                                            className="et-library-rules__icon-btn et-btn--icon"
                                             onClick={() => {
                                                 setEditingId(r.id);
                                                 setEditText(r.rule_text || '');
                                             }}
                                             title="Edit"
+                                            aria-label="Edit rule"
                                         >
-                                            Edit
+                                            <Icons.Edit className="w-3.5 h-3.5" aria-hidden />
                                         </GhostButton>
                                         <GhostButton
                                             type="button"

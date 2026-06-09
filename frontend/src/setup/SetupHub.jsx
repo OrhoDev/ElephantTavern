@@ -1,3 +1,4 @@
+import AppLogo from '../components/ui/AppLogo';
 import GhostButton from '../components/ui/GhostButton';
 
 export default function SetupHub({
@@ -11,7 +12,10 @@ export default function SetupHub({
     return (
         <div className="setup-wrap">
             <div className="setup-card setup-card--hub">
-                <h1>ElephantTavern</h1>
+                <div className="setup-card__brand">
+                    <AppLogo size={56} />
+                    <h1>ElephantTavern</h1>
+                </div>
 
                 {degradedHealthMessage ? (
                     <div className="setup-health-banner" role="status">
@@ -28,22 +32,19 @@ export default function SetupHub({
 
                 {isDemoMode && (
                     <div className="setup-demo-banner">
-                        Backend unreachable — demo roster only. Start the API to use your worlds.
+                        Backend offline. Demo roster only. Start the API to use your worlds.
                     </div>
                 )}
 
                 <nav className="setup-hub-grid">
                     <GhostButton type="button" className="setup-hub-tile" onClick={onNewRun}>
                         <span className="setup-hub-tile__title">New run</span>
-                        <span className="setup-hub-tile__desc">World, character, scene</span>
                     </GhostButton>
                     <GhostButton type="button" className="setup-hub-tile" onClick={onWorldBuilder}>
                         <span className="setup-hub-tile__title">Studio</span>
-                        <span className="setup-hub-tile__desc">Worlds, characters, techniques</span>
                     </GhostButton>
                     <GhostButton type="button" className="setup-hub-tile" onClick={onSessions}>
                         <span className="setup-hub-tile__title">Saved sessions</span>
-                        <span className="setup-hub-tile__desc">Load, export, import</span>
                     </GhostButton>
                 </nav>
             </div>
