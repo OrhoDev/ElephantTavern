@@ -171,6 +171,7 @@ export default function PlayChatChrome({
     turnCount,
     patchCharacter,
     directStatEdit,
+    setDirectStatEdit,
     fontMode,
     setFontMode,
     viewMode,
@@ -433,6 +434,16 @@ export default function PlayChatChrome({
         const keys = ['narration_temperature', 'decision_temperature', 'failure_temperature', 'top_p'];
         return keys.some((k) => Number(prefsDraft[k]) !== Number(prefsSaved[k]));
     }, [prefsDraft, prefsSaved]);
+
+    const toggleDirectOverrides = useCallback(() => {
+        const next = !directStatEdit;
+        try {
+            localStorage.setItem('ET_ADV_DIRECT_STATS', next ? '1' : '0');
+        } catch {
+            // ignore localStorage failures
+        }
+        setDirectStatEdit?.(next);
+    }, [directStatEdit, setDirectStatEdit]);
 
     const patchPrefsDraft = useCallback((patch) => {
         setPrefsDraft((prev) => ({ ...prev, ...patch }));
@@ -931,6 +942,39 @@ export default function PlayChatChrome({
                                         sessionPrefs={sessionPrefs}
                                         placement="footer"
                                     />
+                                    <div className="wing-subhead wing-subhead--sp">State overrides</div>
+                                    <div className="wing-routing-summary" aria-label="State override controls">
+                                        <div className="wing-routing-row">
+                                            <span className="wing-routing-task">Direct stat editing</span>
+                                            <span className="wing-routing-model font-mono">
+                                                {directStatEdit ? 'ENABLED' : 'DISABLED'}
+                                            </span>
+                                        </div>
+                                        <div className="wing-routing-row" style={{ marginTop: 8 }}>
+                                            <GhostButton
+                                                type="button"
+                                                className="wing-linkish"
+                                                onClick={toggleDirectOverrides}
+                                            >
+                                                {directStatEdit ? 'Disable direct overrides' : 'Enable direct overrides'}
+                                            </GhostButton>
+                                        </div>
+                                        <div className="wing-routing-row" style={{ marginTop: 4 }}>
+                                            <GhostButton
+                                                type="button"
+                                                className="wing-linkish"
+                                                onClick={() => {
+                                                    setRightWingTab('memory');
+                                                    setRightWingOpen(true);
+                                                }}
+                                            >
+                                                Open diagnostics + analyst reverts
+                                            </GhostButton>
+                                        </div>
+                                        <p className="wing-muted" style={{ marginTop: 8 }}>
+                                            Use this before sending your next message whenever extracted state looks wrong.
+                                        </p>
+                                    </div>
                                 </>
                             )}
                             {rightWingTab === 'memory' && (

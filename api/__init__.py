@@ -1,19 +1,21 @@
 from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException, File, Form, UploadFile, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from typing import Any, Dict, Optional, Union
 from datetime import datetime
 from pathlib import Path
+import asyncio
 import copy
 import os
 import sys
 import json
 import re
 import random
+import threading
 import time
 import traceback
 
@@ -55,6 +57,15 @@ from engine.timeline_ops import (
 from engine.session_store import replace_session_turn_index
 from engine.chat import process_turn
 from engine.universe_manager import sync_character_progression, record_global_event, get_universe_state
+from api.init_runtime import (
+    _default_session_label_for_init,
+    _derive_bootstrap_messages,
+    _ensure_runtime_user_character,
+    _inject_persona_bootstrap,
+    _inject_runtime_npc_character,
+    _resolve_runtime_character_token,
+    _world_label_for_session,
+)
 from engine import authoring as world_authoring
 from engine import authoring as world_authoring
 
@@ -441,6 +452,7 @@ class InitRequest(BaseModel):
 
 class TurnRequest(BaseModel):
     user_input: str
+    stream: bool = False
 
 
 class TurnRegenerateRequest(BaseModel):
@@ -1084,371 +1096,6 @@ def park_game():
     sid = _autosave_game_session_turn_log()
     GAME_SESSION.clear()
     return {"status": "parked", "session_id": sid}
-
-
-def _inject_persona_bootstrap(context: Dict[str, Any], persona: Dict[str, Any]) -> None:
-    """Persist persona facts into typed memory stores at session start."""
-    sid = str(context.get("memory_session_id") or "").strip()
-    if not sid:
-        return
-    turn_number = int(context.get("turn_count") or 0)
-    name = str(persona.get("name") or "").strip()
-    background = str(persona.get("background") or "").strip()
-    personality = str(persona.get("personality") or "").strip()
-    appearance = str(persona.get("appearance") or "").strip()
-    keywords = "source:persona"
-    try:
-        from engine.memory_store import insert_episodic, insert_semantic
-    except Exception:
-        return
-
-    semantic_rows = [
-        ("User", "name", name),
-        ("User", "background", background),
-        ("User", "personality", personality),
-        ("User", "appearance", appearance),
-    ]
-    for subj, pred, obj in semantic_rows:
-        if not obj:
-            continue
-        try:
-            insert_semantic(sid, subj, pred, obj, turn_number, keywords=keywords)
-        except Exception as ex:
-            print(f"[persona] semantic bootstrap skipped: {ex}")
-
-    if name:
-        bg_sentence = background.split(".", 1)[0].strip()
-        if bg_sentence and not bg_sentence.endswith("."):
-            bg_sentence = f"{bg_sentence}."
-        note = f"Session started with persona: {name}."
-        if bg_sentence:
-            note = f"{note} {bg_sentence}"
-        try:
-            insert_episodic(sid, note, turn_number, keywords=keywords)
-        except Exception as ex:
-            print(f"[persona] episodic bootstrap skipped: {ex}")
-
-
-def _inject_persona_bootstrap(context: Dict[str, Any], persona: Dict[str, Any]) -> None:
-    """Persist persona facts into typed memory stores at session start."""
-    sid = str(context.get("memory_session_id") or "").strip()
-    if not sid:
-        return
-    turn_number = int(context.get("turn_count") or 0)
-    name = str(persona.get("name") or "").strip()
-    background = str(persona.get("background") or "").strip()
-    personality = str(persona.get("personality") or "").strip()
-    appearance = str(persona.get("appearance") or "").strip()
-    keywords = "source:persona"
-    try:
-        from engine.memory_store import insert_episodic, insert_semantic
-    except Exception:
-        return
-
-    semantic_rows = [
-        ("User", "name", name),
-        ("User", "background", background),
-        ("User", "personality", personality),
-        ("User", "appearance", appearance),
-    ]
-    for subj, pred, obj in semantic_rows:
-        if not obj:
-            continue
-        try:
-            insert_semantic(sid, subj, pred, obj, turn_number, keywords=keywords)
-        except Exception as ex:
-            print(f"[persona] semantic bootstrap skipped: {ex}")
-
-    if name:
-        bg_sentence = background.split(".", 1)[0].strip()
-        if bg_sentence and not bg_sentence.endswith("."):
-            bg_sentence = f"{bg_sentence}."
-        note = f"Session started with persona: {name}."
-        if bg_sentence:
-            note = f"{note} {bg_sentence}"
-        try:
-            insert_episodic(sid, note, turn_number, keywords=keywords)
-        except Exception as ex:
-            print(f"[persona] episodic bootstrap skipped: {ex}")
-
-
-def _runtime_char_record_ready(ch: Any) -> bool:
-    """True when a character dict has real card data (not a worlds/*/characters.json stub)."""
-    if not isinstance(ch, dict) or not ch:
-        return False
-    return bool(
-        str(ch.get("name") or "").strip()
-        or str(ch.get("character_id") or "").strip()
-        or str(ch.get("char_key") or "").strip()
-        or ch.get("state")
-        or ch.get("appearance")
-        or ch.get("combat_profile")
-        or ch.get("base_techniques")
-    )
-
-
-def _materialize_character_from_library(state: StateManager, token: str) -> Optional[Dict[str, Any]]:
-    """Load a full card from library/characters.json and seed runtime state."""
-    t = str(token or "").strip().lower()
-    if not t:
-        return None
-    try:
-        from engine.studio.library_manager import load_character
-
-        world = str(getattr(state, "world_name", "") or "").strip().lower()
-        loaded = load_character(world, t) or load_character("standalone", t)
-    except Exception:
-        return None
-    if not isinstance(loaded, dict) or not loaded:
-        return None
-    seeded = dict(loaded)
-    cid = str(seeded.get("character_id") or seeded.get("char_key") or t).strip().lower()
-    seeded["character_id"] = cid
-    seeded.setdefault("char_key", cid)
-    if not str(seeded.get("name") or "").strip():
-        seeded["name"] = t.replace("_", " ").title()
-    state.characters[cid] = seeded
-    hydrated = state.get_character(cid)
-    return hydrated if _runtime_char_record_ready(hydrated) else seeded
-
-
-def _ensure_runtime_user_character(
-    state: StateManager,
-    active_chars: List[Dict[str, Any]],
-    user_character_id: str,
-    persona_character: Optional[Dict[str, Any]] = None,
-) -> None:
-    """
-    Guarantee the player character exists in runtime roster/context.
-    Fixes sessions where user_character is a persona id not present in world stubs.
-    """
-    user_id = str(user_character_id or "").strip().lower()
-    if not user_id:
-        return
-
-    user_char_data = _resolve_runtime_character_token(state, user_id)
-    if user_char_data is None and isinstance(persona_character, dict):
-        # Inject persona into runtime state map so state.get_character can initialize
-        # stats/cooldowns/inventory with world config rules.
-        seeded = dict(persona_character)
-        if not str(seeded.get("name") or "").strip():
-            seeded["name"] = user_id.replace("_", " ").title()
-        seeded["character_id"] = user_id
-        state.characters[user_id] = seeded
-        user_char_data = state.get_character(user_id)
-
-    if user_char_data is not None and user_char_data not in active_chars:
-        active_chars.append(user_char_data)
-
-
-def _resolve_runtime_character_token(state: StateManager, token: str) -> Optional[Dict[str, Any]]:
-    """
-    Resolve a character from any common token form:
-    - canonical key / character_id / char_key
-    - exact display name
-    - loose contains match
-    Worlds like jjk keep empty {} stubs in characters.json; those must hydrate from library.
-    """
-    t = str(token or "").strip().lower()
-    if not t:
-        return None
-
-    lib_char = _materialize_character_from_library(state, t)
-    if lib_char is not None:
-        return lib_char
-
-    ch = state.get_character(t)
-    if _runtime_char_record_ready(ch):
-        return ch
-
-    chars = getattr(state, "characters", {}) or {}
-    for k, v in chars.items():
-        if not isinstance(v, dict):
-            continue
-        cid = str(v.get("character_id") or v.get("char_key") or "").strip().lower()
-        nm = str(v.get("name") or "").strip().lower()
-        rk = str(k or "").strip().lower()
-        if t in {cid, nm, rk}:
-            resolved = state.get_character(rk)
-            if _runtime_char_record_ready(resolved):
-                return resolved
-            return _materialize_character_from_library(state, rk)
-    for k, v in chars.items():
-        if not isinstance(v, dict):
-            continue
-        cid = str(v.get("character_id") or v.get("char_key") or "").strip().lower()
-        nm = str(v.get("name") or "").strip().lower()
-        rk = str(k or "").strip().lower()
-        if (cid and t in cid) or (nm and t in nm):
-            resolved = state.get_character(rk)
-            if _runtime_char_record_ready(resolved):
-                return resolved
-            return _materialize_character_from_library(state, rk)
-    return None
-
-
-def _inject_runtime_npc_character(
-    state: StateManager,
-    active_chars: List[Dict[str, Any]],
-    npc_id: str,
-    npc_character: Optional[Dict[str, Any]] = None,
-) -> None:
-    """Ensure direct-message target exists as an active NPC in runtime roster."""
-    nid = str(npc_id or "").strip().lower()
-    if not nid:
-        return
-    npc_data = _resolve_runtime_character_token(state, nid)
-    if npc_data is None and isinstance(npc_character, dict):
-        seeded = dict(npc_character)
-        if not str(seeded.get("name") or "").strip():
-            seeded["name"] = nid.replace("_", " ").title()
-        seeded["character_id"] = nid
-        state.characters[nid] = seeded
-        npc_data = state.get_character(nid)
-        if npc_data is None:
-            # Last-resort runtime fallback: bypass StateManager lookup and attach directly.
-            seeded.setdefault("state", {})
-            seeded["state"].setdefault("stats", {"hp": 100, "max_hp": 100, "energy": 100, "max_energy": 100})
-            seeded["state"].setdefault("cooldowns", {})
-            npc_data = seeded
-    if npc_data is not None and npc_data not in active_chars:
-        active_chars.append(npc_data)
-
-
-def _inject_runtime_npc_character(
-    state: StateManager,
-    active_chars: List[Dict[str, Any]],
-    npc_id: str,
-    npc_character: Optional[Dict[str, Any]] = None,
-) -> None:
-    """Ensure direct-message target exists as an active NPC in runtime roster."""
-    nid = str(npc_id or "").strip().lower()
-    if not nid:
-        return
-    npc_data = state.get_character(nid)
-    if npc_data is None and isinstance(npc_character, dict):
-        seeded = dict(npc_character)
-        if not str(seeded.get("name") or "").strip():
-            seeded["name"] = nid.replace("_", " ").title()
-        seeded["character_id"] = nid
-        state.characters[nid] = seeded
-        npc_data = state.get_character(nid)
-        if npc_data is None:
-            # Last-resort runtime fallback: bypass StateManager lookup and attach directly.
-            seeded.setdefault("state", {})
-            seeded["state"].setdefault("stats", {"hp": 100, "max_hp": 100, "energy": 100, "max_energy": 100})
-            seeded["state"].setdefault("cooldowns", {})
-            npc_data = seeded
-    if npc_data and npc_data not in active_chars:
-        active_chars.append(npc_data)
-
-
-def _derive_bootstrap_messages(
-    *,
-    state: StateManager,
-    standalone_mode: bool,
-    is_character_dm: bool,
-    target_seed: Optional[Dict[str, Any]],
-    user_display_name: str = "",
-) -> Dict[str, str]:
-    """
-    Compute optional startup messages shown before the first user action.
-    - world intro_message: world.json top-level key
-    - character first message: first_message / first_mes ({{user}}/{{char}} expanded)
-    """
-    from engine.authoring import expand_dialogue_placeholders
-
-    out = {"world_intro": "", "character_first_message": "", "character_first_speaker": ""}
-    try:
-        if not standalone_mode:
-            wr = getattr(state, "world_rules", {}) or {}
-            wi = str(wr.get("intro_message") or "").strip()
-            if wi:
-                out["world_intro"] = wi
-    except Exception:
-        pass
-
-    if is_character_dm and isinstance(target_seed, dict):
-        first = str(target_seed.get("first_message") or target_seed.get("first_mes") or "").strip()
-        if first:
-            char_name = str(
-                target_seed.get("name") or target_seed.get("character_id") or "Character"
-            ).strip()
-            user_name = str(user_display_name or "").strip() or "the user"
-            world_slug = str(getattr(state, "world_name", "") or "").strip()
-            first = expand_dialogue_placeholders(
-                first,
-                user=user_name,
-                character_name=char_name,
-                world=world_slug,
-            )
-            out["character_first_message"] = first
-            out["character_first_speaker"] = char_name or "Character"
-    return out
-
-
-def _world_label_for_session(state: Any, world_slug: str) -> str:
-    """Short world label for saved session titles (e.g. jjk → JJK)."""
-    slug = str(world_slug or "").strip().lower()
-    if not slug or slug == "standalone":
-        return "Standalone"
-    cfg = getattr(state, "config", None) or {}
-    if isinstance(cfg, dict):
-        long_name = str(cfg.get("world_name") or "").strip()
-    else:
-        long_name = ""
-    if slug == "jjk":
-        return "JJK"
-    if long_name:
-        return long_name
-    if len(slug) <= 6:
-        return slug.upper()
-    return slug.replace("_", " ").title()
-
-
-def _character_display_name(active_chars: list, token: str) -> str:
-    """Resolve roster id/slug to the character's display name."""
-    t = str(token or "").strip().lower()
-    if not t:
-        return "Character"
-    for c in active_chars or []:
-        if not isinstance(c, dict):
-            continue
-        cid = str(c.get("character_id") or c.get("char_key") or "").strip().lower()
-        nm = str(c.get("name") or "").strip()
-        if cid and cid == t:
-            return nm or t.replace("_", " ").title()
-        if nm and nm.lower() == t:
-            return nm
-    return t.replace("_", " ").title()
-
-
-def _default_session_label_for_init(
-    req: "InitRequest",
-    active_chars: list,
-    *,
-    is_character_dm: bool,
-    target_seed: Optional[dict],
-    target_char_id: str,
-) -> str:
-    custom = (req.session_label or "").strip()
-    if custom:
-        return custom
-    if is_character_dm:
-        if isinstance(target_seed, dict):
-            nm = str(target_seed.get("name") or "").strip()
-            if nm:
-                return nm
-        return _character_display_name(active_chars, target_char_id)
-    pc = _character_display_name(active_chars, req.user_character)
-    world_slug = str(req.world or "").strip().lower() or "standalone"
-    try:
-        from engine.state_manager import StateManager
-
-        wl = _world_label_for_session(StateManager(world_slug), world_slug)
-    except Exception:
-        wl = _world_label_for_session(None, world_slug)
-    return f"{wl}: {pc}"
 
 
 @app.post("/api/init")
@@ -2996,37 +2643,36 @@ def post_session_play_prefs(body: SessionPlayPrefsBody):
     }
 
 
-@app.post("/api/turn")
-async def play_turn(req: TurnRequest):
-    if "context" not in GAME_SESSION:
-        raise HTTPException(status_code=400, detail="Game not initialized")
+def _enrich_turn_payload(payload: Dict[str, Any], sid: Optional[str] = None) -> Dict[str, Any]:
+    ctx = GAME_SESSION["context"]
+    payload["chrono"] = copy.deepcopy(ctx.get("chrono") or {})
+    payload["session_prefs"] = copy.deepcopy(ctx.get("session_prefs") or _default_session_prefs())
+    payload["scene"] = ctx.get("scene", payload.get("scene", ""))
+    payload["turn_count"] = ctx.get("turn_count", payload.get("turn", 0))
+    if sid:
+        payload["session_id"] = sid
+    return payload
 
-    if GAME_SESSION.get("studio_dirty"):
-        try:
-            from engine.studio.world_authoring import reload_game_session_state_from_disk
 
-            reload_game_session_state_from_disk(GAME_SESSION)
-        except Exception as ex:
-            print(f"[studio] reload after disk edit failed: {ex}")
+def _persist_turn_from_data(
+    user_input: str,
+    turn_data: Dict[str, Any],
+    pre_turn_context: Dict[str, Any],
+) -> Dict[str, Any]:
+    deferred_payload = None
+    diagnostics = turn_data.get("diagnostics")
+    if isinstance(diagnostics, dict):
+        deferred_payload = copy.deepcopy(diagnostics.pop("_deferred_analyst_payload", None))
 
-    _sync_ui_prefs_into_context()
-    pre_turn_context = _context_for_runtime_snapshot(GAME_SESSION["context"])
-    
-    from engine.pipeline import TurnPipeline
-    pipeline = TurnPipeline(req.user_input, GAME_SESSION["context"])
-    turn_data = await pipeline.run()
-    
-    # Update global API status
     if "api_status" in turn_data:
         GLOBAL_STATUS["groq"] = turn_data["api_status"]
-
     if "error" in turn_data:
-        return {"error": turn_data["error"]}
-    
+        return {"error": turn_data["error"], "diagnostics": turn_data.get("diagnostics")}
+
     command_mode = bool((turn_data.get("diagnostics") or {}).get("command_mode"))
     turn_entry = {
         "turn": GAME_SESSION["context"].get("turn_count", 0),
-        "user_input": req.user_input,
+        "user_input": user_input,
         "scene": turn_data.get("scene", ""),
         "timestamp": datetime.now().isoformat(),
     }
@@ -3045,7 +2691,7 @@ async def play_turn(req: TurnRequest):
         _sync_turn_entry_active_fields(turn_entry)
         runtime_snapshot = _build_runtime_snapshot(
             turn_no=int(turn_entry.get("turn") or 0),
-            user_input=req.user_input,
+            user_input=user_input,
             pre_context=pre_turn_context,
             draft_contexts=[_context_for_runtime_snapshot(GAME_SESSION["context"])],
             degraded=False,
@@ -3053,17 +2699,142 @@ async def play_turn(req: TurnRequest):
         turn_entry["_runtime"] = _clone_runtime_dict(runtime_snapshot)
         GAME_SESSION["latest_turn_runtime"] = runtime_snapshot
     GAME_SESSION.setdefault("turn_log", []).append(turn_entry)
-    
+
     sid = _autosave_game_session_turn_log()
     payload = _public_turn_payload(turn_entry)
-    ctx = GAME_SESSION["context"]
-    payload["chrono"] = copy.deepcopy(ctx.get("chrono") or {})
-    payload["session_prefs"] = copy.deepcopy(ctx.get("session_prefs") or _default_session_prefs())
-    payload["scene"] = ctx.get("scene", payload.get("scene", ""))
-    payload["turn_count"] = ctx.get("turn_count", payload.get("turn", 0))
-    if sid:
-        payload["session_id"] = sid
+    payload = _enrich_turn_payload(payload, sid)
+    if deferred_payload:
+        _launch_deferred_analyst(
+            deferred_payload=deferred_payload,
+            context_snapshot=_deepcopy_context(GAME_SESSION["context"]),
+            turn_no=int(payload.get("turn") or payload.get("turn_count") or 0),
+        )
     return payload
+
+
+def _launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: Dict[str, Any], turn_no: int) -> None:
+    def _worker():
+        try:
+            from engine.analyst import execute_analyst_pipeline
+            from engine.agenda_manager import tick_agendas
+            from engine.llm_router import ask_sync as _llm_ask_sync
+
+            routing_cfg = deferred_payload.get("routing_config")
+            message = str(deferred_payload.get("message") or "").strip()
+            memory_sid = str(deferred_payload.get("memory_session_id") or "").strip()
+            run_sandbox_only = bool(deferred_payload.get("run_sandbox_only"))
+            is_character_dm = bool(deferred_payload.get("is_character_dm"))
+
+            def _routed_ask_fn(prompt, system="", **kw):
+                content, _, _, _ = _llm_ask_sync("analyst", prompt, system, routing_config=routing_cfg, **kw)
+                return content, 0, 0, ""
+
+            analyst_out = execute_analyst_pipeline(
+                message,
+                context_snapshot,
+                _routed_ask_fn,
+                persist_changes=not run_sandbox_only,
+            )
+            agenda_out = []
+            sandbox_out = None
+
+            if is_character_dm:
+                try:
+                    from engine.dm_sandbox import maybe_promote_sandbox_lore
+
+                    sandbox_out = maybe_promote_sandbox_lore(
+                        context_snapshot, list(analyst_out.get("extractions") or [])
+                    )
+                except Exception as ex:
+                    sandbox_out = {"error": str(ex)}
+
+            if tick_agendas and not run_sandbox_only:
+                try:
+                    agenda_out = tick_agendas(memory_sid, context_snapshot, _routed_ask_fn)
+                except Exception:
+                    agenda_out = []
+
+            # Best-effort diagnostics refresh for latest turn UI.
+            turn_log = GAME_SESSION.get("turn_log") or []
+            if turn_log:
+                latest = turn_log[-1]
+                latest_turn = int(latest.get("turn") or 0)
+                if latest_turn == int(turn_no):
+                    latest_diag = dict(latest.get("diagnostics") or {})
+                    latest_diag["analyst_pipeline"] = analyst_out
+                    latest_diag["agenda_tick"] = agenda_out
+                    if sandbox_out is not None:
+                        latest_diag["sandbox_lore"] = sandbox_out
+                    latest["diagnostics"] = latest_diag
+                    drafts = latest.get("drafts")
+                    idx = int(latest.get("active_draft_index") or 0)
+                    if isinstance(drafts, list) and 0 <= idx < len(drafts) and isinstance(drafts[idx], dict):
+                        drafts[idx]["diagnostics"] = copy.deepcopy(latest_diag)
+        except Exception as ex:
+            print(f"[analyst] deferred worker failed: {ex}")
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
+@app.post("/api/turn")
+async def play_turn(req: TurnRequest):
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+
+    if GAME_SESSION.get("studio_dirty"):
+        try:
+            from engine.studio.world_authoring import reload_game_session_state_from_disk
+
+            reload_game_session_state_from_disk(GAME_SESSION)
+        except Exception as ex:
+            print(f"[studio] reload after disk edit failed: {ex}")
+
+    _sync_ui_prefs_into_context()
+    pre_turn_context = _context_for_runtime_snapshot(GAME_SESSION["context"])
+
+    from engine.pipeline import TurnPipeline
+
+    if not req.stream:
+        pipeline = TurnPipeline(req.user_input, GAME_SESSION["context"], defer_analyst=True)
+        turn_data = await pipeline.run()
+        return _persist_turn_from_data(req.user_input, turn_data, pre_turn_context)
+
+    queue: asyncio.Queue = asyncio.Queue()
+    pipeline = TurnPipeline(req.user_input, GAME_SESSION["context"], stream_events=queue, defer_analyst=True)
+
+    async def _run_pipeline():
+        try:
+            result = await pipeline.run()
+        except Exception as ex:
+            result = {
+                "error": f"Pipeline error: {type(ex).__name__}",
+                "diagnostics": {"error_type": type(ex).__name__},
+            }
+        await queue.put({"type": "_pipeline_done", "result": result})
+
+    producer = asyncio.create_task(_run_pipeline())
+
+    async def _event_stream():
+        try:
+            while True:
+                item = await queue.get()
+                if item.get("type") == "_pipeline_done":
+                    payload = _persist_turn_from_data(
+                        req.user_input,
+                        item.get("result") or {},
+                        pre_turn_context,
+                    )
+                    if "error" in payload:
+                        yield json.dumps({"type": "error", **payload}, ensure_ascii=False) + "\n"
+                    else:
+                        yield json.dumps({"type": "sync_complete", **payload}, ensure_ascii=False) + "\n"
+                    break
+                yield json.dumps(item, ensure_ascii=False) + "\n"
+        finally:
+            if not producer.done():
+                await producer
+
+    return StreamingResponse(_event_stream(), media_type="application/x-ndjson")
 
 
 @app.post("/api/turn/regenerate")
@@ -3148,7 +2919,7 @@ async def regenerate_turn(req: TurnRegenerateRequest):
     }
 
     from engine.pipeline import TurnPipeline
-    pipeline = TurnPipeline(user_input, base_ctx, sampling=sampling)
+    pipeline = TurnPipeline(user_input, base_ctx, sampling=sampling, defer_analyst=True)
     turn_data = await pipeline.run()
     
     if "error" in turn_data:

@@ -1377,6 +1377,7 @@ export default function App() {
                             turnCount={turnCount}
                             patchCharacter={patchCharacter}
                             directStatEdit={directStatEdit}
+                            setDirectStatEdit={setDirectStatEdit}
                             fontMode={fontMode}
                             setFontMode={setFontMode}
                             viewMode={viewMode}

@@ -52,7 +52,7 @@ ElephantTavern separates two concerns:
 - **Permission gating** — techniques and abilities are never invented; retrieval is filtered by what the PC is allowed to use.
 - **Layered retrieval** — multiple “lanes” (NCE lore, technique FTS, episodic memory, dialogue bank) feed different tags; not everything is one blob.
 - **Skip logic** — cheap heuristics and `systems.*` toggles avoid LLM calls when they add little value.
-- **Honest wiring** — several subsystems (NCE narrator injection, waterfall budget, recall context) are implemented in code but **not yet called** from `build_prompt()`; this doc calls that out explicitly.
+- **Honest wiring** — legacy hooks still exist, but core retrieval lanes (NCE narrator injection, waterfall budgeting, recall context) are now wired into `build_prompt()`.
 
 ---
 
@@ -117,7 +117,7 @@ Created on `/api/init`. Key fields:
 | `token_economy` | Merged preset caps (RAG, history, max tokens, skip flags) |
 | `memory_session_id` | SQLite memory session for episodic events |
 | `chat_mode` | `"character_dm"` or absent (world play) |
-| `memory_isolated` | When true, blocks DB writes + analyst + episodic log |
+| `memory_isolated` | When true, blocks DB writes + episodic log; Character DM still allows sandbox-only analyst extraction |
 | `persona_id` | Optional linked persona record |
 | `important` | Pinned memory strings (`<pinned_memory>`) |
 | `inference` | Session temps, optional model override |
@@ -187,7 +187,7 @@ This is **not** a live classifier LLM call; it is a cheap Python heuristic.
 |-------|-----------|
 | **Referee** | `systems.rules_validation=False`, `skip_validation_llm`, no hard rules and empty NCE referee JSON, fast-path classifier skip |
 | **Intent** | `systems.npc_intent=False`, no NPCs in scene |
-| **Analyst** | `systems.analyst=False`, `memory_isolated`, `systems.memory=False`, classifier skip (conf ≥0.85), no `memory_session_id` |
+| **Analyst** | `systems.analyst=False`, `systems.memory=False`, classifier skip (conf ≥0.85), and (outside Character DM) no `memory_session_id` |
 
 ### Rule block (hard stop)
 
@@ -376,9 +376,9 @@ Loaded from `worlds/<id>/examples.json` by tier key, passed as `few_shot` kwarg 
   [EPISODIC]
   - Turn N: snippet...
 
-<recall_context>            ← STUB: always empty today
+<recall_context>            (session FTS recall hits, if any)
 
-<immediate_lore>            ← STUB: always empty today (intended NCE immediate tier)
+<immediate_lore>            (NCE immediate tier, if any)
 
 <session_snapshot>
   # CURRENT SCENE
@@ -559,7 +559,7 @@ FTS index is **rebuilt in RAM** on load (not persisted).
 |----------|--------|
 | Referee `<world_rules>` JSON | **Yes** |
 | Narrator `[1] STATIC WORLD STATE` | **No** — uses flat `_baseline_world_rules_text()` |
-| `<immediate_lore>` | **No** — stub empty string |
+| `<immediate_lore>` | **Yes** — injected from NCE `immediate_block` |
 | `nce_active` session persistence | **No** — not written back in pipeline |
 | `diagnostics["nce"]` | Populated if wired; `_last_nce_debug` not set in `build_prompt` today |
 
@@ -789,7 +789,7 @@ Studio **Library Rules** UI writes these scopes.
 
 `maybe_promote_sandbox_lore()` — milestones (conf ≥ 0.70) and firewalled relations → `dm_*/world.json` sections → NCE recompile.
 
-**Runs only when analyst runs** — but Character DM sets `memory_isolated=True`, which **skips analyst entirely** today. Promotion is therefore **unreachable** in default Character DM unless isolation is changed.
+In Character DM, analyst now runs in **sandbox-only mode** (`persist_changes=False`) even when `memory_isolated=True`, then promotions are applied to sandbox `world.json`.
 
 ---
 
@@ -829,7 +829,7 @@ Stored as `task='budget'` in SQLite. Applied by `apply_token_budget()`:
 2. **Tier 2 (reserved):** dialogue bank (~600 chars default)
 3. **Tier 3 (remainder):** 15% techniques, then 70% NCE / 30% session memory with reallocation
 
-**Integration status:** `allocate()` / `measure_tier1()` are **not called** from `build_prompt()`. Code checks `"waterfall" in locals()` (always false) and uses fallback dialogue cap only. NCE budget slice is unused in narrator assembly.
+**Integration status:** Waterfall allocation is now applied in `build_prompt()` (`measure_tier1()` + `allocate()`), with dialogue reservation and NCE/technique budgeting exposed in diagnostics.
 
 ---
 
@@ -857,7 +857,7 @@ Stored as `task='budget'` in SQLite. Applied by `apply_token_budget()`:
 - `push_state_to_db` skipped in sync math
 - `_build_deterministic_state_block` returns isolation message
 - `_build_active_relations_block` skipped
-- Analyst pipeline skipped
+- Analyst DB persistence skipped; Character DM runs analyst in sandbox-only extraction mode
 - `log_event` + embeddings skipped
 - Episodic `<memory_context>` stays sparse
 
@@ -961,7 +961,7 @@ Each turn populates `diagnostics` in API response:
 | `retrieval` | Technique RAG debug |
 | `memory_retrieval` | Episodic hit counts |
 | `dialogue_bank` | Exchange selection debug |
-| `waterfall` | Dialogue cap debug (not full allocate) |
+| `waterfall` | Full allocation debug (tier usage + lane budgets/reallocation) |
 | `nce` | Reserved; not populated from build_prompt today |
 | `analyst_pipeline` | Extraction results or skip |
 | `cache_telemetry` | Anthropic prompt cache stats |
@@ -981,7 +981,7 @@ Honest status as of this document:
 | Episodic memory retrieval | Complete | **Wired** → `<memory_context>` |
 | Dialogue bank | Complete | **Wired** → `<ensemble_examples>` |
 | Baseline world.json rules | Complete | **Wired** → `[1] STATIC WORLD STATE` |
-| NCE `run_turn` | Complete | **Not wired** (referee only) |
+| NCE `run_turn` | Complete | **Wired** (referee + narrator static/immediate blocks) |
 | NCE `immediate_block` | Complete | **Stub** `<immediate_lore>` |
 | NCE `nce_active` decay | Complete | **Not persisted** between turns |
 | Waterfall `allocate()` | Complete | **Not called** |
@@ -990,7 +990,7 @@ Honest status as of this document:
 | `_narration_length_hint` | Implemented | **Not called** |
 | `classifier` / `summarizer` tasks | Config only | Analyst uses `analyst` route |
 | HybridRetriever world_rule | Legacy | Dead branch in build_prompt |
-| Character DM lore promotion | Implemented | **Blocked** by `memory_isolated` skipping analyst |
+| Character DM lore promotion | Implemented | **Wired** via sandbox-only analyst mode |
 | Ollama routed model | Config says llama* | **Hardcoded qwen2.5:7b** in engine_local |
 | `/api/turn` streaming | Router supports | **Not exposed** |
 
@@ -998,7 +998,7 @@ Honest status as of this document:
 
 1. Wire `StateManager.run_lore_context()` into `build_prompt` → `[1]` + `<immediate_lore>`; persist `nce_active` on session.
 2. Invoke `prompt_budget.allocate()` to enforce total cap and NCE/memory split.
-3. Resolve Character DM: either drop `memory_isolated` for analyst-only sandbox writes, or run promotion outside analyst guard.
+3. Optional: tune sandbox-only analyst confidence thresholds if promotions feel too conservative or too noisy.
 4. Connect `_session_atmosphere_block` and `_narration_length_hint` when session prefs set.
 5. Fix Ollama adapter to respect routed `model` name.
 

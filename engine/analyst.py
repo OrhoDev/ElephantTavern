@@ -373,8 +373,18 @@ def _firewall_blocks(name: str, allowed: Optional[set]) -> bool:
     return True
 
 
-def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Callable) -> Dict[str, Any]:
-    """Runs the 4-stage Analyst pipeline."""
+def execute_analyst_pipeline(
+    message: str,
+    context: Dict[str, Any],
+    ask_fn: Callable,
+    *,
+    persist_changes: bool = True,
+) -> Dict[str, Any]:
+    """Runs the 4-stage Analyst pipeline.
+
+    persist_changes=False keeps extraction/validation behavior but skips DB writes.
+    Used for Character DM sandbox lore promotion when memory graph is isolated.
+    """
     session_id = context.get("memory_session_id")
     turn_number = context.get("turn_count", 0)
     dm_firewall = _build_dm_firewall(context)
@@ -424,14 +434,17 @@ def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Call
             content = ext.get("content")
             if not content: return None
             if confidence >= 0.60:
-                log_event(
-                    session_id=session_id,
-                    turn_number=turn_number,
-                    event_type="milestone",
-                    content=content,
-                    is_milestone=True
-                )
-                ext["committed"] = True
+                if persist_changes and session_id:
+                    log_event(
+                        session_id=session_id,
+                        turn_number=turn_number,
+                        event_type="milestone",
+                        content=content,
+                        is_milestone=True
+                    )
+                ext["committed"] = bool(persist_changes)
+                if not persist_changes:
+                    ext["flag"] = "sandbox_only"
                 results.append(ext)
             return None
 
@@ -498,11 +511,13 @@ def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Call
                 "source": "analyst",
                 "session_id": session_id
             })
-            ext["committed"] = True
+            ext["committed"] = bool(persist_changes)
             
             tier = get_confidence_tier(confidence)
             if tier == 'flag':
                 ext["flag"] = "commit_with_warning"
+            if not persist_changes:
+                ext["flag"] = "sandbox_only"
             
             results.append(ext)
             
@@ -566,11 +581,13 @@ def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Call
                 "turn_number": turn_number
             })
             
-            ext["committed"] = True
+            ext["committed"] = bool(persist_changes)
             
             tier = get_confidence_tier(confidence)
             if tier == 'flag':
                 ext["flag"] = "commit_with_warning"
+            if not persist_changes:
+                ext["flag"] = "sandbox_only"
                 
             results.append(ext)
 
@@ -578,17 +595,18 @@ def execute_analyst_pipeline(message: str, context: Dict[str, Any], ask_fn: Call
     with ThreadPoolExecutor(max_workers=5) as executor:
         executor.map(validate_extraction, extractions)
         
-    if attr_changes:
+    if persist_changes and attr_changes:
         bulk_set_attributes(attr_changes)
-    if rel_changes:
+    if persist_changes and rel_changes:
         bulk_set_relations(rel_changes)
 
-    log_event(
-        session_id=session_id,
-        turn_number=turn_number,
-        event_type="analyst_extraction",
-        content=f"Extracted {len(attr_changes)} attributes and {len(rel_changes)} relations.",
-        extractions={"extractions": extractions, "results": results}
-    )
+    if persist_changes and session_id:
+        log_event(
+            session_id=session_id,
+            turn_number=turn_number,
+            event_type="analyst_extraction",
+            content=f"Extracted {len(attr_changes)} attributes and {len(rel_changes)} relations.",
+            extractions={"extractions": extractions, "results": results}
+        )
     
-    return {"status": "success", "extractions": results}
+    return {"status": "success", "extractions": results, "persist_changes": bool(persist_changes)}

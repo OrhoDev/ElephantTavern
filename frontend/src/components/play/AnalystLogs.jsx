@@ -5,6 +5,19 @@ export default function AnalystLogs({ diagnostics }) {
 
     const pipeline = diagnostics.analyst_pipeline || {};
     const agendas = diagnostics.agenda_tick || [];
+    const llmStages = Array.isArray(diagnostics.llm_raw_responses) ? diagnostics.llm_raw_responses : [];
+    const fallbackStages = [
+        diagnostics.npc_decisions_raw
+            ? { stage: 'intent', content: diagnostics.npc_decisions_raw, skipped: false }
+            : null,
+        diagnostics.validation_raw_response
+            ? { stage: 'referee', content: diagnostics.validation_raw_response, skipped: false }
+            : null,
+        diagnostics.raw_response
+            ? { stage: 'narrator', content: diagnostics.raw_response, skipped: false }
+            : null,
+    ].filter(Boolean);
+    const stageRows = llmStages.length ? llmStages : fallbackStages;
     const [reverted, setReverted] = useState({});
     const [reverting, setReverting] = useState({});
 
@@ -153,6 +166,52 @@ export default function AnalystLogs({ diagnostics }) {
                         <div className="analyst-muted">No active NPC plans in this region.</div>
                     )}
                 </div>
+            </section>
+
+            <section className="analyst-section">
+                <header className="analyst-header">
+                    <span className="analyst-title">Raw AI responses</span>
+                </header>
+                {stageRows.length === 0 ? (
+                    <div className="analyst-muted">No raw model payloads captured for this turn.</div>
+                ) : (
+                    <div className="agenda-list">
+                        {stageRows.map((row, idx) => {
+                            const stage = String(row?.stage || `stage_${idx}`);
+                            const skipped = !!row?.skipped;
+                            const status = String(row?.status || '').trim();
+                            const reason = String(row?.reason || '').trim();
+                            const content = String(row?.content || '').trim();
+                            const promptTok = Number(row?.prompt_tokens || 0);
+                            const completionTok = Number(row?.completion_tokens || 0);
+                            return (
+                                <details key={`${stage}-${idx}`} className="agenda-card">
+                                    <summary className="agenda-main" style={{ cursor: 'pointer' }}>
+                                        <span className="agenda-entity">{stage}</span>
+                                        <span className="agenda-goal">
+                                            {skipped
+                                                ? `skipped${reason ? ` - ${reason}` : ''}`
+                                                : `${status || 'ok'} - ${promptTok}P/${completionTok}C`}
+                                        </span>
+                                    </summary>
+                                    <div className="agenda-offscreen" style={{ marginTop: 8 }}>
+                                        <pre
+                                            className="offscreen-text"
+                                            style={{
+                                                whiteSpace: 'pre-wrap',
+                                                maxHeight: 320,
+                                                overflow: 'auto',
+                                                margin: 0,
+                                            }}
+                                        >
+                                            {content || (skipped ? '(stage skipped)' : '(empty response)')}
+                                        </pre>
+                                    </div>
+                                </details>
+                            );
+                        })}
+                    </div>
+                )}
             </section>
         </div>
     );

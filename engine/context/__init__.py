@@ -41,37 +41,20 @@ from engine.inventory import (
 
 from engine.agenda_manager import get_active_agendas
 from engine.message_format import MESSAGE_FORMAT_PROMPT_BLOCK, format_user_action_for_prompt
+from engine.context.chrono import (
+    advance_chrono,
+    chrono_prompt_block as _chrono_prompt_block,
+    format_clock as _format_clock,
+    should_surface_time,
+)
+from engine.context.session_blocks import (
+    global_inventory_prompt_block as _global_inventory_prompt_block,
+    narration_length_hint as _narration_length_hint,
+    session_atmosphere_block as _session_atmosphere_block,
+)
 
 
 BASE = Path(__file__).parent.parent.parent
-
-def compile_system_prompt(tier: str, user_char: str) -> str:
-    """JIT-compile the system prompt from library.yaml for the given tier."""
-    lib_path = Path(__file__).parent.parent / "prompts" / "library.yaml"
-    with open(lib_path, "r", encoding="utf-8") as f:
-        lib = yaml.safe_load(f)
-
-    kernel = lib["kernel"]["content"].replace("{user_character}", user_char)
-    style = lib["style"]["content"]
-    protocol = lib["social"]["content"] if tier == "tier3" else lib["combat"]["content"]
-
-    output_contract = """<output_contract>
-You MUST respond using this exact XML schema and no additional wrapper text:
-
-<analysis>
-- Intent:
-- Technique/Action validation:
-- Physics/State check:
-- Dialogue Plan:
-- Final Verdict: [VALID / INVALID]
-</analysis>
-
-<narration>
-Write only scene results and NPC reactions according to active protocol.
-</narration>
-</output_contract>"""
-
-    return kernel + "\n" + protocol + "\n" + style + "\n" + output_contract
 
 # Bumped when user-message layout changes (diagnostics / cache behavior).
 ENGINE_USER_PROMPT_FORMAT = "2026.07"
@@ -354,21 +337,6 @@ def create_context(
     day_start = int(chrono_cfg.get("start_day", 1))
     # 0=SUN … 6=SAT — UI aligns "Day N" weekday strip; optional in world config.json system_runtime.chrono_tracker
     start_weekday = int(chrono_cfg.get("start_weekday", 0)) % 7
-    # 0=SUN … 6=SAT — UI aligns "Day N" weekday strip; optional in world config.json system_runtime.chrono_tracker
-    start_weekday = int(chrono_cfg.get("start_weekday", 0)) % 7
-
-    if use_inventory is None:
-        # Romance / slice style defaults to lower mechanical friction.
-        use_inventory = rp_style not in {"romance", "slice", "slice_of_life"}
-
-    global_inv_seed = runtime_cfg.get("global_inventory") or []
-    if not isinstance(global_inv_seed, list):
-        global_inv_seed = []
-
-    runtime_cfg = (config.get("system_runtime") or {})
-    chrono_cfg = runtime_cfg.get("chrono_tracker") or {}
-    start_minutes = int(chrono_cfg.get("start_minutes", 9 * 60))
-    day_start = int(chrono_cfg.get("start_day", 1))
 
     if use_inventory is None:
         # Romance / slice style defaults to lower mechanical friction.
@@ -445,83 +413,6 @@ def add_to_pinned(context, message):
 def unpin(context, message):
     context["important"].remove(message)
 
-
-def _format_clock(minutes: int) -> str:
-    m = int(minutes) % (24 * 60)
-    hh = m // 60
-    mm = m % 60
-    return f"{hh:02d}:{mm:02d}"
-
-
-def advance_chrono(context, turns: int = 1) -> dict:
-    """
-    Deterministic chrono tick. Called once per completed turn.
-    """
-    ch = context.setdefault("chrono", {})
-    if not ch.get("enabled", False):
-        return ch
-    per_turn = int(ch.get("minutes_per_turn", 5))
-    if per_turn <= 0:
-        return ch
-    add = max(0, int(turns)) * per_turn
-    cur = int(ch.get("minutes", 0)) + add
-    day = int(ch.get("day", 1))
-    while cur >= 24 * 60:
-        cur -= 24 * 60
-        day += 1
-    ch["minutes"] = cur
-    ch["day"] = day
-    return ch
-
-
-_TIME_HINT_TOKENS = {
-    "time", "clock", "noon", "midnight", "sunrise", "sunset", "morning", "evening",
-    "night", "tomorrow", "today", "yesterday", "later", "schedule", "appointment",
-    "train", "bus", "deadline", "curfew", "open", "closed",
-}
-
-
-def should_surface_time(user_input: str, npc_decisions: str = "", narration: str = "") -> bool:
-    blob = f"{user_input} {npc_decisions} {narration}".lower()
-    return any(tok in blob for tok in _TIME_HINT_TOKENS)
-
-
-def _format_clock(minutes: int) -> str:
-    m = int(minutes) % (24 * 60)
-    hh = m // 60
-    mm = m % 60
-    return f"{hh:02d}:{mm:02d}"
-
-
-def advance_chrono(context, turns: int = 1) -> dict:
-    """
-    Deterministic chrono tick. Called once per completed turn.
-    """
-    ch = context.setdefault("chrono", {})
-    if not ch.get("enabled", False):
-        return ch
-    per_turn = int(ch.get("minutes_per_turn", 5))
-    add = max(0, int(turns)) * max(0, per_turn)
-    cur = int(ch.get("minutes", 0)) + add
-    day = int(ch.get("day", 1))
-    while cur >= 24 * 60:
-        cur -= 24 * 60
-        day += 1
-    ch["minutes"] = cur
-    ch["day"] = day
-    return ch
-
-
-_TIME_HINT_TOKENS = {
-    "time", "clock", "noon", "midnight", "sunrise", "sunset", "morning", "evening",
-    "night", "tomorrow", "today", "yesterday", "later", "schedule", "appointment",
-    "train", "bus", "deadline", "curfew", "open", "closed",
-}
-
-
-def should_surface_time(user_input: str, npc_decisions: str = "", narration: str = "") -> bool:
-    blob = f"{user_input} {npc_decisions} {narration}".lower()
-    return any(tok in blob for tok in _TIME_HINT_TOKENS)
 
 SAVES_DIR = BASE / "saves"
 SAVES_DIR.mkdir(exist_ok=True)
@@ -1267,131 +1158,32 @@ def _dialogue_bank_active_ids(scene_npcs, roster_chars):
     return list(ids)
 
 
-_DOW_NAMES = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+def _build_turn_retrieval_plan(context: dict, user_input: str, npc_decisions: str, active_sorted: list) -> dict:
+    """
+    Build one normalized retrieval plan shared by all retrieval lanes.
 
-
-def _chrono_prompt_block(context, user_input: str, npc_decisions: str) -> str:
-    """Authoritative in-world clock when chrono tracking is enabled."""
-    ch = context.get("chrono") or {}
-    if not ch.get("enabled", False):
-        return ""
-    day = max(1, int(ch.get("day", 1)))
-    minutes = max(0, min(24 * 60 - 1, int(ch.get("minutes", 0))))
-    start_weekday = int(ch.get("start_weekday", 0)) % 7
-    dow = _DOW_NAMES[(start_weekday + day - 1) % 7]
-    salient = should_surface_time(user_input, npc_decisions, "")
-    extra = (
-        "This turn is time-sensitive — reflect the clock in prose when it matters."
-        if salient
-        else "Use this clock for continuity; mention time only when it naturally matters."
+    This avoids re-deriving slightly different queries for RAG, NCE, memory,
+    recall, and dialogue bank on the same turn.
+    """
+    scene_text = str(context.get("scene") or "").strip()
+    user_text = str(user_input or "").strip()
+    npc_text = str(npc_decisions or "").strip()
+    history_tail = " ".join(
+        str(h or "").strip() for h in (context.get("history") or [])[-4:] if str(h or "").strip()
     )
-    return f"""<world_time>
-Day: {day} ({dow})
-Clock: {_format_clock(minutes)}
-{extra}
-</world_time>
-"""
-
-
-def _session_atmosphere_block(context) -> str:
-    """Player-set weather / temperature labels from session customization."""
-    sp = context.get("session_prefs") if isinstance(context.get("session_prefs"), dict) else {}
-    weather = str(sp.get("weather") or "").strip()
-    temp = str(sp.get("temp") or "").strip()
-    if not weather and not temp:
-        return ""
-    lines = []
-    if weather:
-        lines.append(f"Weather: {weather}")
-    if temp:
-        lines.append(f"Temperature: {temp}")
-    return "<session_atmosphere>\n" + "\n".join(lines) + "\n</session_atmosphere>\n"
-
-
-def _narration_length_hint(context) -> str:
-    """Map session verbosity + response_length to a narrator directive."""
-    sp = context.get("session_prefs") if isinstance(context.get("session_prefs"), dict) else {}
-    pref = str(sp.get("narration_verbosity") or "").strip().lower()
-    rl = str(context.get("response_length") or "medium").strip().lower()
-    if pref not in {"brief", "normal", "vivid"}:
-        pref = {"short": "brief", "medium": "normal", "long": "vivid"}.get(rl, "normal")
+    roster_names = " ".join(
+        str(c.get("name") or "").strip() for c in (active_sorted or []) if isinstance(c, dict) and c.get("name")
+    )
+    primary_query = " ".join(part for part in [user_text, scene_text, npc_text] if part).strip()
+    recall_query = " ".join(part for part in [primary_query, roster_names] if part).strip()
+    memory_query = " ".join(part for part in [recall_query, history_tail] if part).strip()
+    nce_extras = [t for t in [user_text, npc_text, roster_names] if t]
     return {
-        "brief": "Narration length: brief — about 2–4 tight sentences in <narration> unless the beat requires more.",
-        "normal": "Narration length: standard — one solid paragraph; do not ramble.",
-        "vivid": "Narration length: vivid — richer sensory detail and emotional texture; still close </narration> promptly.",
-    }.get(pref, "Narration length: standard — one solid paragraph.")
-
-
-def _global_inventory_prompt_block(context) -> str:
-    systems = context.get("systems") or {}
-    if systems.get("inventory", True) is False:
-        return ""
-    if not bool(context.get("use_inventory", True)):
-        return ""
-    inv = context.get("global_inventory") or []
-    if not inv:
-        return ""
-    else:
-        parts = []
-        for it in inv[:30]:
-            if isinstance(it, dict):
-                nm = str(it.get("name") or it.get("id") or "?")
-                qty = int(it.get("qty", 1) or 1)
-                parts.append(f"{nm} ×{qty}" if qty != 1 else nm)
-            else:
-                parts.append(str(it))
-        rendered = ", ".join(parts) if parts else "none"
-    return f"""<global_inventory>
-{rendered}
-</global_inventory>
-"""
-
-
-def _chrono_prompt_block(context, user_input: str, npc_decisions: str) -> str:
-    ch = context.get("chrono") or {}
-    if not ch.get("enabled", False):
-        return ""
-    day = max(1, int(ch.get("day", 1)))
-    minutes = max(0, min(24 * 60 - 1, int(ch.get("minutes", 0))))
-    start_weekday = int(ch.get("start_weekday", 0)) % 7
-    dow = _DOW_NAMES[(start_weekday + day - 1) % 7]
-    salient = should_surface_time(user_input, npc_decisions, "")
-    extra = (
-        "This turn is time-sensitive — reflect the clock in prose when it matters."
-        if salient
-        else "Use this clock for continuity; mention time only when it naturally matters."
-    )
-    return f"""<world_time>
-Day: {day} ({dow})
-Clock: {_format_clock(minutes)}
-{extra}
-</world_time>
-"""
-
-
-def _global_inventory_prompt_block(context) -> str:
-    if not bool(context.get("use_inventory", True)):
-        return ""
-    rp_style = str(context.get("rp_style") or "balanced").strip().lower()
-    if rp_style in {"romance", "slice", "slice_of_life"}:
-        return ""
-    inv = context.get("global_inventory") or []
-    if not inv:
-        rendered = "none"
-    else:
-        parts = []
-        for it in inv[:30]:
-            if isinstance(it, dict):
-                nm = str(it.get("name") or it.get("id") or "?")
-                qty = int(it.get("qty", 1) or 1)
-                parts.append(f"{nm} ×{qty}" if qty != 1 else nm)
-            else:
-                parts.append(str(it))
-        rendered = ", ".join(parts) if parts else "none"
-    return f"""<global_inventory>
-{rendered}
-</global_inventory>
-"""
+        "primary_query": primary_query,
+        "recall_query": recall_query or primary_query,
+        "memory_query": memory_query or primary_query,
+        "nce_extras": nce_extras,
+    }
 
 
 # Categories suppressed from the deterministic state block because they are
@@ -1517,6 +1309,23 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     force_pruned = bool(te.get("always_pruned_character_profiles"))
     tech_cap = te.get("technique_text_max_chars")
     tech_cap_i = int(tech_cap) if tech_cap is not None else None
+    waterfall = None
+    _budget = _load_budget()
+    if _budget is not None:
+        try:
+            from engine.prompt_budget import WaterfallSettings, allocate, measure_tier1
+
+            hist_preview = chr(10).join(context["history"][-context["max_his_size"] :]) or ""
+            tier1_chars = measure_tier1([context.get("scene"), user_input, npc_decisions, hist_preview])
+            waterfall = allocate(
+                WaterfallSettings.from_token_budget(_budget),
+                tier1_chars,
+                technique_ceiling=tech_cap_i,
+            )
+            if waterfall.technique_budget > 0:
+                tech_cap_i = min(tech_cap_i or waterfall.technique_budget, waterfall.technique_budget)
+        except Exception:
+            waterfall = None
 
     turn_count = context.get("turn_count", 0)
     scene_social_map = _build_scene_social_map(context)
@@ -1526,26 +1335,100 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     char_text = "\n\n".join(
         [_char_to_narrator_block(c, turn_count, context, force_pruned=force_pruned) for c in active_sorted]
     )
+    retrieval_plan = _build_turn_retrieval_plan(context, user_input, npc_decisions, active_sorted)
 
     mechanics_block = ""
 
     # Prefer hybrid semantic retrieval with deterministic permission gating.
     world_text = ""
-    retrieval_query = (user_input + " " + context["scene"] + " " + npc_decisions).strip()
+    retrieval_query = retrieval_plan["primary_query"]
     user_char = get_active_character(context, context.get("user_character", ""))
     allowed_for_user = []
     if user_char:
         allowed_for_user = user_char.get("base_techniques", []) + user_char.get("state", {}).get("unlocked_techniques", [])
 
+    _uc_token = context.get("user_character") or ""
+    scene_npcs = []
+    for c in active_sorted:
+        if character_matches_user_token(c, _uc_token):
+            continue
+        scene_npcs.append(c)
+    active_npc_ids = _dialogue_bank_active_ids(scene_npcs, getattr(state, "characters", None))
+    inferred_state = "combat" if tier in {"tier1", "tier2"} else "downtime"
+    selected_tier = tier or _detect_tier(user_input, context)
+
+    # Apply dialogue cap; when waterfall budget is unavailable, fall back
+    # to token_economy/default reservation.
+    _dialogue_economy = dict(te or {})
+    _existing_dlg_cap = _dialogue_economy.get("dialogue_bank_max_chars")
+    _fallback_dlg_cap = int(_existing_dlg_cap) if _existing_dlg_cap is not None else 600
+    _wf_dlg_cap = _fallback_dlg_cap
+    if waterfall is not None and getattr(waterfall, "dialogue_reserved", None) is not None:
+        _wf_dlg_cap = int(getattr(waterfall, "dialogue_reserved"))
+    if _existing_dlg_cap is None or int(_existing_dlg_cap) > _wf_dlg_cap:
+        _dialogue_economy["dialogue_bank_max_chars"] = _wf_dlg_cap
+
     rag_k = te.get("rag_top_k")
     rag_mc = te.get("rag_max_chars")
-    retrieved = state.retrieve_knowledge(
-        retrieval_query,
-        allowed_for_user,
-        top_k=int(rag_k) if rag_k is not None else None,
-        max_chars=int(rag_mc) if rag_mc is not None else None,
-    )
-    retrieval_debug = state.get_retrieval_debug()
+    nce_budget_chars = int(waterfall.nce_budget) if waterfall and waterfall.nce_budget > 0 else None
+    if hasattr(state, "run_retrieval_bundle"):
+        try:
+            retrieval_bundle = state.run_retrieval_bundle(
+                query_text=retrieval_query,
+                allowed_techniques=allowed_for_user,
+                rag_top_k=int(rag_k) if rag_k is not None else None,
+                rag_max_chars=int(rag_mc) if rag_mc is not None else None,
+                active_ids=active_npc_ids,
+                dialogue_state=inferred_state,
+                dialogue_tier=selected_tier,
+                dialogue_economy=_dialogue_economy,
+                history=context.get("history") or [],
+                scene=context.get("scene") or "",
+                extras=retrieval_plan["nce_extras"],
+                active_state=context.get("nce_active") or [],
+                nce_budget_chars=nce_budget_chars,
+            )
+        except Exception as ex:
+            retrieval_bundle = {
+                "retrieved": [],
+                "retrieval_debug": {},
+                "nce_result": None,
+                "exchanges": [],
+                "dialogue_debug": {},
+            }
+            context["_last_nce_debug"] = {"path": "nce", "error": str(ex)}
+    else:
+        # Backward-compatible path for test stubs and older state_manager variants.
+        retrieval_bundle = {
+            "retrieved": state.retrieve_knowledge(
+                retrieval_query,
+                allowed_for_user,
+                top_k=int(rag_k) if rag_k is not None else None,
+                max_chars=int(rag_mc) if rag_mc is not None else None,
+            ),
+            "retrieval_debug": state.get_retrieval_debug() if hasattr(state, "get_retrieval_debug") else {},
+            "nce_result": state.run_lore_context(
+                history=context.get("history") or [],
+                scene=context.get("scene") or "",
+                extras=retrieval_plan["nce_extras"],
+                active_state=context.get("nce_active") or [],
+                max_token_budget=nce_budget_chars,
+            ),
+            "exchanges": state.select_dialogue_exchanges(
+                active_ids=active_npc_ids,
+                state=inferred_state,
+                tier=selected_tier,
+                query_text=retrieval_query,
+                economy=_dialogue_economy,
+            ),
+            "dialogue_debug": state.get_dialogue_bank_debug() if hasattr(state, "get_dialogue_bank_debug") else {},
+        }
+
+    retrieved = retrieval_bundle.get("retrieved") or []
+    retrieval_debug = retrieval_bundle.get("retrieval_debug") or {}
+    exchanges = retrieval_bundle.get("exchanges") or []
+    dialogue_debug = retrieval_bundle.get("dialogue_debug") or {}
+    _nce_result = retrieval_bundle.get("nce_result")
     if retrieved:
         retrieved_tech = [d for d in retrieved if d.get("source_type") == "technique"]
         retrieved_rules = [d for d in retrieved if d.get("source_type") == "world_rule"]
@@ -1601,9 +1484,17 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             "fallback_allowed_techniques_count": len(set(allowed_for_user)),
         }
 
-    standalone_world_text = (context.get("standalone_world_context") or "").strip()
-    if standalone_world_text:
-        world_text = standalone_world_text
+    immediate_lore_text = ""
+    if _nce_result is not None:
+        _nce_debug = dict(getattr(_nce_result, "debug", {}) or {})
+        _nce_debug["budget_chars"] = nce_budget_chars
+        context["_last_nce_debug"] = _nce_debug
+        if getattr(_nce_result, "world_block", "").strip():
+            world_text = _nce_result.world_block.strip()
+        immediate_lore_text = str(getattr(_nce_result, "immediate_block", "") or "").strip()
+        context["nce_active"] = list(getattr(_nce_result, "next_active", []) or [])
+    elif "_last_nce_debug" not in context:
+        context["_last_nce_debug"] = {"path": "nce", "reason": "engine_unavailable"}
 
     standalone_world_text = (context.get("standalone_world_context") or "").strip()
     if standalone_world_text:
@@ -1624,7 +1515,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     _active_names = [c.get("name") for c in active_sorted if c.get("name")] or None
 
     _mem_hits = retrieve_memory_context(
-        query=user_input,
+        query=retrieval_plan["memory_query"],
         session_id=_mem_sid_int,
         active_entity_names=_active_names,
         limit_per_source=_mem_k_i,
@@ -1646,37 +1537,30 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     if (mech_proc_extra or "").strip():
         mechanics_block = (mechanics_block or "").rstrip() + "\n\n" + mech_proc_extra.strip()
 
-    # --- Tier 2: ensemble dialogue examples (chemistry bank) -----------------
-    _uc_token = context.get("user_character") or ""
-    scene_npcs = []
-    for c in active_sorted:
-        if character_matches_user_token(c, _uc_token):
-            continue
-        scene_npcs.append(c)
-
-    active_npc_ids = _dialogue_bank_active_ids(scene_npcs, getattr(state, "characters", None))
-    inferred_state = "combat" if tier in {"tier1", "tier2"} else "downtime"
-    selected_tier = tier or _detect_tier(user_input, context)
-    ex_query = f"{user_input} {context['scene']} {npc_decisions}".strip()
-    # Apply dialogue cap; when waterfall budget is unavailable, fall back
-    # to token_economy/default reservation.
-    _dialogue_economy = dict(te or {})
-    _existing_dlg_cap = _dialogue_economy.get("dialogue_bank_max_chars")
-    _fallback_dlg_cap = int(_existing_dlg_cap) if _existing_dlg_cap is not None else 600
-    _wf_dlg_cap = _fallback_dlg_cap
-    if "waterfall" in locals() and getattr(waterfall, "dialogue_reserved", None) is not None:
-        _wf_dlg_cap = int(getattr(waterfall, "dialogue_reserved"))
-    if _existing_dlg_cap is None or int(_existing_dlg_cap) > _wf_dlg_cap:
-        _dialogue_economy["dialogue_bank_max_chars"] = _wf_dlg_cap
-
-    exchanges = state.select_dialogue_exchanges(
-        active_ids=active_npc_ids,
-        state=inferred_state,
-        tier=selected_tier,
-        query_text=ex_query,
-        economy=_dialogue_economy,
+    recall_block = ""
+    recall_limit = int(te.get("recall_top_k") or 3)
+    recall_hits = (
+        search_session_turns(_mem_session, retrieval_plan["recall_query"], limit=recall_limit)
+        if _mem_session and recall_limit > 0
+        else []
     )
-    dialogue_debug = state.get_dialogue_bank_debug()
+    context["_last_recall_debug"] = {
+        "session_id": _mem_session,
+        "query": retrieval_plan["recall_query"],
+        "hits": len(recall_hits),
+        "limit": recall_limit,
+    }
+    if recall_hits:
+        recall_lines = []
+        for r in recall_hits:
+            turn_no = int(r.get("turn_no") or 0)
+            snippet = str(r.get("snippet") or "").replace("\n", " ").strip()
+            if snippet:
+                recall_lines.append(f"- Turn {turn_no}: {snippet[:260]}")
+        if recall_lines:
+            recall_block = "<recall_context>\n[SESSION_RECALL]\n" + "\n".join(recall_lines) + "\n</recall_context>\n"
+
+    # --- Tier 2: ensemble dialogue examples (chemistry bank) -----------------
     context["_last_dialogue_bank_debug"] = dialogue_debug
 
     ensemble_block = ""
@@ -1693,7 +1577,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             + "\n\n".join(rendered)
             + "\n</ensemble_examples>\n"
         )
-    if "waterfall" in locals():
+    if waterfall is not None:
         waterfall.tier2_used = len(ensemble_block)
         context["_last_waterfall_debug"] = waterfall.to_debug()
     else:
@@ -1790,9 +1674,8 @@ user_character={user_cn}
     }
     # Optional retrieval/lore slices; keep prompt assembly resilient if
     # those providers are unavailable in the current runtime.
-    recall_block = ""
-    immediate_lore_text = ""
-    atmosphere_block = ""
+    atmosphere_block = _session_atmosphere_block(context)
+    length_hint = _narration_length_hint(context)
     carried_items_detail = ""
 
     return f"""{manifest}[1] STATIC WORLD STATE (KV-cached)
@@ -1848,6 +1731,8 @@ FORBIDDEN TO ACT/SPEAK: {user_cn}
 5. Follow CONTRAST_RULES in style_constraints — physical evidence over abstract clichés.
 6. Style intent: {style_hint}
 7. In <narration>, "..." is dialogue; *asterisk prose* or plain text is non-dialogue (see <message_format>).
+8. {length_hint}
+{kinetic_directive}
 Start immediately with <analysis>.
 </turn_frame>
 """

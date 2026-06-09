@@ -176,27 +176,46 @@ export function useChatState({ musicCallbacks } = {}) {
                 },
             ];
         });
-        try {
-            const res = await fetch(`${API_BASE}/api/turn`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ user_input: cur }),
-                signal: AbortSignal.timeout(180000),
+        const replaceOrAppendTurn = (turn) => {
+            setTurns((prev) => {
+                if (streamTurnIndex !== null && streamTurnIndex < prev.length) {
+                    const out = [...prev];
+                    out[streamTurnIndex] = turn;
+                    return out;
+                }
+                return [...prev, turn];
             });
-            const data = await res.json();
-            const replaceOrAppendTurn = (turn) => {
-                setTurns((prev) => {
-                    if (streamTurnIndex !== null && streamTurnIndex < prev.length) {
-                        const out = [...prev];
-                        out[streamTurnIndex] = turn;
-                        return out;
-                    }
-                    return [...prev, turn];
-                });
-            };
+        };
+
+        const applySmartMusic = (data) => {
+            if (!smartBgm || !data?.music_mood || !musicMeta || !setCurrentTrack) return;
+            const mood = data.music_mood.toLowerCase();
+            let bestTrack = null;
+            let bestScore = -1;
+            Object.entries(musicMeta).forEach(([track, tags]) => {
+                const score = scoreMusicMood(mood, tags);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestTrack = track;
+                }
+            });
+            if (bestTrack && bestScore > 0 && bestTrack !== currentTrack) {
+                if (!musicPlaybackActive && smartBgmAutoplay && setMusicPlaybackActive) {
+                    setMusicPlaybackActive(true);
+                }
+                if (musicPlaybackActive || smartBgmAutoplay) {
+                    setCurrentTrack(bestTrack);
+                }
+            }
+        };
+
+        const applyCompletedTurn = (data) => {
             if (data.error) {
                 replaceOrAppendTurn({ isError: true, text: data.error, user_input: cur });
                 if (data.diagnostics) setLastDiagnostics(data.diagnostics);
-            } else if (data.blocked) {
+                return;
+            }
+            if (data.blocked) {
                 const normalizedTurn = normalizeTurn({
                     ...data,
                     user_input: cur,
@@ -205,7 +224,7 @@ export function useChatState({ musicCallbacks } = {}) {
                 if (data.diagnostics) setLastDiagnostics(data.diagnostics);
                 if (data.characters) setCharacters(data.characters);
                 replaceOrAppendTurn(normalizedTurn);
-                setTurnLog(prev => [
+                setTurnLog((prev) => [
                     ...prev,
                     {
                         turn: data.turn_count ?? prev.length + 1,
@@ -216,63 +235,114 @@ export function useChatState({ musicCallbacks } = {}) {
                         blocked: true,
                     },
                 ]);
-            } else {
-                const normalizedTurn = normalizeTurn(data);
-                if (data.chrono) setChronoState(data.chrono);
-                if (data.session_prefs) setSessionPrefs(data.session_prefs);
-                if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
-                const isCommand = cur.startsWith('/');
-                if (!normalizedTurn.user_input && !isCommand) normalizedTurn.user_input = cur;
-                replaceOrAppendTurn(normalizedTurn);
-                if (data.diagnostics) setLastDiagnostics(data.diagnostics);
-                if (data.characters) setCharacters(data.characters);
-                if (data.scene) setScene(data.scene);
-                if (data.turn_count !== undefined) setTurnCount(data.turn_count);
-                if (data.session_id) {
-                    setSessionId(data.session_id);
-                    if (!hadSessionId) {
-                        fetch(`${API_BASE}/api/sessions`)
-                            .then((r) => r.json())
-                            .then((d) => setSavedSessions(d.sessions || []))
-                            .catch(() => {});
-                    }
-                }
-                if (data.event_log) setEventLog(data.event_log);
-                if (typeof data.world_state === 'string') setWorldState(data.world_state);
+                return;
+            }
 
-                setTurnLog(prev => [...prev, {
+            const normalizedTurn = normalizeTurn(data);
+            if (data.chrono) setChronoState(data.chrono);
+            if (data.session_prefs) setSessionPrefs(data.session_prefs);
+            if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
+            const isCommand = cur.startsWith('/');
+            if (!normalizedTurn.user_input && !isCommand) normalizedTurn.user_input = cur;
+            replaceOrAppendTurn(normalizedTurn);
+            if (data.diagnostics) setLastDiagnostics(data.diagnostics);
+            if (data.characters) setCharacters(data.characters);
+            if (data.scene) setScene(data.scene);
+            if (data.turn_count !== undefined) setTurnCount(data.turn_count);
+            if (data.session_id) {
+                setSessionId(data.session_id);
+                if (!hadSessionId) {
+                    fetch(`${API_BASE}/api/sessions`)
+                        .then((r) => r.json())
+                        .then((d) => setSavedSessions(d.sessions || []))
+                        .catch(() => {});
+                }
+            }
+            if (data.event_log) setEventLog(data.event_log);
+            if (typeof data.world_state === 'string') setWorldState(data.world_state);
+
+            setTurnLog((prev) => [
+                ...prev,
+                {
                     turn: data.turn_count || prev.length,
                     user_input: isCommand ? null : cur,
                     panels: data.panels || [],
                     scene: data.scene || scene,
-                    timestamp: new Date().toISOString()
-                }]);
+                    timestamp: new Date().toISOString(),
+                },
+            ]);
 
-                if (isCommand) {
-                    setShowCommandHelp?.(false);
-                    setFilteredCommands?.([]);
-                    setShowParamSuggestions?.(false);
-                    setParameterSuggestions?.([]);
-                }
+            if (isCommand) {
+                setShowCommandHelp?.(false);
+                setFilteredCommands?.([]);
+                setShowParamSuggestions?.(false);
+                setParameterSuggestions?.([]);
+            }
+            applySmartMusic(data);
+        };
 
-                // Smart Music Logic
-                if (smartBgm && data.music_mood && musicMeta && setCurrentTrack) {
-                    const mood = data.music_mood.toLowerCase();
-                    let bestTrack = null;
-                    let bestScore = -1;
-                    Object.entries(musicMeta).forEach(([track, tags]) => {
-                        const score = scoreMusicMood(mood, tags);
-                        if (score > bestScore) {
-                            bestScore = score;
-                            bestTrack = track;
+        try {
+            const res = await fetch(`${API_BASE}/api/turn`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ user_input: cur, stream: true }),
+                signal: AbortSignal.timeout(180000),
+            });
+
+            const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+            const isNdjson = contentType.includes('ndjson') || contentType.includes('jsonl');
+
+            if (!isNdjson) {
+                const data = await res.json();
+                applyCompletedTurn(data);
+            } else if (!res.body) {
+                throw new Error('Streaming body unavailable');
+            } else {
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+                let rawAccum = '';
+                let streamTurnNo = Number.isFinite(turnCount) ? turnCount + 1 : null;
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    buffer += decoder.decode(value, { stream: true });
+                    const lines = buffer.split('\n');
+                    buffer = lines.pop() || '';
+
+                    for (const line of lines) {
+                        const trimmed = line.trim();
+                        if (!trimmed) continue;
+                        let evt;
+                        try {
+                            evt = JSON.parse(trimmed);
+                        } catch {
+                            continue;
                         }
-                    });
-                    if (bestTrack && bestScore > 0 && bestTrack !== currentTrack) {
-                        if (!musicPlaybackActive && smartBgmAutoplay && setMusicPlaybackActive) {
-                            setMusicPlaybackActive(true);
-                        }
-                        if (musicPlaybackActive || smartBgmAutoplay) {
-                            setCurrentTrack(bestTrack);
+
+                        if (evt.type === 'meta') {
+                            streamTurnNo = Number(evt.turn) || streamTurnNo;
+                            replaceOrAppendTurn({
+                                user_input: cur,
+                                turn: streamTurnNo,
+                                _isStreaming: true,
+                                narration_text: '',
+                            });
+                        } else if (evt.type === 'chunk') {
+                            rawAccum += String(evt.text || '');
+                            replaceOrAppendTurn({
+                                user_input: cur,
+                                turn: streamTurnNo,
+                                _isStreaming: true,
+                                narration_text: rawAccum,
+                            });
+                        } else if (evt.type === 'sync_complete') {
+                            const { type: _type, ...payload } = evt;
+                            applyCompletedTurn(payload);
+                        } else if (evt.type === 'error') {
+                            const { type: _type, ...payload } = evt;
+                            applyCompletedTurn(payload);
                         }
                     }
                 }

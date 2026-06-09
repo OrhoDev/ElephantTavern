@@ -302,6 +302,62 @@ class StateManager:
             max_token_budget=max_token_budget,
         )
 
+    def run_retrieval_bundle(
+        self,
+        *,
+        query_text,
+        allowed_techniques,
+        rag_top_k=None,
+        rag_max_chars=None,
+        active_ids=None,
+        dialogue_state="downtime",
+        dialogue_tier="tier3",
+        dialogue_economy=None,
+        history=None,
+        scene="",
+        extras=None,
+        active_state=None,
+        nce_budget_chars=None,
+    ):
+        """
+        Unified retrieval fan-out for one turn.
+
+        This keeps all retrieval lanes on one code path so prompt assembly does
+        not duplicate per-lane setup and query derivation.
+        """
+        retrieved = self.retrieve_knowledge(
+            query_text,
+            allowed_techniques,
+            top_k=rag_top_k,
+            max_chars=rag_max_chars,
+        )
+        retrieval_debug = self.get_retrieval_debug()
+
+        nce_result = self.run_lore_context(
+            history=history or [],
+            scene=scene or "",
+            extras=extras or [],
+            active_state=active_state or [],
+            max_token_budget=nce_budget_chars,
+        )
+
+        exchanges = self.select_dialogue_exchanges(
+            active_ids=active_ids or [],
+            state=dialogue_state,
+            tier=dialogue_tier,
+            query_text=query_text,
+            economy=dialogue_economy or {},
+        )
+        dialogue_debug = self.get_dialogue_bank_debug()
+
+        return {
+            "retrieved": retrieved,
+            "retrieval_debug": retrieval_debug,
+            "nce_result": nce_result,
+            "exchanges": exchanges,
+            "dialogue_debug": dialogue_debug,
+        }
+
     def reload_lore_index(self) -> None:
         """Force a fresh NCE compile after card import or world.json save."""
         if not self.nce:

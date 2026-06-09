@@ -595,11 +595,11 @@ export default function RegularTurn({
                                 ) : (
                                     <>
                                         <div className="rt-blocks rt-blocks--ai-bubble">
-                                            {streamingAi && displayBlocks.length === 0 ? (
-                                                <PlayChatSpinner label="Writing" />
-                                            ) : (
-                                                displayBlocks.map(renderAiBlock)
-                                            )}
+                                            {displayBlocks.length > 0
+                                                ? displayBlocks.map(renderAiBlock)
+                                                : streamingAi
+                                                  ? <PlayChatSpinner label="Writing" />
+                                                  : null}
                                         </div>
                                     </>
                                 )}

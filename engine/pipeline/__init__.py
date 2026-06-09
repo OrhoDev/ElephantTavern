@@ -34,7 +34,7 @@ from engine.hard_rules import (
 from engine.agenda_manager import tick_agendas
 from engine.state_manager import StateManager
 from engine.model_config import get_routing_config
-from engine.llm_router import ask as llm_ask
+from engine.llm_router import ask as llm_ask, ask_stream as llm_ask_stream
 from engine import llm_debug
 
 from engine.chat import (clean_json_output, extract_json_object, _extract_tag_block,
@@ -233,7 +233,9 @@ class TurnPipeline:
             "global_inventory": tc.context.get("global_inventory", []),
         }
 
-    def __init__(self, user_input, context, sampling=None):
+    def __init__(self, user_input, context, sampling=None, stream_events=None, defer_analyst=False):
+        self.stream_events = stream_events
+        self.defer_analyst = bool(defer_analyst)
         state = context.get("state_manager")
         if state is None or not hasattr(state, "config"):
             world_hint = getattr(state, "world_name", None) if hasattr(state, "world_name") else None
@@ -265,6 +267,59 @@ class TurnPipeline:
             validate=validate,
             routing_config=routing_config,
         )
+
+    async def _emit_stream_event(self, event_type: str, **payload) -> None:
+        if self.stream_events is None:
+            return
+        await self.stream_events.put({"type": event_type, **payload})
+
+    async def _narrator_llm_call(self, prompt: str, system: str, nar_kw: dict) -> tuple[str, str]:
+        """Call narrator task; stream token deltas when stream_events queue is attached."""
+        tc = self.tc
+        if self.stream_events is not None:
+            await self._emit_stream_event(
+                "meta",
+                turn=int(tc.context.get("turn_count", 0)) + 1,
+                user_input=tc.user_input,
+            )
+            chunks: list[str] = []
+            stream_broken = False
+            async for piece in llm_ask_stream(
+                "narrator",
+                prompt,
+                system=system,
+                routing_config=tc.routing_config,
+                **nar_kw,
+            ):
+                text = str(piece or "")
+                if not text:
+                    continue
+                if text.startswith("[All providers failed") or text.startswith("API Error:"):
+                    stream_broken = True
+                    break
+                chunks.append(text)
+                await self._emit_stream_event("chunk", text=text)
+            if not stream_broken and chunks:
+                full = "".join(chunks)
+                est_c = max(1, len(full) // 4)
+                tc.turn_c_tokens += est_c
+                try:
+                    llm_debug.record_llm_response("narrator", full, 0, est_c)
+                except Exception:
+                    pass
+                return full, ""
+
+        tc.response, p, c, tc.status = await llm_ask(
+            "narrator",
+            prompt,
+            system=system,
+            routing_config=tc.routing_config,
+            **nar_kw,
+        )
+        tc.turn_p_tokens += p
+        tc.turn_c_tokens += c
+        return tc.response, tc.status
+
     async def _stage_preflight_commands(self):
         tc = self.tc
         if tc.user_input.startswith("/"):
@@ -537,14 +592,11 @@ class TurnPipeline:
             failure_prompt = build_prompt(tc.context, tc.user_input, tier=tc.tier) + f"\n[INSTRUCTION]: The user's action is mechanically impossible. Narrate the attempt and failure only. Technical reason: {tc.verdict}"
             fail_temp = float(tc.sampling.get("failure_temperature") if tc.sampling and tc.sampling.get("failure_temperature") is not None else inf.get("failure_temperature", 0.25))
             
-            tc.response, p, c, tc.status = await llm_ask(
-                "narrator",
+            tc.response, tc.status = await self._narrator_llm_call(
                 failure_prompt,
-                system=tc.context["system"],
-                routing_config=tc.routing_config,
-                **_nar_router_kw(fail_temp),
+                tc.context["system"],
+                _nar_router_kw(fail_temp),
             )
-            tc.turn_p_tokens += p; tc.turn_c_tokens += c
             tc.narration_prompt = failure_prompt
         else:
             few_shot = None
@@ -559,14 +611,11 @@ class TurnPipeline:
             nar_kw = _nar_router_kw(nar_temp)
             if few_shot is not None:
                 nar_kw["few_shot"] = few_shot
-            tc.response, p, c, tc.status = await llm_ask(
-                "narrator",
+            tc.response, tc.status = await self._narrator_llm_call(
                 tc.narration_prompt,
-                system=tc.context["system"],
-                routing_config=tc.routing_config,
-                **nar_kw,
+                tc.context["system"],
+                nar_kw,
             )
-            tc.turn_p_tokens += p; tc.turn_c_tokens += c
 
         tc.diagnostics["narration_prompt"] = tc.narration_prompt
         tc.diagnostics["raw_response"] = tc.response
@@ -733,6 +782,8 @@ class TurnPipeline:
         mem_isolated = bool(tc.context.get("memory_isolated"))
         systems = tc.context.get("systems") or {}
         memory_enabled = systems.get("memory", True) is not False
+        is_character_dm = str(tc.context.get("chat_mode") or "").lower() == "character_dm"
+        run_sandbox_only_analyst = mem_isolated and is_character_dm
 
         skip_analyst, analyst_reason = _should_skip_analyst(tc.diagnostics)
         if systems.get("analyst") is False:
@@ -752,7 +803,27 @@ class TurnPipeline:
             "total": tc.turn_p_tokens + tc.turn_c_tokens,
         }
 
-        if execute_analyst_pipeline and _mem_sid and not mem_isolated and memory_enabled and not skip_analyst:
+        analyst_runnable = (
+            execute_analyst_pipeline
+            and memory_enabled
+            and not skip_analyst
+            and ((_mem_sid and not mem_isolated) or run_sandbox_only_analyst)
+        )
+        if analyst_runnable and self.defer_analyst:
+            tc.diagnostics["analyst_pipeline"] = {
+                "deferred": True,
+                "reason": "queued_background",
+            }
+            tc.diagnostics["agenda_tick"] = []
+            tc.diagnostics["_deferred_analyst_payload"] = {
+                "memory_session_id": _mem_sid,
+                "run_sandbox_only": bool(run_sandbox_only_analyst),
+                "is_character_dm": bool(is_character_dm),
+                "routing_config": tc.routing_config,
+                "turn": int(tc.context.get("turn_count") or 0),
+                "message": f"User: {tc.user_input}\nNarrator: {tc.final_output}",
+            }
+        elif analyst_runnable:
             combined_message = f"User: {tc.user_input}\nNarrator: {tc.final_output}"
             from engine.llm_router import ask_sync as _llm_ask_sync
             _routing_cfg = tc.routing_config
@@ -760,11 +831,16 @@ class TurnPipeline:
                 content, _, _, _ = _llm_ask_sync("analyst", prompt, system, routing_config=_routing_cfg, **kw)
                 return content, 0, 0, ""
             try:
-                analyst_out = execute_analyst_pipeline(combined_message, tc.context, _routed_ask_fn)
+                analyst_out = execute_analyst_pipeline(
+                    combined_message,
+                    tc.context,
+                    _routed_ask_fn,
+                    persist_changes=not run_sandbox_only_analyst,
+                )
                 tc.diagnostics["analyst_pipeline"] = analyst_out
                 # Character DM: promote firewalled relations + milestones into the
                 # sandbox's world.json so private lore accumulates per chat.
-                if str(tc.context.get("chat_mode") or "").lower() == "character_dm":
+                if is_character_dm:
                     try:
                         from engine.dm_sandbox import maybe_promote_sandbox_lore
 
@@ -776,7 +852,7 @@ class TurnPipeline:
             except Exception as e:
                 tc.diagnostics["analyst_pipeline"] = {"error": str(e)}
 
-            if tick_agendas:
+            if tick_agendas and not run_sandbox_only_analyst:
                 tc.diagnostics["agenda_tick"] = tick_agendas(_mem_sid, tc.context, tc.ask)
             else:
                 tc.diagnostics["agenda_tick"] = []
