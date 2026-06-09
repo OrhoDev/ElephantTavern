@@ -562,38 +562,42 @@ export default function WorldEditor({
             <div className="et-studio-editor__col et-studio-editor__col--fields">
                 <div className="et-studio-editor__head">
                     <h2 className="et-studio-h2">World</h2>
-                    {!isNewWorld && worldId ? (
-                        <GhostButton
-                            type="button"
-                            className={`et-studio-btn et-studio-btn--sm et-studio-json-toggle ${jsonMode ? 'active' : ''}`}
-                            onClick={jsonMode ? () => setJsonMode(false) : enterWorldJson}
-                            title={jsonMode ? 'Switch to form view' : 'Edit world config as raw YAML'}
-                        >
-                            {jsonMode ? 'Form' : 'YAML'}
-                        </GhostButton>
-                    ) : null}
                     {!isNewWorld ? (
-                        <PrimaryButton
-                            type="button"
-                            className="et-studio-btn et-studio-btn--primary"
-                            onClick={jsonMode ? saveWorldJson : async () => {
-                                await fetch(`${base}/api/studio/world/save`, {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify({
-                                        world_id: worldId,
-                                        lore_chunks: [],
-                                        name: displayName || undefined,
-                                        intro_message: introMessage,
-                                    }),
-                                });
-                                onDirtyChange?.(false);
-                            }}
-                        >
-                            {jsonMode ? 'Save lore YAML' : 'Save world meta'}
-                        </PrimaryButton>
+                        <div className="et-studio-editor__head-actions">
+                            {worldId ? (
+                                <GhostButton
+                                    type="button"
+                                    className={`et-studio-btn et-studio-btn--sm et-studio-json-toggle ${jsonMode ? 'active' : ''}`}
+                                    onClick={jsonMode ? () => setJsonMode(false) : enterWorldJson}
+                                    title={jsonMode ? 'Switch to form view' : 'Edit world config as raw YAML'}
+                                >
+                                    {jsonMode ? 'Form' : 'YAML'}
+                                </GhostButton>
+                            ) : null}
+                            <div className="et-studio-editor__head-primary-actions">
+                                <PrimaryButton
+                                    type="button"
+                                    className="et-studio-btn et-studio-btn--primary"
+                                    onClick={jsonMode ? saveWorldJson : async () => {
+                                        await fetch(`${base}/api/studio/world/save`, {
+                                            method: 'POST',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({
+                                                world_id: worldId,
+                                                lore_chunks: [],
+                                                name: displayName || undefined,
+                                                intro_message: introMessage,
+                                            }),
+                                        });
+                                        onDirtyChange?.(false);
+                                    }}
+                                >
+                                    {jsonMode ? 'Save lore YAML' : 'Save world meta'}
+                                </PrimaryButton>
+                            </div>
+                        </div>
                     ) : (
-                        <div className="et-studio-world-create-actions">
+                        <div className="et-studio-editor__head-actions et-studio-world-create-actions">
                             {typeof onCancelNewWorld === 'function' ? (
                                 <GhostButton type="button" className="et-studio-btn" disabled={createBusy} onClick={() => onCancelNewWorld()}>
                                     Cancel
@@ -726,7 +730,7 @@ placeholder="Intro message..."
                     </label>
                 </div>
 
-                {mechanics ? (
+                {lore ? (
                     <>
                         {schemaBanner ? <div className="et-studio-banner et-studio-banner--warn">{schemaBanner}</div> : null}
                         {schemaSuggest.length ? (
@@ -772,7 +776,11 @@ placeholder="Intro message..."
                         <PrimaryButton type="button" className="et-studio-btn" onClick={saveSchema}>
                             Save schema
                         </PrimaryButton>
+                    </>
+                ) : null}
 
+                {mechanics ? (
+                    <>
                         <div ref={techniquesRef} className="et-studio-section mt-4">
                             <h3 className="et-studio-h3 mb-2">Techniques</h3>
                             <EntityCombobox

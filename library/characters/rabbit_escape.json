@@ -1,0 +1,18 @@
+{
+  "name": "Rabbit Escape (Swarm)",
+  "personality": "Chaotic biological swarm.",
+  "combat_behavior": "Floods visual field. Zero offensive output. Forces 'Blinded' and 'Overwhelmed' spatial conditions on targets.",
+  "base_techniques": [
+    "biological-smokescreen"
+  ],
+  "state": {
+    "stats": {
+      "hp": 999,
+      "ce": 0
+    },
+    "relationships": {
+      "Megumi Fushiguro": "Master (Ally)"
+    }
+  },
+  "inventory": []
+}

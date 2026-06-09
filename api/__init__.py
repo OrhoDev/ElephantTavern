@@ -4939,6 +4939,38 @@ def update_budget_settings(payload: dict):
 
 
 # ---------------------------------------------------------------------------
+# Embedding provider settings (global default)
+# ---------------------------------------------------------------------------
+
+@app.get("/api/settings/embedding")
+def get_embedding_settings():
+    """Return global embedding provider settings (world config.json may override)."""
+    from engine.model_config import load_embedding_config
+    emb = load_embedding_config()
+    return {
+        "embedding_provider": emb.embedding_provider,
+        "embedding_model": emb.embedding_model,
+        "embedding_dimensions": emb.embedding_dimensions,
+    }
+
+
+@app.post("/api/settings/embedding")
+def update_embedding_settings(payload: dict):
+    """Update global embedding provider settings."""
+    from engine.model_config import EmbeddingConfig, save_embedding_config
+    try:
+        emb = EmbeddingConfig(
+            embedding_provider=str(payload.get("embedding_provider") or "auto").strip().lower(),
+            embedding_model=str(payload.get("embedding_model") or "").strip(),
+            embedding_dimensions=int(payload.get("embedding_dimensions") or 768),
+        )
+        save_embedding_config(emb)
+        return {"status": "saved"}
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+# ---------------------------------------------------------------------------
 # API key management (localhost only)
 # ---------------------------------------------------------------------------
 

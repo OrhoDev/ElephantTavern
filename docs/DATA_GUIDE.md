@@ -372,8 +372,11 @@ Use personas when **you** are the constant across worlds; use a **character** wh
 **Optional but powerful:**
 
 - `forbidden_words` — Clichés to ban (see JJK example: “the air shimmers”).
-- `character_schema` — Custom fields (rank, clan, curse grade) when `mechanics: true`.
+- `character_schema` — Per-character **setting identity** when `lore: true` (e.g. `curse_grade`, `clan`, `rank`) — not combat mechanics. Define in Studio → World → enable **Lore layer** → **Character schema** → **Save schema**; fill per card under **World fields**. Values inject into `<active_entities>` narrator profiles as `**Curse Grade:** …` while Lore is on.
 - `rag` / `nce` — Retrieval tuning (leave defaults until you need perf).
+- `rag.embedding_provider` — `auto` (default: OpenAI key → Gemini key → Ollama), or `ollama` / `openai` / `gemini`.
+- `rag.embedding_model` — e.g. `nomic-embed-text`, `text-embedding-3-small`, `text-embedding-004`.
+- `rag.embedding_dimensions` — default `768` (sqlite-vec session memory; OpenAI accepts `dimensions: 768`).
 - `system_runtime.token_economy` — Default token preset for this world.
 
 Example directive style:

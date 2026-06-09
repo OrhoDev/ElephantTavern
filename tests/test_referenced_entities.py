@@ -102,7 +102,7 @@ def test_char_cap_drops_extras():
     assert debug["dropped"]
 
 
-@patch("engine.referenced_entities.get_embedding")
+@patch("engine.referenced_entities.embed_text")
 def test_semantic_fallback_mocked(mock_embed):
     mock_embed.side_effect = [
         [1.0, 0.0, 0.0],

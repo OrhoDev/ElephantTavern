@@ -541,7 +541,7 @@ Create via the **Persona** chip or **Forge → New persona**. Personas (player i
 1. Click **World** chip
 2. Enter a **slug** (short ID, e.g. `noir-detective`, `jjk`, `my-campaign`)
 3. Enter a **display name** and optional lore seed
-4. Toggle **Mechanics** (enables techniques, items, character schema) and **Lore** (enables NCE lore retrieval)
+4. Toggle **Mechanics** (techniques, items, stat tracking) and **Lore** (NCE lore retrieval + character schema / world fields)
 5. Click **Create**
 
 This creates a folder at `worlds/<slug>/` with config and data files.
@@ -554,7 +554,9 @@ This creates a folder at `worlds/<slug>/` with config and data files.
 
 **Intro message** — Text shown at the start of every new session in this world.
 
-**Mechanics toggle** — When on, enables technique and item systems, character schema, and stat tracking.
+**Mechanics toggle** — When on, enables technique and item systems and stat tracking.
+
+**Lore toggle** — When on, enables NCE/world lore retrieval and **character schema** (per-card setting identity: rank, clan, grade, etc.).
 
 **Character schema** — Custom fields added to every character in this world. Examples: `curse_level` (number), `faction` (enum), `domain_expansion` (text). These appear in the character editor when the world is selected.
 

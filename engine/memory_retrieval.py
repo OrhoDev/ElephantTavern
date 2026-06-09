@@ -11,8 +11,6 @@ import re
 import threading
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-import httpx
-
 from engine.memory_store import get_db_connection
 
 logger = logging.getLogger(__name__)
@@ -26,13 +24,14 @@ except ImportError:
     _SQLITE_VEC_AVAILABLE = False
 
 # ---------------------------------------------------------------------------
-# Embedding config
+# Embedding config (see engine.embedding for providers)
 # ---------------------------------------------------------------------------
 
-EMBEDDING_DIM = 768                                   # nomic-embed-text output dimension
+from engine.embedding import SQLITE_VEC_DIM, embed_text, embed_text_with_meta
+
+EMBEDDING_DIM = SQLITE_VEC_DIM
 OLLAMA_EMBED_MODEL = "nomic-embed-text"
-OLLAMA_EMBED_URL = "http://localhost:11434/api/embeddings"
-OLLAMA_EMBED_TIMEOUT = 5.0                            # seconds — hard limit, never block the pipeline
+OLLAMA_EMBED_TIMEOUT = 5.0
 
 
 # ---------------------------------------------------------------------------
@@ -109,38 +108,12 @@ def search_events_bm25(
         conn.close()
 
 
-# ---------------------------------------------------------------------------
-# Embedding generation (Ollama)
-# ---------------------------------------------------------------------------
-
-def get_embedding(text: str) -> list[float] | None:
-    """
-    Generate embedding via Ollama.
-    Returns None on any failure — callers must handle gracefully.
-    Never raises. Never blocks more than OLLAMA_EMBED_TIMEOUT seconds.
-    """
-    try:
-        from engine.keys import ollama_url
-        resp = httpx.post(
-            ollama_url("/api/embeddings"),
-            json={"model": OLLAMA_EMBED_MODEL, "prompt": text},
-            timeout=OLLAMA_EMBED_TIMEOUT,
-        )
-        resp.raise_for_status()
-        embedding = resp.json().get("embedding")
-        if not embedding or len(embedding) != EMBEDDING_DIM:
-            logger.warning(
-                f"Unexpected embedding dimension from Ollama: "
-                f"{len(embedding) if embedding else 0}"
-            )
-            return None
-        return embedding
-    except Exception as e:
-        logger.warning(f"Embedding generation failed (Ollama may be unavailable): {e}")
-        return None
+def get_embedding(text: str, config: dict | None = None) -> list[float] | None:
+    """Generate embedding via configured provider (Ollama / OpenAI / Gemini / auto)."""
+    return embed_text(text, config)
 
 
-def _embed_and_store_event(event_id: int, content: str) -> None:
+def _embed_and_store_event(event_id: int, content: str, config: dict | None = None) -> None:
     """
     Generate and store an embedding for a completed event.
     Must be called after the turn completes, in a background thread.
@@ -152,7 +125,7 @@ def _embed_and_store_event(event_id: int, content: str) -> None:
     if not _SQLITE_VEC_AVAILABLE or _sqlite_vec is None:
         return
 
-    embedding = get_embedding(content)
+    embedding, model_key = embed_text_with_meta(content, config)
     if embedding is None:
         return
 
@@ -164,16 +137,17 @@ def _embed_and_store_event(event_id: int, content: str) -> None:
                 (event_id, embedding, model, created_at)
             VALUES (?, ?, ?, unixepoch())
             """,
-            (event_id, json.dumps(embedding), OLLAMA_EMBED_MODEL),
+            (event_id, json.dumps(embedding), model_key),
         )
 
-        conn.execute(
-            """
-            INSERT OR IGNORE INTO event_vec (rowid, embedding)
-            VALUES (?, ?)
-            """,
-            (event_id, _sqlite_vec.serialize_float32(embedding)),
-        )
+        if len(embedding) == EMBEDDING_DIM:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO event_vec (rowid, embedding)
+                VALUES (?, ?)
+                """,
+                (event_id, _sqlite_vec.serialize_float32(embedding)),
+            )
 
         conn.commit()
     except Exception as e:
@@ -190,6 +164,7 @@ def search_events_semantic(
     query: str,
     session_id: int | None = None,
     limit: int = 5,
+    config: dict | None = None,
 ) -> list[dict]:
     """
     Search event log by semantic similarity via sqlite-vec.
@@ -198,8 +173,8 @@ def search_events_semantic(
     if not _SQLITE_VEC_AVAILABLE or _sqlite_vec is None:
         return []
 
-    query_embedding = get_embedding(query)
-    if query_embedding is None:
+    query_embedding = get_embedding(query, config)
+    if query_embedding is None or len(query_embedding) != EMBEDDING_DIM:
         return []
 
     query_vec = _sqlite_vec.serialize_float32(query_embedding)
@@ -377,6 +352,7 @@ def retrieve_memory_context(
     limit_per_source: int = 3,
     total_limit: int = 5,
     include_graph: bool = True,
+    config: dict | None = None,
 ) -> list[dict]:
     """
     Hybrid retrieval: semantic (if available) + BM25 + graph relations.
@@ -390,7 +366,7 @@ def retrieve_memory_context(
     seen_ids: set = set()
 
     # Semantic (sqlite-vec + Ollama)
-    semantic = search_events_semantic(query, session_id, limit=limit_per_source)
+    semantic = search_events_semantic(query, session_id, limit=limit_per_source, config=config)
     for r in semantic:
         if r['id'] not in seen_ids:
             r['source'] = 'semantic'
@@ -432,7 +408,7 @@ def retrieve_memory_context(
 # Backfill existing events
 # ---------------------------------------------------------------------------
 
-def backfill_embeddings(batch_size: int = 50) -> None:
+def backfill_embeddings(batch_size: int = 50, config: dict | None = None) -> None:
     """
     Generate embeddings for all events that don't have one.
     Run once after deployment. Safe to run multiple times.
@@ -459,7 +435,7 @@ def backfill_embeddings(batch_size: int = 50) -> None:
 
     logger.info(f"Backfilling embeddings for {total} events...")
     for i, row in enumerate(unembedded):
-        _embed_and_store_event(row['id'], row['content'])
+        _embed_and_store_event(row['id'], row['content'], config)
         if (i + 1) % batch_size == 0:
             logger.info(f"  {i + 1}/{total} complete")
 

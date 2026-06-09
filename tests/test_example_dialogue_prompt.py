@@ -37,6 +37,57 @@ def test_profile_fields_expand_char_tokens():
     assert "{{user}}" not in block
 
 
+def test_world_fields_in_narrator_when_lore_on():
+    char = {
+        "name": "Maki Zenin",
+        "appearance": "Tall, scarred.",
+        "world_fields": {"curse_grade": "Special Grade", "clan": "Zenin"},
+        "base_techniques": [],
+        "state": {"stats": {"hp": 10, "max_hp": 10, "energy": 10, "max_energy": 10}},
+    }
+    ctx = {
+        "user_character": "player",
+        "characters": [char],
+        "use_inventory": False,
+        "systems": {},
+        "state_manager": type(
+            "SM",
+            (),
+            {
+                "world_name": "jjk",
+                "config": {
+                    "lore": True,
+                    "character_schema": [
+                        {"name": "curse_grade", "type": "enum"},
+                        {"name": "clan", "type": "text"},
+                    ],
+                },
+            },
+        )(),
+    }
+    block = _char_to_narrator_block(char, turn_count=1, context=ctx)
+    assert "**Curse Grade:** Special Grade" in block
+    assert "**Clan:** Zenin" in block
+
+
+def test_world_fields_omitted_when_lore_off():
+    char = {
+        "name": "Maki",
+        "appearance": "Tall.",
+        "world_fields": {"curse_grade": "Special Grade"},
+        "base_techniques": [],
+        "state": {"stats": {"hp": 10, "max_hp": 10, "energy": 10, "max_energy": 10}},
+    }
+    ctx = {
+        "user_character": "player",
+        "characters": [char],
+        "use_inventory": False,
+        "state_manager": type("SM", (), {"world_name": "jjk", "config": {"lore": False, "mechanics": True}})(),
+    }
+    block = _char_to_narrator_block(char, turn_count=1, context=ctx)
+    assert "Special Grade" not in block
+
+
 def test_example_dialogue_in_narrator_block():
     char = {
         "name": "Test NPC",

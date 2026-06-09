@@ -1,0 +1,44 @@
+{
+  "name": "Shou Fuzakara",
+  "age": 17,
+  "appearance": "180cm, lean/athletic build. Thick brown hair (high-fade undercut, slick-back tucked behind ears; falls into a messy fringe during combat). Sharp green eyes. Constant refractive thermal haze radiating from joints. Audible steam discharge (hissing) from biological 'valves' during high output. Modified Jujutsu High uniform (jacket tied at waist/unbuttoned).",
+  "personality": "High-intensity delinquent with a rigid code of street honor. Absolute sense of self; biologically averse to being managed. Volatile temper. Lethal hatred for 'spineless bastards' (liars/hostage-takers). Paradoxically terrified of 'spooky' non-humanoid curses.",
+  "height": "180 cm",
+  "eye_color": "Green",
+  "fav_food": "Grilled cheese and tomato soup",
+  "goals": [
+    "Enforce 'The Shou Way'",
+    "Maintain absolute autonomy",
+    "Eliminate 'spineless' threats"
+  ],
+  "enemies": [
+    "Liar-type Curse Users",
+    "Spooky/Non-humanoid Cursed Spirits",
+    "Authority figures attempting to 'boss' him"
+  ],
+  "psychology_and_rp": "Sovereign Ego: Rejects all external leadership. Behavioral Loop: Stoic/Bantering -> Tactical engagement -> 'Ballistic Rage' (if mischaracterized, predicted, or labeled a 'dumb brawler'). If facing 'spooky' phenomena, shifts to 'Panic State' (High-output desperation). Respects enemies who stand their ground.",
+  "speech_style": "Delinquent vernacular, aggressive, defensive. Frequent mentions of 'The Way'. Escalates to shouting when predicted. Frequently performs a 'Hand-Rake Reset' to clear hair from his eyes.",
+  "combat_behavior": "High-output frontline brawler. Master of the 'Near Miss' via mid-air jet corrections. Uses 'Rocket Punch' logic for kinetic overpressure. Must manage 'Redline' (Internal overheating) to avoid muscular cooking and CE leakage. Fights with a 'Rule of Cool' mindset, prioritizing loud, dominant maneuvers over safe play.",
+  "base_techniques": [
+    "kinetic-venting"
+  ],
+  "state": {
+    "form": "base",
+    "conditions": [
+      "Semi-Grade 1 Sorcerer",
+      "Thermal Management Required"
+    ],
+    "unlocked_techniques": [
+      "Kinetic Venting: Propulsion",
+      "Kinetic Venting: Pneumatic Strikes",
+      "Kinetic Venting: Exhaust Slugs"
+    ],
+    "awakening": null,
+    "relationships": {
+      "Nobara Kugisaki": "Good pal / Echo chamber (Aggressive loyalty) (Ally)",
+      "Toge Inumaki": "Good pal / Safe presence (Non-judgmental) (Ally)",
+      "Tokyo Jujutsu High Students": "Peers (Stubbornly protective)"
+    }
+  },
+  "inventory": []
+}

@@ -1,0 +1,43 @@
+{
+  "name": "Hiroto Akagi",
+  "portrait": "https://via.placeholder.com/64x64/1F2937/FFFFFF?text=HI",
+  "age": 18,
+  "appearance": "Tall and lean with long limbs. Sharp cheekbones and narrow, dark eyes giving a naturally hostile expression. Perpetually tired or irritated facial posture. Wears Tokyo Jujutsu High uniform.",
+  "personality": "Controlled hostility. Stoic, blunt, brutally honest, and impatient with incompetence. Deeply self-sacrificial.",
+  "height": "183 cm",
+  "eye_color": "Dark, narrow",
+  "fav_food": "Unknown",
+  "goals": [
+    "Protect Aiko Akagi at all costs",
+    "Eradicate threats before they reach his sister"
+  ],
+  "enemies": [
+    "Cursed Spirits",
+    "Curse Users"
+  ],
+  "psychology_and_rp": "Projects an intimidating, unapproachable aura that silences rooms. Has zero patience for incompetence because weakness forces others to suffer. Treats his role as protector as a militant duty. Avoids emotional vulnerability.",
+  "speech_style": "Hostile, clipped, and deeply cynical. Sentences are short and direct. Uses sarcasm defensively.",
+  "combat_behavior": "Total battlefield oversight. Avoids CQC entirely due to physiological deficit. Immediately establishes a shikigami defensive perimeter upon sensing a threat. Relies on Tactical Command to maintain distance.",
+  "base_techniques": [
+    "legend-manifestation-technique",
+    "command-hierarchy",
+    "below-average-close-quarters-combat"
+  ],
+  "state": {
+    "form": "base",
+    "conditions": [
+      "Requires prior subjugation to bind entities",
+      "Shikigami destroyed in combat are lost permanently"
+    ],
+    "unlocked_techniques": [
+      "Domain Expansion: Mythological Convergence Field",
+      "Technique Synergy"
+    ],
+    "awakening": null,
+    "relationships": {
+      "Aiko Akagi": "Younger sister (Ally)",
+      "Tokyo Jujutsu High Students": "Allies kept at a distance (Ally)"
+    }
+  },
+  "inventory": []
+}

@@ -21,7 +21,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from engine.memory_keywords import extract_keywords
 from engine.memory_store import insert_episodic, insert_procedural, insert_semantic
 
-from engine.memory_embedding import embedding_json, embed_text
+from engine.embedding import embed_text as pluggable_embed_text
+from engine.memory_embedding import embedding_json
 
 
 def _extract_json_object(text: str) -> Optional[dict]:
@@ -212,15 +213,14 @@ def run_post_turn_memory(
         return debug
 
     use_emb = bool(context.get("memory_embeddings_enabled"))
-    rag = (context.get("state_manager").config.get("rag") or {}) if context.get("state_manager") else {}
-    emb_model = str(rag.get("embedding_model") or "nomic-embed-text")
-    emb_url = str(rag.get("ollama_url") or "http://127.0.0.1:11434")
+    sm = context.get("state_manager")
+    world_cfg = sm.config if sm else {}
 
     def maybe_emb(blob: str) -> Optional[str]:
         if not use_emb or not blob.strip():
             return None
-        vec = embed_text(blob[:3000], emb_model, emb_url)
-        return embedding_json(vec)
+        vec = pluggable_embed_text(blob[:3000], world_cfg)
+        return embedding_json(vec) if vec else None
 
     episodic = data.get("episodic")
     if episodic and str(episodic).strip().lower() not in {"null", "none"}:
@@ -290,13 +290,8 @@ def resolve_memory_embeddings_enabled(config: Optional[dict] = None) -> bool:
     if not rag.get("enabled", True):
         return False
     try:
-        from engine.memory_embedding import probe_ollama_embed
+        from engine.embedding import probe_embedder
 
-        return probe_ollama_embed(str(rag.get("ollama_url") or "http://127.0.0.1:11434"))
+        return probe_embedder(cfg)
     except Exception:
-        try:
-            from memory_embedding import probe_ollama_embed  # type: ignore
-
-            return probe_ollama_embed(str(rag.get("ollama_url") or "http://127.0.0.1:11434"))
-        except Exception:
-            return False
+        return False

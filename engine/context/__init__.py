@@ -600,6 +600,52 @@ def record_narration_feedback(world: str, sentiment: str, user_input: str, narra
     return add_narration_feedback(world, sentiment, user_input, narration, note)
 
 
+def _humanize_schema_field_name(name: str) -> str:
+    return str(name or "").replace("_", " ").strip().title() or str(name)
+
+
+def _format_world_field_value(val) -> str:
+    if val is None or val == "":
+        return ""
+    if isinstance(val, list):
+        return ", ".join(str(x).strip() for x in val if str(x).strip())
+    return str(val).strip()
+
+
+def _world_fields_prompt_lines(character: dict, context: dict) -> list:
+    """Inject character_schema values — setting identity (lore layer), not combat mechanics."""
+    sm = context.get("state_manager")
+    if sm is None:
+        return []
+    cfg = getattr(sm, "config", None) or {}
+    if cfg.get("lore") is not True:
+        return []
+    wf = character.get("world_fields")
+    if not isinstance(wf, dict) or not wf:
+        return []
+    schema = cfg.get("character_schema") or []
+    ordered_keys: list[str] = []
+    seen: set[str] = set()
+    for row in schema:
+        if isinstance(row, dict):
+            nm = str(row.get("name") or "").strip()
+            if nm and nm not in seen:
+                ordered_keys.append(nm)
+                seen.add(nm)
+    for k in wf:
+        ks = str(k).strip()
+        if ks and ks not in seen:
+            ordered_keys.append(ks)
+            seen.add(ks)
+    lines: list[str] = []
+    for key in ordered_keys:
+        val = _format_world_field_value(wf.get(key))
+        if not val:
+            continue
+        lines.append(f"**{_humanize_schema_field_name(key)}:** {val}")
+    return lines
+
+
 def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_pruned: bool = False):
     from engine.combat_state import format_vitals_line
 
@@ -675,6 +721,7 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
             example_block_pruned = f"\n**Voice:** {anchor}\n"
 
     extra = ("\n" + "\n".join(profile_bits)) if profile_bits else ""
+    world_field_lines = _world_fields_prompt_lines(character, ctx)
 
     systems = ctx.get("systems") or {}
     use_inventory = bool(ctx.get("use_inventory", True))
@@ -700,6 +747,7 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
             lines.append(f"**Appearance:** {appearance}")
         if inv_full and inv_full != "suppressed for this RP style":
             lines.append(f"**Inventory:** {inv_full}")
+        lines.extend(world_field_lines)
         goals = ", ".join(character.get('goals', []))
         if goals:
             lines.append(f"**Goals:** {goals}")
@@ -728,6 +776,7 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
             lines.append(f"**Appearance:** {appearance}")
         if inv_pruned and inv_pruned != "suppressed for this RP style":
             lines.append(f"**Inventory:** {inv_pruned}")
+        lines.extend(world_field_lines)
         combat_b = _expand_profile_text(character.get("combat_behavior") or "")
         if combat_b:
             if len(combat_b) > 240:
@@ -1522,6 +1571,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         active_entity_names=_active_names,
         limit_per_source=_mem_k_i,
         total_limit=max(_mem_k_i, 5),
+        config=getattr(state, "config", None),
     )
 
     if _mem_hits:

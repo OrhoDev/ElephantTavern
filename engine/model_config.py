@@ -23,7 +23,7 @@ TASKS = Literal[
     "narrator",     # main creative narration
     "architect",    # seed-to-character/world extraction
     "summarizer",   # chronicle and memo generation
-    "embedder",     # vector embeddings (always Ollama)
+    "embedder",     # vector embeddings (Ollama / OpenAI / Gemini via engine.embedding)
 ]
 
 
@@ -102,7 +102,7 @@ DEFAULT_ROUTING: dict[str, FallbackChain] = {
     ]),
 
     "embedder": FallbackChain([
-        # No API fallback for embeddings — if Ollama is down, skip silently.
+        # Runtime embeddings use engine.embedding (auto: OpenAI → Gemini → Ollama).
         ModelAssignment("ollama", "nomic-embed-text", max_tokens=0, temperature=0.0),
     ]),
 }
@@ -129,6 +129,75 @@ class TokenBudgetConfig:
 
 
 DEFAULT_BUDGET = TokenBudgetConfig()
+
+# ---------------------------------------------------------------------------
+# Embedding provider config (global default — worlds may override via config.json rag)
+# ---------------------------------------------------------------------------
+
+EMBEDDING_PROVIDERS = ("auto", "ollama", "openai", "gemini")
+
+
+@dataclass
+class EmbeddingConfig:
+    embedding_provider: str = "auto"
+    embedding_model: str = ""
+    embedding_dimensions: int = 768
+
+
+DEFAULT_EMBEDDING = EmbeddingConfig()
+
+
+def load_embedding_config() -> EmbeddingConfig:
+    """Load global embedding settings from DB (task='embedding')."""
+    try:
+        _ensure_model_config_table()
+        conn = _get_db()
+        try:
+            row = conn.execute(
+                "SELECT config_json FROM model_config WHERE task = 'embedding'"
+            ).fetchone()
+        finally:
+            conn.close()
+        if row:
+            data = json.loads(row["config_json"])
+            provider = str(data.get("embedding_provider") or "auto").strip().lower()
+            if provider not in EMBEDDING_PROVIDERS:
+                provider = "auto"
+            model = str(data.get("embedding_model") or "").strip()
+            dim = int(data.get("embedding_dimensions") or 768)
+            return EmbeddingConfig(provider, model, dim)
+    except Exception as e:
+        logger.warning(f"[model_config] Could not load embedding config: {e}")
+    return EmbeddingConfig()
+
+
+def save_embedding_config(embedding: EmbeddingConfig) -> None:
+    """Persist global embedding settings under task='embedding'."""
+    provider = str(embedding.embedding_provider or "auto").strip().lower()
+    if provider not in EMBEDDING_PROVIDERS:
+        raise ValueError(f"embedding_provider must be one of: {', '.join(EMBEDDING_PROVIDERS)}")
+    dim = int(embedding.embedding_dimensions or 768)
+    if dim < 1 or dim > 4096:
+        raise ValueError("embedding_dimensions must be between 1 and 4096")
+    _ensure_model_config_table()
+    payload = json.dumps({
+        "embedding_provider": provider,
+        "embedding_model": str(embedding.embedding_model or "").strip(),
+        "embedding_dimensions": dim,
+    })
+    conn = _get_db()
+    try:
+        conn.execute("""
+            INSERT INTO model_config (task, config_json, updated_at)
+            VALUES ('embedding', ?, unixepoch())
+            ON CONFLICT(task) DO UPDATE SET
+                config_json = excluded.config_json,
+                updated_at  = excluded.updated_at
+        """, (payload,))
+        conn.commit()
+    finally:
+        conn.close()
+
 
 # ---------------------------------------------------------------------------
 # DB loaders — lazy import to avoid circular deps at module level
@@ -178,7 +247,7 @@ def get_routing_config() -> dict[str, FallbackChain]:
     for row in rows:
         task = row["task"]
         # Budget settings share this table but use a different JSON shape.
-        if task == "budget" or task not in DEFAULT_ROUTING:
+        if task in ("budget", "embedding") or task not in DEFAULT_ROUTING:
             continue
         try:
             data = json.loads(row["config_json"])

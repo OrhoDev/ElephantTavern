@@ -749,6 +749,35 @@
       margin-bottom: 0.35rem;
   }
 
+  .et-studio-schema-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+      align-items: center;
+      margin-top: 0.35rem;
+  }
+
+  .et-studio-schema-example {
+      margin: 0.5rem 0 0.65rem;
+      font-size: 0.8rem;
+  }
+
+  .et-studio-schema-example__summary {
+      cursor: pointer;
+      user-select: none;
+  }
+
+  .et-studio-schema-example__steps {
+      margin: 0.45rem 0 0;
+      padding-left: 1.15rem;
+      color: rgba(255, 255, 255, 0.55);
+      line-height: 1.45;
+  }
+
+  .et-studio-schema-example__steps code {
+      font-size: 0.75rem;
+  }
+
   .et-studio-char-list-item {
       display: flex;
       justify-content: space-between;

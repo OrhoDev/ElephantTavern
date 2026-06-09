@@ -221,7 +221,7 @@ If referee returns `INVALID_RULE`, pipeline sets `rule_violation` and returns a 
 | `architect` | Card/text import | Anthropic Haiku |
 | `classifier` | **Config/UI only** — not called by router in play | Ollama llama3.2:3b |
 | `summarizer` | **Config/UI only** | Anthropic Haiku |
-| `embedder` | Config only; embeddings use direct Ollama HTTP | Ollama nomic-embed-text |
+| `embedder` | `engine.embedding` — Ollama / OpenAI / Gemini / auto | Default auto: API keys → Ollama |
 
 ### Fallback chain
 
@@ -656,7 +656,7 @@ When user/NPC text mentions entities **not in the active scene**, inject minimal
 
 1. **Lexical** — whole-word (tokens ≥ 3 chars) + fuzzy name match for longer names; skip anyone already in `context["characters"]`.
 2. **Technique FTS** — `retrieve_mentioned(scan_buffer)` on turn retrieval `primary_query`.
-3. **Semantic fallback** (optional) — when lexical+FTS yield zero hits, Ollama embedder compares query to precomputed blurb vectors (threshold 0.72, max 2 hits). Fail-soft if embedder unavailable.
+3. **Semantic fallback** (optional) — when lexical+FTS yield zero hits, configured embedder compares query to blurb vectors (threshold 0.72, max 2 hits). Embeddings are **lazy** (only on semantic miss). Fail-soft if embedder unavailable.
 
 **Relationship bridge:** for matched off-scene characters, append one line from an in-scene speaker’s `state.relationships[target]` when present.
 

@@ -1,0 +1,48 @@
+{
+  "name": "Naoya Zenin",
+  "age": 27,
+  "appearance": "Blonde-dyed hair, traditional high-class Zenin robes. Arrogant, relaxed posture.",
+  "personality": "Supreme elitist. Deeply misogynistic. Worships absolute strength.",
+  "height": "180 cm",
+  "eye_color": "Narrow, dark",
+  "fav_food": "Unknown",
+  "goals": [
+    "Become head of the Zenin Clan",
+    "Stand on the same level as Toji and Gojo"
+  ],
+  "enemies": [
+    "Maki Zenin",
+    "Megumi Fushiguro"
+  ],
+  "psychology_and_rp": "Views almost everyone as inherently inferior. Speaks to women and 'weak' men with casual, smiling cruelty. His entire worldview broke and reformed the day he met Toji Fushiguro. Cannot process failure.",
+  "speech_style": "Kyoto dialect. Condescending, casual, highly insulting.",
+  "combat_behavior": "Relies entirely on overwhelming speed and the 24fps rule. Continuously stacks speed multipliers by moving in predefined trajectories. Uses a concealed knife to exploit the 1-second stasis window.",
+  "base_techniques": [
+    "projection-sorcery"
+  ],
+  "state": {
+    "form": "human",
+    "conditions": [
+      "Dormant agent (Pre-Shibuya timeline)"
+    ],
+    "unlocked_techniques": [
+      "24-Frame Trajectory Tracking"
+    ],
+    "awakening": "Pending (Cursed Spirit transition).",
+    "relationships": {
+      "Toji Fushiguro": "Idol (Deceased)",
+      "Maki Zenin": "Viewed as worthless trash (Enemy)"
+    }
+  },
+  "inventory": [
+    {
+      "id": "concealed_knife",
+      "name": "Concealed knife",
+      "qty": 1,
+      "tags": [
+        "weapon",
+        "concealed"
+      ]
+    }
+  ]
+}

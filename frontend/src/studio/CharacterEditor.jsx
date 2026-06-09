@@ -137,7 +137,7 @@ export default function CharacterEditor({
 
     const isPersona = String(char.type || '').toLowerCase() === 'persona';
     const effectiveWorld = isPersona ? 'standalone' : assignWorld === 'standalone' ? 'standalone' : assignWorld;
-    const [liveConfig, setLiveConfig] = useState({ mechanics: false, character_schema: [] });
+    const [liveConfig, setLiveConfig] = useState({ lore: false, character_schema: [] });
 
     useEffect(() => {
         let cancelled = false;
@@ -147,12 +147,12 @@ export default function CharacterEditor({
                 const cfg = r.ok ? await r.json() : {};
                 if (!cancelled) {
                     setLiveConfig({
-                        mechanics: cfg.mechanics === true,
+                        lore: cfg.lore === true,
                         character_schema: Array.isArray(cfg.character_schema) ? cfg.character_schema : [],
                     });
                 }
             } catch {
-                if (!cancelled) setLiveConfig({ mechanics: false, character_schema: [] });
+                if (!cancelled) setLiveConfig({ lore: false, character_schema: [] });
             }
         })();
         return () => {
@@ -161,9 +161,9 @@ export default function CharacterEditor({
     }, [base, effectiveWorld]);
 
     const schemaDefs = useMemo(() => {
-        const mech = liveConfig.mechanics === true;
+        const loreOn = liveConfig.lore === true;
         const rows = liveConfig.character_schema || [];
-        return mech && rows.length ? rows : [];
+        return loreOn && rows.length ? rows : [];
     }, [liveConfig]);
 
     const load = useCallback(async () => {

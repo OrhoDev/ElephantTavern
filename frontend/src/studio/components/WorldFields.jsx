@@ -10,6 +10,9 @@ export default function WorldFields({ schemaDefs, values, onChange }) {
     return (
         <section className="et-studio-section">
             <h3 className="et-studio-h3">World fields</h3>
+            <p className="et-studio-muted et-studio-muted--tight">
+                Values from your world&apos;s character schema. Saved on this card and shown to the narrator when Lore is on.
+            </p>
             {schemaDefs.map((def) => {
                 const n = def.name;
                 const t = (def.type || 'text').toLowerCase();

@@ -892,9 +892,10 @@ class TurnPipeline:
                     if _event_id:
                         import threading as _threading
                         from engine.memory_retrieval import _embed_and_store_event
+                        _sm_cfg = getattr(tc.context.get("state_manager"), "config", None)
                         _threading.Thread(
                             target=_embed_and_store_event,
-                            args=(_event_id, _turn_content),
+                            args=(_event_id, _turn_content, _sm_cfg),
                             daemon=True,
                         ).start()
                 except Exception:

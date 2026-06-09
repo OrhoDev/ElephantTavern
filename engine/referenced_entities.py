@@ -8,8 +8,8 @@ import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from engine.inventory import item_prompt_blurb
+from engine.embedding import embed_text
 from engine.memory_embedding import cosine_similarity
-from engine.memory_retrieval import get_embedding
 
 SEMANTIC_THRESHOLD = 0.72
 SEMANTIC_MAX_HITS = 2
@@ -54,7 +54,7 @@ class ReferencedEntityIndex:
 
     def __init__(self) -> None:
         self.entries: List[Dict[str, Any]] = []
-        self._embedding_docs: List[Dict[str, Any]] = []
+        self._emb_cache: Dict[str, Optional[List[float]]] = {}
 
     @classmethod
     def build(cls, state) -> "ReferencedEntityIndex":
@@ -63,7 +63,6 @@ class ReferencedEntityIndex:
         idx._index_techniques(getattr(state, "techniques", None) or {})
         idx._index_items(getattr(state, "items_catalog", None) or {})
         idx._index_locations(getattr(state, "world_rules", None) or {})
-        idx._precompute_embeddings()
         return idx
 
     def _add(
@@ -163,12 +162,13 @@ class ReferencedEntityIndex:
                 blurb=_location_blurb(sk, value),
             )
 
-    def _precompute_embeddings(self) -> None:
-        self._embedding_docs = []
-        for ent in self.entries:
-            text = f"{ent['kind']} {ent['names'][0]}: {ent['blurb']}"
-            emb = get_embedding(text)
-            self._embedding_docs.append({"entry": ent, "embedding": emb, "text": text})
+    def _entry_embedding(self, ent: dict, config: Optional[dict]) -> Optional[List[float]]:
+        key = f"{ent.get('kind')}::{ent.get('id')}"
+        if key in self._emb_cache:
+            return self._emb_cache[key]
+        text = f"{ent['kind']} {ent['names'][0]}: {ent['blurb']}"
+        self._emb_cache[key] = embed_text(text, config)
+        return self._emb_cache[key]
 
 
 def _whole_word_match(name: str, text: str) -> bool:
@@ -302,20 +302,20 @@ def _semantic_hits(
     scene_chars: list,
     existing_ids: Set[str],
     max_hits: int,
+    config: Optional[dict],
 ) -> List[Dict[str, Any]]:
-    query_emb = get_embedding(scan)
+    query_emb = embed_text(scan, config)
     if query_emb is None:
         return []
     ranked: List[Tuple[float, dict]] = []
-    for doc in index._embedding_docs:
-        emb = doc.get("embedding")
-        ent = doc.get("entry") or {}
-        if not emb:
-            continue
+    for ent in index.entries:
         key = f"{ent.get('kind')}::{ent.get('id')}"
         if key in existing_ids:
             continue
         if ent.get("kind") == "character" and _in_active_scene(ent, scene_chars):
+            continue
+        emb = index._entry_embedding(ent, config)
+        if not emb or len(emb) != len(query_emb):
             continue
         score = cosine_similarity(query_emb, emb)
         if score >= SEMANTIC_THRESHOLD:
@@ -403,8 +403,9 @@ def build_referenced_entities_block(context: dict, scan_buffer: str) -> Tuple[st
         merged.append(h)
 
     semantic_used = False
+    embed_config = getattr(state, "config", None) if state is not None else None
     if not merged and systems.get("referenced_entities_semantic", True) is not False:
-        semantic = _semantic_hits(index, scan, scene_chars, seen, SEMANTIC_MAX_HITS)
+        semantic = _semantic_hits(index, scan, scene_chars, seen, SEMANTIC_MAX_HITS, embed_config)
         if semantic:
             semantic_used = True
             for h in semantic:

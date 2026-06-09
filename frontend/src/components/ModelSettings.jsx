@@ -119,15 +119,22 @@ function validateAssignments(task, assignments) {
             return `Assignment ${rank}: temperature must be between 0 and 2.`;
         }
     }
-    if (task === 'embedder') {
-        if (assignments.length !== 1) return 'Embedder must have exactly one assignment.';
-        const a = assignments[0] || {};
-        if (a.provider !== 'ollama') return 'Embedder must use Ollama.';
-        if (Number(a.max_tokens) !== 0) return 'Embedder max tokens must be 0.';
-        if (Number(a.temperature) !== 0) return 'Embedder temperature must be 0.';
-    }
     return '';
 }
+
+const EMBEDDING_PROVIDERS = [
+    { id: 'auto', label: 'Auto (OpenAI → Gemini → Ollama)' },
+    { id: 'ollama', label: 'Ollama (local)' },
+    { id: 'openai', label: 'OpenAI' },
+    { id: 'gemini', label: 'Google Gemini' },
+];
+
+const EMBEDDING_MODEL_DEFAULTS = {
+    auto: '',
+    ollama: 'nomic-embed-text',
+    openai: 'text-embedding-3-small',
+    gemini: 'text-embedding-004',
+};
 
 function modelKey(provider, model) {
     if (provider === 'ollama') return 'ollama:*';
@@ -746,6 +753,112 @@ function BudgetSection({ apiBase }) {
 }
 
 // ---------------------------------------------------------------------------
+// Embedding provider
+// ---------------------------------------------------------------------------
+
+function EmbeddingSection({ apiBase, providerKeyStatus }) {
+    const [settings, setSettings] = useState(null);
+    const [saving, setSaving] = useState(false);
+    const [msg, setMsg] = useState('');
+
+    const load = useCallback(async () => {
+        try {
+            const r = await fetch(`${apiBase}/api/settings/embedding`);
+            if (!r.ok) throw new Error('Failed to load embedding settings');
+            setSettings(await r.json());
+        } catch {
+            setSettings({
+                embedding_provider: 'auto',
+                embedding_model: '',
+                embedding_dimensions: 768,
+            });
+        }
+    }, [apiBase]);
+
+    useEffect(() => { load(); }, [load]);
+
+    const save = async () => {
+        setSaving(true);
+        setMsg('');
+        try {
+            const r = await fetch(`${apiBase}/api/settings/embedding`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(settings),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.error || 'Save failed');
+            setMsg('Saved');
+            await load();
+        } catch (e) {
+            setMsg(e.message || 'Save failed');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    if (!settings) return <p className="et-ms-loading">Loading embedding settings…</p>;
+
+    const provider = settings.embedding_provider || 'auto';
+    const providerStatus = provider === 'auto'
+        ? null
+        : providerKeyStatus?.[provider];
+    const modelPlaceholder = EMBEDDING_MODEL_DEFAULTS[provider] || 'default model';
+
+    return (
+        <div className="et-ms-embedding">
+            <h3 className="et-ms-section-title">Embeddings</h3>
+            <p className="et-ms-keys-hint et-hint">
+                Used for memory search and semantic entity matching. Per-world overrides live in
+                {' '}<code className="et-ms-code">config.json</code> under <code className="et-ms-code">rag</code>.
+            </p>
+            <div className="et-ms-embedding-row">
+                <label className="et-ms-budget-field">
+                    <span className="et-ms-budget-label">Provider</span>
+                    <select
+                        className="et-ms-select"
+                        value={provider}
+                        onChange={(e) => {
+                            const next = e.target.value;
+                            setSettings((s) => ({
+                                ...s,
+                                embedding_provider: next,
+                                embedding_model: next === 'auto' ? '' : (s.embedding_model || EMBEDDING_MODEL_DEFAULTS[next] || ''),
+                            }));
+                        }}
+                    >
+                        {EMBEDDING_PROVIDERS.map((p) => (
+                            <option key={p.id} value={p.id}>{p.label}</option>
+                        ))}
+                    </select>
+                </label>
+                <label className="et-ms-budget-field">
+                    <span className="et-ms-budget-label">Model</span>
+                    <input
+                        className="et-ms-input"
+                        type="text"
+                        value={settings.embedding_model || ''}
+                        placeholder={modelPlaceholder}
+                        onChange={(e) => setSettings((s) => ({ ...s, embedding_model: e.target.value }))}
+                    />
+                </label>
+            </div>
+            {providerStatus && providerStatus.state !== 'ok' ? (
+                <p className="et-ms-keys-hint" style={{ color: 'var(--et-coral, #e07a5f)' }}>
+                    {providerStatus.detail}
+                </p>
+            ) : null}
+            <div className="et-ms-editor-actions">
+                <PrimaryButton onClick={save} disabled={saving}>
+                    {saving ? 'Saving…' : 'Save embeddings'}
+                </PrimaryButton>
+                {msg && <span className="et-ms-msg">{msg}</span>}
+            </div>
+        </div>
+    );
+}
+
+// ---------------------------------------------------------------------------
 // Cost summary
 // ---------------------------------------------------------------------------
 
@@ -821,7 +934,7 @@ export default function ModelSettings({ apiBase }) {
 
     if (!config) return <p className="et-ms-loading">Loading model settings…</p>;
 
-    const TASK_ORDER = ['narrator', 'intent', 'referee', 'classifier', 'analyst', 'summarizer', 'architect', 'embedder'];
+    const TASK_ORDER = ['narrator', 'intent', 'referee', 'classifier', 'analyst', 'summarizer', 'architect'];
 
     return (
         <div className="et-ms-root">
@@ -830,6 +943,13 @@ export default function ModelSettings({ apiBase }) {
                     apiBase={base}
                     onKeysChanged={setKeysSnapshot}
                     onTestResult={handleTestResult}
+                />
+            </section>
+
+            <section className="et-ms-section">
+                <EmbeddingSection
+                    apiBase={base}
+                    providerKeyStatus={providerKeyStatus}
                 />
             </section>
 
