@@ -1,0 +1,136 @@
+"""Lane R — referenced off-scene entity blurbs."""
+
+from __future__ import annotations
+
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from engine.referenced_entities import (
+    ReferencedEntityIndex,
+    build_referenced_entities_block,
+)
+
+
+def _mock_state(characters=None, techniques=None, items=None, world_rules=None):
+    state = MagicMock()
+    state.characters = characters or {}
+    state.techniques = techniques or {}
+    state.items_catalog = items or {}
+    state.world_rules = world_rules or {}
+    state.retriever = None
+    idx = ReferencedEntityIndex.build(state)
+    state.referenced_entity_index = idx
+    return state
+
+
+def test_off_scene_character_mentioned():
+    state = _mock_state(
+        characters={
+            "gojo": {"name": "Gojo Satoru", "appearance": "White hair, blindfold."},
+            "yuji": {"name": "Yuji Itadori", "appearance": "Pink hair."},
+        }
+    )
+    context = {
+        "state_manager": state,
+        "characters": [{"name": "Yuji Itadori", "character_id": "yuji"}],
+        "systems": {"referenced_entities": True},
+        "token_economy": {"referenced_entities_max_hits": 5, "referenced_entities_max_chars": 900},
+    }
+    block, debug = build_referenced_entities_block(context, "We need help from Gojo Satoru right now.")
+    assert "Gojo Satoru" in block
+    assert "not in scene" in block
+    assert debug["selected_count"] >= 1
+    assert debug["hits"][0]["kind"] == "character"
+
+
+def test_in_scene_character_skipped():
+    state = _mock_state(characters={"gojo": {"name": "Gojo Satoru", "appearance": "White hair."}})
+    context = {
+        "state_manager": state,
+        "characters": [{"name": "Gojo Satoru", "character_id": "gojo"}],
+        "systems": {"referenced_entities": True},
+        "token_economy": {},
+    }
+    block, debug = build_referenced_entities_block(context, "Gojo Satoru raises an eyebrow.")
+    assert "Gojo Satoru" not in block or debug["selected_count"] == 0
+
+
+def test_technique_fts_mention():
+    retriever = MagicMock()
+    retriever.retrieve_mentioned.return_value = [
+        {
+            "id": "tech::Hollow Purple",
+            "title": "Hollow Purple",
+            "score": 0.9,
+            "source_type": "technique",
+        }
+    ]
+    state = _mock_state(
+        techniques={"Hollow Purple": "Imaginary mass collision technique."},
+    )
+    state.retriever = retriever
+    context = {
+        "state_manager": state,
+        "characters": [{"name": "Yuji Itadori"}],
+        "systems": {"referenced_entities": True},
+        "token_economy": {},
+    }
+    block, debug = build_referenced_entities_block(context, "They discussed imaginary mass collision.")
+    assert "Hollow Purple" in block
+    assert any(h["kind"] == "technique" and h["source"] == "fts" for h in debug["hits"])
+
+
+def test_char_cap_drops_extras():
+    state = _mock_state(
+        characters={
+            "a": {"name": "Alpha Longname", "appearance": "A" * 80},
+            "b": {"name": "Beta Longname", "appearance": "B" * 80},
+            "c": {"name": "Gamma Longname", "appearance": "C" * 80},
+        }
+    )
+    context = {
+        "state_manager": state,
+        "characters": [],
+        "systems": {"referenced_entities": True},
+        "token_economy": {"referenced_entities_max_hits": 1, "referenced_entities_max_chars": 120},
+    }
+    block, debug = build_referenced_entities_block(
+        context, "Alpha Longname Beta Longname Gamma Longname"
+    )
+    assert debug["selected_count"] == 1
+    assert debug["dropped"]
+
+
+@patch("engine.referenced_entities.get_embedding")
+def test_semantic_fallback_mocked(mock_embed):
+    mock_embed.side_effect = [
+        [1.0, 0.0, 0.0],
+        [0.95, 0.1, 0.0],
+    ]
+    state = _mock_state(
+        characters={"gojo": {"name": "Gojo Satoru", "appearance": "The strongest sorcerer."}},
+    )
+    context = {
+        "state_manager": state,
+        "characters": [{"name": "Yuji Itadori"}],
+        "systems": {"referenced_entities": True, "referenced_entities_semantic": True},
+        "token_economy": {},
+    }
+    block, debug = build_referenced_entities_block(context, "xyz obscure alias mention")
+    assert debug.get("semantic_used") is True
+    assert debug["selected_count"] >= 1
+    assert debug["hits"][0]["source"] == "semantic"
+
+
+def test_disabled_when_system_off():
+    state = _mock_state(characters={"gojo": {"name": "Gojo Satoru", "appearance": "White hair."}})
+    context = {
+        "state_manager": state,
+        "characters": [],
+        "systems": {"referenced_entities": False},
+        "token_economy": {},
+    }
+    block, debug = build_referenced_entities_block(context, "Gojo Satoru")
+    assert block == ""
+    assert debug["enabled"] is False

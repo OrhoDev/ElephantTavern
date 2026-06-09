@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from engine import authoring as authoring_mod
+from engine import character_storage as cs
 from engine import dm_sandbox
 from engine.studio import library_manager
 from engine.studio import world_authoring
@@ -25,6 +26,7 @@ def isolated_worlds(tmp_path, monkeypatch):
     worlds.mkdir(parents=True, exist_ok=True)
 
     monkeypatch.setattr(authoring_mod, "WORLDS_DIR", worlds)
+    monkeypatch.setattr(cs, "WORLDS_DIR", worlds)
     monkeypatch.setattr(dm_sandbox, "WORLDS_DIR", worlds)
     monkeypatch.setattr(library_manager, "WORLDS_DIR", worlds)
     monkeypatch.setattr(world_authoring, "WORLDS_DIR", worlds)
@@ -78,7 +80,7 @@ def test_provision_creates_isolated_sandbox(isolated_worlds):
     root = isolated_worlds / wid
     assert (root / "config.json").is_file()
     assert (root / "world.json").is_file()
-    assert (root / "characters.json").is_file()
+    assert (root / "characters" / "maki.json").is_file()
     assert (root / "meta.json").is_file()
 
     cfg = json.loads((root / "config.json").read_text(encoding="utf-8"))
@@ -88,9 +90,8 @@ def test_provision_creates_isolated_sandbox(isolated_worlds):
     world = json.loads((root / "world.json").read_text(encoding="utf-8"))
     assert world == {"setting": "", "sections": {}}
 
-    chars = json.loads((root / "characters.json").read_text(encoding="utf-8"))
-    assert "maki" in chars
-    forked = chars["maki"]
+    forked = json.loads((root / "characters" / "maki.json").read_text(encoding="utf-8"))
+    assert forked.get("is_override") is True
     # World-mechanical fields are stripped from the fork.
     assert "base_techniques" not in forked
     assert "unlocked_techniques" not in forked.get("state", {})

@@ -86,6 +86,7 @@ class StateManager:
         # Lane A canon retrieval is owned by `self.nce`.
         self.retriever = TechniqueRetriever(self.techniques, self.config) if enable_retriever else None
         self.dialogue_bank = DialogueExchangeBank(self.world_path, self.characters, self.config)
+        self._referenced_entity_index = None
 
         # Lane A — Narrative Context Engine (NCE)
         self.nce: NceEngine | None = None
@@ -111,24 +112,24 @@ class StateManager:
 
     def _load_characters(self):
         """Merge world character stubs with global library records (same as Studio/home catalog)."""
-        raw = self._load_json("characters.json")
-        if not isinstance(raw, dict):
-            return {}
+        from engine import character_storage as cs
         from engine.studio.library_manager import load_character
 
+        cs.migrate_monolithic_if_needed()
         out: dict = {}
-        for char_id, stub in raw.items():
-            cid = str(char_id)
+        for cid in cs.list_world_character_ids(self.world_name):
+            stub = cs.load_world_entry(self.world_name, cid)
             if isinstance(stub, dict) and stub.get("is_override"):
                 out[cid] = stub
                 continue
             if isinstance(stub, dict) and (stub.get("name") or stub.get("personality")):
-                out[cid] = stub
-                continue
+                if not cs.is_world_stub_entry(stub):
+                    out[cid] = stub
+                    continue
             full = load_character(self.world_name, cid)
             if full:
                 out[cid] = full
-            elif isinstance(stub, dict) and stub:
+            elif isinstance(stub, dict) and stub and not cs.is_world_stub_entry(stub):
                 out[cid] = stub
         return out
 
@@ -358,8 +359,29 @@ class StateManager:
             "dialogue_debug": dialogue_debug,
         }
 
+    @property
+    def referenced_entity_index(self):
+        if self._referenced_entity_index is None:
+            from engine.referenced_entities import ReferencedEntityIndex
+
+            self._referenced_entity_index = ReferencedEntityIndex.build(self)
+        return self._referenced_entity_index
+
+    def invalidate_referenced_entity_index(self) -> None:
+        self._referenced_entity_index = None
+
     def reload_lore_index(self) -> None:
         """Force a fresh NCE compile after card import or world.json save."""
+        self.characters = self._load_characters()
+        self.techniques = self._load_techniques()
+        self.items_catalog = resolve_items_catalog(self.world_name)
+        wr = self._load_json("world.json")
+        if not isinstance(wr, dict):
+            wr = {}
+        self.world_rules = _flatten_world_json_sections(wr)
+        if self.retriever:
+            self.retriever = TechniqueRetriever(self.techniques, self.config)
+        self.invalidate_referenced_entity_index()
         if not self.nce:
             try:
                 self.nce = NceEngine.load(self.world_path, world_config=self.config)

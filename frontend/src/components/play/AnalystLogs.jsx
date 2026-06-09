@@ -8,6 +8,8 @@ const SYSTEM_LABELS = {
     rules_validation: 'Rules validation',
     analyst: 'Analyst',
     memory: 'Memory',
+    referenced_entities: 'Referenced entities',
+    referenced_entities_semantic: 'Referenced entities (semantic)',
 };
 
 const STAGE_LABELS = {
@@ -61,7 +63,27 @@ const PROMPT_BLOCK_LABELS = {
     memory_context: 'Memory',
     recall_context: 'Recall',
     immediate_lore: 'Immediate lore',
+    referenced_entities: 'Referenced entities (Lane R)',
 };
+
+function formatReferencedEntitiesSummary(debug) {
+    if (!debug || typeof debug !== 'object' || debug.enabled === false) return null;
+    const hits = Array.isArray(debug.hits) ? debug.hits : [];
+    if (!hits.length && !debug.lexical_count && !debug.fts_count) {
+        return debug.reason ? `Lane R: ${debug.reason}` : 'Lane R: no matches';
+    }
+    const parts = hits.map((h) => {
+        const kind = String(h.kind || '?');
+        const matched = String(h.matched || h.id || '?');
+        const src = String(h.source || '');
+        return `${kind}:${matched}${src ? ` (${src})` : ''}`;
+    });
+    const meta = [];
+    if (debug.semantic_used) meta.push('semantic fallback');
+    if (typeof debug.chars_used === 'number') meta.push(`${debug.chars_used} chars`);
+    const suffix = meta.length ? ` · ${meta.join(' · ')}` : '';
+    return `Lane R: ${parts.join(', ') || 'no hits'}${suffix}`;
+}
 
 export default function AnalystLogs({ diagnostics }) {
     const [reverted, setReverted] = useState({});
@@ -74,6 +96,7 @@ export default function AnalystLogs({ diagnostics }) {
     const fullRawDump = collectRawModelOutput(diagnostics);
     const systemsSummary = formatSystemsSummary(diagnostics);
     const stageSummary = formatStageSummary(diagnostics);
+    const referencedSummary = formatReferencedEntitiesSummary(diagnostics.referenced_entities);
     const promptBlocks = diagnostics.prompt_blocks && typeof diagnostics.prompt_blocks === 'object'
         ? Object.entries(diagnostics.prompt_blocks).filter(([, v]) => v != null && String(v).trim())
         : [];
@@ -155,7 +178,7 @@ export default function AnalystLogs({ diagnostics }) {
 
     return (
         <div className="analyst-logs">
-            {systemsSummary || stageSummary ? (
+            {systemsSummary || stageSummary || referencedSummary ? (
                 <section className="analyst-section">
                     <header className="analyst-header">
                         <span className="analyst-title">Pipeline</span>
@@ -166,6 +189,11 @@ export default function AnalystLogs({ diagnostics }) {
                     {stageSummary ? (
                         <div className="analyst-muted" style={{ marginTop: systemsSummary ? '0.35rem' : 0 }}>
                             {stageSummary}
+                        </div>
+                    ) : null}
+                    {referencedSummary ? (
+                        <div className="analyst-muted" style={{ marginTop: (systemsSummary || stageSummary) ? '0.35rem' : 0 }}>
+                            {referencedSummary}
                         </div>
                     ) : null}
                 </section>

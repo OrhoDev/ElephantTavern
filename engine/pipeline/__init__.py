@@ -632,6 +632,7 @@ class TurnPipeline:
         tc.diagnostics["retrieval"] = tc.context.get("_last_retrieval_debug", {})
         tc.diagnostics["nce"] = tc.context.get("_last_nce_debug", {})
         tc.diagnostics["dialogue_bank"] = tc.context.get("_last_dialogue_bank_debug", {})
+        tc.diagnostics["referenced_entities"] = tc.context.get("_last_referenced_entities_debug", {})
         np = tc.narration_prompt
         tc.diagnostics["prompt_blocks"] = {
             "context_manifest": _extract_tag_block(np, "context_manifest"),
@@ -640,6 +641,7 @@ class TurnPipeline:
             "session_snapshot": _extract_tag_block(np, "session_snapshot"),
             "current_state": _extract_tag_block(np, "session_snapshot") or _extract_tag_block(np, "current_state"),
             "active_entities": _extract_tag_block(np, "active_entities"),
+            "referenced_entities": _extract_tag_block(np, "referenced_entities"),
             "player_feedback": _extract_tag_block(np, "player_feedback"),
             "history": _extract_tag_block(np, "history"),
             "user_action": _extract_tag_block(np, "user_action"),

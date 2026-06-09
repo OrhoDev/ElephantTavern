@@ -90,13 +90,28 @@ def _save_world_config(world_id: str, cfg: dict) -> None:
 
 
 def _load_characters_file(world_id: str) -> dict:
-    p = WORLDS_DIR / world_id / "characters.json"
-    return _read_json(p)
+    from engine import character_storage as cs
+    from engine.studio.library_manager import load_character
+
+    out: dict = {}
+    for cid in cs.list_world_character_ids(world_id):
+        c = load_character(world_id, cid)
+        if isinstance(c, dict) and c:
+            out[cid] = c
+    return out
 
 
 def _save_characters_file(world_id: str, data: dict) -> None:
-    p = WORLDS_DIR / world_id / "characters.json"
-    _write_json(p, data)
+    from engine import character_storage as cs
+
+    wid = (world_id or "").strip().lower()
+    for char_id, c in data.items():
+        if not isinstance(c, dict) or not c:
+            continue
+        if c.get("is_override"):
+            cs.save_world_override(wid, str(char_id), c)
+        else:
+            cs.save_library_character(str(char_id), c)
 
 
 # ═══════════════════════════════════════════════════════════════════════════

@@ -1,163 +1,122 @@
-import json
 import re
 import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from datetime import datetime
 from engine.authoring import WORLDS_DIR, list_world_ids
+from engine import character_storage as cs
 from engine.studio.media_manager import find_portrait_path, remove_existing_portrait_variants, library_portraits_dir
 from engine.studio.world_authoring import ensure_standalone_world, world_exists
-STANDALONE_SLUG = "standalone"
+
+STANDALONE_SLUG = cs.STANDALONE_SLUG
 
 
 def library_characters_path() -> Path:
-    p = WORLDS_DIR.parent / "library" / "characters.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    if not p.exists():
-        p.write_text("{}", encoding="utf-8")
-    return p
+    return cs.library_characters_path()
+
 
 def migrate_characters_to_library() -> None:
+    """Legacy world-embedded cards → library (pre file-per-char migration)."""
+    cs.migrate_monolithic_if_needed()
     lib_path = library_characters_path()
     try:
         with open(lib_path, "r", encoding="utf-8") as f:
+            import json
             lib_chars = json.load(f)
     except Exception:
         lib_chars = {}
-        
+
     changed_lib = False
-    
+
     for wid in list_world_ids():
-        p = WORLDS_DIR / wid / "characters.json"
-        if not p.is_file():
+        wpath = cs.world_legacy_characters_path(wid)
+        if not wpath.is_file():
             continue
         try:
-            with open(p, "r", encoding="utf-8") as f:
+            with open(wpath, "r", encoding="utf-8") as f:
+                import json
                 world_chars = json.load(f)
         except Exception:
             continue
-            
+
         changed_world = False
-        new_world_chars = {}
-        
+        new_world_chars: Dict[str, Any] = {}
+
         for cid, cdata in world_chars.items():
             if not isinstance(cdata, dict):
                 continue
-                
+
             if not cdata or cdata.get("is_override"):
                 new_world_chars[cid] = cdata
                 continue
-                
+
             base_cid = cid
-            if base_cid in lib_chars:
+            if base_cid in lib_chars or cs.load_library_character(base_cid):
                 base_cid = f"{cid}_{wid}"
-            
+
             cdata.pop("is_override", None)
-            lib_chars[base_cid] = cdata
+            cs.save_library_character(base_cid, cdata)
             changed_lib = True
-            
+
             new_world_chars[base_cid] = {}
             changed_world = True
-            
-            # Move portrait
+
             old_port = find_portrait_path(wid, cid)
             if old_port:
                 new_port = library_portraits_dir() / f"{base_cid}{old_port.suffix}"
-                import shutil
                 try:
                     shutil.move(str(old_port), str(new_port))
                 except Exception:
                     pass
-                    
+
         if changed_world:
-            with open(p, "w", encoding="utf-8") as f:
+            import json
+            with open(wpath, "w", encoding="utf-8") as f:
                 json.dump(new_world_chars, f, indent=2, ensure_ascii=False)
-                
+
     if changed_lib:
-        with open(lib_path, "w", encoding="utf-8") as f:
-            json.dump(lib_chars, f, indent=2, ensure_ascii=False)
+        pass  # library now per-file via save_library_character
+
 
 def _load_world_characters_map(world_id: str) -> Dict[str, Any]:
-    path = WORLDS_DIR / world_id / "characters.json"
-    if not path.is_file():
-        return {}
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            raw = json.load(f)
-        return raw if isinstance(raw, dict) else {}
-    except Exception:
-        return {}
+    out: Dict[str, Any] = {}
+    for cid in cs.list_world_character_ids(world_id):
+        entry = cs.load_world_entry(world_id, cid)
+        if entry is not None:
+            out[cid] = entry
+    return out
 
 
 def worlds_linked_to_character(char_id: str) -> List[str]:
-    """World slugs (excluding standalone) that reference this library char_id."""
-    cid = (char_id or "").strip()
-    if not cid:
-        return []
-    linked: List[str] = []
-    for wid in list_world_ids():
-        if wid == STANDALONE_SLUG:
-            continue
-        world_chars = _load_world_characters_map(wid)
-        if cid in world_chars:
-            linked.append(wid)
-    return sorted(linked)
+    return cs.worlds_linked_to_character(char_id)
 
 
 def character_link_mode(world_id: str, char_id: str) -> str:
-    """
-    How a character is stored for a world scope:
-    - missing: not linked in this world
-    - stub: linked library entry (empty {} in world file)
-    - override: world-specific fork (is_override=true)
-    - legacy: full record in world file without override flag (pre-library migration)
-    """
-    wid = (world_id or "").strip().lower()
-    cid = (char_id or "").strip()
-    if not wid or not cid:
-        return "missing"
-    if wid == STANDALONE_SLUG:
-        lib = _load_library_characters_map()
-        return "library" if cid in lib else "missing"
-    entry = _load_world_characters_map(wid).get(cid)
-    if entry is None:
-        return "missing"
-    if not isinstance(entry, dict) or not entry:
-        return "stub"
-    if entry.get("is_override"):
-        return "override"
-    return "legacy"
+    return cs.character_link_mode(world_id, char_id)
 
 
 def _load_library_characters_map() -> Dict[str, Any]:
-    lib_path = library_characters_path()
-    if not lib_path.is_file():
-        return {}
-    try:
-        with open(lib_path, "r", encoding="utf-8") as f:
-            raw = json.load(f)
-        return raw if isinstance(raw, dict) else {}
-    except Exception:
-        return {}
+    out: Dict[str, Any] = {}
+    for cid in cs.list_library_character_ids():
+        c = cs.load_library_character(cid)
+        if isinstance(c, dict):
+            out[cid] = c
+    return out
 
 
 def list_studio_characters() -> List[Dict[str, Any]]:
     ensure_standalone_world()
+    cs.migrate_monolithic_if_needed()
     rows: List[Dict[str, Any]] = []
 
-    lib_path = library_characters_path()
+    lib_dir = cs.library_characters_dir()
     try:
-        mtime = datetime.fromtimestamp(lib_path.stat().st_mtime).isoformat()
-        with open(lib_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
+        mtime = datetime.fromtimestamp(lib_dir.stat().st_mtime).isoformat()
     except Exception:
-        data = {}
         mtime = ""
 
-    if not isinstance(data, dict):
-        return []
-
-    for char_key, cdata in data.items():
+    for char_key in cs.list_library_character_ids():
+        cdata = cs.load_library_character(char_key)
         if not isinstance(cdata, dict):
             continue
         name = (cdata.get("name") or char_key or "?").strip()
@@ -177,27 +136,19 @@ def list_studio_characters() -> List[Dict[str, Any]]:
     rows.sort(key=lambda r: r.get("last_modified") or "", reverse=True)
     return rows
 
+
 def list_personas() -> List[Dict[str, Any]]:
-    """All characters explicitly marked as type=persona in the global library."""
     ensure_standalone_world()
+    cs.migrate_monolithic_if_needed()
     out: List[Dict[str, Any]] = []
-    
-    lib_path = library_characters_path()
-    try:
-        with open(lib_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        data = {}
-        
-    if not isinstance(data, dict):
-        return []
-        
-    for char_key, cdata in data.items():
+
+    for char_key in cs.list_library_character_ids():
+        cdata = cs.load_library_character(char_key)
         if not isinstance(cdata, dict):
             continue
         if str(cdata.get("type") or "").strip().lower() != "persona":
             continue
-            
+
         out.append(
             {
                 "char_id": str(char_key),
@@ -211,8 +162,8 @@ def list_personas() -> List[Dict[str, Any]]:
     out.sort(key=lambda r: (r.get("name") or "").lower())
     return out
 
+
 def find_persona_by_id(persona_id: str) -> Optional[Dict[str, Any]]:
-    """Locate a persona by char_id from the global library."""
     pid = (persona_id or "").strip()
     if not pid:
         return None
@@ -226,32 +177,17 @@ def find_persona_by_id(persona_id: str) -> Optional[Dict[str, Any]]:
                 return {"world_id": "standalone", "char_id": char_id, "character": c}
     return None
 
+
 def ensure_standalone_character_key(char_key: str) -> None:
-    """Ensure worlds/standalone/characters.json contains this key (stub entry)."""
     ensure_standalone_world()
     key = (char_key or "").strip()
     if not key:
         return
-    path = WORLDS_DIR / STANDALONE_SLUG / "characters.json"
-    data: Dict[str, Any] = {}
-    if path.is_file():
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                raw = json.load(f)
-            if isinstance(raw, dict):
-                data = raw
-        except Exception:
-            data = {}
-    if key not in data:
-        data[key] = {}
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+    if cs.load_world_entry(STANDALONE_SLUG, key) is None:
+        cs.link_world_stub(STANDALONE_SLUG, key)
+
 
 def ensure_standalone_chat_clone(source_world_id: str, char_id: str) -> Dict[str, str]:
-    """
-    Create/get isolated standalone clone for character-chat mode.
-    Returns {"char_id": <clone_id>, "world_id": "standalone"}.
-    """
     src_w = (source_world_id or "").strip().lower()
     src_id = (char_id or "").strip()
     if not src_id:
@@ -259,7 +195,6 @@ def ensure_standalone_chat_clone(source_world_id: str, char_id: str) -> Dict[str
     if not src_w:
         src_w = STANDALONE_SLUG
 
-    # If already standalone-scoped, use as-is.
     if src_w == STANDALONE_SLUG and src_id.endswith("_standalone"):
         ensure_standalone_character_key(src_id)
         return {"char_id": src_id, "world_id": STANDALONE_SLUG}
@@ -291,92 +226,25 @@ def ensure_standalone_chat_clone(source_world_id: str, char_id: str) -> Dict[str
                 pass
     return {"char_id": clone_id, "world_id": STANDALONE_SLUG}
 
-def load_character(world_id: str, char_id: str) -> Optional[Dict[str, Any]]:
-    base_char = None
-    lib_path = library_characters_path()
-    if lib_path.is_file():
-        try:
-            with open(lib_path, "r", encoding="utf-8") as f:
-                lib_data = json.load(f)
-            base_char = lib_data.get(char_id)
-        except Exception:
-            pass
 
-    override_char = None
-    if world_id and world_id.lower() != "standalone":
-        path = WORLDS_DIR / world_id / "characters.json"
-        if path.is_file():
-            try:
-                with open(path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                override = data.get(char_id)
-                if isinstance(override, dict) and override.get("is_override"):
-                    override_char = override
-            except Exception:
-                pass
-                
-    if override_char:
-        return override_char
-    if isinstance(base_char, dict):
-        return base_char
-    return None
+def load_character(world_id: str, char_id: str) -> Optional[Dict[str, Any]]:
+    return cs.load_character(world_id, char_id)
+
 
 def save_studio_character(world_id: str, char_key: str, character: Dict[str, Any], is_override: bool = False) -> None:
     is_standalone = not world_id or world_id.strip().lower() == "standalone"
     if not is_override or is_standalone:
-        lib_path = library_characters_path()
-        data = {}
-        if lib_path.is_file():
-            try:
-                with open(lib_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-            except Exception:
-                pass
-        
-        prev = data.get(char_key) if isinstance(data.get(char_key), dict) else {}
-        merged = {**prev, **character}
-        ps = prev.get("state") if isinstance(prev.get("state"), dict) else {}
-        ns = character.get("state") if isinstance(character.get("state"), dict) else {}
-        if ps or ns:
-            merged["state"] = {**ps, **ns}
-        data[char_key] = merged
-        
-        with open(lib_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-            
+        cs.save_library_character(char_key, character)
+
     if not is_standalone:
-        path = WORLDS_DIR / world_id / "characters.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        data = {}
-        if path.is_file():
-            try:
-                with open(path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-            except Exception:
-                pass
-                
         if is_override:
-            prev = data.get(char_key) if isinstance(data.get(char_key), dict) else {}
-            merged = {**prev, **character}
-            merged["is_override"] = True
-            ps = prev.get("state") if isinstance(prev.get("state"), dict) else {}
-            ns = character.get("state") if isinstance(character.get("state"), dict) else {}
-            if ps or ns:
-                merged["state"] = {**ps, **ns}
-            data[char_key] = merged
+            cs.save_world_override(world_id, char_key, character)
         else:
-            if char_key not in data:
-                data[char_key] = {}
-                
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+            if cs.load_world_entry(world_id, char_key) is None:
+                cs.link_world_stub(world_id, char_key)
+
 
 def link_character_to_world(world_id: str, char_id: str) -> Dict[str, Any]:
-    """
-    Link a canonical library character into a world via an empty stub entry.
-
-    The library record is unchanged. World-specific edits later use is_override=true.
-    """
     wid = (world_id or "").strip().lower()
     cid = (char_id or "").strip()
     if not cid:
@@ -386,19 +254,14 @@ def link_character_to_world(world_id: str, char_id: str) -> Dict[str, Any]:
     if not world_exists(wid):
         raise FileNotFoundError(wid)
 
-    lib_data = _load_library_characters_map()
-    base = lib_data.get(cid)
+    base = cs.load_library_character(cid)
     if not isinstance(base, dict):
         raise KeyError(f"Character '{cid}' not found in library")
 
     if str(base.get("type") or "").strip().lower() == "persona":
         raise ValueError("Personas are player shells — link NPC/character cards instead")
 
-    path = WORLDS_DIR / wid / "characters.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    world_chars = _load_world_characters_map(wid)
-
-    if cid in world_chars:
+    if cid in cs.list_world_character_ids(wid):
         mode = character_link_mode(wid, cid)
         return {
             "status": "already_linked",
@@ -407,10 +270,7 @@ def link_character_to_world(world_id: str, char_id: str) -> Dict[str, Any]:
             "link_mode": mode,
         }
 
-    world_chars[cid] = {}
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(world_chars, f, indent=2, ensure_ascii=False)
-
+    cs.link_world_stub(wid, cid)
     ensure_standalone_character_key(cid)
 
     return {
@@ -424,67 +284,21 @@ def link_character_to_world(world_id: str, char_id: str) -> Dict[str, Any]:
 def unlink_character(world_id: str, char_id: str) -> bool:
     if not world_id or world_id.strip().lower() == "standalone":
         return False
-    path = WORLDS_DIR / world_id / "characters.json"
-    if not path.is_file():
-        return False
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        return False
-        
-    if char_id in data:
-        del data[char_id]
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-        return True
-    return False
+    return cs.unlink_world(world_id, char_id)
 
 
 def delete_studio_character(world_id: str, char_key: str) -> Dict[str, Any]:
-    """
-    Remove a character from disk.
-
-    - standalone (or empty): delete canonical entry from library/characters.json,
-      drop stub from worlds/standalone/characters.json, remove portraits.
-    - other worlds: remove char_key from that world's characters.json only (unlink);
-      canonical library data is unchanged.
-    """
     wid = (world_id or "").strip().lower()
     ck = (char_key or "").strip()
     if not ck:
         raise ValueError("char_key required")
 
     if not wid or wid == STANDALONE_SLUG:
-        lib_path = library_characters_path()
-        data: Dict[str, Any] = {}
-        if lib_path.is_file():
-            try:
-                with open(lib_path, "r", encoding="utf-8") as f:
-                    raw = json.load(f)
-                if isinstance(raw, dict):
-                    data = raw
-            except Exception:
-                data = {}
-        if ck not in data:
+        if not cs.load_library_character(ck):
             return {"status": "not_found", "scope": "library"}
 
-        del data[ck]
-        with open(lib_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-
-        st_path = WORLDS_DIR / STANDALONE_SLUG / "characters.json"
-        if st_path.is_file():
-            try:
-                with open(st_path, "r", encoding="utf-8") as f:
-                    st = json.load(f)
-                if isinstance(st, dict) and ck in st:
-                    del st[ck]
-                    with open(st_path, "w", encoding="utf-8") as f:
-                        json.dump(st, f, indent=2, ensure_ascii=False)
-            except Exception:
-                pass
-
+        cs.delete_library_character(ck)
+        cs.unlink_world(STANDALONE_SLUG, ck)
         remove_existing_portrait_variants(STANDALONE_SLUG, ck)
         return {"status": "deleted", "scope": "library", "char_key": ck}
 

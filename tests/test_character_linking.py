@@ -7,6 +7,7 @@ import json
 import pytest
 
 from engine import authoring as authoring_mod
+from engine import character_storage as cs
 from engine.studio import library_manager
 from engine.studio import world_authoring
 
@@ -17,6 +18,7 @@ def isolated_library_worlds(tmp_path, monkeypatch):
     worlds.mkdir(parents=True, exist_ok=True)
 
     monkeypatch.setattr(authoring_mod, "WORLDS_DIR", worlds)
+    monkeypatch.setattr(cs, "WORLDS_DIR", worlds)
     monkeypatch.setattr(library_manager, "WORLDS_DIR", worlds)
     monkeypatch.setattr(world_authoring, "WORLDS_DIR", worlds)
 
@@ -54,8 +56,9 @@ def test_link_character_adds_stub_without_copying_library(isolated_library_world
     assert out["status"] == "linked"
     assert out["link_mode"] == "stub"
 
-    world_chars = json.loads((isolated_library_worlds / "jjk" / "characters.json").read_text(encoding="utf-8"))
-    assert world_chars["maki"] == {}
+    stub_path = isolated_library_worlds / "jjk" / "characters" / "maki.json"
+    assert stub_path.is_file()
+    assert json.loads(stub_path.read_text(encoding="utf-8")) == {"_link": True}
 
     lib_chars = json.loads((isolated_library_worlds.parent / "library" / "characters.json").read_text(encoding="utf-8"))
     assert lib_chars["maki"]["name"] == "Maki Zenin"

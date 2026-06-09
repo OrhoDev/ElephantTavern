@@ -1,0 +1,442 @@
+"""
+Lane R — off-scene entity blurbs on mention (lexical/FTS primary, optional semantic fallback).
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+from engine.inventory import item_prompt_blurb
+from engine.memory_embedding import cosine_similarity
+from engine.memory_retrieval import get_embedding
+
+SEMANTIC_THRESHOLD = 0.72
+SEMANTIC_MAX_HITS = 2
+MIN_TOKEN_LEN = 3
+
+_LOCATION_SKIP_KEYS = frozenset({"intro_message", "sections", "setting"})
+_LOCATION_SKIP_PREFIXES = ("lorebook:",)
+
+
+def _trim(text: str, limit: int) -> str:
+    t = " ".join((text or "").split())
+    if len(t) <= limit:
+        return t
+    return t[: limit - 1].rstrip() + "…"
+
+
+def _character_blurb(data: dict) -> str:
+    appearance = (data.get("appearance") or "").strip()
+    if appearance:
+        return _trim(appearance, 120)
+    psych = (data.get("psychology") or data.get("personality") or "").strip()
+    return _trim(psych, 120)
+
+
+def _technique_blurb(title: str, desc: str) -> str:
+    first = (desc or "").split("\n", 1)[0].strip()
+    body = first or title
+    return _trim(f"{title} — {body}" if body != title else title, 100)
+
+
+def _location_blurb(key: str, value: Any) -> str:
+    title = str(key).replace("section_", "").replace("_", " ").strip() or str(key)
+    if isinstance(value, str):
+        snippet = _trim(value, 200)
+    else:
+        snippet = _trim(str(value), 200)
+    return _trim(f"{title} — {snippet}", 220) if snippet else title
+
+
+class ReferencedEntityIndex:
+    """Catalog of mentionable off-scene entities built from world roster + catalogs."""
+
+    def __init__(self) -> None:
+        self.entries: List[Dict[str, Any]] = []
+        self._embedding_docs: List[Dict[str, Any]] = []
+
+    @classmethod
+    def build(cls, state) -> "ReferencedEntityIndex":
+        idx = cls()
+        idx._index_characters(getattr(state, "characters", None) or {})
+        idx._index_techniques(getattr(state, "techniques", None) or {})
+        idx._index_items(getattr(state, "items_catalog", None) or {})
+        idx._index_locations(getattr(state, "world_rules", None) or {})
+        idx._precompute_embeddings()
+        return idx
+
+    def _add(
+        self,
+        *,
+        kind: str,
+        entity_id: str,
+        names: List[str],
+        blurb: str,
+        extra: Optional[dict] = None,
+    ) -> None:
+        clean_names = []
+        seen: Set[str] = set()
+        for n in names:
+            s = str(n or "").strip()
+            if not s:
+                continue
+            low = s.lower()
+            if low in seen:
+                continue
+            seen.add(low)
+            clean_names.append(s)
+        blurb = (blurb or "").strip()
+        if not clean_names or not blurb:
+            return
+        self.entries.append(
+            {
+                "kind": kind,
+                "id": entity_id,
+                "names": clean_names,
+                "blurb": blurb,
+                **(extra or {}),
+            }
+        )
+
+    def _index_characters(self, roster: dict) -> None:
+        for cid, data in roster.items():
+            if not isinstance(data, dict):
+                continue
+            name = (data.get("name") or cid or "").strip()
+            names = [name, str(cid)]
+            for alias in data.get("aliases") or []:
+                if isinstance(alias, str):
+                    names.append(alias)
+            tags = data.get("tags")
+            if isinstance(tags, list):
+                names.extend(str(t) for t in tags if str(t).strip())
+            self._add(
+                kind="character",
+                entity_id=str(cid),
+                names=names,
+                blurb=_character_blurb(data),
+                extra={"card": data},
+            )
+
+    def _index_techniques(self, techniques: dict) -> None:
+        for title, desc in techniques.items():
+            t = str(title or "").strip()
+            if not t:
+                continue
+            d = desc if isinstance(desc, str) else str(desc or "")
+            self._add(
+                kind="technique",
+                entity_id=t,
+                names=[t, t.split(":", 1)[0]],
+                blurb=_technique_blurb(t, d),
+            )
+
+    def _index_items(self, catalog: dict) -> None:
+        for iid, entry in (catalog or {}).items():
+            if not isinstance(entry, dict):
+                continue
+            name = (entry.get("name") or iid or "").strip()
+            blurb = item_prompt_blurb(entry)
+            if not blurb:
+                continue
+            names = [name, str(iid)]
+            for tag in entry.get("tags") or []:
+                if isinstance(tag, str):
+                    names.append(tag)
+            self._add(kind="item", entity_id=str(iid), names=names, blurb=_trim(blurb, 120))
+
+    def _index_locations(self, world_rules: dict) -> None:
+        for key, value in (world_rules or {}).items():
+            sk = str(key or "").strip()
+            if not sk or sk in _LOCATION_SKIP_KEYS:
+                continue
+            if any(sk.startswith(p) for p in _LOCATION_SKIP_PREFIXES):
+                continue
+            if not isinstance(value, str) or not value.strip():
+                continue
+            title = sk.replace("section_", "").replace("_", " ")
+            self._add(
+                kind="location",
+                entity_id=sk,
+                names=[title, sk],
+                blurb=_location_blurb(sk, value),
+            )
+
+    def _precompute_embeddings(self) -> None:
+        self._embedding_docs = []
+        for ent in self.entries:
+            text = f"{ent['kind']} {ent['names'][0]}: {ent['blurb']}"
+            emb = get_embedding(text)
+            self._embedding_docs.append({"entry": ent, "embedding": emb, "text": text})
+
+
+def _whole_word_match(name: str, text: str) -> bool:
+    n = str(name or "").strip()
+    if len(n) < MIN_TOKEN_LEN:
+        return False
+    try:
+        return bool(re.search(rf"\b{re.escape(n)}\b", text, flags=re.IGNORECASE))
+    except re.error:
+        return n.lower() in text.lower()
+
+
+def _names_match_fuzzy(a: str, b: str) -> bool:
+    x = str(a or "").strip().lower()
+    y = str(b or "").strip().lower()
+    if not x or not y:
+        return False
+    if x == y:
+        return True
+    return x in y or y in x
+
+
+def _in_active_scene(entry: dict, scene_chars: list) -> bool:
+    for c in scene_chars:
+        if not isinstance(c, dict):
+            continue
+        cname = str(c.get("name") or "").strip()
+        cid = str(c.get("character_id") or c.get("char_id") or "").strip()
+        for n in entry.get("names") or []:
+            if _names_match_fuzzy(n, cname):
+                return True
+            if cid and str(n).lower() == cid.lower():
+                return True
+    eid = str(entry.get("id") or "").lower()
+    for c in scene_chars:
+        if not isinstance(c, dict):
+            continue
+        cid = str(c.get("character_id") or c.get("char_id") or "").strip().lower()
+        if eid and cid == eid:
+            return True
+    return False
+
+
+def _relationship_bridge(target_name: str, scene_chars: list) -> str:
+    for char in scene_chars:
+        if not isinstance(char, dict):
+            continue
+        speaker = str(char.get("name") or "").strip() or "?"
+        for t, rel in (char.get("state") or {}).get("relationships", {}).items():
+            if _names_match_fuzzy(t, target_name):
+                return f" ({speaker}'s view: {rel})"
+    return ""
+
+
+def _lexical_match(scan: str, index: ReferencedEntityIndex, scene_chars: list) -> List[Dict[str, Any]]:
+    hits: List[Dict[str, Any]] = []
+    seen: Set[str] = set()
+    lower = scan.lower()
+    for ent in index.entries:
+        key = f"{ent['kind']}::{ent['id']}"
+        if key in seen:
+            continue
+        if ent["kind"] == "character" and _in_active_scene(ent, scene_chars):
+            continue
+        matched_name = ""
+        source = ""
+        for name in ent["names"]:
+            n = str(name).strip()
+            if len(n) >= MIN_TOKEN_LEN:
+                if _whole_word_match(n, scan):
+                    matched_name = n
+                    source = "lexical_whole_word"
+                    break
+            if len(n) >= 6 and _names_match_fuzzy(n, scan) and n.lower() in lower:
+                matched_name = n
+                source = "lexical_fuzzy"
+                break
+        if not matched_name:
+            continue
+        seen.add(key)
+        line = ent["blurb"]
+        if ent["kind"] == "character":
+            line = f"{ent['names'][0]} — {line} (not in scene; reference only)"
+            line += _relationship_bridge(ent["names"][0], scene_chars)
+        hits.append(
+            {
+                "kind": ent["kind"],
+                "id": ent["id"],
+                "line": f"[{ent['kind']}] {line}",
+                "source": source,
+                "matched": matched_name,
+                "score": 1.0,
+            }
+        )
+    return hits
+
+
+def _fts_technique_hits(
+    state,
+    scan: str,
+    scene_technique_titles: Set[str],
+    top_k: int = 3,
+) -> List[Dict[str, Any]]:
+    retriever = getattr(state, "retriever", None)
+    if not retriever or not hasattr(retriever, "retrieve_mentioned"):
+        return []
+    docs = retriever.retrieve_mentioned(scan, top_k=top_k)
+    hits: List[Dict[str, Any]] = []
+    for doc in docs:
+        title = str(doc.get("title") or "").strip()
+        if not title or title in scene_technique_titles:
+            continue
+        desc = (state.techniques or {}).get(title, "") or ""
+        blurb = _technique_blurb(title, desc if isinstance(desc, str) else str(desc))
+        hits.append(
+            {
+                "kind": "technique",
+                "id": title,
+                "line": f"[technique] {blurb}",
+                "source": "fts",
+                "matched": title,
+                "score": float(doc.get("score") or 0.0),
+            }
+        )
+    return hits
+
+
+def _semantic_hits(
+    index: ReferencedEntityIndex,
+    scan: str,
+    scene_chars: list,
+    existing_ids: Set[str],
+    max_hits: int,
+) -> List[Dict[str, Any]]:
+    query_emb = get_embedding(scan)
+    if query_emb is None:
+        return []
+    ranked: List[Tuple[float, dict]] = []
+    for doc in index._embedding_docs:
+        emb = doc.get("embedding")
+        ent = doc.get("entry") or {}
+        if not emb:
+            continue
+        key = f"{ent.get('kind')}::{ent.get('id')}"
+        if key in existing_ids:
+            continue
+        if ent.get("kind") == "character" and _in_active_scene(ent, scene_chars):
+            continue
+        score = cosine_similarity(query_emb, emb)
+        if score >= SEMANTIC_THRESHOLD:
+            ranked.append((score, ent))
+    ranked.sort(key=lambda x: x[0], reverse=True)
+    hits: List[Dict[str, Any]] = []
+    for score, ent in ranked[:max_hits]:
+        line = ent["blurb"]
+        if ent["kind"] == "character":
+            line = f"{ent['names'][0]} — {line} (not in scene; reference only)"
+            line += _relationship_bridge(ent["names"][0], scene_chars)
+        hits.append(
+            {
+                "kind": ent["kind"],
+                "id": ent["id"],
+                "line": f"[{ent['kind']}] {line}",
+                "source": "semantic",
+                "matched": ent["names"][0],
+                "score": round(score, 4),
+            }
+        )
+    return hits
+
+
+def _apply_budget(hits: List[Dict[str, Any]], max_hits: int, max_chars: int) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    selected: List[Dict[str, Any]] = []
+    dropped: List[Dict[str, Any]] = []
+    used = 0
+    for h in hits:
+        line = h.get("line") or ""
+        if not line:
+            continue
+        if len(selected) >= max_hits:
+            dropped.append({**h, "drop_reason": "max_hits"})
+            continue
+        if used + len(line) + 1 > max_chars and selected:
+            dropped.append({**h, "drop_reason": "max_chars"})
+            continue
+        selected.append(h)
+        used += len(line) + 1
+    return selected, dropped
+
+
+def build_referenced_entities_block(context: dict, scan_buffer: str) -> Tuple[str, Dict[str, Any]]:
+    systems = context.get("systems") or {}
+    if systems.get("referenced_entities", True) is False:
+        return "", {"enabled": False, "reason": "disabled"}
+    if bool(context.get("memory_isolated")):
+        return "", {"enabled": False, "reason": "memory_isolated"}
+
+    scan = (scan_buffer or "").strip()
+    if not scan:
+        return "", {"enabled": True, "reason": "empty_scan", "hits": []}
+
+    state = context.get("state_manager")
+    if state is None:
+        return "", {"enabled": False, "reason": "no_state"}
+
+    index = getattr(state, "referenced_entity_index", None)
+    if index is None:
+        return "", {"enabled": False, "reason": "no_index"}
+
+    te = context.get("token_economy") or {}
+    max_hits = int(te.get("referenced_entities_max_hits") or 5)
+    max_chars = int(te.get("referenced_entities_max_chars") or 900)
+
+    scene_chars = [c for c in (context.get("characters") or []) if isinstance(c, dict)]
+    scene_techniques: Set[str] = set()
+    for c in scene_chars:
+        for t in c.get("base_techniques") or []:
+            scene_techniques.add(str(t))
+        for t in (c.get("state") or {}).get("unlocked_techniques") or []:
+            scene_techniques.add(str(t))
+
+    lexical = _lexical_match(scan, index, scene_chars)
+    fts = _fts_technique_hits(state, scan, scene_techniques, top_k=3)
+
+    merged: List[Dict[str, Any]] = []
+    seen: Set[str] = set()
+    for h in lexical + fts:
+        key = f"{h['kind']}::{h['id']}"
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(h)
+
+    semantic_used = False
+    if not merged and systems.get("referenced_entities_semantic", True) is not False:
+        semantic = _semantic_hits(index, scan, scene_chars, seen, SEMANTIC_MAX_HITS)
+        if semantic:
+            semantic_used = True
+            for h in semantic:
+                key = f"{h['kind']}::{h['id']}"
+                if key not in seen:
+                    seen.add(key)
+                    merged.append(h)
+
+    selected, dropped = _apply_budget(merged, max_hits, max_chars)
+    lines = [h["line"] for h in selected]
+    block = ""
+    if lines:
+        body = "\n".join(lines)
+        block = (
+            f"<referenced_entities>\n"
+            f"Reference-only blurbs for entities mentioned but not in scene. "
+            f"They cannot act, speak, or spawn stats; do not duplicate <active_entities>.\n"
+            f"{body}\n"
+            f"</referenced_entities>\n"
+        )
+
+    debug = {
+        "enabled": True,
+        "scan_preview": scan[:200],
+        "lexical_count": len(lexical),
+        "fts_count": len(fts),
+        "semantic_used": semantic_used,
+        "selected_count": len(selected),
+        "chars_used": sum(len(h.get("line") or "") + 1 for h in selected),
+        "max_hits": max_hits,
+        "max_chars": max_chars,
+        "hits": selected,
+        "dropped": dropped,
+    }
+    return block, debug

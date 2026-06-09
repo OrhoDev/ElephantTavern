@@ -1,5 +1,5 @@
 """
-Ingest SillyTavern character cards into worlds/*/characters.json (+ lorebook, avatars).
+Ingest SillyTavern character cards into worlds/*/characters/<id>.json (+ lorebook, avatars).
 """
 
 from __future__ import annotations
@@ -294,12 +294,12 @@ def ingest_card(
 
     _ensure_world_scaffold(world_id)
 
-    chars_path = WORLDS_DIR / world_id / "characters.json"
-    with open(chars_path, "r", encoding="utf-8") as f:
-        all_chars: Dict[str, Any] = json.load(f)
+    from engine import character_storage as cs
 
-    if cid in all_chars and not overwrite:
-        raise CharacterExistsError(f"Character id already exists: {cid}")
+    if cid in cs.list_world_character_ids(world_id) and not overwrite:
+        existing = cs.load_world_entry(world_id, cid)
+        if existing is not None and not cs.is_world_stub_entry(existing):
+            raise CharacterExistsError(f"Character id already exists: {cid}")
 
     char = map_card_to_engine_character(norm, warnings)
 
@@ -341,9 +341,8 @@ def ingest_card(
     else:
         char["portrait"] = ""
 
-    all_chars[cid] = char
-    with open(chars_path, "w", encoding="utf-8") as f:
-        json.dump(all_chars, f, indent=2, ensure_ascii=False)
+    char["is_override"] = True
+    cs.save_world_override(world_id, cid, char)
 
     return {"character": char, "char_id": cid, "warnings": warnings}
 

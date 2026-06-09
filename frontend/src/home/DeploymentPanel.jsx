@@ -63,6 +63,8 @@ export default function DeploymentPanel({
         rules_validation: true,
         analyst: true,
         memory: true,
+        referenced_entities: true,
+        referenced_entities_semantic: true,
     });
 
     useEffect(() => {
@@ -235,6 +237,8 @@ export default function DeploymentPanel({
                 <label><input type="checkbox" checked={!!systems.rules_validation} onChange={() => toggleSystem('rules_validation')} /> Rules validation</label>
                 <label><input type="checkbox" checked={!!systems.analyst} onChange={() => toggleSystem('analyst')} /> Analyst</label>
                 <label><input type="checkbox" checked={!!systems.memory} onChange={() => toggleSystem('memory')} /> Memory</label>
+                <label><input type="checkbox" checked={!!systems.referenced_entities} onChange={() => toggleSystem('referenced_entities')} /> Referenced entities</label>
+                <label><input type="checkbox" checked={!!systems.referenced_entities_semantic} onChange={() => toggleSystem('referenced_entities_semantic')} disabled={!systems.referenced_entities} /> Referenced entities (semantic)</label>
             </div>
             <div className="et-home-deploy-rules">
                 <LibraryRulesSection

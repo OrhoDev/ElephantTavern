@@ -133,6 +133,13 @@ def _migrate_library():
         migrate_characters_to_library()
     except Exception as ex:
         print(f"[migration] Character migration failed: {ex}")
+    try:
+        from engine.character_storage import migrate_monolithic_if_needed
+        out = migrate_monolithic_if_needed()
+        if out.get("status") == "migrated":
+            print(f"[migration] Character per-file layout: {out}")
+    except Exception as ex:
+        print(f"[migration] Character per-file migration failed: {ex}")
 
 
 # ── Security Headers Middleware ──────────────────────────────────────────────
@@ -1292,6 +1299,8 @@ def init_game(req: InitRequest):
         systems.setdefault("rules_validation", False)
         systems.setdefault("analyst", True)
         systems.setdefault("memory", True)
+        systems.setdefault("referenced_entities", False)
+        systems.setdefault("referenced_entities_semantic", False)
     else:
         systems.setdefault("inventory", bool(req.use_inventory) if req.use_inventory is not None else True)
         systems.setdefault("techniques", True)
@@ -1299,6 +1308,8 @@ def init_game(req: InitRequest):
         systems.setdefault("rules_validation", True)
         systems.setdefault("analyst", True)
         systems.setdefault("memory", True)
+        systems.setdefault("referenced_entities", True)
+        systems.setdefault("referenced_entities_semantic", True)
 
     rp_style = _normalize_rp_style(req.rp_style)
     GAME_SESSION["context"] = create_context(

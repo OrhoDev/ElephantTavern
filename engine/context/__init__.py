@@ -158,6 +158,8 @@ def resolve_token_economy(config: dict, init_preset: Optional[str] = None) -> di
             continue
         if v is not None:
             merged[k] = v
+    merged.setdefault("referenced_entities_max_hits", 5)
+    merged.setdefault("referenced_entities_max_chars", 900)
     return merged
 
 
@@ -1667,7 +1669,14 @@ user_character={user_cn}
 
     deterministic_state = _build_deterministic_state_block(context)
     active_relations = _build_active_relations_block(context)
-    
+
+    from engine.referenced_entities import build_referenced_entities_block
+
+    referenced_block, referenced_debug = build_referenced_entities_block(
+        context, retrieval_plan.get("primary_query") or ""
+    )
+    context["_last_referenced_entities_debug"] = referenced_debug
+
     context["_last_injected_state"] = {
         "deterministic_state": deterministic_state,
         "active_relations": active_relations
@@ -1696,7 +1705,7 @@ user_character={user_cn}
 
 {combat_status_text}
 </active_entities>
-
+{referenced_block}
 <logic_constraints>
 {mechanics_block}
 </logic_constraints>

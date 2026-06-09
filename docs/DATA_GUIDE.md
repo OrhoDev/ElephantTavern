@@ -42,28 +42,74 @@ How to write **good** characters, worlds, techniques, and items — in **Studio*
 
 | Layer | Path | Holds |
 |-------|------|--------|
-| **Global library** | `library/characters.json` | Canonical character/persona records |
+| **Global library** | `library/characters/<id>.json` | Canonical character/persona records (one file per ID) |
+| | `library/characters.json` | Legacy monolith — auto-migrated to per-file on first Studio list / API startup (`.bak` backup) |
 | | `library/techniques.json` | Technique definitions |
 | | `library/items.json` | Item definitions |
 | | `library/tracks/` | Shared BGM |
 | **Per world** | `worlds/<id>/config.json` | World rules, math, **ID lists** linking library |
 | | `worlds/<id>/world.json` | Lore sections (setting, physics, factions…) |
-| | `worlds/<id>/characters.json` | `{}` stubs (linked) or **overrides** |
+| | `worlds/<id>/characters/<id>.json` | `{"_link": true}` stubs (linked) or full **overrides** (`is_override: true`) |
+| | `worlds/<id>/characters.json` | Legacy monolith — migrated to per-file like the library |
 | | `worlds/<id>/techniques.json` | Optional **patches** to library techniques |
 | | `worlds/<id>/items.json` | Optional **patches** to library items |
 | **Runtime** | Session SQLite | Live HP, inventory, scene, history |
 
 **Linking pattern:** Worlds and characters store **IDs** (`base_techniques`, `inventory`, `config.techniques`, `config.items`). The engine merges library + world override files at load time.
 
+### Example layout (characters)
+
+```
+library/
+  characters/
+    maki.json          # canonical card (all fields)
+    gojo.json
+  characters.json.bak  # after migration only — old monolith backup
+  techniques.json
+  items.json
+
+worlds/
+  jjk/
+    config.json
+    world.json
+    characters/
+      maki.json        # {"_link": true}  — linked stub, loads library/maki.json
+      yuji.json        # full override + "is_override": true
+    techniques.json
+    items.json
+```
+
+**Stub vs override (on disk):**
+
+| File contents | Meaning |
+|---------------|---------|
+| `{"_link": true}` | World cast entry; play merges from `library/characters/<id>.json`. Legacy `{}` stubs still work until migrated. |
+| Full character JSON + `"is_override": true` | World fork; library base unchanged. |
+| Full JSON in `library/characters/<id>.json` | Canonical card (Standalone scope). |
+
+**Migration (one-time):** Opening Studio’s character list or starting the API splits legacy `library/characters.json` and `worlds/<id>/characters.json` into the layout above. Original megafiles rename to `characters.json.bak`. If you use git, commit `library/characters/` and `worlds/*/characters/` after the first run.
+
 ---
 
 ## 3. Studio vs hand-edited JSON
+
+### Studio UI — what changed for authors
+
+**Character creation and editing are the same in Studio.** Screens, buttons, and workflows are unchanged:
+
+- **Standalone** — create/import/edit a library card (`CharacterEditor`, Import, YAML/raw save).
+- **World** — **Link library character…** adds a cast stub; saving from that world writes a **world override** when you fork.
+- **APIs** — still `POST /api/studio/character/save`, `/link`, `/unlink`, `/delete`; GET `/api/studio/character` and `/api/studio/characters`.
+
+Only the **on-disk layout** changed (one JSON file per character ID). Studio calls the same backend; you do not pick file paths in the UI.
+
+**Play / deploy (not Studio):** World sessions can enable **Referenced entities (Lane R)** in the deployment panel — off-scene mentions inject short blurbs at runtime. Character DM keeps this off. See [SYSTEM_ARCHITECTURE.md](./SYSTEM_ARCHITECTURE.md) §14.
 
 ### What is YAML vs JSON in ElephantTavern?
 
 | Layer | Format | Notes |
 |-------|--------|--------|
-| **On disk (authoritative)** | **JSON only** | `library/characters.json`, `worlds/<id>/config.json`, `world.json`, `characters.json`, techniques/items, session SQLite exports |
+| **On disk (authoritative)** | **JSON only** | `library/characters/<id>.json`, `worlds/<id>/config.json`, `world.json`, `characters/<id>.json`, techniques/items, session SQLite exports |
 | **Engine prompts** | **YAML** | `engine/prompts/library.yaml` — kernel laws and protocols (not user content) |
 | **Studio raw editor** | **YAML or JSON** | UI label says “YAML”; paste **JSON objects** too — JSON is valid YAML 1.2. Converted via `/api/convert/yaml-to-json` before save |
 
@@ -81,7 +127,7 @@ The runtime **never** reads your character or world folders as YAML. YAML is onl
 
 1. **Character** — Studio → Character → **YAML** toggle → paste JSON → Save (or **Import** → upload `.json` card).
 2. **World lore** — Studio → World → **YAML** toggle → paste JSON object (`{ "setting": "...", "factions": "..." }`) → Save lore.
-3. **Direct** — Write/edit the `.json` files under `library/` and `worlds/<id>/` (see §2). Restart session or wait for `studio_dirty` reload.
+3. **Direct** — Write/edit per-character files: `library/characters/<id>.json` and `worlds/<id>/characters/<id>.json` (see §2). Restart session or wait for `studio_dirty` reload.
 4. **API** — `POST /api/studio/character/save` with a JSON `character` object; `POST /api/studio/world/save` for lore chunks.
 
 **Rules for JSON editing:**
@@ -89,7 +135,8 @@ The runtime **never** reads your character or world folders as YAML. YAML is onl
 - Valid UTF-8, `.json` extension, trailing commas **not** allowed.
 - Prefer **Studio save** after manual JSON edits so `is_override` / library sync stay consistent.
 - Reload the session (new run or next turn after `studio_dirty`) so `StateManager` picks up disk changes.
-- Keep **IDs stable** (`kebab-case` slugs). Renaming an ID breaks links in `config.techniques`, `base_techniques`, and `inventory`.
+- Keep **IDs stable** (`kebab-case` slugs). Renaming an ID means renaming the file (`maki.json` → new slug) and updating every link; broken IDs break `config.techniques`, `base_techniques`, and `inventory`.
+- To **link by hand**, create `worlds/<w>/characters/<id>.json` with `{"_link": true}` after the library card exists. To **fork**, copy the full card into that path and set `"is_override": true`.
 
 **Studio raw mode** (Character / World editors): paste JSON or YAML → **Save** persists JSON to disk. Switch back to **Form** to verify fields parsed.
 
@@ -271,11 +318,11 @@ Characters are **reusable blocks**: one canonical card in the library, linked in
 
 | Layer | Path | Meaning |
 |-------|------|---------|
-| **Library base** | `library/characters.json` | Canonical “Maki” (or any NPC/PC card). Edit in Studio → **Standalone**. |
-| **World stub** | `worlds/<w>/characters.json` → `"maki": {}` | Linked into this world; play loads library base until you fork. |
-| **World override** | same file → full record + `"is_override": true` | World-specific fork (JJK Maki vs MHA Maki). Library base unchanged. |
+| **Library base** | `library/characters/maki.json` | Canonical “Maki” (or any NPC/PC card). Edit in Studio → **Standalone**. |
+| **World stub** | `worlds/<w>/characters/maki.json` → `{"_link": true}` | Linked into this world; play loads library base until you fork. |
+| **World override** | same path → full record + `"is_override": true` | World-specific fork (JJK Maki vs MHA Maki). Library base unchanged. |
 
-**Studio workflow**
+**Studio workflow** (unchanged — storage is per-file under the hood)
 
 1. Create or import the character in **Standalone** (library).
 2. Open the target **World** → **Characters in this world** → **Link library character…**
@@ -578,6 +625,7 @@ Explicit **Deployment / Setup toggles** (`systems.inventory`, `systems.technique
 - [ ] Portrait uploaded or intentionally omitted
 - [ ] Relationships use names that match other cast members
 - [ ] Playtest one scene: `/inv`, `/damage`, narration respects gear
+- [ ] If you hand-edit disk: card lives at `library/characters/<id>.json`; world link is `worlds/<w>/characters/<id>.json`
 
 ### Before publishing a world
 

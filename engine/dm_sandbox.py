@@ -144,7 +144,10 @@ def provision_dm_sandbox(
 
     _write_json(root / "config.json", _sandbox_config(target_name))
     _write_json(root / "world.json", {"setting": "", "sections": {}})
-    _write_json(root / "characters.json", {char_key: forked})
+    char_dir = root / "characters"
+    char_dir.mkdir(parents=True, exist_ok=True)
+    forked["is_override"] = True
+    _write_json(char_dir / f"{char_key}.json", forked)
     _write_json(root / "techniques.json", {})
     _write_json(root / "items.json", {})
     _write_json(root / "examples.json", {})

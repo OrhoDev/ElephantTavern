@@ -216,6 +216,52 @@ class TechniqueRetriever:
         }
         return selected
 
+    def retrieve_mentioned(self, query_text: str, top_k: int = 3) -> List[Dict[str, Any]]:
+        """
+        Lane R mention pass — FTS over all techniques without permission gating.
+        """
+        if not self.enabled:
+            self.last_debug = {
+                "enabled": False,
+                "reason": "rag_disabled",
+                "path": "techniques_fts_mentioned",
+                "query_preview": (query_text or "")[:120],
+            }
+            return []
+        if not (query_text or "").strip():
+            return []
+        if not self._documents:
+            return []
+
+        k = max(int(top_k), 1)
+        sanitized = sanitize_query(query_text)
+        ranked: List[Dict[str, Any]] = []
+        if sanitized:
+            try:
+                with self._lock:
+                    rows = self.conn.execute(
+                        """
+                        SELECT doc_id, bm25(techniques_fts) AS rank
+                        FROM techniques_fts
+                        WHERE techniques_fts MATCH ?
+                        ORDER BY rank
+                        LIMIT ?
+                        """,
+                        (sanitized, max(k * 4, 8)),
+                    ).fetchall()
+            except sqlite3.OperationalError:
+                rows = []
+            seen: Set[str] = set()
+            for doc_id, rank in rows:
+                doc = self._docs_by_id.get(doc_id)
+                if not doc or doc_id in seen:
+                    continue
+                seen.add(doc_id)
+                ranked.append({"score": bm25_to_positive(rank), **doc})
+                if len(ranked) >= k:
+                    break
+        return ranked
+
     def close(self) -> None:
         try:
             self.conn.close()

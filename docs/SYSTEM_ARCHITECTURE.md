@@ -21,19 +21,20 @@ For a shorter, older map see `docs/CHAT_SYSTEM_DEEP_DIVE.md` (partially outdated
 11. [Referee (validation) prompt](#11-referee-validation-prompt)
 12. [NCE — Narrative Context Engine (Lane A)](#12-nce--narrative-context-engine-lane-a)
 13. [Technique RAG (Lane M)](#13-technique-rag-lane-m)
-14. [World rules in the narrator](#14-world-rules-in-the-narrator)
-15. [Session memory (Lane B)](#15-session-memory-lane-b)
-16. [Deterministic state block](#16-deterministic-state-block)
-17. [Dialogue bank and per-character examples](#17-dialogue-bank-and-per-character-examples)
-18. [Hard rules](#18-hard-rules)
-19. [Analyst pipeline](#19-analyst-pipeline)
-20. [Token economy and prompt budget](#20-token-economy-and-prompt-budget)
-21. [Character DM mode](#21-character-dm-mode)
-22. [Data stores](#22-data-stores)
-23. [Frontend orchestration](#23-frontend-orchestration)
-24. [Configuration layers](#24-configuration-layers)
-25. [Diagnostics and observability](#25-diagnostics-and-observability)
-26. [Known gaps and wiring status](#26-known-gaps-and-wiring-status)
+14. [Referenced entities (Lane R)](#14-referenced-entities-lane-r)
+15. [World rules in the narrator](#15-world-rules-in-the-narrator)
+16. [Session memory (Lane B)](#16-session-memory-lane-b)
+17. [Deterministic state block](#17-deterministic-state-block)
+18. [Dialogue bank and per-character examples](#18-dialogue-bank-and-per-character-examples)
+19. [Hard rules](#19-hard-rules)
+20. [Analyst pipeline](#20-analyst-pipeline)
+21. [Token economy and prompt budget](#21-token-economy-and-prompt-budget)
+22. [Character DM mode](#22-character-dm-mode)
+23. [Data stores](#23-data-stores)
+24. [Frontend orchestration](#24-frontend-orchestration)
+25. [Configuration layers](#25-configuration-layers)
+26. [Diagnostics and observability](#26-diagnostics-and-observability)
+27. [Known gaps and wiring status](#27-known-gaps-and-wiring-status)
 
 ---
 
@@ -69,6 +70,8 @@ ElephantTavern separates two concerns:
 | `engine/state_manager.py` | World load, techniques catalog, RAG, NCE, dialogue bank |
 | `engine/nce/` | NCE compiler, FTS index, activation, `NceEngine` |
 | `engine/technique_retrieval.py` | Lane M — FTS5 over techniques |
+| `engine/character_storage.py` | Per-file library/world character JSON + megafile migration |
+| `engine/referenced_entities.py` | Lane R — off-scene mention blurbs |
 | `engine/memory_store.py` | SQLite schema: entities, attributes, relations, events, rules |
 | `engine/memory_retrieval.py` | Hybrid episodic retrieval (semantic + BM25 + graph) |
 | `engine/analyst.py` | Post-turn extraction pipeline |
@@ -384,6 +387,9 @@ Loaded from `worlds/<id>/examples.json` by tier key, passed as `few_shot` kwarg 
   <combat_status> (if stats/conditions present)
 </active_entities>
 
+<referenced_entities>       (Lane R — off-scene mentions, if enabled)
+  → character/technique/item/location blurbs
+
 <logic_constraints>
   → technique RAG bodies OR allowed-techniques list
 
@@ -627,13 +633,74 @@ Clamped by `technique_text_max_chars` (token economy / preset).
 - `token_economy.rag_top_k == 0`
 - Character DM with techniques off (empty allowed list → fallback message)
 
+---
+
+## 14. Referenced entities (Lane R)
+
+**File:** `engine/referenced_entities.py` — `ReferencedEntityIndex`, `build_referenced_entities_block()`
+
+### Purpose
+
+When user/NPC text mentions entities **not in the active scene**, inject minimal reference blurbs so the narrator knows who/what was named without promoting them to `<active_entities>`.
+
+### Index (built at `StateManager` init, cached on `referenced_entity_index`)
+
+| Source | Blurb |
+|--------|--------|
+| World roster (`state.characters`) | `appearance` or trimmed `psychology` (~120 chars) |
+| Techniques catalog | Title + first description line (~100 chars); FTS via `TechniqueRetriever.retrieve_mentioned()` (no permission gate) |
+| Items catalog | `item_prompt_blurb()` |
+| `world.json` section keys | Title + ~200 char snippet (not NCE chunks) |
+
+### Matching
+
+1. **Lexical** — whole-word (tokens ≥ 3 chars) + fuzzy name match for longer names; skip anyone already in `context["characters"]`.
+2. **Technique FTS** — `retrieve_mentioned(scan_buffer)` on turn retrieval `primary_query`.
+3. **Semantic fallback** (optional) — when lexical+FTS yield zero hits, Ollama embedder compares query to precomputed blurb vectors (threshold 0.72, max 2 hits). Fail-soft if embedder unavailable.
+
+**Relationship bridge:** for matched off-scene characters, append one line from an in-scene speaker’s `state.relationships[target]` when present.
+
+### Prompt placement
+
+After `</active_entities>`, before `<logic_constraints>`:
+
+```xml
+<referenced_entities>
+[character] Gojo Satoru — … (not in scene; reference only)
+</referenced_entities>
+```
+
+### Budget (`token_economy` defaults)
+
+- `referenced_entities_max_hits` = 5
+- `referenced_entities_max_chars` = 900
+
+### Systems toggles (`context["systems"]`)
+
+| Flag | World play default | Character DM |
+|------|-------------------|--------------|
+| `referenced_entities` | `true` | `false` |
+| `referenced_entities_semantic` | `true` (fail-soft) | `false` |
+
+### Diagnostics
+
+- `context["_last_referenced_entities_debug"]` — matches, sources, chars used, drops by cap
+- Pipeline: `diagnostics.referenced_entities`, `prompt_blocks.referenced_entities`
+- UI: DeploymentPanel checkboxes; AnalystLogs Lane R summary
+
+### Relation to other lanes
+
+- **Lane A (NCE)** — deep lore chunks; Lane R does not index NCE.
+- **Lane M** — permission-gated PC techniques in `<logic_constraints>`; Lane R FTS is mention-only for any technique name.
+- **Session memory** — episodic recall; Lane R is static catalog blurbs.
+
 ### Legacy note
 
 `engine/retrieval.py` `HybridRetriever` also indexed `world_rule` docs. **Not used** by current `StateManager`. `build_prompt` still has a dead branch for `source_type == "world_rule"` hits that never occur from `TechniqueRetriever`.
 
 ---
 
-## 14. World rules in the narrator
+## 15. World rules in the narrator
 
 When RAG returns no `world_rule` hits (always, with current retriever), narrator uses:
 
@@ -650,7 +717,7 @@ Clamped by `world_rules_max_chars`.
 
 ---
 
-## 15. Session memory (Lane B)
+## 16. Session memory (Lane B)
 
 ### Write path (post-turn)
 
@@ -700,7 +767,7 @@ Also written by **analyst** (`log_event` type `analyst_extraction`, milestones).
 
 ---
 
-## 16. Deterministic state block
+## 17. Deterministic state block
 
 **Function:** `_build_deterministic_state_block(context)`
 
@@ -718,7 +785,7 @@ Synced **before** prompt via `push_state_to_db` in `_stage_sync_math` (unless `m
 
 ---
 
-## 17. Dialogue bank and per-character examples
+## 18. Dialogue bank and per-character examples
 
 Three distinct voice mechanisms:
 
@@ -756,7 +823,7 @@ Three distinct voice mechanisms:
 
 ---
 
-## 18. Hard rules
+## 19. Hard rules
 
 **Storage:** SQLite `rules` table (`scope`: `world` | `character`)
 
@@ -775,7 +842,7 @@ Studio **Library Rules** UI writes these scopes.
 
 ---
 
-## 19. Analyst pipeline
+## 20. Analyst pipeline
 
 **File:** `engine/analyst.py`  
 **Entry:** `execute_analyst_pipeline(message, context, ask_fn)` — post-turn only
@@ -808,7 +875,7 @@ In Character DM, analyst now runs in **sandbox-only mode** (`persist_changes=Fal
 
 ---
 
-## 20. Token economy and prompt budget
+## 21. Token economy and prompt budget
 
 ### Presets (`TOKEN_ECONOMY_PRESETS`)
 
@@ -848,7 +915,7 @@ Stored as `task='budget'` in SQLite. Applied by `apply_token_budget()`:
 
 ---
 
-## 21. Character DM mode
+## 22. Character DM mode
 
 ### Provisioning
 
@@ -894,7 +961,7 @@ Opening message renders as mixed prose (`RegularTurn.jsx` `kind: 'opening'`) —
 
 ---
 
-## 22. Data stores
+## 23. Data stores
 
 ### World files (`worlds/<id>/`)
 
@@ -924,7 +991,7 @@ Opening message renders as mixed prose (`RegularTurn.jsx` `kind: 'opening'`) —
 
 ---
 
-## 23. Frontend orchestration
+## 24. Frontend orchestration
 
 **Hook:** `frontend/src/hooks/useChatState.jsx`
 
@@ -945,7 +1012,7 @@ Model settings UI (`ModelSettings.jsx`) edits `/api/settings/models` — does no
 
 ---
 
-## 24. Configuration layers
+## 25. Configuration layers
 
 ```
 .env keys (ANTHROPIC, OPENAI, GROQ, OLLAMA_BASE_URL)
@@ -963,7 +1030,7 @@ per-turn token_economy dict (merged preset + overrides)
 
 ---
 
-## 25. Diagnostics and observability
+## 26. Diagnostics and observability
 
 Each turn populates `diagnostics` in API response:
 
@@ -986,7 +1053,7 @@ Each turn populates `diagnostics` in API response:
 
 ---
 
-## 26. Known gaps and wiring status
+## 27. Known gaps and wiring status
 
 Honest status as of this document:
 

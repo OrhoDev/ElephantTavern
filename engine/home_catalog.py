@@ -215,8 +215,10 @@ def build_home_catalog() -> Dict[str, Any]:
         techs = _load_json(wdir / "techniques.json")
         tech_n = len(techs) if isinstance(techs, dict) else 0
 
-        chars = _load_json(wdir / "characters.json")
-        char_n = len(chars) if isinstance(chars, dict) else 0
+        from engine import character_storage as cs
+
+        char_ids = cs.list_world_character_ids(wid)
+        char_n = len(char_ids)
 
         lore_n = _count_lore_entries(wdir)
 
@@ -234,28 +236,28 @@ def build_home_catalog() -> Dict[str, Any]:
             }
         )
 
-        if isinstance(chars, dict):
-            for char_key, cdata in chars.items():
-                if not isinstance(cdata, dict):
-                    continue
-                merged = load_character(wid, str(char_key)) or {}
-                if not isinstance(merged, dict):
-                    merged = {}
-                name = (cdata.get("name") or merged.get("name") or str(char_key) or "?").strip()
-                raw_portrait = merged.get("portrait")
-                if cdata.get("portrait"):
-                    raw_portrait = cdata.get("portrait")
-                port_url = resolve_play_portrait_url(raw_portrait, wid, str(char_key)) or ""
-                merged_for_badge = {**merged, **cdata}
-                personas_out.append(
-                    {
-                        "world_id": wid,
-                        "char_key": str(char_key),
-                        "name": name,
-                        "type_badge": _infer_persona_badge(merged_for_badge, str(char_key)),
-                        "portrait": port_url,
-                    }
-                )
+        for char_key in char_ids:
+            cdata = cs.load_world_entry(wid, char_key) or {}
+            if not isinstance(cdata, dict):
+                cdata = {}
+            merged = load_character(wid, str(char_key)) or {}
+            if not isinstance(merged, dict):
+                merged = {}
+            name = (cdata.get("name") or merged.get("name") or str(char_key) or "?").strip()
+            raw_portrait = merged.get("portrait")
+            if cdata.get("portrait"):
+                raw_portrait = cdata.get("portrait")
+            port_url = resolve_play_portrait_url(raw_portrait, wid, str(char_key)) or ""
+            merged_for_badge = {**merged, **cdata}
+            personas_out.append(
+                {
+                    "world_id": wid,
+                    "char_key": str(char_key),
+                    "name": name,
+                    "type_badge": _infer_persona_badge(merged_for_badge, str(char_key)),
+                    "portrait": port_url,
+                }
+            )
 
     _append_library_only_personas(personas_out)
 

@@ -124,16 +124,10 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
                 wr = json.load(f)
         except Exception:
             wr = {}
-    ch_path = wdir / "characters.json"
-    char_keys: List[str] = []
-    if ch_path.is_file():
-        try:
-            with open(ch_path, "r", encoding="utf-8") as f:
-                ch = json.load(f)
-            if isinstance(ch, dict):
-                char_keys = sorted(ch.keys())
-        except Exception:
-            pass
+    from engine import character_storage as cs
+
+    cs.migrate_monolithic_if_needed()
+    char_keys: List[str] = cs.list_world_character_ids(world_id)
     track_files = list_world_track_files(world_id)
     music_meta = load_music_metadata_file(world_id)
     cover_p = find_world_cover_path(world_id)
