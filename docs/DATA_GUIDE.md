@@ -73,7 +73,7 @@ How to write **good** characters, worlds, techniques, and items — in **Studio*
 - Reload the session (new run or next turn after `studio_dirty`) so `StateManager` picks up disk changes.
 - Keep **IDs stable** (`kebab-case` slugs). Renaming an ID breaks links in `config.techniques`, `base_techniques`, and `inventory`.
 
-**Studio JSON mode** (Character Editor): raw edit → **Save** writes straight to disk. Use when pasting a full card; switch back to Form to verify fields parsed.
+**Studio YAML mode** (Character Editor): raw edit → **Save** writes straight to disk. Use when pasting a full card; switch back to Form to verify fields parsed.
 
 ---
 
@@ -208,6 +208,8 @@ Example:
 
 - Used when **starting a session** (bootstrap chat), not every narration turn.
 - Good for opening beat; does not replace `mes_example` for ongoing voice.
+- `"quoted speech"` = dialogue; `*asterisk prose*` = action/description (any order). Do not wrap the entire message in outer quotes — the play UI colors quotes and actions separately.
+- `{{user}}` and `{{char}}` placeholders expand at session start (`{{user}}` needs a player name from the Character DM wizard).
 
 #### World ensemble bank (`dialogue_exchanges.jsonl`)
 

@@ -40,6 +40,7 @@ from engine.inventory import (
 )
 
 from engine.agenda_manager import get_active_agendas
+from engine.message_format import MESSAGE_FORMAT_PROMPT_BLOCK, format_user_action_for_prompt
 
 
 BASE = Path(__file__).parent.parent.parent
@@ -73,7 +74,7 @@ Write only scene results and NPC reactions according to active protocol.
     return kernel + "\n" + protocol + "\n" + style + "\n" + output_contract
 
 # Bumped when user-message layout changes (diagnostics / cache behavior).
-ENGINE_USER_PROMPT_FORMAT = "2026.06"
+ENGINE_USER_PROMPT_FORMAT = "2026.07"
 
 # Presets reduce prompt/output size for free-tier API limits. Override any key in
 # config system_runtime.token_economy (merged on top of the chosen preset).
@@ -732,7 +733,15 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
         if v is not None and str(v).strip():
             profile_bits.append(f"**{label}:** {v}")
 
-    from engine.authoring import character_example_dialogue_for_prompt
+    from engine.authoring import character_example_dialogue_for_prompt, expand_dialogue_placeholders
+
+    char_name = str(character.get("name") or "")
+
+    def _expand_profile_text(text: str) -> str:
+        raw = str(text or "").strip()
+        if not raw:
+            return ""
+        return expand_dialogue_placeholders(raw, user=user, character_name=char_name, world=world)
 
     # Determine whether to inject full examples or just a single-line voice anchor.
     # Full: turn 0 OR character hasn't appeared in the last 4 turns of history.
@@ -793,7 +802,7 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
         lines = [f"## {character['name']}{extra}"]
         if vitals_line:
             lines.append(vitals_line)
-        appearance = character.get('appearance', '').strip()
+        appearance = _expand_profile_text(character.get('appearance', ''))
         if appearance:
             lines.append(f"**Appearance:** {appearance}")
         if inv_full and inv_full != "suppressed for this RP style":
@@ -801,10 +810,12 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
         goals = ", ".join(character.get('goals', []))
         if goals:
             lines.append(f"**Goals:** {goals}")
-        psychology = (character.get('psychology_and_rp') or character.get('personality') or '').strip()
+        psychology = _expand_profile_text(
+            character.get('psychology_and_rp') or character.get('personality') or ''
+        )
         if psychology:
             lines.append(f"**Psychology:** {psychology}")
-        speech = (character.get('speech_style') or '').strip()
+        speech = _expand_profile_text(character.get('speech_style') or '')
         if speech:
             lines.append(f"**Speech Style:** {speech}")
         if base_techniques != 'none':
@@ -819,12 +830,12 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
         lines = [f"## {character['name']}"]
         if vitals_line:
             lines.append(vitals_line)
-        appearance = character.get("appearance", "").strip()
+        appearance = _expand_profile_text(character.get("appearance", ""))
         if appearance:
             lines.append(f"**Appearance:** {appearance}")
         if inv_pruned and inv_pruned != "suppressed for this RP style":
             lines.append(f"**Inventory:** {inv_pruned}")
-        combat_b = (character.get("combat_behavior") or "").strip()
+        combat_b = _expand_profile_text(character.get("combat_behavior") or "")
         if combat_b:
             if len(combat_b) > 240:
                 combat_b = combat_b[:237].rstrip() + "…"
@@ -836,13 +847,15 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
         goals = ", ".join(character.get("goals") or [])
         if goals:
             lines.append(f"**Goals:** {goals}")
-        speech = (character.get("speech_style") or "").strip()
+        speech = _expand_profile_text(character.get("speech_style") or "")
         if speech:
             lines.append(f"**Speech Style:** {speech}")
         stance = _character_scene_stance_line(character, ctx)
         if stance:
             lines.append(f"**Scene stance:** {stance}")
-        psych = (character.get("psychology_and_rp") or character.get("personality") or "").strip()
+        psych = _expand_profile_text(
+            character.get("psychology_and_rp") or character.get("personality") or ""
+        )
         if psych:
             if len(psych) > 420:
                 psych = psych[:417].rstrip() + "…"
@@ -1032,10 +1045,24 @@ def build_decision_prompt(context, user_input):
         enemies = ", ".join(npc.get("enemies", []))
         if enemies:
             lines.append(f"**Enemies:** {enemies}")
-        psychology = (npc.get("psychology_and_rp") or npc.get("personality") or "").strip()
+        from engine.authoring import expand_dialogue_placeholders as _expand_dp
+
+        npc_name = str(npc.get("name") or "")
+        world_nm = getattr(context.get("state_manager"), "world_name", "") or ""
+        psychology = _expand_dp(
+            (npc.get("psychology_and_rp") or npc.get("personality") or "").strip(),
+            user=user_cn,
+            character_name=npc_name,
+            world=world_nm,
+        )
         if psychology:
             lines.append(f"**Psychology:** {psychology}")
-        combat_b = (npc.get("combat_behavior") or "").strip()
+        combat_b = _expand_dp(
+            (npc.get("combat_behavior") or "").strip(),
+            user=user_cn,
+            character_name=npc_name,
+            world=world_nm,
+        )
         if combat_b:
             lines.append(f"**Combat Behavior:** {combat_b}")
         base_techniques = ", ".join(npc.get("base_techniques", []))
@@ -1075,8 +1102,9 @@ def build_decision_prompt(context, user_input):
 {context["scene"]}
 </scene>
 
+{MESSAGE_FORMAT_PROMPT_BLOCK}
 <user_action>
-{user_cn}: "{user_input}"
+{format_user_action_for_prompt(user_cn, user_input)}
 </user_action>
 
 <social_map>
@@ -1799,11 +1827,12 @@ user_character={user_cn}
 {hist}
 </history>
 
+{MESSAGE_FORMAT_PROMPT_BLOCK}
 <turn_frame>
 turn={turn_count}
 rp_style={rp_style}
 <user_action>
-{user_cn}: "{user_input}"
+{format_user_action_for_prompt(user_cn, user_input)}
 </user_action>
 
 {resolved_block}{ensemble_block}
@@ -1818,7 +1847,7 @@ FORBIDDEN TO ACT/SPEAK: {user_cn}
 4. If damage is 0, DO NOT output a /damage command.
 5. Follow CONTRAST_RULES in style_constraints — physical evidence over abstract clichés.
 6. Style intent: {style_hint}
-7. In <narration> prose, put all spoken lines in double quotes (e.g. Name said, "…") so speech is visually distinct from description and action.
+7. In <narration>, "..." is dialogue; *asterisk prose* or plain text is non-dialogue (see <message_format>).
 Start immediately with <analysis>.
 </turn_frame>
 """

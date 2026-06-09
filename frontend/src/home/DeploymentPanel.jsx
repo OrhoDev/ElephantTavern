@@ -53,6 +53,7 @@ export default function DeploymentPanel({
 
     const [personaQuery, setPersonaQuery] = useState('');
     const [selectedPersonaId, setSelectedPersonaId] = useState(null);
+    const [playerName, setPlayerName] = useState('');
     const [personaOptions, setPersonaOptions] = useState([]);
     const [usePersonaInWorld, setUsePersonaInWorld] = useState(false);
     const [scene, setScene] = useState('Open scene');
@@ -81,6 +82,7 @@ export default function DeploymentPanel({
         setSelectedPc(null);
         setSelectedNpcs([]);
         setSelectedPersonaId(null);
+        setPlayerName('');
         setUsePersonaInWorld(false);
         setScene('Open scene');
         setSystems({
@@ -175,6 +177,15 @@ export default function DeploymentPanel({
         [personaOptions, selectedPersonaId],
     );
 
+    const trimmedPlayerName = String(playerName || '').trim();
+    const hasPlayerName = trimmedPlayerName.length > 0;
+
+    useEffect(() => {
+        if (mode !== 'persona') return;
+        const nm = String(selectedPersona?.name || '').trim();
+        if (nm) setPlayerName(nm);
+    }, [mode, selectedPersona?.char_id, selectedPersona?.name]);
+
     const startWorldSession = () => {
         if (!selectedPc) return;
         const pcKey = String(selectedPc.char_key || selectedPc.name || '').toLowerCase();
@@ -199,13 +210,12 @@ export default function DeploymentPanel({
             .toLowerCase();
         const selectedPersonaKey = String(selectedPersona?.char_id || '').trim().toLowerCase();
         const targetKey = sourceTargetKey;
-        if (!targetKey) return;
-        // Character DM: target character is always the counterpart NPC.
-        // Player identity is optional persona; otherwise generic "You".
+        if (!targetKey || !hasPlayerName) return;
         const playerKey = selectedPersonaKey || 'you';
         onLaunchInit({
             world: sourceWorldId,
             user_character: playerKey,
+            user_character_label: trimmedPlayerName,
             characters: [],
             persona_id: selectedPersonaKey || null,
             chat_mode: 'character_dm',
@@ -451,9 +461,25 @@ export default function DeploymentPanel({
                     <div className="et-home-deploy-sections">
                         {step === 1 ? (
                             <section className="et-home-deploy-section">
-                                <h3 className="et-home-deploy-section__label">Step 1: Persona</h3>
+                                <h3 className="et-home-deploy-section__label">Step 1: You</h3>
+                                <label className="et-home-deploy-scene-label" htmlFor="et-deploy-player-name">
+                                    Your name
+                                </label>
+                                <input
+                                    id="et-deploy-player-name"
+                                    type="text"
+                                    className="et-home-deploy-search et-home-deploy-scene-input"
+                                    value={playerName}
+                                    onChange={(e) => setPlayerName(e.target.value)}
+                                    placeholder="How should they address you?"
+                                    autoComplete="nickname"
+                                />
+                                <p className="et-home-deploy-persona-hint">
+                                    Required — used for {'{{user}}'} tokens and your turn label.
+                                </p>
                                 {personaOptions.length ? (
                                     <>
+                                        <h4 className="et-home-deploy-subhead">Or pick a saved persona</h4>
                                         <input
                                             type="text"
                                             className="et-home-deploy-search"
@@ -471,13 +497,11 @@ export default function DeploymentPanel({
                                                             type="button"
                                                             className={`et-home-card et-home-card--persona et-home-deploy-pc-card ${active ? 'is-selected' : ''}`}
                                                             onMouseDown={(e) => e.preventDefault()}
-                                                            onClick={() =>
-                                                                setSelectedPersonaId((prev) =>
-                                                                    String(prev || '') === String(p.char_id || '')
-                                                                        ? null
-                                                                        : String(p.char_id || ''),
-                                                                )
-                                                            }
+                                                            onClick={() => {
+                                                                const pid = String(p.char_id || '');
+                                                                setSelectedPersonaId(pid);
+                                                                setPlayerName(String(p.name || '').trim());
+                                                            }}
                                                         >
                                                             {active ? <span className="et-home-deploy-chip">YOU</span> : null}
                                                             <span className="et-home-card__title">{p.name}</span>
@@ -490,6 +514,9 @@ export default function DeploymentPanel({
                                     </>
                                 ) : (
                                     <div className="et-home-deploy-empty-state">
+                                        <p className="et-home-deploy-persona-hint">
+                                            No saved personas yet — enter your name above.
+                                        </p>
                                         <GhostButton
                                             type="button"
                                             className="et-home-deploy-studio-link"
@@ -504,7 +531,7 @@ export default function DeploymentPanel({
                                 )}
                                 <div className="et-home-deploy-actions">
                                     <GhostButton type="button" onClick={onClose}>Cancel</GhostButton>
-                                    <PrimaryButton type="button" onClick={() => setStep(2)}>Next</PrimaryButton>
+                                    <PrimaryButton type="button" disabled={!hasPlayerName} onClick={() => setStep(2)}>Next</PrimaryButton>
                                 </div>
                             </section>
                         ) : step === 2 ? (
@@ -530,7 +557,7 @@ export default function DeploymentPanel({
                                 />
                                 <div className="et-home-deploy-actions">
                                     <GhostButton type="button" onClick={() => setStep(2)}>Back</GhostButton>
-                                    <PrimaryButton type="button" onClick={startCharacterSession}>Start session</PrimaryButton>
+                                    <PrimaryButton type="button" disabled={!hasPlayerName} onClick={startCharacterSession}>Start session</PrimaryButton>
                                 </div>
                             </section>
                         )}

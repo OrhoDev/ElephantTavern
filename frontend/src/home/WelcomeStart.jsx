@@ -31,8 +31,11 @@ export default function WelcomeStart({
     const [describeError, setDescribeError] = useState('');
     const [describeBusy, setDescribeBusy] = useState(false);
     const [advancedOpen, setAdvancedOpen] = useState(false);
+    const [playerName, setPlayerName] = useState('');
 
     const busy = loading || cardBusy || describeBusy;
+    const trimmedPlayerName = playerName.trim();
+    const hasPlayerName = trimmedPlayerName.length > 0;
 
     const pickCard = () => fileRef.current?.click();
 
@@ -102,6 +105,7 @@ export default function WelcomeStart({
                 char_id: data.char_id,
                 character: data.character,
                 warnings: data.warnings || [],
+                player_name: trimmedPlayerName,
             });
         } catch (_err) {
             setCardError("Couldn't reach the server.");
@@ -148,6 +152,7 @@ export default function WelcomeStart({
             char_id: describeResult.char_id,
             character: describeResult.character,
             warnings: describeResult.warnings || [],
+            player_name: trimmedPlayerName,
         });
     };
 
@@ -158,6 +163,20 @@ export default function WelcomeStart({
             <p id="et-home-welcome-title" className="et-home-welcome__lead">
                 Import a card or describe someone new — start chatting right away.
             </p>
+
+            <label className="et-home-deploy-scene-label" htmlFor="et-welcome-player-name">
+                Your name
+            </label>
+            <input
+                id="et-welcome-player-name"
+                type="text"
+                className="et-home-deploy-search et-home-deploy-scene-input"
+                value={playerName}
+                onChange={(e) => setPlayerName(e.target.value)}
+                placeholder="How should they address you?"
+                autoComplete="nickname"
+                disabled={busy}
+            />
 
             <div className="et-first-run-grid et-home-welcome__grid">
                 <section className="et-first-run-panel">
@@ -180,7 +199,7 @@ export default function WelcomeStart({
                             </p>
                             {pv.scenario ? <p className="setup-sub">{String(pv.scenario).slice(0, 280)}</p> : null}
                             {pv.personality ? <p className="setup-sub">{String(pv.personality).slice(0, 200)}</p> : null}
-                            <PrimaryButton type="button" className="setup-btn" onClick={confirmCard} disabled={busy}>
+                            <PrimaryButton type="button" className="setup-btn" onClick={confirmCard} disabled={busy || !hasPlayerName}>
                                 Import and start chat
                             </PrimaryButton>
                         </div>
@@ -214,7 +233,7 @@ export default function WelcomeStart({
                             {(describeResult.warnings || []).length ? (
                                 <p className="setup-sub">{describeResult.warnings.join(' · ')}</p>
                             ) : null}
-                            <PrimaryButton type="button" className="setup-btn" onClick={startFromDescribe} disabled={busy}>
+                            <PrimaryButton type="button" className="setup-btn" onClick={startFromDescribe} disabled={busy || !hasPlayerName}>
                                 Start chat
                             </PrimaryButton>
                         </div>

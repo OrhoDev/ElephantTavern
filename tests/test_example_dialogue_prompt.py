@@ -15,6 +15,28 @@ def test_expand_st_placeholders():
     assert "{{char}}" not in out
 
 
+def test_profile_fields_expand_char_tokens():
+    char = {
+        "name": "Jack Doyle",
+        "appearance": "{{char}} carries a clipboard.",
+        "personality": "{{char}} is terse with {{user}}.",
+        "state": {"stats": {"hp": 10, "max_hp": 10, "energy": 10, "max_energy": 10}},
+    }
+    ctx = {
+        "user_character": "you",
+        "user_character_label": "Alex",
+        "characters": [{"name": "Alex"}, char],
+        "use_inventory": False,
+        "rp_style": "balanced",
+        "state_manager": type("SM", (), {"world_name": "test"})(),
+    }
+    block = _char_to_narrator_block(char, turn_count=0, context=ctx)
+    assert "Jack Doyle carries" in block
+    assert "terse with Alex" in block
+    assert "{{char}}" not in block
+    assert "{{user}}" not in block
+
+
 def test_example_dialogue_in_narrator_block():
     char = {
         "name": "Test NPC",

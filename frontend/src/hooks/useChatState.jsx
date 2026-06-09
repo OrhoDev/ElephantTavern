@@ -394,6 +394,9 @@ export function useChatState({ musicCallbacks } = {}) {
                     use_inventory: useInventory,
                     ...(overrides.persona_only ? { persona_only: true } : {}),
                     ...(overrides.persona_id ? { persona_id: overrides.persona_id } : {}),
+                    ...(overrides.user_character_label
+                        ? { user_character_label: String(overrides.user_character_label).trim() }
+                        : {}),
                     ...(overrides.chat_mode ? { chat_mode: overrides.chat_mode } : {}),
                     ...(overrides.target_character_id ? { target_character_id: overrides.target_character_id } : {}),
                     ...(overrides.target_world_id ? { target_world_id: overrides.target_world_id } : {}),

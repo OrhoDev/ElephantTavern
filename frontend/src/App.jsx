@@ -813,7 +813,9 @@ export default function App() {
     const startEngine = (e) => performInit(e, {});
 
     const handleFirstRunImportComplete = async (payload) => {
-        const { world, char_id, character } = payload;
+        const { world, char_id, character, player_name: playerName } = payload;
+        const playerLabel = String(playerName || '').trim();
+        if (!playerLabel) return;
         const scn = (character?.scenario && String(character.scenario).trim()) || 'Open scene';
         const sourceWorld = String(world || 'imported').trim().toLowerCase();
         const targetKey = String(char_id || character?.name || 'character').trim().toLowerCase();
@@ -826,6 +828,7 @@ export default function App() {
         await _hookPerformInit(null, {
             world: sourceWorld,
             user_character: 'you',
+            user_character_label: playerLabel,
             scene: scn,
             characters: [],
             chat_mode: 'character_dm',
@@ -1604,7 +1607,7 @@ export default function App() {
                                                 placeholder={
                                                     input.startsWith('/')
                                                         ? 'Slash command…'
-                                                        : 'Your turn…'
+                                                        : '"dialogue" or *description*…'
                                                 }
                                                 disabled={loading}
                                                 autoFocus

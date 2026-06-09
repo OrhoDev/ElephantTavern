@@ -421,6 +421,8 @@ class InitRequest(BaseModel):
     session_label: Optional[str] = None
     # off | moderate | aggressive — saves prompt tokens (see system_runtime.token_economy in config)
     token_economy_preset: Optional[str] = None
+    # balanced | romance | slice | tactical
+    rp_style: Optional[str] = "balanced"
     use_inventory: Optional[bool] = None
     # Explicit feature toggles for session mechanics.
     systems: Optional[Dict[str, bool]] = None
@@ -428,21 +430,8 @@ class InitRequest(BaseModel):
     persona_only: Optional[bool] = None
     # Optional persona to seed into semantic memory.
     persona_id: Optional[str] = None
-    # Standalone sessions do not load authored world rules.
-    standalone: Optional[bool] = False
-    # Dedicated direct-message mode against one target character.
-    chat_mode: Optional[str] = None
-    target_character_id: Optional[str] = None
-    target_world_id: Optional[str] = None
-    # off | moderate | aggressive — saves prompt tokens (see system_runtime.token_economy in config)
-    token_economy_preset: Optional[str] = None
-    # balanced | romance | slice | tactical
-    rp_style: Optional[str] = "balanced"
-    use_inventory: Optional[bool] = None
-    # Strip RAG / dialogue bank / heavy world rules for 1:1 persona-focused runs
-    persona_only: Optional[bool] = None
-    # Optional persona to seed into semantic memory.
-    persona_id: Optional[str] = None
+    # Display name for the player when no persona record exists (Character DM).
+    user_character_label: Optional[str] = None
     # Standalone sessions do not load authored world rules.
     standalone: Optional[bool] = False
     # Dedicated direct-message mode against one target character.
@@ -1326,36 +1315,6 @@ def _inject_runtime_npc_character(
         active_chars.append(npc_data)
 
 
-def _derive_bootstrap_messages(
-    *,
-    state: StateManager,
-    standalone_mode: bool,
-    is_character_dm: bool,
-    target_seed: Optional[Dict[str, Any]],
-) -> Dict[str, str]:
-    """
-    Compute optional startup messages shown before the first user action.
-    - world intro_message: world.json top-level key
-    - character first message: first_message / first_mes
-    """
-    out = {"world_intro": "", "character_first_message": "", "character_first_speaker": ""}
-    try:
-        if not standalone_mode:
-            wr = getattr(state, "world_rules", {}) or {}
-            wi = str(wr.get("intro_message") or "").strip()
-            if wi:
-                out["world_intro"] = wi
-    except Exception:
-        pass
-
-    if is_character_dm and isinstance(target_seed, dict):
-        first = str(target_seed.get("first_message") or target_seed.get("first_mes") or "").strip()
-        if first:
-            out["character_first_message"] = first
-            out["character_first_speaker"] = str(target_seed.get("name") or target_seed.get("character_id") or "Character").strip()
-    return out
-
-
 def _inject_runtime_npc_character(
     state: StateManager,
     active_chars: List[Dict[str, Any]],
@@ -1390,12 +1349,15 @@ def _derive_bootstrap_messages(
     standalone_mode: bool,
     is_character_dm: bool,
     target_seed: Optional[Dict[str, Any]],
+    user_display_name: str = "",
 ) -> Dict[str, str]:
     """
     Compute optional startup messages shown before the first user action.
     - world intro_message: world.json top-level key
-    - character first message: first_message / first_mes
+    - character first message: first_message / first_mes ({{user}}/{{char}} expanded)
     """
+    from engine.authoring import expand_dialogue_placeholders
+
     out = {"world_intro": "", "character_first_message": "", "character_first_speaker": ""}
     try:
         if not standalone_mode:
@@ -1409,8 +1371,19 @@ def _derive_bootstrap_messages(
     if is_character_dm and isinstance(target_seed, dict):
         first = str(target_seed.get("first_message") or target_seed.get("first_mes") or "").strip()
         if first:
+            char_name = str(
+                target_seed.get("name") or target_seed.get("character_id") or "Character"
+            ).strip()
+            user_name = str(user_display_name or "").strip() or "the user"
+            world_slug = str(getattr(state, "world_name", "") or "").strip()
+            first = expand_dialogue_placeholders(
+                first,
+                user=user_name,
+                character_name=char_name,
+                world=world_slug,
+            )
             out["character_first_message"] = first
-            out["character_first_speaker"] = str(target_seed.get("name") or target_seed.get("character_id") or "Character").strip()
+            out["character_first_speaker"] = char_name or "Character"
     return out
 
 
@@ -1728,7 +1701,19 @@ def init_game(req: InitRequest):
         _inject_persona_bootstrap(GAME_SESSION["context"], (found or {}).get("character") or {})
         persona_display_name = str((((found or {}).get("character") or {}).get("name") or "")).strip()
 
-    ensure_user_character_label(GAME_SESSION["context"], persona_name=persona_display_name)
+    explicit_player_label = str(req.user_character_label or "").strip()
+    label_seed = persona_display_name or explicit_player_label
+    ensure_user_character_label(GAME_SESSION["context"], persona_name=label_seed)
+    if explicit_player_label and not persona_display_name:
+        GAME_SESSION["context"]["user_character_label"] = explicit_player_label
+
+    if is_character_dm:
+        resolved_label = str(GAME_SESSION["context"].get("user_character_label") or "").strip()
+        if not resolved_label or resolved_label.lower() in {"player", "you"}:
+            raise HTTPException(
+                status_code=400,
+                detail="Character DM requires a player name. Select a persona or enter your name.",
+            )
 
     if req.persona_only:
         ctx = GAME_SESSION["context"]
@@ -1762,6 +1747,7 @@ def init_game(req: InitRequest):
         standalone_mode=standalone_mode or is_character_dm,
         is_character_dm=is_character_dm,
         target_seed=target_seed,
+        user_display_name=str(GAME_SESSION["context"].get("user_character_label") or "").strip(),
     )
     bootstrap_panels: List[Dict[str, Any]] = []
     if bootstrap["world_intro"]:

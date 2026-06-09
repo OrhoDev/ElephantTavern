@@ -812,7 +812,7 @@ export default function CharacterEditor({
                         }}
                     />
                     <span className="et-studio-field__hint et-hint">
-                        Mixed prose, *actions*, and quoted spoken lines — do not wrap the whole message in quotes.
+                        &quot;Quotes&quot; = speech, *asterisks* = action/description. {'{{user}}'} expands to the player&apos;s name at session start.
                     </span>
                 </label>
                 <label className="et-studio-field">
@@ -821,7 +821,7 @@ export default function CharacterEditor({
                         className="et-studio-textarea"
                         rows={6}
                         value={char.mes_example}
-                        placeholder={'{{char}}: "Short line in their voice."\n{{user}}: "Reply."\n{{char}}: "Another line."'}
+                        placeholder={'{{char}}: *looks up* "Short line."\n{{user}}: *steps closer* "Reply."\n{{char}}: "Another line."'}
                         onChange={(e) => setChar((c) => ({ ...c, mes_example: e.target.value }))}
                     />
                     <span className="et-studio-field__hint et-hint">

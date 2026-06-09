@@ -152,9 +152,9 @@ Alternatively, if you have Ollama running locally, enter your Ollama URL and cli
 You'll land on the **Home screen**. If it's empty, you'll see prompts to create your first character or world. Click one — it takes you to **Studio**, the authoring environment.
 
 **Fastest path to playing:**
-- Click **+ Character**, fill in a name and a short personality description, click **Save**
-- Go back to Home, click the character card, click **New chat**
-- Start talking
+- Click **+ Character** (Home empty row or nav **Forge → Character**), fill in a name and a short personality, click **Save**
+- Go back to Home, click the character card, walk through the **3-step chat wizard** (optional Persona → Mechanics → Scene), click **Start session**
+- Start talking — use `"quotes"` for speech and `*asterisks*` for actions (see [Typing and sending](#typing-and-sending))
 
 **For a full world experience:**
 - Click **+ World**, enter a name and a short world description, click **Create**
@@ -222,12 +222,12 @@ Your launch pad.
 - **Latest chat** — Resume your most recent session instantly
 - **Recent chats** — Your last few sessions across all worlds and characters
 - **Worlds** — Every world you've created. Click to open the deployment panel.
-- **Characters** — Your character library. Click to start a character DM or go to Studio.
-- **Forge shortcuts** — Quick create buttons for character, persona, world, technique, item, track
+- **Characters** — Library and world-linked cast (grouped by world). Click a card to open the character-DM wizard or edit in Studio.
+- **Forge menu** (nav bar) — Quick create: Character, Persona, World, Technique, Track (items are Studio-only)
 
 ### Empty state
 
-If you have no saved chats yet, Home shows a **welcome panel**: import a SillyTavern card or describe a character to start a one-on-one chat immediately. World deploy lives under **Worlds** (marked Advanced) when you want full mechanics.
+If you have no saved chats yet, Home shows a **welcome panel** (even when bundled worlds exist): import a SillyTavern card or describe a character to jump into a one-on-one chat. Full world deploy lives under **Worlds**, labeled **Advanced** in that mode.
 
 ---
 
@@ -235,11 +235,11 @@ If you have no saved chats yet, Home shows a **welcome panel**: import a SillyTa
 
 ### Character DM (one-on-one chat)
 
-Click a character card on Home → **New chat**. You're talking directly to that character: no world mechanics, no stat tracking, just conversation.
+Click a character card on Home → **3-step wizard** (your name / persona → Mechanics toggles → opening scene) → **Start session**. A player name is required — it powers `{{user}}` tokens and your turn label. You're talking directly to that character: no world stat crunch by default (inventory, techniques, NPC intent, and rules validation are off unless you override them in the wizard).
 
-Each new chat starts a private sandbox. Lore, milestones, and relationship beats accumulate inside that one chat — they do not bleed into other chats with the same character or into the source world. If you want to start a different story with the same character, just start another new chat: it begins from a clean slate.
+Each new chat provisions a private `dm_*` sandbox on disk. Lore, milestones, and relationship beats from the Analyst can accumulate inside that chat — they do not bleed into other chats with the same character or into the authored source world. Start another chat for a clean slate.
 
-When you branch a character DM, the branch gets a copy of the parent sandbox at the fork point so the two timelines diverge without sharing further writes.
+When you branch a character DM, the branch copies the parent sandbox at the fork so timelines diverge without sharing further writes.
 
 ### World session — Deployment panel
 
@@ -303,6 +303,19 @@ The play screen has three zones:
 | Plus | **New chat** | Return to setup / start a new run |
 
 ### Typing and sending
+
+**Message markup** (standard RP convention — the engine teaches this to the narrator every turn):
+
+| Markup | Meaning |
+|--------|---------|
+| `"quoted text"` | Spoken dialogue |
+| `*asterisk prose*` | Action, gesture, or description (not spoken aloud) |
+| Plain text | Scene description or narration |
+| `**double asterisks**` | Impact / emphasis beat (optional) |
+| `'single quotes'` | Internal thought (display only) |
+| `//` prefix | OOC note or description |
+
+Do not wrap an entire mixed line in outer quotes. No required order — use quotes and asterisks however fits.
 
 - **Normal text** → full turn pipeline (validation → NPC decisions → narration)
 - **`/command`** → slash command, processed in Python, most skip the LLM entirely
@@ -475,8 +488,9 @@ Sidebar sections:
 
 ### Creating a character
 
-1. Click **Character** chip (top of Studio)
-2. Fill in the fields:
+1. Click **Character** chip (top of Studio), or use **Forge → Character**
+2. Optional: paste a **narrative seed** in the left column and click **Run Analyst** to fill fields
+3. Fill in the form (or edit via **YAML** toggle for bulk paste):
 
 | Field | What to put here |
 |-------|-----------------|
@@ -484,16 +498,16 @@ Sidebar sections:
 | **Personality** | Core traits, 2-4 sentences. This is injected every turn. |
 | **Speaking style** | How they talk — tone, vocabulary, cadence |
 | **Background** | Physical description and backstory. Less frequently injected. |
-| **First message** | How they open a conversation (for character DM) |
-| **Example dialogue** | Sample exchanges to anchor voice consistency |
+| **First message** | Character DM opening line — mixed prose, `*actions*`, and `"quoted speech"`; do not wrap the whole message in quotes |
+| **Example dialogue** | Sample exchanges to anchor voice consistency (`{{char}}` / `{{user}}` tokens ok) |
 
-3. Upload a **portrait** (optional but helps identification in scene)
-4. If assigning to a world with mechanics enabled, fill in **World fields** (custom schema)
-5. Add **techniques** from the library (what abilities this character has)
-6. Set **starting inventory** (items they carry at session start)
-7. Add **relationships** (how they relate to other entities)
-8. Add **character rules** (optional hard constraints on this character)
-9. Click **Save**
+4. Upload a **portrait** (optional but helps identification in scene)
+5. If assigning to a world with mechanics enabled, fill in **World fields** (custom schema)
+6. Add **techniques** from the library (what abilities this character has)
+7. Set **starting inventory** (items they carry at session start)
+8. Add **relationships** (how they relate to other entities)
+9. Add **character rules** (optional hard constraints on this character)
+10. Click **Save** (toast confirms). Use **Chat with this character** on saved library characters to launch Character DM.
 
 ### Library vs world characters
 
@@ -516,7 +530,7 @@ Use a Persona when:
 - You want the same "you" across multiple different worlds
 - You don't want your player identity tied to one world's mechanics
 
-Create via the **Persona** chip. Personas appear on the Home screen and in the Deployment panel for any world.
+Create via the **Persona** chip or **Forge → New persona**. Personas (player identity shells) appear in the Character DM wizard and world Deployment panel as optional “you” overlays — they are separate from NPC character cards on the Home **Characters** shelf.
 
 ---
 
@@ -630,7 +644,7 @@ Studio → **Import character** button (or from the Home screen).
 
 **PNG card** — Drag or select a SillyTavern character card PNG. The embedded character JSON is extracted automatically.
 
-**Plaintext** — Paste any character description, bio, wiki text, or freeform writing. The Architect AI extracts structured fields from it.
+**Plaintext** — Paste any character description, bio, wiki text, or freeform writing. The **Analyst** (same extraction stack as Studio seed) fills structured fields from it.
 
 After import, the character opens in the editor for review. Fields marked **review recommended** should be checked before use — AI extraction isn't perfect, especially for speaking style and first message.
 
@@ -682,7 +696,7 @@ Hybrid search (BM25 + semantic) over the session event log. Relevant past events
 A fast, cheap LLM call checks: Does this action violate any hard rules? Does it require a technique the character doesn't have? Is it physically impossible given current state? If it fails, narration is blocked.
 
 **7. NPC intent generated**
-For each active NPC, a structured decision is generated: what do they want to do this turn? This happens before narration so NPCs act with agency, not just reactively.
+A single structured decision pass plans what each active NPC wants to do this turn (with scene social map context). This happens before narration so NPCs act with agency, not just reactively.
 
 **8. Narration**
 The main LLM call. It receives all of the above as a structured prompt and writes the narrative response. It cannot contradict the injected state — the rules are already there.
@@ -707,7 +721,7 @@ The full turn state is saved to SQLite.
 
 ```
 ElephantTavern/
-├── api.py                   # FastAPI backend entry point
+├── api/                     # FastAPI backend (`api/__init__.py`)
 ├── engine/                  # Simulation kernel
 ├── frontend/                # React UI
 ├── library/
