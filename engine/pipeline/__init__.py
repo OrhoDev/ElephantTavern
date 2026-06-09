@@ -349,7 +349,6 @@ class TurnPipeline:
                     "turn_count_before": tc.context.get("turn_count", 0),
                 },
             }
-            _stage_sync_math(tc)
             tc.early_exit = True
 
     async def _stage_combat_math(self):
@@ -654,6 +653,8 @@ class TurnPipeline:
         }
         tc.diagnostics["memory_retrieval"] = tc.context.get("_last_memory_retrieval_debug", {})
         tc.diagnostics["waterfall"] = tc.context.get("_last_waterfall_debug", {})
+        if tc.context.get("_waterfall_error"):
+            tc.diagnostics["waterfall_error"] = tc.context["_waterfall_error"]
 
         tc.context["total_prompt_tokens"] += tc.turn_p_tokens
         tc.context["total_completion_tokens"] += tc.turn_c_tokens
@@ -880,7 +881,9 @@ class TurnPipeline:
         # Always guarded by memory_isolated so isolated DM sessions are skipped.
         if _mem_sid and not mem_isolated and memory_enabled:
             _turn_content = f"User: {tc.user_input}\nNarrator: {tc.final_output}"
-            _mem_sid_int = int(_mem_sid) if _mem_sid.isdigit() else None
+            from engine.memory_store import resolve_memory_event_id
+
+            _mem_sid_int = resolve_memory_event_id(tc.context)
             if _mem_sid_int:
                 try:
                     _event_id = log_event(

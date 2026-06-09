@@ -609,6 +609,50 @@ def log_event(session_id: int, turn_number: int, event_type: str, content: str, 
     finally:
         conn.close()
 
+# --- Session id helpers (string memory_session_id vs integer events.session_id) ---
+
+def _stable_event_id_from_string(raw: str) -> int:
+    import zlib
+    n = zlib.crc32(raw.encode("utf-8")) & 0x7FFFFFFF
+    return n if n > 0 else 1
+
+
+def ensure_memory_event_id(context: dict) -> int:
+    """Return stable integer id for events/attributes; persist on context."""
+    if not isinstance(context, dict):
+        return 1
+    existing = context.get("memory_event_id")
+    if existing is not None:
+        try:
+            n = int(existing)
+            if n > 0:
+                context["memory_event_id"] = n
+                return n
+        except (TypeError, ValueError):
+            pass
+    raw = str(context.get("memory_session_id") or "").strip()
+    if raw.isdigit():
+        n = int(raw)
+    elif raw:
+        n = _stable_event_id_from_string(raw)
+    else:
+        import uuid
+        raw = str(uuid.uuid4())
+        context["memory_session_id"] = raw
+        n = _stable_event_id_from_string(raw)
+    context["memory_event_id"] = n
+    return n
+
+
+def resolve_memory_event_id(context: Optional[dict]) -> Optional[int]:
+    if not context:
+        return None
+    try:
+        return ensure_memory_event_id(context)
+    except Exception:
+        return None
+
+
 # --- COMPATIBILITY SHIMS FOR OLD ENGINE ---
 
 def insert_episodic(session_id: str, content: str, turn_number: int, keywords: str = "", character_id: str = "", embedding_json: Optional[str] = None) -> int:

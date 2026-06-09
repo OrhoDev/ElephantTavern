@@ -93,6 +93,8 @@ export default function DeploymentPanel({
             rules_validation: true,
             analyst: true,
             memory: true,
+            referenced_entities: true,
+            referenced_entities_semantic: true,
         });
     }, [mode, world?.id, persona?.char_key, persona?.world_id]);
 

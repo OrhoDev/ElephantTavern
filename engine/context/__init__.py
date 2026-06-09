@@ -348,7 +348,7 @@ def create_context(
     if not isinstance(global_inv_seed, list):
         global_inv_seed = []
 
-    return {
+    ctx = {
         "state_manager": state_manager,
         "system": system,
         "mode": mode,
@@ -390,7 +390,12 @@ def create_context(
         # only; the narrator play path does not read it. Kept off the default
         # to avoid confusion about which writer runs in production.
         "memory_embeddings_enabled": False,
+        "nce_active": [],
     }
+    from engine.memory_store import ensure_memory_event_id
+
+    ensure_memory_event_id(ctx)
+    return ctx
 
 
 def prepend_style_reference(system: str, style_sample: str) -> str:
@@ -1375,8 +1380,9 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             )
             if waterfall.technique_budget > 0:
                 tech_cap_i = min(tech_cap_i or waterfall.technique_budget, waterfall.technique_budget)
-        except Exception:
+        except Exception as ex:
             waterfall = None
+            context["_waterfall_error"] = str(ex)
 
     turn_count = context.get("turn_count", 0)
     scene_social_map = _build_scene_social_map(context)
@@ -1562,7 +1568,9 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     _mem_k = te.get("memory_top_k")
     _mem_k_i = int(_mem_k) if _mem_k is not None else 5
 
-    _mem_sid_int = int(_mem_session) if _mem_session and _mem_session.isdigit() else None
+    from engine.memory_store import resolve_memory_event_id
+
+    _mem_sid_int = resolve_memory_event_id(context)
     _active_names = [c.get("name") for c in active_sorted if c.get("name")] or None
 
     _mem_hits = retrieve_memory_context(

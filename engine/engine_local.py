@@ -54,9 +54,10 @@ def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None, **k
         except (TypeError, ValueError):
             pass
 
+    model = str(kwargs.get("model") or "").strip() or "llama3.1:8b"
     payload = {
         "prompt": prompt,
-        "model": "qwen2.5:7b",
+        "model": model,
         "system": system,
         "stream": False,
         "options": options,
@@ -107,9 +108,10 @@ async def ask_stream(prompt, system="", few_shot=None, temperature=None, max_tok
         try: options["top_p"] = float(top_p)
         except (TypeError, ValueError): pass
 
+    model = str(kwargs.get("model") or "").strip() or "llama3.1:8b"
     payload = {
         "prompt": prompt,
-        "model": "qwen2.5:7b",
+        "model": model,
         "system": system,
         "stream": True,
         "options": options,

@@ -85,6 +85,8 @@ function formatReferencedEntitiesSummary(debug) {
     return `Lane R: ${parts.join(', ') || 'no hits'}${suffix}`;
 }
 
+const API_BASE = (import.meta.env.VITE_API_BASE || 'http://127.0.0.1:8000').replace(/\/$/, '');
+
 export default function AnalystLogs({ diagnostics }) {
     const [reverted, setReverted] = useState({});
     const [reverting, setReverting] = useState({});
@@ -97,6 +99,7 @@ export default function AnalystLogs({ diagnostics }) {
     const systemsSummary = formatSystemsSummary(diagnostics);
     const stageSummary = formatStageSummary(diagnostics);
     const referencedSummary = formatReferencedEntitiesSummary(diagnostics.referenced_entities);
+    const waterfallError = diagnostics.waterfall_error ? String(diagnostics.waterfall_error).trim() : '';
     const promptBlocks = diagnostics.prompt_blocks && typeof diagnostics.prompt_blocks === 'object'
         ? Object.entries(diagnostics.prompt_blocks).filter(([, v]) => v != null && String(v).trim())
         : [];
@@ -108,7 +111,7 @@ export default function AnalystLogs({ diagnostics }) {
             const body = ext.type === 'relation'
                 ? { entity_name: ext.subject, predicate: ext.predicate, object_name: ext.object }
                 : { entity_name: ext.entity, attribute: ext.attribute };
-            const res = await fetch('/api/memory/analyst/revert', {
+            const res = await fetch(`${API_BASE}/api/memory/analyst/revert`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body),
@@ -178,11 +181,16 @@ export default function AnalystLogs({ diagnostics }) {
 
     return (
         <div className="analyst-logs">
-            {systemsSummary || stageSummary || referencedSummary ? (
+            {systemsSummary || stageSummary || referencedSummary || waterfallError ? (
                 <section className="analyst-section">
                     <header className="analyst-header">
                         <span className="analyst-title">Pipeline</span>
                     </header>
+                    {waterfallError ? (
+                        <div className="analyst-muted" style={{ color: 'var(--danger, #c44)' }}>
+                            Prompt budget error: {waterfallError}
+                        </div>
+                    ) : null}
                     {systemsSummary ? (
                         <div className="analyst-muted">{systemsSummary}</div>
                     ) : null}

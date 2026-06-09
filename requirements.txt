@@ -10,3 +10,4 @@ sqlite-vec
 tiktoken>=0.7.0
 ruamel.yaml>=0.18.0
 google-genai>=1.0.0
+tenacity>=8.2.0

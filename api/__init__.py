@@ -67,7 +67,6 @@ from api.init_runtime import (
     _world_label_for_session,
 )
 from engine import authoring as world_authoring
-from engine import authoring as world_authoring
 
 app = FastAPI()
 
@@ -354,81 +353,6 @@ def _apply_play_prefs_patch(ctx: Dict[str, Any], body: SessionPlayPrefsBody) -> 
     if body.energy_color is not None:
         sp["energy_color"] = str(body.energy_color).strip()[:20]
 
-_OLLAMA_TAGS_URL = "http://127.0.0.1:11434/api/tags"
-
-
-def _form_bool(v: Any) -> bool:
-    if v is None:
-        return False
-    if isinstance(v, bool):
-        return v
-    return str(v).strip().lower() in ("1", "true", "yes", "on")
-
-
-@app.get("/api/health")
-def api_health() -> Dict[str, Any]:
-    """
-    Lightweight inference readiness: env API key presence + optional Groq override in session,
-    and Ollama reachability (no LLM calls).
-    """
-    groq_env = bool((os.getenv("GROQ_API_KEY") or "").strip())
-    groq_sess = bool((str(GAME_SESSION.get("groq_api_key_override") or "").strip()))
-    groq = groq_env or groq_sess
-
-    openai = bool((os.getenv("OPENAI_API_KEY") or "").strip())
-    openrouter = bool((os.getenv("OPENROUTER_API_KEY") or "").strip())
-    anthropic = bool((os.getenv("ANTHROPIC_API_KEY") or "").strip())
-
-    ollama = False
-    try:
-        r = requests.get(_OLLAMA_TAGS_URL, timeout=2.0)
-        ollama = bool(r.ok)
-    except Exception:
-        ollama = False
-
-    has_cloud = groq or openai or openrouter or anthropic
-    has_any = has_cloud or ollama
-
-    if not has_any:
-        status = "no_backend"
-        message = "No AI backend detected. Add an API key (e.g. Groq) or start Ollama on localhost:11434."
-    elif has_cloud and ollama:
-        status = "ok"
-        message = "Cloud API key(s) configured; Ollama is reachable."
-    elif has_cloud:
-        status = "ok"
-        message = "Cloud API key(s) configured."
-    else:
-        status = "degraded"
-        message = "Groq key missing — using Ollama only."
-
-    return {
-        "status": status,
-        "backends": {
-            "groq": groq,
-            "ollama": ollama,
-            "openai": openai,
-            "openrouter": openrouter,
-            "anthropic": anthropic,
-        },
-        "has_any_backend": has_any,
-        "message": message,
-    }
-
-
-
-def _sync_ui_prefs_into_context() -> None:
-    """Merge runtime UI inference prefs + optional API key override into active context."""
-    ctx = GAME_SESSION.get("context")
-    if not ctx:
-        return
-    base = dict(ctx.get("inference") or {})
-    overlay = GAME_SESSION.get("inference")
-    if overlay:
-        base.update(overlay)
-    ctx["inference"] = base
-    if "groq_api_key_override" in GAME_SESSION:
-        ctx["groq_api_key_override"] = GAME_SESSION["groq_api_key_override"]
 
 class InitRequest(BaseModel):
     world: str = "jjk"
@@ -518,62 +442,6 @@ class SessionUIPrefsBody(BaseModel):
     groq_api_key: Optional[str] = None
 
 
-class TurnRegenerateRequest(BaseModel):
-    turn: Optional[int] = None
-    """When set, regenerate using this prompt instead of the persisted one (edit + regen flow)."""
-
-    user_input: Optional[str] = None
-
-
-class TurnPatchLatestRequest(BaseModel):
-    """Patch a turn — optional user prompt and/or AI panels (truth for save + prompt history)."""
-
-    user_input: Optional[str] = None
-    panels: Optional[List[Dict[str, Any]]] = None
-    turn: Optional[int] = None
-
-
-class TurnDraftSelectRequest(BaseModel):
-    draft_index: int
-    turn: Optional[int] = None
-
-
-class CharacterPatchBody(BaseModel):
-    """Direct edits to simulation truth (HP/CE/presence)."""
-
-    name: str
-    hp: Optional[int] = None
-    max_hp: Optional[int] = None
-    energy: Optional[int] = None
-    max_energy: Optional[int] = None
-    present: Optional[bool] = None
-    stats_patch: Optional[Dict[str, int]] = None
-
-
-class ImportTextBody(BaseModel):
-    description: str
-    world_id: str
-    char_id: Optional[str] = None
-
-
-class ImportPlaintextBody(BaseModel):
-    text: str
-    world_id: Optional[str] = "standalone"
-
-
-class InferencePrefsBody(BaseModel):
-    narration_temperature: Optional[float] = None
-    decision_temperature: Optional[float] = None
-    failure_temperature: Optional[float] = None
-    top_p: Optional[float] = None
-    model: Optional[str] = None
-
-
-class SessionUIPrefsBody(BaseModel):
-    inference: Optional[InferencePrefsBody] = None
-    groq_api_key: Optional[str] = None
-
-
 class SessionPlayPrefsBody(BaseModel):
     scene: Optional[str] = None
     chrono_enabled: Optional[bool] = None
@@ -588,37 +456,6 @@ class SessionPlayPrefsBody(BaseModel):
     hp_color: Optional[str] = None
     energy_color: Optional[str] = None
     token_economy_preset: Optional[str] = None  # off | moderate | aggressive
-
-
-def _apply_play_prefs_patch(ctx: Dict[str, Any], body: SessionPlayPrefsBody) -> None:
-    if body.scene is not None:
-        ctx["scene"] = str(body.scene).strip()
-    ch = ctx.setdefault("chrono", {})
-    if body.chrono_enabled is not None:
-        ch["enabled"] = bool(body.chrono_enabled)
-    if body.minutes_per_turn is not None:
-        ch["minutes_per_turn"] = max(0, int(body.minutes_per_turn))
-    if body.day is not None:
-        ch["day"] = max(1, int(body.day))
-    if body.minutes is not None:
-        ch["minutes"] = max(0, min(24 * 60 - 1, int(body.minutes)))
-    if body.start_weekday is not None:
-        ch["start_weekday"] = int(body.start_weekday) % 7
-    sp = ctx.setdefault("session_prefs", _default_session_prefs())
-    if not isinstance(sp, dict):
-        sp = _default_session_prefs()
-        ctx["session_prefs"] = sp
-    if body.chapter_turns is not None:
-        sp["chapter_turns"] = max(1, min(500, int(body.chapter_turns)))
-    if body.weather is not None:
-        sp["weather"] = str(body.weather).strip()[:120]
-    if body.temp is not None:
-        sp["temp"] = str(body.temp).strip()[:40]
-    if body.narration_verbosity is not None:
-        v = str(body.narration_verbosity).strip().lower()
-        if v in {"brief", "normal", "vivid"}:
-            sp["narration_verbosity"] = v
-            ctx["response_length"] = {"brief": "short", "normal": "medium", "vivid": "long"}.get(v, "medium")
 
 
 class RuleCreatePayload(BaseModel):
@@ -1102,14 +939,6 @@ def _autosave_game_session_turn_log() -> Optional[str]:
         )
         if not GAME_SESSION.get("session_id"):
             GAME_SESSION["session_id"] = sid
-        if prev_mem and sid and str(prev_mem) != str(sid):
-            try:
-                from engine.memory_store import rebind_session_memory
-
-                rebind_session_memory(str(prev_mem), str(sid))
-            except Exception as ex:
-                print(f"[memory] rebind: {ex}")
-        ctx["memory_session_id"] = sid
         return sid
     except Exception as ex:
         print(f"[API] Auto-save error: {ex}")
@@ -1603,10 +1432,11 @@ def authoring_upsert_character(body: AuthoringCharacterBody):
 def authoring_merge_techniques(body: AuthoringTechniquesBody):
     """Parse free text into techniques.json entries."""
     try:
+        world_slug = _validate_world_slug(body.world)
         parsed = world_authoring.parse_techniques_blob(body.text)
         if not parsed:
             raise HTTPException(status_code=400, detail="No techniques parsed. Use 'Name | description' per line or blocks separated by blank lines.")
-        n = world_authoring.merge_techniques_into_file(body.world.strip().lower(), parsed, replace=body.replace)
+        n = world_authoring.merge_techniques_into_file(world_slug, parsed, replace=body.replace)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     try:
@@ -1879,335 +1709,6 @@ def get_world_lore(world: str = "jjk"):
     return {"entries": entries, "world": world}
 
 
-@app.get("/api/worlds")
-def list_worlds():
-    """World folders that have a config.json (playable or authorable)."""
-    return {"worlds": world_authoring.list_world_ids()}
-
-
-@app.get("/api/home/catalog")
-def home_catalog():
-    """Worlds, personas, and resume snapshot for the Home / Library UI."""
-    try:
-        from engine.home_catalog import build_home_catalog
-
-        return build_home_catalog()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e)) from e
-
-
-@app.post("/api/authoring/create-world")
-def authoring_create_world(body: AuthoringCreateWorld):
-    """
-    Create worlds/<slug>/ with config.json, world.json, empty characters/techniques,
-    starter examples.json, and universe.json. Pure JSON — no LLM.
-    """
-    root = os.path.join(str(_PROJECT_ROOT), "worlds", body.world_slug)
-    cfg = os.path.join(root, "config.json")
-    if os.path.exists(cfg) and not body.overwrite:
-        raise HTTPException(
-            status_code=409,
-            detail="That world id already exists. Choose another id or pass overwrite=true (rewrites core files).",
-        )
-    try:
-        world_authoring.create_world_bundle(
-            body.world_slug.strip().lower(),
-            body.display_name.strip(),
-            system_directive=body.system_directive,
-            narrator_style=body.narrator_style,
-            setting_blob=body.setting_blob,
-            world_json_key=body.world_json_key or "setting",
-            magic_system_label=body.magic_system_label,
-            ultimate_label=body.ultimate_label,
-            health_label=body.health_label,
-            resource_label=body.resource_label,
-            include_second_resource=body.include_second_resource,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    return {"status": "created", "world": body.world_slug.strip().lower()}
-
-
-@app.post("/api/authoring/character")
-def authoring_upsert_character(body: AuthoringCharacterBody):
-    """Merge one character into worlds/<world>/characters.json from form-shaped fields."""
-    data = body.model_dump(exclude={"world"})
-    try:
-        key, char = world_authoring.build_character_record(data)
-        world_authoring.merge_character_into_file(body.world.strip().lower(), key, char)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    try:
-        from engine.studio.world_authoring import mark_studio_dirty_if_active
-
-        mark_studio_dirty_if_active(GAME_SESSION, body.world.strip().lower())
-    except Exception:
-        pass
-    return {"status": "saved", "world": body.world, "key": key, "name": char["name"]}
-
-
-@app.post("/api/authoring/techniques")
-def authoring_merge_techniques(body: AuthoringTechniquesBody):
-    """Parse free text into techniques.json entries."""
-    try:
-        parsed = world_authoring.parse_techniques_blob(body.text)
-        if not parsed:
-            raise HTTPException(status_code=400, detail="No techniques parsed. Use 'Name | description' per line or blocks separated by blank lines.")
-        n = world_authoring.merge_techniques_into_file(body.world.strip().lower(), parsed, replace=body.replace)
-    except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    try:
-        from engine.studio.world_authoring import mark_studio_dirty_if_active
-
-        mark_studio_dirty_if_active(GAME_SESSION, body.world.strip().lower())
-    except Exception:
-        pass
-    return {"status": "saved", "world": body.world, "count": n}
-
-
-def _import_resolve_world_id(world_id: Optional[str]) -> str:
-    w = (world_id or "standalone").strip().lower() or "standalone"
-    if w != "standalone":
-        from engine.card_ingestor import _ensure_world_scaffold
-        from engine.studio.world_authoring import world_exists
-
-        if not world_exists(w):
-            # Welcome/import flows should be able to target missing worlds and
-            # auto-scaffold the minimal files expected by the importer.
-            _ensure_world_scaffold(w)
-            if not world_exists(w):
-                raise HTTPException(status_code=404, detail=f"World '{w}' not found")
-    return w
-
-
-@app.post("/api/import/card")
-async def import_character_card(
-    file: UploadFile = File(...),
-    world_id: Optional[str] = Form(None),
-    char_id: Optional[str] = Form(None),
-    overwrite: Union[bool, str] = Form(False),
-):
-    """
-    Ingest a SillyTavern card (PNG ccv3/chara or JSON) into the Studio library (+ world override when applicable).
-    """
-    from engine.card_parser import PNG_SIGNATURE, CardParseError
-    from engine.studio.studio_character_import import import_sillytavern_card_bytes
-
-    _ = _form_bool(overwrite)  # reserved for legacy clients — studio import allocates unique ids
-    raw = await file.read()
-    if not raw:
-        raise HTTPException(status_code=400, detail="Empty upload — choose a PNG or JSON card file.")
-    fn = (file.filename or "").lower()
-    is_png = fn.endswith(".png") or raw.startswith(PNG_SIGNATURE)
-    is_json = fn.endswith(".json")
-    if not is_png and not is_json:
-        if raw.startswith(PNG_SIGNATURE):
-            is_png = True
-        else:
-            try:
-                head = raw.decode("utf-8").lstrip()
-                if head.startswith("{") or head.startswith("["):
-                    is_json = True
-            except UnicodeDecodeError:
-                pass
-    if not is_png and not is_json:
-        raise HTTPException(
-            status_code=400,
-            detail="Unsupported file type. Upload a .png or .json SillyTavern card.",
-        )
-    if fn.endswith(".png") and not raw.startswith(PNG_SIGNATURE):
-        raise HTTPException(
-            status_code=400,
-            detail="No character data found in PNG. Is this a SillyTavern character card?",
-        )
-    if is_json:
-        import json as _json
-
-        try:
-            _json.loads(raw.decode("utf-8"))
-        except Exception:
-            raise HTTPException(status_code=400, detail="Invalid JSON file") from None
-
-    wid = _import_resolve_world_id(world_id)
-    cid = (char_id or "").strip().lower() or None
-    try:
-        out = import_sillytavern_card_bytes(raw, wid, char_id=cid)
-    except CardParseError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-    return {
-        "status": "imported",
-        "success": True,
-        "world_id": out["world_id"],
-        "char_id": out["char_id"],
-        "entity_id": out.get("entity_id") or 0,
-        "name": out["name"],
-        "source": out["source"],
-        "review_required": out.get("review_required", False),
-        "character": out["character"],
-        "warnings": out.get("warnings") or [],
-    }
-
-
-@app.post("/api/import/text")
-def import_character_text(body: ImportTextBody):
-    """Legacy route: plaintext → Architect extraction → Studio persistence (same as /api/import/plaintext)."""
-    from fastapi.responses import JSONResponse
-
-    from engine.studio.studio_character_import import import_from_plaintext_struct
-
-    text = (body.description or "").strip()
-    if not text:
-        return JSONResponse({"error": "text cannot be empty"}, status_code=400)
-    if len(text) < 20:
-        return JSONResponse({"error": "text is too short to extract a character from"}, status_code=400)
-    wid = _import_resolve_world_id(body.world_id)
-    api_key = GAME_SESSION.get("groq_api_key_override")
-    if isinstance(api_key, str):
-        api_key = api_key.strip() or None
-    else:
-        api_key = None
-    try:
-        out = import_from_plaintext_struct(text, wid, api_key_override=api_key)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e)) from e
-    return {
-        "status": "imported",
-        "success": True,
-        **out,
-        "warnings": out.get("warnings") or [],
-    }
-
-
-@app.post("/api/import/plaintext")
-def import_plaintext_character(body: ImportPlaintextBody):
-    """Architect extraction from freeform text → Studio character."""
-    from fastapi.responses import JSONResponse
-
-    from engine.studio.studio_character_import import import_from_plaintext_struct
-
-    text = (body.text or "").strip()
-    if not text:
-        return JSONResponse({"error": "text cannot be empty"}, status_code=400)
-    if len(text) < 20:
-        return JSONResponse({"error": "text is too short to extract a character from"}, status_code=400)
-    wid = _import_resolve_world_id(body.world_id)
-    api_key = GAME_SESSION.get("groq_api_key_override")
-    if isinstance(api_key, str):
-        api_key = api_key.strip() or None
-    else:
-        api_key = None
-    try:
-        out = import_from_plaintext_struct(text, wid, api_key_override=api_key)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e)) from e
-    return {
-        "status": "imported",
-        "success": True,
-        **out,
-        "warnings": out.get("warnings") or [],
-    }
-
-
-@app.post("/api/import/preview")
-async def import_character_preview(file: UploadFile = File(...)):
-    """Parse a card file without writing; for UI confirmation before import."""
-    from engine.card_ingestor import preview_card
-    from engine.card_parser import CardParseError
-
-    raw = await file.read()
-    if not raw:
-        raise HTTPException(status_code=400, detail="Empty upload — choose a PNG or JSON card file.")
-    try:
-        return preview_card(raw)
-    except CardParseError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
-def _lore_key_display_title(key: str) -> str:
-    """world.json keys are snake_case; expose readable Title Case in the encyclopedia."""
-    base = str(key).replace("_", " ").strip()
-    return base.title() if base else str(key)
-
-
-_LORE_CATEGORY = {
-    "physics": "Lore",
-    "soul": "Religion & Soul",
-    "vows": "Religion & Vows",
-    "advanced_operations": "History & Ops",
-    "barriers": "Locations & Barriers",
-    "phenomena": "History & Phenomena",
-    "locations": "Locations",
-}
-
-
-@app.get("/api/world_lore")
-def get_world_lore(world: str = "jjk"):
-    """Browsable encyclopedia entries from worlds/<world>/world.json (string fields)."""
-    path = os.path.join(str(_PROJECT_ROOT), "worlds", world.strip().lower(), "world.json")
-    if not os.path.isfile(path):
-        return {"entries": [], "world": world}
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        return {"entries": [], "world": world, "error": "unreadable"}
-    if not isinstance(data, dict):
-        return {"entries": [], "world": world}
-    entries = []
-    for key, val in data.items():
-        if not isinstance(val, str):
-            continue
-        title = _lore_key_display_title(key)
-        cat = _LORE_CATEGORY.get(str(key), "Lore")
-        body = val.strip()
-        preview = body if len(body) <= 400 else body[:397] + "…"
-        entries.append(
-            {
-                "id": str(key),
-                "title": title,
-                "category": cat,
-                "body": body,
-                "preview": preview,
-            }
-        )
-    chars_path = os.path.join(
-        str(_PROJECT_ROOT), "worlds", world.strip().lower(), "characters.json"
-    )
-    if os.path.isfile(chars_path):
-        try:
-            with open(chars_path, "r", encoding="utf-8") as cf:
-                roster = json.load(cf)
-        except Exception:
-            roster = {}
-        if isinstance(roster, dict):
-            for key, cdata in roster.items():
-                if not isinstance(cdata, dict):
-                    continue
-                display = (cdata.get("name") or str(key) or "?").strip()
-                bits = []
-                for field in ("appearance", "personality", "psychology_and_rp", "speech_style", "combat_behavior"):
-                    val = cdata.get(field)
-                    if isinstance(val, str) and val.strip():
-                        label = str(field).replace("_", " ").title()
-                        bits.append(f"{label}: {val.strip()}")
-                body = "\n\n".join(bits) if bits else "No written bio fields on this character."
-                preview = body if len(body) <= 400 else body[:397] + "…"
-                entries.append(
-                    {
-                        "id": f"person:{key}",
-                        "title": display,
-                        "category": "People",
-                        "body": body,
-                        "preview": preview,
-                    }
-                )
-    entries.sort(key=lambda e: (e["category"], e["title"].lower()))
-    return {"entries": entries, "world": world}
-
-
 @app.get("/api/world_config")
 def get_world_config(world: str = "jjk"):
     """Returns the world's config.json for frontend UI configuration."""
@@ -2335,36 +1836,6 @@ def serve_library_track_file(filename: str):
     return FileResponse(str(dest), media_type=media, filename=safe)
 
 
-@app.get("/api/library/tracks/file/{filename}")
-def serve_library_track_file(filename: str):
-    """Stream BGM from the global ``library/tracks`` pool (any world / session may use these)."""
-    import re
-    from pathlib import Path
-
-    from engine.library_ops import TRACKS_DIR
-
-    safe = Path(filename or "").name
-    if not re.match(r"^[\w.\-()]+\.(mp3|wav|ogg|flac)$", safe, re.I):
-        raise HTTPException(status_code=400, detail="Invalid track file")
-    try:
-        root = TRACKS_DIR.resolve()
-        dest = (TRACKS_DIR / safe).resolve()
-        if not str(dest).startswith(str(root)) or not dest.is_file():
-            raise HTTPException(status_code=404, detail="Track not found")
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(status_code=404, detail="Track not found")
-    ext = dest.suffix.lower()
-    media = {
-        ".mp3": "audio/mpeg",
-        ".wav": "audio/wav",
-        ".ogg": "audio/ogg",
-        ".flac": "audio/flac",
-    }.get(ext, "application/octet-stream")
-    return FileResponse(str(dest), media_type=media, filename=safe)
-
-
 @app.get("/api/api_status")
 def get_api_status():
     """Returns the current status of the AI API (Groq)."""
@@ -2378,19 +1849,6 @@ async def trigger_backfill(request: Request):
     that don't have one yet. Safe to call multiple times. Progress in server logs.
     """
     _require_localhost(request)
-    import threading
-    from engine.memory_retrieval import backfill_embeddings
-    thread = threading.Thread(target=backfill_embeddings, daemon=True)
-    thread.start()
-    return {"status": "backfill started", "check": "server logs for progress"}
-
-
-@app.post("/api/admin/backfill-embeddings")
-async def trigger_backfill():
-    """
-    Trigger a one-shot background pass that generates embeddings for all events
-    that don't have one yet. Safe to call multiple times. Progress in server logs.
-    """
     import threading
     from engine.memory_retrieval import backfill_embeddings
     thread = threading.Thread(target=backfill_embeddings, daemon=True)
@@ -2671,14 +2129,6 @@ def patch_character_state(body: CharacterPatchBody):
         )
         if not GAME_SESSION.get("session_id"):
             GAME_SESSION["session_id"] = sid
-        if prev_mem and sid and str(prev_mem) != str(sid):
-            try:
-                from engine.memory_store import rebind_session_memory
-
-                rebind_session_memory(str(prev_mem), str(sid))
-            except Exception as ex:
-                print(f"[memory] rebind: {ex}")
-        ctx["memory_session_id"] = sid
     except Exception as ex:
         print(f"[API] patch_character save warning: {ex}")
 
@@ -3055,73 +2505,6 @@ def patch_latest_turn(body: TurnPatchLatestRequest):
     if not turn_log:
         raise HTTPException(status_code=400, detail="No turn to patch")
 
-    latest_entry = turn_log[-1]
-    if bool((latest_entry.get("diagnostics") or {}).get("command_mode")):
-        raise HTTPException(status_code=400, detail="Cannot patch command-mode turns")
-    if not isinstance(latest_entry.get("drafts"), list) or not latest_entry.get("drafts"):
-        raise HTTPException(status_code=400, detail="Latest turn has no editable draft")
-
-    active_draft, _ = _active_draft_from_entry(latest_entry)
-    if not isinstance(active_draft, dict):
-        raise HTTPException(status_code=400, detail="Active draft missing")
-
-    if body.panels is not None:
-        if not isinstance(body.panels, list) or len(body.panels) == 0:
-            raise HTTPException(status_code=400, detail="panels must be a non-empty list")
-
-    if body.user_input is not None:
-        latest_entry["user_input"] = str(body.user_input).strip()
-
-    if body.panels is not None:
-        blob = _assistant_plain_from_panels(body.panels)
-        active_draft["panels"] = copy.deepcopy(body.panels)
-        active_draft["narration_text"] = blob or str(active_draft.get("narration_text") or "")
-
-    _sync_turn_entry_active_fields(latest_entry)
-
-    runtime = _coerce_latest_runtime(latest_entry)
-    if isinstance(runtime, dict):
-        if body.user_input is not None:
-            runtime["user_input"] = str(body.user_input).strip()
-        latest_entry["_runtime"] = _clone_runtime_dict(runtime)
-        GAME_SESSION["latest_turn_runtime"] = runtime
-
-    ctx = GAME_SESSION.get("context")
-    if isinstance(ctx, dict):
-        hist = ctx.get("history")
-        if isinstance(hist, list) and hist:
-            ui_line = str(latest_entry.get("user_input") or "").strip()
-            if body.panels is not None:
-                blob = _assistant_plain_from_panels(body.panels)
-                if len(hist) >= 2:
-                    if body.user_input is not None:
-                        hist[-2] = ui_line
-                    hist[-1] = blob
-                elif len(hist) == 1:
-                    hist[-1] = blob
-            elif body.user_input is not None and len(hist) >= 2:
-                hist[-2] = ui_line
-
-    turn_log[-1] = latest_entry
-    GAME_SESSION["turn_log"] = turn_log
-
-    sid = _autosave_game_session_turn_log()
-    payload = _public_turn_payload(latest_entry)
-    if sid:
-        payload["session_id"] = sid
-    return payload
-
-
-@app.post("/api/turn/patch_latest")
-def patch_latest_turn(body: TurnPatchLatestRequest):
-    if "context" not in GAME_SESSION:
-        raise HTTPException(status_code=400, detail="Game not initialized")
-    if body.user_input is None and body.panels is None:
-        raise HTTPException(status_code=400, detail="Provide user_input and/or panels")
-    turn_log = GAME_SESSION.get("turn_log") or []
-    if not turn_log:
-        raise HTTPException(status_code=400, detail="No turn to patch")
-
     target_entry: Optional[Dict[str, Any]] = None
     target_idx = -1
     if body.turn is not None:
@@ -3279,18 +2662,6 @@ def search_session_turns(q: str = "", limit: int = 30):
     return {"results": search_turns(q, limit=lim)}
 
 
-@app.get("/api/sessions/search")
-def search_session_turns(q: str = "", limit: int = 30):
-    """Full-text search over stored turn text (user input + narration)."""
-    from engine.session_store import search_turns
-
-    q = (q or "").strip()
-    if not q:
-        return {"results": []}
-    lim = max(1, min(int(limit), 100))
-    return {"results": search_turns(q, limit=lim)}
-
-
 @app.post("/api/save")
 def manual_save(req: SaveRequest):
     """Manual save with optional label update."""
@@ -3310,15 +2681,6 @@ def manual_save(req: SaveRequest):
     )
     if not GAME_SESSION.get("session_id"):
         GAME_SESSION["session_id"] = sid
-    if prev_mem and sid and str(prev_mem) != str(sid):
-        try:
-            from engine.memory_store import rebind_session_memory
-
-            rebind_session_memory(str(prev_mem), str(sid))
-        except Exception as ex:
-            print(f"[memory] rebind: {ex}")
-    ctx["memory_session_id"] = sid
-
     return {"status": "saved", "session_id": sid}
 
 
@@ -3444,7 +2806,19 @@ def load_game(req: LoadRequest):
         persona_character=persona_seed,
     )
 
-    context["memory_session_id"] = ctx_data.get("memory_session_id") or req.session_id
+    mem_sid = str((ctx_data or {}).get("memory_session_id") or "").strip()
+    if not mem_sid:
+        import uuid as _uuid
+
+        mem_sid = str(_uuid.uuid4())
+    context["memory_session_id"] = mem_sid
+    if (ctx_data or {}).get("memory_event_id") is not None:
+        context["memory_event_id"] = ctx_data.get("memory_event_id")
+    if isinstance((ctx_data or {}).get("nce_active"), list):
+        context["nce_active"] = list(ctx_data.get("nce_active") or [])
+    from engine.memory_store import ensure_memory_event_id
+
+    ensure_memory_event_id(context)
     context["memory_migrated"] = bool(ctx_data.get("memory_migrated"))
     context["style_sample"] = (ctx_data.get("style_sample") or "").strip() or context.get("style_sample", "")
     context["memory_router_tier"] = ctx_data.get("memory_router_tier") or (
@@ -3461,10 +2835,14 @@ def load_game(req: LoadRequest):
             context["memory_embeddings_enabled"] = bool(context.get("memory_embeddings_enabled"))
 
     try:
-        from engine.memory_store import backfill_episodic_from_event_log, count_episodic_for_session
+        from engine.memory_store import (
+            backfill_episodic_from_event_log,
+            count_episodic_for_session,
+            resolve_memory_event_id,
+        )
 
         if not context.get("memory_migrated"):
-            msid = (context.get("memory_session_id") or "").strip()
+            msid = str(resolve_memory_event_id(context) or "")
             if msid and count_episodic_for_session(msid) == 0 and event_log_restored:
                 backfill_episodic_from_event_log(msid, event_log_restored)
             context["memory_migrated"] = True
@@ -3747,14 +3125,6 @@ def patch_saved_session(session_id: str, body: SessionPatchBody):
     raise HTTPException(status_code=404, detail="Session not found")
 
 
-@app.patch("/api/sessions/{session_id}")
-def patch_saved_session(session_id: str, body: SessionPatchBody):
-    """Rename / update metadata for a saved session."""
-    if patch_session_metadata(session_id, label=body.label):
-        return {"status": "updated"}
-    raise HTTPException(status_code=404, detail="Session not found")
-
-
 @app.delete("/api/sessions/{session_id}")
 def remove_session(session_id: str):
     """Delete a saved session."""
@@ -3998,12 +3368,11 @@ def studio_save_character(body: StudioCharacterSaveBody):
     from engine.studio.library_manager import save_studio_character
     from engine.studio.world_authoring import mark_studio_dirty_if_active, world_exists
 
-    w = body.world_id.strip().lower()
+    raw_w = body.world_id.strip().lower()
+    w = raw_w if raw_w == "standalone" else _validate_world_slug(raw_w)
     if w and w != "standalone" and not world_exists(w):
         raise HTTPException(status_code=404, detail=f"World '{body.world_id}' not found")
-    key = (body.char_key or "").strip()
-    if not key:
-        raise HTTPException(status_code=400, detail="char_key required")
+    key = _validate_char_id(body.char_key or "")
     try:
         save_studio_character(w, key, dict(body.character), is_override=body.is_override)
     except FileNotFoundError:
@@ -4033,7 +3402,7 @@ def studio_delete_character_endpoint(body: StudioCharacterDeleteBody):
 def studio_delete_world_endpoint(body: StudioWorldDeleteBody):
     from engine.studio.world_authoring import delete_world_folder, mark_studio_dirty_if_active
 
-    wid = (body.world_id or "").strip().lower()
+    wid = _validate_world_slug(body.world_id)
     try:
         mark_studio_dirty_if_active(GAME_SESSION, wid)
         delete_world_folder(wid)
@@ -4195,8 +3564,9 @@ async def studio_post_portrait(
 def studio_get_portrait(char_id: str, world_id: str = None):
     from engine.studio.media_manager import find_portrait_path
 
+    cid = _validate_char_id(char_id)
     w = (world_id or "").strip().lower()
-    p = find_portrait_path(w, char_id)
+    p = find_portrait_path(w, cid)
     if not p:
         raise HTTPException(status_code=404, detail="Portrait not found")
         
@@ -4968,83 +4338,3 @@ def update_embedding_settings(payload: dict):
         return {"status": "saved"}
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=400)
-
-
-# ---------------------------------------------------------------------------
-# API key management (localhost only)
-# ---------------------------------------------------------------------------
-
-def _require_localhost(request: Request) -> None:
-    """Reject requests from non-localhost clients for key management endpoints."""
-    client_host = request.client.host if request.client else ""
-    if client_host not in ("127.0.0.1", "::1", "localhost"):
-        raise HTTPException(status_code=403, detail="Key management only available from localhost")
-
-
-@app.get("/api/keys")
-async def get_key_status_route(request: Request):
-    """Return masked status of all configured keys."""
-    _require_localhost(request)
-    from engine.keys import get_all_key_status
-    return get_all_key_status()
-
-
-@app.post("/api/keys/{key_name}")
-async def update_key_route(key_name: str, payload: dict, request: Request):
-    """Set or update an API key."""
-    _require_localhost(request)
-    from engine.keys import MANAGED_KEYS, set_key
-
-    if key_name not in MANAGED_KEYS:
-        raise HTTPException(status_code=400, detail=f"Unknown key: {key_name}")
-
-    value = str(payload.get("value", "")).strip()
-    if not value:
-        raise HTTPException(status_code=400, detail="Value cannot be empty")
-
-    try:
-        set_key(key_name, value)
-        return {"status": "saved", "key": key_name}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.delete("/api/keys/{key_name}")
-async def delete_key_route(key_name: str, request: Request):
-    """Clear an API key."""
-    _require_localhost(request)
-    from engine.keys import MANAGED_KEYS, clear_key
-
-    if key_name not in MANAGED_KEYS:
-        raise HTTPException(status_code=400, detail=f"Unknown key: {key_name}")
-
-    clear_key(key_name)
-    return {"status": "cleared", "key": key_name}
-
-
-@app.post("/api/keys/test/all")
-async def test_all_providers_route(request: Request):
-    """Test all providers concurrently."""
-    _require_localhost(request)
-    from engine.provider_tests import test_all
-    return await test_all()
-
-
-@app.post("/api/keys/test/{provider}")
-async def test_provider_route(provider: str, request: Request):
-    """Test connection to a specific provider."""
-    _require_localhost(request)
-    from engine.provider_tests import test_anthropic, test_openai, test_groq, test_gemini, test_ollama
-
-    tests = {
-        "anthropic": test_anthropic,
-        "openai": test_openai,
-        "groq": test_groq,
-        "gemini": test_gemini,
-        "ollama": test_ollama,
-    }
-
-    if provider not in tests:
-        raise HTTPException(status_code=400, detail=f"Unknown provider: {provider}")
-
-    return await tests[provider]()

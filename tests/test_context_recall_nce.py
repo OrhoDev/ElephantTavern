@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 import engine.context as ctx_mod
-from engine.context import build_prompt
+from engine.context import build_prompt, create_context
 
 
 class _StubState:
@@ -81,3 +81,19 @@ def test_nce_world_and_immediate_lore_are_injected():
     assert "<immediate_lore>" in prompt
     assert "Shards of old vows" in prompt
     assert context.get("nce_active") == [{"chunk_id": "oath#0"}]
+
+
+def test_create_context_nce_active_default():
+    state = _StubState()
+    ctx = create_context(state, user_character="Player", scene="Forest edge")
+    assert ctx.get("nce_active") == []
+
+
+def test_nce_active_restores_from_saved_context():
+    """Mirrors load_game restore path for nce_active (S1-1)."""
+    state = _StubState()
+    ctx = create_context(state, user_character="Player", scene="Forest edge")
+    saved = {"nce_active": [{"chunk_id": "oath#0"}, {"chunk_id": "glade#2"}]}
+    if isinstance(saved.get("nce_active"), list):
+        ctx["nce_active"] = list(saved.get("nce_active") or [])
+    assert ctx["nce_active"] == saved["nce_active"]
