@@ -428,6 +428,23 @@ Example structure:
 
 Only include keys you want to differ from global. Empty strings do not override.
 
+**Studio:** World editor → Techniques / Items → **JSON** → **Patch** (merges into `worlds/<w>/techniques.json` or `items.json`). **Link** adds library IDs to `config.json`. **Test catalog** probes load + Lane M retrieval for linked techniques.
+
+**Three layers (do not mix):**
+
+| Layer | Where | Purpose |
+|-------|--------|---------|
+| Global definition | `library/techniques.json`, `library/items.json` | Canonical catalog shared across worlds |
+| Campaign patch | `worlds/<w>/techniques.json`, `worlds/<w>/items.json` | Override description/cost/etc. for this world only |
+| Character progression | SQLite `attributes` (`technique.<id>.level`) | Runtime skill level; template text stays static |
+
+Progression example (set via memory graph / slash commands during play):
+
+- Attribute key: `technique.smoke-step.level` → value `3`
+- Prompt shows: `smoke-step (Lv 3)` under **Base Techniques**; static description still comes from catalog + patch via retrieval.
+
+**Verify Studio changes apply:** `POST /api/studio/world/<world_id>/catalog-verify` with `{ "query": "...", "allowed_techniques": ["id"] }` returns resolved counts and retrieval hits. Active play sessions reload catalog on the next turn when `studio_dirty` is set (library link/patch/save).
+
 ### `examples.json` (advanced)
 
 Narration few-shot examples per tier (`downtime`, `tier1`, …). Edit when you want the narrator to mimic specific XML/analysis format. Most authors can ignore until tuning output shape.

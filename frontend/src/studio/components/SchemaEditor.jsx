@@ -1,6 +1,8 @@
 import GhostButton from '../../components/ui/GhostButton';
 import { Icons } from '../../components/ui/Icons';
 import CustomSelect from '../../components/ui/CustomSelect';
+import JsonPasteImport from './JsonPasteImport';
+import { normalizeCharacterSchemaRows } from '../utils/worldImport';
 
 const SCHEMA_EXAMPLE_ROWS = [
     { name: 'curse_grade', type: 'enum', values: ['Grade 4', 'Grade 2', 'Grade 1', 'Special Grade'] },
@@ -13,9 +15,33 @@ export default function SchemaEditor({ rows, onChange }) {
     const add = () => onChange([...rows, { name: '', type: 'text', values: [] }]);
     const loadExample = () => onChange([...SCHEMA_EXAMPLE_ROWS]);
 
+    const applySchemaJson = (parsed) => {
+        const incoming = normalizeCharacterSchemaRows(parsed);
+        if (!incoming.length) throw new Error('No schema fields found');
+        const names = new Set(rows.map((r) => String(r.name || '').toLowerCase()));
+        const merged = [...rows];
+        for (const row of incoming) {
+            const key = row.name.toLowerCase();
+            if (names.has(key)) continue;
+            names.add(key);
+            merged.push(row);
+        }
+        onChange(merged);
+    };
+
     return (
         <section className="et-studio-section">
-            <h3 className="et-studio-h3">Character schema</h3>
+            <div className="et-studio-section-head">
+                <h3 className="et-studio-h3">Character schema</h3>
+                <JsonPasteImport
+                    panelTitle="character_schema"
+                    hint="Array of fields or legacy name-to-type map. Merges new fields."
+                    placeholder={'[\n  { "name": "clan", "type": "text", "values": [] }\n]'}
+                    applyLabel="Insert"
+                    rows={6}
+                    onApply={applySchemaJson}
+                />
+            </div>
             <details className="et-studio-schema-example">
                 <summary className="et-studio-muted et-studio-schema-example__summary">Example</summary>
                 <p className="et-studio-muted et-studio-schema-example__steps">

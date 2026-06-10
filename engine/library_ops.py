@@ -846,6 +846,262 @@ def _remove_track_ref_from_world(world_id: str, track_id: str) -> None:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# BULK IMPORT / LINK
+# ═══════════════════════════════════════════════════════════════════════════
+
+def _normalize_import_entries(parsed: Any) -> Dict[str, Dict[str, Any]]:
+    """Accept on-disk object maps or arrays of entries with id/name."""
+    if isinstance(parsed, dict):
+        out: Dict[str, Dict[str, Any]] = {}
+        for key, val in parsed.items():
+            kid = str(key).strip()
+            if not kid or not isinstance(val, dict):
+                continue
+            out[kid] = dict(val)
+        if out:
+            return out
+    if isinstance(parsed, list):
+        out = {}
+        for item in parsed:
+            if not isinstance(item, dict):
+                continue
+            kid = str(item.get("id") or slugify_id(str(item.get("name") or ""))).strip()
+            if kid:
+                out[kid] = dict(item)
+        if out:
+            return out
+    raise ValueError("Expected JSON object or array of entries")
+
+
+def import_techniques_entries(parsed: Any, *, skip_existing: bool = True) -> Dict[str, Any]:
+    entries = _normalize_import_entries(parsed)
+    all_t = _load_all_techniques()
+    imported: List[str] = []
+    skipped: List[str] = []
+    for kid, val in entries.items():
+        if skip_existing and kid in all_t:
+            skipped.append(kid)
+            continue
+        name = str(val.get("name") or kid).strip()
+        if not name:
+            skipped.append(kid)
+            continue
+        all_t[kid] = {
+            "id": kid,
+            "name": name,
+            "description": str(val.get("description") or "").strip(),
+            "cost": str(val.get("cost") or "").strip(),
+            "requirements": str(val.get("requirements") or "").strip(),
+            "tags": list(val.get("tags") or []),
+            "used_by": list(val.get("used_by") or []),
+        }
+        imported.append(kid)
+    if imported:
+        _save_all_techniques(all_t)
+    return {"imported": imported, "skipped": skipped, "count": len(imported)}
+
+
+def import_items_entries(parsed: Any, *, skip_existing: bool = True) -> Dict[str, Any]:
+    entries = _normalize_import_entries(parsed)
+    all_i = _load_all_items()
+    imported: List[str] = []
+    skipped: List[str] = []
+    for kid, val in entries.items():
+        if skip_existing and kid in all_i:
+            skipped.append(kid)
+            continue
+        name = str(val.get("name") or kid).strip()
+        if not name:
+            skipped.append(kid)
+            continue
+        attrs = val.get("attributes")
+        if not isinstance(attrs, dict):
+            attrs = {}
+        all_i[kid] = {
+            "id": kid,
+            "name": name,
+            "description": str(val.get("description") or "").strip(),
+            "prompt_blurb": str(val.get("prompt_blurb") or "").strip(),
+            "tags": list(val.get("tags") or []),
+            "slot": str(val.get("slot") or "").strip(),
+            "effects": str(val.get("effects") or "").strip(),
+            "attributes": attrs,
+            "stackable": bool(val.get("stackable", True)),
+            "default_qty": max(1, int(val.get("default_qty") or 1)),
+            "used_by": list(val.get("used_by") or []),
+        }
+        item_icon_dir(kid).mkdir(parents=True, exist_ok=True)
+        imported.append(kid)
+    if imported:
+        _save_all_items(all_i)
+    return {"imported": imported, "skipped": skipped, "count": len(imported)}
+
+
+def import_tracks_metadata(parsed: Any, *, skip_existing: bool = True) -> Dict[str, Any]:
+    """Import track metadata only; audio files must already exist under library/tracks/."""
+    entries = _normalize_import_entries(parsed)
+    all_t = _load_all_tracks()
+    imported: List[str] = []
+    skipped: List[str] = []
+    missing_file: List[str] = []
+    for kid, val in entries.items():
+        if skip_existing and kid in all_t:
+            skipped.append(kid)
+            continue
+        file_name = str(val.get("file") or "").strip()
+        if not file_name or not (TRACKS_DIR / file_name).is_file():
+            missing_file.append(kid)
+            continue
+        name = str(val.get("name") or kid).strip()
+        if not name:
+            skipped.append(kid)
+            continue
+        tags = val.get("tags") or []
+        if isinstance(tags, list):
+            tags = [str(t).strip().lower() for t in tags if str(t).strip()]
+        else:
+            tags = []
+        all_t[kid] = {
+            "id": kid,
+            "name": name,
+            "file": file_name,
+            "tags": tags,
+            "used_by": list(val.get("used_by") or []),
+        }
+        imported.append(kid)
+    if imported:
+        _save_all_tracks(all_t)
+    return {
+        "imported": imported,
+        "skipped": skipped,
+        "missing_file": missing_file,
+        "count": len(imported),
+    }
+
+
+def import_library_characters(
+    parsed: Any,
+    *,
+    skip_existing: bool = True,
+    world_id: Optional[str] = None,
+    link_to_world: bool = False,
+) -> Dict[str, Any]:
+    from engine import character_storage as cs
+
+    entries = _normalize_import_entries(parsed)
+    imported: List[str] = []
+    skipped: List[str] = []
+    linked: List[str] = []
+    link_errors: List[Dict[str, str]] = []
+    wid = (world_id or "").strip().lower() or None
+
+    for kid, val in entries.items():
+        if skip_existing and cs.load_library_character(kid):
+            skipped.append(kid)
+            continue
+        cs.save_library_character(kid, val)
+        imported.append(kid)
+
+    if link_to_world and wid and wid != "standalone" and imported:
+        from engine.studio.library_manager import link_character_to_world
+
+        for kid in imported:
+            try:
+                out = link_character_to_world(wid, kid)
+                if out.get("status") in ("linked", "already_linked"):
+                    linked.append(kid)
+            except Exception as exc:
+                link_errors.append({"id": kid, "error": str(exc)})
+
+    return {
+        "imported": imported,
+        "skipped": skipped,
+        "linked": linked,
+        "link_errors": link_errors,
+        "count": len(imported),
+    }
+
+
+def bulk_link_techniques(world_id: str, technique_ids: List[str]) -> Dict[str, Any]:
+    wid = (world_id or "").strip().lower()
+    if not wid or wid == "standalone":
+        raise ValueError("world_id required")
+    all_t = _load_all_techniques()
+    linked: List[str] = []
+    missing: List[str] = []
+    for raw in technique_ids or []:
+        tid = str(raw or "").strip()
+        if not tid:
+            continue
+        if tid not in all_t:
+            missing.append(tid)
+            continue
+        link_technique(tid, world_id=wid)
+        linked.append(tid)
+    return {"linked": linked, "missing": missing, "count": len(linked)}
+
+
+def bulk_link_items(world_id: str, item_ids: List[str]) -> Dict[str, Any]:
+    wid = (world_id or "").strip().lower()
+    if not wid or wid == "standalone":
+        raise ValueError("world_id required")
+    all_i = _load_all_items()
+    linked: List[str] = []
+    missing: List[str] = []
+    for raw in item_ids or []:
+        iid = str(raw or "").strip()
+        if not iid:
+            continue
+        if iid not in all_i:
+            missing.append(iid)
+            continue
+        link_item(iid, world_id=wid)
+        linked.append(iid)
+    return {"linked": linked, "missing": missing, "count": len(linked)}
+
+
+def bulk_link_tracks(world_id: str, track_ids: List[str]) -> Dict[str, Any]:
+    wid = (world_id or "").strip().lower()
+    if not wid or wid == "standalone":
+        raise ValueError("world_id required")
+    all_t = _load_all_tracks()
+    linked: List[str] = []
+    missing: List[str] = []
+    for raw in track_ids or []:
+        tid = str(raw or "").strip()
+        if not tid:
+            continue
+        if tid not in all_t:
+            missing.append(tid)
+            continue
+        link_track(tid, world_id=wid)
+        linked.append(tid)
+    return {"linked": linked, "missing": missing, "count": len(linked)}
+
+
+def bulk_link_characters(world_id: str, char_keys: List[str]) -> Dict[str, Any]:
+    from engine.studio.library_manager import link_character_to_world
+    from engine.studio.world_authoring import world_exists
+
+    wid = (world_id or "").strip().lower()
+    if not wid or wid == "standalone" or not world_exists(wid):
+        raise ValueError("world_id required")
+    linked: List[str] = []
+    errors: List[Dict[str, str]] = []
+    for raw in char_keys or []:
+        key = str(raw or "").strip()
+        if not key:
+            continue
+        try:
+            out = link_character_to_world(wid, key)
+            if out.get("status") in ("linked", "already_linked"):
+                linked.append(key)
+        except Exception as exc:
+            errors.append({"id": key, "error": str(exc)})
+    return {"linked": linked, "errors": errors, "count": len(linked)}
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # MIGRATION
 # ═══════════════════════════════════════════════════════════════════════════
 

@@ -178,5 +178,18 @@
     "used_by": [
       "larpland"
     ]
+  },
+  "unnamed": {
+    "id": "unnamed",
+    "name": "unnamed",
+    "description": "no id or name",
+    "prompt_blurb": "",
+    "tags": [],
+    "slot": "gear",
+    "effects": "",
+    "attributes": {},
+    "stackable": true,
+    "default_qty": 1,
+    "used_by": []
   }
 }

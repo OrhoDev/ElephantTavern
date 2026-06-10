@@ -3,11 +3,14 @@ import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import { EtRow, EtRowItem, EtRowLine, EtRowList, EtRowTag } from '../components/ui/EtRow';
 import { Icons } from '../components/ui/Icons';
+import JsonPasteImport from './components/JsonPasteImport';
+import { entriesObjectFromJson, postLibraryImport } from './utils/jsonBulk';
 
 export default function ItemLibrary({ apiBase, onOpenModal, onRefreshToken }) {
     const base = apiBase.replace(/\/$/, '');
     const [items, setItems] = useState([]);
     const [deleteConfirm, setDeleteConfirm] = useState(null);
+    const [importBusy, setImportBusy] = useState(false);
 
     const load = useCallback(async () => {
         try {
@@ -30,17 +33,38 @@ export default function ItemLibrary({ apiBase, onOpenModal, onRefreshToken }) {
         }
     };
 
+    const handleImport = async (parsed) => {
+        setImportBusy(true);
+        try {
+            const entries = entriesObjectFromJson(parsed);
+            await postLibraryImport(base, 'items', entries);
+            await load();
+        } finally {
+            setImportBusy(false);
+        }
+    };
+
     return (
         <div className="et-library-view">
             <div className="et-library-head">
                 <h2 className="et-studio-h2">Items</h2>
-                <PrimaryButton
-                    type="button"
-                    className="et-studio-btn et-studio-btn--primary"
-                    onClick={() => onOpenModal?.('item', null)}
-                >
-                    New item
-                </PrimaryButton>
+                <div className="et-library-head__actions">
+                    <JsonPasteImport
+                        panelTitle="items.json"
+                        hint="Object map or array. Skips ids that already exist."
+                        placeholder={'{\n  "cursed-tool": {\n    "name": "Cursed Tool",\n    "slot": "weapon"\n  }\n}'}
+                        applyLabel="Import"
+                        busy={importBusy}
+                        onApply={handleImport}
+                    />
+                    <PrimaryButton
+                        type="button"
+                        className="et-studio-btn et-studio-btn--primary"
+                        onClick={() => onOpenModal?.('item', null)}
+                    >
+                        New item
+                    </PrimaryButton>
+                </div>
             </div>
             {items.length === 0 && <p className="et-studio-muted">None.</p>}
             <EtRowList>

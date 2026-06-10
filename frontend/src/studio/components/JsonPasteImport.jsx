@@ -3,63 +3,85 @@ import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
 import { Icons } from '../../components/ui/Icons';
 
-export default function JsonPasteImport({ label, hint, placeholder, onApply, applyLabel = 'Apply' }) {
+export default function JsonPasteImport({
+    label = 'JSON',
+    panelTitle,
+    hint,
+    placeholder,
+    onApply,
+    applyLabel = 'Apply',
+    busy = false,
+    rows = 8,
+    className = '',
+}) {
     const [open, setOpen] = useState(false);
     const [text, setText] = useState('');
     const [err, setErr] = useState('');
 
-    const apply = () => {
+    const close = () => {
+        setOpen(false);
+        setErr('');
+    };
+
+    const apply = async () => {
         setErr('');
         try {
             const parsed = JSON.parse(text);
-            onApply(parsed);
+            await onApply(parsed);
             setText('');
-            setOpen(false);
+            close();
         } catch (e) {
-            setErr(e.message || 'Invalid JSON');
+            setErr(e?.message || 'Invalid JSON');
         }
     };
 
-    if (!open) {
-        return (
-            <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={() => setOpen(true)}>
-                {label}
-            </GhostButton>
-        );
-    }
+    const title = panelTitle || (label !== 'JSON' ? label : 'Paste JSON');
 
     return (
-        <div className="et-studio-json-import">
-            <div className="et-studio-json-import__head">
-                <span className="et-studio-field__l">{label}</span>
-                <GhostButton
-                    type="button"
-                    className="et-icon-action"
-                    onClick={() => { setOpen(false); setErr(''); }}
-                    title="Close"
-                    aria-label="Close import"
-                >
-                    <Icons.X aria-hidden />
-                </GhostButton>
-            </div>
-            {hint ? <p className="et-studio-muted et-studio-field__hint">{hint}</p> : null}
-            <textarea
-                className="et-studio-textarea et-studio-textarea--json"
-                rows={10}
-                value={text}
-                spellCheck={false}
-                placeholder={placeholder}
-                onChange={(e) => { setText(e.target.value); setErr(''); }}
-            />
-            {err ? <p className="et-studio-banner et-studio-banner--err">{err}</p> : null}
-            <PrimaryButton
+        <div className={`et-studio-json-slot ${open ? 'is-open' : ''} ${className}`.trim()}>
+            <GhostButton
                 type="button"
-                className="et-studio-btn et-studio-btn--primary"
-                disabled={!text.trim()}
-                onClick={apply}
+                className={`et-studio-json-toggle ${open ? 'active' : ''}`}
+                onClick={() => setOpen((v) => !v)}
+                title={title}
+                aria-expanded={open}
             >
-                {applyLabel}
-            </PrimaryButton>
+                {label}
+            </GhostButton>
+            {open ? (
+                <div className="et-studio-json-import">
+                    <div className="et-studio-json-import__head">
+                        <span className="et-studio-field__l">{title}</span>
+                        <GhostButton
+                            type="button"
+                            className="et-icon-action"
+                            onClick={close}
+                            title="Close"
+                            aria-label="Close JSON editor"
+                        >
+                            <Icons.X aria-hidden />
+                        </GhostButton>
+                    </div>
+                    {hint ? <p className="et-studio-muted et-studio-field__hint">{hint}</p> : null}
+                    <textarea
+                        className="et-studio-textarea et-studio-textarea--json"
+                        rows={rows}
+                        value={text}
+                        spellCheck={false}
+                        placeholder={placeholder}
+                        onChange={(e) => { setText(e.target.value); setErr(''); }}
+                    />
+                    {err ? <p className="et-studio-banner et-studio-banner--err">{err}</p> : null}
+                    <PrimaryButton
+                        type="button"
+                        className="et-studio-btn et-studio-btn--primary"
+                        disabled={!text.trim() || busy}
+                        onClick={() => { void apply(); }}
+                    >
+                        {busy ? 'Working…' : applyLabel}
+                    </PrimaryButton>
+                </div>
+            ) : null}
         </div>
     );
 }

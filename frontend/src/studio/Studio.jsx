@@ -396,6 +396,8 @@ export default function Studio({
                 onNewTechnique={onNewTechnique}
                 onNewItem={onNewItem}
                 onNewTrack={onNewTrack}
+                apiBase={apiBase}
+                onCharactersImported={refreshLists}
             />
             <main className="et-studio-main">{main}</main>
 

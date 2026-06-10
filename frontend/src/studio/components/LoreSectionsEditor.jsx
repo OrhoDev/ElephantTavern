@@ -2,6 +2,8 @@
 import GhostButton from '../../components/ui/GhostButton';
 import { Icons } from '../../components/ui/Icons';
 import StudioPanelGroup from './StudioPanelGroup';
+import JsonPasteImport from './JsonPasteImport';
+import { loreSectionsFromJson, mergeLoreSectionRows, sanitizeLoreSections } from '../utils/worldImport';
 
 const SECTION_PRESETS = [
     { key: 'setting', label: 'Setting' },
@@ -55,11 +57,27 @@ export default function LoreSectionsEditor({ sections, onChange }) {
         setOpenIndex(next.length - 1);
     };
 
+    const applyLoreJson = (parsed) => {
+        const incoming = sanitizeLoreSections(loreSectionsFromJson(parsed));
+        if (!incoming.length) throw new Error('No lore sections found');
+        onChange(mergeLoreSectionRows(sections, incoming));
+    };
+
     return (
         <StudioPanelGroup title="Lore sections" defaultOpen={false}>
-            <p className="et-studio-muted et-studio-field__hint">
-                One topic per section, section id becomes the key in world.json (like <code>factions</code>), text can be prose or lists
-            </p>
+            <div className="et-studio-section-head">
+                <p className="et-studio-muted et-studio-field__hint et-studio-section-head__hint">
+                    One topic per section, section id becomes the key in world.json
+                </p>
+                <JsonPasteImport
+                    panelTitle="world.json"
+                    hint="Object of section id to text. Merges into existing sections."
+                    placeholder={'{\n  "setting": "Your premise...",\n  "factions": "..."\n}'}
+                    applyLabel="Insert"
+                    rows={6}
+                    onApply={applyLoreJson}
+                />
+            </div>
             <details className="et-studio-schema-example">
                 <summary className="et-studio-muted et-studio-schema-example__summary">Example</summary>
                 <pre className="et-studio-lore-example">{`Section id: factions

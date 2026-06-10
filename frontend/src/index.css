@@ -189,11 +189,12 @@ select {
   z-index: 10;
 }
 
-/* Studio sidebar nav: filled selection (no side-line accent) */
+/* Studio sidebar: section headers (outlined) vs list rows (filled) */
 .et-studio-nav-h.active {
-  background: var(--state-selected-bg) !important;
-  box-shadow: var(--ring-subtle) !important;
-  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border: 1px solid var(--border) !important;
+  border-left: 2px solid var(--text) !important;
   color: var(--text) !important;
   font-weight: 600;
 }

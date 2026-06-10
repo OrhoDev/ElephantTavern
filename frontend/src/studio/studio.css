@@ -183,9 +183,10 @@
 
   .et-studio-nav-h.active {
       color: var(--text);
-      background: var(--state-selected-bg);
-      box-shadow: var(--ring-subtle);
-      border-color: transparent;
+      background: transparent;
+      border-color: var(--border);
+      border-left: 2px solid var(--text);
+      box-shadow: none;
       font-weight: 600;
   }
 
@@ -678,6 +679,22 @@
   .et-studio-field__hint code {
       font-size: 0.7rem;
       color: rgba(255, 255, 255, 0.55);
+  }
+
+  .et-studio-json-slot {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.35rem;
+  }
+
+  .et-studio-json-slot.is-open {
+      width: 100%;
+      flex-basis: 100%;
+  }
+
+  .et-studio-json-imports__row .et-studio-json-slot.is-open {
+      flex-basis: 100%;
   }
 
   .et-studio-json-imports__row {
@@ -1566,9 +1583,40 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
       border-bottom: 1px solid var(--border);
       padding-bottom: 1rem;
       margin-bottom: 1.5rem;
+  }
+
+  .et-library-head__actions {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+  }
+
+  .et-studio-section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      margin-bottom: 0.5rem;
+  }
+
+  .et-studio-section-head .et-studio-h3 {
+      margin: 0;
+  }
+
+  .et-studio-section-head__hint {
+      margin: 0;
+      flex: 1 1 12rem;
+  }
+
+  .et-studio-sidebar__json {
+      margin-top: 0.35rem;
   }
 
   .et-item-icon-field .et-item-modal-preview {

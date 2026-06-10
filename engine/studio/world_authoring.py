@@ -60,6 +60,14 @@ def delete_world_folder(world_id: str) -> None:
         raise FileNotFoundError(wid)
     shutil.rmtree(WORLDS_DIR / wid)
 
+def mark_library_dirty_for_used_by(game_session: Dict[str, Any], used_by: List[str]) -> None:
+    """Reload active session when a global library entry linked to these worlds changes."""
+    from engine.catalog_patches import world_ids_from_used_by
+
+    for wid in world_ids_from_used_by(used_by):
+        mark_studio_dirty_if_active(game_session, wid)
+
+
 def mark_studio_dirty_if_active(game_session: Dict[str, Any], world_id: str) -> None:
     ctx = game_session.get("context")
     if not ctx:
@@ -137,13 +145,17 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
     # Resolve track IDs from config
     track_ids = cfg.get("tracks")
 
+    from engine.catalog_patches import read_item_patches, read_technique_patches
+
     return {
         "world_id": world_id,
         "config": cfg,
         "techniques": tech if isinstance(tech, dict) else {},
         "technique_ids": list(technique_ids) if isinstance(technique_ids, list) else [],
+        "technique_patches": read_technique_patches(world_id),
         "items": items if isinstance(items, dict) else {},
         "item_ids": list(item_ids) if isinstance(item_ids, list) else [],
+        "item_patches": read_item_patches(world_id),
         "track_ids": list(track_ids) if isinstance(track_ids, list) else [],
         "world_rules": wr if isinstance(wr, dict) else {},
         "characters": char_keys,

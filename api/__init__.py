@@ -583,6 +583,18 @@ class StudioWorldTechniquesBody(BaseModel):
     techniques: Dict[str, Any] = {}
 
 
+class StudioWorldPatchBody(BaseModel):
+    world_id: str
+    patches: Any
+
+
+class StudioCatalogVerifyBody(BaseModel):
+    query: str = ""
+    allowed_techniques: List[str] = []
+    top_k: int = 5
+    max_chars: int = 800
+
+
 class LoreSectionInput(BaseModel):
     key: str = ""
     text: str = ""
@@ -3511,6 +3523,88 @@ def studio_link_character(body: StudioCharacterLinkBody):
     return out
 
 
+@app.post("/api/studio/characters/import")
+def studio_import_characters(body: StudioCharactersImportBody):
+    from engine.library_ops import import_library_characters
+    from engine.studio.world_authoring import mark_studio_dirty_if_active
+
+    wid = (body.world_id or "").strip().lower() or None
+    if body.link_to_world and (not wid or wid == "standalone"):
+        raise HTTPException(status_code=400, detail="world_id required when link_to_world is true")
+    try:
+        out = import_library_characters(
+            body.entries,
+            skip_existing=body.skip_existing,
+            world_id=wid,
+            link_to_world=body.link_to_world,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if wid and wid != "standalone" and (out.get("linked") or out.get("imported")):
+        mark_studio_dirty_if_active(GAME_SESSION, wid)
+    return out
+
+
+@app.post("/api/studio/world/link-characters")
+def studio_bulk_link_characters(body: StudioBulkLinkBody):
+    from engine.library_ops import bulk_link_characters
+    from engine.studio.world_authoring import mark_studio_dirty_if_active
+
+    try:
+        out = bulk_link_characters(body.world_id, body.ids)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    wid = body.world_id.strip().lower()
+    if out.get("linked"):
+        mark_studio_dirty_if_active(GAME_SESSION, wid)
+    return out
+
+
+@app.post("/api/studio/world/link-techniques")
+def studio_bulk_link_techniques(body: StudioBulkLinkBody):
+    from engine.library_ops import bulk_link_techniques
+    from engine.studio.world_authoring import mark_studio_dirty_if_active
+
+    try:
+        out = bulk_link_techniques(body.world_id, body.ids)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    wid = body.world_id.strip().lower()
+    if out.get("linked"):
+        mark_studio_dirty_if_active(GAME_SESSION, wid)
+    return out
+
+
+@app.post("/api/studio/world/link-items")
+def studio_bulk_link_items(body: StudioBulkLinkBody):
+    from engine.library_ops import bulk_link_items
+    from engine.studio.world_authoring import mark_studio_dirty_if_active
+
+    try:
+        out = bulk_link_items(body.world_id, body.ids)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    wid = body.world_id.strip().lower()
+    if out.get("linked"):
+        mark_studio_dirty_if_active(GAME_SESSION, wid)
+    return out
+
+
+@app.post("/api/studio/world/link-tracks")
+def studio_bulk_link_tracks(body: StudioBulkLinkBody):
+    from engine.library_ops import bulk_link_tracks
+    from engine.studio.world_authoring import mark_studio_dirty_if_active
+
+    try:
+        out = bulk_link_tracks(body.world_id, body.ids)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    wid = body.world_id.strip().lower()
+    if out.get("linked"):
+        mark_studio_dirty_if_active(GAME_SESSION, wid)
+    return out
+
+
 @app.post("/api/studio/character/unlink")
 def studio_unlink_character(body: StudioCharacterUnlinkBody):
     from engine.studio.library_manager import unlink_character
@@ -3801,6 +3895,55 @@ def studio_world_techniques(body: StudioWorldTechniquesBody):
     return {"status": "saved", "count": len(tech)}
 
 
+@app.post("/api/studio/world/technique-patches")
+def studio_world_technique_patches(body: StudioWorldPatchBody):
+    from engine.catalog_patches import merge_technique_patches
+    from engine.studio.world_authoring import mark_studio_dirty_if_active, world_exists
+
+    w = body.world_id.strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    try:
+        out = merge_technique_patches(w, body.patches)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "saved", **out}
+
+
+@app.post("/api/studio/world/item-patches")
+def studio_world_item_patches(body: StudioWorldPatchBody):
+    from engine.catalog_patches import merge_item_patches
+    from engine.studio.world_authoring import mark_studio_dirty_if_active, world_exists
+
+    w = body.world_id.strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    try:
+        out = merge_item_patches(w, body.patches)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "saved", **out}
+
+
+@app.post("/api/studio/world/{world_id}/catalog-verify")
+def studio_world_catalog_verify(world_id: str, body: StudioCatalogVerifyBody):
+    from engine.studio.catalog_verify import verify_world_catalog
+    from engine.studio.world_authoring import world_exists
+
+    w = (world_id or "").strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    return verify_world_catalog(
+        w,
+        query=body.query,
+        allowed_techniques=body.allowed_techniques,
+        top_k=body.top_k,
+        max_chars=body.max_chars,
+    )
+
+
 @app.post("/api/studio/world/save")
 def studio_world_save(body: StudioWorldSaveBody):
     from engine.studio.world_authoring import (
@@ -4007,6 +4150,23 @@ class LibraryLinkBody(BaseModel):
     char_world: Optional[str] = None
 
 
+class LibraryBulkImportBody(BaseModel):
+    entries: Any
+    skip_existing: bool = True
+
+
+class StudioCharactersImportBody(BaseModel):
+    entries: Any
+    skip_existing: bool = True
+    world_id: Optional[str] = None
+    link_to_world: bool = False
+
+
+class StudioBulkLinkBody(BaseModel):
+    world_id: str
+    ids: List[str] = []
+
+
 class LibraryTrackPatchBody(BaseModel):
     name: Optional[str] = None
     tags: Optional[List[str]] = None
@@ -4095,35 +4255,52 @@ def library_list_techniques():
 @app.post("/api/library/techniques")
 def library_create_technique(body: LibraryTechniqueBody):
     from engine.library_ops import create_technique
+    from engine.studio.world_authoring import mark_library_dirty_for_used_by
+
     try:
-        return create_technique(body.model_dump())
+        out = create_technique(body.model_dump())
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    mark_library_dirty_for_used_by(GAME_SESSION, out.get("used_by") or [])
+    return out
 
 
 @app.patch("/api/library/techniques/{technique_id}")
 def library_update_technique(technique_id: str, body: LibraryTechniquePatchBody):
-    from engine.library_ops import update_technique
+    from engine.library_ops import get_technique, update_technique
+    from engine.studio.world_authoring import mark_library_dirty_for_used_by
+
+    prev = get_technique(technique_id) or {}
     try:
-        return update_technique(technique_id, body.model_dump(exclude_none=True))
+        out = update_technique(technique_id, body.model_dump(exclude_none=True))
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    used = list(set((prev.get("used_by") or []) + (out.get("used_by") or [])))
+    mark_library_dirty_for_used_by(GAME_SESSION, used)
+    return out
 
 
 @app.delete("/api/library/techniques/{technique_id}")
 def library_delete_technique(technique_id: str, force: bool = False):
-    from engine.library_ops import delete_technique
+    from engine.library_ops import delete_technique, get_technique
+    from engine.studio.world_authoring import mark_library_dirty_for_used_by
+
+    prev = get_technique(technique_id) or {}
     try:
-        return delete_technique(technique_id, force=force)
+        out = delete_technique(technique_id, force=force)
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    mark_library_dirty_for_used_by(GAME_SESSION, prev.get("used_by") or [])
+    return out
 
 
 @app.post("/api/library/techniques/{technique_id}/link")
 def library_link_technique(technique_id: str, body: LibraryLinkBody):
     from engine.library_ops import link_technique
+    from engine.studio.world_authoring import mark_studio_dirty_if_active
+
     try:
-        return link_technique(
+        out = link_technique(
             technique_id,
             world_id=(body.world_id or "").strip().lower() or None,
             char_id=(body.char_id or "").strip() or None,
@@ -4131,6 +4308,10 @@ def library_link_technique(technique_id: str, body: LibraryLinkBody):
         )
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    wid = (body.world_id or body.char_world or "").strip().lower()
+    if wid:
+        mark_studio_dirty_if_active(GAME_SESSION, wid)
+    return out
 
 
 @app.post("/api/library/techniques/{technique_id}/unlink")
@@ -4145,6 +4326,21 @@ def library_unlink_technique(technique_id: str, body: LibraryLinkBody):
         )
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/library/techniques/import")
+def library_import_techniques(body: LibraryBulkImportBody):
+    from engine.library_ops import import_techniques_entries
+    from engine.studio.world_authoring import mark_studio_dirty_if_active
+
+    try:
+        out = import_techniques_entries(body.entries, skip_existing=body.skip_existing)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    sm = (GAME_SESSION.get("context") or {}).get("state_manager")
+    if sm is not None and hasattr(sm, "world_name"):
+        mark_studio_dirty_if_active(GAME_SESSION, str(sm.world_name))
+    return out
 
 
 class LibraryItemBody(BaseModel):
@@ -4180,35 +4376,52 @@ def library_list_items():
 @app.post("/api/library/items")
 def library_create_item(body: LibraryItemBody):
     from engine.library_ops import create_item
+    from engine.studio.world_authoring import mark_library_dirty_for_used_by
+
     try:
-        return create_item(body.model_dump())
+        out = create_item(body.model_dump())
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    mark_library_dirty_for_used_by(GAME_SESSION, out.get("used_by") or [])
+    return out
 
 
 @app.patch("/api/library/items/{item_id}")
 def library_update_item(item_id: str, body: LibraryItemPatchBody):
-    from engine.library_ops import update_item
+    from engine.library_ops import get_item, update_item
+    from engine.studio.world_authoring import mark_library_dirty_for_used_by
+
+    prev = get_item(item_id) or {}
     try:
-        return update_item(item_id, body.model_dump(exclude_none=True))
+        out = update_item(item_id, body.model_dump(exclude_none=True))
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    used = list(set((prev.get("used_by") or []) + (out.get("used_by") or [])))
+    mark_library_dirty_for_used_by(GAME_SESSION, used)
+    return out
 
 
 @app.delete("/api/library/items/{item_id}")
 def library_delete_item(item_id: str, force: bool = False):
-    from engine.library_ops import delete_item
+    from engine.library_ops import delete_item, get_item
+    from engine.studio.world_authoring import mark_library_dirty_for_used_by
+
+    prev = get_item(item_id) or {}
     try:
-        return delete_item(item_id, force=force)
+        out = delete_item(item_id, force=force)
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    mark_library_dirty_for_used_by(GAME_SESSION, prev.get("used_by") or [])
+    return out
 
 
 @app.post("/api/library/items/{item_id}/link")
 def library_link_item(item_id: str, body: LibraryLinkBody):
     from engine.library_ops import link_item
+    from engine.studio.world_authoring import mark_studio_dirty_if_active
+
     try:
-        return link_item(
+        out = link_item(
             item_id,
             world_id=(body.world_id or "").strip().lower() or None,
             char_id=(body.char_id or "").strip() or None,
@@ -4216,6 +4429,10 @@ def library_link_item(item_id: str, body: LibraryLinkBody):
         )
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    wid = (body.world_id or body.char_world or "").strip().lower()
+    if wid:
+        mark_studio_dirty_if_active(GAME_SESSION, wid)
+    return out
 
 
 @app.post("/api/library/items/{item_id}/unlink")
@@ -4230,6 +4447,21 @@ def library_unlink_item(item_id: str, body: LibraryLinkBody):
         )
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/library/items/import")
+def library_import_items(body: LibraryBulkImportBody):
+    from engine.library_ops import import_items_entries
+    from engine.studio.world_authoring import mark_studio_dirty_if_active
+
+    try:
+        out = import_items_entries(body.entries, skip_existing=body.skip_existing)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    sm = (GAME_SESSION.get("context") or {}).get("state_manager")
+    if sm is not None and hasattr(sm, "world_name"):
+        mark_studio_dirty_if_active(GAME_SESSION, str(sm.world_name))
+    return out
 
 
 @app.post("/api/library/items/{item_id}/icon")
@@ -4337,6 +4569,16 @@ def library_unlink_track(track_id: str, body: LibraryLinkBody):
         return unlink_track(track_id, world_id=(body.world_id or "").strip().lower() or None)
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/library/tracks/import")
+def library_import_tracks(body: LibraryBulkImportBody):
+    from engine.library_ops import import_tracks_metadata
+
+    try:
+        return import_tracks_metadata(body.entries, skip_existing=body.skip_existing)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @app.post("/api/studio/analyst/technique")

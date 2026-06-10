@@ -631,11 +631,22 @@ def _world_fields_prompt_lines(character: dict, context: dict) -> list:
     return lines
 
 
-def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_pruned: bool = False):
+def _char_to_narrator_block(
+    character,
+    turn_count: int = 0,
+    context=None,
+    force_pruned: bool = False,
+    entity_attrs: dict | None = None,
+):
     from engine.combat_state import format_vitals_line
+    from engine.catalog_patches import format_technique_id_list
 
-    base_techniques = ", ".join(character.get('base_techniques', [])) or 'none'
-    unlocked_techniques = ", ".join(character.get('state', {}).get('unlocked_techniques', [])) or 'none'
+    attrs = entity_attrs if isinstance(entity_attrs, dict) else {}
+    base_techniques = format_technique_id_list(character.get("base_techniques") or [], attrs)
+    unlocked_techniques = format_technique_id_list(
+        character.get("state", {}).get("unlocked_techniques") or [],
+        attrs,
+    )
 
     ctx = context or {}
     vitals_line = format_vitals_line(character, ctx)
@@ -1348,8 +1359,21 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     item_catalog = getattr(state, "items_catalog", None) or {}
     for c in active_sorted:
         ensure_state_inventory(c, item_catalog)
+    char_names = [c.get("name") for c in active_sorted if c.get("name")]
+    name_to_eid = get_entity_ids_by_names(char_names) if char_names else {}
+    eid_list = list(name_to_eid.values())
+    char_attrs_by_eid = get_active_attributes_bulk(eid_list) if eid_list else {}
     char_text = "\n\n".join(
-        [_char_to_narrator_block(c, turn_count, context, force_pruned=force_pruned) for c in active_sorted]
+        [
+            _char_to_narrator_block(
+                c,
+                turn_count,
+                context,
+                force_pruned=force_pruned,
+                entity_attrs=char_attrs_by_eid.get(name_to_eid.get(c.get("name"))),
+            )
+            for c in active_sorted
+        ]
     )
     retrieval_plan = _build_turn_retrieval_plan(context, user_input, npc_decisions, active_sorted)
 
