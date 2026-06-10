@@ -189,12 +189,11 @@ select {
   z-index: 10;
 }
 
-/* Studio sidebar: section headers (outlined) vs list rows (filled) */
+/* Studio sidebar: section headers — subtle fill, same family as list rows */
 .et-studio-nav-h.active {
-  background: transparent !important;
+  background: var(--state-selected-bg) !important;
   box-shadow: none !important;
-  border: 1px solid var(--border) !important;
-  border-left: 2px solid var(--text) !important;
+  border: 1px solid var(--border-active) !important;
   color: var(--text) !important;
   font-weight: 600;
 }

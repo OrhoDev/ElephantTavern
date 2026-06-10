@@ -29,7 +29,9 @@ def test_library_key_already_listed_prefix():
 
 
 def test_build_home_catalog_includes_library_only_characters():
-  cat = build_home_catalog()
-  personas = cat.get("personas") or []
-  keys = {(p.get("world_id"), p.get("char_key")) for p in personas}
-  assert ("standalone", "megumi") in keys or any(p.get("char_key") == "megumi" for p in personas)
+    cat = build_home_catalog()
+    personas = cat.get("personas") or []
+    by_key = {p.get("char_key"): p for p in personas}
+    assert "megumi" in by_key
+    assert by_key["megumi"]["world_id"] == "standalone"
+    assert by_key["megumi"].get("linked_worlds") == []

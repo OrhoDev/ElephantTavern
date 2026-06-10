@@ -183,10 +183,8 @@
 
   .et-studio-nav-h.active {
       color: var(--text);
-      background: transparent;
-      border-color: var(--border);
-      border-left: 2px solid var(--text);
-      box-shadow: none;
+      background: var(--state-selected-bg);
+      border-color: var(--border-active);
       font-weight: 600;
   }
 
@@ -360,11 +358,7 @@
   .et-studio-editor__col--seed .et-studio-json-imports__row {
       flex-direction: row;
       flex-wrap: wrap;
-  }
-
-  .et-studio-editor__col--seed .et-studio-json-import {
-      flex: 1 1 auto;
-      min-width: 0;
+      width: 100%;
   }
 
   .et-studio-editor__col--fields {
@@ -691,6 +685,16 @@
   .et-studio-json-slot.is-open {
       width: 100%;
       flex-basis: 100%;
+      align-items: stretch;
+      align-self: stretch;
+  }
+
+  .et-library-head__actions .et-studio-json-toggle {
+      margin-right: 0;
+  }
+
+  .et-library-view.is-json-mode .et-library-head {
+      margin-bottom: 0.65rem;
   }
 
   .et-studio-json-imports__row .et-studio-json-slot.is-open {
@@ -708,6 +712,8 @@
       display: flex;
       flex-direction: column;
       gap: 0.45rem;
+      width: 100%;
+      box-sizing: border-box;
       margin-top: 0.35rem;
       padding: 0.65rem;
       border: 1px solid var(--border);
@@ -860,9 +866,15 @@
   }
 
   .et-studio-json-imports--under-architect {
+      width: 100%;
       margin-top: 0;
       padding-top: 0;
       border-top: none;
+  }
+
+  .et-studio-json-imports--under-architect .et-studio-json-import .et-studio-textarea--json {
+      min-height: 5rem;
+      max-height: 9rem;
   }
 
   .et-studio-seed__label {
@@ -1433,9 +1445,12 @@
       padding: 0.22rem 0.55rem;
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      margin-right: auto;
       color: var(--text-muted);
       transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+
+  .et-studio-editor__head-actions .et-studio-json-toggle {
+      margin-right: auto;
   }
   .et-studio-json-toggle:hover {
       color: var(--text);
@@ -1449,6 +1464,17 @@
 
   .et-studio-json-editor {
       margin-top: 0.5rem;
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      width: 100%;
+  }
+
+  .et-studio-json-editor .et-studio-textarea--json {
+      flex: 1 1 auto;
+      min-height: min(75vh, 48rem);
+      width: 100%;
   }
 
   .et-studio-schema-list {

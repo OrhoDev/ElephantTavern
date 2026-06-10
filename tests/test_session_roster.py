@@ -1,0 +1,37 @@
+"""Session roster player / persona tagging."""
+
+from api.init_runtime import finalize_character_dm_roster, tag_session_roster
+
+
+def test_tag_session_roster_marks_player_and_persona():
+    roster = [
+        {"character_id": "hero_one", "name": "Hero", "type": "persona"},
+        {"character_id": "npc_a", "name": "Guide"},
+    ]
+    out = tag_session_roster(roster, user_character="hero_one", persona_id="hero_one")
+    assert out[0]["is_player"] is True
+    assert out[0]["type"] == "persona"
+    assert "is_player" not in out[1]
+
+
+def test_finalize_character_dm_roster_splits_player_and_target():
+    roster = [
+        {"character_id": "choso", "name": "Choso", "is_player": True},
+        {"character_id": "joh_persona", "name": "JOH PERSONA", "type": "persona"},
+    ]
+    out = finalize_character_dm_roster(
+        roster,
+        user_character_id="joh_persona",
+        persona_id="joh_persona",
+        target_char_id="choso",
+    )
+    by_id = {r["character_id"]: r for r in out}
+    assert by_id["choso"].get("is_player") is not True
+    assert by_id["joh_persona"]["is_player"] is True
+
+
+def test_tag_session_roster_persona_id_only():
+    roster = [{"character_id": "p1", "name": "Alex"}]
+    out = tag_session_roster(roster, user_character="p1", persona_id="p1")
+    assert out[0]["is_player"] is True
+    assert out[0]["type"] == "persona"

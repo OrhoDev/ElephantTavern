@@ -97,6 +97,12 @@ def truncate_event_log(event_log: List[Any], max_turn: int) -> List[Any]:
 
 
 def validate_rewind_target(turn_log: List[Dict[str, Any]], max_turn: int) -> Tuple[bool, str]:
+    if max_turn < 0:
+        return False, "Invalid turn number."
+    if max_turn == 0:
+        if not turn_log:
+            return False, "No turns to rewind."
+        return True, ""
     if max_turn < 1:
         return False, "Turn must be at least 1."
     if not turn_log:

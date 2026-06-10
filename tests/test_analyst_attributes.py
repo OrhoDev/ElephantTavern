@@ -1,0 +1,91 @@
+"""Analyst attribute allowlist, caps, and prompt filtering."""
+
+from engine.analyst import _skip_validator_llm, parse_analyst_extraction
+from engine.analyst_attributes import (
+    cap_extractions,
+    filter_attributes_for_prompt,
+    is_allowed_analyst_attribute,
+    is_location_value_sane,
+)
+
+
+def test_rejects_micro_status_keys():
+    raw = """{
+      "changes": [
+        {"type": "attribute", "entity": "Maki", "attribute": "status.jaw_position", "new_value": "tense", "confidence": 1.0},
+        {"type": "attribute", "entity": "Maki", "attribute": "status.eye_movement", "new_value": "tracking", "confidence": 1.0},
+        {"type": "attribute", "entity": "Maki", "attribute": "status.mood", "new_value": "hostile", "confidence": 0.9}
+      ]
+    }"""
+    parsed = parse_analyst_extraction(raw)
+    assert len(parsed) == 1
+    assert parsed[0]["attribute"] == "status.mood"
+
+
+def test_rejects_absurd_location():
+    raw = """{
+      "changes": [
+        {"type": "attribute", "entity": "Maki", "attribute": "location.current", "new_value": "same location as Cyrus", "confidence": 1.0},
+        {"type": "attribute", "entity": "Maki", "attribute": "location.current", "new_value": "Training hall", "confidence": 0.9}
+      ]
+    }"""
+    parsed = parse_analyst_extraction(raw)
+    assert len(parsed) == 1
+    assert parsed[0]["new_value"] == "Training hall"
+
+
+def test_allows_technique_level_key():
+    assert is_allowed_analyst_attribute("technique.smoke-step.level")
+    raw = """{
+      "changes": [
+        {"type": "attribute", "entity": "Maki", "attribute": "technique.smoke-step.level", "new_value": 3, "confidence": 0.95}
+      ]
+    }"""
+    parsed = parse_analyst_extraction(raw)
+    assert len(parsed) == 1
+
+
+def test_cap_extractions_limits_attributes():
+    changes = [
+        {"type": "attribute", "entity": "A", "attribute": "status.mood", "new_value": "a", "confidence": 0.5},
+        {"type": "attribute", "entity": "B", "attribute": "status.mood", "new_value": "b", "confidence": 0.9},
+        {"type": "attribute", "entity": "C", "attribute": "status.mood", "new_value": "c", "confidence": 0.8},
+        {"type": "attribute", "entity": "D", "attribute": "status.mood", "new_value": "d", "confidence": 0.7},
+        {"type": "attribute", "entity": "E", "attribute": "status.mood", "new_value": "e", "confidence": 0.6},
+        {"type": "relation", "subject": "A", "predicate": "trusts", "object": "B", "confidence": 0.9},
+    ]
+    capped = cap_extractions(changes)
+    attrs = [c for c in capped if c["type"] == "attribute"]
+    rels = [c for c in capped if c["type"] == "relation"]
+    assert len(attrs) == 4
+    assert attrs[0]["entity"] == "B"
+    assert len(rels) == 1
+
+
+def test_skip_validator_for_location_even_when_confident():
+    ext = {"type": "attribute", "attribute": "location.current", "confidence": 1.0}
+    assert _skip_validator_llm(ext, None) is False
+
+
+def test_skip_validator_for_allowlisted_mood_when_confident():
+    ext = {"type": "attribute", "attribute": "status.mood", "confidence": 0.95}
+    assert _skip_validator_llm(ext, None) is True
+
+
+def test_filter_attributes_for_prompt_drops_micro_status():
+    attrs = {
+        "status.mood": "hostile",
+        "status.jaw_position": "tense",
+        "vitals.hp": 80,
+        "technique.smoke-step.level": 2,
+    }
+    filtered = filter_attributes_for_prompt(attrs)
+    assert "status.mood" in filtered
+    assert "vitals.hp" in filtered
+    assert "technique.smoke-step.level" in filtered
+    assert "status.jaw_position" not in filtered
+
+
+def test_is_location_value_sane():
+    assert is_location_value_sane("Training hall") is True
+    assert is_location_value_sane("same location as Cyrus") is False

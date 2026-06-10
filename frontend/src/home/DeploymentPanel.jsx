@@ -84,16 +84,29 @@ export default function DeploymentPanel({
         setPlayerName('');
         setUsePersonaInWorld(false);
         setScene('Open scene');
-        setSystems({
-            inventory: true,
-            techniques: true,
-            npc_intent: true,
-            rules_validation: true,
-            analyst: true,
-            memory: true,
-            referenced_entities: true,
-            referenced_entities_semantic: true,
-        });
+        setSystems(
+            mode === 'persona'
+                ? {
+                    inventory: false,
+                    techniques: false,
+                    npc_intent: true,
+                    rules_validation: false,
+                    analyst: true,
+                    memory: true,
+                    referenced_entities: false,
+                    referenced_entities_semantic: false,
+                }
+                : {
+                    inventory: true,
+                    techniques: true,
+                    npc_intent: true,
+                    rules_validation: true,
+                    analyst: true,
+                    memory: true,
+                    referenced_entities: true,
+                    referenced_entities_semantic: true,
+                },
+        );
     }, [mode, world?.id, persona?.char_key, persona?.world_id]);
 
     useEffect(() => {
@@ -146,6 +159,7 @@ export default function DeploymentPanel({
     const filteredNpc = useMemo(() => {
         const q = npcQuery.trim().toLowerCase();
         return allCharsInWorld.filter((c) => {
+            if (String(c.type || '').toLowerCase() === 'persona') return false;
             if (selectedPc && c.char_key === selectedPc.char_key) return false;
             if (!q) return true;
             return charLabel(c).toLowerCase().includes(q);

@@ -3,7 +3,8 @@ import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import { EtRow, EtRowItem, EtRowLine, EtRowList, EtRowTag } from '../components/ui/EtRow';
 import { Icons } from '../components/ui/Icons';
-import JsonPasteImport from './components/JsonPasteImport';
+import JsonPageToggle from './components/JsonPageToggle';
+import StudioJsonWorkspace from './components/StudioJsonWorkspace';
 import { entriesObjectFromJson, postLibraryImport } from './utils/jsonBulk';
 
 export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken }) {
@@ -11,6 +12,9 @@ export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken 
     const [techniques, setTechniques] = useState([]);
     const [deleteConfirm, setDeleteConfirm] = useState(null);
     const [importBusy, setImportBusy] = useState(false);
+    const [jsonOpen, setJsonOpen] = useState(false);
+    const [jsonText, setJsonText] = useState('');
+    const [jsonErr, setJsonErr] = useState('');
 
     const load = useCallback(async () => {
         try {
@@ -33,98 +37,126 @@ export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken 
         }
     };
 
-    const handleImport = async (parsed) => {
-        setImportBusy(true);
+    const runImport = async () => {
+        setJsonErr('');
         try {
+            const parsed = JSON.parse(jsonText);
+            setImportBusy(true);
             const entries = entriesObjectFromJson(parsed);
             await postLibraryImport(base, 'techniques', entries);
             await load();
+            setJsonText('');
+            setJsonOpen(false);
+        } catch (e) {
+            setJsonErr(e?.message || 'Invalid JSON');
         } finally {
             setImportBusy(false);
         }
     };
 
     return (
-        <div className="et-library-view">
+        <div className={`et-library-view ${jsonOpen ? 'is-json-mode' : ''}`}>
             <div className="et-library-head">
                 <h2 className="et-studio-h2">Techniques</h2>
                 <div className="et-library-head__actions">
-                    <JsonPasteImport
-                        panelTitle="techniques.json"
-                        hint="Object map or array. Skips ids that already exist."
-                        placeholder={'{\n  "domain-expansion": {\n    "name": "Domain Expansion",\n    "description": "..."\n  }\n}'}
-                        applyLabel="Import"
-                        busy={importBusy}
-                        onApply={handleImport}
+                    <JsonPageToggle
+                        open={jsonOpen}
+                        onToggle={() => {
+                            setJsonOpen((v) => !v);
+                            setJsonErr('');
+                        }}
+                        title="Import techniques.json"
                     />
-                    <PrimaryButton
-                        type="button"
-                        className="et-studio-btn et-studio-btn--primary"
-                        onClick={() => onOpenModal?.('technique', null)}
-                    >
-                        New technique
-                    </PrimaryButton>
+                    {jsonOpen ? (
+                        <PrimaryButton
+                            type="button"
+                            className="et-studio-btn et-studio-btn--primary"
+                            disabled={!jsonText.trim() || importBusy}
+                            onClick={() => { void runImport(); }}
+                        >
+                            {importBusy ? 'Importing…' : 'Import'}
+                        </PrimaryButton>
+                    ) : (
+                        <PrimaryButton
+                            type="button"
+                            className="et-studio-btn et-studio-btn--primary"
+                            onClick={() => onOpenModal?.('technique', null)}
+                        >
+                            New technique
+                        </PrimaryButton>
+                    )}
                 </div>
             </div>
-            {techniques.length === 0 && <p className="et-studio-muted">None.</p>}
-            <EtRowList>
-                {techniques.map((t) => (
-                    <EtRowItem key={t.id}>
-                        <EtRow
-                            size="sm"
-                            clickable={deleteConfirm?.id !== t.id}
-                            onClick={() => {
-                                if (deleteConfirm?.id !== t.id) onOpenModal?.('technique', t);
-                            }}
-                            actions={deleteConfirm?.id === t.id ? null : (
-                                <GhostButton
-                                    type="button"
-                                    className="et-icon-action et-icon-action--remove"
-                                    onClick={(e) => { e.stopPropagation(); handleDelete(t.id); }}
-                                    title="Delete technique"
-                                    aria-label="Delete technique"
-                                >
-                                    <Icons.Trash aria-hidden />
-                                </GhostButton>
-                            )}
-                        >
-                            {deleteConfirm?.id === t.id ? (
-                                <div className="et-row-delete-confirm" onClick={(e) => e.stopPropagation()}>
-                                    <span className="et-row-delete-warn">
-                                        Linked by: {deleteConfirm.used_by.join(', ')}
-                                    </span>
-                                    <div className="et-row__actions">
+            {jsonOpen ? (
+                <StudioJsonWorkspace
+                    value={jsonText}
+                    onChange={(e) => { setJsonText(e.target.value); setJsonErr(''); }}
+                    error={jsonErr}
+                    placeholder={'{\n  "domain-expansion": {\n    "name": "Domain Expansion",\n    "description": "..."\n  }\n}'}
+                />
+            ) : (
+                <>
+                    {techniques.length === 0 && <p className="et-studio-muted">None.</p>}
+                    <EtRowList>
+                        {techniques.map((t) => (
+                            <EtRowItem key={t.id}>
+                                <EtRow
+                                    size="sm"
+                                    clickable={deleteConfirm?.id !== t.id}
+                                    onClick={() => {
+                                        if (deleteConfirm?.id !== t.id) onOpenModal?.('technique', t);
+                                    }}
+                                    actions={deleteConfirm?.id === t.id ? null : (
                                         <GhostButton
                                             type="button"
-                                            className="et-studio-btn et-studio-btn--sm et-studio-btn--danger et-btn--danger"
-                                            onClick={() => handleDelete(t.id, true)}
+                                            className="et-icon-action et-icon-action--remove"
+                                            onClick={(e) => { e.stopPropagation(); handleDelete(t.id); }}
+                                            title="Delete technique"
+                                            aria-label="Delete technique"
                                         >
-                                            Force delete
+                                            <Icons.Trash aria-hidden />
                                         </GhostButton>
-                                        <GhostButton
-                                            type="button"
-                                            className="et-studio-btn et-studio-btn--sm"
-                                            onClick={() => setDeleteConfirm(null)}
-                                        >
-                                            Cancel
-                                        </GhostButton>
-                                    </div>
-                                </div>
-                            ) : (
-                                <EtRowLine
-                                    title={t.name}
-                                    trail={(t.used_by || []).length > 0 ? `Linked: ${t.used_by.length}` : null}
+                                    )}
                                 >
-                                    {t.cost ? <EtRowTag>{t.cost}</EtRowTag> : null}
-                                    {(t.tags || []).map((tag) => (
-                                        <EtRowTag key={tag}>{tag}</EtRowTag>
-                                    ))}
-                                </EtRowLine>
-                            )}
-                        </EtRow>
-                    </EtRowItem>
-                ))}
-            </EtRowList>
+                                    {deleteConfirm?.id === t.id ? (
+                                        <div className="et-row-delete-confirm" onClick={(e) => e.stopPropagation()}>
+                                            <span className="et-row-delete-warn">
+                                                Linked by: {deleteConfirm.used_by.join(', ')}
+                                            </span>
+                                            <div className="et-row__actions">
+                                                <GhostButton
+                                                    type="button"
+                                                    className="et-studio-btn et-studio-btn--sm et-studio-btn--danger et-btn--danger"
+                                                    onClick={() => handleDelete(t.id, true)}
+                                                >
+                                                    Force delete
+                                                </GhostButton>
+                                                <GhostButton
+                                                    type="button"
+                                                    className="et-studio-btn et-studio-btn--sm"
+                                                    onClick={() => setDeleteConfirm(null)}
+                                                >
+                                                    Cancel
+                                                </GhostButton>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <EtRowLine
+                                            title={t.name}
+                                            trail={(t.used_by || []).length > 0 ? `Linked: ${t.used_by.length}` : null}
+                                        >
+                                            {t.cost ? <EtRowTag>{t.cost}</EtRowTag> : null}
+                                            {(t.tags || []).map((tag) => (
+                                                <EtRowTag key={tag}>{tag}</EtRowTag>
+                                            ))}
+                                        </EtRowLine>
+                                    )}
+                                </EtRow>
+                            </EtRowItem>
+                        ))}
+                    </EtRowList>
+                </>
+            )}
         </div>
     );
 }

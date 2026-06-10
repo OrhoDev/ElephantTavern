@@ -443,6 +443,8 @@ Progression example (set via memory graph / slash commands during play):
 - Attribute key: `technique.smoke-step.level` → value `3`
 - Prompt shows: `smoke-step (Lv 3)` under **Base Techniques**; static description still comes from catalog + patch via retrieval.
 
+**Post-turn analyst (memory extraction)** only commits allowlisted keys: `status.mood`, `status.condition`, `location.current`, `inventory.*`, `knowledge.*`, `technique.<id>.level`, plus relations and milestones. Micro-narration fields (posture, jaw, eye movement, etc.) are dropped. Max 4 attribute changes per turn. Locations must be concrete place names, not "same location as X".
+
 **Verify Studio changes apply:** `POST /api/studio/world/<world_id>/catalog-verify` with `{ "query": "...", "allowed_techniques": ["id"] }` returns resolved counts and retrieval hits. Active play sessions reload catalog on the next turn when `studio_dirty` is set (library link/patch/save).
 
 ### `examples.json` (advanced)

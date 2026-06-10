@@ -7,12 +7,13 @@ import PrimaryButton from './ui/PrimaryButton';
 import { Icons } from './ui/Icons';
 import { useSyncUserOverrideRef } from './play/PlayMessagePencil';
 import { aiBlocksFromTurn, blocksToEditablePlain, plainToPanels } from '../utils/turnEditing';
-import { characterMatchesUserToken, resolveUserDisplayName } from '../utils/userDisplayName';
+import { isPlayerCharacter, resolveUserDisplayName } from '../utils/userDisplayName';
 import { isCharacterDmSession } from '../utils/streamNarration';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
 import PlayChatSpinner from './play/PlayChatSpinner';
 import './play/playMessagePencil.css';
 import TurnTimelineActions from './play/TurnTimelineActions';
+import MessageBubbleActions from './play/MessageBubbleActions';
 
 function isMechanicalCommandPanel(panel) {
     if (!panel || (panel.type !== 'system' && panel.type !== 'sys_event')) return false;
@@ -225,6 +226,9 @@ export default function RegularTurn({
     messageEdit = null,
     onRewindTurn = null,
     onBranchTurn = null,
+    onCopyMessage = null,
+    onDeleteTurn = null,
+    personaId = '',
     timelineDisabled = false,
 }) {
     const userCharName = resolveUserDisplayName(userChar, characters, userCharLabel);
@@ -237,7 +241,9 @@ export default function RegularTurn({
     const isOmniscientWorldPlay =
         !isCharacterDm && String(worldName || '').trim().toLowerCase() !== 'standalone';
     const soleNpcName = useMemo(() => {
-        const roster = (characters || []).filter((c) => !characterMatchesUserToken(c, userChar));
+        const roster = (characters || []).filter(
+            (c) => !isPlayerCharacter(c, { userToken: userChar, personaId }),
+        );
         if (roster.length !== 1) return '';
         return String(roster[0]?.name || '').trim();
     }, [characters, userChar]);
@@ -417,6 +423,7 @@ export default function RegularTurn({
         const showAi = displayBlocks.length > 0 || !!(turn?._pending && loading);
         const turnNo = turn?.turn ?? turn?.turn_count;
         const showTimeline = !turn?.isError && (onRewindTurn || onBranchTurn);
+        const showBubbleActions = !turn?.isError && (onCopyMessage || onDeleteTurn);
         const timelineControls = showTimeline ? (
             <TurnTimelineActions
                 turnNo={turnNo}
@@ -425,15 +432,36 @@ export default function RegularTurn({
                 onBranch={onBranchTurn}
             />
         ) : null;
+        const bubbleActionProps = (role) => ({
+            disabled: timelineDisabled,
+            onCopy: onCopyMessage
+                ? () => onCopyMessage(
+                    role === 'user'
+                        ? userInput
+                        : blocksToEditablePlain(aiBlocksFromTurn(turn)),
+                )
+                : null,
+            onDelete: onDeleteTurn && turnNo ? () => onDeleteTurn(turnNo) : null,
+            copyTitle: role === 'user' ? 'Copy your message' : 'Copy reply',
+            deleteTitle: turnNo ? `Delete turn ${turnNo}` : 'Delete turn',
+        });
         const userNameRow = (label) => (
             <div className="rt-play-msg__head">
                 <div className="rt-play-msg__name">{label}</div>
+                {showBubbleActions ? (
+                    <MessageBubbleActions {...bubbleActionProps('user')} />
+                ) : null}
             </div>
         );
         const aiNameRow = (label) => (
             <div className="rt-play-msg__head">
                 <div className="rt-play-msg__name">{label}</div>
-                {timelineControls}
+                <div className="rt-play-msg__head-actions">
+                    {showBubbleActions ? (
+                        <MessageBubbleActions {...bubbleActionProps('ai')} />
+                    ) : null}
+                    {timelineControls}
+                </div>
             </div>
         );
         return (

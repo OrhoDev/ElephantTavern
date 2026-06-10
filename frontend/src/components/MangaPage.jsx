@@ -4,6 +4,8 @@ import PortraitUnit from './panels/PortraitUnit';
 import UserAction from './panels/UserAction';
 import PlayMessagePencil from './play/PlayMessagePencil';
 import TurnTimelineActions from './play/TurnTimelineActions';
+import MessageBubbleActions from './play/MessageBubbleActions';
+import { aiBlocksFromTurn, blocksToEditablePlain } from '../utils/turnEditing';
 import { parseNarration } from '../utils/parser';
 import { resolveUserDisplayName } from '../utils/userDisplayName';
 
@@ -22,6 +24,8 @@ export default function MangaPage({
     messageEdit = null,
     onRewindTurn,
     onBranchTurn,
+    onCopyMessage,
+    onDeleteTurn,
     timelineDisabled,
 }) {
     if (turn.isError) return (
@@ -65,6 +69,8 @@ export default function MangaPage({
     }
 
     const userDisplayName = resolveUserDisplayName(userChar, characters, userCharLabel);
+    const turnNo = turn?.turn ?? turn?.turn_count ?? idx + 1;
+    const showHeadActions = onCopyMessage || onDeleteTurn || onRewindTurn || onBranchTurn;
 
     const wu = (turn.world_update || '').trim();
     if (wu && wu.toLowerCase() !== 'none.' && wu !== '') rawPanels.push({ type: 'world_update', text: wu });
@@ -88,13 +94,32 @@ export default function MangaPage({
                 <div className="header-right" style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
                     <span className="pg-s">{scene}</span>
                     <span className="pg-n">{String(idx + 1).padStart(2, '0')}</span>
-                    {(onRewindTurn || onBranchTurn) ? (
-                        <TurnTimelineActions
-                            turnNo={turn?.turn ?? turn?.turn_count ?? idx + 1}
-                            disabled={timelineDisabled}
-                            onRewind={onRewindTurn}
-                            onBranch={onBranchTurn}
-                        />
+                    {showHeadActions ? (
+                        <div className="rt-play-msg__head-actions">
+                            {(onCopyMessage || onDeleteTurn) ? (
+                                <MessageBubbleActions
+                                    disabled={timelineDisabled}
+                                    onCopy={
+                                        onCopyMessage
+                                            ? () => onCopyMessage(
+                                                blocksToEditablePlain(aiBlocksFromTurn(turn)) || userActionText,
+                                            )
+                                            : null
+                                    }
+                                    onDelete={onDeleteTurn ? () => onDeleteTurn(turnNo) : null}
+                                    copyTitle="Copy turn text"
+                                    deleteTitle={`Delete turn ${turnNo}`}
+                                />
+                            ) : null}
+                            {(onRewindTurn || onBranchTurn) ? (
+                                <TurnTimelineActions
+                                    turnNo={turnNo}
+                                    disabled={timelineDisabled}
+                                    onRewind={onRewindTurn}
+                                    onBranch={onBranchTurn}
+                                />
+                            ) : null}
+                        </div>
                     ) : null}
                 </div>
             </div>

@@ -3,15 +3,12 @@ import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import { EtRow, EtRowItem, EtRowLine, EtRowList, EtRowTag } from '../components/ui/EtRow';
 import { Icons } from '../components/ui/Icons';
-import JsonPasteImport from './components/JsonPasteImport';
-import { entriesObjectFromJson, postLibraryImport } from './utils/jsonBulk';
 
 export default function TrackLibrary({ apiBase, onOpenModal, onRefreshToken }) {
     const base = apiBase.replace(/\/$/, '');
     const [tracks, setTracks] = useState([]);
     const [deleteConfirm, setDeleteConfirm] = useState(null);
     const [playing, setPlaying] = useState(null);
-    const [importBusy, setImportBusy] = useState(false);
     const audioRef = useRef(null);
 
     const load = useCallback(async () => {
@@ -55,38 +52,17 @@ export default function TrackLibrary({ apiBase, onOpenModal, onRefreshToken }) {
         }
     };
 
-    const handleImport = async (parsed) => {
-        setImportBusy(true);
-        try {
-            const entries = entriesObjectFromJson(parsed);
-            await postLibraryImport(base, 'tracks', entries);
-            await load();
-        } finally {
-            setImportBusy(false);
-        }
-    };
-
     return (
         <div className="et-library-view">
             <div className="et-library-head">
                 <h2 className="et-studio-h2">Tracks</h2>
-                <div className="et-library-head__actions">
-                    <JsonPasteImport
-                        panelTitle="tracks metadata"
-                        hint="Metadata only. Audio files must already be in library/tracks/."
-                        placeholder={'{\n  "battle-theme": {\n    "name": "Battle",\n    "file": "battle.mp3",\n    "tags": ["combat"]\n  }\n}'}
-                        applyLabel="Import"
-                        busy={importBusy}
-                        onApply={handleImport}
-                    />
-                    <PrimaryButton
-                        type="button"
-                        className="et-studio-btn et-studio-btn--primary"
-                        onClick={() => onOpenModal?.('track', null)}
-                    >
-                        New track
-                    </PrimaryButton>
-                </div>
+                <PrimaryButton
+                    type="button"
+                    className="et-studio-btn et-studio-btn--primary"
+                    onClick={() => onOpenModal?.('track', null)}
+                >
+                    New track
+                </PrimaryButton>
             </div>
             {tracks.length === 0 && <p className="et-studio-muted">None.</p>}
             <EtRowList>

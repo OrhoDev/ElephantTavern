@@ -80,5 +80,6 @@ def test_skip_validator_llm_character_dm():
 
 
 def test_skip_validator_llm_high_confidence_world():
-    assert _skip_validator_llm({"confidence": 0.9}, None) is True
-    assert _skip_validator_llm({"confidence": 0.7}, None) is False
+    assert _skip_validator_llm({"type": "attribute", "attribute": "status.mood", "confidence": 0.9}, None) is True
+    assert _skip_validator_llm({"type": "attribute", "attribute": "status.mood", "confidence": 0.7}, None) is False
+    assert _skip_validator_llm({"type": "attribute", "attribute": "location.current", "confidence": 0.99}, None) is False

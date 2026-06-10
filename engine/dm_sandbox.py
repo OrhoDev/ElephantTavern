@@ -244,6 +244,8 @@ def maybe_promote_sandbox_lore(
     for ext in extractions:
         if not isinstance(ext, dict):
             continue
+        if ext.get("flag") == "firewalled":
+            continue
         conf = float(ext.get("confidence") or 0.0)
         if conf < 0.70:
             continue
@@ -251,7 +253,7 @@ def maybe_promote_sandbox_lore(
         text = ""
         if ext_type == "milestone":
             text = str(ext.get("content") or "").strip()
-        elif ext_type == "relation" and ext.get("flag") == "firewalled":
+        elif ext_type == "relation":
             subj = str(ext.get("subject") or "").strip()
             pred = str(ext.get("predicate") or "").strip().replace("_", " ")
             obj = str(ext.get("object") or "").strip()

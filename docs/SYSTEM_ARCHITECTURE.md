@@ -148,7 +148,7 @@ Created on `/api/init`. Key fields:
 2. Runtime world becomes sandbox id (not source world).
 3. Target NPC injected into roster; player is persona or `you` + `user_character_label`.
 4. **Requires** a real player name (`user_character_label` or persona name).
-5. Default `systems`: inventory/techniques/npc_intent/rules_validation **off**; analyst + memory **on**.
+5. Default `systems`: inventory/techniques/rules_validation **off**; npc_intent, analyst + memory **on**.
 6. `memory_isolated = True` - blocks shared-world DB pollution (see §21).
 7. `first_message` from character card → bootstrap opening panel; `{{user}}`/`{{char}}` expanded at init.
 
@@ -256,7 +256,7 @@ Set at **`POST /api/init`** via `systems` (Setup advanced panel or Deployment ch
 | `analyst` | Post-turn analyst (`systems_analyst_off`) |
 | `memory` | Memory retrieval + analyst persistence |
 
-**Character DM** defaults these off for mechanics (`inventory`, `techniques`, `npc_intent`, `rules_validation`) unless the init request sends explicit `systems` overrides.
+**Character DM** defaults mechanics off (`inventory`, `techniques`, `rules_validation`) but keeps the planning loop on (`npc_intent`, `analyst`, `memory`) unless the init request sends explicit `systems` overrides.
 
 Turn **diagnostics** include `systems`, `llm_stages`, per-stage skip reasons, and `provider/model` on each LLM call in `llm_raw_responses`.
 
@@ -929,7 +929,7 @@ Stored as `task='budget'` in SQLite. Applied by `apply_token_budget()`:
 | `memory_isolated` | `True` |
 | `systems.inventory` | `False` |
 | `systems.techniques` | `False` |
-| `systems.npc_intent` | `False` |
+| `systems.npc_intent` | `True` |
 | `systems.rules_validation` | `False` |
 | `systems.analyst` | `True` |
 | `systems.memory` | `True` |

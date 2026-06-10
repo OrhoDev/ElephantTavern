@@ -19,15 +19,85 @@ def _play_world_id(context: Optional[Dict[str, Any]]) -> str:
     return ""
 
 
-def sanitize_characters_for_client(
-    characters: List[Dict[str, Any]], world_id: str = ""
+def finalize_character_dm_roster(
+    active_chars: List[Dict[str, Any]],
+    *,
+    user_character_id: str,
+    persona_id: str,
+    target_char_id: str,
 ) -> List[Dict[str, Any]]:
-    """Resolve portraits for play UI; drop dead placeholder CDN links."""
+    """Ensure the DM target is an NPC and the persona is the sole player row."""
+    from engine.context import character_matches_user_token
+
+    ut = str(user_character_id or "").strip().lower()
+    pid = str(persona_id or "").strip().lower()
+    tid = str(target_char_id or "").strip().lower()
+    out: List[Dict[str, Any]] = []
+    for raw in active_chars or []:
+        if not isinstance(raw, dict):
+            continue
+        row = dict(raw)
+        cid = str(row.get("character_id") or row.get("char_key") or "").strip().lower()
+        if tid and cid == tid:
+            row.pop("is_player", None)
+            if str(row.get("type") or "").strip().lower() == "persona":
+                row["type"] = "character"
+        elif (ut and character_matches_user_token(row, ut)) or (pid and character_matches_user_token(row, pid)):
+            row["is_player"] = True
+            if pid and character_matches_user_token(row, pid):
+                row["type"] = "persona"
+        else:
+            row.pop("is_player", None)
+        out.append(row)
+    return out
+
+
+def tag_session_roster(
+    characters: List[Dict[str, Any]],
+    user_character: str = "",
+    persona_id: str = "",
+) -> List[Dict[str, Any]]:
+    """Mark the session player (`is_player`) and personas (`type: persona`) for UI and NPC logic."""
+    from engine.context import character_matches_user_token
+
+    ut = str(user_character or "").strip().lower()
+    pid = str(persona_id or "").strip().lower()
+    out: List[Dict[str, Any]] = []
+    for raw in characters or []:
+        if not isinstance(raw, dict):
+            continue
+        row = dict(raw)
+        is_player = False
+        if ut and character_matches_user_token(row, ut):
+            is_player = True
+        elif pid and character_matches_user_token(row, pid):
+            is_player = True
+        if is_player:
+            row["is_player"] = True
+            if pid and character_matches_user_token(row, pid):
+                row["type"] = "persona"
+            elif str(row.get("type") or "").strip().lower() == "persona":
+                row["type"] = "persona"
+        else:
+            row.pop("is_player", None)
+        out.append(row)
+    return out
+
+
+def sanitize_characters_for_client(
+    characters: List[Dict[str, Any]],
+    world_id: str = "",
+    *,
+    user_character: str = "",
+    persona_id: str = "",
+) -> List[Dict[str, Any]]:
+    """Resolve portraits for play UI; tag player vs NPC rows."""
     from engine.studio.media_manager import resolve_play_portrait_url
 
     wid = str(world_id or "").strip().lower()
+    tagged = tag_session_roster(characters, user_character, persona_id)
     out: List[Dict[str, Any]] = []
-    for raw in characters or []:
+    for raw in tagged:
         if not isinstance(raw, dict):
             continue
         row = dict(raw)
@@ -220,8 +290,12 @@ def _ensure_runtime_user_character(
         state.characters[user_id] = seeded
         user_char_data = state.get_character(user_id)
 
-    if user_char_data is not None and user_char_data not in active_chars:
-        active_chars.append(user_char_data)
+    if user_char_data is not None:
+        user_char_data["is_player"] = True
+        if isinstance(persona_character, dict) or str(user_char_data.get("type") or "").strip().lower() == "persona":
+            user_char_data["type"] = "persona"
+        if user_char_data not in active_chars:
+            active_chars.append(user_char_data)
 
 
 def _inject_runtime_npc_character(

@@ -101,6 +101,7 @@ export default function App() {
         globalInventory,
         sessionId,
         chatMode,
+        targetCharacterId,
         savedSessions,
         sessionsLoaded,
         draftBusyTurnIdx,
@@ -122,6 +123,7 @@ export default function App() {
         importSession: _hookImportSession,
         syncProgression,
         rewindToTurn: _hookRewindToTurn,
+        deleteTurn: _hookDeleteTurn,
         branchFromTurn: _hookBranchFromTurn,
     } = useChatState({ onNotify: notify });
 
@@ -137,6 +139,7 @@ export default function App() {
     const [worldName, setWorldName] = useState('');
     const [userChar, setUserChar] = useState('');
     const [userCharLabel, setUserCharLabel] = useState('');
+    const [personaId, setPersonaId] = useState('');
 
     useEffect(() => {
         if (!userChar || userCharLabel) return;
@@ -254,7 +257,7 @@ export default function App() {
     useEffect(() => {
         if (!bootstrapDone || serverUnreachable || !health?.has_any_backend) return;
         const w = worldName.trim().toLowerCase();
-        if (!w) return;
+        if (!w || w.startsWith('dm_')) return;
         let cancelled = false;
         (async () => {
             try {
@@ -374,6 +377,36 @@ export default function App() {
             notify('Branch opened.', 'info', 2400);
         },
         [_hookBranchFromTurn, timelineUiCallbacks, notify],
+    );
+
+    const handleCopyMessage = useCallback(
+        async (text) => {
+            const t = String(text ?? '').trim();
+            if (!t) {
+                notify('Nothing to copy.', 'warning', 2000);
+                return;
+            }
+            try {
+                await navigator.clipboard.writeText(t);
+                notify('Copied.', 'info', 1800);
+            } catch {
+                notify('Could not copy to clipboard.', 'error');
+            }
+        },
+        [notify],
+    );
+
+    const handleDeleteTurn = useCallback(
+        async (turnNo) => {
+            const result = await _hookDeleteTurn(turnNo, timelineUiCallbacks);
+            if (result?.cancelled) return;
+            if (!result?.ok) {
+                notify(result?.error || 'Delete failed.', 'error');
+                return;
+            }
+            notify('Turn deleted.', 'info', 2400);
+        },
+        [_hookDeleteTurn, timelineUiCallbacks, notify],
     );
 
     const handleDeleteSession = useCallback(
@@ -681,21 +714,27 @@ export default function App() {
 
     useEffect(() => {
         const fetchRoster = async () => {
-            if (!worldName.trim()) {
+            const w = worldName.trim().toLowerCase();
+            if (!w) {
                 setRoster([]);
                 setRosterFetchFailed(false);
                         setIsDemoMode(false);
-                setUserChar('');
+                if (!isSetup) setUserChar('');
+                return;
+            }
+            if (w.startsWith('dm_') || isSetup) {
                 return;
             }
             const applyRoster = (names, demo) => {
                 if (demo) setIsDemoMode(true);
                 else setIsDemoMode(false);
                 setRoster(names);
-                if (names.length > 0) {
-                    setUserChar((u) => u || names[0].toLowerCase());
-                } else {
-                    setUserChar('');
+                if (!isSetup) {
+                    if (names.length > 0) {
+                        setUserChar((u) => u || names[0].toLowerCase());
+                    } else {
+                        setUserChar('');
+                    }
                 }
             };
             try {
@@ -717,7 +756,7 @@ export default function App() {
             }
         };
         fetchRoster();
-    }, [worldName, rosterNonce]);
+    }, [worldName, rosterNonce, isSetup]);
 
     const handleAuthoringSaved = (newWorld) => {
         if (newWorld) setWorldName(newWorld);
@@ -766,7 +805,7 @@ export default function App() {
 
     const _uiSettersForInit = {
         setIsSetup, setSetupRoute, setNavActiveView, setMusicPlaybackActive,
-        setWorldName, setUserChar, setUserCharLabel, setSessionLabel, setWorldConfig, setInitError,
+        setWorldName, setUserChar, setUserCharLabel, setPersonaId, setSessionLabel, setWorldConfig, setInitError,
         setSessionSystems, setUseInventory,
     };
     const performInit = async (e, overrides = {}) => {
@@ -878,7 +917,7 @@ export default function App() {
     const loadSession = useCallback(async (sid) => {
         await _hookLoadSession(sid, {
             setIsSetup, setNavActiveView, setMusicPlaybackActive,
-            setWorldName, setUserChar, setUserCharLabel, setSessionLabel, setWorldConfig,
+            setWorldName, setUserChar, setUserCharLabel, setPersonaId, setSessionLabel, setWorldConfig,
             setSessionSystems, setUseInventory,
         });
     }, [_hookLoadSession, setSessionSystems, setUseInventory]);
@@ -1339,6 +1378,10 @@ export default function App() {
                 characters={characters}
                 scene={scene}
                             userChar={userChar}
+                            userCharLabel={userCharLabel}
+                            personaId={personaId}
+                            chatMode={chatMode}
+                            targetCharacterId={targetCharacterId}
                             turnCount={turnCount}
                             patchCharacter={patchCharacter}
                             directStatEdit={directStatEdit}
@@ -1453,6 +1496,9 @@ export default function App() {
                                                               messageEdit={messageEdit}
                                                               onRewindTurn={handleRewindTurn}
                                                               onBranchTurn={handleBranchTurn}
+                                                              onCopyMessage={handleCopyMessage}
+                                                              onDeleteTurn={handleDeleteTurn}
+                                                              personaId={personaId}
                                                               timelineDisabled={loading}
                                                           />
                                                        </div>
@@ -1509,6 +1555,9 @@ export default function App() {
                                                               messageEdit={messageEdit}
                                                               onRewindTurn={handleRewindTurn}
                                                               onBranchTurn={handleBranchTurn}
+                                                              onCopyMessage={handleCopyMessage}
+                                                              onDeleteTurn={handleDeleteTurn}
+                                                              personaId={personaId}
                                                               timelineDisabled={loading}
                                                           />
                                                        </div>

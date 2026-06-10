@@ -140,6 +140,28 @@ function isUserWorld(world) {
     return String(world?.id || '').trim() !== 'standalone';
 }
 
+function personaShelfWorldLabel(worldId, worlds) {
+    const id = String(worldId || '').trim();
+    if (!id || id === 'standalone') return 'Library';
+    const match = (worlds || []).find((w) => String(w.id || '').trim() === id);
+    return String(match?.display_name || id).trim() || id;
+}
+
+function personaCardSubtitle(persona, worlds) {
+    const linked = Array.isArray(persona?.linked_worlds)
+        ? persona.linked_worlds.map((w) => String(w || '').trim()).filter(Boolean)
+        : [];
+    if (linked.length === 1) {
+        return personaShelfWorldLabel(linked[0], worlds);
+    }
+    if (linked.length > 1) {
+        return linked.map((w) => personaShelfWorldLabel(w, worlds)).join(', ');
+    }
+    const wid = String(persona?.world_id || '').trim();
+    if (!wid || wid === 'standalone') return 'Library';
+    return personaShelfWorldLabel(wid, worlds);
+}
+
 function EmptyGhostCard({ variant, icon, label, hint, onClick, disabled = false, title }) {
     return (
         <HomeCardButton
@@ -258,7 +280,13 @@ export default function HomeScreen({
             if (!worldId) continue;
             counts.set(worldId, (counts.get(worldId) || 0) + 1);
         }
-        const labels = new Map((catalog.worlds || []).map((w) => [String(w.id || '').trim(), String(w.display_name || w.id || '').trim()]));
+        const labels = new Map(
+            (catalog.worlds || []).map((w) => {
+                const id = String(w.id || '').trim();
+                const label = id === 'standalone' ? 'Library' : String(w.display_name || w.id || '').trim();
+                return [id, label];
+            }),
+        );
         const orderedWorldIds = [
             ...sortedWorlds.map((w) => String(w.id || '').trim()).filter(Boolean),
             ...Array.from(counts.keys()).filter((id) => !labels.has(id)),
@@ -318,7 +346,7 @@ export default function HomeScreen({
                 </div>
                 <div className="et-home-card__info">
                     <span className="et-home-card__title">{p.name}</span>
-                    <span className="et-home-card__sub">{p.world_id}</span>
+                    <span className="et-home-card__sub">{personaCardSubtitle(p, catalog.worlds)}</span>
                 </div>
             </HomeCardButton>
         );
@@ -346,8 +374,10 @@ export default function HomeScreen({
     };
 
     const onEditPersonaInStudio = (persona) => {
-        if (!persona?.world_id || !persona?.char_key) return;
-        onStudioOpenCharacter?.(persona.world_id, persona.char_key);
+        const charKey = String(persona?.char_key || '').trim();
+        if (!charKey) return;
+        const worldId = String(persona?.world_id || '').trim() || 'standalone';
+        onStudioOpenCharacter?.(worldId, charKey);
     };
 
     const resumeSnapshot = catalog.resume;

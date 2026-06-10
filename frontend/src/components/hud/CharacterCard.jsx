@@ -8,6 +8,7 @@ import {
     normalizeInventoryList,
 } from './inventoryUi';
 import { resolvePortraitUrl } from '../../utils/portraitUrl';
+import { isPlayerCharacter } from '../../utils/userDisplayName';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://127.0.0.1:8000';
 
@@ -188,6 +189,7 @@ export default function CharacterCard({
     onPatch,
     godMode,
     userCharacterName,
+    personaId = '',
     /** Compact roster / player card: name, portrait, bars, cooldowns, inventory */
     compact = false,
     sceneDrawer = false,
@@ -204,17 +206,10 @@ export default function CharacterCard({
     const seEntries = Object.entries(statusEffects);
 
     const isCompact = compact || sceneDrawer;
-    const isUser = Boolean(
-        userCharacterName
-        && (() => {
-            const ut = String(userCharacterName).trim().toLowerCase();
-            const cid = String(character?.character_id ?? character?.char_key ?? '').trim().toLowerCase();
-            if (cid && cid === ut) return true;
-            const nm = String(character?.name ?? '').trim().toLowerCase();
-            if (nm && (nm === ut || ut.includes(nm) || nm.includes(ut))) return true;
-            return false;
-        })(),
-    );
+    const isUser = isPlayerCharacter(character, {
+        userToken: userCharacterName,
+        personaId,
+    });
     const previewLine = useMemo(() => compactPreviewLine(character), [character]);
     const invList = useMemo(() => normalizeInventoryList(character), [character]);
 

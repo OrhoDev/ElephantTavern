@@ -191,5 +191,54 @@
     "stackable": true,
     "default_qty": 1,
     "used_by": []
+  },
+  "one-up-extra-life": {
+    "id": "one-up-extra-life",
+    "name": "1-Up Extra Life",
+    "description": "A 16-bit icon of the user's head. Highly coveted boss drop.",
+    "prompt_blurb": "A floating 16-bit icon; automatically shatters upon death to resurrect the user at full HP/Willpower at home.",
+    "tags": [
+      "consumable",
+      "resurrection"
+    ],
+    "slot": "passive",
+    "effects": "Full HP/Willpower restore on death, teleports user away from combat.",
+    "attributes": {},
+    "stackable": true,
+    "default_qty": 1,
+    "used_by": []
+  },
+  "medical-messenger-bag": {
+    "id": "medical-messenger-bag",
+    "name": "Medical Messenger Bag",
+    "description": "A durable canvas messenger bag. Smells faintly of rubbing alcohol. It contains everything needed to treat a second-degree burn, stitch a laceration, or stabilize blood sugar.",
+    "prompt_blurb": "Heavy medical bag containing gauze, antiseptic, painkillers, and protein bars.",
+    "tags": [
+      "healing",
+      "gear",
+      "medical"
+    ],
+    "slot": "accessory",
+    "effects": "Allows user to perform healing actions during combat downtime.",
+    "attributes": {},
+    "stackable": false,
+    "default_qty": 1,
+    "used_by": []
+  },
+  "hospital-pager": {
+    "id": "hospital-pager",
+    "name": "Hospital Pager",
+    "description": "Standard issue Toronto General Hospital pager. It represents Jack's invisible leash to his responsibilities. Can be thrown as a desperate, heavy plastic distraction projectile.",
+    "prompt_blurb": "A gray plastic pager that buzzes at the worst possible moments.",
+    "tags": [
+      "electronic",
+      "story-item"
+    ],
+    "slot": "accessory",
+    "effects": "Narrator will occasionally trigger a loud buzzing sound to interrupt social scenes.",
+    "attributes": {},
+    "stackable": false,
+    "default_qty": 1,
+    "used_by": []
   }
 }

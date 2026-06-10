@@ -11,6 +11,7 @@ import { Icons } from '../components/ui/Icons';
 import { EtRow, EtRowItem, EtRowList } from '../components/ui/EtRow';
 import LibraryRulesSection from '../components/library/LibraryRulesSection';
 import StudioBanner from './components/StudioBanner';
+import { buildCharacterSaveBody, mergeParsedIntoCharForm } from './utils/characterPayload';
 import StudioPanelGroup from './components/StudioPanelGroup';
 import ArchitectPendingPanel from './components/ArchitectPendingPanel';
 import {
@@ -89,14 +90,19 @@ function emptyCharacter() {
         type: 'character',
         name: '',
         personality: '',
+        psychology_and_rp: '',
         speech_style: '',
+        appearance: '',
         background: '',
+        combat_behavior: '',
         first_message: '',
         mes_example: '',
         portrait: '',
         world_fields: {},
         relationship_triples: [],
         base_techniques: [],
+        goals: [],
+        enemies: [],
         inventory: [],
         import_source: '',
         import_review_recommended: false,
@@ -209,18 +215,8 @@ export default function CharacterEditor({
             predicate: String(predicate || ''),
             object: String(object || ''),
         }));
-        const next = {
+        const next = mergeParsedIntoCharForm(c, {
             type: c.type || 'character',
-            name: c.name || '',
-            personality: c.personality || '',
-            speech_style: c.speech_style || '',
-            background: c.background || c.appearance || '',
-            first_message: c.first_message || '',
-            mes_example: c.mes_example || c.example_dialogue || '',
-            portrait: c.portrait || '',
-            world_fields: typeof c.world_fields === 'object' && c.world_fields ? c.world_fields : {},
-            base_techniques: Array.isArray(c.base_techniques) ? c.base_techniques : [],
-            inventory: Array.isArray(c.inventory) ? c.inventory : [],
             relationship_triples:
                 Array.isArray(c.relationship_triples) && c.relationship_triples.length
                     ? c.relationship_triples.map((t) => ({ predicate: t.predicate || '', object: t.object || '' }))
@@ -228,7 +224,7 @@ export default function CharacterEditor({
             import_source: c.import_source || c.imported_from || c.meta_import_source || '',
             import_review_recommended: c.import_review_recommended === true,
             _base: c,
-        };
+        });
         setChar(next);
         setRelSuggestions([]);
         setTechSuggestions([]);
@@ -608,47 +604,7 @@ export default function CharacterEditor({
 
     const buildPayload = () => {
         const key = slugify(char.name);
-        const appearance = (char.background || '').trim() || 'Not specified.';
-        const base = char._base && typeof char._base === 'object' ? { ...char._base } : {};
-        const relMap = Object.fromEntries(
-            char.relationship_triples.filter((t) => t.predicate && t.object).map((t) => [t.object, t.predicate]),
-        );
-        const body = {
-            ...base,
-            type: isPersona ? 'persona' : base.type || 'character',
-            name: char.name.trim(),
-            appearance,
-            personality: char.personality || 'Not specified.',
-            speech_style: char.speech_style || 'Natural speech.',
-            psychology_and_rp: char.personality || 'Not specified.',
-            portrait: char.portrait || base.portrait,
-            base_techniques: char.base_techniques || [],
-            first_message: String(char.first_message || '').trim() || undefined,
-            mes_example: char.mes_example || undefined,
-            example_dialogue: char.mes_example || undefined,
-            background: char.background || undefined,
-            world_fields: char.world_fields && Object.keys(char.world_fields).length ? char.world_fields : base.world_fields,
-            relationship_triples: char.relationship_triples.filter((t) => t.predicate && t.object),
-            state: {
-                ...(base.state && typeof base.state === 'object' ? base.state : {}),
-                form: (base.state && base.state.form) || 'base',
-                relationships: relMap,
-            },
-        };
-        if (!body.goals) body.goals = [];
-        if (!body.inventory) body.inventory = [];
-        if (!body.enemies) body.enemies = [];
-        if (!body.base_techniques) body.base_techniques = [];
-        body.import_review_recommended = false;
-        if (isPersona) {
-            delete body.world_fields;
-            delete body.base_techniques;
-            delete body.unlocked_techniques;
-            delete body.goals;
-            delete body.enemies;
-            delete body.inventory;
-        }
-        delete body._base;
+        const body = buildCharacterSaveBody(char, { isPersona });
         return { key, body };
     };
 
@@ -890,23 +846,7 @@ export default function CharacterEditor({
         }
         try {
             const parsed = parseJsonEditorText(jsonText);
-            setChar((prev) => ({
-                ...prev,
-                name: parsed.name || prev.name,
-                type: parsed.type || prev.type,
-                personality: parsed.personality || '',
-                speech_style: parsed.speech_style || '',
-                background: parsed.background || parsed.appearance || '',
-                first_message: parsed.first_message || '',
-                mes_example: parsed.mes_example || parsed.example_dialogue || '',
-                portrait: parsed.portrait || prev.portrait,
-                world_fields: parsed.world_fields || prev.world_fields,
-                base_techniques: Array.isArray(parsed.base_techniques) ? parsed.base_techniques : prev.base_techniques,
-                relationship_triples: Array.isArray(parsed.relationship_triples)
-                    ? parsed.relationship_triples
-                    : prev.relationship_triples,
-                _base: prev._base,
-            }));
+            setChar((prev) => mergeParsedIntoCharForm(parsed, prev));
             setJsonErr('');
             setJsonMode(false);
         } catch (e) {

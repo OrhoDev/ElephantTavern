@@ -23,7 +23,6 @@ import {
     worldDraftFromAnalyst,
     worldDraftHasContent,
 } from './utils/worldImport';
-import { idListFromJson, importSummary, postBulkLink } from './utils/jsonBulk';
 import EntityCombobox from '../components/ui/EntityCombobox';
 import CoverUpload from './components/CoverUpload';
 import CustomSelect from '../components/ui/CustomSelect';
@@ -772,15 +771,6 @@ export default function WorldEditor({
         } catch { /* */ }
     };
 
-    const handleBulkLink = async (resource, parsed) => {
-        const ids = idListFromJson(parsed);
-        const data = await postBulkLink(base, resource, worldId, ids);
-        notify?.(importSummary(data), data.linked?.length ? 'success' : 'warning');
-        await load();
-        onSchemaSaved?.();
-        onDirtyChange?.(true);
-    };
-
     const applyTechniquePatches = async (parsed) => {
         const res = await fetch(`${base}/api/studio/world/technique-patches`, {
             method: 'POST',
@@ -1038,15 +1028,13 @@ export default function WorldEditor({
                         <div className="et-studio-json-imports et-studio-json-imports--under-architect">
                             <div className="et-studio-json-imports__row">
                                 <JsonPasteImport
-                                    panelTitle="config.json"
-                                    hint="Paste full config.json to load simulation fields."
+                                    label="Import config.json"
                                     placeholder={'{\n  "world_name": "My World",\n  "system_directive": "..."\n}'}
                                     applyLabel="Load into form"
                                     onApply={handleImportConfig}
                                 />
                                 <JsonPasteImport
-                                    panelTitle="world.json"
-                                    hint="Paste world.json lore sections."
+                                    label="Import world.json"
                                     placeholder={'{\n  "setting": "Your premise...",\n  "factions": "..."\n}'}
                                     applyLabel="Load lore sections"
                                     onApply={handleImportLore}
@@ -1086,17 +1074,7 @@ export default function WorldEditor({
                 ) : null}
                 {worldId ? (
                     <section className="et-studio-section">
-                        <div className="et-studio-section-head">
-                            <h3 className="et-studio-h3">Characters in this world</h3>
-                            <JsonPasteImport
-                                panelTitle="Link characters"
-                                hint='Library char ids: ["gojo"] or { "characters": ["..."] }'
-                                placeholder='["char_id_1", "char_id_2"]'
-                                applyLabel="Link"
-                                rows={5}
-                                onApply={(parsed) => handleBulkLink('characters', parsed)}
-                            />
-                        </div>
+                        <h3 className="et-studio-h3">Characters in this world</h3>
                         <CustomSelect
                             className="mb-3"
                             value=""
@@ -1181,14 +1159,6 @@ export default function WorldEditor({
                                             rows={5}
                                             onApply={applyTechniquePatches}
                                         />
-                                        <JsonPasteImport
-                                            panelTitle="Link techniques"
-                                            hint='Library ids: ["id"] or { "techniques": ["..."] }'
-                                            placeholder='["domain-expansion", "black-flash"]'
-                                            applyLabel="Link"
-                                            rows={5}
-                                            onApply={(parsed) => handleBulkLink('techniques', parsed)}
-                                        />
                                         {techniqueIds.length > 0 ? (
                                             <GhostButton
                                                 type="button"
@@ -1253,14 +1223,6 @@ export default function WorldEditor({
                                             rows={5}
                                             onApply={applyItemPatches}
                                         />
-                                        <JsonPasteImport
-                                            panelTitle="Link items"
-                                            hint='Library ids: ["id"] or { "items": ["..."] }'
-                                            placeholder='["cursed-tool", "uniform"]'
-                                            applyLabel="Link"
-                                            rows={5}
-                                            onApply={(parsed) => handleBulkLink('items', parsed)}
-                                        />
                                     </div>
                                 </div>
                                 <EntityCombobox
@@ -1310,17 +1272,7 @@ export default function WorldEditor({
                             </div>
                         ) : null}
                         <section ref={tracksSectionRef} className="et-studio-section">
-                            <div className="et-studio-section-head">
-                                <h3 className="et-studio-h3">Music tracks</h3>
-                                <JsonPasteImport
-                                    panelTitle="Link tracks"
-                                    hint='Track ids from library: ["id"]'
-                                    placeholder='["battle-theme", "menu-loop"]'
-                                    applyLabel="Link"
-                                    rows={5}
-                                    onApply={(parsed) => handleBulkLink('tracks', parsed)}
-                                />
-                            </div>
+                            <h3 className="et-studio-h3">Music tracks</h3>
                             <EntityCombobox
                                 apiBase={apiBase}
                                 endpoint="/api/library/tracks"

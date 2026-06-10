@@ -2,6 +2,13 @@
 from typing import Any, Callable, Dict, List, Tuple, Union, Literal, Optional
 from concurrent.futures import ThreadPoolExecutor
 from pydantic import BaseModel, Field, ValidationError
+from engine.analyst_attributes import (
+    MAX_ATTRIBUTE_CHANGES_PER_TURN,
+    cap_extractions,
+    is_allowed_analyst_attribute,
+    is_location_value_sane,
+    requires_validator_llm,
+)
 from engine.memory_store import (
     bulk_set_attributes,
     bulk_set_relations,
@@ -162,9 +169,17 @@ def parse_analyst_extraction(response: str) -> List[Dict[str, Any]]:
         if not norm:
             continue
         validated = _validate_change_item(norm)
-        if validated is not None:
-            parsed.append(validated.model_dump())
-    return parsed
+        if validated is None:
+            continue
+        row = validated.model_dump()
+        if row.get("type") == "attribute":
+            attr_key = str(row.get("attribute") or "").strip()
+            if not is_allowed_analyst_attribute(attr_key):
+                continue
+            if attr_key.startswith("location.") and not is_location_value_sane(row.get("new_value")):
+                continue
+        parsed.append(row)
+    return cap_extractions(parsed)
 
 
 def resolve_entity(name: str, char_entities: Dict[int, str]) -> Optional[int]:
@@ -224,13 +239,21 @@ def _skip_validator_llm(ext: Dict[str, Any], dm_firewall: Optional[set]) -> bool
     """Skip per-extraction validator LLM when prose-first DM or already confident."""
     if dm_firewall is not None:
         return True
+    if requires_validator_llm(ext):
+        return False
     try:
         return float(ext.get("confidence", 0)) >= 0.88
     except (TypeError, ValueError):
         return False
 
 
-def run_extractor(message: str, relevant_db_state: str, ask_fn: Callable) -> List[Dict[str, Any]]:
+def run_extractor(
+    message: str,
+    relevant_db_state: str,
+    ask_fn: Callable,
+    *,
+    roster: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
     system = "You are a state extraction analyst. Return ONLY a valid JSON object matching the requested schema."
     
     # Extract keys from relevant_db_state to provide as a 'Known Schema'
@@ -244,35 +267,46 @@ def run_extractor(message: str, relevant_db_state: str, ask_fn: Callable) -> Lis
     except:
         schema_info = "No existing schema keys provided."
 
+    roster_line = ""
+    if roster:
+        roster_line = (
+            f"\nSCENE ROSTER (only these entities may appear in extractions): {', '.join(roster)}.\n"
+            "Do NOT copy names from this prompt template. Do NOT invent characters not in the message.\n"
+        )
+
     prompt = f"""Extract durable world-state deltas from this message.
 
-TYPE FIELD (critical): every change object MUST set "type" to exactly one of these lowercase literals - no other strings:
-- "attribute" - entity field updates (health, inventory, location, status)
-- "relation" - relationship edges between entities
+TYPE FIELD (critical): every change object MUST set "type" to exactly one of these lowercase literals:
+- "attribute" - only allowlisted entity fields (see below)
+- "relation" - relationship edges between entities present in the scene
 - "milestone" - irreversible story beats worth logging
 
-KEY NAMING RULES (follow strictly):
-- Physical status: status.condition (e.g. "unconscious"), status.form
-- Item possession: inventory.<item_name> = true/false (e.g. inventory.golden_key = true)
-- Location of entity: location.current = "<place>" (e.g. location.current = "The Vault")
-- State of a location/object: status.door, status.locked, status.gate (applied to that entity directly)
-- Emotional state: status.emotional_state = "enraged"
-- Knowledge: knowledge.<topic> = "<what they learned>"
+ALLOWLISTED ATTRIBUTE KEYS ONLY (max {MAX_ATTRIBUTE_CHANGES_PER_TURN} attribute changes total):
+- status.mood OR status.emotional_state - coarse mood label (e.g. "hostile", "calm", "enraged")
+- status.condition - combat/physical condition (e.g. "unconscious", "bleeding")
+- status.form - transformation label if explicit
+- location.current - concrete place name ONLY (e.g. "Training hall", "City gate") - never "same location as X"
+- inventory.<item_id> - true/false when possession clearly changes
+- knowledge.<topic> - short fact learned this turn
+- technique.<technique_id>.level - integer skill level when explicitly stated
 
-SECONDARY EFFECTS:
-If a character locks a door or triggers a trap, you MUST extract changes for the location/object entity as well as the character.
+DO NOT extract micro-narration: posture, jaw, neck, hands, eyes, weapon grip, tension, or similar prose detail.
+DO NOT invent entity names not in the message. Use names exactly as spoken in the text.
+If nothing durable changed, return {{"changes": []}}.
 
+Prefer 0-2 attribute changes on banter turns. Use relations for social shifts when appropriate.
+{roster_line}
 Known Schema:
 {schema_info}
 
 Message: {message}
 
-Return JSON object with a single key "changes" containing a list of changes:
+Return JSON object with a single key "changes":
 {{
   "changes": [
-    {{"type": "attribute", "entity": "Cyrus", "attribute": "status.emotional_state", "old_value": "calm", "new_value": "enraged", "confidence": 1.0}},
-    {{"type": "relation", "subject": "Lyra", "predicate": "stole_from", "object": "Cyrus", "strength": 1.0, "valence": "negative", "confidence": 0.9}},
-    {{"type": "milestone", "content": "Discovered the hidden entrance to the catacombs", "confidence": 1.0}}
+    {{"type": "attribute", "entity": "TargetNPC", "attribute": "status.mood", "old_value": "calm", "new_value": "hostile", "confidence": 0.9}},
+    {{"type": "relation", "subject": "TargetNPC", "predicate": "hostile_toward", "object": "Player", "strength": 0.8, "valence": "negative", "confidence": 0.85}},
+    {{"type": "milestone", "content": "TargetNPC swore an oath to Player", "confidence": 0.9}}
   ]
 }}"""
 
@@ -372,6 +406,17 @@ def _firewall_blocks(name: str, allowed: Optional[set]) -> bool:
     return True
 
 
+def _milestone_outside_dm_roster(content: str, dm_firewall: Optional[set]) -> bool:
+    if dm_firewall is None:
+        return False
+    import re
+
+    for token in re.findall(r"[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?", str(content or "")):
+        if _firewall_blocks(token, dm_firewall):
+            return True
+    return False
+
+
 def execute_analyst_pipeline(
     message: str,
     context: Dict[str, Any],
@@ -406,19 +451,21 @@ def execute_analyst_pipeline(
             db_state[name] = bulk_attrs.get(eid, {})
             
     clf_fn = classifier_ask_fn or ask_fn
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-        future_class = executor.submit(run_classifier, message, brief_ctx, clf_fn)
-        future_ext = executor.submit(run_extractor, message, json.dumps(db_state), ask_fn)
-        
-        classification = future_class.result()
-        if not classification.get("state_relevant", False) and classification.get("confidence", 0.0) >= 0.85:
-            return {
-                "status": "skipped",
-                "reason": "Classifier determined no state change.",
-                "classification": classification,
-            }
-            
-        extractions = future_ext.result()
+    classification = run_classifier(message, brief_ctx, clf_fn)
+    skip_conf = 0.70 if dm_firewall is not None else 0.85
+    if not classification.get("state_relevant", False) and classification.get("confidence", 0.0) >= skip_conf:
+        return {
+            "status": "skipped",
+            "reason": "Classifier determined no state change.",
+            "classification": classification,
+        }
+
+    extractions = run_extractor(
+        message,
+        json.dumps(db_state),
+        ask_fn,
+        roster=chars if dm_firewall is not None else None,
+    )
         
     if not extractions:
         return {"status": "no_extractions", "classification": classification}
@@ -434,6 +481,11 @@ def execute_analyst_pipeline(
         if ext_type == "milestone":
             content = ext.get("content")
             if not content: return None
+            if dm_firewall is not None and _milestone_outside_dm_roster(content, dm_firewall):
+                ext["committed"] = False
+                ext["flag"] = "firewalled"
+                results.append(ext)
+                return None
             if confidence >= 0.60:
                 if persist_changes and session_id:
                     log_event(
@@ -526,6 +578,18 @@ def execute_analyst_pipeline(
             new_val = ext.get("new_value")
             
             if not entity_name or not attribute:
+                return None
+
+            if not is_allowed_analyst_attribute(attribute):
+                ext["committed"] = False
+                ext["flag"] = "disallowed_key"
+                results.append(ext)
+                return None
+
+            if str(attribute).startswith("location.") and not is_location_value_sane(new_val):
+                ext["committed"] = False
+                ext["flag"] = "invalid_location"
+                results.append(ext)
                 return None
                 
             eid = resolve_entity(entity_name, char_entities) or get_entity_id_by_name(entity_name)

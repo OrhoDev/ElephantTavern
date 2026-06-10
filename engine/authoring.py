@@ -123,6 +123,91 @@ def character_example_dialogue_for_prompt(
     return expanded
 
 
+def character_voice_cues_for_intent(
+    character: Dict[str, Any],
+    *,
+    user: str = "",
+    world: str = "",
+) -> str:
+    """
+    Non-quotable voice hints for the intent/planning stage.
+    Full example lines belong in the narrator's <voice_reference> block only.
+    """
+    cues: List[str] = []
+    speech = expand_dialogue_placeholders(
+        str(character.get("speech_style") or "").strip(),
+        user=user,
+        character_name=str(character.get("name") or ""),
+        world=world,
+    )
+    if speech:
+        cues.append(f"Speech style: {speech[:220]}")
+    has_examples = any(
+        str(character.get(k) or "").strip()
+        for k in ("mes_example", "example_dialogue", "dialogue_templates")
+    )
+    if has_examples:
+        cues.append(
+            "Use beat notes to steer the narrator; card examples are for the narrator only."
+        )
+    return " ".join(cues).strip()
+
+
+def build_npc_voice_reference_block(
+    npc_characters: List[Dict[str, Any]],
+    *,
+    user: str = "",
+    world: str = "",
+    max_chars_per_npc: int = 900,
+) -> str:
+    """
+    Narrator-facing voice guide from card examples. Style reference only — not a script.
+    """
+    if not npc_characters:
+        return ""
+    sections: List[str] = []
+    for npc in npc_characters:
+        if not isinstance(npc, dict):
+            continue
+        name = str(npc.get("name") or "").strip()
+        if not name:
+            continue
+        ex = character_example_dialogue_for_prompt(
+            npc,
+            user=user,
+            world=world,
+            max_chars=max_chars_per_npc,
+        )
+        speech = expand_dialogue_placeholders(
+            str(npc.get("speech_style") or "").strip(),
+            user=user,
+            character_name=name,
+            world=world,
+        )
+        chunk_lines = [f"## {name}"]
+        if speech:
+            chunk_lines.append(f"**Speech style:** {speech[:240]}")
+        if ex:
+            chunk_lines.append(
+                "**Example dialogue (voice guide — match tone and rhythm; write NEW lines for this scene):**\n"
+                f"{ex}"
+            )
+        elif speech:
+            chunk_lines.append("**Note:** No card examples on file; follow speech style and psychology.")
+        else:
+            continue
+        sections.append("\n".join(chunk_lines))
+    if not sections:
+        return ""
+    header = (
+        "<voice_reference>\n"
+        "Use these samples to match how each NPC *sounds* — vocabulary, rhythm, attitude.\n"
+        "They are NOT a teleprompter: write fresh dialogue that fits the current <user_action>.\n"
+        "Never copy example lines verbatim.\n\n"
+    )
+    return header + "\n\n".join(sections) + "\n</voice_reference>\n\n"
+
+
 def parse_lines(text: str) -> List[str]:
     return [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
 

@@ -1,0 +1,82 @@
+{
+  "format_version": 1,
+  "source_mtime": 1781133644.2091827,
+  "entries": [
+    {
+      "id": "world:section:t1_lore_0::a42798df8c",
+      "title": "T1 Lore 0",
+      "keys": [],
+      "content": "t1: Maki drew her weapon on Joh",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 190,
+      "group": "",
+      "source": "world:section:t1_lore_0"
+    },
+    {
+      "id": "world:section:t1_lore_1::98315a3271",
+      "title": "T1 Lore 1",
+      "keys": [],
+      "content": "t1: Maki hostile toward Joh Persona",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 190,
+      "group": "",
+      "source": "world:section:t1_lore_1"
+    },
+    {
+      "id": "world:section:t2_lore_2::5fb8b7a4c4",
+      "title": "T2 Lore 2",
+      "keys": [],
+      "content": "t2: Maki drew her weapon on Joh",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 190,
+      "group": "",
+      "source": "world:section:t2_lore_2"
+    },
+    {
+      "id": "world:section:t2_lore_3::e3a0ede9dc",
+      "title": "T2 Lore 3",
+      "keys": [],
+      "content": "t2: Maki hostile toward Joh Persona",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 190,
+      "group": "",
+      "source": "world:section:t2_lore_3"
+    }
+  ],
+  "chunks": [
+    {
+      "chunk_id": "world:section:t1_lore_0::a42798df8c#0",
+      "parent_entry_id": "world:section:t1_lore_0::a42798df8c",
+      "text": "t1: Maki drew her weapon on Joh",
+      "token_count": 7
+    },
+    {
+      "chunk_id": "world:section:t1_lore_1::98315a3271#0",
+      "parent_entry_id": "world:section:t1_lore_1::98315a3271",
+      "text": "t1: Maki hostile toward Joh Persona",
+      "token_count": 8
+    },
+    {
+      "chunk_id": "world:section:t2_lore_2::5fb8b7a4c4#0",
+      "parent_entry_id": "world:section:t2_lore_2::5fb8b7a4c4",
+      "text": "t2: Maki drew her weapon on Joh",
+      "token_count": 7
+    },
+    {
+      "chunk_id": "world:section:t2_lore_3::e3a0ede9dc#0",
+      "parent_entry_id": "world:section:t2_lore_3::e3a0ede9dc",
+      "text": "t2: Maki hostile toward Joh Persona",
+      "token_count": 8
+    }
+  ],
+  "adjacency": {
+    "world:section:t1_lore_0::a42798df8c": [],
+    "world:section:t1_lore_1::98315a3271": [],
+    "world:section:t2_lore_2::5fb8b7a4c4": [],
+    "world:section:t2_lore_3::e3a0ede9dc": []
+  }
+}

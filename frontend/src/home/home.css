@@ -570,6 +570,13 @@
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   }
 
+  .et-home-session-menu__panel--fixed {
+      position: fixed;
+      top: auto;
+      right: auto;
+      z-index: 10050;
+  }
+
   .et-home-session-menu__item {
       display: block;
       width: 100%;

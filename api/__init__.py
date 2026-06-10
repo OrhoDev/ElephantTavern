@@ -66,7 +66,9 @@ from api.init_runtime import (
     _play_world_id,
     _resolve_runtime_character_token,
     _world_label_for_session,
+    finalize_character_dm_roster,
     sanitize_characters_for_client,
+    tag_session_roster,
     sanitize_turn_log_for_client,
 )
 from engine import authoring as world_authoring
@@ -1105,30 +1107,6 @@ def init_game(req: InitRequest):
             npc_character=target_seed,
         )
 
-    target_seed = None
-    if is_character_dm:
-        target_char_id = str(req.target_character_id or "").strip().lower()
-        if not target_char_id:
-            raise HTTPException(status_code=400, detail="target_character_id is required for character_dm")
-        source_world = str(req.target_world_id or req.world or "standalone").strip().lower() or "standalone"
-        try:
-            from engine.studio.library_manager import load_character
-
-            target_seed = load_character(source_world, target_char_id) or load_character("standalone", target_char_id)
-        except Exception:
-            target_seed = None
-        if target_seed is None:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Target character '{target_char_id}' not found (world='{source_world}')",
-            )
-        _inject_runtime_npc_character(
-            state=state,
-            active_chars=active_chars,
-            npc_id=target_char_id,
-            npc_character=target_seed,
-        )
-
     _ensure_runtime_user_character(
         state=state,
         active_chars=active_chars,
@@ -1173,7 +1151,7 @@ def init_game(req: InitRequest):
     if is_character_dm:
         systems.setdefault("inventory", False)
         systems.setdefault("techniques", False)
-        systems.setdefault("npc_intent", False)
+        systems.setdefault("npc_intent", True)
         systems.setdefault("rules_validation", False)
         systems.setdefault("analyst", True)
         systems.setdefault("memory", True)
@@ -1190,6 +1168,19 @@ def init_game(req: InitRequest):
         systems.setdefault("referenced_entities_semantic", True)
 
     rp_style = _normalize_rp_style(req.rp_style)
+    persona_for_roster = str(req.persona_id or "").strip()
+    active_chars = tag_session_roster(
+        active_chars,
+        str(req.user_character or ""),
+        persona_for_roster,
+    )
+    if is_character_dm:
+        active_chars = finalize_character_dm_roster(
+            active_chars,
+            user_character_id=str(req.user_character or ""),
+            persona_id=persona_for_roster,
+            target_char_id=target_char_id,
+        )
     GAME_SESSION["context"] = create_context(
         state_manager=state,
         characters=active_chars,
@@ -1213,15 +1204,8 @@ def init_game(req: InitRequest):
         GAME_SESSION["context"]["target_character_name"] = target_name
         GAME_SESSION["context"]["target_world_id"] = source_world_id
         GAME_SESSION["context"]["sandbox_world_id"] = sandbox_world_id
+        GAME_SESSION["context"]["memory_isolated"] = True
         GAME_SESSION["context"]["world_state"] = ""
-        try:
-            roster_names = [str((c or {}).get("name") or (c or {}).get("character_id") or "?") for c in active_chars]
-            print(
-                f"[character_dm] sandbox={sandbox_world_id!r} target={target_char_id!r} "
-                f"source_world={source_world_id!r} active_chars={roster_names}"
-            )
-        except Exception:
-            pass
 
     if req.persona_id:
         from engine.studio.library_manager import find_persona_by_id
@@ -1258,15 +1242,13 @@ def init_game(req: InitRequest):
         )
         GAME_SESSION["context"]["world_state"] = ""
     if is_character_dm:
-        GAME_SESSION["context"]["chat_mode"] = "character_dm"
-        GAME_SESSION["context"]["target_character_id"] = target_char_id
-        GAME_SESSION["context"]["target_world_id"] = str(req.target_world_id or req.world or "standalone").strip().lower()
-        GAME_SESSION["context"]["memory_isolated"] = True
         try:
-            roster_names = [str((c or {}).get("name") or (c or {}).get("character_id") or "?") for c in active_chars]
+            roster_names = [
+                str((c or {}).get("name") or (c or {}).get("character_id") or "?") for c in active_chars
+            ]
             print(
-                f"[character_dm] user={req.user_character!r} target={GAME_SESSION['context']['target_character_id']!r} "
-                f"active_chars={roster_names}"
+                f"[character_dm] user={req.user_character!r} target={target_char_id!r} "
+                f"sandbox={sandbox_world_id!r} roster={roster_names}"
             )
         except Exception:
             pass
@@ -1357,9 +1339,12 @@ def init_game(req: InitRequest):
             print(f"[API] init autosave: {ex}")
 
     play_world = _play_world_id(GAME_SESSION.get("context") or {})
+    ctx_after_init = GAME_SESSION.get("context") or {}
     GAME_SESSION["context"]["characters"] = sanitize_characters_for_client(
         GAME_SESSION["context"].get("characters") or active_chars,
         play_world,
+        user_character=str(req.user_character or ""),
+        persona_id=str(req.persona_id or ctx_after_init.get("persona_id") or ""),
     )
     client_chars = GAME_SESSION["context"]["characters"]
 
@@ -1386,10 +1371,12 @@ def init_game(req: InitRequest):
             "user_character_label": str(
                 GAME_SESSION["context"].get("user_character_label") or ""
             ).strip(),
+            "persona_id": str(GAME_SESSION["context"].get("persona_id") or req.persona_id or "").strip() or None,
         },
         "user_character_label": str(
             GAME_SESSION["context"].get("user_character_label") or ""
         ).strip(),
+        "persona_id": str(GAME_SESSION["context"].get("persona_id") or req.persona_id or "").strip() or None,
         "bootstrap_turn": (
             {
                 "turn": 0,
@@ -2190,7 +2177,12 @@ def patch_character_state(body: CharacterPatchBody):
 
     return {
         "status": "patched",
-        "characters": ctx["characters"],
+        "characters": sanitize_characters_for_client(
+            ctx.get("characters") or [],
+            _play_world_id(ctx),
+            user_character=str(ctx.get("user_character") or ""),
+            persona_id=str(ctx.get("persona_id") or ""),
+        ),
         "world_state": ctx.get("world_state") or "",
     }
 
@@ -2256,6 +2248,8 @@ def _enrich_turn_payload(payload: Dict[str, Any], sid: Optional[str] = None) -> 
         payload["characters"] = sanitize_characters_for_client(
             payload.get("characters") or [],
             _play_world_id(ctx),
+            user_character=str(ctx.get("user_character") or ""),
+            persona_id=str(ctx.get("persona_id") or ""),
         )
     if sid:
         payload["session_id"] = sid
@@ -2840,6 +2834,12 @@ def load_game(req: LoadRequest):
         context["sandbox_world_id"] = wn
     if is_dm:
         context["memory_isolated"] = True
+        _dm_systems = context.setdefault("systems", {})
+        # Older Character DM sessions defaulted npc_intent off; re-enable planning loop.
+        if _dm_systems.get("npc_intent") is False:
+            _dm_systems["npc_intent"] = True
+        _dm_systems.setdefault("analyst", True)
+        _dm_systems.setdefault("memory", True)
     if "persona_id" in ctx_data:
         context["persona_id"] = ctx_data.get("persona_id")
     if "standalone" in ctx_data:
@@ -2916,6 +2916,8 @@ def load_game(req: LoadRequest):
     context["characters"] = sanitize_characters_for_client(
         context.get("characters") or [],
         play_world,
+        user_character=str(context.get("user_character") or ""),
+        persona_id=str(context.get("persona_id") or ""),
     )
 
     GAME_SESSION["context"] = context
@@ -2931,9 +2933,14 @@ def load_game(req: LoadRequest):
 
     client_turn_log = sanitize_turn_log_for_client(GAME_SESSION["turn_log"], play_world)
 
+    persona_id_loaded = str(context.get("persona_id") or meta.get("persona_id") or "").strip()
+    if persona_id_loaded:
+        meta = {**meta, "persona_id": persona_id_loaded}
+
     return {
         "status": "loaded",
         "metadata": meta,
+        "persona_id": persona_id_loaded or None,
         "user_character_label": str(context.get("user_character_label") or "").strip(),
         "characters": context["characters"],
         "scene": context["scene"],
@@ -2999,11 +3006,15 @@ def _timeline_apply_to_active(max_turn: int) -> Dict[str, Any]:
     ok, err = validate_rewind_target(raw_log, max_turn)
     if not ok:
         raise HTTPException(status_code=400, detail=err)
-    anchor = find_anchor_entry(raw_log, max_turn)
-    if not anchor:
-        raise HTTPException(status_code=400, detail=f"Turn {max_turn} not found.")
-    snap = post_turn_snapshot_from_entry(anchor)
-    truncated = truncate_turn_log(raw_log, max_turn)
+    if max_turn == 0:
+        truncated = []
+        snap = None
+    else:
+        anchor = find_anchor_entry(raw_log, max_turn)
+        if not anchor:
+            raise HTTPException(status_code=400, detail=f"Turn {max_turn} not found.")
+        snap = post_turn_snapshot_from_entry(anchor)
+        truncated = truncate_turn_log(raw_log, max_turn)
     live = GAME_SESSION["context"]
     merged = _merge_snapshot_into_context(live, snap, truncated)
     merged["turn_count"] = int(max_turn)

@@ -1,7 +1,5 @@
 import GhostButton from '../components/ui/GhostButton';
 import { Icons } from '../components/ui/Icons';
-import JsonPasteImport from './components/JsonPasteImport';
-import { entriesObjectFromJson, postCharactersImport } from './utils/jsonBulk';
 
 export default function StudioSidebar({
     section,
@@ -19,10 +17,7 @@ export default function StudioSidebar({
     onNewTechnique,
     onNewItem,
     onNewTrack,
-    apiBase,
-    onCharactersImported,
 }) {
-    const base = (apiBase || '').replace(/\/$/, '');
     const sortedChars = [...(characters || [])].sort((a, b) =>
         String(b.last_modified || '').localeCompare(String(a.last_modified || '')),
     );
@@ -45,22 +40,6 @@ export default function StudioSidebar({
                             <span>Persona</span>
                         </GhostButton>
                     </div>
-                    {base ? (
-                        <div className="et-studio-sidebar__json">
-                            <JsonPasteImport
-                                panelTitle="characters.json"
-                                hint="Object map of char id to character data. Skips existing library entries."
-                                placeholder={'{\n  "gojo": {\n    "name": "Gojo",\n    "description": "..."\n  }\n}'}
-                                applyLabel="Import"
-                                rows={6}
-                                onApply={async (parsed) => {
-                                    const entries = entriesObjectFromJson(parsed);
-                                    await postCharactersImport(base, entries);
-                                    onCharactersImported?.();
-                                }}
-                            />
-                        </div>
-                    ) : null}
                 </div>
                 <div className="et-studio-sidebar__group">
                     <span className="et-studio-sidebar__group-label">World &amp; library</span>

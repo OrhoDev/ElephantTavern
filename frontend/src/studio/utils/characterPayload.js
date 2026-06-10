@@ -1,0 +1,122 @@
+/** Relationship map ↔ editor triples. */
+export function relationshipTriplesFromJson(parsed) {
+    if (Array.isArray(parsed?.relationship_triples) && parsed.relationship_triples.length) {
+        return parsed.relationship_triples.map((t) => ({
+            predicate: String(t?.predicate || ''),
+            object: String(t?.object || ''),
+        }));
+    }
+    const rels = parsed?.state?.relationships;
+    if (rels && typeof rels === 'object' && !Array.isArray(rels)) {
+        return Object.entries(rels).map(([object, predicate]) => ({
+            predicate: String(predicate || ''),
+            object: String(object || ''),
+        }));
+    }
+    return [];
+}
+
+/** Apply a DATA_GUIDE-shaped character object onto editor form state. */
+export function mergeParsedIntoCharForm(parsed, prev = {}) {
+    const p = parsed && typeof parsed === 'object' ? parsed : {};
+    const list = (key) => (Array.isArray(p[key]) ? [...p[key]] : (prev[key] || []));
+    return {
+        ...prev,
+        type: p.type || prev.type || 'character',
+        name: p.name != null ? String(p.name) : (prev.name || ''),
+        personality: p.personality != null ? String(p.personality) : (prev.personality || ''),
+        psychology_and_rp: p.psychology_and_rp != null
+            ? String(p.psychology_and_rp)
+            : (prev.psychology_and_rp || ''),
+        speech_style: p.speech_style != null ? String(p.speech_style) : (prev.speech_style || ''),
+        appearance: p.appearance != null ? String(p.appearance) : (prev.appearance || ''),
+        background: p.background != null
+            ? String(p.background)
+            : (p.appearance != null ? String(p.appearance) : (prev.background || '')),
+        combat_behavior: p.combat_behavior != null
+            ? String(p.combat_behavior)
+            : (prev.combat_behavior || ''),
+        first_message: p.first_message != null ? String(p.first_message) : (prev.first_message || ''),
+        mes_example: p.mes_example != null
+            ? String(p.mes_example)
+            : (p.example_dialogue != null ? String(p.example_dialogue) : (prev.mes_example || '')),
+        portrait: p.portrait != null ? p.portrait : prev.portrait,
+        world_fields: p.world_fields && typeof p.world_fields === 'object'
+            ? p.world_fields
+            : (prev.world_fields || {}),
+        base_techniques: list('base_techniques'),
+        goals: list('goals'),
+        enemies: list('enemies'),
+        inventory: list('inventory'),
+        relationship_triples: relationshipTriplesFromJson(p).length
+            ? relationshipTriplesFromJson(p)
+            : (prev.relationship_triples || []),
+        state: p.state && typeof p.state === 'object' ? { ...p.state } : prev.state,
+        _base: prev._base,
+    };
+}
+
+/** Serialize editor state → engine character JSON (DATA_GUIDE fields). */
+export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
+    const c = char && typeof char === 'object' ? char : {};
+    const base = c._base && typeof c._base === 'object' ? { ...c._base } : {};
+    const relMap = Object.fromEntries(
+        (c.relationship_triples || [])
+            .filter((t) => t?.predicate && t?.object)
+            .map((t) => [t.object, t.predicate]),
+    );
+    const baseState = base.state && typeof base.state === 'object' ? { ...base.state } : {};
+    const charState = c.state && typeof c.state === 'object' ? { ...c.state } : {};
+    const appearance = String(c.appearance || c.background || '').trim() || 'Not specified.';
+    const personality = String(c.personality || '').trim() || 'Not specified.';
+    const psychology = String(c.psychology_and_rp || c.personality || '').trim() || 'Not specified.';
+
+    const body = {
+        ...base,
+        type: isPersona ? 'persona' : (c.type || base.type || 'character'),
+        name: String(c.name || '').trim(),
+        appearance,
+        personality,
+        psychology_and_rp: psychology,
+        speech_style: String(c.speech_style || '').trim() || 'Natural speech.',
+        combat_behavior: String(c.combat_behavior || base.combat_behavior || '').trim() || undefined,
+        portrait: c.portrait || base.portrait,
+        base_techniques: Array.isArray(c.base_techniques) ? c.base_techniques : [],
+        goals: Array.isArray(c.goals) ? c.goals : [],
+        enemies: Array.isArray(c.enemies) ? c.enemies : [],
+        inventory: Array.isArray(c.inventory) ? c.inventory : [],
+        first_message: String(c.first_message || '').trim() || undefined,
+        mes_example: c.mes_example || undefined,
+        example_dialogue: c.mes_example || undefined,
+        background: String(c.background || '').trim() || undefined,
+        world_fields:
+            c.world_fields && Object.keys(c.world_fields).length
+                ? c.world_fields
+                : base.world_fields,
+        relationship_triples: (c.relationship_triples || []).filter((t) => t?.predicate && t?.object),
+        state: {
+            ...baseState,
+            ...charState,
+            form: charState.form || baseState.form || 'base',
+            relationships: Object.keys(relMap).length
+                ? relMap
+                : (charState.relationships || baseState.relationships || {}),
+        },
+        import_review_recommended: false,
+    };
+
+    if (!body.base_techniques) body.base_techniques = [];
+    delete body._base;
+
+    if (isPersona) {
+        delete body.world_fields;
+        delete body.base_techniques;
+        delete body.unlocked_techniques;
+        delete body.goals;
+        delete body.enemies;
+        delete body.inventory;
+        delete body.combat_behavior;
+    }
+
+    return body;
+}

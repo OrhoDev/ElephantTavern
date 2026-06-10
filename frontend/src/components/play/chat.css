@@ -1173,6 +1173,29 @@
       line-height: 1.2;
   }
 
+  .rt-play-msg__head-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.2rem;
+      flex-shrink: 0;
+  }
+
+  .et-msg-bubble-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.1rem;
+  }
+
+  .et-msg-bubble-actions__btn {
+      opacity: 0.38;
+      transition: opacity 0.12s ease;
+  }
+
+  .et-msg-bubble-actions__btn:hover:not(:disabled),
+  .et-msg-bubble-actions__btn:focus-visible {
+      opacity: 1;
+  }
+
   .et-turn-timeline-actions {
       display: inline-flex;
       flex: 0 0 auto;
@@ -1181,10 +1204,12 @@
   }
 
   .et-turn-timeline-actions__btn {
-      opacity: 0.72;
+      opacity: 0.38;
+      transition: opacity 0.12s ease;
   }
 
-  .et-turn-timeline-actions__btn:hover:not(:disabled) {
+  .et-turn-timeline-actions__btn:hover:not(:disabled),
+  .et-turn-timeline-actions__btn:focus-visible {
       opacity: 1;
   }
 

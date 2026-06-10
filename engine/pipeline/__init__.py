@@ -8,6 +8,7 @@ from datetime import datetime
 from engine.context import (add_to_pinned, add_to_history,
                          build_prompt, build_decision_prompt,
                          format_npc_decisions_for_narrator, get_active_character,
+                         normalize_intent_plan,
                          character_matches_user_token,
                          save_session, load_session, unpin, SYSTEM_PROMPTS,
                          _detect_tier, _update_seen_techniques, compile_system_prompt,
@@ -72,7 +73,10 @@ def _is_fast_path_eligible(message: str) -> tuple[bool, str]:
 
 # --- Stage skip predicates ---
 
-def _should_skip_analyst(diagnostics: Dict[str, Any]) -> tuple[bool, str]:
+def _should_skip_analyst(
+    diagnostics: Dict[str, Any],
+    context: Optional[Dict[str, Any]] = None,
+) -> tuple[bool, str]:
     clf = diagnostics.get("classifier")
     if not clf:
         return False, "no_classifier_result"
@@ -107,14 +111,13 @@ def _should_skip_intent(tc: "TurnContextState") -> tuple[bool, str]:
     - No NPCs are present in the scene, OR
     - The RP style is social/slice-of-life (tactical decisions add little value)
     """
-    from engine.context import character_matches_user_token
+    from engine.context import is_session_player
     systems = tc.context.get("systems") or {}
     if systems.get("npc_intent") is False:
         return True, "systems_npc_intent_off"
-    ut = tc.context.get("user_character") or ""
     npcs = [
         c for c in (tc.context.get("characters") or [])
-        if not character_matches_user_token(c, ut)
+        if not is_session_player(c, tc.context)
     ]
     if not npcs:
         return True, "no_active_npcs"
@@ -508,17 +511,21 @@ class TurnPipeline:
                 routing_config=tc.routing_config,
                 **router_kw,
             )
-            tc.turn_p_tokens += p; tc.turn_c_tokens += c
+            tc.turn_p_tokens += p
+            tc.turn_c_tokens += c
             tc.npc_decisions_raw = raw
-            
+
             try:
                 parsed = clean_json_output(raw)
-                if not parsed: raise ValueError()
+                if not parsed:
+                    raise ValueError("empty intent json")
+                normalize_intent_plan(parsed)
                 tc.parsed_decisions = parsed
                 tc.npc_decisions = format_npc_decisions_for_narrator(parsed)
-                
+
                 for npc_name, decision in parsed.items():
-                    if npc_name == "environment_event": continue
+                    if npc_name == "environment_event":
+                        continue
                     npc_char = get_active_character(tc.context, npc_name)
                     if npc_char and "action" in decision:
                         npc_is_combat, npc_tech = is_combat_move(decision["action"], tc.context)
@@ -527,9 +534,10 @@ class TurnPipeline:
                             npc_char["state"]["stats"]["energy"] -= cost
                             if cd > 0:
                                 npc_char["state"]["cooldowns"][npc_tech] = cd
-            except:
+            except Exception:
                 tc.turn_events.append({"type": "system", "text": "SYSTEM WARNING: Decision Engine malformed. Defaulting to passive."})
                 tc.npc_decisions = "NPCs hold their positions and observe."
+
         
         tc.diagnostics["npc_decisions_raw"] = tc.npc_decisions_raw
         tc.diagnostics["npc_decisions_parsed"] = tc.parsed_decisions
@@ -774,7 +782,7 @@ class TurnPipeline:
         is_character_dm = str(tc.context.get("chat_mode") or "").lower() == "character_dm"
         run_sandbox_only_analyst = mem_isolated and is_character_dm
 
-        skip_analyst, analyst_reason = _should_skip_analyst(tc.diagnostics)
+        skip_analyst, analyst_reason = _should_skip_analyst(tc.diagnostics, tc.context)
         if systems.get("analyst") is False:
             skip_analyst, analyst_reason = True, "systems_analyst_off"
         tc.diagnostics["analyst_skip"] = {"skipped": skip_analyst, "reason": analyst_reason}

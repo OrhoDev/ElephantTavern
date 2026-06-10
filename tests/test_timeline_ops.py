@@ -27,6 +27,11 @@ def test_validate_rewind_target():
     ok2, err = validate_rewind_target(log, 5)
     assert not ok2
     assert "does not exist" in err
+    ok0, _ = validate_rewind_target(log, 0)
+    assert ok0
+    ok_empty, err_empty = validate_rewind_target([], 0)
+    assert not ok_empty
+    assert err_empty
 
 
 def test_rebuild_history():

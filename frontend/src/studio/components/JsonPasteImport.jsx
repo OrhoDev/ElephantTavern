@@ -3,6 +3,7 @@ import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
 import { Icons } from '../../components/ui/Icons';
 
+/** Compact inline JSON paste (world editor, schema, sidebar, etc.). */
 export default function JsonPasteImport({
     label = 'JSON',
     panelTitle,

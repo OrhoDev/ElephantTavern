@@ -1,18 +1,53 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import GhostButton from '../components/ui/GhostButton';
+
+const PANEL_MIN_WIDTH = 152;
+const PANEL_VIEWPORT_MARGIN = 8;
 
 function SessionOverflowMenu({ disabled, onOpenChange, onRename, onExport, onDelete }) {
     const [open, setOpen] = useState(false);
+    const [panelPos, setPanelPos] = useState(null);
     const rootRef = useRef(null);
+    const triggerRef = useRef(null);
+    const panelRef = useRef(null);
+
+    const updatePanelPos = useCallback(() => {
+        const el = triggerRef.current;
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const gap = 4;
+        let left = rect.right - PANEL_MIN_WIDTH;
+        const maxLeft = window.innerWidth - PANEL_MIN_WIDTH - PANEL_VIEWPORT_MARGIN;
+        left = Math.min(Math.max(left, PANEL_VIEWPORT_MARGIN), maxLeft);
+        setPanelPos({ top: rect.bottom + gap, left });
+    }, []);
 
     useEffect(() => {
         onOpenChange?.(open);
     }, [open, onOpenChange]);
 
     useEffect(() => {
+        if (!open) {
+            setPanelPos(null);
+            return;
+        }
+        updatePanelPos();
+        window.addEventListener('resize', updatePanelPos);
+        window.addEventListener('scroll', updatePanelPos, true);
+        return () => {
+            window.removeEventListener('resize', updatePanelPos);
+            window.removeEventListener('scroll', updatePanelPos, true);
+        };
+    }, [open, updatePanelPos]);
+
+    useEffect(() => {
         if (!open) return;
         const onDoc = (e) => {
-            if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false);
+            const t = e.target;
+            if (rootRef.current?.contains(t)) return;
+            if (panelRef.current?.contains(t)) return;
+            setOpen(false);
         };
         document.addEventListener('mousedown', onDoc);
         return () => document.removeEventListener('mousedown', onDoc);
@@ -31,6 +66,7 @@ function SessionOverflowMenu({ disabled, onOpenChange, onRename, onExport, onDel
             onPointerDown={stopCard}
         >
             <GhostButton
+                ref={triggerRef}
                 type="button"
                 className="et-home-session-menu__trigger"
                 aria-haspopup="menu"
@@ -49,48 +85,53 @@ function SessionOverflowMenu({ disabled, onOpenChange, onRename, onExport, onDel
                 </span>
                 <span className="et-sr-only">Session options</span>
             </GhostButton>
-            {open ? (
-                <div
-                    className="et-home-session-menu__panel"
-                    role="menu"
-                    onMouseDown={stopCard}
-                    onPointerDown={stopCard}
-                >
-                    <button
-                        type="button"
-                        role="menuitem"
-                        className="et-home-session-menu__item"
-                        onClick={() => {
-                            setOpen(false);
-                            onRename?.();
-                        }}
+            {open && panelPos
+                ? createPortal(
+                    <div
+                        ref={panelRef}
+                        className="et-home-session-menu__panel et-home-session-menu__panel--fixed"
+                        role="menu"
+                        style={{ top: panelPos.top, left: panelPos.left }}
+                        onMouseDown={stopCard}
+                        onPointerDown={stopCard}
                     >
-                        Rename…
-                    </button>
-                    <button
-                        type="button"
-                        role="menuitem"
-                        className="et-home-session-menu__item"
-                        onClick={() => {
-                            setOpen(false);
-                            onExport?.();
-                        }}
-                    >
-                        Export JSON
-                    </button>
-                    <button
-                        type="button"
-                        role="menuitem"
-                        className="et-home-session-menu__item et-home-session-menu__item--danger"
-                        onClick={() => {
-                            setOpen(false);
-                            onDelete?.();
-                        }}
-                    >
-                        Delete
-                    </button>
-                </div>
-            ) : null}
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className="et-home-session-menu__item"
+                            onClick={() => {
+                                setOpen(false);
+                                onRename?.();
+                            }}
+                        >
+                            Rename…
+                        </button>
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className="et-home-session-menu__item"
+                            onClick={() => {
+                                setOpen(false);
+                                onExport?.();
+                            }}
+                        >
+                            Export JSON
+                        </button>
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className="et-home-session-menu__item et-home-session-menu__item--danger"
+                            onClick={() => {
+                                setOpen(false);
+                                onDelete?.();
+                            }}
+                        >
+                            Delete
+                        </button>
+                    </div>,
+                    document.body,
+                )
+                : null}
         </div>
     );
 }

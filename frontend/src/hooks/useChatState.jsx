@@ -88,6 +88,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
 
     const [sessionId, setSessionId] = useState(null);
     const [chatMode, setChatMode] = useState('');
+    const [targetCharacterId, setTargetCharacterId] = useState('');
     const [savedSessions, setSavedSessions] = useState([]);
     const [sessionsLoaded, setSessionsLoaded] = useState(false);
 
@@ -345,7 +346,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
 
     const loadSession = useCallback(async (sid, {
         setIsSetup, setNavActiveView, setMusicPlaybackActive, setWorldName, setUserChar, setUserCharLabel,
-        setSessionLabel, setWorldConfig, setSessionSystems, setUseInventory,
+        setPersonaId, setSessionLabel, setWorldConfig, setSessionSystems, setUseInventory,
     } = {}) => {
         setLoading(true);
         try {
@@ -380,6 +381,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                 if (data.config) setWorldConfig?.(data.config);
                 setWorldName?.(data.metadata?.world || '');
                 setChatMode(String(data.metadata?.chat_mode || '').trim());
+                setTargetCharacterId(String(data.metadata?.target_character_id || '').trim().toLowerCase());
                 setUserChar?.(data.metadata?.user_character || '');
                 setUserCharLabel?.(
                     String(
@@ -388,6 +390,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                         || '',
                     ).trim(),
                 );
+                setPersonaId?.(String(data.persona_id || data.metadata?.persona_id || '').trim());
                 setSessionLabel?.(data.metadata?.label || '');
                 const reconstructed = (data.turn_log || []).map((entry) =>
                     normalizeTurn({ ...entry, user_input: entry.user_input }),
@@ -406,7 +409,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
         worldName, userChar, setupScene, npcList, playMode,
         sessionLabel, tokenEconomyPreset, rpStyle, useInventory, sessionSystems, roster,
         setIsSetup, setSetupRoute, setNavActiveView, setMusicPlaybackActive,
-        setWorldName, setUserChar, setUserCharLabel, setSessionLabel, setWorldConfig, setInitError,
+        setWorldName, setUserChar, setUserCharLabel, setPersonaId, setSessionLabel, setWorldConfig, setInitError,
         setSessionSystems, setUseInventory,
     } = {}) => {
         if (e?.preventDefault) e.preventDefault();
@@ -500,9 +503,22 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                     : null;
                 setWorldName?.(canonWorld ?? w);
                 setChatMode(String(d.metadata?.chat_mode || overrides.chat_mode || '').trim());
-                setUserChar?.(ucRaw);
+                setTargetCharacterId(
+                    String(d.metadata?.target_character_id || overrides.target_character_id || '').trim().toLowerCase(),
+                );
+                setUserChar?.(
+                    String(d.metadata?.user_character || ucRaw || '').trim().toLowerCase(),
+                );
                 setUserCharLabel?.(
                     String(d.user_character_label || d.metadata?.user_character_label || '').trim(),
+                );
+                setPersonaId?.(
+                    String(
+                        d.persona_id
+                        || d.metadata?.persona_id
+                        || overrides.persona_id
+                        || '',
+                    ).trim(),
                 );
                 setNavActiveView?.('CHAT');
                 const playerLabel = String(
@@ -592,6 +608,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
         setEventLog([]);
         setSessionId(null);
         setChatMode('');
+        setTargetCharacterId('');
         setTurnCount(0);
         setInitError?.('');
         setSetupRoute?.('home');
@@ -905,6 +922,9 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
             if (data.metadata?.chat_mode) {
                 setChatMode(String(data.metadata.chat_mode).trim());
             }
+            if (data.metadata?.target_character_id) {
+                setTargetCharacterId(String(data.metadata.target_character_id).trim().toLowerCase());
+            }
         },
         [normalizeTurn],
     );
@@ -961,8 +981,68 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
         [loading, applyPlayPayload, refetchSessions, setInput],
     );
 
+    const deleteTurn = useCallback(
+        async (turnNo, { setNavActiveView, setIsSetup, confirm } = {}) => {
+            if (loading) return { ok: false, error: 'busy' };
+            const n = Number(turnNo);
+            if (!Number.isFinite(n) || n < 1) return { ok: false, error: 'invalid_turn' };
+            const target = n - 1;
+            const confirmed = confirm
+                ? await confirm({
+                    title: `Delete turn ${n}?`,
+                    message:
+                        target === 0
+                            ? 'Remove this turn and clear the chat.'
+                            : `Remove turn ${n} and everything after it.`,
+                    confirmText: 'Delete',
+                    danger: true,
+                })
+                : window.confirm(
+                    target === 0
+                        ? 'Delete this turn and clear the chat?'
+                        : `Delete turn ${n} and later turns?`,
+                );
+            if (!confirmed) {
+                return { ok: false, cancelled: true };
+            }
+            setLoading(true);
+            try {
+                const res = await fetch(`${API_BASE}/api/session/rewind`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ turn: target }),
+                    signal: AbortSignal.timeout(120000),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    return {
+                        ok: false,
+                        error: data.detail || data.error || `HTTP ${res.status}`,
+                    };
+                }
+                applyPlayPayload(data, data.session_id);
+                const rewindDraft = userInputFromTurnLog(data.turn_log || [], target);
+                setInput(rewindDraft);
+                if (rewindDraft) {
+                    requestAnimationFrame(() => {
+                        document.querySelector('.input-field')?.focus?.();
+                    });
+                }
+                setIsSetup?.(true);
+                setNavActiveView?.('CHAT');
+                await refetchSessions();
+                return { ok: true, rewindDraft };
+            } catch {
+                return { ok: false, error: 'network' };
+            } finally {
+                setLoading(false);
+            }
+        },
+        [loading, applyPlayPayload, refetchSessions, setInput],
+    );
+
     const branchFromTurn = useCallback(
-        async (turnNo, { setNavActiveView, setIsSetup, setSessionLabel, setWorldName, setUserChar, setUserCharLabel, setWorldConfig, confirm, prompt } = {}) => {
+        async (turnNo, { setNavActiveView, setIsSetup, setSessionLabel, setWorldName, setUserChar, setUserCharLabel, setPersonaId, setWorldConfig, confirm, prompt } = {}) => {
             if (loading) return { ok: false, error: 'busy' };
             const n = Number(turnNo);
             if (!Number.isFinite(n) || n < 1) return { ok: false, error: 'invalid_turn' };
@@ -1010,6 +1090,8 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                 setUserCharLabel?.(
                     String(data.user_character_label || data.metadata?.user_character_label || '').trim(),
                 );
+                setPersonaId?.(String(data.persona_id || data.metadata?.persona_id || '').trim());
+                setTargetCharacterId(String(data.metadata?.target_character_id || '').trim().toLowerCase());
                 setSessionLabel?.(data.label || data.metadata?.label || '');
                 setIsSetup?.(true);
                 setNavActiveView?.('CHAT');
@@ -1040,6 +1122,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
         globalInventory,
         sessionId,
         chatMode,
+        targetCharacterId,
         savedSessions,
         sessionsLoaded,
         draftBusyTurnIdx,
@@ -1082,6 +1165,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
         importSession,
         syncProgression,
         rewindToTurn,
+        deleteTurn,
         branchFromTurn,
 
         normalizeTurn,

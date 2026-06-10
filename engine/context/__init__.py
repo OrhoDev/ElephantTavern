@@ -40,6 +40,7 @@ from engine.inventory import (
 )
 
 from engine.agenda_manager import get_active_agendas
+from engine.analyst_attributes import filter_attributes_for_prompt
 from engine.message_format import MESSAGE_FORMAT_PROMPT_BLOCK, format_user_action_for_prompt
 from engine.context.chrono import (
     advance_chrono,
@@ -164,7 +165,7 @@ You MUST respond using this exact XML schema and no additional wrapper text:
 <analysis>
 - Intent: (what the player aimed to do)
 - Abilities/techniques involved: (none, or names from context only)
-- NPC beat plan: (who does or says what - must follow <resolved_npc_actions> when present)
+- NPC beat plan: (who does what physically — follow <resolved_npc_actions> for blocking; you write all dialogue)
 </analysis>
 
 <narration>
@@ -730,6 +731,8 @@ def _char_to_narrator_block(
         else "suppressed (inventory system disabled)"
     )
 
+    is_npc_profile = not is_session_player(character, ctx)
+
     if turn_count == 0 and not force_pruned:
         # --- Init-turn character profile ---
         lines = [f"## {character['name']}{extra}"]
@@ -756,7 +759,7 @@ def _char_to_narrator_block(
             lines.append(f"**Base Techniques:** {base_techniques}")
         if unlocked_techniques != 'none':
             lines.append(f"**Unlocked Techniques:** {unlocked_techniques}")
-        if example_block_full:
+        if example_block_full and not is_npc_profile:
             lines.append(example_block_full)
         return "\n".join(lines)
     else:
@@ -795,10 +798,11 @@ def _char_to_narrator_block(
             if len(psych) > 420:
                 psych = psych[:417].rstrip() + "…"
             lines.append(f"**Psychology:** {psych}")
-        if use_full_example and example_block_full:
-            lines.append(example_block_full)
-        elif example_block_pruned:
-            lines.append(example_block_pruned)
+        if not is_npc_profile:
+            if use_full_example and example_block_full:
+                lines.append(example_block_full)
+            elif example_block_pruned:
+                lines.append(example_block_pruned)
         return "\n".join(lines)
 
 
@@ -925,9 +929,28 @@ def _character_scene_stance_line(character: dict, context: dict) -> str:
     return "; ".join(bits[:4])
 
 
+def normalize_intent_plan(parsed: dict) -> dict:
+    """
+    Intent is a planner only: action + beat + target. Drop legacy dialogue keys.
+    """
+    if not isinstance(parsed, dict):
+        return parsed
+    for name, dec in parsed.items():
+        if name == "environment_event" or not isinstance(dec, dict):
+            continue
+        dec.pop("dialogue", None)
+        legacy = str(dec.pop("speech", None) or dec.pop("line", None) or "").strip()
+        beat = str(dec.get("beat") or "").strip()
+        if not beat and legacy:
+            beat = f"Communicates in character (planner note: {legacy[:200]})"
+        if beat:
+            dec["beat"] = beat
+    return parsed
+
+
 def format_npc_decisions_for_narrator(parsed: dict) -> str:
     """
-    Compact narrator-facing plan (parse JSON once in pipeline; avoid re-injecting pretty JSON).
+    Narrator-facing plan: physical action, rhetorical beat (no quoted lines), target.
     """
     if not parsed or not isinstance(parsed, dict):
         return ""
@@ -939,13 +962,13 @@ def format_npc_decisions_for_narrator(parsed: dict) -> str:
         if name == "environment_event" or not isinstance(dec, dict):
             continue
         action = str(dec.get("action") or "").strip()
-        dialogue = str(dec.get("dialogue") or "").strip()
+        beat = str(dec.get("beat") or "").strip()
         target = str(dec.get("target") or "").strip()
         parts: list[str] = []
-        if dialogue:
-            parts.append(f'SAY "{dialogue}"')
         if action:
             parts.append(f"DO {action}")
+        if beat:
+            parts.append(f"BEAT {beat}")
         if target:
             parts.append(f"AT {target}")
         if parts:
@@ -953,11 +976,67 @@ def format_npc_decisions_for_narrator(parsed: dict) -> str:
     return "\n".join(lines)
 
 
+def _build_decision_history_block(
+    context: dict,
+    user_cn: str,
+    *,
+    max_turns: int = 3,
+    max_chars: int = 2400,
+) -> str:
+    """
+    Last few turns for the intent model (2 user + 2 narrator lines minimum when available).
+    Bounded so cheap local models stay anchored without dumping full session history.
+    """
+    hist = context.get("history") or []
+    if not hist:
+        return ""
+
+    from engine.authoring import expand_dialogue_placeholders as _expand_dp
+
+    world_nm = getattr(context.get("state_manager"), "world_name", "") or ""
+    target_nm = str(context.get("target_character_name") or "").strip()
+    max_entries = max(2, int(max_turns) * 2)
+    tail = [str(h or "").strip() for h in hist[-max_entries:] if str(h or "").strip()]
+    if not tail:
+        return ""
+
+    expanded: list[str] = []
+    for i, raw in enumerate(tail):
+        char_name = target_nm if i % 2 == 1 else ""
+        expanded.append(_expand_dp(raw, user=user_cn, character_name=char_name, world=world_nm))
+
+    lines: list[str] = []
+    pairs: list[tuple[str, str]] = []
+    for i in range(0, len(expanded), 2):
+        pairs.append((expanded[i], expanded[i + 1] if i + 1 < len(expanded) else ""))
+    for idx, (player_line, scene_line) in enumerate(pairs):
+        if idx == len(pairs) - 1:
+            label = "most recent"
+        elif idx == len(pairs) - 2:
+            label = "previous"
+        else:
+            label = f"{len(pairs) - idx} turns ago"
+        lines.append(f"--- {label} ---")
+        lines.append(f"{user_cn}: {player_line}")
+        if scene_line:
+            lines.append(f"Scene: {scene_line}")
+
+    while lines and len("\n".join(lines)) > max_chars:
+        if len(lines) <= 3:
+            lines[0] = lines[0][: max(0, max_chars - 80)] + "…"
+            break
+        lines = lines[3:]
+
+    body = "\n".join(lines).strip()
+    if not body:
+        return ""
+    return f"<recent_history>\n{body}\n</recent_history>\n\n"
+
+
 def build_decision_prompt(context, user_input):
-    ut = context.get("user_character") or ""
     npcs = []
     for c in context["characters"]:
-        if character_matches_user_token(c, ut):
+        if is_session_player(c, context):
             continue
         npcs.append(c)
 
@@ -1003,16 +1082,15 @@ def build_decision_prompt(context, user_input):
         techs = ", ".join(filter(None, [base_techniques, unlocked_techniques]))
         if techs:
             lines.append(f"**Available Techniques:** {techs}")
-        from engine.authoring import character_example_dialogue_for_prompt
+        from engine.authoring import character_voice_cues_for_intent
 
-        ex = character_example_dialogue_for_prompt(
+        voice_cues = character_voice_cues_for_intent(
             npc,
-            user=user_character_label_for_prompt(context),
-            world=getattr(context.get("state_manager"), "world_name", "") or "",
-            max_chars=500,
+            user=user_cn,
+            world=world_nm,
         )
-        if ex:
-            lines.append(f"**Example dialogue:**\n{ex}")
+        if voice_cues:
+            lines.append(f"**Voice cues (planning):** {voice_cues}")
         npc_blocks.append("\n".join(lines))
 
     npc_text = "\n\n".join(npc_blocks)
@@ -1021,7 +1099,7 @@ def build_decision_prompt(context, user_input):
     combat_status_text = _build_combat_status_block(context, context["characters"])
 
     json_template = "{{\n  \"environment_event\": \"...\",\n" + ",\n".join([
-        f'  "{name}": {{\n    "action": "...",\n    "dialogue": "...",\n    "target": "..."\n  }}'
+        f'  "{name}": {{\n    "action": "...",\n    "beat": "...",\n    "target": "..."\n  }}'
         for name in npc_names
     ]) + "\n}}"
 
@@ -1031,12 +1109,14 @@ def build_decision_prompt(context, user_input):
     )
     spawnables_text = ", ".join(spawnables)
 
+    history_block = _build_decision_history_block(context, user_cn)
+
     return f"""<scene>
 {context["scene"]}
 </scene>
 
 {MESSAGE_FORMAT_PROMPT_BLOCK}
-<user_action>
+{history_block}<user_action>
 {format_user_action_for_prompt(user_cn, user_input)}
 </user_action>
 
@@ -1061,6 +1141,8 @@ The following entities exist in the database and can be summoned using [SYS_COMM
 - CHECK COMBAT STATE: If any character has taken damage or used energy, the scene is in COMBAT. NPCs must act tactically.
 - TARGETING: If a character has the 'Incapacitated' condition, they are DEFEATED. NPCs must stop attacking them and pivot to the next enemy or check on allies.
 - PROGRESSION: Do not repeat 'approaching' or 'closing in' for multiple turns. If an NPC was 'closing in' last turn, they MUST land their strike or perform their technique this turn.
+- BEAT (required): One plain-language note for the narrator — what this NPC should communicate and why given the situation (tone, subtext, stakes). No quoted lines, no dialogue field.
+- ANTI-LOOP: Read <recent_history> when present. Do not repeat the same physical action or rhetorical beat from a prior turn.
 - Output ONLY raw JSON matching this structure:
 {json_template}
 """
@@ -1081,6 +1163,22 @@ def character_matches_user_token(character: Optional[dict], user_token: str) -> 
     if cname == ut:
         return True
     if ut in cname or cname in ut:
+        return True
+    return False
+
+
+def is_session_player(character: Optional[dict], context: Optional[dict] = None) -> bool:
+    """True when this roster row is the human player, not an NPC."""
+    if not isinstance(character, dict):
+        return False
+    if character.get("is_player"):
+        return True
+    ctx = context or {}
+    ut = str(ctx.get("user_character") or "").strip()
+    if ut and character_matches_user_token(character, ut):
+        return True
+    pid = str(ctx.get("persona_id") or "").strip()
+    if pid and character_matches_user_token(character, pid):
         return True
     return False
 
@@ -1134,9 +1232,8 @@ def _eligible_npcs(context: dict) -> list:
     from engine.combat_state import is_defeated
 
     out = []
-    ut = context.get("user_character") or ""
     for c in (context.get("characters") or []):
-        if character_matches_user_token(c, ut):
+        if is_session_player(c, context):
             continue
         if is_defeated(c):
             continue
@@ -1260,7 +1357,7 @@ def _build_deterministic_state_block(context) -> str:
         if not eid:
             continue
 
-        attrs = all_attrs.get(eid, {})
+        attrs = filter_attributes_for_prompt(all_attrs.get(eid, {}))
 
         categories: dict[str, dict[str, object]] = {}
         for key, val in attrs.items():
@@ -1646,7 +1743,11 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         if all_npc_down
         else ""
     )
-
+    intent_follow_rule = (
+        "2. Plan NPC beats under 'NPC beat plan' in <analysis>; execute in <narration>. "
+        "<resolved_npc_actions> gives DO (blocking), BEAT (what to communicate and why — no quoted lines), and AT (target). "
+        "Follow BEAT for rhetorical intent; write the actual spoken lines yourself using <voice_reference>."
+    )
 
     resolved_block = f"""<resolved_npc_actions>\n{npc_decisions}\n</resolved_npc_actions>""" if npc_decisions else ""
 
@@ -1658,6 +1759,18 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
 
     world_name = getattr(state, "world_name", "") or ""
     user_cn = user_character_label_for_prompt(context)
+
+    from engine.authoring import build_npc_voice_reference_block
+
+    scene_npcs_for_voice = [
+        c for c in active_sorted
+        if not character_matches_user_token(c, context.get("user_character") or "")
+    ]
+    voice_reference_block = build_npc_voice_reference_block(
+        scene_npcs_for_voice,
+        user=user_cn,
+        world=world_name,
+    )
 
     good_lines = recent_good_feedback_excerpts(world_name, limit=3)
     bad_lines = recent_bad_feedback_notes(world_name, limit=2)
@@ -1703,6 +1816,13 @@ user_character={user_cn}
         kinetic_directive = (
             "10. Kinetic prose: never write literal *SOUND/IMPACT* or SI units (m/s, Newtons). "
             "Describe impact sounds and force in sensory language.\n"
+        )
+
+    prose_variety_rule = ""
+    if _use_dramatic_protocol(context):
+        prose_variety_rule = (
+            "1c. Vary physical blocking every turn — do NOT copy sighs, posture, sweater, drumstick, "
+            "or counter-lean beats verbatim from <history>. Match voice from <voice_reference> with fresh stage business.\n"
         )
 
     deterministic_state = _build_deterministic_state_block(context)
@@ -1763,14 +1883,15 @@ rp_style={rp_style}
 {format_user_action_for_prompt(user_cn, user_input)}
 </user_action>
 
-{resolved_block}{ensemble_block}
+{voice_reference_block}{resolved_block}{ensemble_block}
 
 [DIRECTIVE: RESOLVE STATE]
 ALLOWED TO ACT/SPEAK: {npc_string}
 FORBIDDEN TO ACT/SPEAK: {user_cn}
 
 {critical_directive}1. NPC lines must respond to the player's actual words in <user_action>, <scene_social_map>, and each NPC's psychology/goals - not generic interchangeable banter. Enemies stay in character (hostile, guarded, or lethal as appropriate).
-2. Plan NPC beats under 'NPC beat plan' in <analysis>; execute in <narration>. If <resolved_npc_actions> is present, follow it for who says/does what.
+1b. When <voice_reference> is present, match each NPC's cadence and attitude from those samples — but write NEW lines for this turn; card examples are voice guides, not a teleprompter.
+{prose_variety_rule}{intent_follow_rule}
 3. **Gear lock:** Use only props listed in each NPC's **Inventory** and **Appearance** (and innate techniques). Do not invent carried items; do not copy mistaken props from <history> if they contradict Inventory or Appearance.
 4. If damage is 0, DO NOT output a /damage command.
 5. Follow CONTRAST_RULES in style_constraints - physical evidence over abstract clichés.

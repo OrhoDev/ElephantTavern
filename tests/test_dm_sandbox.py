@@ -209,7 +209,7 @@ def test_promote_sandbox_lore_appends_world_json(isolated_worlds, monkeypatch):
         {"type": "milestone", "content": "Maybe she liked the tea", "confidence": 0.4},
     ]
     out = dm_sandbox.maybe_promote_sandbox_lore(ctx, extractions)
-    assert out["promoted"] == 2
+    assert out["promoted"] == 1
     assert out["turn"] == 4
 
     world = json.loads(
@@ -217,7 +217,7 @@ def test_promote_sandbox_lore_appends_world_json(isolated_worlds, monkeypatch):
     )
     sections = world["sections"]
     assert any("Maki opened up" in v for v in sections.values())
-    assert any("Sukuna" in v and "attacked" in v for v in sections.values())
+    assert not any("Sukuna" in v and "attacked" in v for v in sections.values())
     # Low-confidence extraction must not have leaked in.
     assert not any("liked the tea" in v for v in sections.values())
 

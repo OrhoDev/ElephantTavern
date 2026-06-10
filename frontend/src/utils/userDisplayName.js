@@ -15,6 +15,20 @@ export function characterMatchesUserToken(c, userToken) {
     return false;
 }
 
+/** True when this roster row is the human player (not an NPC). */
+export function isPlayerCharacter(c, { userToken = '', personaId = '' } = {}) {
+    if (!c || typeof c !== 'object') return false;
+    if (c.is_player) return true;
+    if (characterMatchesUserToken(c, userToken)) return true;
+    const pid = String(personaId ?? '').trim().toLowerCase();
+    if (pid && characterMatchesUserToken(c, pid)) return true;
+    return false;
+}
+
+export function isPersonaCharacter(c) {
+    return String(c?.type || '').toLowerCase() === 'persona';
+}
+
 /** Human-facing label for the player (full name), not the canonical id slug. */
 export function resolveUserDisplayName(userToken, characters = [], userCharacterLabel = '') {
     const label = String(userCharacterLabel || '').trim();
@@ -22,7 +36,7 @@ export function resolveUserDisplayName(userToken, characters = [], userCharacter
     const ut = String(userToken ?? '').trim().toLowerCase();
     if (!ut) return 'You';
     for (const c of characters || []) {
-        if (!characterMatchesUserToken(c, ut)) continue;
+        if (!isPlayerCharacter(c, { userToken: ut })) continue;
         const name = String(c?.name || '').trim();
         if (name) return name;
     }

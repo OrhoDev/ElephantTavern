@@ -8,11 +8,12 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from engine import character_storage as cs
 from engine.authoring import WORLDS_DIR, list_world_ids
 from engine.context import list_sessions, load_session
 from engine.session_store import coerce_session_world_slug
 from engine.studio.media_manager import find_world_cover_path, resolve_play_portrait_url
-from engine.studio.library_manager import library_characters_path, load_character
+from engine.studio.library_manager import load_character
 
 
 def _load_json(path: Path) -> Any:
@@ -48,6 +49,8 @@ def _count_lore_entries(world_dir: Path) -> int:
 
 
 def _infer_persona_badge(char: Dict[str, Any], char_key: str) -> str:
+    if str(char.get("type") or "").strip().lower() == "persona":
+        return "Persona"
     tags = [str(t).lower() for t in (char.get("tags") or [])]
     if "protagonist" in tags:
         return "Protagonist"
@@ -177,27 +180,29 @@ def _library_key_already_listed(char_key: str, listed_keys: set[str]) -> bool:
 def _append_library_only_personas(personas_out: List[Dict[str, Any]]) -> None:
     """
     Surface global library characters on Home even when they are not linked
-    from a world's characters.json (e.g. Megumi only in library/).
+    from any authored world (library/characters/<id>.json only).
     """
     listed_keys = {str(p.get("char_key") or "").strip().lower() for p in personas_out}
-    lib_data = _load_json(library_characters_path())
-    if not isinstance(lib_data, dict):
-        return
-    for char_key, cdata in lib_data.items():
-        if not isinstance(cdata, dict):
-            continue
+    for char_key in cs.list_library_character_ids():
         ck = str(char_key).strip()
         if not ck or _library_key_already_listed(ck, listed_keys):
             continue
+        cdata = cs.load_library_character(ck)
+        if not isinstance(cdata, dict):
+            continue
         name = (cdata.get("name") or ck or "?").strip()
         port_url = resolve_play_portrait_url(cdata.get("portrait"), "standalone", ck) or ""
+        char_type = str(cdata.get("type") or "character").strip().lower()
+        linked_worlds = cs.worlds_linked_to_character(ck)
         personas_out.append(
             {
                 "world_id": "standalone",
                 "char_key": ck,
                 "name": name,
+                "type": char_type,
                 "type_badge": _infer_persona_badge(cdata, ck),
                 "portrait": port_url,
+                "linked_worlds": linked_worlds,
             }
         )
         listed_keys.add(ck.lower())
@@ -237,6 +242,9 @@ def build_home_catalog() -> Dict[str, Any]:
         )
 
         for char_key in char_ids:
+            if wid == cs.STANDALONE_SLUG:
+                # Standalone roster is surfaced via library-only pass; skip internal bucket here.
+                continue
             cdata = cs.load_world_entry(wid, char_key) or {}
             if not isinstance(cdata, dict):
                 cdata = {}
@@ -249,13 +257,18 @@ def build_home_catalog() -> Dict[str, Any]:
                 raw_portrait = cdata.get("portrait")
             port_url = resolve_play_portrait_url(raw_portrait, wid, str(char_key)) or ""
             merged_for_badge = {**merged, **cdata}
+            char_type = str(
+                merged_for_badge.get("type") or cdata.get("type") or "character"
+            ).strip().lower()
             personas_out.append(
                 {
                     "world_id": wid,
                     "char_key": str(char_key),
                     "name": name,
+                    "type": char_type,
                     "type_badge": _infer_persona_badge(merged_for_badge, str(char_key)),
                     "portrait": port_url,
+                    "linked_worlds": cs.worlds_linked_to_character(str(char_key)),
                 }
             )
 

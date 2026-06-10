@@ -24,7 +24,8 @@ import CustomSelect from '../ui/CustomSelect';
 import InteractiveItem from '../ui/InteractiveItem';
 import { Icons } from '../ui/Icons';
 import { SPRING_SNAPPY } from '../../springs';
-import { characterMatchesUserToken } from '../../utils/userDisplayName';
+import { characterMatchesUserToken, isPlayerCharacter } from '../../utils/userDisplayName';
+import { isCharacterDmSession } from '../../utils/streamNarration';
 
 const API_BASE = 'http://127.0.0.1:8000';
 
@@ -164,6 +165,10 @@ export default function PlayChatChrome({
     characters,
     scene,
     userChar,
+    userCharLabel = '',
+    personaId = '',
+    chatMode = '',
+    targetCharacterId = '',
     turnCount,
     patchCharacter,
     directStatEdit,
@@ -327,17 +332,38 @@ export default function PlayChatChrome({
         if (!loreWorldFiltered.some((e) => e.id === loreSelWorld.id)) setLoreSelWorld(null);
     }, [loreWorldFiltered, loreSelWorld]);
 
-    const player = useMemo(
-        () => (characters || []).find((c) => characterMatchesUserToken(c, userChar)),
-        [characters, userChar],
+    const isCharacterDm = isCharacterDmSession(chatMode, worldName);
+    const dmTargetId = String(targetCharacterId || '').trim().toLowerCase();
+
+    const playerOpts = useMemo(
+        () => ({ userToken: userChar, personaId }),
+        [userChar, personaId],
     );
+
+    const player = useMemo(() => {
+        const rows = characters || [];
+        if (isCharacterDm) {
+            if (personaId) {
+                const byPersona = rows.find((c) => characterMatchesUserToken(c, personaId));
+                if (byPersona) return byPersona;
+            }
+            const byUser = rows.find((c) => isPlayerCharacter(c, playerOpts));
+            if (byUser && !characterMatchesUserToken(byUser, dmTargetId)) return byUser;
+            return rows.find((c) => !characterMatchesUserToken(c, dmTargetId) && isPlayerCharacter(c, playerOpts)) || null;
+        }
+        return rows.find((c) => isPlayerCharacter(c, playerOpts)) || null;
+    }, [characters, isCharacterDm, personaId, playerOpts, dmTargetId]);
 
     const chapterTurns = Math.max(1, Number(sessionPrefs?.chapter_turns) || 20);
 
-    const rosterWithoutPlayer = useMemo(
-        () => (characters || []).filter((c) => !characterMatchesUserToken(c, userChar)),
-        [characters, userChar],
-    );
+    const rosterWithoutPlayer = useMemo(() => {
+        const rows = characters || [];
+        if (isCharacterDm && dmTargetId) {
+            return rows.filter((c) => characterMatchesUserToken(c, dmTargetId));
+        }
+        return rows.filter((c) => !isPlayerCharacter(c, playerOpts));
+    }, [characters, isCharacterDm, dmTargetId, playerOpts]);
+
     const SAMPLING_DEFAULTS = {
         narration_temperature: 0.35,
         decision_temperature: 0.15,
@@ -511,6 +537,7 @@ export default function PlayChatChrome({
                                                 onPatch={directStatEdit ? patchCharacter : undefined}
                                                 godMode={!!directStatEdit && !!patchCharacter}
                                                 userCharacterName={userChar}
+                                                personaId={personaId}
                                                 compact
                                             />
                                         ))}
@@ -891,6 +918,7 @@ export default function PlayChatChrome({
                                                 onPatch={directStatEdit ? patchCharacter : undefined}
                                                 godMode={!!directStatEdit && !!patchCharacter}
                                                 userCharacterName={userChar}
+                                                personaId={personaId}
                                                 compact
                                             />
                                         </>

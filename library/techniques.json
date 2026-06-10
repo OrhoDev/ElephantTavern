@@ -603,18 +603,30 @@
       "larpland"
     ]
   },
-  "acoustic-resonance-3": {
-    "id": "acoustic-resonance-3",
-    "name": "Acoustic Resonance",
-    "description": "ROOT. Music as physical force. MECHANISM: Converts musical chords into hard-light constructs. OUTPUT: Kinetic soundwaves or solid light barriers. LIMITATION: Requires an equipped instrument; drains Willpower per chord.",
-    "cost": "10 Willpower per second",
-    "requirements": "Equipped musical instrument",
+  "clinical-triage": {
+    "id": "clinical-triage",
+    "name": "Clinical Triage",
+    "description": "ROOT. Passive biological analysis. MECHANISM: User visually assesses target's pupil dilation, posture, and bleeding. OUTPUT: Immediately identifies target's exact HP, current status effects, and structural weak points. LIMITATION: Provides no offensive buff; strictly analytical.",
+    "cost": "0 Willpower",
+    "requirements": "Line of sight",
     "tags": [
-      "support",
-      "offensive"
+      "utility",
+      "passive",
+      "analysis"
     ],
-    "used_by": [
-      "larpland"
-    ]
+    "used_by": []
+  },
+  "saskatchewan-suplex": {
+    "id": "saskatchewan-suplex",
+    "name": "Saskatchewan Suplex",
+    "description": "ROOT. Heavy grappling takedown. MECHANISM: Expends 15 Willpower to grab target's waist and slam them backward into the pavement using pure farm-boy leverage. OUTPUT: Deals massive blunt damage and applies 'Stunned' condition for 1 turn. LIMITATION: Requires close melee range. Cannot be used on targets 3x the user's size.",
+    "cost": "15 Willpower",
+    "requirements": "Melee range",
+    "tags": [
+      "offensive",
+      "grapple",
+      "melee"
+    ],
+    "used_by": []
   }
 }
