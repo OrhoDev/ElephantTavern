@@ -1,3 +1,5 @@
+import { Icons } from '../../components/ui/Icons';
+
 export default function CoverUpload({
     apiBase,
     worldId,
@@ -45,9 +47,10 @@ export default function CoverUpload({
                         type="button"
                         className="et-studio-portrait__clear"
                         onClick={() => onCoverSaved?.('')}
+                        title="Clear cover"
                         aria-label="Clear cover image"
                     >
-                        ✕
+                        <Icons.X aria-hidden />
                     </button>
                 ) : null}
             </label>

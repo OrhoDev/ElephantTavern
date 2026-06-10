@@ -66,6 +66,12 @@ def ask(
     if presence_penalty is not None:
         params["presence_penalty"] = float(presence_penalty)
 
+    from engine.structured_output import apply_openai_compatible_schema, pop_json_schema_kwargs
+
+    schema, schema_name, strict = pop_json_schema_kwargs(kwargs)
+    if schema:
+        apply_openai_compatible_schema(params, schema, schema_name, strict=strict)
+
     try:
         response = client.chat.completions.create(**params)
         content = response.choices[0].message.content or ""

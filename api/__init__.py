@@ -640,6 +640,18 @@ class StudioCharacterStandaloneCloneBody(BaseModel):
 class StudioCharacterDeleteBody(BaseModel):
     world_id: str
     char_key: str
+    resolve: Optional[str] = None  # purge | decouple when deleting library card with world links
+
+
+class StudioCharacterPromoteBody(BaseModel):
+    world_id: str
+    char_key: str
+    new_char_id: Optional[str] = None
+
+
+class StudioWorldImportBody(BaseModel):
+    target_world_id: Optional[str] = None
+    overwrite: bool = False
 
 
 class StudioWorldDeleteBody(BaseModel):
@@ -1052,6 +1064,14 @@ def init_game(req: InitRequest):
         persona_found = find_persona_by_id(req.persona_id)
         if not persona_found:
             raise HTTPException(status_code=404, detail=f"Persona '{req.persona_id}' not found")
+
+    if req.persona_id and persona_found and not standalone_mode and not is_character_dm:
+        from engine.studio.library_manager import provision_persona_world_instance
+
+        try:
+            provision_persona_world_instance(target_world, str(req.persona_id))
+        except (ValueError, FileNotFoundError) as ex:
+            raise HTTPException(status_code=400, detail=str(ex)) from ex
 
     active_chars = []
     for name in req.characters:
@@ -3418,13 +3438,37 @@ def studio_delete_character_endpoint(body: StudioCharacterDeleteBody):
     from engine.studio.library_manager import delete_studio_character
 
     try:
-        out = delete_studio_character(body.world_id.strip().lower(), (body.char_key or "").strip())
+        out = delete_studio_character(
+            body.world_id.strip().lower(),
+            (body.char_key or "").strip(),
+            resolve=body.resolve,
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="World not found") from None
     if out.get("status") == "not_found":
         raise HTTPException(status_code=404, detail="Character not found in this scope")
+    return out
+
+
+@app.post("/api/studio/character/promote")
+def studio_promote_character(body: StudioCharacterPromoteBody):
+    from engine.studio.library_manager import promote_world_character_to_library
+    from engine.studio.world_authoring import world_exists
+
+    w = body.world_id.strip().lower()
+    if w == "standalone" or not world_exists(w):
+        raise HTTPException(status_code=404, detail="World not found")
+    key = (body.char_key or "").strip()
+    if not key:
+        raise HTTPException(status_code=400, detail="char_key required")
+    try:
+        out = promote_world_character_to_library(w, key, new_char_id=body.new_char_id)
+    except FileNotFoundError as ex:
+        raise HTTPException(status_code=404, detail=str(ex)) from ex
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex)) from ex
     return out
 
 
@@ -3861,6 +3905,84 @@ def studio_get_world(world_id: str):
         raise HTTPException(status_code=404, detail="World not found")
 
 
+@app.get("/api/studio/world/{world_id}/lint")
+def studio_lint_world(world_id: str):
+    from engine.studio.world_linter import lint_world
+    from engine.studio.world_authoring import world_exists
+
+    w = (world_id or "").strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    try:
+        return lint_world(w)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="World not found") from None
+
+
+@app.get("/api/studio/world/{world_id}/export")
+def studio_export_world(world_id: str):
+    import tempfile
+    from engine.studio.world_authoring import load_config, world_exists
+    from engine.studio.world_bundle import export_world_bundle
+
+    w = (world_id or "").strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    cfg = load_config(w)
+    label = str(cfg.get("world_name") or w).strip() or w
+    safe_name = re.sub(r"[^a-zA-Z0-9._-]+", "_", label).strip("_") or w
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".etw", delete=False) as tmp:
+            out = Path(tmp.name)
+        export_world_bundle(w, out)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="World not found") from None
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"Export failed: {ex}") from ex
+    return FileResponse(
+        str(out),
+        media_type="application/zip",
+        filename=f"{safe_name}.etw",
+    )
+
+
+@app.post("/api/studio/world/import")
+async def studio_import_world(
+    file: UploadFile = File(...),
+    target_world_id: Optional[str] = Form(None),
+    overwrite: bool = Form(False),
+):
+    import tempfile
+    from engine.studio.world_bundle import import_world_bundle
+
+    if not file.filename or not str(file.filename).lower().endswith(".etw"):
+        raise HTTPException(status_code=400, detail="Upload a .etw world archive")
+    tmp_path: Optional[Path] = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".etw", delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+            content = await file.read()
+            tmp_path.write_bytes(content)
+        out = import_world_bundle(
+            tmp_path,
+            target_world_id=(target_world_id or "").strip() or None,
+            overwrite_world=bool(overwrite),
+        )
+    except FileExistsError as ex:
+        raise HTTPException(status_code=409, detail=f"World '{ex}' already exists") from ex
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex)) from ex
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=f"Import failed: {ex}") from ex
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+    return out
+
+
 # ══ GLOBAL LIBRARY ENDPOINTS ══════════════════════════════════════════════
 
 class LibraryTechniqueBody(BaseModel):
@@ -3902,7 +4024,7 @@ class StudioProvisionAssetsBody(BaseModel):
     world_id: str
     techniques: List[Dict[str, Any]] = []
     items: List[Dict[str, Any]] = []
-    enrich: bool = True
+    enrich: bool = False
 
 
 _MODEL_PROVIDER_CHOICES = {"anthropic", "openai", "groq", "gemini", "ollama"}

@@ -63,6 +63,12 @@ def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None, **k
         "options": options,
     }
 
+    from engine.structured_output import ollama_format_payload, pop_json_schema_kwargs
+
+    schema, _schema_name, _strict = pop_json_schema_kwargs(kwargs)
+    if schema:
+        payload["format"] = ollama_format_payload(schema)
+
     try:
         response = _do_ollama_request(payload)
         response.raise_for_status()

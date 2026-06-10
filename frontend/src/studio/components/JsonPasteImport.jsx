@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
+import { Icons } from '../../components/ui/Icons';
 
 export default function JsonPasteImport({ label, hint, placeholder, onApply, applyLabel = 'Apply' }) {
     const [open, setOpen] = useState(false);
@@ -31,8 +32,14 @@ export default function JsonPasteImport({ label, hint, placeholder, onApply, app
         <div className="et-studio-json-import">
             <div className="et-studio-json-import__head">
                 <span className="et-studio-field__l">{label}</span>
-                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={() => { setOpen(false); setErr(''); }}>
-                    Cancel
+                <GhostButton
+                    type="button"
+                    className="et-icon-action"
+                    onClick={() => { setOpen(false); setErr(''); }}
+                    title="Close"
+                    aria-label="Close import"
+                >
+                    <Icons.X aria-hidden />
                 </GhostButton>
             </div>
             {hint ? <p className="et-studio-muted et-studio-field__hint">{hint}</p> : null}
@@ -45,7 +52,12 @@ export default function JsonPasteImport({ label, hint, placeholder, onApply, app
                 onChange={(e) => { setText(e.target.value); setErr(''); }}
             />
             {err ? <p className="et-studio-banner et-studio-banner--err">{err}</p> : null}
-            <PrimaryButton type="button" className="et-studio-btn et-studio-btn--primary" disabled={!text.trim()} onClick={apply}>
+            <PrimaryButton
+                type="button"
+                className="et-studio-btn et-studio-btn--primary"
+                disabled={!text.trim()}
+                onClick={apply}
+            >
                 {applyLabel}
             </PrimaryButton>
         </div>

@@ -58,5 +58,7 @@
       "enabled": true,
       "weapon_proximity_chars": 160
     }
-  }
+  },
+  "mechanics": true,
+  "lore": true
 }

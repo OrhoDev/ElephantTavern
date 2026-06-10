@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
-import InteractiveItem from '../../components/ui/InteractiveItem';
+import { EtRow, EtRowItem, EtRowList } from '../../components/ui/EtRow';
 import { Icons } from '../../components/ui/Icons';
 
 const COMMON_PREDICATES = [
-    'friend', 'enemy', 'rival', 'sibling', 'parent', 'child', 
-    'lover', 'mentor', 'student', 'boss', 'employee', 'ally'
+    'friend', 'enemy', 'rival', 'sibling', 'parent', 'child',
+    'lover', 'mentor', 'student', 'boss', 'employee', 'ally',
 ];
 
 export default function RelationshipList({
@@ -24,7 +24,7 @@ export default function RelationshipList({
         if (triples.length > lastCount.current && scrollRef.current) {
             scrollRef.current.scrollTo({
                 top: scrollRef.current.scrollHeight,
-                behavior: 'smooth'
+                behavior: 'smooth',
             });
         }
         lastCount.current = triples.length;
@@ -73,40 +73,47 @@ export default function RelationshipList({
             ) : null}
 
             <div ref={scrollRef} className="et-studio-nav-scroll et-studio-nav-scroll--in-pane">
-                <ul className="et-studio-rel-list">
+                <EtRowList>
                     {triples.map((row, i) => (
-                        <li key={i} className="relationship-group">
-                            <span className="relationship-subject-label">{subjectName || '…'}</span>
-                            <div className="relationship-group-content">
-                                <input
-                                    type="text"
-                                    className="et-studio-input et-studio-input--sm"
-                                    value={row.object}
-                                    onChange={(e) => update(i, 'object', e.target.value)}
-                                    list="studio-entity-names"
-                                    placeholder="Name"
-                                />
-                                <span className="et-studio-muted">→</span>
-                                <input
-                                    type="text"
-                                    className="et-studio-input et-studio-input--sm"
-                                    value={row.predicate}
-                                    onChange={(e) => update(i, 'predicate', e.target.value)}
-                                    list="studio-predicates"
-                                    placeholder="e.g. friend"
-                                />
-                            </div>
-                            <button
-                                type="button"
-                                className="relationship-remove-btn"
-                                onClick={() => remove(i)}
-                                title="Remove relationship"
+                        <EtRowItem key={i}>
+                            <EtRow
+                                className="et-row--relationship"
+                                actions={(
+                                    <GhostButton
+                                        type="button"
+                                        className="et-icon-action et-icon-action--remove"
+                                        onClick={() => remove(i)}
+                                        title="Remove relationship"
+                                        aria-label="Remove relationship"
+                                    >
+                                        <Icons.Trash aria-hidden />
+                                    </GhostButton>
+                                )}
                             >
-                                <Icons.X className="et-studio-chip__icon" />
-                            </button>
-                        </li>
+                                <span className="et-row__subject-label">{subjectName || '…'}</span>
+                                <div className="et-row__relation-line">
+                                    <input
+                                        type="text"
+                                        className="et-studio-input et-studio-input--sm"
+                                        value={row.object}
+                                        onChange={(e) => update(i, 'object', e.target.value)}
+                                        list="studio-entity-names"
+                                        placeholder="Name"
+                                    />
+                                    <span className="et-row__relation-arrow" aria-hidden>→</span>
+                                    <input
+                                        type="text"
+                                        className="et-studio-input et-studio-input--sm"
+                                        value={row.predicate}
+                                        onChange={(e) => update(i, 'predicate', e.target.value)}
+                                        list="studio-predicates"
+                                        placeholder="e.g. friend"
+                                    />
+                                </div>
+                            </EtRow>
+                        </EtRowItem>
                     ))}
-                </ul>
+                </EtRowList>
             </div>
             <datalist id="studio-predicates">
                 {COMMON_PREDICATES.map((p) => (

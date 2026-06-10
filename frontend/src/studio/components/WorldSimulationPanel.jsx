@@ -1,4 +1,5 @@
 import GhostButton from '../../components/ui/GhostButton';
+import { Icons } from '../../components/ui/Icons';
 
 const DEFAULT_TIER = { name: 'Standard', triggers: [''], cost: 10, cooldown: 0 };
 
@@ -210,12 +211,12 @@ export default function WorldSimulationPanel({ sim, onChange, showMechanics, sho
                                         <td className="et-studio-tier-table__actions-col">
                                             <GhostButton
                                                 type="button"
-                                                className="et-studio-btn et-studio-btn--sm et-studio-tier-table__remove"
+                                                className="et-icon-action et-icon-action--remove et-studio-tier-table__remove"
                                                 onClick={() => set({ abilityTiers: (sim.abilityTiers || []).filter((_, j) => j !== i) })}
                                                 title="Remove tier"
                                                 aria-label={`Remove tier ${i + 1}`}
                                             >
-                                                ×
+                                                <Icons.Trash aria-hidden />
                                             </GhostButton>
                                         </td>
                                     </tr>
@@ -223,8 +224,14 @@ export default function WorldSimulationPanel({ sim, onChange, showMechanics, sho
                             </tbody>
                         </table>
                     </div>
-                    <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={() => set({ abilityTiers: [...(sim.abilityTiers || []), { ...DEFAULT_TIER }] })}>
-                        + Tier
+                    <GhostButton
+                        type="button"
+                        className="et-icon-action"
+                        onClick={() => set({ abilityTiers: [...(sim.abilityTiers || []), { ...DEFAULT_TIER }] })}
+                        title="Add tier"
+                        aria-label="Add tier"
+                    >
+                        <Icons.Plus aria-hidden />
                     </GhostButton>
                 </section>
             ) : null}

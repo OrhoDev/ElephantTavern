@@ -36,13 +36,27 @@ def resolve_studio_tier(api_key_override: Optional[str] = None) -> str:
     return "C"
 
 
-def _ask_architect(system: str, user: str, *, max_tokens: int = 1024, api_key_override: Optional[str] = None) -> str:
+def _ask_architect(
+    system: str,
+    user: str,
+    *,
+    max_tokens: int = 1024,
+    api_key_override: Optional[str] = None,
+    json_schema: Optional[Dict[str, Any]] = None,
+    json_schema_name: str = "architect_response",
+    json_schema_strict: bool = True,
+) -> str:
     """Studio extraction via Settings → Architect model routing."""
     from engine.llm_router import ask_sync
 
     kwargs: Dict[str, Any] = {"max_tokens": int(max_tokens), "temperature": 0.25}
     if api_key_override:
+        kwargs["api_key"] = api_key_override
         kwargs["api_key_override"] = api_key_override
+    if json_schema:
+        kwargs["json_schema"] = json_schema
+        kwargs["json_schema_name"] = json_schema_name
+        kwargs["json_schema_strict"] = json_schema_strict
     content, _, _, _ = ask_sync("architect", user, system=system, **kwargs)
     text = str(content or "").strip()
     if text.startswith("[All providers failed") or text.startswith("API Error:"):
@@ -363,6 +377,8 @@ def run_character_analyst(
         "enemies": [],
         "inventory": [],
         "base_techniques": [],
+        "suggested_techniques": [],
+        "suggested_items": [],
     }
 
     schema_fmt = ", ".join(schema_fields) if schema_fields else "(none)"
@@ -384,8 +400,30 @@ Extract a character definition. Return JSON only:
   "suggested_relationships": [{{ "predicate": "...", "object": "..." }}],
   "goals": ["..."],
   "enemies": ["..."],
-  "inventory": ["..."],
-  "base_techniques": ["..."]
+  "suggested_techniques": [
+    {{
+      "name": "Shadow Step",
+      "root_concept": "Short-range reposition.",
+      "mechanism": "Bends light through CE.",
+      "output": "Instant 3m blink.",
+      "limitation": "10 Energy; needs line of sight.",
+      "cost": "10 Energy",
+      "requirements": "Unobstructed path",
+      "tags": ["mobility"]
+    }}
+  ],
+  "suggested_items": [
+    {{
+      "name": "Rope coil",
+      "slot": "gear",
+      "prompt_blurb": "Worn hemp rope on the belt.",
+      "description": "Standard climbing rope.",
+      "effects": "Utility climbing",
+      "tags": ["utility"],
+      "stackable": false,
+      "default_qty": 1
+    }}
+  ]
 }}
 
 World schema fields to extract (only if clearly present in the description; omit unknown keys in world_fields):
@@ -398,10 +436,16 @@ Grounding rules:
 - Only include suggested_relationships when relationships are explicitly stated in the seed.
 - Only include example_dialogue when sample dialogue is explicitly present in the seed.
 - If first_message is not explicit, infer an in-character opener with brief action prose + speech from provided traits only.
-- For first_message: mixed plain prose and quoted spoken lines only (no *asterisk* action wrappers). Never wrap the entire first_message in outer quotation marks.'''
+- For first_message: mixed plain prose and quoted spoken lines only (no *asterisk* action wrappers). Never wrap the entire first_message in outer quotation marks.
+- suggested_techniques / suggested_items: structured library-ready objects (not bare name strings). Backend compiles technique ROOT/MECHANISM fields on provision — do not bake flat description strings.'''
 
     system_b = "Extract character fields as JSON only. Be concise."
     user_b = user_a[:8000]
+
+    from engine.studio.character_analyst_schema import (
+        CHARACTER_ANALYST_RESPONSE_SCHEMA,
+        CHARACTER_ANALYST_SCHEMA_NAME,
+    )
 
     raw = ""
     if tier in ("A", "B"):
@@ -410,6 +454,9 @@ Grounding rules:
             user_a if tier == "A" else user_b,
             max_tokens=2048 if tier == "A" else 900,
             api_key_override=api_key_override,
+            json_schema=CHARACTER_ANALYST_RESPONSE_SCHEMA,
+            json_schema_name=CHARACTER_ANALYST_SCHEMA_NAME,
+            json_schema_strict=False,
         )
 
     parsed = _parse_json_response(raw)
@@ -465,8 +512,19 @@ Grounding rules:
 
     out["goals"] = _sanitize_string_list((parsed or {}).get("goals")) or _extract_seed_list(seed_clean, ["goals", "goal"])
     out["enemies"] = _sanitize_string_list((parsed or {}).get("enemies")) or _extract_seed_list(seed_clean, ["enemies", "enemy"])
-    out["inventory"] = _sanitize_string_list((parsed or {}).get("inventory")) or _extract_seed_list(seed_clean, ["inventory", "items", "gear"])
-    out["base_techniques"] = _sanitize_string_list((parsed or {}).get("base_techniques")) or _extract_seed_list(seed_clean, ["techniques", "abilities", "powers"])
+    out["suggested_techniques"] = _coerce_suggested_techniques_list((parsed or {}).get("suggested_techniques"))
+    out["suggested_items"] = _coerce_suggested_items_list((parsed or {}).get("suggested_items"))
+
+    legacy_inv = _sanitize_string_list((parsed or {}).get("inventory"))
+    legacy_tech = _sanitize_string_list((parsed or {}).get("base_techniques"))
+    if not out["suggested_items"]:
+        out["inventory"] = legacy_inv or _extract_seed_list(seed_clean, ["inventory", "items", "gear"])
+    else:
+        out["inventory"] = legacy_inv
+    if not out["suggested_techniques"]:
+        out["base_techniques"] = legacy_tech or _extract_seed_list(seed_clean, ["techniques", "abilities", "powers"])
+    else:
+        out["base_techniques"] = legacy_tech
 
     out["name"] = _title_case_words(out["name"], max_len=120)
     out["personality"] = _sentence_case(out["personality"], max_len=1200)
@@ -749,6 +807,10 @@ def _coerce_suggested_technique(raw: Any) -> Optional[Dict[str, Any]]:
         return {
             "id": "",
             "name": name,
+            "root_concept": "",
+            "mechanism": "",
+            "output": "",
+            "limitation": "",
             "description": "",
             "cost": "",
             "requirements": "",
@@ -762,6 +824,10 @@ def _coerce_suggested_technique(raw: Any) -> Optional[Dict[str, Any]]:
     return {
         "id": str(raw.get("id") or "").strip(),
         "name": name,
+        "root_concept": str(raw.get("root_concept") or "").strip(),
+        "mechanism": str(raw.get("mechanism") or "").strip(),
+        "output": str(raw.get("output") or "").strip(),
+        "limitation": str(raw.get("limitation") or "").strip(),
         "description": str(raw.get("description") or "").strip(),
         "cost": str(raw.get("cost") or "").strip(),
         "requirements": str(raw.get("requirements") or "").strip(),
@@ -852,6 +918,46 @@ def description_needs_root(desc: str) -> bool:
     return "ROOT." not in upper and "MECHANISM:" not in upper
 
 
+def technique_has_structured_fields(row: Dict[str, Any]) -> bool:
+    if not isinstance(row, dict):
+        return False
+    return any(str(row.get(k) or "").strip() for k in ("root_concept", "mechanism", "output", "limitation"))
+
+
+def compile_technique_description(row: Dict[str, Any]) -> str:
+    """Deterministic ROOT/MECHANISM/OUTPUT/LIMITATION assembly — no LLM."""
+    name = str(row.get("name") or "").strip()
+    existing = str(row.get("description") or "").strip()
+    if existing and not description_needs_root(existing):
+        return existing
+
+    root = str(row.get("root_concept") or "").strip()
+    mechanism = str(row.get("mechanism") or "").strip()
+    output = str(row.get("output") or "").strip()
+    limitation = str(row.get("limitation") or "").strip()
+    cost = str(row.get("cost") or "").strip()
+
+    if root or mechanism or output or limitation:
+        parts: List[str] = []
+        if root:
+            parts.append(f"ROOT. {root}")
+        else:
+            parts.append(f"ROOT. {_title_case_words(name, max_len=120) or 'Technique'}.")
+        if mechanism:
+            parts.append(f"MECHANISM: {mechanism}")
+        if output:
+            parts.append(f"OUTPUT: {output}")
+        lim = limitation or (f"{cost}." if cost else "")
+        if lim:
+            if lim.upper().startswith("LIMITATION:"):
+                parts.append(lim)
+            else:
+                parts.append(f"LIMITATION: {lim}")
+        return _sentence_case(" ".join(parts), max_len=2000)
+
+    return ensure_root_description(name, existing, cost=cost)
+
+
 def ensure_root_description(name: str, description: str, *, cost: str = "") -> str:
     desc = str(description or "").strip()
     if desc and not description_needs_root(desc):
@@ -863,31 +969,23 @@ def ensure_root_description(name: str, description: str, *, cost: str = "") -> s
 
 
 def technique_needs_enrichment(row: Dict[str, Any]) -> bool:
+    """True only when provision would need a follow-up LLM (legacy enrich path)."""
     if not row:
         return True
-    if description_needs_root(str(row.get("description") or "")):
-        return True
-    if not str(row.get("cost") or "").strip():
-        return True
-    if not str(row.get("requirements") or "").strip():
-        return True
-    if not row.get("tags"):
-        return True
-    return False
+    if technique_has_structured_fields(row):
+        return False
+    if not description_needs_root(str(row.get("description") or "")):
+        return False
+    return True
 
 
 def item_needs_enrichment(row: Dict[str, Any]) -> bool:
+    """True only when provision would need a follow-up LLM (legacy enrich path)."""
     if not row:
         return True
-    if not str(row.get("prompt_blurb") or "").strip():
-        return True
-    if not str(row.get("slot") or "").strip():
-        return True
-    if not str(row.get("effects") or "").strip():
-        return True
-    if not row.get("tags"):
-        return True
-    return False
+    if str(row.get("prompt_blurb") or "").strip() and str(row.get("slot") or "").strip():
+        return False
+    return not str(row.get("description") or "").strip()
 
 
 def merge_technique_suggestion(base: Dict[str, Any], patch: Dict[str, Any]) -> Dict[str, Any]:
@@ -969,7 +1067,10 @@ Extract a full world package. Return JSON only:
     {{
       "id": "ember-lance",
       "name": "Ember Lance",
-      "description": "ROOT. Short-range ash-rite strike. MECHANISM: Channels ember-salt along a blade. OUTPUT: Piercing heat in a 2m line. LIMITATION: 15 Stamina; fails without ember-salt.",
+      "root_concept": "Short-range ash-rite strike.",
+      "mechanism": "Channels ember-salt along a blade edge.",
+      "output": "Piercing heat in a 2m line.",
+      "limitation": "15 Stamina; fails without ember-salt.",
       "cost": "15 Stamina",
       "requirements": "Ember-salt on person",
       "tags": ["offensive", "ash-rite"]
@@ -995,8 +1096,13 @@ Rules:
 - lore_sections: split prose into RAG-ready sections. ALWAYS try these keys first when supported: {preset_keys}. snake_case only. Add other custom keys when needed. Never use subspace or the_glow as section keys — fold that content into physics, setting, or factions. Each text = 1–2 dense paragraphs.
 - Do NOT return lore_chunks; use lore_sections only.
 - suggested_schema_fields: per-character mechanical fields (level, band_affiliation), not pure flavor.
-- suggested_techniques: full library objects (not bare strings). Each needs ROOT/MECHANISM/OUTPUT/LIMITATION description, cost, requirements, tags. Use kebab-case id when obvious.
-- suggested_items: full library objects with prompt_blurb (one-line narrator hint), slot, effects, tags, stackable, default_qty.'''
+- suggested_techniques: structured objects (not bare strings). REQUIRED per entry: name, root_concept, mechanism, output, limitation, cost, requirements. Optional: id (kebab-case), tags. Do NOT bake a flat description string — the backend compiles ROOT/MECHANISM/OUTPUT/LIMITATION deterministically from those fields.
+- suggested_items: structured objects. REQUIRED: name, slot, prompt_blurb (one clear sentence under 15 words), description (lore), effects. Optional: id, tags, stackable, default_qty.'''
+
+    from engine.studio.world_analyst_schema import (
+        WORLD_ANALYST_RESPONSE_SCHEMA,
+        WORLD_ANALYST_SCHEMA_NAME,
+    )
 
     max_tok = 6000 if tier == "A" else 3000
     parsed: Optional[Dict[str, Any]] = None
@@ -1006,6 +1112,8 @@ Rules:
             user[:12000],
             max_tokens=max_tok,
             api_key_override=api_key_override,
+            json_schema=WORLD_ANALYST_RESPONSE_SCHEMA,
+            json_schema_name=WORLD_ANALYST_SCHEMA_NAME,
         )
         parsed = _parse_json_response(raw)
         if parsed:

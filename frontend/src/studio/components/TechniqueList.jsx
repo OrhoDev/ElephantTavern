@@ -215,8 +215,14 @@ function TechniqueRow({ name, ent, isOpen, onToggle, onRename, onPatch, onRemove
                         />
                     </label>
                     <div className="et-studio-row-btns">
-                        <GhostButton type="button" className="et-studio-btn et-studio-btn--danger" onClick={onRemove}>
-                            Delete
+                        <GhostButton
+                            type="button"
+                            className="et-icon-action et-icon-action--remove"
+                            onClick={onRemove}
+                            title="Remove technique"
+                            aria-label="Remove technique"
+                        >
+                            <Icons.Trash aria-hidden />
                         </GhostButton>
                     </div>
                 </div>

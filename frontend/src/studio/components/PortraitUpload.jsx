@@ -1,3 +1,5 @@
+import { Icons } from '../../components/ui/Icons';
+
 // Portrait — file upload or imported card art
 function sanitizedPortraitRaw(raw) {
     const s = String(raw || '').trim();
@@ -48,9 +50,10 @@ export default function PortraitUpload({
                             type="button"
                             className="et-studio-portrait__clear"
                             onClick={() => onPortraitSaved?.('')}
+                            title="Clear portrait"
                             aria-label="Clear portrait image"
                         >
-                            ✕
+                            <Icons.X aria-hidden />
                         </button>
                     </div>
                 ) : (

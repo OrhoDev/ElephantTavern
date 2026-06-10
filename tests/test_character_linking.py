@@ -58,7 +58,7 @@ def test_link_character_adds_stub_without_copying_library(isolated_library_world
 
     stub_path = isolated_library_worlds / "jjk" / "characters" / "maki.json"
     assert stub_path.is_file()
-    assert json.loads(stub_path.read_text(encoding="utf-8")) == {"_link": True}
+    assert json.loads(stub_path.read_text(encoding="utf-8")) == {"_link": "maki"}
 
     lib_chars = json.loads((isolated_library_worlds.parent / "library" / "characters.json").read_text(encoding="utf-8"))
     assert lib_chars["maki"]["name"] == "Maki Zenin"

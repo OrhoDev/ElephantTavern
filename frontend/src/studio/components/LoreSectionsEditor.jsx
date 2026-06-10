@@ -1,4 +1,5 @@
 import GhostButton from '../../components/ui/GhostButton';
+import { Icons } from '../../components/ui/Icons';
 
 const SECTION_PRESETS = [
     { key: 'setting', label: 'Setting' },
@@ -54,12 +55,20 @@ Text:
                         className="et-studio-btn et-studio-btn--sm"
                         disabled={sections.some((s) => s.key === p.key)}
                         onClick={() => add(p.key)}
+                        title={`Add ${p.label} section`}
                     >
-                        + {p.label}
+                        <Icons.Plus className="et-studio-chip__icon" aria-hidden />
+                        {p.label}
                     </GhostButton>
                 ))}
-                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={() => add('')}>
-                    + Custom
+                <GhostButton
+                    type="button"
+                    className="et-studio-btn et-studio-btn--sm"
+                    onClick={() => add('')}
+                    title="Add custom section"
+                >
+                    <Icons.Plus className="et-studio-chip__icon" aria-hidden />
+                    Custom
                 </GhostButton>
             </div>
             <div className="et-studio-lore-sections">
@@ -88,8 +97,14 @@ Text:
                                 onChange={(e) => update(i, { text: e.target.value })}
                             />
                         </label>
-                        <GhostButton type="button" className="et-studio-btn et-studio-btn--sm et-studio-btn--danger" onClick={() => remove(i)}>
-                            Remove section
+                        <GhostButton
+                            type="button"
+                            className="et-icon-action et-icon-action--remove"
+                            onClick={() => remove(i)}
+                            title="Remove section"
+                            aria-label="Remove section"
+                        >
+                            <Icons.Trash aria-hidden />
                         </GhostButton>
                     </div>
                 ))}

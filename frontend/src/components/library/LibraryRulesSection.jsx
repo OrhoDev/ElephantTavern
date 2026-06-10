@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import GhostButton from '../ui/GhostButton';
-import PrimaryButton from '../ui/PrimaryButton';
+import { EtRow, EtRowItem, EtRowList } from '../ui/EtRow';
 import { Icons } from '../ui/Icons';
 
 // Scoped hard-rules editor
@@ -110,57 +110,80 @@ export default function LibraryRulesSection({ apiBase, title = 'Rules', scope, s
                 </p>
             ) : (
                 <>
-                    <ul className="et-library-rules__list">
+                    <EtRowList className="et-library-rules__list">
                         {rules.map((r) =>
                             editingId === r.id ? (
-                                <li key={r.id} className="et-library-rules__row">
-                                    <textarea
-                                        className="et-library-rules__edit"
-                                        value={editText}
-                                        maxLength={300}
-                                        onChange={(e) => setEditText(e.target.value)}
-                                        rows={2}
-                                    />
-                                    <span className="et-library-rules__counter">{editText.length}/300</span>
-                                    <div className="et-library-rules__actions">
-                                        <GhostButton type="button" onClick={() => setEditingId(null)}>
-                                            Cancel
-                                        </GhostButton>
-                                        <PrimaryButton type="button" onClick={() => saveEdit(r.id)}>
-                                            Save
-                                        </PrimaryButton>
-                                    </div>
-                                </li>
+                                <EtRowItem key={r.id}>
+                                    <EtRow
+                                        className="et-row--relationship"
+                                        actions={(
+                                            <>
+                                                <GhostButton
+                                                    type="button"
+                                                    className="et-icon-action"
+                                                    onClick={() => setEditingId(null)}
+                                                    title="Cancel edit"
+                                                    aria-label="Cancel edit"
+                                                >
+                                                    <Icons.X aria-hidden />
+                                                </GhostButton>
+                                                <GhostButton
+                                                    type="button"
+                                                    className="et-icon-action"
+                                                    onClick={() => saveEdit(r.id)}
+                                                    title="Save rule"
+                                                    aria-label="Save rule"
+                                                >
+                                                    <Icons.Check aria-hidden />
+                                                </GhostButton>
+                                            </>
+                                        )}
+                                    >
+                                        <textarea
+                                            className="et-library-rules__edit"
+                                            value={editText}
+                                            maxLength={300}
+                                            onChange={(e) => setEditText(e.target.value)}
+                                            rows={2}
+                                        />
+                                        <span className="et-library-rules__counter">{editText.length}/300</span>
+                                    </EtRow>
+                                </EtRowItem>
                             ) : (
-                                <li key={r.id} className="et-library-rules__row et-library-rules__row--readonly">
-                                    <span className="et-library-rules__text">{r.rule_text}</span>
-                                    <div className="et-library-rules__row-actions">
-                                        <GhostButton
-                                            type="button"
-                                            className="et-library-rules__icon-btn et-btn--icon"
-                                            onClick={() => {
-                                                setEditingId(r.id);
-                                                setEditText(r.rule_text || '');
-                                            }}
-                                            title="Edit"
-                                            aria-label="Edit rule"
-                                        >
-                                            <Icons.Edit className="w-3.5 h-3.5" aria-hidden />
-                                        </GhostButton>
-                                        <GhostButton
-                                            type="button"
-                                            className="et-library-rules__icon-btn"
-                                            onClick={() => softDelete(r.id)}
-                                            title="Remove rule"
-                                            aria-label="Remove rule"
-                                        >
-                                            ×
-                                        </GhostButton>
-                                    </div>
-                                </li>
+                                <EtRowItem key={r.id}>
+                                    <EtRow
+                                        actions={(
+                                            <>
+                                                <GhostButton
+                                                    type="button"
+                                                    className="et-icon-action"
+                                                    onClick={() => {
+                                                        setEditingId(r.id);
+                                                        setEditText(r.rule_text || '');
+                                                    }}
+                                                    title="Edit rule"
+                                                    aria-label="Edit rule"
+                                                >
+                                                    <Icons.Edit aria-hidden />
+                                                </GhostButton>
+                                                <GhostButton
+                                                    type="button"
+                                                    className="et-icon-action et-icon-action--remove"
+                                                    onClick={() => softDelete(r.id)}
+                                                    title="Remove rule"
+                                                    aria-label="Remove rule"
+                                                >
+                                                    <Icons.Trash aria-hidden />
+                                                </GhostButton>
+                                            </>
+                                        )}
+                                    >
+                                        <span className="et-row__title et-library-rules__text">{r.rule_text}</span>
+                                    </EtRow>
+                                </EtRowItem>
                             ),
                         )}
-                    </ul>
+                    </EtRowList>
                     <div className="et-library-rules__hr" />
                     <div className="et-library-rules__add">
                         <textarea
@@ -172,9 +195,16 @@ export default function LibraryRulesSection({ apiBase, title = 'Rules', scope, s
                             rows={2}
                         />
                         <span className="et-library-rules__counter">{draft.length}/300</span>
-                        <PrimaryButton type="button" disabled={!draft.trim()} onClick={addRule}>
-                            + Add rule
-                        </PrimaryButton>
+                        <GhostButton
+                            type="button"
+                            className="et-icon-action"
+                            disabled={!draft.trim()}
+                            onClick={addRule}
+                            title="Add rule"
+                            aria-label="Add rule"
+                        >
+                            <Icons.Plus aria-hidden />
+                        </GhostButton>
                     </div>
                 </>
             )}

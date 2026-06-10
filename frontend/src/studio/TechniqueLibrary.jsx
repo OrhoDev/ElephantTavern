@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import GhostButton from '../components/ui/GhostButton';
+import { EtRow, EtRowItem, EtRowList, EtRowTag } from '../components/ui/EtRow';
 import { Icons } from '../components/ui/Icons';
 
 export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken }) {
@@ -41,64 +42,68 @@ export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken 
                 </GhostButton>
             </div>
             {techniques.length === 0 && <p className="et-studio-muted">None.</p>}
-            <ul className="et-library-list">
+            <EtRowList>
                 {techniques.map((t) => (
-                    <li key={t.id} className="et-library-row" onClick={() => onOpenModal?.('technique', t)}>
-                        {deleteConfirm?.id === t.id ? (
-                            <div className="et-library-delete-confirm" onClick={(e) => e.stopPropagation()}>
-                                <span className="et-library-delete-warn">
-                                    Linked by: {deleteConfirm.used_by.join(', ')}
-                                </span>
-                                <div className="et-library-row__actions">
-                                    <GhostButton
-                                        type="button"
-                                        className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
-                                        onClick={() => handleDelete(t.id, true)}
-                                    >
-                                        Force Delete
-                                    </GhostButton>
-                                    <GhostButton
-                                        type="button"
-                                        className="et-studio-btn et-studio-btn--sm"
-                                        onClick={() => setDeleteConfirm(null)}
-                                    >
-                                        Cancel
-                                    </GhostButton>
-                                </div>
-                            </div>
-                        ) : (
-                            <>
-                                <div className="et-library-row__info">
-                                    <div className="et-library-row__main-content">
-                                        <span className="et-library-row__name">{t.name}</span>
-                                        <div className="et-library-row__meta">
-                                            {t.cost && <span className="et-library-tag">{t.cost}</span>}
-                                            {(t.tags || []).map((tag) => (
-                                                <span key={tag} className="et-library-tag">{tag}</span>
-                                            ))}
-                                            {(t.used_by || []).length > 0 && (
-                                                <span className="et-library-used-by">
-                                                    Linked: {t.used_by.length}
-                                                </span>
-                                            )}
-                                        </div>
+                    <EtRowItem key={t.id}>
+                        <EtRow
+                            clickable={deleteConfirm?.id !== t.id}
+                            onClick={() => {
+                                if (deleteConfirm?.id !== t.id) onOpenModal?.('technique', t);
+                            }}
+                            actions={deleteConfirm?.id === t.id ? null : (
+                                <GhostButton
+                                    type="button"
+                                    className="et-icon-action et-icon-action--remove"
+                                    onClick={(e) => { e.stopPropagation(); handleDelete(t.id); }}
+                                    title="Delete technique"
+                                    aria-label="Delete technique"
+                                >
+                                    <Icons.Trash aria-hidden />
+                                </GhostButton>
+                            )}
+                        >
+                            {deleteConfirm?.id === t.id ? (
+                                <div className="et-row-delete-confirm" onClick={(e) => e.stopPropagation()}>
+                                    <span className="et-row-delete-warn">
+                                        Linked by: {deleteConfirm.used_by.join(', ')}
+                                    </span>
+                                    <div className="et-row__actions">
+                                        <GhostButton
+                                            type="button"
+                                            className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
+                                            onClick={() => handleDelete(t.id, true)}
+                                        >
+                                            Force delete
+                                        </GhostButton>
+                                        <GhostButton
+                                            type="button"
+                                            className="et-studio-btn et-studio-btn--sm"
+                                            onClick={() => setDeleteConfirm(null)}
+                                        >
+                                            Cancel
+                                        </GhostButton>
                                     </div>
                                 </div>
-                                <div className="et-library-row__actions">
-                                    <GhostButton
-                                        type="button"
-                                        className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
-                                        onClick={(e) => { e.stopPropagation(); handleDelete(t.id); }}
-                                        title="Delete technique"
-                                    >
-                                        <Icons.X className="w-3.5 h-3.5" />
-                                    </GhostButton>
-                                </div>
-                            </>
-                        )}
-                    </li>
+                            ) : (
+                                <>
+                                    <span className="et-row__title">{t.name}</span>
+                                    <div className="et-row__meta">
+                                        {t.cost ? <EtRowTag>{t.cost}</EtRowTag> : null}
+                                        {(t.tags || []).map((tag) => (
+                                            <EtRowTag key={tag}>{tag}</EtRowTag>
+                                        ))}
+                                        {(t.used_by || []).length > 0 ? (
+                                            <span className="et-row-used-by">
+                                                Linked: {t.used_by.length}
+                                            </span>
+                                        ) : null}
+                                    </div>
+                                </>
+                            )}
+                        </EtRow>
+                    </EtRowItem>
                 ))}
-            </ul>
+            </EtRowList>
         </div>
     );
 }

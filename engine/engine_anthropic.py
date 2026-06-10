@@ -77,15 +77,32 @@ def ask(
     else:
         system_payload = system or ""
 
+    from engine.structured_output import extract_anthropic_tool_json, pop_json_schema_kwargs
+
+    schema, schema_name, _strict = pop_json_schema_kwargs(kwargs)
+    create_kw: dict = {
+        "model": model,
+        "max_tokens": int(max_tokens),
+        "temperature": float(temperature),
+        "system": system_payload,
+        "messages": messages,
+    }
+    if schema:
+        create_kw["tools"] = [
+            {
+                "name": schema_name,
+                "description": "Structured extraction output.",
+                "input_schema": schema,
+            }
+        ]
+        create_kw["tool_choice"] = {"type": "tool", "name": schema_name}
+
     try:
-        response = client.messages.create(
-            model=model,
-            max_tokens=int(max_tokens),
-            temperature=float(temperature),
-            system=system_payload,
-            messages=messages,
-        )
-        content = response.content[0].text if response.content else ""
+        response = client.messages.create(**create_kw)
+        if schema:
+            content = extract_anthropic_tool_json(response)
+        else:
+            content = response.content[0].text if response.content else ""
         usage = response.usage
         p_tok = getattr(usage, "input_tokens", 0) or 0
         c_tok = getattr(usage, "output_tokens", 0) or 0

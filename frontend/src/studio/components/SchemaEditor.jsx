@@ -1,5 +1,5 @@
 import GhostButton from '../../components/ui/GhostButton';
-import InteractiveItem from '../../components/ui/InteractiveItem';
+import { Icons } from '../../components/ui/Icons';
 import CustomSelect from '../../components/ui/CustomSelect';
 
 const SCHEMA_EXAMPLE_ROWS = [
@@ -62,16 +62,28 @@ export default function SchemaEditor({ rows, onChange }) {
                         ) : (
                             <span className="et-studio-schema-spacer" />
                         )}
-                        <InteractiveItem type="button" className="et-studio-icon-btn" onClick={() => remove(i)}>
-                            ×
-                        </InteractiveItem>
+                        <GhostButton
+                            type="button"
+                            className="et-icon-action et-icon-action--remove"
+                            onClick={() => remove(i)}
+                            title="Remove field"
+                            aria-label="Remove field"
+                        >
+                            <Icons.Trash aria-hidden />
+                        </GhostButton>
                         </li>
                     ))}
                 </ul>
             </div>
             <div className="et-studio-schema-actions">
-                <GhostButton type="button" className="et-studio-btn et-studio-btn--ghost" onClick={add}>
-                    + Add field
+                <GhostButton
+                    type="button"
+                    className="et-icon-action"
+                    onClick={add}
+                    title="Add field"
+                    aria-label="Add field"
+                >
+                    <Icons.Plus aria-hidden />
                 </GhostButton>
                 {!rows.length ? (
                     <GhostButton type="button" className="et-studio-btn et-studio-btn--ghost" onClick={loadExample}>

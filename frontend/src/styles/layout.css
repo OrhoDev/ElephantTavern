@@ -92,7 +92,7 @@
   .app-shell--setup .sf input,
   .app-shell--setup .sf select,
   .app-shell--setup .sf textarea {
-    background: var(--surface);
+    background: var(--input-bg);
     border-color: var(--border);
     color: var(--text);
   }
@@ -212,7 +212,7 @@
       font-size: 1rem;
       padding: 0.65rem 0.85rem;
       outline: none;
-    background: var(--surface);
+    background: var(--input-bg);
     color: var(--text);
       transition: border-color 0.2s;
       margin-top: 0.4rem;
@@ -239,8 +239,8 @@
       font-size: 0.95rem;
       padding: 0.55rem 0.75rem;
       outline: none;
-      background: var(--bg) /* TODO: token */;
-      color: #eee /* TODO: token */;
+      background: var(--input-bg);
+      color: var(--text);
       margin-top: 0.4rem;
       resize: vertical;
       min-height: 4rem;

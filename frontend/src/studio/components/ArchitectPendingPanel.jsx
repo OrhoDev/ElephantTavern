@@ -159,10 +159,12 @@ export default function ArchitectPendingPanel({
                 {pendingCount > 0 && onDismissAll ? (
                     <GhostButton
                         type="button"
-                        className="et-studio-btn et-studio-btn--sm et-studio-architect-pending__dismiss-all"
+                        className="et-icon-action et-studio-architect-pending__dismiss-all"
                         onClick={onDismissAll}
+                        title="Dismiss all suggestions"
+                        aria-label="Dismiss all suggestions"
                     >
-                        Dismiss all
+                        <Icons.X aria-hidden />
                     </GhostButton>
                 ) : null}
             </div>
@@ -326,6 +328,13 @@ export default function ArchitectPendingPanel({
                                 {t.description ? (
                                     <span className="et-studio-muted et-studio-architect-chip__preview">
                                         {previewText(t.description, 90)}
+                                    </span>
+                                ) : t.mechanism || t.output ? (
+                                    <span className="et-studio-muted et-studio-architect-chip__preview">
+                                        {previewText(
+                                            [t.root_concept, t.mechanism, t.output].filter(Boolean).join(' · '),
+                                            90,
+                                        )}
                                     </span>
                                 ) : null}
                             </SuggestionChip>

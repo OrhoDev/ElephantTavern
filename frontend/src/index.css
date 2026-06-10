@@ -19,12 +19,20 @@
   /* Solid System Tokens - Softened */
   --border: #2A2A2E;
   --border-active: #3F3F46;
+  --input-bg: #0a0a0c;
+  --icon-action-bg: #242428;
+  --icon-action-border: #35353A;
   --text: #E4E4E7;
   --text-secondary: #A1A1AA;
   --text-muted: #71717A;
   --muted: var(--text-muted);
   --foreground: var(--text);
   --surface-2: #232326;
+  --surface-elevated: #28282A;
+  --surface-hover: #2E2E32;
+  --color-primary: #E4E4E7;
+  --remove-hover: #e05c5c;
+  --remove-hover-bg: rgba(224, 92, 92, 0.12);
   
   --accent: #E4E4E7;
   --accent-light: #A1A1AA;
@@ -37,10 +45,10 @@
   --z-toast: 9000;
   --focus-ring: 0 0 0 2px rgba(228, 228, 231, 0.15);
 
-  /* Interaction: hover = surface lift only; selected/tab focus = light ring + slightly stronger surface */
-  --state-hover-bg: rgba(255, 255, 255, 0.06);
-  --state-selected-bg: rgba(255, 255, 255, 0.08);
-  --ring-subtle: 0 0 0 1px var(--border-active);
+  /* Interaction: solid surface shifts — no translucent washes */
+  --state-hover-bg: #2A2A2E;
+  --state-selected-bg: #323235;
+  --ring-subtle: none;
   --danger: #c9a0a0;
   --danger-strong: #b38888;
   --resource-hp: #e05252;
@@ -121,6 +129,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Recessed inputs app-wide — darker interior than surrounding surfaces */
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='hidden']):not([type='color']):not([type='button']):not([type='submit']):not([type='reset']),
+textarea,
+select {
+  background-color: var(--input-bg);
+}
+
 /* ═══════════════════════════════════════════════════════════
    GLOBAL INTERACTION SYSTEM (coherent hover vs selected)
    · Hover (transient): background --state-hover-bg only — no accent color, no heavy border.
@@ -144,8 +159,6 @@ body {
 .play-tab--active,
 .hp-tab.active,
 .char-tag.active,
-.et-studio-nav-h.active,
-.et-studio-nav-list button.active,
 .et-studio-subtab.active,
 .hud-mood-btn.active,
 .wing-lore-item.active,
@@ -170,15 +183,32 @@ body {
   z-index: 5;
 }
 
-.et-btn:hover:not(:disabled):not(.et-global-nav__tab) {
+.et-btn:hover:not(:disabled):not(.et-global-nav__tab):not(.et-icon-action):not(.et-studio-icon-action) {
   background: var(--btn-hover);
   color: var(--text);
   z-index: 10;
 }
 
+/* Studio sidebar nav: filled selection (no side-line accent) */
+.et-studio-nav-h.active {
+  background: var(--state-selected-bg) !important;
+  box-shadow: var(--ring-subtle) !important;
+  border-color: transparent !important;
+  color: var(--text) !important;
+  font-weight: 600;
+}
+
+.et-studio-nav-list button.et-studio-nav-item.active,
+.et-studio-nav-list .et-studio-nav-item.active {
+  background: var(--state-selected-bg) !important;
+  box-shadow: none !important;
+  border: none !important;
+  color: var(--text) !important;
+  font-weight: 600;
+}
+
 /* --- Non-button interactive list items: hover and active scale via CSS --- */
-.et-studio-char-list-item,
-.et-library-row,
+.et-row,
 .et-home-card,
 .et-home-deploy-row,
 .et-home-deploy-gallery-card,
@@ -199,8 +229,7 @@ body {
   box-shadow: none !important;
 }
 
-.et-studio-char-list-item:hover,
-.et-library-row:hover,
+.et-row:hover,
 .et-home-card:hover,
 .et-home-deploy-row:hover,
 .et-home-deploy-gallery-card:hover,
@@ -209,11 +238,11 @@ body {
 .et-home-deploy-pc-card:hover,
 .et-home-deploy-world-card:hover,
 .wing-lore-item:hover {
-  background: var(--state-hover-bg);
+  background: var(--surface-hover);
   z-index: 10;
 }
 
-.et-studio-char-list-item:active,
+.et-row:active,
 .et-home-card:active,
 .et-home-deploy-row:active,
 .et-home-deploy-gallery-card:active,

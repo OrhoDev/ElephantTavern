@@ -4,6 +4,7 @@ import GhostButton from '../components/ui/GhostButton';
 import CustomSelect from '../components/ui/CustomSelect';
 import HomeCardButton from '../components/ui/HomeCardButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
+import { Icons } from '../components/ui/Icons';
 import LibraryRulesSection from '../components/library/LibraryRulesSection';
 import { resolvePortraitUrl } from '../utils/portraitUrl';
 
@@ -263,8 +264,14 @@ export default function DeploymentPanel({
                         {mode === 'world' ? world?.display_name || world?.id || 'World' : charLabel(persona)}
                     </h2>
                     <span className="et-home-deploy-step">{`${step} / 3`}</span>
-                    <GhostButton type="button" className="et-home-deploy-close" onClick={onClose}>
-                        ×
+                    <GhostButton
+                        type="button"
+                        className="et-home-deploy-close et-icon-action"
+                        onClick={onClose}
+                        title="Close"
+                        aria-label="Close deployment panel"
+                    >
+                        <Icons.X aria-hidden />
                     </GhostButton>
                 </div>
 

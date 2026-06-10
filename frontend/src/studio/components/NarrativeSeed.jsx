@@ -15,8 +15,8 @@ export default function NarrativeSeed({
     const defaultHint = 'Paste full world prose, then Run Architect. Simulation fields fill on the right; lore, schema, techniques, and items appear as suggestions you can accept one at a time. Then Save world.';
 
     return (
-        <details className="et-studio-seed et-studio-seed--bulk">
-            <summary className="et-studio-seed__summary">{label}</summary>
+        <section className="et-studio-seed et-studio-section et-studio-section--flush">
+            <h3 className="et-studio-h3">{label}</h3>
             <p className="et-studio-muted et-studio-field__hint">{hint || defaultHint}</p>
             <textarea
                 className="et-studio-textarea et-studio-textarea--seed"
@@ -35,6 +35,6 @@ export default function NarrativeSeed({
                 {architectBusy ? 'Architect running…' : runLabel}
             </PrimaryButton>
             {children}
-        </details>
+        </section>
     );
 }

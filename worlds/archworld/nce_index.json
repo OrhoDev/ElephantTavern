@@ -1,0 +1,30 @@
+{
+  "format_version": 1,
+  "source_mtime": 1781111772.7983956,
+  "entries": [
+    {
+      "id": "world:setting::9fe17bbd91",
+      "title": "Setting",
+      "keys": [
+        "setting"
+      ],
+      "content": "General setting for archworld.\n- Establish tone and constraints here.",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 200,
+      "group": "",
+      "source": "world:setting"
+    }
+  ],
+  "chunks": [
+    {
+      "chunk_id": "world:setting::9fe17bbd91#0",
+      "parent_entry_id": "world:setting::9fe17bbd91",
+      "text": "General setting for archworld.\n- Establish tone and constraints here.",
+      "token_count": 17
+    }
+  ],
+  "adjacency": {
+    "world:setting::9fe17bbd91": []
+  }
+}

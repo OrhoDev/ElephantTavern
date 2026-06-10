@@ -6,6 +6,7 @@ Legacy monolithic characters.json is dual-read until migrate_monolithic_if_neede
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import shutil
@@ -15,7 +16,8 @@ from typing import Any, Dict, List, Optional, Set
 from engine.authoring import WORLDS_DIR, list_world_ids
 
 STANDALONE_SLUG = "standalone"
-LINK_STUB = {"_link": True}
+LINK_STUB = {"_link": True}  # legacy; new links use {"_link": "<library_char_id>"}
+PATCH_SKIP_KEYS = frozenset({"_link", "_patch", "is_override"})
 _LEGACY_MEGA = "characters.json"
 _MIGRATION_FLAG = ".migrated_to_per_file"
 
@@ -86,16 +88,145 @@ def _load_legacy_world_map(world_id: str) -> Dict[str, Any]:
     return raw if isinstance(raw, dict) else {}
 
 
+def resolve_link_target(entry: Optional[Dict[str, Any]], char_id: str) -> str:
+    if not isinstance(entry, dict):
+        return (char_id or "").strip()
+    link = entry.get("_link")
+    if isinstance(link, str) and link.strip():
+        return link.strip()
+    if link is True:
+        return (char_id or "").strip()
+    return ""
+
+
 def is_world_stub_entry(entry: Any) -> bool:
     if not isinstance(entry, dict):
         return False
     if not entry:
         return True
-    if entry.get("_link") is True and len(entry) <= 2:
+    if entry.get("is_override"):
+        return False
+    if isinstance(entry.get("_patch"), dict) and entry["_patch"]:
+        return False
+    link = entry.get("_link")
+    if link is True and len(entry) <= 2:
+        return True
+    if isinstance(link, str) and link.strip() and set(entry.keys()) <= {"_link"}:
         return True
     if len(entry) == 0:
         return True
     return False
+
+
+def is_patch_link_entry(entry: Any) -> bool:
+    if not isinstance(entry, dict) or entry.get("is_override"):
+        return False
+    if not resolve_link_target(entry, ""):
+        return False
+    return isinstance(entry.get("_patch"), dict)
+
+
+def _inventory_item_key(item: Any) -> str:
+    if isinstance(item, dict):
+        return str(item.get("id") or item.get("name") or "").strip().lower()
+    return str(item or "").strip().lower()
+
+
+def _merge_append_list(base: List[Any], incoming: List[Any], field: str) -> List[Any]:
+    out = list(base or [])
+    seen: Set[str] = set()
+    for item in out:
+        if field == "inventory":
+            seen.add(_inventory_item_key(item))
+        else:
+            seen.add(str(item).strip().lower())
+    for item in incoming:
+        if field == "inventory":
+            key = _inventory_item_key(item)
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            out.append(item)
+        else:
+            val = str(item).strip()
+            if not val or val.lower() in seen:
+                continue
+            seen.add(val.lower())
+            out.append(val)
+    return out
+
+
+def apply_character_patch(base: Dict[str, Any], patch_body: Dict[str, Any]) -> Dict[str, Any]:
+    """Merge a world _patch object onto a library base character."""
+    merged = copy.deepcopy(base)
+    body = patch_body.get("_patch") if isinstance(patch_body.get("_patch"), dict) else patch_body
+    if not isinstance(body, dict):
+        return merged
+    for key, val in body.items():
+        if not key or key in PATCH_SKIP_KEYS:
+            continue
+        if key.endswith("_append"):
+            arr_key = key[: -len("_append")]
+            if not arr_key:
+                continue
+            incoming = val if isinstance(val, list) else [val]
+            merged[arr_key] = _merge_append_list(merged.get(arr_key) or [], incoming, arr_key)
+            continue
+        if key == "world_fields" and isinstance(val, dict):
+            wf = dict(merged.get("world_fields") or {})
+            wf.update(val)
+            merged["world_fields"] = wf
+            continue
+        if key == "state" and isinstance(val, dict):
+            st = dict(merged.get("state") or {})
+            for sk, sv in val.items():
+                if sk == "relationships" and isinstance(sv, dict):
+                    rel = dict(st.get("relationships") or {})
+                    rel.update(sv)
+                    st["relationships"] = rel
+                else:
+                    st[sk] = sv
+            merged["state"] = st
+            continue
+        merged[key] = val
+    return merged
+
+
+def compute_character_patch(base: Dict[str, Any], desired: Dict[str, Any]) -> Dict[str, Any]:
+    """Diff a merged desired character against library base → IDEAL _patch body."""
+    patch: Dict[str, Any] = {}
+    base_wf = base.get("world_fields") if isinstance(base.get("world_fields"), dict) else {}
+    des_wf = desired.get("world_fields") if isinstance(desired.get("world_fields"), dict) else {}
+    wf_delta = {k: v for k, v in des_wf.items() if base_wf.get(k) != v}
+    if wf_delta:
+        patch["world_fields"] = wf_delta
+
+    base_tech = [str(x) for x in (base.get("base_techniques") or []) if str(x).strip()]
+    des_tech = [str(x) for x in (desired.get("base_techniques") or []) if str(x).strip()]
+    base_tech_set = {t.lower() for t in base_tech}
+    tech_add = [t for t in des_tech if t.lower() not in base_tech_set]
+    if tech_add:
+        patch["base_techniques_append"] = tech_add
+
+    base_inv = base.get("inventory") if isinstance(base.get("inventory"), list) else []
+    des_inv = desired.get("inventory") if isinstance(desired.get("inventory"), list) else []
+    base_inv_keys = {_inventory_item_key(x) for x in base_inv if _inventory_item_key(x)}
+    inv_add: List[Any] = []
+    for item in des_inv:
+        key = _inventory_item_key(item)
+        if key and key not in base_inv_keys:
+            inv_add.append(item)
+            base_inv_keys.add(key)
+    if inv_add:
+        patch["inventory_append"] = inv_add
+
+    base_rel = (base.get("state") or {}).get("relationships") if isinstance(base.get("state"), dict) else {}
+    des_rel = (desired.get("state") or {}).get("relationships") if isinstance(desired.get("state"), dict) else {}
+    if isinstance(des_rel, dict):
+        rel_delta = {k: v for k, v in des_rel.items() if base_rel.get(k) != v}
+        if rel_delta:
+            patch["state"] = {"relationships": rel_delta}
+    return patch
 
 
 def list_library_character_ids() -> List[str]:
@@ -177,7 +308,18 @@ def save_world_override(world_id: str, char_id: str, character: Dict[str, Any]) 
 def link_world_stub(world_id: str, char_id: str) -> None:
     wid = (world_id or "").strip().lower()
     cid = (char_id or "").strip()
-    _write_json(world_characters_dir(wid) / _safe_char_filename(cid), dict(LINK_STUB))
+    _write_json(world_characters_dir(wid) / _safe_char_filename(cid), {"_link": cid})
+
+
+def save_world_patch(world_id: str, char_id: str, link_id: str, patch_body: Dict[str, Any]) -> None:
+    wid = (world_id or "").strip().lower()
+    cid = (char_id or "").strip()
+    lid = (link_id or cid).strip()
+    clean_patch = {k: v for k, v in (patch_body or {}).items() if k not in PATCH_SKIP_KEYS}
+    payload: Dict[str, Any] = {"_link": lid}
+    if clean_patch:
+        payload["_patch"] = clean_patch
+    _write_json(world_characters_dir(wid) / _safe_char_filename(cid), payload)
 
 
 def unlink_world(world_id: str, char_id: str) -> bool:
@@ -215,22 +357,29 @@ def delete_library_character(char_id: str) -> bool:
 
 
 def load_character(world_id: str, char_id: str) -> Optional[Dict[str, Any]]:
-    """Merge library base + world override (same semantics as before)."""
+    """Merge library base + world patch / override."""
     wid = (world_id or "").strip().lower()
     cid = (char_id or "").strip()
     if not cid:
         return None
 
-    base_char = load_library_character(cid)
-
     if wid and wid != STANDALONE_SLUG:
         entry = load_world_entry(wid, cid)
         if isinstance(entry, dict) and entry.get("is_override"):
             return entry
+        link_target = resolve_link_target(entry or {}, cid)
+        if link_target:
+            base_char = load_library_character(link_target)
+            if isinstance(base_char, dict):
+                patch_body = entry.get("_patch") if isinstance(entry, dict) else None
+                if isinstance(patch_body, dict) and patch_body:
+                    return apply_character_patch(base_char, patch_body)
+                return base_char
         if isinstance(entry, dict) and not is_world_stub_entry(entry):
             if entry.get("name") or entry.get("personality"):
                 return entry
 
+    base_char = load_library_character(cid)
     if isinstance(base_char, dict):
         return base_char
     return None
@@ -240,12 +389,17 @@ def worlds_linked_to_character(char_id: str) -> List[str]:
     cid = (char_id or "").strip()
     if not cid:
         return []
-    linked: List[str] = []
+    linked: Set[str] = set()
     for wid in list_world_ids():
         if wid == STANDALONE_SLUG:
             continue
-        if cid in list_world_character_ids(wid):
-            linked.append(wid)
+        for world_cid in list_world_character_ids(wid):
+            if world_cid == cid:
+                linked.add(wid)
+                continue
+            entry = load_world_entry(wid, world_cid)
+            if isinstance(entry, dict) and resolve_link_target(entry, world_cid) == cid:
+                linked.add(wid)
     return sorted(linked)
 
 
@@ -259,11 +413,52 @@ def character_link_mode(world_id: str, char_id: str) -> str:
     entry = load_world_entry(wid, cid)
     if entry is None:
         return "missing"
-    if is_world_stub_entry(entry):
-        return "stub"
     if entry.get("is_override"):
         return "override"
+    if is_patch_link_entry(entry):
+        return "patch"
+    if is_world_stub_entry(entry):
+        return "stub"
     return "legacy"
+
+
+def find_world_links_to_library_char(library_char_id: str) -> List[Dict[str, str]]:
+    """Scan all worlds for patch/stub entries pointing at a library character."""
+    target = (library_char_id or "").strip()
+    if not target:
+        return []
+    hits: List[Dict[str, str]] = []
+    for wid in list_world_ids():
+        if wid == STANDALONE_SLUG:
+            continue
+        for cid in list_world_character_ids(wid):
+            entry = load_world_entry(wid, cid)
+            if not isinstance(entry, dict):
+                continue
+            if resolve_link_target(entry, cid) == target:
+                hits.append({"world_id": wid, "char_id": cid})
+    return hits
+
+
+def decouple_world_entry(world_id: str, char_id: str) -> Optional[Dict[str, Any]]:
+    """Freeze merged state as a local-only world character (remove library link)."""
+    merged = load_character(world_id, char_id)
+    if not isinstance(merged, dict):
+        return None
+    frozen = copy.deepcopy(merged)
+    frozen.pop("_link", None)
+    frozen.pop("_patch", None)
+    frozen.pop("is_override", None)
+    save_world_override(world_id, char_id, frozen)
+    return frozen
+
+
+def purge_world_links_to_library_char(library_char_id: str) -> List[Dict[str, str]]:
+    removed: List[Dict[str, str]] = []
+    for hit in find_world_links_to_library_char(library_char_id):
+        if unlink_world(hit["world_id"], hit["char_id"]):
+            removed.append(hit)
+    return removed
 
 
 def migrate_monolithic_if_needed() -> Dict[str, Any]:
@@ -305,7 +500,7 @@ def migrate_monolithic_if_needed() -> Dict[str, Any]:
             if target.is_file():
                 continue
             if not cdata or (len(cdata) == 1 and cdata.get("_link")):
-                _write_json(target, dict(LINK_STUB))
+                _write_json(target, {"_link": str(cid)})
             elif cdata.get("is_override") or cdata.get("name"):
                 _write_json(target, cdata)
             else:

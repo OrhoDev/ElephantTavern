@@ -33,6 +33,7 @@ def ask(
     seed=None,
     frequency_penalty=None,
     presence_penalty=None,
+    **kwargs,
 ):
     messages = [{"role": "system", "content": system}]
 
@@ -44,7 +45,7 @@ def ask(
 
     temp = TEMPERATURE if temperature is None else float(temperature)
     mt = 1024 if max_tokens is None else int(max_tokens)
-    key = (api_key or "").strip() or get_key("GROQ_API_KEY") or ""
+    key = (api_key or kwargs.get("api_key_override") or "").strip() or get_key("GROQ_API_KEY") or ""
     if not key:
         return "API Error: No GROQ_API_KEY configured.", 0, 0, ""
 
@@ -75,6 +76,12 @@ def ask(
             payload["presence_penalty"] = float(presence_penalty)
         except (TypeError, ValueError):
             pass
+
+    from engine.structured_output import apply_openai_compatible_schema, pop_json_schema_kwargs
+
+    schema, schema_name, strict = pop_json_schema_kwargs(kwargs)
+    if schema:
+        apply_openai_compatible_schema(payload, schema, schema_name, strict=strict)
 
     url = "https://api.groq.com/openai/v1/chat/completions"
     headers = {

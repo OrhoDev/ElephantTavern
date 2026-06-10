@@ -332,9 +332,7 @@
     "cost": "",
     "requirements": "",
     "tags": [],
-    "used_by": [
-      "jjk"
-    ]
+    "used_by": []
   },
   "soul-strike": {
     "id": "soul-strike",
@@ -343,9 +341,7 @@
     "cost": "",
     "requirements": "",
     "tags": [],
-    "used_by": [
-      "jjk"
-    ]
+    "used_by": []
   },
   "ten-shadows-technique": {
     "id": "ten-shadows-technique",
@@ -354,9 +350,7 @@
     "cost": "",
     "requirements": "",
     "tags": [],
-    "used_by": [
-      "jjk"
-    ]
+    "used_by": []
   },
   "ten-shadows-technique-divine-dogs": {
     "id": "ten-shadows-technique-divine-dogs",
@@ -365,9 +359,7 @@
     "cost": "",
     "requirements": "",
     "tags": [],
-    "used_by": [
-      "jjk"
-    ]
+    "used_by": []
   },
   "ten-shadows-technique-rabbit-escape": {
     "id": "ten-shadows-technique-rabbit-escape",
@@ -376,9 +368,7 @@
     "cost": "",
     "requirements": "",
     "tags": [],
-    "used_by": [
-      "jjk"
-    ]
+    "used_by": []
   },
   "domain-expansion-chimera-shadow-garden": {
     "id": "domain-expansion-chimera-shadow-garden",
@@ -387,9 +377,7 @@
     "cost": "",
     "requirements": "",
     "tags": [],
-    "used_by": [
-      "jjk"
-    ]
+    "used_by": []
   },
   "mahoraga": {
     "id": "mahoraga",
@@ -398,9 +386,7 @@
     "cost": "",
     "requirements": "",
     "tags": [],
-    "used_by": [
-      "jjk"
-    ]
+    "used_by": []
   },
   "shrine": {
     "id": "shrine",
@@ -420,9 +406,7 @@
     "cost": "",
     "requirements": "",
     "tags": [],
-    "used_by": [
-      "jjk"
-    ]
+    "used_by": []
   },
   "shrine-cleave": {
     "id": "shrine-cleave",
@@ -431,9 +415,7 @@
     "cost": "",
     "requirements": "",
     "tags": [],
-    "used_by": [
-      "jjk"
-    ]
+    "used_by": []
   },
   "domain-expansion-malevolent-shrine": {
     "id": "domain-expansion-malevolent-shrine",
@@ -442,9 +424,7 @@
     "cost": "",
     "requirements": "",
     "tags": [],
-    "used_by": [
-      "jjk"
-    ]
+    "used_by": []
   },
   "rika": {
     "id": "rika",
@@ -453,9 +433,7 @@
     "cost": "",
     "requirements": "",
     "tags": [],
-    "used_by": [
-      "jjk"
-    ]
+    "used_by": []
   },
   "copy": {
     "id": "copy",
@@ -464,9 +442,7 @@
     "cost": "",
     "requirements": "",
     "tags": [],
-    "used_by": [
-      "jjk"
-    ]
+    "used_by": []
   },
   "reverse-cursed-technique-output": {
     "id": "reverse-cursed-technique-output",
@@ -475,9 +451,7 @@
     "cost": "",
     "requirements": "",
     "tags": [],
-    "used_by": [
-      "jjk"
-    ]
+    "used_by": []
   },
   "heavenly-restriction-incomplete": {
     "id": "heavenly-restriction-incomplete",

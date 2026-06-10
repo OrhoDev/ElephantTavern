@@ -75,21 +75,6 @@
       "deletiontest"
     ]
   },
-  "mithril-skateboard-2": {
-    "id": "mithril-skateboard-2",
-    "name": "Mithril Skateboard",
-    "description": "An indestructible board for grinding infinite staircases.",
-    "prompt_blurb": "",
-    "tags": [],
-    "slot": "vehicle",
-    "effects": "Passive defense vs melee",
-    "attributes": {},
-    "stackable": true,
-    "default_qty": 1,
-    "used_by": [
-      "pilgrimtest"
-    ]
-  },
   "subspace-messenger-bag-2": {
     "id": "subspace-messenger-bag-2",
     "name": "Subspace Messenger Bag",
@@ -120,6 +105,42 @@
     "default_qty": 1,
     "used_by": [
       "test_world"
+    ]
+  },
+  "subspace-messenger-bag-3": {
+    "id": "subspace-messenger-bag-3",
+    "name": "Subspace Messenger Bag",
+    "description": "A worn canvas bag that acts as a localized portal to the Subspace Highway.",
+    "prompt_blurb": "The bag seems to hold far more than its physical dimensions allow.",
+    "tags": [
+      "utility",
+      "storage"
+    ],
+    "slot": "shoulder",
+    "effects": "Infinite storage capacity; access to Subspace Highway",
+    "attributes": {},
+    "stackable": false,
+    "default_qty": 1,
+    "used_by": [
+      "archworld"
+    ]
+  },
+  "mithril-skateboard-3": {
+    "id": "mithril-skateboard-3",
+    "name": "Mithril Skateboard",
+    "description": "An indestructible board forged from fantasy metal, perfect for grinding infinite staircases.",
+    "prompt_blurb": "The metal glints with an unnatural, otherworldly sheen.",
+    "tags": [
+      "mobility",
+      "defense"
+    ],
+    "slot": "vehicle",
+    "effects": "Passive defense bonus against foot-targeted attacks; infinite grind capability",
+    "attributes": {},
+    "stackable": false,
+    "default_qty": 1,
+    "used_by": [
+      "archworld"
     ]
   }
 }

@@ -1,3 +1,4 @@
+import copy
 import re
 import shutil
 from pathlib import Path
@@ -232,16 +233,40 @@ def load_character(world_id: str, char_id: str) -> Optional[Dict[str, Any]]:
 
 
 def save_studio_character(world_id: str, char_key: str, character: Dict[str, Any], is_override: bool = False) -> None:
-    is_standalone = not world_id or world_id.strip().lower() == "standalone"
-    if not is_override or is_standalone:
-        cs.save_library_character(char_key, character)
+    wid = (world_id or "").strip().lower()
+    ck = (char_key or "").strip()
+    is_standalone = not wid or wid == STANDALONE_SLUG
 
-    if not is_standalone:
-        if is_override:
-            cs.save_world_override(world_id, char_key, character)
-        else:
-            if cs.load_world_entry(world_id, char_key) is None:
-                cs.link_world_stub(world_id, char_key)
+    if is_standalone:
+        cs.save_library_character(ck, character)
+        if cs.load_world_entry(STANDALONE_SLUG, ck) is None:
+            cs.link_world_stub(STANDALONE_SLUG, ck)
+        return
+
+    entry = cs.load_world_entry(wid, ck)
+    mode = cs.character_link_mode(wid, ck) if entry is not None else "missing"
+
+    if is_override or mode == "override":
+        cs.save_world_override(wid, ck, character)
+        return
+
+    link_target = cs.resolve_link_target(entry or {}, ck) if entry is not None else ""
+    if not link_target:
+        if mode == "legacy":
+            cs.save_world_override(wid, ck, character)
+            return
+        cs.save_library_character(ck, character)
+        if entry is None:
+            cs.link_world_stub(wid, ck)
+        return
+
+    base = cs.load_library_character(link_target)
+    if not isinstance(base, dict):
+        cs.save_world_override(wid, ck, character)
+        return
+
+    patch_body = cs.compute_character_patch(base, character)
+    cs.save_world_patch(wid, ck, link_target, patch_body)
 
 
 def link_character_to_world(world_id: str, char_id: str) -> Dict[str, Any]:
@@ -287,7 +312,11 @@ def unlink_character(world_id: str, char_id: str) -> bool:
     return cs.unlink_world(world_id, char_id)
 
 
-def delete_studio_character(world_id: str, char_key: str) -> Dict[str, Any]:
+def delete_studio_character(
+    world_id: str,
+    char_key: str,
+    resolve: Optional[str] = None,
+) -> Dict[str, Any]:
     wid = (world_id or "").strip().lower()
     ck = (char_key or "").strip()
     if not ck:
@@ -297,10 +326,32 @@ def delete_studio_character(world_id: str, char_key: str) -> Dict[str, Any]:
         if not cs.load_library_character(ck):
             return {"status": "not_found", "scope": "library"}
 
+        links = cs.find_world_links_to_library_char(ck)
+        if links and not resolve:
+            return {
+                "status": "needs_resolve",
+                "scope": "library",
+                "char_key": ck,
+                "links": links,
+            }
+
+        action = (resolve or "").strip().lower()
+        if action == "purge":
+            cs.purge_world_links_to_library_char(ck)
+        elif action == "decouple":
+            for hit in links:
+                cs.decouple_world_entry(hit["world_id"], hit["char_id"])
+
         cs.delete_library_character(ck)
         cs.unlink_world(STANDALONE_SLUG, ck)
         remove_existing_portrait_variants(STANDALONE_SLUG, ck)
-        return {"status": "deleted", "scope": "library", "char_key": ck}
+        return {
+            "status": "deleted",
+            "scope": "library",
+            "char_key": ck,
+            "resolve": action or None,
+            "links_affected": len(links),
+        }
 
     if not world_exists(wid):
         raise FileNotFoundError(wid)
@@ -310,3 +361,94 @@ def delete_studio_character(world_id: str, char_key: str) -> Dict[str, Any]:
         remove_existing_portrait_variants(wid, ck)
         return {"status": "removed_from_world", "world_id": wid, "char_key": ck}
     return {"status": "not_found", "world_id": wid, "char_key": ck}
+
+
+def provision_persona_world_instance(world_id: str, persona_id: str) -> Dict[str, Any]:
+    """Ensure a world-local persona shell exists (linked patch file)."""
+    wid = (world_id or "").strip().lower()
+    pid = (persona_id or "").strip()
+    if not pid:
+        raise ValueError("persona_id required")
+    if not wid or wid == STANDALONE_SLUG:
+        raise ValueError("Persona instances require a campaign world")
+    if not world_exists(wid):
+        raise FileNotFoundError(wid)
+
+    persona = cs.load_library_character(pid)
+    if not isinstance(persona, dict) or str(persona.get("type") or "").strip().lower() != "persona":
+        raise ValueError(f"'{pid}' is not a persona")
+
+    entry = cs.load_world_entry(wid, pid)
+    if entry is None:
+        cs.save_world_patch(wid, pid, pid, {"type": "persona"})
+        return {
+            "status": "provisioned",
+            "world_id": wid,
+            "char_id": pid,
+            "link_mode": "patch",
+        }
+
+    return {
+        "status": "exists",
+        "world_id": wid,
+        "char_id": pid,
+        "link_mode": character_link_mode(wid, pid),
+    }
+
+
+def promote_world_character_to_library(
+    world_id: str,
+    char_key: str,
+    new_char_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Serialize merged world character state into a new global library card."""
+    wid = (world_id or "").strip().lower()
+    ck = (char_key or "").strip()
+    if not ck:
+        raise ValueError("char_key required")
+    if not wid or wid == STANDALONE_SLUG:
+        raise ValueError("Promote requires a world-scoped character")
+    if not world_exists(wid):
+        raise FileNotFoundError(wid)
+
+    merged = load_character(wid, ck)
+    if not isinstance(merged, dict):
+        raise FileNotFoundError(f"Character '{ck}' not found in world '{wid}'")
+
+    slug = (new_char_id or f"{ck}_{wid}_matured").strip()
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", slug).strip("_").lower()
+    if not slug:
+        raise ValueError("invalid promoted char id")
+
+    base_slug = slug
+    n = 2
+    while cs.load_library_character(slug):
+        slug = f"{base_slug}_{n}"
+        n += 1
+
+    promoted = copy.deepcopy(merged)
+    promoted.pop("_link", None)
+    promoted.pop("_patch", None)
+    promoted.pop("is_override", None)
+    if str(promoted.get("type") or "").strip().lower() == "persona":
+        promoted["type"] = "character"
+
+    cs.save_library_character(slug, promoted)
+    ensure_standalone_character_key(slug)
+
+    src_port = find_portrait_path(wid, ck)
+    if src_port:
+        dst = library_portraits_dir() / f"{slug}{src_port.suffix.lower()}"
+        if not dst.is_file():
+            try:
+                shutil.copy2(str(src_port), str(dst))
+            except Exception:
+                pass
+
+    return {
+        "status": "promoted",
+        "char_id": slug,
+        "source_world": wid,
+        "source_char": ck,
+        "name": promoted.get("name") or slug,
+    }

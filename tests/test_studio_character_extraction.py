@@ -20,6 +20,8 @@ Background: Former city guard turned wandering fixer.
     assert '"' in fm
     assert out["example_dialogue"] == ""
     assert out["suggested_relationships"] == []
+    assert out["suggested_techniques"] == []
+    assert out["suggested_items"] == []
 
 
 def test_relationships_and_dialogue_require_explicit_seed(monkeypatch):
@@ -83,3 +85,45 @@ Rin: Fine.
     assert out["suggested_relationships"] == [{"predicate": "Begrudging Girlfriend", "object": "Rin"}]
     assert out["inventory"] == ["Rope", "Lantern", "Medkit"]
     assert out["base_techniques"] == ["Shadow Step", "Iron Stance"]
+
+
+def test_character_analyst_returns_structured_asset_suggestions(monkeypatch):
+    monkeypatch.setattr(studio_analyst, "resolve_studio_tier", lambda *_args, **_kwargs: "B")
+    payload = {
+        "name": "Mira",
+        "personality": "Calm",
+        "speaking_style": "Direct",
+        "background": "A guard.",
+        "first_message": "Hi.",
+        "example_dialogue": "",
+        "world_fields": {},
+        "suggested_relationships": [],
+        "goals": [],
+        "enemies": [],
+        "suggested_techniques": [{
+            "name": "Shadow Step",
+            "root_concept": "Blink.",
+            "mechanism": "CE fold.",
+            "output": "3m teleport.",
+            "limitation": "10 Energy.",
+            "cost": "10 Energy",
+            "requirements": "LOS",
+            "tags": ["mobility"],
+        }],
+        "suggested_items": [{
+            "name": "Rope",
+            "slot": "gear",
+            "prompt_blurb": "Coiled hemp rope.",
+            "description": "Climbing rope.",
+            "effects": "Climb",
+            "tags": [],
+            "stackable": False,
+            "default_qty": 1,
+        }],
+    }
+    monkeypatch.setattr(studio_analyst, "_ask_architect", lambda *_args, **_kwargs: json.dumps(payload))
+    out = studio_analyst.run_character_analyst("Mira carries rope and uses shadow step.", None, schema_fields=[])
+    assert len(out["suggested_techniques"]) == 1
+    assert out["suggested_techniques"][0]["mechanism"] == "CE fold."
+    assert out["suggested_items"][0]["prompt_blurb"] == "Coiled hemp rope."
+    assert out["base_techniques"] == []

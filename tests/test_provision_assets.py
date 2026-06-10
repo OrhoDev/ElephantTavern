@@ -1,4 +1,4 @@
-"""Tests for Architect asset provisioning."""
+"""Tests for Architect asset provisioning (deterministic compile, no enrich by default)."""
 
 import json
 from pathlib import Path
@@ -35,36 +35,37 @@ def temp_world(tmp_path, monkeypatch):
     return wid, worlds, lib_dir
 
 
-def test_provision_world_assets_creates_and_links(temp_world, monkeypatch):
+def test_provision_compiles_structured_technique_without_llm(temp_world, monkeypatch):
     wid, worlds, lib_dir = temp_world
-
     monkeypatch.setattr(
         "engine.studio_analyst.run_technique_analyst",
-        lambda *_a, **_k: {
-            "name": "The Glow",
-            "description": "ROOT. Locks target in apathy.",
-            "cost": "40 Willpower",
-            "requirements": "Line of sight",
-            "tags": ["debuff"],
-        },
+        lambda *_a, **_k: pytest.fail("provision must not call technique analyst by default"),
     )
     monkeypatch.setattr(
         "engine.studio_analyst.run_item_analyst",
-        lambda *_a, **_k: {
-            "name": "Canadian Coin",
-            "description": "Dropped after defeats.",
-            "prompt_blurb": "A cold Canadian coin.",
-            "slot": "currency",
-            "effects": "Loot",
-            "tags": ["loot"],
-        },
+        lambda *_a, **_k: pytest.fail("provision must not call item analyst by default"),
     )
 
     out = provision_world_assets(
         wid,
-        techniques=[{"name": "The Glow", "description": "Locks target in apathy."}],
-        items=[{"name": "Canadian Coin", "description": "Dropped after defeats."}],
-        enrich=True,
+        techniques=[{
+            "name": "The Glow",
+            "root_concept": "Locks a target in apathy.",
+            "mechanism": "Projects a cold psychic pulse.",
+            "output": "Target skips their next action.",
+            "limitation": "40 Willpower; line of sight required.",
+            "cost": "40 Willpower",
+            "requirements": "Line of sight",
+            "tags": ["debuff"],
+        }],
+        items=[{
+            "name": "Canadian Coin",
+            "description": "Dropped after defeats.",
+            "prompt_blurb": "A cold Canadian coin.",
+            "slot": "currency",
+            "effects": "Loot currency",
+            "tags": ["loot"],
+        }],
     )
 
     assert len(out["created_techniques"]) == 1
@@ -72,36 +73,41 @@ def test_provision_world_assets_creates_and_links(temp_world, monkeypatch):
     assert not out["errors"]
 
     tech = json.loads((lib_dir / "techniques.json").read_text(encoding="utf-8"))
+    tid = out["created_techniques"][0]["id"]
+    desc = tech[tid]["description"]
+    assert "ROOT." in desc
+    assert "MECHANISM:" in desc
+    assert "OUTPUT:" in desc
+    assert "LIMITATION:" in desc
+    assert tech[tid]["cost"] == "40 Willpower"
+
     items = json.loads((lib_dir / "items.json").read_text(encoding="utf-8"))
-    assert out["created_techniques"][0]["id"] in tech
-    assert out["created_items"][0]["id"] in items
-    assert "ROOT." in tech[out["created_techniques"][0]["id"]]["description"]
+    assert items[out["created_items"][0]["id"]]["prompt_blurb"] == "A cold Canadian coin."
 
     cfg = json.loads((worlds / wid / "config.json").read_text(encoding="utf-8"))
-    assert out["created_techniques"][0]["id"] in cfg["techniques"]
-    assert out["created_items"][0]["id"] in cfg["items"]
+    assert tid in cfg["techniques"]
     assert cfg["mechanics"] is True
     assert world_exists(wid)
 
 
-def test_provision_world_assets_without_enrich(temp_world, monkeypatch):
+def test_provision_legacy_enrich_still_available(temp_world, monkeypatch):
     wid, _worlds, lib_dir = temp_world
     monkeypatch.setattr(
         "engine.studio_analyst.run_technique_analyst",
-        lambda *_a, **_k: pytest.fail("should not enrich"),
+        lambda *_a, **_k: {
+            "name": "Basic Strike",
+            "description": "ROOT. Simple strike.",
+            "cost": "5",
+            "requirements": "",
+            "tags": ["offensive"],
+        },
     )
 
     out = provision_world_assets(
         wid,
-        techniques=[{
-            "name": "Basic Strike",
-            "description": "ROOT. Simple strike. MECHANISM: Punch. OUTPUT: Damage. LIMITATION: None.",
-            "cost": "5",
-            "requirements": "",
-            "tags": ["offensive"],
-        }],
+        techniques=[{"name": "Basic Strike", "description": "A simple punch."}],
         items=[],
-        enrich=False,
+        enrich=True,
     )
 
     assert len(out["created_techniques"]) == 1

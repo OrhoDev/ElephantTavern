@@ -26,6 +26,7 @@ import EntityCombobox from '../components/ui/EntityCombobox';
 import CoverUpload from './components/CoverUpload';
 import CustomSelect from '../components/ui/CustomSelect';
 import { Icons } from '../components/ui/Icons';
+import { EtRow, EtRowItem, EtRowList, EtRowTag } from '../components/ui/EtRow';
 import LibraryRulesSection from '../components/library/LibraryRulesSection';
 import { useNotifications } from '../context/NotificationContext';
 
@@ -111,6 +112,11 @@ export default function WorldEditor({
     const [jsonErr, setJsonErr] = useState('');
     const [simulation, setSimulation] = useState(() => simulationFromConfig({}));
     const [loreSections, setLoreSections] = useState([]);
+    const [lintIssues, setLintIssues] = useState([]);
+    const [lintBusy, setLintBusy] = useState(false);
+    const [exportBusy, setExportBusy] = useState(false);
+    const [importBusy, setImportBusy] = useState(false);
+    const importFileRef = useRef(null);
 
     useEffect(() => {
         mechanicsRef.current = mechanics;
@@ -162,6 +168,92 @@ export default function WorldEditor({
         setSimulation(simulationFromConfig(d.config));
         setLoreSections(loreSectionsFromWorldRules(d.world_rules));
     }, [base, worldId]);
+
+    const runLint = useCallback(async (silent = false) => {
+        if (!worldId) return null;
+        setLintBusy(true);
+        try {
+            const r = await fetch(`${base}/api/studio/world/${encodeURIComponent(worldId)}/lint`);
+            if (!r.ok) {
+                if (!silent) notify?.(await r.text() || 'Lint failed', 'error');
+                return null;
+            }
+            const data = await r.json();
+            setLintIssues(Array.isArray(data.issues) ? data.issues : []);
+            if (!silent && data.error_count > 0) {
+                notify?.(`${data.error_count} integrity issue(s) found`, 'warning');
+            }
+            return data;
+        } catch (e) {
+            if (!silent) notify?.(String(e), 'error');
+            return null;
+        } finally {
+            setLintBusy(false);
+        }
+    }, [base, worldId, notify]);
+
+    const lintIssuesForChar = useCallback(
+        (charId) => (lintIssues || []).filter((i) => i.char_id === charId),
+        [lintIssues],
+    );
+
+    const handleExportWorld = async () => {
+        if (!worldId || exportBusy) return;
+        setExportBusy(true);
+        try {
+            const res = await fetch(`${base}/api/studio/world/${encodeURIComponent(worldId)}/export`);
+            if (!res.ok) {
+                notify?.(await res.text() || 'Export failed', 'error');
+                return;
+            }
+            const blob = await res.blob();
+            const dispo = res.headers.get('Content-Disposition') || '';
+            const match = dispo.match(/filename="?([^";]+)"?/i);
+            const filename = match?.[1] || `${worldId}.etw`;
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+            notify?.('World exported', 'success');
+        } catch (e) {
+            notify?.(String(e), 'error');
+        } finally {
+            setExportBusy(false);
+        }
+    };
+
+    const handleImportWorldFile = async (file) => {
+        if (!file || importBusy) return;
+        setImportBusy(true);
+        try {
+            const fd = new FormData();
+            fd.append('file', file);
+            const res = await fetch(`${base}/api/studio/world/import`, {
+                method: 'POST',
+                body: fd,
+            });
+            const txt = await res.text();
+            let data = {};
+            try {
+                data = JSON.parse(txt);
+            } catch {
+                data = {};
+            }
+            if (!res.ok) {
+                notify?.(data?.detail || txt || 'Import failed', 'error');
+                return;
+            }
+            notify?.(`Imported world "${data.world_id}"`, 'success');
+            onWorldCreated?.(data.world_id);
+        } catch (e) {
+            notify?.(String(e), 'error');
+        } finally {
+            setImportBusy(false);
+            if (importFileRef.current) importFileRef.current.value = '';
+        }
+    };
 
     const saveWorldMeta = async () => {
         if (!worldId) return false;
@@ -221,6 +313,7 @@ export default function WorldEditor({
         } else {
             notify?.('World saved', 'success');
         }
+        await runLint(true);
         load();
         return true;
     };
@@ -228,6 +321,14 @@ export default function WorldEditor({
     useEffect(() => {
         load();
     }, [load]);
+
+    useEffect(() => {
+        if (worldId && !isNewWorld) {
+            void runLint(true);
+        } else {
+            setLintIssues([]);
+        }
+    }, [worldId, isNewWorld, runLint]);
 
     const pushConfig = async (m, l) => {
         if (!worldId) return;
@@ -498,7 +599,7 @@ export default function WorldEditor({
                 world_id: worldId,
                 techniques: techRows,
                 items: itemRows,
-                enrich: true,
+                enrich: false,
             }),
         });
         let data = {};
@@ -986,30 +1087,49 @@ export default function WorldEditor({
                             onChange={handleLinkCharacter}
                         />
                         <div className="et-studio-nav-scroll et-studio-nav-scroll--in-pane">
-                            <div className="et-studio-char-list">
-                                {inWorldChars.length === 0 ? <p className="et-studio-muted">None</p> : null}
-                                {inWorldChars.map((c) => (
-                                    <div key={c.char_id} className="et-studio-char-list-item">
-                                        <span className="et-studio-char-list-name">{c.name}</span>
-                                        <div className="et-studio-row-actions">
-                                            <GhostButton
-                                                className="et-studio-btn--sm"
-                                                onClick={() => onSelectCharacter(worldId, c.char_id)}
-                                                title="Edit character"
+                            {inWorldChars.length === 0 ? <p className="et-studio-muted">None</p> : null}
+                            <EtRowList>
+                                {inWorldChars.map((c) => {
+                                    const charLint = lintIssuesForChar(c.char_id);
+                                    const charLintErr = charLint.filter((i) => i.severity === 'error');
+                                    return (
+                                        <EtRowItem key={c.char_id}>
+                                            <EtRow
+                                                actions={(
+                                                    <>
+                                                        <GhostButton
+                                                            className="et-icon-action"
+                                                            onClick={() => onSelectCharacter(worldId, c.char_id)}
+                                                            title="Edit character"
+                                                            aria-label="Edit character"
+                                                        >
+                                                            <Icons.Edit aria-hidden />
+                                                        </GhostButton>
+                                                        <GhostButton
+                                                            className="et-icon-action et-icon-action--remove"
+                                                            onClick={() => handleUnlink(c.char_id)}
+                                                            title="Remove from world"
+                                                            aria-label="Remove from world"
+                                                        >
+                                                            <Icons.Trash aria-hidden />
+                                                        </GhostButton>
+                                                    </>
+                                                )}
                                             >
-                                                <Icons.Edit className="w-3.5 h-3.5" />
-                                            </GhostButton>
-                                            <GhostButton
-                                                className="et-studio-btn--sm et-studio-btn--danger"
-                                                onClick={() => handleUnlink(c.char_id)}
-                                                title="Unlink from world"
-                                            >
-                                                <Icons.X className="w-3.5 h-3.5" />
-                                            </GhostButton>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
+                                                <span
+                                                    className="et-row__title"
+                                                    title={charLintErr.map((i) => i.message).join('\n')}
+                                                >
+                                                    {c.name}
+                                                    {charLintErr.length ? (
+                                                        <span className="et-studio-lint-warn" title={charLintErr.map((i) => i.message).join('\n')}>!</span>
+                                                    ) : null}
+                                                </span>
+                                            </EtRow>
+                                        </EtRowItem>
+                                    );
+                                })}
+                            </EtRowList>
                         </div>
                     </section>
                 ) : (
@@ -1022,7 +1142,7 @@ export default function WorldEditor({
                     <>
                         {mechanics ? (
                             <div ref={techniquesRef} className="et-studio-section">
-                                <h3 className="et-studio-h3 mb-2">Techniques</h3>
+                                <h3 className="et-studio-h3">Techniques</h3>
                                 <EntityCombobox
                                     apiBase={apiBase}
                                     endpoint="/api/library/techniques"
@@ -1031,41 +1151,44 @@ export default function WorldEditor({
                                     onCreatenew={() => window.dispatchEvent(new CustomEvent('forge', { detail: 'technique' }))}
                                 />
                                 <div ref={techScrollRef} className="et-studio-nav-scroll et-studio-nav-scroll--sm">
-                                    <ul className="et-library-list mt-3">
+                                    <EtRowList>
                                         {techniqueIds.map((tid) => {
                                             const t = techniques[tid];
                                             return (
-                                                <li key={tid} className="et-library-row et-library-row--sm">
-                                                    <div className="et-library-row__info">
-                                                        <div className="et-library-row__main-content">
-                                                            <span className="et-library-row__name">{t?.name || tid}</span>
-                                                            <div className="et-library-row__meta">
+                                                <EtRowItem key={tid}>
+                                                    <EtRow
+                                                        size="sm"
+                                                        actions={(
+                                                            <GhostButton
+                                                                type="button"
+                                                                className="et-icon-action et-icon-action--remove"
+                                                                onClick={() => unlinkTechnique(tid)}
+                                                                title="Remove technique"
+                                                                aria-label="Remove technique"
+                                                            >
+                                                                <Icons.Trash aria-hidden />
+                                                            </GhostButton>
+                                                        )}
+                                                    >
+                                                        <span className="et-row__title">{t?.name || tid}</span>
+                                                        {(t?.tags || []).length ? (
+                                                            <div className="et-row__meta">
                                                                 {(t?.tags || []).map((tag) => (
-                                                                    <span key={tag} className="et-library-tag">{tag}</span>
+                                                                    <EtRowTag key={tag}>{tag}</EtRowTag>
                                                                 ))}
                                                             </div>
-                                                        </div>
-                                                    </div>
-                                                    <div className="et-library-row__actions">
-                                                        <GhostButton
-                                                            type="button"
-                                                            className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
-                                                            onClick={() => unlinkTechnique(tid)}
-                                                            title="Unlink technique"
-                                                        >
-                                                            <Icons.X className="w-3.5 h-3.5" />
-                                                        </GhostButton>
-                                                    </div>
-                                                </li>
+                                                        ) : null}
+                                                    </EtRow>
+                                                </EtRowItem>
                                             );
                                         })}
-                                    </ul>
+                                    </EtRowList>
                                 </div>
                             </div>
                         ) : null}
                         {mechanics ? (
                             <div ref={itemsRef} className="et-studio-section">
-                                <h3 className="et-studio-h3 mb-2">Items</h3>
+                                <h3 className="et-studio-h3">Items</h3>
                                 <EntityCombobox
                                     apiBase={apiBase}
                                     endpoint="/api/library/items"
@@ -1074,45 +1197,48 @@ export default function WorldEditor({
                                     onCreatenew={() => window.dispatchEvent(new CustomEvent('forge', { detail: 'item' }))}
                                 />
                                 <div className="et-studio-nav-scroll et-studio-nav-scroll--sm">
-                                    <ul className="et-library-list mt-3">
+                                    <EtRowList>
                                         {itemIds.map((iid) => {
                                             const it = items[iid];
                                             return (
-                                                <li key={iid} className="et-library-row et-library-row--sm">
-                                                    <div className="et-library-row__info">
-                                                        {it?.image ? (
+                                                <EtRowItem key={iid}>
+                                                    <EtRow
+                                                        size="sm"
+                                                        lead={it?.image ? (
                                                             <img
                                                                 src={`${base}${it.image}`}
                                                                 alt=""
-                                                                className="et-library-row__thumb"
+                                                                className="et-row__thumb"
                                                             />
                                                         ) : null}
-                                                        <div className="et-library-row__main-content">
-                                                            <span className="et-library-row__name">{it?.name || iid}</span>
-                                                            <div className="et-library-row__meta">
-                                                                {it?.slot && <span className="et-library-tag">{it.slot}</span>}
+                                                        actions={(
+                                                            <GhostButton
+                                                                type="button"
+                                                                className="et-icon-action et-icon-action--remove"
+                                                                onClick={() => unlinkItem(iid)}
+                                                                title="Remove item"
+                                                                aria-label="Remove item"
+                                                            >
+                                                                <Icons.Trash aria-hidden />
+                                                            </GhostButton>
+                                                        )}
+                                                    >
+                                                        <span className="et-row__title">{it?.name || iid}</span>
+                                                        {it?.slot ? (
+                                                            <div className="et-row__meta">
+                                                                <EtRowTag>{it.slot}</EtRowTag>
                                                             </div>
-                                                        </div>
-                                                    </div>
-                                                    <div className="et-library-row__actions">
-                                                        <GhostButton
-                                                            type="button"
-                                                            className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
-                                                            onClick={() => unlinkItem(iid)}
-                                                            title="Unlink item"
-                                                        >
-                                                            <Icons.X className="w-3.5 h-3.5" />
-                                                        </GhostButton>
-                                                    </div>
-                                                </li>
+                                                        ) : null}
+                                                    </EtRow>
+                                                </EtRowItem>
                                             );
                                         })}
-                                    </ul>
+                                    </EtRowList>
                                 </div>
                             </div>
                         ) : null}
                         <section ref={tracksSectionRef} className="et-studio-section">
-                            <h3 className="et-studio-h3 mb-2">Music tracks</h3>
+                            <h3 className="et-studio-h3">Music tracks</h3>
                             <EntityCombobox
                                 apiBase={apiBase}
                                 endpoint="/api/library/tracks"
@@ -1121,28 +1247,29 @@ export default function WorldEditor({
                                 onCreatenew={() => window.dispatchEvent(new CustomEvent('forge', { detail: 'track' }))}
                             />
                             <div ref={trackScrollRef} className="et-studio-nav-scroll et-studio-nav-scroll--sm">
-                                <ul className="et-library-list mt-3">
-                                    {trackIds.length === 0 ? <li className="et-studio-muted">No linked tracks yet.</li> : null}
+                                {trackIds.length === 0 ? <p className="et-studio-muted">No linked tracks yet.</p> : null}
+                                <EtRowList>
                                     {trackIds.map((tid) => (
-                                        <li key={tid} className="et-library-row et-library-row--sm">
-                                            <div className="et-library-row__info">
-                                                <div className="et-library-row__main-content">
-                                                    <span className="et-library-row__name">{tid}</span>
-                                                </div>
-                                            </div>
-                                            <div className="et-library-row__actions">
-                                                <GhostButton
-                                                    type="button"
-                                                    className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
-                                                    onClick={() => unlinkTrack(tid)}
-                                                    title="Unlink track"
-                                                >
-                                                    <Icons.X className="w-3.5 h-3.5" />
-                                                </GhostButton>
-                                            </div>
-                                        </li>
+                                        <EtRowItem key={tid}>
+                                            <EtRow
+                                                size="sm"
+                                                actions={(
+                                                    <GhostButton
+                                                        type="button"
+                                                        className="et-icon-action et-icon-action--remove"
+                                                        onClick={() => unlinkTrack(tid)}
+                                                        title="Remove track"
+                                                        aria-label="Remove track"
+                                                    >
+                                                        <Icons.Trash aria-hidden />
+                                                    </GhostButton>
+                                                )}
+                                            >
+                                                <span className="et-row__title">{tid}</span>
+                                            </EtRow>
+                                        </EtRowItem>
                                     ))}
-                                </ul>
+                                </EtRowList>
                             </div>
                         </section>
                         <section className="et-studio-section et-studio-section--schema">
@@ -1171,14 +1298,51 @@ export default function WorldEditor({
                     {!isNewWorld ? (
                         <div className="et-studio-editor__head-actions">
                             {worldId ? (
-                                <GhostButton
-                                    type="button"
-                                    className={`et-studio-btn et-studio-btn--sm et-studio-json-toggle ${jsonMode ? 'active' : ''}`}
-                                    onClick={jsonMode ? () => setJsonMode(false) : enterWorldJson}
-                                    title={jsonMode ? 'Switch to form view' : 'Edit lore as raw JSON'}
-                                >
-                                    {jsonMode ? 'Form' : 'JSON'}
-                                </GhostButton>
+                                <>
+                                    <GhostButton
+                                        type="button"
+                                        className={`et-studio-btn et-studio-btn--sm et-studio-json-toggle ${jsonMode ? 'active' : ''}`}
+                                        onClick={jsonMode ? () => setJsonMode(false) : enterWorldJson}
+                                        title={jsonMode ? 'Switch to form view' : 'Edit lore as raw JSON'}
+                                    >
+                                        {jsonMode ? 'Form' : 'JSON'}
+                                    </GhostButton>
+                                    <GhostButton
+                                        type="button"
+                                        className="et-studio-btn et-studio-btn--sm"
+                                        disabled={lintBusy}
+                                        onClick={() => void runLint(false)}
+                                        title="Run integrity checks"
+                                    >
+                                        {lintBusy ? 'Lint…' : 'Lint'}
+                                    </GhostButton>
+                                    <GhostButton
+                                        type="button"
+                                        className="et-studio-btn et-studio-btn--sm"
+                                        disabled={exportBusy}
+                                        onClick={() => void handleExportWorld()}
+                                    >
+                                        {exportBusy ? 'Export…' : 'Export .etw'}
+                                    </GhostButton>
+                                    <GhostButton
+                                        type="button"
+                                        className="et-studio-btn et-studio-btn--sm"
+                                        disabled={importBusy}
+                                        onClick={() => importFileRef.current?.click()}
+                                    >
+                                        {importBusy ? 'Import…' : 'Import .etw'}
+                                    </GhostButton>
+                                    <input
+                                        ref={importFileRef}
+                                        type="file"
+                                        accept=".etw,application/zip"
+                                        className="et-studio-hidden-input"
+                                        onChange={(e) => {
+                                            const f = e.target.files?.[0];
+                                            if (f) void handleImportWorldFile(f);
+                                        }}
+                                    />
+                                </>
                             ) : null}
                             <div className="et-studio-editor__head-primary-actions">
                                 <PrimaryButton
@@ -1209,6 +1373,13 @@ export default function WorldEditor({
                     )}
                 </div>
                 {architectErr ? <StudioBanner variant="err">{architectErr}</StudioBanner> : null}
+                {lintIssues.some((i) => i.severity === 'error') ? (
+                    <StudioBanner variant="warn">
+                        {lintIssues.filter((i) => i.severity === 'error').length}
+                        {' '}
+                        integrity issue(s) — check character cards or run Lint for details.
+                    </StudioBanner>
+                ) : null}
                 {architectBusy ? (
                     <p className="et-studio-architect-hint">
                         <span className="et-studio-dot" /> Architect running…
@@ -1268,8 +1439,8 @@ export default function WorldEditor({
                 </label>
                 {worldId ? (
                     <>
-                <section className="et-studio-section mt-3">
-                    <h3 className="et-studio-h3 mb-2">Hard rules</h3>
+                <section className="et-studio-section">
+                    <h3 className="et-studio-h3">Hard rules</h3>
                     <LibraryRulesSection
                         apiBase={apiBase}
                         title="World rules"

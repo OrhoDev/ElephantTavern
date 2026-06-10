@@ -41,7 +41,7 @@ def test_world_stub_link_and_merge(isolated_storage):
 
     stub_path = isolated_storage / "worlds" / "jjk" / "characters" / "maki.json"
     assert stub_path.is_file()
-    assert json.loads(stub_path.read_text(encoding="utf-8")) == {"_link": True}
+    assert json.loads(stub_path.read_text(encoding="utf-8")) == {"_link": "maki"}
 
     merged = cs.load_character("jjk", "maki")
     assert merged["name"] == "Maki Zenin"

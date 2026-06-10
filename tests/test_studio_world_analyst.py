@@ -188,6 +188,39 @@ def test_ensure_root_description_wraps_flat_text():
     assert "MECHANISM:" in out
 
 
+def test_compile_technique_description_from_structured_fields():
+    from engine.studio_analyst import compile_technique_description
+
+    out = compile_technique_description({
+        "name": "Ember Lance",
+        "root_concept": "Short-range ash-rite strike.",
+        "mechanism": "Channels ember-salt along a blade.",
+        "output": "Piercing heat in a 2m line.",
+        "limitation": "15 Stamina; fails without ember-salt.",
+        "cost": "15 Stamina",
+    })
+    assert "ROOT." in out
+    assert "MECHANISM:" in out
+    assert "OUTPUT:" in out
+    assert "LIMITATION:" in out
+    assert "ember-salt" in out.lower()
+
+
+def test_coerce_suggested_techniques_preserves_structured_fields():
+    rows = _coerce_suggested_techniques_list([
+        {
+            "name": "Ember Lance",
+            "root_concept": "Ash strike.",
+            "mechanism": "Salt channel.",
+            "output": "Heat line.",
+            "limitation": "15 Stamina.",
+            "cost": "15 Stamina",
+        },
+    ])
+    assert rows[0]["root_concept"] == "Ash strike."
+    assert rows[0]["mechanism"] == "Salt channel."
+
+
 def test_run_world_analyst_uses_mock_llm(monkeypatch):
     monkeypatch.setattr("engine.studio_analyst.resolve_studio_tier", lambda _=None: "A")
     monkeypatch.setattr(

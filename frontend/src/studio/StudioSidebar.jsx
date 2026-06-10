@@ -65,30 +65,30 @@ export default function StudioSidebar({
             </div>
 
             <nav className="et-studio-nav">
-                <GhostButton
+                <button
                     type="button"
                     className={`et-studio-nav-h ${section === 'characters' ? 'active' : ''}`}
                     onClick={() => onSection('characters')}
                 >
                     CHARACTERS
-                </GhostButton>
+                </button>
                 {section === 'characters' ? (
                     <>
                         <div className="et-studio-subtabs">
-                            <GhostButton
+                            <button
                                 type="button"
                                 className={`et-studio-subtab ${characterFilter === 'all' ? 'active' : ''}`}
                                 onClick={() => onCharacterFilter?.('all')}
                             >
                                 All characters
-                            </GhostButton>
-                            <GhostButton
+                            </button>
+                            <button
                                 type="button"
                                 className={`et-studio-subtab ${characterFilter === 'personas' ? 'active' : ''}`}
                                 onClick={() => onCharacterFilter?.('personas')}
                             >
                                 Personas
-                            </GhostButton>
+                            </button>
                         </div>
                         <div className="et-studio-nav-scroll">
                             <ul className="et-studio-nav-list">
@@ -96,13 +96,13 @@ export default function StudioSidebar({
                                     const k = `c:${c.world_id}:${c.char_id}`;
                                     return (
                                         <li key={k}>
-                                            <GhostButton
+                                            <button
                                                 type="button"
                                                 className={`et-studio-nav-item ${selectedKey === k ? 'active' : ''}`}
                                                 onClick={() => onSelectCharacter(c.world_id, c.char_id, false)}
                                             >
                                                 {c.name}
-                                            </GhostButton>
+                                            </button>
                                         </li>
                                     );
                                 })}
@@ -111,13 +111,13 @@ export default function StudioSidebar({
                     </>
                 ) : null}
 
-                <GhostButton
+                <button
                     type="button"
                     className={`et-studio-nav-h ${section === 'worlds' ? 'active' : ''}`}
                     onClick={() => onSection('worlds')}
                 >
                     WORLDS
-                </GhostButton>
+                </button>
                 {section === 'worlds' ? (
                     <div className="et-studio-nav-scroll">
                         <ul className="et-studio-nav-list">
@@ -125,13 +125,13 @@ export default function StudioSidebar({
                                 const k = `w:${w}`;
                                 return (
                                     <li key={k}>
-                                        <GhostButton
+                                        <button
                                             type="button"
                                             className={`et-studio-nav-item ${selectedKey === k ? 'active' : ''}`}
                                             onClick={() => onSelectWorld(w)}
                                         >
                                             {w}
-                                        </GhostButton>
+                                        </button>
                                     </li>
                                 );
                             })}
@@ -139,29 +139,29 @@ export default function StudioSidebar({
                     </div>
                 ) : null}
 
-                <GhostButton
+                <button
                     type="button"
                     className={`et-studio-nav-h ${section === 'techniques' ? 'active' : ''}`}
                     onClick={() => onSection('techniques')}
                 >
                     TECHNIQUES
-                </GhostButton>
+                </button>
 
-                <GhostButton
+                <button
                     type="button"
                     className={`et-studio-nav-h ${section === 'items' ? 'active' : ''}`}
                     onClick={() => onSection('items')}
                 >
                     ITEMS
-                </GhostButton>
+                </button>
 
-                <GhostButton
+                <button
                     type="button"
                     className={`et-studio-nav-h ${section === 'tracks' ? 'active' : ''}`}
                     onClick={() => onSection('tracks')}
                 >
                     TRACKS
-                </GhostButton>
+                </button>
             </nav>
         </aside>
     );

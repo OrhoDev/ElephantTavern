@@ -1,5 +1,6 @@
 import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
+import { Icons } from '../components/ui/Icons';
 
 export default function SetupSessionsScreen({
     onBack,
@@ -29,19 +30,21 @@ export default function SetupSessionsScreen({
                                             <div style={{ display: 'flex', gap: '4px' }}>
                                                 <GhostButton
                                                     type="button"
-                                                    className="sc-export et-btn--sm et-btn--icon"
+                                                    className="et-icon-action sc-export"
                                                     onClick={() => exportSession(s.session_id)}
-                                                    title="Export"
+                                                    title="Export session"
+                                                    aria-label="Export session"
                                                 >
-                                                    ↓
+                                                    <Icons.Download aria-hidden />
                                                 </GhostButton>
                                                 <GhostButton
                                                     type="button"
-                                                    className="sc-delete et-btn--sm et-btn--icon et-btn--danger"
+                                                    className="et-icon-action et-icon-action--remove sc-delete"
                                                     onClick={() => deleteSession(s.session_id)}
-                                                    title="Delete"
+                                                    title="Delete session"
+                                                    aria-label="Delete session"
                                                 >
-                                                    ✕
+                                                    <Icons.Trash aria-hidden />
                                                 </GhostButton>
                                             </div>
                                         </div>

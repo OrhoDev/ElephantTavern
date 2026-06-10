@@ -226,6 +226,33 @@ export function mergeSchemaSuggestions(existingRows, suggestions) {
 }
 
 /** Merge analyst world_draft into current simulation form state. */
+/** Deterministic ROOT/MECHANISM/OUTPUT/LIMITATION compile (mirrors engine compile_technique_description). */
+export function compileTechniqueDescription(row) {
+    if (!row || typeof row !== 'object') return '';
+    const existing = String(row.description || '').trim();
+    if (existing && /ROOT\./i.test(existing) && /MECHANISM:/i.test(existing)) {
+        return existing;
+    }
+    const parts = [];
+    const root = String(row.root_concept || '').trim();
+    const mechanism = String(row.mechanism || '').trim();
+    const output = String(row.output || '').trim();
+    const limitation = String(row.limitation || '').trim();
+    const cost = String(row.cost || '').trim();
+    if (root) {
+        parts.push(`ROOT. ${root}`);
+    } else if (row.name) {
+        parts.push(`ROOT. ${row.name}.`);
+    }
+    if (mechanism) parts.push(`MECHANISM: ${mechanism}`);
+    if (output) parts.push(`OUTPUT: ${output}`);
+    const lim = limitation || (cost ? `${cost}.` : '');
+    if (lim) {
+        parts.push(lim.toUpperCase().startsWith('LIMITATION:') ? lim : `LIMITATION: ${lim}`);
+    }
+    return parts.join(' ');
+}
+
 /** Normalize architect technique suggestion for display / provision payloads. */
 export function normalizeTechniqueSuggestion(raw) {
     if (typeof raw === 'string') {
@@ -240,6 +267,10 @@ export function normalizeTechniqueSuggestion(raw) {
     return {
         id: String(raw.id || '').trim(),
         name,
+        root_concept: String(raw.root_concept || '').trim(),
+        mechanism: String(raw.mechanism || '').trim(),
+        output: String(raw.output || '').trim(),
+        limitation: String(raw.limitation || '').trim(),
         description: String(raw.description || '').trim(),
         cost: String(raw.cost || '').trim(),
         requirements: String(raw.requirements || '').trim(),

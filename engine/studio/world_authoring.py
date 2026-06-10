@@ -300,12 +300,12 @@ def _ensure_world_mechanics(world_id: str) -> None:
 def _prepare_technique_for_library(
     suggestion: Dict[str, Any],
     *,
-    enrich: bool = True,
+    enrich: bool = False,
     api_key_override: Optional[str] = None,
 ) -> Dict[str, Any]:
     from engine.studio_analyst import (
         _coerce_suggested_technique,
-        ensure_root_description,
+        compile_technique_description,
         merge_technique_suggestion,
         run_technique_analyst,
         technique_needs_enrichment,
@@ -316,11 +316,7 @@ def _prepare_technique_for_library(
         seed = f"{row.get('name', '')}. {row.get('description', '')}".strip()
         patch = run_technique_analyst(seed, api_key_override=api_key_override)
         row = merge_technique_suggestion(row, patch)
-    row["description"] = ensure_root_description(
-        str(row.get("name") or ""),
-        str(row.get("description") or ""),
-        cost=str(row.get("cost") or ""),
-    )
+    row["description"] = compile_technique_description(row)
     payload: Dict[str, Any] = {
         "name": row.get("name"),
         "description": row.get("description") or "",
@@ -336,7 +332,7 @@ def _prepare_technique_for_library(
 def _prepare_item_for_library(
     suggestion: Dict[str, Any],
     *,
-    enrich: bool = True,
+    enrich: bool = False,
     api_key_override: Optional[str] = None,
 ) -> Dict[str, Any]:
     from engine.studio_analyst import (
@@ -351,8 +347,12 @@ def _prepare_item_for_library(
         seed = f"{row.get('name', '')}. {row.get('description', '')}. {row.get('effects', '')}".strip()
         patch = run_item_analyst(seed, api_key_override=api_key_override)
         row = merge_item_suggestion(row, patch)
-    if not str(row.get("prompt_blurb") or "").strip() and str(row.get("description") or "").strip():
-        row["prompt_blurb"] = str(row.get("description") or "").strip()[:160]
+    if not str(row.get("prompt_blurb") or "").strip():
+        desc = str(row.get("description") or "").strip()
+        if desc:
+            row["prompt_blurb"] = desc[:160]
+        elif str(row.get("name") or "").strip():
+            row["prompt_blurb"] = str(row.get("name") or "").strip()
     payload: Dict[str, Any] = {
         "name": row.get("name"),
         "description": row.get("description") or "",
@@ -373,7 +373,7 @@ def provision_world_assets(
     techniques: Optional[List[Any]] = None,
     items: Optional[List[Any]] = None,
     *,
-    enrich: bool = True,
+    enrich: bool = False,
     api_key_override: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Create library techniques/items from Architect suggestions and link to a world."""

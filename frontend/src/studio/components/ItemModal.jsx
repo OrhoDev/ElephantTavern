@@ -290,11 +290,12 @@ export default function ItemModal({ apiBase, existing, linkContext, onClose, onC
                                     />
                                     <GhostButton
                                         type="button"
-                                        className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
-                                        title="Remove"
+                                        className="et-icon-action et-icon-action--remove"
+                                        title="Remove attribute"
+                                        aria-label="Remove attribute"
                                         onClick={() => setAttrRows((rows) => rows.filter((_, i) => i !== idx))}
                                     >
-                                        <Icons.X className="w-3.5 h-3.5" />
+                                        <Icons.Trash aria-hidden />
                                     </GhostButton>
                                 </li>
                             ))}
