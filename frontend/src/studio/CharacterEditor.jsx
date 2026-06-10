@@ -9,6 +9,7 @@ import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import { Icons } from '../components/ui/Icons';
 import LibraryRulesSection from '../components/library/LibraryRulesSection';
+import StudioBanner from './components/StudioBanner';
 import { useNotifications } from '../context/NotificationContext';
 
 function slugify(name) {
@@ -118,9 +119,9 @@ export default function CharacterEditor({
     const [seed, setSeed] = useState('');
     const [char, setChar] = useState(emptyCharacter);
     const [assignWorld, setAssignWorld] = useState(worldId || 'standalone');
-    const [analystBusy, setAnalystBusy] = useState(false);
-    const [analystBanner, setAnalystBanner] = useState('');
-    const [analystErr, setAnalystErr] = useState('');
+    const [architectBusy, setArchitectBusy] = useState(false);
+    const [architectBanner, setArchitectBanner] = useState('');
+    const [architectErr, setArchitectErr] = useState('');
     const [saveState, setSaveState] = useState('');
     const [relSuggestions, setRelSuggestions] = useState([]);
     const [techSuggestions, setTechSuggestions] = useState([]);
@@ -247,7 +248,7 @@ export default function CharacterEditor({
 
     const isCardPortrait = Boolean(char.portrait && (char.portrait.startsWith('http') || char.portrait.startsWith('data:')));
 
-    const mergeAnalyst = (data) => {
+    const mergeArchitect = (data) => {
         setChar((prev) => {
             const next = { ...prev };
             const keepBase = prev._base;
@@ -293,10 +294,10 @@ export default function CharacterEditor({
         setInventorySuggestions(normalizeInventorySuggestions(data?.inventory));
     };
 
-    const runAnalyst = async () => {
-        setAnalystErr('');
-        setAnalystBanner('');
-        setAnalystBusy(true);
+    const runArchitect = async () => {
+        setArchitectErr('');
+        setArchitectBanner('');
+        setArchitectBusy(true);
         try {
             const schema_fields = schemaDefs.map((s) => s.name).filter(Boolean);
             const res = await fetch(`${base}/api/studio/analyst/character`, {
@@ -310,17 +311,17 @@ export default function CharacterEditor({
             });
             if (!res.ok) {
                 const t = await res.text();
-                setAnalystErr(t || 'Analyst failed');
+                setArchitectErr(t || 'Architect failed');
                 return;
             }
             const data = await res.json();
-            mergeAnalyst(data);
-            setAnalystBanner('Analyst complete. Review and save.');
-            setTimeout(() => setAnalystBanner(''), 5000);
+            mergeArchitect(data);
+            setArchitectBanner('Architect complete. Review and save.');
+            setTimeout(() => setArchitectBanner(''), 5000);
         } catch (e) {
-            setAnalystErr(String(e));
+            setArchitectErr(String(e));
         } finally {
-            setAnalystBusy(false);
+            setArchitectBusy(false);
         }
     };
 
@@ -533,42 +534,24 @@ export default function CharacterEditor({
 
     const charKeyForPortrait = isNew ? slugify(char.name) || 'draft' : charId;
 
+    const parseJsonEditorText = (text) => {
+        return JSON.parse(text);
+    };
+
     const enterJsonMode = async () => {
         const { body } = buildPayload();
-        try {
-            const res = await fetch(`${base}/api/convert/json-to-yaml`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ json_data: body })
-            });
-            if (res.ok) {
-                const data = await res.json();
-                setJsonText(data.yaml_string);
-            } else {
-                setJsonText(JSON.stringify(body, null, 2));
-            }
-        } catch {
-            setJsonText(JSON.stringify(body, null, 2));
-        }
+        setJsonText(JSON.stringify(body, null, 2));
         setJsonErr('');
         setJsonMode(true);
     };
 
-    const exitJsonMode = async () => {
+    const exitJsonMode = () => {
         if (!jsonText.trim()) {
             setJsonMode(false);
             return;
         }
         try {
-            const res = await fetch(`${base}/api/convert/yaml-to-json`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ yaml_string: jsonText })
-            });
-            if (!res.ok) throw new Error(await res.text());
-            const data = await res.json();
-            const parsed = data.json_data;
-            
+            const parsed = parseJsonEditorText(jsonText);
             setChar((prev) => ({
                 ...prev,
                 name: parsed.name || prev.name,
@@ -589,7 +572,7 @@ export default function CharacterEditor({
             setJsonErr('');
             setJsonMode(false);
         } catch (e) {
-            setJsonErr(`Invalid YAML: ${e.message}`);
+            setJsonErr(`Invalid JSON: ${e.message}`);
         }
     };
 
@@ -598,14 +581,7 @@ export default function CharacterEditor({
         setJsonErr('');
         setSaveState('saving');
         try {
-            const r = await fetch(`${base}/api/convert/yaml-to-json`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ yaml_string: jsonText }),
-            });
-            if (!r.ok) throw new Error(await r.text());
-            const d = await r.json();
-            const parsed = d.json_data;
+            const parsed = parseJsonEditorText(jsonText);
             if (!parsed?.name) throw new Error('Paste needs a name field.');
             const saveKey = isNew ? slugify(parsed.name) : charId;
 
@@ -669,8 +645,8 @@ export default function CharacterEditor({
                     label="Narrative seed"
                     value={seed}
                     onChange={setSeed}
-                    onRunAnalyst={runAnalyst}
-                    analystBusy={analystBusy}
+                    onRunArchitect={runArchitect}
+                    architectBusy={architectBusy}
                 />
                 <RelationshipList
                     subjectName={char.name}
@@ -709,9 +685,9 @@ export default function CharacterEditor({
                             type="button"
                             className={`et-studio-btn et-studio-btn--sm et-studio-json-toggle ${jsonMode ? 'active' : ''}`}
                             onClick={jsonMode ? exitJsonMode : enterJsonMode}
-                            title={jsonMode ? 'Switch to form view' : 'Switch to raw YAML'}
+                            title={jsonMode ? 'Switch to form view' : 'Edit as raw JSON'}
                         >
-                            {jsonMode ? 'Form' : 'YAML'}
+                            {jsonMode ? 'Form' : 'JSON'}
                         </GhostButton>
                         <div className="et-studio-editor__head-primary-actions">
                             {canOpenCharacterDeploy ? (
@@ -752,27 +728,27 @@ export default function CharacterEditor({
                         </GhostButton>
                     </div>
                 ) : null}
-                {analystBanner ? <div className="et-studio-banner et-studio-banner--ok">{analystBanner}</div> : null}
-                {analystErr ? <div className="et-studio-banner et-studio-banner--err">{analystErr}</div> : null}
+                {architectBanner ? <StudioBanner variant="ok">{architectBanner}</StudioBanner> : null}
+                {architectErr ? <StudioBanner variant="err">{architectErr}</StudioBanner> : null}
                 {saveState.startsWith('err') ? (
-                    <div className="et-studio-banner et-studio-banner--err">{saveState.slice(4)}</div>
+                    <StudioBanner variant="err">{saveState.slice(4)}</StudioBanner>
                 ) : null}
-                {analystBusy ? (
-                    <p className="et-studio-analyst-hint">
-                        <span className="et-studio-dot" /> Analyst running…
+                {architectBusy ? (
+                    <p className="et-studio-architect-hint">
+                        <span className="et-studio-dot" /> Architect running…
                     </p>
                 ) : null}
 
                 {jsonMode ? (
                     <div className="et-studio-json-editor">
-                        {jsonErr && <div className="et-studio-banner et-studio-banner--err">{jsonErr}</div>}
+                        {jsonErr ? <StudioBanner variant="err">{jsonErr}</StudioBanner> : null}
                         <textarea
                             className="et-studio-textarea et-studio-textarea--json"
                             value={jsonText}
                             onChange={(e) => { setJsonText(e.target.value); setJsonErr(''); }}
                             rows={28}
                             spellCheck={false}
-                            placeholder="Paste character JSON or YAML here..."
+                            placeholder="Paste character JSON here..."
                         />
                     </div>
                 ) : (

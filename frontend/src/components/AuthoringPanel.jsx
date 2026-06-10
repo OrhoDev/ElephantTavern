@@ -46,10 +46,10 @@ export default function AuthoringPanel({ apiBase, worldName, setWorldName, onRos
     const [wSecondRes, setWSecondRes] = useState(true);
     const [wOverwrite, setWOverwrite] = useState(false);
 
-    const [charWorld, setCharWorld] = useState(worldName || 'jjk');
+    const [charWorld, setCharWorld] = useState(worldName || '');
     const [char, setChar] = useState(emptyChar);
 
-    const [techWorld, setTechWorld] = useState(worldName || 'jjk');
+    const [techWorld, setTechWorld] = useState(worldName || '');
     const [techText, setTechText] = useState('');
     const [techReplace, setTechReplace] = useState(false);
 

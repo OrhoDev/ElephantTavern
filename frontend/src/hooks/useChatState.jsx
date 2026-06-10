@@ -378,7 +378,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                     }
                 }
                 if (data.config) setWorldConfig?.(data.config);
-                setWorldName?.(data.metadata?.world || 'jjk');
+                setWorldName?.(data.metadata?.world || '');
                 setChatMode(String(data.metadata?.chat_mode || '').trim());
                 setUserChar?.(data.metadata?.user_character || '');
                 setUserCharLabel?.(

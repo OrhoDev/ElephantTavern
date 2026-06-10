@@ -588,11 +588,12 @@
   }
 
   .et-home-session-menu__item--danger {
-      color: #e8a0a0;
+      color: var(--text-secondary);
   }
 
   .et-home-session-menu__item--danger:hover {
-      background: rgba(200, 80, 80, 0.15);
+      background: color-mix(in srgb, var(--danger) 10%, transparent);
+      color: var(--danger);
   }
 
   .et-home-card--recent {

@@ -203,13 +203,15 @@ Studio edits `library/` and `worlds/<id>/` JSON. Changes hot-reload into active 
 
 Tabs: Characters, Personas, Worlds, Techniques, Items, Tracks.
 
+**Building a new world from scratch** (lore, cast, techniques, linking IDs, deploy): see [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md).
+
 ---
 
 ## 11. Studio — characters
 
 - One file per ID: `library/characters/<id>.json`
 - World links: `worlds/<w>/characters/<id>.json` stub `{"_link": true}` or full override
-- **YAML/Form** toggle next to Save
+- **JSON/Form** toggle next to Save (bulk paste or hand-edit fields)
 - Portrait upload, schema fields when world has `lore: true`
 
 ---
@@ -222,10 +224,18 @@ Player-facing identity (`joh_persona`, etc.) — separate from NPC characters.
 
 ## 13. Studio — worlds
 
-- `config.json` — mechanics, lore flags, links, NCE settings
-- `world.json` — lore sections for NCE compile
-- `nce_index.json` — compiled FTS index (rebuild after lore edits)
-- Cover image, examples, dialogue JSONL
+World editor (no file editor required):
+
+- **Import JSON** — paste `config.json` or `world.json` blobs; loads into forms
+- **Simulation** — system directive, narrator style, forbidden words, terminology
+- **Combat math** / **Lore retrieval** — when mechanics / lore toggles are on
+- **Lore sections** — one topic per row (plain prose, not nested JSON)
+- **Intro message** — opening line at session start (separate from lore sections)
+- Link techniques, items, tracks, and cast from the library
+
+On disk: `config.json`, `world.json`, auto-built `nce_index.json`, optional cover/examples/dialogue JSONL.
+
+Full walkthrough: [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md) (includes Scott Pilgrim–style field map).
 
 ---
 
@@ -331,4 +341,4 @@ Key fields (see `docs/TECHNICAL_GUIDE.md` for full reference):
 
 ---
 
-*For authoring quality, see `docs/AUTHORING_GUIDE.md`. For developers, see `docs/TECHNICAL_GUIDE.md`.*
+*To build a world from scratch, see `docs/CREATE_WORLD_GUIDE.md`. For field reference and quality, see `docs/DATA_GUIDE.md` and `docs/AUTHORING_GUIDE.md`. For developers, see `docs/TECHNICAL_GUIDE.md`.*

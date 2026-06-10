@@ -108,6 +108,8 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
     if not wdir.is_dir():
         raise FileNotFoundError(world_id)
     cfg = load_config(world_id)
+    if isinstance(cfg.get("character_schema"), (dict, list)):
+        cfg["character_schema"] = normalize_character_schema(cfg.get("character_schema"))
 
     from engine.catalog_resolve import resolve_items_catalog, resolve_techniques_catalog
 
@@ -165,12 +167,92 @@ def write_items_file(world_id: str, items: Dict[str, Any]) -> None:
     with open(p, "w", encoding="utf-8") as f:
         json.dump(items, f, indent=2, ensure_ascii=False)
 
+def normalize_character_schema(raw: Any) -> List[Dict[str, Any]]:
+    """Accept legacy object maps or the canonical list-of-rows shape."""
+    if isinstance(raw, list):
+        return [r for r in raw if isinstance(r, dict) and str(r.get("name") or "").strip()]
+    if isinstance(raw, dict):
+        rows: List[Dict[str, Any]] = []
+        for name, typ in raw.items():
+            n = str(name or "").strip()
+            if not n:
+                continue
+            t = str(typ or "text").strip().lower()
+            if t not in ("text", "number", "enum", "list"):
+                t = "text"
+            rows.append({"name": n, "type": t, "values": []})
+        return rows
+    return []
+
+
+def merge_world_lore_sections(
+    world_id: str,
+    sections: Dict[str, str],
+    intro_message: Optional[str] = None,
+) -> None:
+    """Write keyed lore sections to world.json (top-level keys, jjk-style)."""
+    path = WORLDS_DIR / world_id / "world.json"
+    data: Dict[str, Any] = {}
+    if path.is_file():
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception:
+            data = {}
+    if not isinstance(data, dict):
+        data = {}
+
+    reserved = {"intro_message", "world_name", "sections"}
+    for key in list(data.keys()):
+        if key in reserved:
+            continue
+        if isinstance(data.get(key), str):
+            del data[key]
+    data.pop("sections", None)
+
+    for key, text in (sections or {}).items():
+        k = str(key or "").strip().lower().replace(" ", "_")
+        k = "".join(ch for ch in k if ch.isalnum() or ch == "_")
+        if not k:
+            continue
+        body = str(text or "").strip()
+        if body:
+            data[k] = body
+
+    if intro_message is not None:
+        data["intro_message"] = str(intro_message).strip()
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+
+    _recompile_nce(world_id)
+
+
 def merge_world_lore_chunks(
     world_id: str,
-    lore_chunks: List[str],
+    lore_chunks: List[Any],
     display_name: Optional[str] = None,
     intro_message: Optional[str] = None,
 ) -> None:
+    """Legacy analyst chunks or {key,text} objects from Studio JSON paste."""
+    keyed: Dict[str, str] = {}
+    plain: List[str] = []
+    for item in lore_chunks or []:
+        if isinstance(item, dict):
+            key = str(item.get("key") or item.get("id") or "").strip()
+            text = str(item.get("text") or item.get("body") or item.get("content") or "").strip()
+            if key and text:
+                keyed[key] = text
+            elif text:
+                plain.append(text)
+        elif str(item).strip():
+            plain.append(str(item).strip())
+
+    if keyed:
+        merge_world_lore_sections(world_id, keyed, intro_message=intro_message)
+        return
+
     path = WORLDS_DIR / world_id / "world.json"
     data: Dict[str, Any] = {}
     if path.is_file():
@@ -184,24 +266,175 @@ def merge_world_lore_chunks(
     sections = data.get("sections")
     if not isinstance(sections, dict):
         sections = {}
-    for i, chunk in enumerate(lore_chunks or []):
-        if str(chunk).strip():
-            sections[f"chunk_{i}"] = str(chunk).strip()
-    data["sections"] = sections
-    # Keep intro message as top-level world key so runtime can inject it at chat start.
+    for i, chunk in enumerate(plain):
+        if chunk.strip():
+            sections[f"chunk_{i}"] = chunk.strip()
+    if sections:
+        data["sections"] = sections
     if intro_message is not None:
         data["intro_message"] = str(intro_message).strip()
-    if display_name and "world_name" not in data:
-        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
 
-    # Refresh the NCE canon index so the next StateManager load sees the new
-    # lore chunks without waiting for a stale-mtime check.
+    _recompile_nce(world_id)
+
+
+def _recompile_nce(world_id: str) -> None:
     try:
         from engine.card_ingestor import _recompile_nce_index
 
         _recompile_nce_index(world_id)
     except Exception:
         pass
+
+
+def _ensure_world_mechanics(world_id: str) -> None:
+    cfg = load_config(world_id)
+    if cfg.get("mechanics") is True:
+        return
+    cfg["mechanics"] = True
+    save_config(world_id, cfg)
+
+
+def _prepare_technique_for_library(
+    suggestion: Dict[str, Any],
+    *,
+    enrich: bool = True,
+    api_key_override: Optional[str] = None,
+) -> Dict[str, Any]:
+    from engine.studio_analyst import (
+        _coerce_suggested_technique,
+        ensure_root_description,
+        merge_technique_suggestion,
+        run_technique_analyst,
+        technique_needs_enrichment,
+    )
+
+    row = _coerce_suggested_technique(suggestion) or {}
+    if enrich and technique_needs_enrichment(row):
+        seed = f"{row.get('name', '')}. {row.get('description', '')}".strip()
+        patch = run_technique_analyst(seed, api_key_override=api_key_override)
+        row = merge_technique_suggestion(row, patch)
+    row["description"] = ensure_root_description(
+        str(row.get("name") or ""),
+        str(row.get("description") or ""),
+        cost=str(row.get("cost") or ""),
+    )
+    payload: Dict[str, Any] = {
+        "name": row.get("name"),
+        "description": row.get("description") or "",
+        "cost": row.get("cost") or "",
+        "requirements": row.get("requirements") or "",
+        "tags": list(row.get("tags") or []),
+    }
+    if row.get("id"):
+        payload["id"] = row["id"]
+    return payload
+
+
+def _prepare_item_for_library(
+    suggestion: Dict[str, Any],
+    *,
+    enrich: bool = True,
+    api_key_override: Optional[str] = None,
+) -> Dict[str, Any]:
+    from engine.studio_analyst import (
+        _coerce_suggested_item,
+        item_needs_enrichment,
+        merge_item_suggestion,
+        run_item_analyst,
+    )
+
+    row = _coerce_suggested_item(suggestion) or {}
+    if enrich and item_needs_enrichment(row):
+        seed = f"{row.get('name', '')}. {row.get('description', '')}. {row.get('effects', '')}".strip()
+        patch = run_item_analyst(seed, api_key_override=api_key_override)
+        row = merge_item_suggestion(row, patch)
+    if not str(row.get("prompt_blurb") or "").strip() and str(row.get("description") or "").strip():
+        row["prompt_blurb"] = str(row.get("description") or "").strip()[:160]
+    payload: Dict[str, Any] = {
+        "name": row.get("name"),
+        "description": row.get("description") or "",
+        "prompt_blurb": row.get("prompt_blurb") or "",
+        "slot": row.get("slot") or "",
+        "effects": row.get("effects") or "",
+        "tags": list(row.get("tags") or []),
+        "stackable": bool(row.get("stackable", True)),
+        "default_qty": int(row.get("default_qty") or 1),
+    }
+    if row.get("id"):
+        payload["id"] = row["id"]
+    return payload
+
+
+def provision_world_assets(
+    world_id: str,
+    techniques: Optional[List[Any]] = None,
+    items: Optional[List[Any]] = None,
+    *,
+    enrich: bool = True,
+    api_key_override: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Create library techniques/items from Architect suggestions and link to a world."""
+    wid = (world_id or "").strip().lower()
+    if not wid:
+        raise ValueError("world_id required")
+    if not world_exists(wid):
+        raise FileNotFoundError(wid)
+
+    from engine.library_ops import create_item, create_technique, link_item, link_technique
+
+    if techniques or items:
+        _ensure_world_mechanics(wid)
+
+    created_techniques: List[Dict[str, Any]] = []
+    created_items: List[Dict[str, Any]] = []
+    errors: List[Dict[str, str]] = []
+
+    for raw in techniques or []:
+        try:
+            payload = _prepare_technique_for_library(
+                raw if isinstance(raw, dict) else {"name": str(raw or "")},
+                enrich=enrich,
+                api_key_override=api_key_override,
+            )
+            if not str(payload.get("name") or "").strip():
+                continue
+            created = create_technique(payload)
+            link_technique(created["id"], world_id=wid)
+            created_techniques.append(created)
+        except Exception as ex:
+            label = ""
+            if isinstance(raw, dict):
+                label = str(raw.get("name") or raw.get("id") or "")
+            elif raw is not None:
+                label = str(raw)
+            errors.append({"kind": "technique", "name": label, "error": str(ex)})
+
+    for raw in items or []:
+        try:
+            payload = _prepare_item_for_library(
+                raw if isinstance(raw, dict) else {"name": str(raw or "")},
+                enrich=enrich,
+                api_key_override=api_key_override,
+            )
+            if not str(payload.get("name") or "").strip():
+                continue
+            created = create_item(payload)
+            link_item(created["id"], world_id=wid)
+            created_items.append(created)
+        except Exception as ex:
+            label = ""
+            if isinstance(raw, dict):
+                label = str(raw.get("name") or raw.get("id") or "")
+            elif raw is not None:
+                label = str(raw)
+            errors.append({"kind": "item", "name": label, "error": str(ex)})
+
+    return {
+        "world_id": wid,
+        "created_techniques": created_techniques,
+        "created_items": created_items,
+        "errors": errors,
+    }

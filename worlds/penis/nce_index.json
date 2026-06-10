@@ -1,0 +1,135 @@
+{
+  "format_version": 1,
+  "source_mtime": 1781096711.1996036,
+  "entries": [
+    {
+      "id": "world:setting::a097dffc7a",
+      "title": "Setting",
+      "keys": [
+        "setting"
+      ],
+      "content": "Welcome to Toronto in the mid-2000s. It's a city defined by brutal, gray, slushy winters and freezing basement apartments where struggling indie rock bands rehearse until the noise complaints roll in. The local culture revolves around hangouts like Sneaky Dee's, Lee's Palace, No-Account Video, and the Toronto Public Library.",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 200,
+      "group": "",
+      "source": "world:setting"
+    },
+    {
+      "id": "world:factions::329a4f9432",
+      "title": "Factions",
+      "keys": [
+        "factions"
+      ],
+      "content": "But this isn't just a regular metropolitan city—reality here runs entirely on video game and anime logic. In this world, gravity is merely a suggestion. People regularly jump dozens of feet into the air or get smashed through solid brick walls, only to dust themselves off with minimal permanent injury.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:factions"
+    },
+    {
+      "id": "world:physics::886b9f9af5",
+      "title": "Physics",
+      "keys": [
+        "physics"
+      ],
+      "content": "Everyone possesses tangible stats—like HP, Willpower, and Level—which can sometimes be seen hovering in the air as glowing UI boxes. Combat is a frequent, martial-arts-heavy occurrence, but it isn't strictly lethal. When enemies are defeated in battle, they don't die; they flash, vanish, and explode into a shower of Canadian coins.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:physics"
+    },
+    {
+      "id": "world:locations::bbe4ba8d7a",
+      "title": "Locations",
+      "keys": [
+        "locations"
+      ],
+      "content": "Space and storage are equally flexible. Characters utilize invisible \"subspace pockets\" as personal inventories, allowing them to pull giant mallets or rare, buff-granting items like \"1-Ups\" and \"Mithril Skatedecks\" out of tiny purses or back pockets.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:locations"
+    },
+    {
+      "id": "world:subspace::31a9f9a75d",
+      "title": "Subspace",
+      "keys": [
+        "subspace"
+      ],
+      "content": "Subspace itself is a literal alternate dimension running alongside reality. It can be used for fast travel via the Subspace Highway, accessed through doors marked with a star—which can be found in random bedroom closets or inside Ramona's messenger bag.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:subspace"
+    },
+    {
+      "id": "world:the_glow::59cd09a9c6",
+      "title": "The Glow",
+      "keys": [
+        "the glow"
+      ],
+      "content": "The most dangerous example is \"The Glow,\" a psychological manipulation technique created by the mogul Gideon Graves. It traps individuals inside their own apathy and insecurities, locking them in their own heads while a faint, literal light radiates from their skulls.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:the_glow"
+    }
+  ],
+  "chunks": [
+    {
+      "chunk_id": "world:setting::a097dffc7a#0",
+      "parent_entry_id": "world:setting::a097dffc7a",
+      "text": "Welcome to Toronto in the mid-2000s. It's a city defined by brutal, gray, slushy winters and freezing basement apartments where struggling indie rock bands rehearse until the noise complaints roll in. The local culture revolves around hangouts like Sneaky Dee's, Lee's Palace, No-Account Video, and the Toronto Public Library.",
+      "token_count": 81
+    },
+    {
+      "chunk_id": "world:factions::329a4f9432#0",
+      "parent_entry_id": "world:factions::329a4f9432",
+      "text": "But this isn't just a regular metropolitan city—reality here runs entirely on video game and anime logic. In this world, gravity is merely a suggestion. People regularly jump dozens of feet into the air or get smashed through solid brick walls, only to dust themselves off with minimal permanent injury.",
+      "token_count": 75
+    },
+    {
+      "chunk_id": "world:physics::886b9f9af5#0",
+      "parent_entry_id": "world:physics::886b9f9af5",
+      "text": "Everyone possesses tangible stats—like HP, Willpower, and Level—which can sometimes be seen hovering in the air as glowing UI boxes. Combat is a frequent, martial-arts-heavy occurrence, but it isn't strictly lethal. When enemies are defeated in battle, they don't die; they flash, vanish, and explode into a shower of Canadian coins.",
+      "token_count": 83
+    },
+    {
+      "chunk_id": "world:locations::bbe4ba8d7a#0",
+      "parent_entry_id": "world:locations::bbe4ba8d7a",
+      "text": "Space and storage are equally flexible. Characters utilize invisible \"subspace pockets\" as personal inventories, allowing them to pull giant mallets or rare, buff-granting items like \"1-Ups\" and \"Mithril Skatedecks\" out of tiny purses or back pockets.",
+      "token_count": 62
+    },
+    {
+      "chunk_id": "world:subspace::31a9f9a75d#0",
+      "parent_entry_id": "world:subspace::31a9f9a75d",
+      "text": "Subspace itself is a literal alternate dimension running alongside reality. It can be used for fast travel via the Subspace Highway, accessed through doors marked with a star—which can be found in random bedroom closets or inside Ramona's messenger bag.",
+      "token_count": 63
+    },
+    {
+      "chunk_id": "world:the_glow::59cd09a9c6#0",
+      "parent_entry_id": "world:the_glow::59cd09a9c6",
+      "text": "The most dangerous example is \"The Glow,\" a psychological manipulation technique created by the mogul Gideon Graves. It traps individuals inside their own apathy and insecurities, locking them in their own heads while a faint, literal light radiates from their skulls.",
+      "token_count": 67
+    }
+  ],
+  "adjacency": {
+    "world:setting::a097dffc7a": [],
+    "world:factions::329a4f9432": [],
+    "world:physics::886b9f9af5": [],
+    "world:locations::bbe4ba8d7a": [
+      {
+        "target_id": "world:subspace::31a9f9a75d",
+        "weight": 1.0
+      }
+    ],
+    "world:subspace::31a9f9a75d": [],
+    "world:the_glow::59cd09a9c6": []
+  }
+}

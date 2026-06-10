@@ -1,27 +1,40 @@
 import PrimaryButton from '../../components/ui/PrimaryButton';
 
-export default function NarrativeSeed({ label, value, onChange, onRunAnalyst, analystBusy, runLabel = 'Run Analyst', placeholder }) {
-    const defaultPlaceholder = 'Paste lore or backstory…';
+export default function NarrativeSeed({
+    label,
+    value,
+    onChange,
+    onRunArchitect,
+    architectBusy,
+    runLabel = 'Run Architect',
+    placeholder,
+    hint,
+    children,
+}) {
+    const defaultPlaceholder = 'Paste a lore dump (wiki, notes)…';
+    const defaultHint = 'Paste full world prose, then Run Architect. Simulation fields fill on the right; lore, schema, techniques, and items appear as suggestions you can accept one at a time. Then Save world.';
 
     return (
-        <div className="et-studio-seed">
-            <label className="et-studio-label">{label}</label>
+        <details className="et-studio-seed et-studio-seed--bulk">
+            <summary className="et-studio-seed__summary">{label}</summary>
+            <p className="et-studio-muted et-studio-field__hint">{hint || defaultHint}</p>
             <textarea
                 className="et-studio-textarea et-studio-textarea--seed"
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 placeholder={placeholder || defaultPlaceholder}
-                rows={18}
+                rows={5}
                 spellCheck
             />
             <PrimaryButton
                 type="button"
                 className="et-studio-btn et-studio-btn--primary"
-                disabled={analystBusy}
-                onClick={onRunAnalyst}
+                disabled={architectBusy}
+                onClick={onRunArchitect}
             >
-                {analystBusy ? 'Analyst running…' : runLabel}
+                {architectBusy ? 'Architect running…' : runLabel}
             </PrimaryButton>
-        </div>
+            {children}
+        </details>
     );
 }

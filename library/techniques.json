@@ -511,5 +511,108 @@
     "used_by": [
       "jjk"
     ]
+  },
+  "test-architect-tech": {
+    "id": "test-architect-tech",
+    "name": "_test_architect_tech",
+    "description": "x",
+    "cost": "",
+    "requirements": "",
+    "tags": [],
+    "used_by": [
+      "1"
+    ]
+  },
+  "vegan-psychic-blast": {
+    "id": "vegan-psychic-blast",
+    "name": "Vegan Psychic Blast",
+    "description": "A telekinetic shockwave fueled by strict dietary abstinence; consumes massive Willpower but fails instantly if dairy is ingested.",
+    "cost": "",
+    "requirements": "",
+    "tags": [],
+    "used_by": [
+      "yuohsaf"
+    ]
+  },
+  "acoustic-resonance": {
+    "id": "acoustic-resonance",
+    "name": "Acoustic Resonance",
+    "description": "Channeling Willpower through a musical instrument to manifest sound as physical force or hard-light constructs.",
+    "cost": "",
+    "requirements": "",
+    "tags": [],
+    "used_by": [
+      "yuohsaf"
+    ]
+  },
+  "vegan-psychic-blast-2": {
+    "id": "vegan-psychic-blast-2",
+    "name": "Vegan Psychic Blast",
+    "description": "Consumes all Willpower to project a telekinetic shockwave; requires strict dietary adherence.",
+    "cost": "",
+    "requirements": "",
+    "tags": [],
+    "used_by": [
+      "deletiontest"
+    ]
+  },
+  "acoustic-resonance-2": {
+    "id": "acoustic-resonance-2",
+    "name": "Acoustic Resonance",
+    "description": "Converts instrument chords into hard-light constructs or kinetic force; drains Willpower per use.",
+    "cost": "",
+    "requirements": "",
+    "tags": [],
+    "used_by": [
+      "deletiontest"
+    ]
+  },
+  "vegan-psychic-blast-3": {
+    "id": "vegan-psychic-blast-3",
+    "name": "Vegan Psychic Blast",
+    "description": "Expend massive Willpower to project a telekinetic shockwave; requires strict dietary adherence.",
+    "cost": "",
+    "requirements": "",
+    "tags": [],
+    "used_by": [
+      "pilgrimtest"
+    ]
+  },
+  "emotional-weapon-summon": {
+    "id": "emotional-weapon-summon",
+    "name": "Emotional Weapon Summon",
+    "description": "Pull a weapon from the chest by confronting a personal flaw; provides a massive damage multiplier.",
+    "cost": "",
+    "requirements": "",
+    "tags": [],
+    "used_by": [
+      "pilgrimtest"
+    ]
+  },
+  "the-glow": {
+    "id": "the-glow",
+    "name": "The Glow",
+    "description": "ROOT. The Glow. MECHANISM: Locks target in apathy.. LIMITATION: 40 Willpower.",
+    "cost": "40 Willpower",
+    "requirements": "Line of sight",
+    "tags": [
+      "debuff"
+    ],
+    "used_by": [
+      "test_world"
+    ]
+  },
+  "basic-strike": {
+    "id": "basic-strike",
+    "name": "Basic Strike",
+    "description": "ROOT. Simple strike. MECHANISM: Punch. OUTPUT: Damage. LIMITATION: None.",
+    "cost": "5",
+    "requirements": "",
+    "tags": [
+      "offensive"
+    ],
+    "used_by": [
+      "test_world"
+    ]
   }
 }

@@ -1,6 +1,6 @@
 # ElephantTavern — Data Authoring Guide
 
-How to write **good** characters, worlds, techniques, and items — in **Studio** or **JSON**. This complements [USER_GUIDE.md](./USER_GUIDE.md) (how to use the app).
+How to write **good** characters, worlds, techniques, and items — in **Studio** or **JSON**. This complements [USER_GUIDE.md](./USER_GUIDE.md) (how to use the app). For a **step-by-step first world**, start with [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md).
 
 ---
 
@@ -97,7 +97,7 @@ worlds/
 
 **Character creation and editing are the same in Studio.** Screens, buttons, and workflows are unchanged:
 
-- **Standalone** — create/import/edit a library card (`CharacterEditor`, Import, YAML/raw save).
+- **Standalone** — create/import/edit a library card (`CharacterEditor`, Import, JSON/form save).
 - **World** — **Link library character…** adds a cast stub; saving from that world writes a **world override** when you fork.
 - **APIs** — still `POST /api/studio/character/save`, `/link`, `/unlink`, `/delete`; GET `/api/studio/character` and `/api/studio/characters`.
 
@@ -105,15 +105,15 @@ Only the **on-disk layout** changed (one JSON file per character ID). Studio cal
 
 **Play / deploy (not Studio):** World sessions can enable **Referenced entities (Lane R)** in the deployment panel — off-scene mentions inject short blurbs at runtime. Character DM keeps this off. See [SYSTEM_ARCHITECTURE.md](./SYSTEM_ARCHITECTURE.md) §14.
 
-### What is YAML vs JSON in ElephantTavern?
+### JSON on disk (authors)
 
 | Layer | Format | Notes |
 |-------|--------|--------|
 | **On disk (authoritative)** | **JSON only** | `library/characters/<id>.json`, `worlds/<id>/config.json`, `world.json`, `characters/<id>.json`, techniques/items, session SQLite exports |
 | **Engine prompts** | **YAML** | `engine/prompts/library.yaml` — kernel laws and protocols (not user content) |
-| **Studio raw editor** | **YAML or JSON** | UI label says “YAML”; paste **JSON objects** too — JSON is valid YAML 1.2. Converted via `/api/convert/yaml-to-json` before save |
+| **Studio raw editor** | **JSON** | World lore and character bulk edit — same shape as on disk. |
 
-The runtime **never** reads your character or world folders as YAML. YAML is only a Studio convenience for bulk paste/edit.
+The runtime **never** reads your character or world folders as YAML. (Internal engine prompts use `library.yaml`; that is not author content.)
 
 | Use **Studio** when… | Use **JSON files** when… |
 |----------------------|---------------------------|
@@ -125,10 +125,11 @@ The runtime **never** reads your character or world folders as YAML. YAML is onl
 
 **If your data is already JSON:**
 
-1. **Character** — Studio → Character → **YAML** toggle → paste JSON → Save (or **Import** → upload `.json` card).
-2. **World lore** — Studio → World → **YAML** toggle → paste JSON object (`{ "setting": "...", "factions": "..." }`) → Save lore.
-3. **Direct** — Write/edit per-character files: `library/characters/<id>.json` and `worlds/<id>/characters/<id>.json` (see §2). Restart session or wait for `studio_dirty` reload.
-4. **API** — `POST /api/studio/character/save` with a JSON `character` object; `POST /api/studio/world/save` for lore chunks.
+1. **Character** — Studio → Character → **JSON** toggle → paste → Save (or **Import** → upload `.json` card).
+2. **World config** — Studio → World → **Paste config.json** → Load into form → **Save world**.
+3. **World lore** — **Paste world.json**, **Lore sections** form, or **JSON** toggle → **Save world**.
+4. **Direct** — Write/edit per-character files: `library/characters/<id>.json` and `worlds/<id>/characters/<id>.json` (see §2). Restart session or wait for `studio_dirty` reload.
+5. **API** — `POST /api/studio/character/save` with a JSON `character` object; `POST /api/studio/world/save` for lore chunks.
 
 **Rules for JSON editing:**
 
@@ -138,7 +139,7 @@ The runtime **never** reads your character or world folders as YAML. YAML is onl
 - Keep **IDs stable** (`kebab-case` slugs). Renaming an ID means renaming the file (`maki.json` → new slug) and updating every link; broken IDs break `config.techniques`, `base_techniques`, and `inventory`.
 - To **link by hand**, create `worlds/<w>/characters/<id>.json` with `{"_link": true}` after the library card exists. To **fork**, copy the full card into that path and set `"is_override": true`.
 
-**Studio raw mode** (Character / World editors): paste JSON or YAML → **Save** persists JSON to disk. Switch back to **Form** to verify fields parsed.
+**Studio raw mode** (Character / World editors): paste JSON → **Save** persists to disk. Switch back to **Form** to verify fields parsed.
 
 ---
 

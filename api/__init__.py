@@ -5,7 +5,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 from datetime import datetime
 from pathlib import Path
 import asyncio
@@ -197,6 +197,14 @@ def _validate_world_slug(slug: str) -> str:
     return s
 
 
+def _default_world_slug() -> str:
+    """First playable world on disk (prefer standalone)."""
+    worlds = world_authoring.list_world_ids()
+    if "standalone" in worlds:
+        return "standalone"
+    return worlds[0] if worlds else "standalone"
+
+
 def _validate_char_id(cid: str) -> str:
     """Validate and return a safe char_id, or raise 400."""
     s = (cid or "").strip()
@@ -358,7 +366,7 @@ def _apply_play_prefs_patch(ctx: Dict[str, Any], body: SessionPlayPrefsBody) -> 
 
 
 class InitRequest(BaseModel):
-    world: str = "jjk"
+    world: str = "standalone"
     mode: str = "api"
     characters: list[str]
     user_character: str
@@ -554,6 +562,17 @@ class StudioWorldConfigBody(BaseModel):
     lore: bool = False
 
 
+class StudioWorldSettingsBody(BaseModel):
+    world_id: str
+    world_name: Optional[str] = None
+    system_directive: str = ""
+    narrator_style: str = ""
+    forbidden_words: List[str] = []
+    terminology: Dict[str, str] = {}
+    system_math: Optional[Dict[str, Any]] = None
+    nce: Optional[Dict[str, Any]] = None
+
+
 class StudioWorldSchemaBody(BaseModel):
     world_id: str
     character_schema: List[Dict[str, Any]] = []
@@ -564,12 +583,22 @@ class StudioWorldTechniquesBody(BaseModel):
     techniques: Dict[str, Any] = {}
 
 
+class LoreSectionInput(BaseModel):
+    key: str = ""
+    text: str = ""
+
+
 class StudioWorldSaveBody(BaseModel):
     world_id: str
-    lore_chunks: List[str] = []
+    lore_chunks: List[Any] = []
+    lore_sections: Optional[List[LoreSectionInput]] = None
     name: Optional[str] = None
     intro_message: Optional[str] = None
-    intro_message: Optional[str] = None
+
+
+# Resolve nested models under `from __future__ import annotations` (uvicorn reload).
+LoreSectionInput.model_rebuild()
+StudioWorldSaveBody.model_rebuild()
 
 
 class StudioWorldTrackMetaBody(BaseModel):
@@ -780,7 +809,7 @@ def _context_for_runtime_snapshot(ctx: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(ctx, dict):
         return {}
     sm = ctx.get("state_manager")
-    world_name = "jjk"
+    world_name = _default_world_slug()
     if sm is not None and hasattr(sm, "world_name") and str(sm.world_name or "").strip():
         world_name = str(sm.world_name).strip()
     elif isinstance(ctx.get("_rehydrate_world"), str) and ctx["_rehydrate_world"].strip():
@@ -832,7 +861,7 @@ def _rehydrate_runtime_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
             world_name = live_sm.world_name
 
     if not world_name:
-        world_name = "jjk"
+        world_name = _default_world_slug()
 
     state = StateManager(world_name=str(world_name))
     if bool(ctx.get("standalone")):
@@ -1622,9 +1651,9 @@ _LORE_CATEGORY = {
 
 
 @app.get("/api/world_lore")
-def get_world_lore(world: str = "jjk"):
+def get_world_lore(world: str = ""):
     """Browsable encyclopedia entries from worlds/<world>/world.json (string fields)."""
-    world = _validate_world_slug(world)
+    world = _validate_world_slug(world.strip() or _default_world_slug())
     path = os.path.join(str(_PROJECT_ROOT), "worlds", world, "world.json")
     if not os.path.isfile(path):
         return {"entries": [], "world": world}
@@ -1703,9 +1732,9 @@ def get_world_lore(world: str = "jjk"):
 
 
 @app.get("/api/world_config")
-def get_world_config(world: str = "jjk"):
+def get_world_config(world: str = ""):
     """Returns the world's config.json for frontend UI configuration."""
-    world = _validate_world_slug(world)
+    world = _validate_world_slug(world.strip() or _default_world_slug())
     config_path = os.path.join(str(_PROJECT_ROOT), "worlds", world, "config.json")
     if os.path.exists(config_path):
         try:
@@ -1718,13 +1747,11 @@ def get_world_config(world: str = "jjk"):
 
 
 @app.get("/api/roster")
-def get_roster(world: str = "jjk"):
+def get_roster(world: str = ""):
     """Dynamically fetches the available characters from the requested world's JSON."""
-    world = _validate_world_slug(world)
+    world = _validate_world_slug(world.strip() or _default_world_slug())
     state = StateManager(world_name=world, enable_retriever=False)
-    if not state.characters:
-        raise HTTPException(status_code=404, detail=f"No characters found for world '{world}'")
-    
+
     roster_names = []
     for cid, char_data in state.characters.items():
         if not isinstance(char_data, dict):
@@ -1732,13 +1759,17 @@ def get_roster(world: str = "jjk"):
         nm = str(char_data.get("name") or cid or "").strip()
         if nm:
             roster_names.append(nm)
-    return {"roster": roster_names}
+
+    out: Dict[str, Any] = {"roster": roster_names}
+    if not roster_names:
+        out["warning"] = f"No characters found for world '{world}'"
+    return out
 
 
 @app.get("/api/tracks")
-def get_tracks(world: str = "jjk"):
+def get_tracks(world: str = ""):
     """Fetches a list of available music tracks for the requested world."""
-    world = _validate_world_slug(world)
+    world = _validate_world_slug(world.strip() or _default_world_slug())
     tracks_dir = os.path.join(str(_PROJECT_ROOT), "worlds", world, "tracks")
     if not os.path.exists(tracks_dir):
         return {"tracks": []}
@@ -1753,9 +1784,9 @@ def get_tracks(world: str = "jjk"):
 
 
 @app.get("/api/music_metadata")
-def get_music_metadata(world: str = "jjk"):
+def get_music_metadata(world: str = ""):
     """Fetches the metadata mapping for music tracks."""
-    world = _validate_world_slug(world)
+    world = _validate_world_slug(world.strip() or _default_world_slug())
     meta_path = os.path.join(str(_PROJECT_ROOT), "worlds", world, "tracks", "metadata.json")
     if os.path.exists(meta_path):
         try:
@@ -2712,7 +2743,7 @@ def load_game(req: LoadRequest):
         if is_dm_sandbox_world(wn):
             sandbox_world_id = wn
         elif wn == "unknown":
-            wn = "jjk"
+            wn = _default_world_slug()
 
     state = StateManager(world_name=wn)
     
@@ -3177,15 +3208,16 @@ def sync_progression():
 
 
 @app.get("/api/universe")
-def get_universe(world: str = "jjk"):
+def get_universe(world: str = ""):
     """Get the current universe state for a world."""
-    return get_universe_state(world)
+    return get_universe_state(world.strip() or _default_world_slug())
 
 
 @app.post("/api/universe/event")
-def add_universe_event(description: str, world: str = "jjk"):
+def add_universe_event(description: str, world: str = ""):
     """Record a global event in the universe timeline."""
-    record_global_event(world, description, session_id=GAME_SESSION.get("session_id"))
+    world_slug = _validate_world_slug(world.strip() or _default_world_slug())
+    record_global_event(world_slug, description, session_id=GAME_SESSION.get("session_id"))
     return {"status": "recorded"}
 
 
@@ -3198,7 +3230,7 @@ def get_world_web():
         raise HTTPException(status_code=400, detail="Game not initialized")
     ctx = GAME_SESSION["context"]
     sm = ctx.get("state_manager")
-    world = getattr(sm, "world_name", "jjk")
+    world = getattr(sm, "world_name", None) or _default_world_slug()
     uni = get_universe_state(world)
 
     chars = ctx.get("characters", []) or []
@@ -3660,6 +3692,42 @@ def studio_world_config(body: StudioWorldConfigBody):
     return {"status": "ok", "config": cfg}
 
 
+@app.post("/api/studio/world/settings")
+def studio_world_settings(body: StudioWorldSettingsBody):
+    from engine.studio.world_authoring import load_config, mark_studio_dirty_if_active, save_config, world_exists
+
+    w = body.world_id.strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    cfg = load_config(w)
+    if body.world_name and str(body.world_name).strip():
+        cfg["world_name"] = str(body.world_name).strip()
+    cfg["system_directive"] = str(body.system_directive or "").strip()
+    cfg["narrator_style"] = str(body.narrator_style or "").strip()
+    cfg["forbidden_words"] = [str(x).strip() for x in (body.forbidden_words or []) if str(x).strip()]
+    term = body.terminology if isinstance(body.terminology, dict) else {}
+    cfg["terminology"] = {
+        "magic_system": str(term.get("magic_system") or cfg.get("terminology", {}).get("magic_system") or "Abilities"),
+        "ultimate_move": str(term.get("ultimate_move") or cfg.get("terminology", {}).get("ultimate_move") or "Ultimate"),
+        "energy": str(term.get("energy") or cfg.get("terminology", {}).get("energy") or "Energy"),
+    }
+    if isinstance(body.system_math, dict):
+        sm = dict(cfg.get("system_math") or {})
+        for key in ("health_stat", "energy_stat", "base_max_health", "base_max_energy", "ability_tiers", "trait_overrides"):
+            if key in body.system_math:
+                sm[key] = body.system_math[key]
+        cfg["system_math"] = sm
+    if isinstance(body.nce, dict):
+        nce = dict(cfg.get("nce") or {})
+        for key in ("enabled", "scan_depth", "max_token_budget", "decay_rate"):
+            if key in body.nce:
+                nce[key] = body.nce[key]
+        cfg["nce"] = nce
+    save_config(w, cfg)
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "ok", "config": cfg}
+
+
 @app.post("/api/studio/world/schema")
 def studio_world_schema(body: StudioWorldSchemaBody):
     from engine.studio.world_authoring import load_config, mark_studio_dirty_if_active, save_config, world_exists
@@ -3668,7 +3736,9 @@ def studio_world_schema(body: StudioWorldSchemaBody):
     if not world_exists(w):
         raise HTTPException(status_code=404, detail=f"World '{w}' not found")
     cfg = load_config(w)
-    cfg["character_schema"] = list(body.character_schema or [])
+    from engine.studio.world_authoring import normalize_character_schema
+
+    cfg["character_schema"] = normalize_character_schema(body.character_schema or [])
     save_config(w, cfg)
     mark_studio_dirty_if_active(GAME_SESSION, w)
     return {"status": "ok", "character_schema": cfg["character_schema"]}
@@ -3689,12 +3759,26 @@ def studio_world_techniques(body: StudioWorldTechniquesBody):
 
 @app.post("/api/studio/world/save")
 def studio_world_save(body: StudioWorldSaveBody):
-    from engine.studio.world_authoring import load_config, mark_studio_dirty_if_active, merge_world_lore_chunks, save_config, world_exists
+    from engine.studio.world_authoring import (
+        load_config,
+        mark_studio_dirty_if_active,
+        merge_world_lore_chunks,
+        merge_world_lore_sections,
+        save_config,
+        world_exists,
+    )
 
     w = body.world_id.strip().lower()
     if not world_exists(w):
         raise HTTPException(status_code=404, detail=f"World '{w}' not found")
-    if body.lore_chunks or body.intro_message is not None:
+    if body.lore_sections:
+        sections = {
+            str(s.key or "").strip(): str(s.text or "")
+            for s in body.lore_sections
+            if str(getattr(s, "key", "") or "").strip()
+        }
+        merge_world_lore_sections(w, sections, intro_message=body.intro_message)
+    elif body.lore_chunks or body.intro_message is not None:
         merge_world_lore_chunks(w, list(body.lore_chunks), intro_message=body.intro_message)
     if body.name and str(body.name).strip():
         cfg = load_config(w)
@@ -3808,6 +3892,17 @@ class LibraryTrackPatchBody(BaseModel):
 
 class StudioAnalystTechniqueBody(BaseModel):
     description: str = ""
+
+
+class StudioAnalystItemBody(BaseModel):
+    description: str = ""
+
+
+class StudioProvisionAssetsBody(BaseModel):
+    world_id: str
+    techniques: List[Dict[str, Any]] = []
+    items: List[Dict[str, Any]] = []
+    enrich: bool = True
 
 
 _MODEL_PROVIDER_CHOICES = {"anthropic", "openai", "groq", "gemini", "ollama"}
@@ -4129,6 +4224,40 @@ def studio_analyst_technique(body: StudioAnalystTechniqueBody):
 
     api_key = _studio_groq_override()
     return run_technique_analyst(body.description or "", api_key_override=api_key)
+
+
+@app.post("/api/studio/analyst/item")
+def studio_analyst_item(body: StudioAnalystItemBody):
+    """Use AI to extract structured item fields from a description."""
+    from engine.studio_analyst import run_item_analyst
+
+    api_key = _studio_groq_override()
+    return run_item_analyst(body.description or "", api_key_override=api_key)
+
+
+@app.post("/api/studio/provision_assets")
+def studio_provision_assets(body: StudioProvisionAssetsBody):
+    """Create library techniques/items from Architect suggestions and link to a world."""
+    from engine.studio.world_authoring import provision_world_assets, world_exists
+
+    w = (body.world_id or "").strip().lower()
+    if not w:
+        raise HTTPException(status_code=400, detail="world_id required")
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    api_key = _studio_groq_override()
+    try:
+        return provision_world_assets(
+            w,
+            techniques=body.techniques or [],
+            items=body.items or [],
+            enrich=bool(body.enrich),
+            api_key_override=api_key,
+        )
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,110 @@
+{
+  "format_version": 1,
+  "source_mtime": 1781098987.3793228,
+  "entries": [
+    {
+      "id": "world:setting::aabc3477c1",
+      "title": "Setting",
+      "keys": [
+        "setting"
+      ],
+      "content": "Toronto in the mid-2000s is a brutalist landscape of slushy streets, indie rock rehearsal spaces, and freezing basement apartments. The city functions on video game logic, where gravity is optional, brick walls are meant to be smashed through, and reality is overlaid with glowing UI boxes displaying stats and levels.",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 200,
+      "group": "",
+      "source": "world:setting"
+    },
+    {
+      "id": "world:factions::aa174af59c",
+      "title": "Factions",
+      "keys": [
+        "factions"
+      ],
+      "content": "The social hierarchy is defined by music and combat. Sex Bob-omb represents the struggling indie underclass, while The Clash at Demonhead dominates the commercial scene. The most dangerous entity is The League of Evil Exes, a theatrical syndicate organized by Gideon Graves to control Ramona Flowers through mandatory, high-stakes boss fights.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:factions"
+    },
+    {
+      "id": "world:physics_and_combat::4662171160",
+      "title": "Physics And Combat",
+      "keys": [
+        "physics and combat"
+      ],
+      "content": "Combat is a non-lethal, martial-arts-heavy affair where defeated foes explode into Canadian currency. Techniques are tied to lifestyle and emotion: vegans utilize telekinetic shockwaves, while musicians manifest hard-light constructs through Acoustic Resonance. Emotional breakthroughs allow fighters to pull weapons directly from their own chests.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:physics_and_combat"
+    },
+    {
+      "id": "world:subspace::bdf72b9827",
+      "title": "Subspace",
+      "keys": [
+        "subspace"
+      ],
+      "content": "Subspace is an alternate dimension running parallel to reality, accessible via star-marked doors. It serves as a fast-travel highway and a storage void for inventory items. While essential for travel and hoarding oversized gear, entering another person's subspace is a deeply invasive act that requires significant emotional intimacy.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:subspace"
+    },
+    {
+      "id": "world:the_glow::adafc8af37",
+      "title": "The Glow",
+      "keys": [
+        "the glow"
+      ],
+      "content": "The Glow is a psychological weapon developed by Gideon Graves that traps victims within their own insecurities. It manifests as a literal light radiating from the skull, locking the target in a loop of apathy and self-doubt, effectively neutralizing their ability to fight or grow.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:the_glow"
+    }
+  ],
+  "chunks": [
+    {
+      "chunk_id": "world:setting::aabc3477c1#0",
+      "parent_entry_id": "world:setting::aabc3477c1",
+      "text": "Toronto in the mid-2000s is a brutalist landscape of slushy streets, indie rock rehearsal spaces, and freezing basement apartments. The city functions on video game logic, where gravity is optional, brick walls are meant to be smashed through, and reality is overlaid with glowing UI boxes displaying stats and levels.",
+      "token_count": 79
+    },
+    {
+      "chunk_id": "world:factions::aa174af59c#0",
+      "parent_entry_id": "world:factions::aa174af59c",
+      "text": "The social hierarchy is defined by music and combat. Sex Bob-omb represents the struggling indie underclass, while The Clash at Demonhead dominates the commercial scene. The most dangerous entity is The League of Evil Exes, a theatrical syndicate organized by Gideon Graves to control Ramona Flowers through mandatory, high-stakes boss fights.",
+      "token_count": 85
+    },
+    {
+      "chunk_id": "world:physics_and_combat::4662171160#0",
+      "parent_entry_id": "world:physics_and_combat::4662171160",
+      "text": "Combat is a non-lethal, martial-arts-heavy affair where defeated foes explode into Canadian currency. Techniques are tied to lifestyle and emotion: vegans utilize telekinetic shockwaves, while musicians manifest hard-light constructs through Acoustic Resonance. Emotional breakthroughs allow fighters to pull weapons directly from their own chests.",
+      "token_count": 87
+    },
+    {
+      "chunk_id": "world:subspace::bdf72b9827#0",
+      "parent_entry_id": "world:subspace::bdf72b9827",
+      "text": "Subspace is an alternate dimension running parallel to reality, accessible via star-marked doors. It serves as a fast-travel highway and a storage void for inventory items. While essential for travel and hoarding oversized gear, entering another person's subspace is a deeply invasive act that requires significant emotional intimacy.",
+      "token_count": 83
+    },
+    {
+      "chunk_id": "world:the_glow::adafc8af37#0",
+      "parent_entry_id": "world:the_glow::adafc8af37",
+      "text": "The Glow is a psychological weapon developed by Gideon Graves that traps victims within their own insecurities. It manifests as a literal light radiating from the skull, locking the target in a loop of apathy and self-doubt, effectively neutralizing their ability to fight or grow.",
+      "token_count": 70
+    }
+  ],
+  "adjacency": {
+    "world:setting::aabc3477c1": [],
+    "world:factions::aa174af59c": [],
+    "world:physics_and_combat::4662171160": [],
+    "world:subspace::bdf72b9827": [],
+    "world:the_glow::adafc8af37": []
+  }
+}

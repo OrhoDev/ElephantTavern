@@ -408,7 +408,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult }) {
         <div className="et-ms-keys">
             <h3 className="et-ms-section-title">API keys</h3>
             {saveError ? (
-                <p className="et-ms-keys-hint" style={{ color: 'var(--et-coral, #e07a5f)' }}>{saveError}</p>
+                <p className="et-ms-keys-hint et-ms-keys-hint--warn">{saveError}</p>
             ) : null}
             <div className="et-ms-keys-table">
                 <div className="et-ms-keys-header">
@@ -808,6 +808,9 @@ function EmbeddingSection({ apiBase, providerKeyStatus }) {
     return (
         <div className="et-ms-embedding">
             <h3 className="et-ms-section-title">Embeddings</h3>
+            <p className="et-ms-assign-hint">
+                Provider and model used for RAG memory vectors. Auto picks the first reachable backend.
+            </p>
             <div className="et-ms-embedding-row">
                 <label className="et-ms-budget-field">
                     <span className="et-ms-budget-label">Provider</span>
@@ -831,7 +834,7 @@ function EmbeddingSection({ apiBase, providerKeyStatus }) {
                 <label className="et-ms-budget-field">
                     <span className="et-ms-budget-label">Model</span>
                     <input
-                        className="et-ms-input"
+                        className="et-ms-input et-ms-input--model"
                         type="text"
                         value={settings.embedding_model || ''}
                         placeholder={modelPlaceholder}
@@ -840,7 +843,7 @@ function EmbeddingSection({ apiBase, providerKeyStatus }) {
                 </label>
             </div>
             {providerStatus && providerStatus.state !== 'ok' ? (
-                <p className="et-ms-keys-hint" style={{ color: 'var(--et-coral, #e07a5f)' }}>
+                <p className="et-ms-keys-hint et-ms-keys-hint--warn">
                     {providerStatus.detail}
                 </p>
             ) : null}

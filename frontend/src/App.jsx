@@ -134,7 +134,7 @@ export default function App() {
     const [worldConfig, setWorldConfig] = useState({});
 
     const [roster, setRoster] = useState([]);
-    const [worldName, setWorldName] = useState('jjk');
+    const [worldName, setWorldName] = useState('');
     const [userChar, setUserChar] = useState('');
     const [userCharLabel, setUserCharLabel] = useState('');
 
@@ -250,6 +250,37 @@ export default function App() {
     useEffect(() => {
         loadHealth();
     }, [loadHealth]);
+
+    useEffect(() => {
+        if (!bootstrapDone || serverUnreachable || !health?.has_any_backend) return;
+        const w = worldName.trim().toLowerCase();
+        if (!w) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const res = await fetch(`${API_BASE}/api/worlds`, { signal: AbortSignal.timeout(8000) });
+                const data = await res.json().catch(() => ({}));
+                const ids = new Set(
+                    (Array.isArray(data.worlds) ? data.worlds : []).map((id) => String(id).trim().toLowerCase()),
+                );
+                if (!cancelled && ids.size > 0 && !ids.has(w)) {
+                    setWorldName('');
+                    setRoster([]);
+                    setUserChar('');
+                    notify(
+                        `World "${worldName}" is no longer available. Choose another from Home or Studio.`,
+                        'warning',
+                        7000,
+                    );
+                }
+            } catch {
+                /* ignore — roster fetch will surface errors */
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [bootstrapDone, serverUnreachable, health?.has_any_backend, worldName, notify]);
 
     useEffect(() => {
         if (!sessionsLoaded || !bootstrapDone || !health?.has_any_backend || serverUnreachable) return;
@@ -673,27 +704,16 @@ export default function App() {
                 });
                 const data = await res.json().catch(() => ({}));
                 const names = Array.isArray(data.roster) ? data.roster : [];
-                if (res.ok && names.length > 0) {
+                if (names.length > 0) {
                     setRosterFetchFailed(false);
                     applyRoster(names, false);
                     return;
                 }
-                if (worldName.trim().toLowerCase() === 'jjk') {
-                    setRosterFetchFailed(!res.ok);
-                    const demoRoster = ['Choso', 'Suguru Geto', 'Mahito'];
-                    applyRoster(demoRoster, true);
-                    return;
-                }
-                setRosterFetchFailed(!res.ok);
+                setRosterFetchFailed(Boolean(data.warning) || !res.ok);
                 applyRoster([], false);
             } catch {
-                if (worldName.trim().toLowerCase() === 'jjk') {
-                    setRosterFetchFailed(true);
-                    applyRoster(['Choso', 'Suguru Geto', 'Mahito'], true);
-                } else {
-                    setRosterFetchFailed(true);
-                    applyRoster([], false);
-                }
+                setRosterFetchFailed(true);
+                applyRoster([], false);
             }
         };
         fetchRoster();

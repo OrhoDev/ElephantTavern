@@ -57,9 +57,10 @@ npm start
 | Doc | Audience |
 |-----|----------|
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Players and authors |
+| [docs/CREATE_WORLD_GUIDE.md](docs/CREATE_WORLD_GUIDE.md) | Build a world from scratch (step-by-step) |
 | [docs/AUTHORING_GUIDE.md](docs/AUTHORING_GUIDE.md) | World/character quality |
 | [docs/TECHNICAL_GUIDE.md](docs/TECHNICAL_GUIDE.md) | Debugging and extension |
-| [docs/DATA_GUIDE.md](docs/DATA_GUIDE.md) | On-disk formats |
+| [docs/DATA_GUIDE.md](docs/DATA_GUIDE.md) | On-disk formats (field reference) |
 | [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md) | Architecture map (§27 partially stale) |
 | [AUDIT_REPORT.md](AUDIT_REPORT.md) | June 2026 audit |
 | [BUG_REPORT.md](BUG_REPORT.md) | Tracked bugs |

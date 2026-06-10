@@ -2,6 +2,8 @@
 
 Practical guide for shipping high-quality worlds and characters. Extends `DATA_GUIDE.md` with audit-backed discipline and examples.
 
+**New world from zero?** Start with [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md) (step-by-step layout, linking, deploy).
+
 ---
 
 ## 1. Design philosophy

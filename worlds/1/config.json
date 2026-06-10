@@ -63,5 +63,8 @@
   "lore": true,
   "items": [
     "aaaa"
+  ],
+  "techniques": [
+    "test-architect-tech"
   ]
 }

@@ -1,0 +1,726 @@
+# Creating a World From Scratch
+
+Step-by-step guide for building a playable ElephantTavern world: lore, characters, techniques, items, and how to load it into the app.
+
+**Related docs:** field reference → [DATA_GUIDE.md](./DATA_GUIDE.md) · quality tips → [AUTHORING_GUIDE.md](./AUTHORING_GUIDE.md) · playing → [USER_GUIDE.md](./USER_GUIDE.md)
+
+**Reference world on disk:** `worlds/jjk/` — full `config.json`, topical `world.json` lore, linked cast under `characters/`, and matching ids in `library/techniques.json`. Copy structure, not prose.
+
+---
+
+## Quick path (Studio, ~30 min)
+
+1. **Studio → Worlds → New** — slug + display name → Save.
+2. **Lore** — paste setting into world sections (or Analyst on a prose dump) → Save lore.
+3. **Techniques / Items** — create in library tabs; add ids to world `config.json` allow-lists.
+4. **Characters → Standalone → New** (or Import card) — appearance, speech, combat, grants → portrait → Save.
+5. **World → Link library character…** for each cast member.
+6. **Home → Deploy** — persona, scene, roster → Launch → one turn → **Diagnostics**.
+
+Hand-editing JSON is optional; Studio and disk use the same files (see § [Studio vs JSON files](#studio-vs-json-files)).
+
+---
+
+## Table of contents
+
+1. [What you are building](#what-you-are-building)
+2. [Two ways to author](#two-ways-to-author)
+3. [Before you start](#before-you-start)
+4. [Recommended build order](#recommended-build-order)
+5. [How IDs connect](#how-ids-connect)
+6. [Step 1 — World shell (`config.json`)](#step-1--world-shell-configjson)
+7. [Step 2 — Lore (`world.json`)](#step-2--lore-worldjson)
+8. [Step 3 — Techniques](#step-3--techniques)
+9. [Step 4 — Items](#step-4--items)
+10. [Step 5 — Characters](#step-5--characters)
+11. [Step 6 — Link cast into the world](#step-6--link-cast-into-the-world)
+12. [Step 7 — Optional extras](#step-7--optional-extras)
+13. [Step 8 — Load into ElephantTavern & playtest](#step-8--load-into-elephanttavern--playtest)
+14. [Data shapes (quick reference)](#data-shapes-quick-reference)
+15. [Studio vs JSON files](#studio-vs-json-files)
+16. [Common mistakes](#common-mistakes)
+17. [Ship checklist](#ship-checklist)
+
+---
+
+## What you are building
+
+A world is a **folder** under `worlds/<id>/` plus **shared library** entries the world links to by ID.
+
+| Piece | Where it lives | What it does |
+|-------|----------------|--------------|
+| World rules & math | `worlds/<id>/config.json` | Tone, HP/energy, linked technique/item/track IDs |
+| Lore | `worlds/<id>/world.json` | Setting truth; compiled into `nce_index.json` for retrieval |
+| Cast | `worlds/<id>/characters/<id>.json` | Stubs (`_link`) or world-specific overrides |
+| Technique defs | `library/techniques.json` (+ optional `worlds/<id>/techniques.json` patches) | Mechanical text the engine retrieves (Lane M) |
+| Item defs | `library/items.json` (+ optional world patches) | Inventory, `/give`, gear-lock hints |
+| Character cards | `library/characters/<id>.json` | Canonical NPC/PC data |
+| Personas | `library/characters/<id>.json` with `"type": "persona"` | Player identity shells (not world cast) |
+
+**Rule of thumb:** define content in the **library**, then **link IDs** in the world `config.json` and on each character.
+
+---
+
+## Two ways to author
+
+| Path | Best for |
+|------|----------|
+| **Studio-first** | First world, portraits, import SillyTavern cards, Analyst assist on lore paste |
+| **Files-first** | Bulk edits, scripted generation, git-friendly diffs across many NPCs |
+
+Both paths write the **same JSON on disk**. Studio is an editor over `library/` and `worlds/<id>/`.
+
+### Studio walkthrough (first world, no JSON)
+
+1. **Home → Studio → Worlds → New world** — enter slug (e.g. `ashfall_crossing`) and display name → **Save**.
+2. **World editor** — paste lore into **Lore sections**, or **Paste world.json** / **JSON** toggle → **Save world**. Optional: **Run Analyst** on a prose dump.
+3. **Studio → Techniques → New** — create each ability → **Save**. Return to world → link technique ids in world config (form or raw).
+4. **Studio → Items → New** (if needed) — same pattern.
+5. **Studio → Characters → Standalone → New** (or **Import** ST card) — fill appearance, speech, combat, techniques, inventory → upload portrait → **Save**.
+6. **Studio → Worlds → your world → Link library character…** — adds cast stubs (`_link: true` on disk).
+7. **Home → Deploy** on your world — pick persona, starting scene, which NPCs are in the opening scene → **Launch**.
+
+Hand-editing JSON is optional at every step; use it when you need bulk changes or git diffs.
+
+---
+
+## Before you start
+
+1. Run the app (`npm start`) — API `http://127.0.0.1:8000`, UI `http://localhost:5173`.
+2. **Settings** → API keys + **Embeddings** (memory search uses this).
+3. Pick a **world id** (slug): lowercase, underscores ok, e.g. `ashfall_crossing`. Folder name = `worlds/ashfall_crossing/`.
+4. Decide **mechanics** (`mechanics: true` → HP, techniques, combat) vs **lore-only** (`mechanics: false`).
+
+### Lore-only worlds
+
+Set `"mechanics": false` in `config.json`. You can skip techniques, `system_math` tiers, and combat fields on NPCs. Still write `world.json` lore and character **voice** fields (`speech_style`, `mes_example`). Deploy works the same; slash commands like `/damage` are optional.
+
+---
+
+## Recommended build order
+
+Do steps in this order so links never point at missing IDs:
+
+1. Create the world shell (`config.json`).
+2. Write core **lore** in `world.json`.
+3. Add **techniques** to the library → link in `config.techniques`.
+4. Add **items** (if any) → link in `config.items`.
+5. Create **characters** in the library.
+6. **Link** characters into the world cast.
+7. Grant techniques/items on each character.
+8. Optional: tracks, hard rules, `dialogue_exchanges.jsonl`, cover.
+9. **Deploy** from Home and playtest.
+
+---
+
+## How IDs connect
+
+Three places must agree for techniques and items:
+
+```
+library/techniques.json     →  defines "ember-lance"
+worlds/<w>/config.json      →  "techniques": ["ember-lance"]   (world allows it)
+library/characters/x.json   →  "base_techniques": ["ember-lance"]   (character may use it)
+```
+
+If the character lists an ID but `config.techniques` does not, retrieval and permissions silently fail. Same pattern for `items`.
+
+**Character file id = filename stem:** `ren_kade.json` → id `ren_kade`. Renaming the file without updating links breaks deploy and `/give`.
+
+---
+
+## Step 1 — World shell (`config.json`)
+
+### In Studio
+
+Home → **Studio** → **Worlds** → **New world** → enter slug + display name → **Save**.
+
+### By hand
+
+```json
+{
+  "world_name": "Ashfall Crossing",
+  "system_directive": "You simulate a frontier trade town under volcanic ash. Track injuries, reputation, and scarce supplies. Death is permanent.",
+  "narrator_style": "Grounded, sensory prose. No purple magic clichés.",
+  "mechanics": true,
+  "lore": true,
+  "forbidden_words": [],
+  "terminology": {
+    "magic_system": "Ash-rites",
+    "ultimate_move": "Rite of Unbinding"
+  },
+  "system_math": {
+    "health_stat": "HP",
+    "energy_stat": "Stamina",
+    "base_max_health": 100,
+    "base_max_energy": 100,
+    "ability_tiers": [
+      { "name": "Standard", "triggers": [""], "cost": 10, "cooldown": 0 }
+    ],
+    "trait_overrides": {}
+  },
+  "nce": {
+    "enabled": true,
+    "scan_depth": 4,
+    "max_token_budget": 1200,
+    "decay_rate": 0.65
+  },
+  "techniques": [],
+  "items": [],
+  "tracks": []
+}
+```
+
+| Field | Purpose |
+|-------|---------|
+| `system_directive` | Simulation contract — what the world *is* |
+| `narrator_style` | Prose voice |
+| `mechanics` / `lore` | Gate techniques vs schema/lore injection |
+| `system_math` | HP/energy stat names, tiers, trait overrides |
+| `terminology` | Labels shown in prompts (magic system name, etc.) |
+| `nce` | Lore retrieval budget; tune if prompts are too large |
+| `techniques` / `items` / `tracks` | ID allow-lists linking the library |
+
+Empty arrays are fine until you add content.
+
+---
+
+## Step 2 — Lore (`world.json`)
+
+Lore is a JSON object: **section key → text**. One topic per key helps NCE retrieval.
+
+```json
+{
+  "intro_message": "Ash drifts over the crossing. The night bell hasn't rung yet.",
+  "setting": "A fortified caravan hub on a dead volcano caldera.",
+  "factions": "1. Ash Guild — tolls and rites.\n2. Free Companies — mercenary caravans.",
+  "physics": "Ash-rites draw heat from ember-salt. Overuse causes ash-lung."
+}
+```
+
+### Writing tips
+
+- Put **names and keywords** players will type in the text (factions, places, magic terms).
+- Use bullets or numbered rules, not one giant paragraph.
+- `intro_message` is optional opening copy when a session starts.
+
+### NCE index
+
+On world save, the engine compiles `world.json` → `worlds/<id>/nce_index.json`. **Do not edit `nce_index.json` by hand.** After large lore edits, save the world in Studio or start a fresh deploy.
+
+### What section text looks like
+
+Each lore section is **plain prose** stored under a short id. Example from `worlds/jjk/world.json`:
+
+- **Section id:** `physics`
+- **Section text:** numbered rules and bullets — not nested JSON. Newlines (`\n`) are fine.
+
+```text
+1. CURSED ENERGY (CE) DYNAMICS:
+- Generation & Flow: CE originates in the gut...
+- Output vs. Reserves: 'Capacity' is the total fuel tank...
+```
+
+On disk that becomes `"physics": "1. CURSED ENERGY...\n- Generation..."`. The engine does not want wiki markup or sub-objects inside a section — one string per topic.
+
+`intro_message` is separate: one opening line for session start, edited in its own field (not mixed into lore sections).
+
+### Studio: three ways to add lore
+
+1. **Lore sections** (form) — add `setting`, `factions`, etc.; type prose per section → **Save world**.
+2. **JSON** toggle — paste `{ "setting": "...", "factions": "..." }` → **Save lore JSON** (bulk import).
+3. **World prose** + **Run Analyst** — paste your entire premise (wiki dump, notes, or prose). Analyst infers **every** Studio field: display name, system directive, narrator style, terminology labels, forbidden words, combat math (ability tiers), intro message, lore sections (`setting`, `factions`, `physics`, …), and character-schema suggestions — even when those details are only implied by tone. Review in **Analyst results**, edit on the right, then **Save world**.
+
+---
+
+## Step 3 — Techniques
+
+### 3a. Define in the library
+
+**Studio:** Techniques → **New** → id, name, description → Save.
+
+**File:** add to `library/techniques.json`:
+
+```json
+{
+  "ember-lance": {
+    "id": "ember-lance",
+    "name": "Ember Lance",
+    "description": "ROOT. Short-range ash-rite strike. MECHANISM: Channels ember-salt along a blade. OUTPUT: Piercing heat in a 2m line. LIMITATION: 15 Stamina; fails without ember-salt.",
+    "cost": "15 Stamina",
+    "requirements": "Ember-salt on person",
+    "tags": ["offensive", "ash-rite"],
+    "used_by": ["ashfall_crossing"]
+  }
+}
+```
+
+Use stable **kebab-case** ids. Descriptions should include words players type ("domain expansion", "ash-rite") so BM25 retrieval matches.
+
+### 3b. Link to the world
+
+```json
+"techniques": ["ember-lance", "ash-veil"]
+```
+
+Optional world-only patch in `worlds/ashfall_crossing/techniques.json`:
+
+```json
+{
+  "ember-lance": {
+    "description": "In Ashfall, Ember Lance requires Guild-licensed ember-salt."
+  }
+}
+```
+
+### 3c. Grant to characters
+
+```json
+"base_techniques": ["ember-lance"],
+"state": {
+  "unlocked_techniques": ["ash-veil"]
+}
+```
+
+---
+
+## Step 4 — Items
+
+**Studio:** Items → create → optional icon upload.
+
+**File:** `library/items.json`:
+
+```json
+{
+  "ember-salt-vial": {
+    "id": "ember-salt-vial",
+    "name": "Ember-salt vial",
+    "description": "Refined volcanic salt; fuel for ash-rites.",
+    "prompt_blurb": "Glass vial of glowing red salt.",
+    "slot": "consumable",
+    "stackable": true,
+    "default_qty": 1,
+    "tags": ["reagent"],
+    "used_by": ["ashfall_crossing"]
+  }
+}
+```
+
+Link in config: `"items": ["ember-salt-vial"]`.
+
+On a character:
+
+```json
+"inventory": [{ "id": "ember-salt-vial", "qty": 2 }]
+```
+
+**Gear lock:** if they carry it in play, list it in **inventory** and **appearance**. Narration is instructed not to invent gear outside those lists.
+
+---
+
+## Step 5 — Characters
+
+### 5a. Library card
+
+**Studio:** Characters → **Standalone** → **New** or **Import** (SillyTavern `.json` / PNG card).
+
+**File:** `library/characters/ren_kade.json`:
+
+```json
+{
+  "name": "Ren Kade",
+  "type": "character",
+  "appearance": "Ash-stained coat, brass gate badge, short blade at hip.",
+  "personality": "Cynical, observant, loyal to contracts.",
+  "psychology_and_rp": "Trusts ledgers over speeches.",
+  "speech_style": "Dry, clipped.",
+  "combat_behavior": "Fights defensively until ally threatened; then closes with blade.",
+  "goals": ["Collect overdue Guild tolls"],
+  "enemies": ["Rootbound saboteurs"],
+  "base_techniques": ["ember-lance"],
+  "inventory": [{ "id": "ember-salt-vial", "qty": 1 }],
+  "state": {
+    "form": "base",
+    "conditions": [],
+    "unlocked_techniques": [],
+    "relationships": { "Mika Tanaka": "Ally (cautious)" }
+  },
+  "first_message": "You're blocking the gate, {{user}}. State your business.",
+  "mes_example": "{{char}}: \"Tolls are due at dusk.\"\n{{user}}: \"I'm not a merchant.\"\n{{char}}: \"Then you're late.\""
+}
+```
+
+| Field | Used for |
+|-------|----------|
+| `appearance` | Gear lock + visual prompts |
+| `speech_style` / `mes_example` | Voice (most important for dialogue quality) |
+| `combat_behavior` | NPC intent in fights |
+| `base_techniques` | Innate kit (library IDs) |
+| `inventory` | Carried items |
+| `state.relationships` | Stance toward other names in scene |
+| `first_message` | Session opener only |
+| `mes_example` | Ongoing voice reference every turn |
+
+Studio may label psychology in forms; on disk this is often `psychology_and_rp` — same purpose.
+
+**Portraits:** upload in Studio → `library/portraits/<id>.png`. Leave `portrait` empty in JSON when using Studio upload. Do not use external placeholder URLs; they fail offline and are stripped at runtime.
+
+### 5b. Personas (player)
+
+```json
+{
+  "name": "Alex Mercer",
+  "type": "persona",
+  "personality": "Curious, reckless when cornered.",
+  "speech_style": "Informal.",
+  "first_message": "\"So this is the crossing.\"",
+  "mes_example": "{{user}}: \"Who runs this place?\""
+}
+```
+
+Personas stay in the library; they are **not** linked into world cast. Pick them at **Deploy** as “you”.
+
+---
+
+## Step 6 — Link cast into the world
+
+**Studio:** World → **Characters in this world** → **Link library character…**
+
+**File:** `worlds/ashfall_crossing/characters/ren_kade.json`:
+
+```json
+{ "_link": true }
+```
+
+Engine merges the full card from `library/characters/ren_kade.json`.
+
+### World fork
+
+Copy the full character JSON into the world file and add `"is_override": true`. Library base unchanged; only this world sees the fork.
+
+---
+
+## Step 7 — Optional extras
+
+| Feature | Where |
+|---------|--------|
+| Cover | Studio or `worlds/<id>/cover/` |
+| BGM | `library/tracks/` + `config.tracks` ids |
+| Hard rules | Studio **Rules** panel on world or character — one enforceable sentence each |
+| Multi-character banter | `worlds/<id>/dialogue_exchanges.jsonl` |
+| Style examples | `worlds/<id>/examples.json` (tiered narrator samples) |
+| Per-world embeddings | `config.rag` (overrides Settings → Embeddings) |
+
+### Hard rules (referee)
+
+Hard rules are **always-on constraints** checked before narration. Lore belongs in `world.json`; rules belong here.
+
+| Good rule | Bad rule |
+|-----------|----------|
+| "Characters cannot fly without a technique that grants flight." | "The world feels realistic." |
+| "NPCs cannot read minds unless a technique is active." | "Magic is dangerous." (not testable) |
+
+**Studio:** World editor → **Rules** → add declarative sentences. **Character rules** scope to one card when you need exceptions.
+
+**Effect:** Referee LLM can block narration; violations show in **Diagnostics**. If you have no rules, referee skips (`no_rules_defined`).
+
+### `examples.json` (narrator style samples)
+
+Optional per-world tiered examples (`downtime`, `tier1`, `tier2`, …). Each key holds `input` / `output` strings showing how narration should look at that intensity. Copy structure from `worlds/jjk/examples.json` if you want combat-heavy tone anchoring.
+
+### `dialogue_exchanges.jsonl` (one line = one JSON object)
+
+```json
+{"id":"ex_001","world":"ashfall_crossing","participants":["ren_kade","mika_tanaka"],"participant_mode":"exact","state":"downtime","tier":"any","enabled":true,"lines":[{"speaker":"ren_kade","text":"Guild posted new tolls."},{"speaker":"mika_tanaka","text":"Posted or invented?"}],"directives":{"do_not_copy_verbatim":true}}
+```
+
+Used for **ensemble chemistry** when those characters share a scene — not the same as per-character `mes_example`.
+
+---
+
+## Step 8 — Load into ElephantTavern & playtest
+
+### Deploy: roster vs opening scene
+
+| Concept | Meaning |
+|---------|---------|
+| **World cast** | Everyone linked under `worlds/<id>/characters/` — available to spawn and reference |
+| **Deploy roster** | NPCs you tick in the deploy wizard — who can appear in this run |
+| **Opening scene** | Who starts **in scene** at turn 0 (subset of roster) |
+| **Persona / PC** | Player identity (`type: "persona"`) or a library character you play as |
+
+`/spawn "Name"` only works for names on the **roster**. Gear and HP live in session state after launch, not in the JSON files alone.
+
+### After Studio saves
+
+1. **Home** → world appears on the shelf (needs valid `config.json` in `worlds/<slug>/`).
+2. **Deploy** → pick persona or PC, scene text, roster NPCs, systems toggles (memory, analyst, Lane R, etc.) → **Launch**.
+
+### After hand-editing JSON
+
+1. Ensure UTF-8, valid JSON (no trailing commas).
+2. **New deploy** or park → load so `StateManager` reads disk.
+3. Active sessions may need **Studio save** once to set `studio_dirty`, or restart the session.
+
+### Quick verification
+
+| Check | How |
+|-------|-----|
+| Lore injects | Mention a faction → **Diagnostics** → prompt blocks |
+| Techniques | Type a technique keyword → retrieval in diagnostics |
+| Inventory | `/inv` or `/give "Ren Kade" "ember-salt-vial"` |
+| HP | `/damage 10 Ren` |
+| Cast | Roster at deploy; `/spawn "Name"` for off-roster roster entries |
+
+---
+
+## Data shapes (quick reference)
+
+### Minimal viable world (copy-paste starter)
+
+Smallest playable setup: one world, one lore section, one technique, one NPC, one link.
+
+**`worlds/demo/config.json`** — set `"techniques": ["basic-strike"]`, `"items": []`, `"mechanics": true`, `"lore": true`, plus `system_directive` / `narrator_style` / `system_math` (see Step 1).
+
+**`worlds/demo/world.json`**
+
+```json
+{
+  "setting": "A single-room tavern at the edge of a salt marsh.",
+  "intro_message": "Lanterns sway. The door is still open."
+}
+```
+
+**`library/techniques.json`** — add `"basic-strike"` with a ROOT/MECHANISM/LIMITATION description.
+
+**`library/characters/innkeeper.json`** — name, appearance, speech_style, combat_behavior, `base_techniques: ["basic-strike"]`.
+
+**`worlds/demo/characters/innkeeper.json`** — `{ "_link": true }`.
+
+Restart or open Studio once so migrations run, then **Home → Deploy → demo**.
+
+### Minimal folder layout
+
+```
+library/
+  characters/
+    ren_kade.json
+    alex_mercer.json          # persona
+  techniques.json
+  items.json
+  portraits/
+    ren_kade.png
+
+worlds/
+  ashfall_crossing/
+    config.json
+    world.json
+    nce_index.json            # auto-generated
+    characters/
+      ren_kade.json           # { "_link": true }
+    cover/
+      cover.jpg               # optional
+```
+
+### Stub vs override
+
+| File | Meaning |
+|------|---------|
+| `{"_link": true}` | Use library card |
+| Full JSON + `"is_override": true` | World fork |
+
+---
+
+## JSON-only authors (no file editor)
+
+You do **not** need a file editor if you use Studio — but you need to know **which blob goes where**.
+
+| Your JSON file | What it is | How to load it in Studio |
+|----------------|------------|---------------------------|
+| First object (`world_name`, `system_directive`, `system_math`, …) | `config.json` | World editor → **Paste config.json** → **Load into form** → **Save world** (or type into **Simulation** / **Combat math** fields) |
+| Second object (`setting`, `factions`, `physics_and_combat`, …) | `world.json` | **Paste world.json** → **Load lore sections**, or **Lore sections** form, or **JSON** toggle → **Save world** |
+| Character cards | `library/characters/<id>.json` | Studio → Characters → **Import** or form fields |
+| Technique defs | `library/techniques.json` | Studio → Techniques → **New** |
+
+Studio **World editor** now includes **Simulation** (directive, narrator, forbidden words, terminology), **Combat math** (when mechanics on), **NCE** (when lore on), and **Lore sections** (one form field per topic). You can author entirely in Studio without a file editor.
+
+### Prose → full world (Analyst path)
+
+If you have **prose**, not JSON:
+
+1. **World prose** (left column, collapsible) — paste your entire premise.
+2. **Run Analyst** — architect model returns a full package and **fills the form immediately**:
+   - **Simulation** — `system_directive`, `narrator_style`, `forbidden_words`, terminology labels (inferred from tone when not stated).
+   - **Combat math** — stat names (`HP`, `Willpower`, …), base caps, **ability tiers** (triggers/cost/cooldown).
+   - **Intro message**, **mechanics** / **lore** toggles, suggested **display name**.
+   - **Lore sections** keyed as `setting`, `factions`, `physics`, `locations`, etc. (preset keys first; extra keys like `subspace` or `the_glow` when the text warrants it).
+   - **Schema field suggestions** (field *definitions* for the world — merged into Character schema).
+   - **Technique ideas** (names + blurbs — you still create them in Techniques / Forge).
+3. **Analyst results** panel — preview what was inferred; edit anything on the right.
+4. Click **Save world** (top right or **Save world to disk** in Analyst results).
+
+**Schema values** (e.g. `cursed_energy_capacity: 250`) are **not** set by Analyst — define fields in **Character schema** (left), then fill per character under **World fields** on each character card.
+
+**Techniques** from Analyst are suggestions only — create in the library, link under **Techniques** on the left.
+
+---
+
+## Studio field map (where each JSON key goes)
+
+Use this when typing into Studio **by hand** instead of pasting whole JSON blocks.
+
+### `config.json` (first JSON blob)
+
+| JSON key | Studio location | Notes |
+|----------|-----------------|-------|
+| `world_name` | World editor → **Display name** | Saved with **Save world** |
+| `system_directive` | World editor → **Simulation** → System directive | |
+| `narrator_style` | World editor → **Simulation** → Narrator style | |
+| `mechanics` | World editor → **Mechanics layer** checkbox | |
+| `lore` | World editor → **Lore layer** checkbox | |
+| `forbidden_words` | World editor → **Simulation** → Forbidden words | One phrase per line |
+| `terminology.magic_system` | **Simulation** → Magic label | |
+| `terminology.ultimate_move` | **Simulation** → Ultimate label | |
+| `terminology.energy` | **Simulation** → Energy label | e.g. `Willpower` |
+| `system_math` | **Combat math** section | HP/energy names, bases, ability tiers |
+| `nce` | **Lore retrieval (NCE)** section | When lore layer on |
+| `character_schema` | World editor → **Character schema** | Must be an **array of rows**, not a JSON object (see below) |
+| `techniques` | World editor → **Techniques** → link from library | IDs only |
+| `items` | World editor → **Items** → link | IDs only |
+| `tracks` | World editor → **Tracks** → link | IDs only |
+
+### `character_schema` format
+
+Studio expects **rows**, not a flat object:
+
+```json
+// Wrong (object)
+{ "level": "number", "band_affiliation": "string" }
+
+// Right (array — what Schema editor saves)
+[
+  { "name": "level", "type": "number", "values": [] },
+  { "name": "band_affiliation", "type": "text", "values": [] },
+  { "name": "rating", "type": "text", "values": [] }
+]
+```
+
+After saving schema, fill values per character under **World fields** on each character card.
+
+### `world.json` (second JSON blob — lore)
+
+| JSON key | Studio location |
+|----------|-----------------|
+| `intro_message` | World editor → **Intro message** textarea |
+| `setting`, `factions`, `physics_and_combat`, `subspace`, … | **Lore sections** — one row per key + prose, **or** **JSON** toggle for bulk paste |
+
+### Hard rules vs lore text
+
+| Content | Where |
+|---------|--------|
+| Setting truth (`setting`, `factions`, …) | `world.json` / Lore sections |
+| Enforceable constraints (“cannot fly without…”) | World editor → **Hard rules** |
+
+Your `forbidden_words` in config are narrator **style bans**; hard rules are referee **logic checks**.
+
+---
+
+## Worked example: Scott Pilgrim (your data)
+
+**Slug suggestion:** `scott_pilgrim` (folder `worlds/scott_pilgrim/`).
+
+### Option A — All in Studio (recommended)
+
+1. **Studio → Worlds → New** — id `scott_pilgrim`, display name `Scott Pilgrim's Toronto` → Create.
+2. **Simulation** — paste `system_directive`, `narrator_style`; forbidden words (one per line); labels: Video Game Physics / Special Attack / Willpower.
+3. **Combat math** — HP / Willpower, bases 100; add tiers Basic Move, Tech Skill, Special Attack with your triggers and costs.
+4. **Lore retrieval** — leave defaults or tune budget.
+5. **Intro message** — paste your opening snow paragraph.
+6. **Mechanics** + **Lore** toggles on.
+7. **Lore sections** — click + Setting, + Factions, etc.; paste each blob from your lore JSON (`setting`, `physics_and_combat`, `subspace`, `factions`, `the_glow`, `items_and_inventory`).
+8. **Character schema** — `level` (number), `band_affiliation` (text), `rating` (text) → Save schema.
+9. **Save world** (top right).
+10. Techniques → library → link → characters → Deploy.
+
+### Option B — You already have two JSON files
+
+| File | Studio action |
+|------|----------------|
+| Config object | **Import JSON** → **Paste config.json** → **Load into form** → **Save world** |
+| Lore object | **Import JSON** → **Paste world.json** → **Load lore sections** → **Save world** (or **JSON** toggle for bulk lore-only save) |
+| `character_schema` object | **Paste config.json** converts object → rows on load; or add three schema rows manually |
+
+No file editor required.
+
+---
+
+## Studio vs JSON files
+
+| Task | Studio | Hand-edited JSON |
+|------|--------|------------------|
+| First world / character | ✓ Recommended | Possible |
+| Bulk rename many NPCs | Awkward | Find-replace in `library/characters/` |
+| Large lore paste | World editor + Analyst | Edit `world.json` |
+| Portrait upload | ✓ | Drop in `library/portraits/` |
+| SillyTavern import | Character import modal | — |
+
+Studio bulk edit is **JSON only** (matches files on disk). No YAML in the author UI.
+
+---
+
+## Common mistakes
+
+| Mistake | Fix |
+|---------|-----|
+| Technique on character but not in `config.techniques` | Add id to world config |
+| Item in `appearance` but not `inventory` | Align both |
+| Renamed character id without renaming file | Id = filename stem |
+| Lore never appears | Save world to recompile NCE; use player keywords |
+| World missing on Home | `config.json` exists; folder name = slug |
+| Broken portraits | Upload in Studio; avoid dead CDN placeholders |
+| World play vs Character DM | World deploy uses shared memory; Character DM is isolated sandbox |
+
+---
+
+## Ship checklist
+
+- [ ] `config.json`: directive, narrator style, math, linked technique/item ids
+- [ ] `world.json`: topical lore keys (+ optional `intro_message`)
+- [ ] At least one library character with appearance, speech, combat (if mechanics on)
+- [ ] Cast linked under `worlds/<id>/characters/`
+- [ ] Techniques granted with matching library + config ids
+- [ ] Deploy playtest: normal turn, `/inv`, lore keyword, diagnostics reviewed
+
+---
+
+### How data flows into a turn
+
+```mermaid
+flowchart LR
+  subgraph disk [On disk]
+    config[config.json]
+    lore[world.json]
+    libChar[library/characters]
+    libTech[library/techniques.json]
+    worldCast[worlds/id/characters]
+  end
+  subgraph runtime [At play]
+    sm[StateManager]
+    prompt[build_prompt]
+    turn[TurnPipeline]
+  end
+  config --> sm
+  lore --> sm
+  libChar --> worldCast --> sm
+  libTech --> sm
+  sm --> prompt --> turn
+```
+
+- **Lore** → NCE retrieval when keywords match player input.
+- **Techniques** → Lane M when names/keywords appear in the turn.
+- **Characters** → profile blocks (appearance, speech, inventory, relationships).
+- **config** → math, tone, allow-lists, UI resource bars.
+
+---
+
+*Field-by-field prompt behavior: [DATA_GUIDE.md](./DATA_GUIDE.md). Prose quality and token discipline: [AUTHORING_GUIDE.md](./AUTHORING_GUIDE.md). Playing and Studio UI: [USER_GUIDE.md](./USER_GUIDE.md).*

@@ -1,7 +1,30 @@
 {
   "format_version": 1,
-  "source_mtime": 1781026253.799702,
-  "entries": [],
-  "chunks": [],
-  "adjacency": {}
+  "source_mtime": 1781096154.8791952,
+  "entries": [
+    {
+      "id": "world:setting::4ecc890c3f",
+      "title": "Setting",
+      "keys": [
+        "setting"
+      ],
+      "content": "Scott Pilgrim Toronto.",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 200,
+      "group": "",
+      "source": "world:setting"
+    }
+  ],
+  "chunks": [
+    {
+      "chunk_id": "world:setting::4ecc890c3f#0",
+      "parent_entry_id": "world:setting::4ecc890c3f",
+      "text": "Scott Pilgrim Toronto.",
+      "token_count": 5
+    }
+  ],
+  "adjacency": {
+    "world:setting::4ecc890c3f": []
+  }
 }

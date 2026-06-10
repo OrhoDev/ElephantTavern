@@ -481,48 +481,559 @@ Grounding rules:
     return out
 
 
+# Keys mirrored in LoreSectionsEditor + frontend worldImport PRESET_LORE_KEYS.
+PRESET_LORE_SECTION_KEYS = (
+    "setting",
+    "factions",
+    "physics",
+    "physics_and_combat",
+    "combat",
+    "locations",
+    "items_and_inventory",
+)
+
+# Not preset lore section ids — fold prose into physics / rules sections instead.
+_DISALLOWED_LORE_SECTION_KEYS = frozenset({"subspace", "the_glow"})
+
+
+def _sanitize_lore_sections(rows: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    """Merge disallowed section keys (e.g. from example prose) into physics."""
+    extras: List[str] = []
+    cleaned: List[Dict[str, str]] = []
+    for row in rows:
+        k = row.get("key") or ""
+        if k in _DISALLOWED_LORE_SECTION_KEYS:
+            text = str(row.get("text") or "").strip()
+            if text:
+                extras.append(text)
+        else:
+            cleaned.append(row)
+    if not extras:
+        return cleaned
+    merged = "\n\n".join(extras)
+    for i, row in enumerate(cleaned):
+        if row.get("key") in ("physics", "physics_and_combat", "combat"):
+            body = str(row.get("text") or "").strip()
+            cleaned[i] = {"key": row["key"], "text": f"{body}\n\n{merged}".strip() if body else merged}
+            return cleaned
+    cleaned.append({"key": "physics", "text": merged})
+    return cleaned
+
+
+def _normalize_lore_section_key(key: str) -> str:
+    k = str(key or "").strip().lower().replace(" ", "_").replace("-", "_")
+    return "".join(ch for ch in k if ch.isalnum() or ch == "_")
+
+
+def _coerce_lore_sections(parsed: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Prefer keyed lore_sections; fall back to plain lore_chunks with preset keys."""
+    rows: List[Dict[str, str]] = []
+    seen: set[str] = set()
+
+    def _add(key: str, text: str) -> None:
+        k = _normalize_lore_section_key(key)
+        body = str(text or "").strip()
+        if not k or not body or k in seen:
+            return
+        seen.add(k)
+        rows.append({"key": k, "text": body})
+
+    raw_sections = parsed.get("lore_sections")
+    if isinstance(raw_sections, dict):
+        for key, text in raw_sections.items():
+            _add(str(key), str(text))
+    elif isinstance(raw_sections, list):
+        for it in raw_sections:
+            if isinstance(it, dict):
+                _add(str(it.get("key") or it.get("id") or ""), str(it.get("text") or it.get("body") or ""))
+            elif isinstance(it, str) and it.strip():
+                _add(f"section_{len(rows)}", it)
+
+    if rows:
+        return _sanitize_lore_sections(rows)
+
+    chunks = parsed.get("lore_chunks")
+    if not isinstance(chunks, list):
+        return rows
+    for i, chunk in enumerate(chunks):
+        if isinstance(chunk, dict):
+            _add(str(chunk.get("key") or chunk.get("id") or ""), str(chunk.get("text") or chunk.get("body") or ""))
+            continue
+        text = str(chunk or "").strip()
+        if not text:
+            continue
+        preset = PRESET_LORE_SECTION_KEYS[i] if i < len(PRESET_LORE_SECTION_KEYS) else f"section_{i}"
+        _add(preset, text)
+    return _sanitize_lore_sections(rows)
+
+
+def _coerce_ability_tiers(raw: Any) -> List[Dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    out: List[Dict[str, Any]] = []
+    for t in raw:
+        if not isinstance(t, dict):
+            continue
+        triggers = t.get("triggers")
+        if isinstance(triggers, str):
+            triggers = [x.strip() for x in triggers.split(",") if x.strip()]
+        elif not isinstance(triggers, list):
+            triggers = [""]
+        out.append({
+            "name": str(t.get("name") or "Standard").strip() or "Standard",
+            "triggers": [str(x) for x in triggers],
+            "cost": int(t.get("cost") or 10),
+            "cooldown": int(t.get("cooldown") or 0),
+        })
+    return out
+
+
+def _extract_seed_world_name(seed: str) -> str:
+    explicit = _extract_named_field(
+        seed,
+        ["world name", "world", "setting name", "title", "name"],
+        max_len=120,
+    )
+    if explicit:
+        return explicit
+    lines = [ln.strip() for ln in seed.splitlines() if ln.strip()]
+    if lines and len(lines[0]) <= 80:
+        return _title_case_words(lines[0], max_len=120)
+    return ""
+
+
+def _fallback_world_lore_sections(seed: str) -> List[Dict[str, str]]:
+    """Split free-form prose into lore sections when the model omits them."""
+    seed_clean = str(seed or "").strip()
+    if not seed_clean:
+        return []
+    parts = re.split(r"\n\s*---\s*\n|\n{2,}", seed_clean)
+    parts = [p.strip() for p in parts if p.strip()]
+    if not parts:
+        return [{"key": "setting", "text": _sentence_case(seed_clean, max_len=8000)}]
+    rows: List[Dict[str, str]] = []
+    for i, part in enumerate(parts[:12]):
+        key = PRESET_LORE_SECTION_KEYS[i] if i < len(PRESET_LORE_SECTION_KEYS) else f"section_{i}"
+        rows.append({"key": key, "text": _sentence_case(part, max_len=8000)})
+    return _sanitize_lore_sections(rows)
+
+
+def _fallback_world_draft(seed: str) -> Dict[str, Any]:
+    """Minimal simulation draft from unstructured prose."""
+    seed_clean = str(seed or "").strip()
+    if not seed_clean:
+        return {}
+    paragraphs = [p.strip() for p in re.split(r"\n{2,}", seed_clean) if p.strip()]
+    first_para = paragraphs[0] if paragraphs else seed_clean
+    setting_blob = _sentence_case(first_para, max_len=1200)
+    name = _extract_seed_world_name(seed_clean)
+    intro = _sentence_case(_clean_text(first_para, max_len=220), max_len=220)
+    return {
+        "suggested_world_name": name,
+        "intro_message": intro,
+        "system_directive": _sentence_case(
+            _clean_text(seed_clean[:900], max_len=900),
+            max_len=900,
+        ),
+        "narrator_style": "Match the tone and genre of the source prose; keep pacing vivid but clear.",
+        "forbidden_words": [],
+        "terminology": {
+            "magic_system": "",
+            "ultimate_move": "",
+            "energy": "",
+        },
+        "mechanics": True,
+        "lore": True,
+        "system_math": {
+            "health_stat": "HP",
+            "energy_stat": "Energy",
+            "base_max_health": 100,
+            "base_max_energy": 100,
+            "ability_tiers": [],
+        },
+        "_setting_blob": setting_blob,
+    }
+
+
+def _merge_world_draft(primary: Dict[str, Any], fallback: Dict[str, Any]) -> Dict[str, Any]:
+    if not fallback:
+        return primary
+    if not primary:
+        return dict(fallback)
+    out = dict(primary)
+    for key in ("suggested_world_name", "intro_message", "system_directive", "narrator_style"):
+        if not str(out.get(key) or "").strip() and str(fallback.get(key) or "").strip():
+            out[key] = fallback[key]
+    if not out.get("forbidden_words") and fallback.get("forbidden_words"):
+        out["forbidden_words"] = fallback["forbidden_words"]
+    term = out.get("terminology") if isinstance(out.get("terminology"), dict) else {}
+    fb_term = fallback.get("terminology") if isinstance(fallback.get("terminology"), dict) else {}
+    merged_term = dict(term)
+    for k, v in fb_term.items():
+        if not str(merged_term.get(k) or "").strip() and str(v or "").strip():
+            merged_term[k] = v
+    out["terminology"] = merged_term
+    sm = out.get("system_math") if isinstance(out.get("system_math"), dict) else {}
+    fb_sm = fallback.get("system_math") if isinstance(fallback.get("system_math"), dict) else {}
+    merged_sm = dict(sm)
+    for k in ("health_stat", "energy_stat", "base_max_health", "base_max_energy"):
+        if not merged_sm.get(k) and fb_sm.get(k):
+            merged_sm[k] = fb_sm[k]
+    if not merged_sm.get("ability_tiers") and fb_sm.get("ability_tiers"):
+        merged_sm["ability_tiers"] = fb_sm["ability_tiers"]
+    out["system_math"] = merged_sm
+    return out
+
+
+def _coerce_world_draft(parsed: Dict[str, Any]) -> Dict[str, Any]:
+    """Simulation + intro fields inferred from prose (may be absent in source text)."""
+    raw = parsed.get("world_draft")
+    if not isinstance(raw, dict):
+        raw = parsed
+
+    term = raw.get("terminology") if isinstance(raw.get("terminology"), dict) else {}
+    sm = raw.get("system_math") if isinstance(raw.get("system_math"), dict) else {}
+
+    forbidden = raw.get("forbidden_words")
+    if isinstance(forbidden, str):
+        forbidden = [x.strip() for x in forbidden.split("\n") if x.strip()]
+    elif not isinstance(forbidden, list):
+        forbidden = []
+
+    tiers = _coerce_ability_tiers(sm.get("ability_tiers"))
+
+    return {
+        "suggested_world_name": str(raw.get("suggested_world_name") or raw.get("world_name") or "").strip(),
+        "intro_message": str(raw.get("intro_message") or "").strip(),
+        "system_directive": str(raw.get("system_directive") or "").strip(),
+        "narrator_style": str(raw.get("narrator_style") or "").strip(),
+        "forbidden_words": [str(x).strip() for x in forbidden if str(x).strip()],
+        "terminology": {
+            "magic_system": str(term.get("magic_system") or "").strip(),
+            "ultimate_move": str(term.get("ultimate_move") or "").strip(),
+            "energy": str(term.get("energy") or "").strip(),
+        },
+        "mechanics": bool(raw.get("mechanics", True)),
+        "lore": bool(raw.get("lore", True)),
+        "system_math": {
+            "health_stat": str(sm.get("health_stat") or "HP").strip() or "HP",
+            "energy_stat": str(sm.get("energy_stat") or "Willpower").strip() or "Willpower",
+            "base_max_health": int(sm.get("base_max_health") or 100),
+            "base_max_energy": int(sm.get("base_max_energy") or 100),
+            "ability_tiers": tiers,
+        },
+    }
+
+
+def _coerce_string_tags(value: Any) -> List[str]:
+    if isinstance(value, list):
+        out: List[str] = []
+        seen: set[str] = set()
+        for item in value:
+            for part in _split_compound_entry(str(item or "")):
+                k = part.lower()
+                if k and k not in seen:
+                    seen.add(k)
+                    out.append(part)
+        return out[:16]
+    if isinstance(value, str) and value.strip():
+        return _split_compound_entry(value)[:16]
+    return []
+
+
+def _coerce_suggested_technique(raw: Any) -> Optional[Dict[str, Any]]:
+    if isinstance(raw, str):
+        name = _title_case_words(raw.strip(), max_len=120)
+        if not name:
+            return None
+        return {
+            "id": "",
+            "name": name,
+            "description": "",
+            "cost": "",
+            "requirements": "",
+            "tags": [],
+        }
+    if not isinstance(raw, dict):
+        return None
+    name = _title_case_words(str(raw.get("name") or raw.get("id") or "").strip(), max_len=120)
+    if not name:
+        return None
+    return {
+        "id": str(raw.get("id") or "").strip(),
+        "name": name,
+        "description": str(raw.get("description") or "").strip(),
+        "cost": str(raw.get("cost") or "").strip(),
+        "requirements": str(raw.get("requirements") or "").strip(),
+        "tags": _coerce_string_tags(raw.get("tags")),
+    }
+
+
+def _coerce_suggested_item(raw: Any) -> Optional[Dict[str, Any]]:
+    if isinstance(raw, str):
+        name = _title_case_words(raw.strip(), max_len=120)
+        if not name:
+            return None
+        return {
+            "id": "",
+            "name": name,
+            "description": "",
+            "prompt_blurb": "",
+            "slot": "",
+            "effects": "",
+            "tags": [],
+            "stackable": True,
+            "default_qty": 1,
+        }
+    if not isinstance(raw, dict):
+        return None
+    name = _title_case_words(str(raw.get("name") or raw.get("id") or "").strip(), max_len=120)
+    if not name:
+        return None
+    stackable = raw.get("stackable")
+    if stackable is None:
+        stackable = True
+    try:
+        default_qty = max(1, int(raw.get("default_qty") or 1))
+    except (TypeError, ValueError):
+        default_qty = 1
+    return {
+        "id": str(raw.get("id") or "").strip(),
+        "name": name,
+        "description": str(raw.get("description") or "").strip(),
+        "prompt_blurb": str(raw.get("prompt_blurb") or raw.get("ai_hint") or "").strip(),
+        "slot": str(raw.get("slot") or "").strip(),
+        "effects": str(raw.get("effects") or "").strip(),
+        "tags": _coerce_string_tags(raw.get("tags")),
+        "stackable": bool(stackable),
+        "default_qty": default_qty,
+    }
+
+
+def _coerce_suggested_techniques_list(raw: Any) -> List[Dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    out: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    for it in raw:
+        row = _coerce_suggested_technique(it)
+        if not row:
+            continue
+        key = row["name"].lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(row)
+    return out
+
+
+def _coerce_suggested_items_list(raw: Any) -> List[Dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    out: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    for it in raw:
+        row = _coerce_suggested_item(it)
+        if not row:
+            continue
+        key = row["name"].lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(row)
+    return out
+
+
+def description_needs_root(desc: str) -> bool:
+    body = str(desc or "").strip()
+    if not body:
+        return True
+    upper = body.upper()
+    return "ROOT." not in upper and "MECHANISM:" not in upper
+
+
+def ensure_root_description(name: str, description: str, *, cost: str = "") -> str:
+    desc = str(description or "").strip()
+    if desc and not description_needs_root(desc):
+        return desc
+    label = _title_case_words(name, max_len=120) or "Technique"
+    mech = desc or "Activated under standard combat conditions."
+    limitation = f" LIMITATION: {cost.strip()}." if str(cost or "").strip() else ""
+    return _sentence_case(f"ROOT. {label}. MECHANISM: {mech}.{limitation}", max_len=2000)
+
+
+def technique_needs_enrichment(row: Dict[str, Any]) -> bool:
+    if not row:
+        return True
+    if description_needs_root(str(row.get("description") or "")):
+        return True
+    if not str(row.get("cost") or "").strip():
+        return True
+    if not str(row.get("requirements") or "").strip():
+        return True
+    if not row.get("tags"):
+        return True
+    return False
+
+
+def item_needs_enrichment(row: Dict[str, Any]) -> bool:
+    if not row:
+        return True
+    if not str(row.get("prompt_blurb") or "").strip():
+        return True
+    if not str(row.get("slot") or "").strip():
+        return True
+    if not str(row.get("effects") or "").strip():
+        return True
+    if not row.get("tags"):
+        return True
+    return False
+
+
+def merge_technique_suggestion(base: Dict[str, Any], patch: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(base)
+    for key in ("name", "description", "cost", "requirements"):
+        if not str(out.get(key) or "").strip() and str(patch.get(key) or "").strip():
+            out[key] = str(patch[key]).strip()
+    if not out.get("tags") and patch.get("tags"):
+        out["tags"] = list(patch.get("tags") or [])
+    return out
+
+
+def merge_item_suggestion(base: Dict[str, Any], patch: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(base)
+    for key in ("name", "description", "prompt_blurb", "slot", "effects"):
+        if not str(out.get(key) or "").strip() and str(patch.get(key) or "").strip():
+            out[key] = str(patch[key]).strip()
+    if not out.get("tags") and patch.get("tags"):
+        out["tags"] = list(patch.get("tags") or [])
+    return out
+
+
 def run_world_analyst(seed: str, world_id: str, *, api_key_override: Optional[str] = None) -> Dict[str, Any]:
     tier = resolve_studio_tier(api_key_override)
     empty: Dict[str, Any] = {
+        "world_draft": {},
+        "lore_sections": [],
         "lore_chunks": [],
         "suggested_schema_fields": [],
         "suggested_techniques": [],
+        "suggested_items": [],
     }
     if tier == "C":
         return empty
 
-    system = """You are a world-building extraction system.
-Return JSON only, no markdown fences, no commentary."""
+    preset_keys = ", ".join(PRESET_LORE_SECTION_KEYS)
+
+    system = """You are a world-building extraction system for a tabletop / narrative RPG engine.
+Return JSON only, no markdown fences, no commentary.
+Infer simulation tone from prose even when not stated explicitly."""
 
     user = f'''Given this world description:
 "{(seed or "")[:14000]}"
 
-Extract world data. Return JSON only:
+Extract a full world package. Return JSON only:
 {{
-  "lore_chunks": ["paragraph 1", "paragraph 2"],
-  "suggested_schema_fields": [{{ "name": "field_name", "type": "text|number|enum|list", "values": [] }}],
-  "suggested_techniques": [{{ "name": "...", "description": "..." }}]
+  "world_draft": {{
+    "suggested_world_name": "Short display title for the world",
+    "intro_message": "One-sentence session opener in second person or neutral.",
+    "system_directive": "What the engine simulates and must track (combat math, stats, tone).",
+    "narrator_style": "How the narrator should write (genre, pacing, SFX, cynicism).",
+    "forbidden_words": ["magic", "mana"],
+    "terminology": {{
+      "magic_system": "In-world label for powers (e.g. Video Game Physics)",
+      "ultimate_move": "Label for big attacks (e.g. Special Attack)",
+      "energy": "Label for resource stat (e.g. Willpower)"
+    }},
+    "mechanics": true,
+    "lore": true,
+    "system_math": {{
+      "health_stat": "HP",
+      "energy_stat": "Willpower",
+      "base_max_health": 100,
+      "base_max_energy": 100,
+      "ability_tiers": [
+        {{ "name": "Basic Move", "triggers": ["strike", "block"], "cost": 5, "cooldown": 0 }},
+        {{ "name": "Special Attack", "triggers": ["glowing sword", "summon"], "cost": 40, "cooldown": 3 }}
+      ]
+    }}
+  }},
+  "lore_sections": [
+    {{ "key": "setting", "text": "..." }},
+    {{ "key": "factions", "text": "..." }},
+    {{ "key": "physics_and_combat", "text": "..." }},
+    {{ "key": "locations", "text": "..." }}
+  ],
+  "suggested_schema_fields": [{{ "name": "level", "type": "number", "values": [] }}],
+  "suggested_techniques": [
+    {{
+      "id": "ember-lance",
+      "name": "Ember Lance",
+      "description": "ROOT. Short-range ash-rite strike. MECHANISM: Channels ember-salt along a blade. OUTPUT: Piercing heat in a 2m line. LIMITATION: 15 Stamina; fails without ember-salt.",
+      "cost": "15 Stamina",
+      "requirements": "Ember-salt on person",
+      "tags": ["offensive", "ash-rite"]
+    }}
+  ],
+  "suggested_items": [
+    {{
+      "id": "ember-salt-vial",
+      "name": "Ember-salt vial",
+      "description": "Refined volcanic salt; fuel for ash-rites.",
+      "prompt_blurb": "Glass vial of glowing red salt.",
+      "slot": "consumable",
+      "effects": "Fuel for ash-rite techniques",
+      "tags": ["reagent"],
+      "stackable": true,
+      "default_qty": 1
+    }}
+  ]
 }}
 
 Rules:
-- lore_chunks: 2-5 self-contained paragraphs for RAG.
-- suggested_schema_fields: mechanical / game stats only, not pure narrative flavor.
-- suggested_techniques: named abilities with short descriptions.'''
+- world_draft: INFER everything — suggested_world_name, directive, narrator voice, terminology labels, stat names, ability_tiers, and forbidden_words from tone even when the prose never names them explicitly. forbidden_words: genre clichés that break the tone (e.g. "magic", "mana" in a video-game-logic modern city).
+- lore_sections: split prose into RAG-ready sections. ALWAYS try these keys first when supported: {preset_keys}. snake_case only. Add other custom keys when needed. Never use subspace or the_glow as section keys — fold that content into physics, setting, or factions. Each text = 1–2 dense paragraphs.
+- Do NOT return lore_chunks; use lore_sections only.
+- suggested_schema_fields: per-character mechanical fields (level, band_affiliation), not pure flavor.
+- suggested_techniques: full library objects (not bare strings). Each needs ROOT/MECHANISM/OUTPUT/LIMITATION description, cost, requirements, tags. Use kebab-case id when obvious.
+- suggested_items: full library objects with prompt_blurb (one-line narrator hint), slot, effects, tags, stackable, default_qty.'''
 
-    raw = _ask_architect(
-        system,
-        user[:8000],
-        max_tokens=2500 if tier == "A" else 1200,
-        api_key_override=api_key_override,
-    )
+    max_tok = 6000 if tier == "A" else 3000
+    parsed: Optional[Dict[str, Any]] = None
+    for attempt in range(2):
+        raw = _ask_architect(
+            system,
+            user[:12000],
+            max_tokens=max_tok,
+            api_key_override=api_key_override,
+        )
+        parsed = _parse_json_response(raw)
+        if parsed:
+            break
+        if attempt == 0:
+            user = user + "\n\nYour previous reply was not valid JSON. Return ONLY the JSON object, complete and closed."
 
-    parsed = _parse_json_response(raw)
+    seed_clean = str(seed or "").strip()
+    fallback_draft = _coerce_world_draft(_fallback_world_draft(seed_clean)) if seed_clean else {}
+    fallback_sections = _fallback_world_lore_sections(seed_clean) if seed_clean else []
+
     if not parsed:
+        empty["world_draft"] = fallback_draft
+        empty["lore_sections"] = fallback_sections
+        empty["lore_chunks"] = [s["text"] for s in fallback_sections]
         return empty
 
-    chunks = parsed.get("lore_chunks")
-    if isinstance(chunks, list):
-        empty["lore_chunks"] = [str(c).strip() for c in chunks if str(c).strip()]
+    draft = _merge_world_draft(_coerce_world_draft(parsed), fallback_draft)
+    empty["world_draft"] = draft
+    sections = _coerce_lore_sections(parsed)
+    if not sections:
+        sections = fallback_sections
+    elif fallback_sections and len(sections) == 1 and sections[0].get("key") == "setting":
+        fb_setting = next((s for s in fallback_sections if s.get("key") == "setting"), None)
+        if fb_setting and len(str(fb_setting.get("text") or "")) > len(str(sections[0].get("text") or "")):
+            sections[0] = fb_setting
+    empty["lore_sections"] = sections
+    empty["lore_chunks"] = [s["text"] for s in sections]
     sch = parsed.get("suggested_schema_fields")
     if isinstance(sch, list):
         clean = []
@@ -540,17 +1051,8 @@ Rules:
                 vals = []
             clean.append({"name": nm, "type": typ, "values": [str(x) for x in vals if str(x).strip()]})
         empty["suggested_schema_fields"] = clean
-    tech = parsed.get("suggested_techniques")
-    if isinstance(tech, list):
-        trows = []
-        for it in tech:
-            if not isinstance(it, dict):
-                continue
-            nm = str(it.get("name") or "").strip()
-            if not nm:
-                continue
-            trows.append({"name": nm, "description": str(it.get("description") or "").strip()})
-        empty["suggested_techniques"] = trows
+    empty["suggested_techniques"] = _coerce_suggested_techniques_list(parsed.get("suggested_techniques"))
+    empty["suggested_items"] = _coerce_suggested_items_list(parsed.get("suggested_items"))
 
     return empty
 
@@ -595,4 +1097,57 @@ Extract technique data. Return JSON only:
     tags = parsed.get("tags")
     if isinstance(tags, list):
         out["tags"] = [str(t).strip() for t in tags if str(t).strip()]
+    desc = parsed.get("description")
+    if desc is not None and str(desc).strip():
+        out["description"] = str(desc).strip()
+    return out
+
+
+def run_item_analyst(description: str, *, api_key_override: Optional[str] = None) -> Dict[str, Any]:
+    """Extract structured item fields from a free-text description."""
+    tier = resolve_studio_tier(api_key_override)
+    empty: Dict[str, Any] = {
+        "name": "",
+        "description": "",
+        "prompt_blurb": "",
+        "slot": "",
+        "effects": "",
+        "tags": [],
+    }
+    if tier == "C":
+        return empty
+
+    system = """You are an item extraction system for a roleplay engine.
+Return JSON only, no markdown fences, no commentary."""
+
+    user = f'''Given this item description:
+"{(description or "")[:6000]}"
+
+Extract item data. Return JSON only:
+{{
+  "name": "...",
+  "description": "...",
+  "prompt_blurb": "One-line narrator hint when carried",
+  "slot": "weapon|consumable|armor|key|passive|vehicle|...",
+  "effects": "Mechanical notes",
+  "tags": ["..."]
+}}'''
+
+    raw = _ask_architect(
+        system,
+        user[:4000],
+        max_tokens=512 if tier == "A" else 400,
+        api_key_override=api_key_override,
+    )
+
+    parsed = _parse_json_response(raw)
+    if not parsed:
+        return empty
+
+    out = dict(empty)
+    for k in ("name", "description", "prompt_blurb", "slot", "effects"):
+        v = parsed.get(k)
+        if v is not None and str(v).strip():
+            out[k] = str(v).strip()
+    out["tags"] = _coerce_string_tags(parsed.get("tags"))
     return out
