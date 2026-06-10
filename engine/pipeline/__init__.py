@@ -1,4 +1,4 @@
-import json
+﻿import json
 import re
 import asyncio
 from dataclasses import dataclass, field
@@ -152,7 +152,7 @@ class TurnContextState:
     status: str = "ACTIVE"
     response: str = ""
 
-    #: When set, Referee blocked the turn on a HARD RULE — no narration/decision advances.
+    #: When set, Referee blocked the turn on a HARD RULE - no narration/decision advances.
     rule_violation: Optional[Dict[str, Any]] = field(default=None)
 
     #: Pre-loaded once per turn; shared across all stages to avoid repeated DB reads.

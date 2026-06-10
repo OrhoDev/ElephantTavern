@@ -1,4 +1,4 @@
-import './chat.css';
+﻿import './chat.css';
 import {
     Books,
     ClockClockwise,
@@ -136,13 +136,13 @@ function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top' }
                 <div className="wing-chrono-cell">
                     <span className="wing-chrono-lbl">Weather</span>
                     <span className="wing-chrono-val">
-                        {sessionPrefs?.weather?.trim() ? sessionPrefs.weather : '—'}
+                        {sessionPrefs?.weather?.trim() ? sessionPrefs.weather : '-'}
                     </span>
                 </div>
                 <div className="wing-chrono-cell">
                     <span className="wing-chrono-lbl">Temp</span>
                     <span className="wing-chrono-val">
-                        {sessionPrefs?.temp?.trim() ? sessionPrefs.temp : '—'}
+                        {sessionPrefs?.temp?.trim() ? sessionPrefs.temp : '-'}
                     </span>
                 </div>
             </div>
@@ -151,7 +151,7 @@ function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top' }
             </p>
             <div className="wing-chrono-location">
                 <span className="wing-chrono-location-lbl">Location</span>
-                <span className="wing-chrono-location-val">{scene?.trim() ? scene : '—'}</span>
+                <span className="wing-chrono-location-val">{scene?.trim() ? scene : '-'}</span>
             </div>
         </div>
     );
@@ -487,7 +487,7 @@ export default function PlayChatChrome({
                                 <>
                                     <div className="wing-scene-strip">
                                         <span className="wing-scene-lbl">Scene</span>
-                                        <span className="wing-scene-val">{scene || '—'}</span>
+                                        <span className="wing-scene-val">{scene || '-'}</span>
                                         <span className="wing-turn-pill" title="Total turns this session">
                                             T{turnCount}
                                         </span>
@@ -790,7 +790,7 @@ export default function PlayChatChrome({
 
                                     const renderSessionRow = (s) => {
                                         const isActive = s.session_id === sessionId;
-                                        const turns = s.turn_log_count ?? s.turn_count ?? '—';
+                                        const turns = s.turn_log_count ?? s.turn_count ?? '-';
                                         const branchNote =
                                             s.branch_point_turn != null ? ` · branch @ T${s.branch_point_turn}` : '';
                                         const title = s.label || s.scene || s.session_id;
@@ -933,7 +933,7 @@ export default function PlayChatChrome({
                                                     const prov = primary?.provider === 'ollama' ? 'local' : primary?.provider;
                                                     const line = primary
                                                         ? `${prov || '?'} · ${primary.model || '?'}`
-                                                        : '—';
+                                                        : '-';
                                                     return (
                                                         <li key={task} className="wing-routing-row">
                                                             <span className="wing-routing-task">{label}</span>

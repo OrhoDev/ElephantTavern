@@ -11,6 +11,14 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, Optional, Tuple
 
+# Groq: only these model IDs accept response_format.type=json_schema (see Groq structured-outputs docs).
+GROQ_JSON_SCHEMA_MODELS = frozenset({
+    "openai/gpt-oss-20b",
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-safeguard-20b",
+    "meta-llama/llama-4-scout-17b-16e-instruct",
+})
+
 
 def pop_json_schema_kwargs(kwargs: dict) -> Tuple[Optional[Dict[str, Any]], str, bool]:
     schema = kwargs.pop("json_schema", None)
@@ -39,6 +47,48 @@ def openai_compatible_response_format(
 
 def apply_openai_compatible_schema(params: dict, schema: Dict[str, Any], name: str, *, strict: bool) -> None:
     params["response_format"] = openai_compatible_response_format(schema, name, strict=strict)
+
+
+def strip_additional_properties(schema: Any) -> Any:
+    """Deep-copy JSON Schema without ``additionalProperties`` (Gemini rejects the key)."""
+    if isinstance(schema, dict):
+        out: Dict[str, Any] = {}
+        for key, value in schema.items():
+            if key == "additionalProperties":
+                continue
+            out[key] = strip_additional_properties(value)
+        return out
+    if isinstance(schema, list):
+        return [strip_additional_properties(item) for item in schema]
+    return schema
+
+
+def groq_supports_json_schema(model_id: str) -> bool:
+    return (model_id or "").strip().lower() in GROQ_JSON_SCHEMA_MODELS
+
+
+def apply_groq_schema(
+    params: dict,
+    schema: Dict[str, Any],
+    name: str,
+    *,
+    strict: bool,
+    model_id: str,
+) -> None:
+    """Use native json_schema when the Groq model supports it; else json_object mode."""
+    if groq_supports_json_schema(model_id):
+        apply_openai_compatible_schema(params, schema, name, strict=strict)
+    else:
+        params["response_format"] = {"type": "json_object"}
+
+
+def groq_json_schema_retry_payload(payload: dict) -> bool:
+    """Switch a failed json_schema request to json_object mode. Returns True if mutated."""
+    fmt = payload.get("response_format") or {}
+    if fmt.get("type") != "json_schema":
+        return False
+    payload["response_format"] = {"type": "json_object"}
+    return True
 
 
 def extract_anthropic_tool_json(response) -> str:

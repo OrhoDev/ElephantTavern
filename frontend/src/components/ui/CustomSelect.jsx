@@ -33,7 +33,11 @@ export default function CustomSelect({
                 className={`et-studio-input et-studio-input--select ${open ? 'et-studio-input--open' : ''} ${open && upwards ? 'et-studio-input--open-up' : ''}`}
                 onClick={() => setOpen(!open)}
             >
-                {selectedOption ? selectedOption.label : placeholder}
+                {selectedOption ? (
+                    <span className="et-combobox__value">{selectedOption.label}</span>
+                ) : (
+                    <span className="et-combobox__placeholder">{placeholder}</span>
+                )}
                 <span className={`et-select-arrow ${open ? 'et-select-arrow--open' : ''}`}>▼</span>
             </button>
 

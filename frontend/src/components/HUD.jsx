@@ -1,4 +1,4 @@
-import { useSpring, animated } from '@react-spring/web';
+﻿import { useSpring, animated } from '@react-spring/web';
 import { SPRING_SNAPPY } from '../../springs';
 import CharacterCard from './hud/CharacterCard';
 import TurnTracker from './hud/TurnTracker';
@@ -83,7 +83,7 @@ export default function HUD({
                 </div>
                 <div className="hud-scene-line">
                     <span className="hud-scene-label">Scene</span>
-                    <span className="hud-scene-name">{scene || '—'}</span>
+                    <span className="hud-scene-name">{scene || '-'}</span>
                     {isDemoMode && <span className="hud-demo-pill">demo</span>}
                 </div>
 

@@ -1,4 +1,4 @@
-"""
+﻿"""
 Aggregated data for the Home / Library UI: worlds, personas, resume snapshot.
 """
 
@@ -68,9 +68,9 @@ def _resume_readout_from_session(data: Dict[str, Any]) -> Dict[str, str]:
     ctx = data.get("context") or {}
     chrono = ctx.get("chrono") or {}
     day = chrono.get("day", 1)
-    scene = (ctx.get("scene") or meta.get("scene") or "—") or "—"
+    scene = (ctx.get("scene") or meta.get("scene") or "-") or "-"
     uc = (ctx.get("user_character") or meta.get("user_character") or "").strip()
-    hp_line = "—"
+    hp_line = "-"
     for c in ctx.get("characters") or []:
         if not isinstance(c, dict):
             continue
@@ -118,9 +118,9 @@ def build_home_resume_snapshot() -> Optional[Dict[str, Any]]:
             "updated_at": top.get("updated_at") or top.get("created_at") or "",
             "turn_count": tc,
             "readout": {
-                "DAY_COUNT": "—",
-                "CURRENT_LOCATION": "—",
-                "VITALS_HP": "—",
+                "DAY_COUNT": "-",
+                "CURRENT_LOCATION": "-",
+                "VITALS_HP": "-",
                 "TURN_COUNT": str(tc),
             },
         }

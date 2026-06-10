@@ -1,4 +1,4 @@
-  /* ══ SETUP (dark block shell, matches play) ═══════════════════════════════════════════ */
+﻿  /* ══ SETUP (dark block shell, matches play) ═══════════════════════════════════════════ */
   .app-shell--setup {
       min-height: 100vh;
       width: 100%;
@@ -970,13 +970,19 @@
       color: #f0f0f0 /* TODO: token */;
   }
 
-  .setup-wrap .session-card .sc-delete,
   .setup-wrap .session-card .sc-export {
       padding: .15rem .5rem;
       font-size: .6rem;
       border: 2px solid var(--color-black);
       border-left: 2px solid var(--color-black);
       line-height: 1;
+  }
+
+  .setup-wrap .session-card .sc-delete.et-icon-action--remove {
+      padding: 0.15rem;
+      border: none;
+      background: transparent;
+      line-height: 0;
   }
 
   .sc-meta {
@@ -1002,10 +1008,14 @@
       margin-top: 0.5rem;
   }
 
-  .setup-wrap .sc-export.et-btn,
-  .setup-wrap .sc-delete.et-btn {
+  .setup-wrap .sc-export.et-btn {
       min-width: 2rem;
       padding: 0.35rem;
+  }
+
+  .setup-wrap .sc-delete.et-icon-action--remove {
+      min-width: 0;
+      padding: 0.15rem;
   }
 
   /* ══ HUD ACTION BUTTONS ════════════════════════════════ */
@@ -1747,7 +1757,7 @@
       background: transparent;
   }
 
-  /* Dialogue: inner strip — same token ladder as rest of UI */
+  /* Dialogue: inner strip - same token ladder as rest of UI */
   .rt-dialogue-strip {
       margin: 0.35rem 0;
       padding: 0.48rem 0.55rem 0.52rem;
@@ -1963,7 +1973,7 @@
       box-sizing: border-box;
   }
 
-  /* Inline quoted speech in narration (intro / mixed prose) — same coral as dialogue lines */
+  /* Inline quoted speech in narration (intro / mixed prose) - same coral as dialogue lines */
   .regular-turn--play .rt-narration .prose-colored .prose-dquote,
   .regular-turn--play .rt-narration .prose-colored .prose-squote,
   .regular-turn--play .rt-narration .prose-colored .prose-quote-mark {

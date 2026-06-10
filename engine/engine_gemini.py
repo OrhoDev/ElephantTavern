@@ -1,5 +1,5 @@
-"""
-Google AI Studio (Gemini) provider — thin wrapper around the unified google-genai SDK.
+﻿"""
+Google AI Studio (Gemini) provider - thin wrapper around the unified google-genai SDK.
 Returns the same 4-tuple (content, prompt_tokens, completion_tokens, status)
 as other engine modules so all callers are uniform.
 """
@@ -60,7 +60,7 @@ def _build_contents(prompt: str, few_shot=None) -> list:
 
 def _build_config(system: str, temperature: float, max_tokens: int, top_p=None, **kwargs):
     from google.genai import types
-    from engine.structured_output import pop_json_schema_kwargs
+    from engine.structured_output import pop_json_schema_kwargs, strip_additional_properties
 
     config_kw: dict = {
         "temperature": float(temperature),
@@ -77,7 +77,7 @@ def _build_config(system: str, temperature: float, max_tokens: int, top_p=None, 
     schema, _schema_name, _strict = pop_json_schema_kwargs(kwargs)
     if schema:
         config_kw["response_mime_type"] = "application/json"
-        config_kw["response_schema"] = schema
+        config_kw["response_schema"] = strip_additional_properties(schema)
     return types.GenerateContentConfig(**config_kw)
 
 

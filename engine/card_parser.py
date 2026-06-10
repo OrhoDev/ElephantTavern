@@ -1,6 +1,6 @@
-"""
+﻿"""
 SillyTavern-style character cards: PNG tEXt / zTXt / iTXt chunks (V2/V3) and flat JSON (V1).
-Pure Python — no Pillow.
+Pure Python - no Pillow.
 """
 
 from __future__ import annotations
@@ -248,7 +248,7 @@ def parse_card_source(source: Union[bytes, str, Dict[str, Any]]) -> Dict[str, An
 
 
 def preview_card(source: Union[bytes, str, Dict[str, Any]]) -> Dict[str, Any]:
-    """Parse only; return summary for UI (no full original if huge — trim in API if needed)."""
+    """Parse only; return summary for UI (no full original if huge - trim in API if needed)."""
     norm = parse_card_source(source)
     envelope = norm.get("_envelope") or {}
     spec = envelope.get("spec") or ("chara_card_v1" if not envelope else "unknown")

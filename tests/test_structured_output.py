@@ -7,8 +7,11 @@ import json
 import pytest
 
 from engine.structured_output import (
+    apply_groq_schema,
+    groq_supports_json_schema,
     openai_compatible_response_format,
     pop_json_schema_kwargs,
+    strip_additional_properties,
 )
 from engine.studio.world_analyst_schema import (
     ITEM_SUGGESTION_SCHEMA,
@@ -49,6 +52,45 @@ def test_pop_json_schema_kwargs():
     assert name == "world_pkg"
     assert strict is False
     assert "json_schema" not in kw
+
+
+def test_strip_additional_properties_removes_nested_keys():
+    raw = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "x": {"type": "string", "additionalProperties": {"type": "string"}},
+        },
+    }
+    cleaned = strip_additional_properties(raw)
+    assert "additionalProperties" not in cleaned
+    assert "additionalProperties" not in cleaned["properties"]["x"]
+
+
+def test_groq_schema_fallback_for_llama():
+    payload: dict = {}
+    apply_groq_schema(
+        payload,
+        {"type": "object"},
+        "world_pkg",
+        strict=False,
+        model_id="llama-3.3-70b-versatile",
+    )
+    assert payload["response_format"] == {"type": "json_object"}
+    assert not groq_supports_json_schema("llama-3.3-70b-versatile")
+
+
+def test_groq_schema_native_for_gpt_oss():
+    payload: dict = {}
+    apply_groq_schema(
+        payload,
+        {"type": "object"},
+        "world_pkg",
+        strict=False,
+        model_id="openai/gpt-oss-20b",
+    )
+    assert payload["response_format"]["type"] == "json_schema"
+    assert groq_supports_json_schema("openai/gpt-oss-20b")
 
 
 def test_openai_compatible_response_format_strict():

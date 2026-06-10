@@ -1,4 +1,4 @@
-"""
+﻿"""
 Tests for per-chat character DM sandboxes (`engine/dm_sandbox.py`).
 
 We monkeypatch the worlds folder onto a temp directory so every test starts
@@ -205,7 +205,7 @@ def test_promote_sandbox_lore_appends_world_json(isolated_worlds, monkeypatch):
             "confidence": 0.95,
             "flag": "firewalled",
         },
-        # Below the confidence threshold — must be ignored.
+        # Below the confidence threshold - must be ignored.
         {"type": "milestone", "content": "Maybe she liked the tea", "confidence": 0.4},
     ]
     out = dm_sandbox.maybe_promote_sandbox_lore(ctx, extractions)

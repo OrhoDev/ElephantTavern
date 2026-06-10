@@ -1,4 +1,4 @@
-# ElephantTavern — Full System Architecture
+﻿# ElephantTavern - Full System Architecture
 
 This document is the authoritative technical reference for how ElephantTavern turns a player message into narration, state updates, and persisted session data. It covers prompt injection, retrieval lanes (NCE, RAG, memory), the turn pipeline, model routing, budgeting, Character DM mode, and what is **fully wired today** versus **implemented but not yet connected**.
 
@@ -16,10 +16,10 @@ For a shorter, older map see `docs/CHAT_SYSTEM_DEEP_DIVE.md` (partially outdated
 6. [LLM tasks and routing](#6-llm-tasks-and-routing)
 7. [Narration tiers and protocols](#7-narration-tiers-and-protocols)
 8. [System prompt assembly](#8-system-prompt-assembly)
-9. [Narrator user prompt — full injection order](#9-narrator-user-prompt--full-injection-order)
+9. [Narrator user prompt - full injection order](#9-narrator-user-prompt--full-injection-order)
 10. [NPC decision prompt](#10-npc-decision-prompt)
 11. [Referee (validation) prompt](#11-referee-validation-prompt)
-12. [NCE — Narrative Context Engine (Lane A)](#12-nce--narrative-context-engine-lane-a)
+12. [NCE - Narrative Context Engine (Lane A)](#12-nce--narrative-context-engine-lane-a)
 13. [Technique RAG (Lane M)](#13-technique-rag-lane-m)
 14. [Referenced entities (Lane R)](#14-referenced-entities-lane-r)
 15. [World rules in the narrator](#15-world-rules-in-the-narrator)
@@ -49,11 +49,11 @@ ElephantTavern separates two concerns:
 
 **Prompt design goals:**
 
-- **KV-cache stability** — stable blocks (world scaffolding, cast profiles) appear *before* volatile blocks (history, user action, turn frame).
-- **Permission gating** — techniques and abilities are never invented; retrieval is filtered by what the PC is allowed to use.
-- **Layered retrieval** — multiple “lanes” (NCE lore, technique FTS, episodic memory, dialogue bank) feed different tags; not everything is one blob.
-- **Skip logic** — cheap heuristics and `systems.*` toggles avoid LLM calls when they add little value.
-- **Honest wiring** — legacy hooks still exist, but core retrieval lanes (NCE narrator injection, waterfall budgeting, recall context) are now wired into `build_prompt()`.
+- **KV-cache stability** - stable blocks (world scaffolding, cast profiles) appear *before* volatile blocks (history, user action, turn frame).
+- **Permission gating** - techniques and abilities are never invented; retrieval is filtered by what the PC is allowed to use.
+- **Layered retrieval** - multiple “lanes” (NCE lore, technique FTS, episodic memory, dialogue bank) feed different tags; not everything is one blob.
+- **Skip logic** - cheap heuristics and `systems.*` toggles avoid LLM calls when they add little value.
+- **Honest wiring** - legacy hooks still exist, but core retrieval lanes (NCE narrator injection, waterfall budgeting, recall context) are now wired into `build_prompt()`.
 
 ---
 
@@ -62,16 +62,16 @@ ElephantTavern separates two concerns:
 | Path | Role |
 |------|------|
 | `api/__init__.py` | FastAPI app: `/api/init`, `/api/turn`, settings, Studio, import |
-| `engine/pipeline/__init__.py` | `TurnPipeline` — per-turn orchestration |
+| `engine/pipeline/__init__.py` | `TurnPipeline` - per-turn orchestration |
 | `engine/context/__init__.py` | `build_prompt`, `build_decision_prompt`, `compile_system_prompt`, tiers, token economy |
 | `engine/prompts/library.yaml` | Kernel laws, combat/dramatic/social protocols, style constraints |
 | `engine/llm_router.py` | Unified `ask` / `ask_sync` with provider fallbacks |
 | `engine/model_config.py` | Per-task routing defaults + SQLite overrides |
 | `engine/state_manager.py` | World load, techniques catalog, RAG, NCE, dialogue bank |
 | `engine/nce/` | NCE compiler, FTS index, activation, `NceEngine` |
-| `engine/technique_retrieval.py` | Lane M — FTS5 over techniques |
+| `engine/technique_retrieval.py` | Lane M - FTS5 over techniques |
 | `engine/character_storage.py` | Per-file library/world character JSON + megafile migration |
-| `engine/referenced_entities.py` | Lane R — off-scene mention blurbs |
+| `engine/referenced_entities.py` | Lane R - off-scene mention blurbs |
 | `engine/memory_store.py` | SQLite schema: entities, attributes, relations, events, rules |
 | `engine/memory_retrieval.py` | Hybrid episodic retrieval (semantic + BM25 + graph) |
 | `engine/analyst.py` | Post-turn extraction pipeline |
@@ -126,7 +126,7 @@ Created on `/api/init`. Key fields:
 | `inference` | Session temps, optional model override |
 | `rp_style` | `balanced` / `romance` / `slice` / `tactical` |
 
-`ENGINE_USER_PROMPT_FORMAT = "2026.07"` — stamped in `<context_manifest>` for cache/debug.
+`ENGINE_USER_PROMPT_FORMAT = "2026.07"` - stamped in `<context_manifest>` for cache/debug.
 
 ---
 
@@ -149,7 +149,7 @@ Created on `/api/init`. Key fields:
 3. Target NPC injected into roster; player is persona or `you` + `user_character_label`.
 4. **Requires** a real player name (`user_character_label` or persona name).
 5. Default `systems`: inventory/techniques/npc_intent/rules_validation **off**; analyst + memory **on**.
-6. `memory_isolated = True` — blocks shared-world DB pollution (see §21).
+6. `memory_isolated = True` - blocks shared-world DB pollution (see §21).
 7. `first_message` from character card → bootstrap opening panel; `{{user}}`/`{{char}}` expanded at init.
 
 ### Bootstrap turn
@@ -208,7 +208,7 @@ If referee returns `INVALID_RULE`, pipeline sets `rule_violation` and returns a 
 
 ## 6. LLM tasks and routing
 
-**Router:** `engine/llm_router.py` — `ask_sync(task, prompt, system, routing_config, **kwargs)`
+**Router:** `engine/llm_router.py` - `ask_sync(task, prompt, system, routing_config, **kwargs)`
 
 ### Task labels (`engine/model_config.py`)
 
@@ -219,9 +219,9 @@ If referee returns `INVALID_RULE`, pipeline sets `rule_violation` and returns a 
 | `referee` | Pre-narration validation | Ollama llama3.2:3b |
 | `analyst` | Classifier + extractor + validators (all use this route) | Ollama llama3.1:8b |
 | `architect` | Card/text import | Anthropic Haiku |
-| `classifier` | **Config/UI only** — not called by router in play | Ollama llama3.2:3b |
+| `classifier` | **Config/UI only** - not called by router in play | Ollama llama3.2:3b |
 | `summarizer` | **Config/UI only** | Anthropic Haiku |
-| `embedder` | `engine.embedding` — Ollama / OpenAI / Gemini / auto | Default auto: API keys → Ollama |
+| `embedder` | `engine.embedding` - Ollama / OpenAI / Gemini / auto | Default auto: API keys → Ollama |
 
 ### Fallback chain
 
@@ -229,19 +229,19 @@ For each task, ordered assignments (provider + model + temperature + max_tokens)
 
 **Provider availability:**
 
-- `groq` — `GROQ_API_KEY` or session `api_key` override
-- `anthropic` / `openai` / `gemini` — env keys (`GEMINI_API_KEY` for Google AI Studio)
-- `ollama` — probes `OLLAMA_BASE_URL/api/tags` (15s cache)
+- `groq` - `GROQ_API_KEY` or session `api_key` override
+- `anthropic` / `openai` / `gemini` - env keys (`GEMINI_API_KEY` for Google AI Studio)
+- `ollama` - probes `OLLAMA_BASE_URL/api/tags` (15s cache)
 
 **Session overrides** (`context["inference"]`):
 
-- `model` — overrides routed model for intent + narrator
+- `model` - overrides routed model for intent + narrator
 - `narration_temperature`, `decision_temperature`, `failure_temperature`, `top_p`
-- `groq_api_key_override` — per-session Groq key
+- `groq_api_key_override` - per-session Groq key
 
 **Known provider quirks:**
 
-- `engine_local.py` (Ollama) **ignores** routed `model` in payload — hardcodes `qwen2.5:7b` in `/api/generate`.
+- `engine_local.py` (Ollama) **ignores** routed `model` in payload - hardcodes `qwen2.5:7b` in `/api/generate`.
 - OpenAI adapter has no streaming implementation.
 - Legacy `get_engine(context)` returns `engine_groq.ask` but pipeline uses `llm_ask` router, not `tc.ask`.
 
@@ -262,10 +262,10 @@ Turn **diagnostics** include `systems`, `llm_stages`, per-stage skip reasons, an
 
 ### Per-turn LLM call sequence (typical)
 
-1. **Referee** — small model, temp 0 (skipped when `rules_validation` off or fast-path dialogue)
-2. **Intent** — medium model, temp ~0.15 (skipped when `npc_intent` off)
-3. **Narrator** — large model, temp ~0.35, largest prompt
-4. **Analyst** (post-turn) — 1–3 calls on `analyst` route (skipped on pure-dialogue fast path or `analyst` off)
+1. **Referee** - small model, temp 0 (skipped when `rules_validation` off or fast-path dialogue)
+2. **Intent** - medium model, temp ~0.15 (skipped when `npc_intent` off)
+3. **Narrator** - large model, temp ~0.35, largest prompt
+4. **Analyst** (post-turn) - 1–3 calls on `analyst` route (skipped on pure-dialogue fast path or `analyst` off)
 
 ### Streaming
 
@@ -275,9 +275,9 @@ Turn **diagnostics** include `systems`, `llm_stages`, per-stage skip reasons, an
 
 ## 7. Narration tiers and protocols
 
-**Not model tiers** — these control prompts and examples.
+**Not model tiers** - these control prompts and examples.
 
-### Tier detection — `_detect_tier(user_input, context)`
+### Tier detection - `_detect_tier(user_input, context)`
 
 | Tier | Triggers | Few-shot key |
 |------|----------|--------------|
@@ -285,7 +285,7 @@ Turn **diagnostics** include `systems`, `llm_stages`, per-stage skip reasons, an
 | `tier2` | Combat verbs (attack, strike, dodge, …) | `tier2` |
 | `tier3` | Default (social/exploration) | `tier3` or `downtime` |
 
-### Protocol selection — `_protocol_key_for_turn(tier, context)`
+### Protocol selection - `_protocol_key_for_turn(tier, context)`
 
 | Condition | Protocol in `library.yaml` |
 |-----------|---------------------------|
@@ -314,20 +314,20 @@ Dramatic = kinetic prose without stat crunch; social = interpersonal; combat = f
 ### Assembly order
 
 ```
-<kernel_logic>           — LAWS 1–6; {user_character} replaced
-+ <protocol>             — combat | dramatic | social (one block)
-+ <style_constraints>    — register, contrast rules, dialogue markup
-+ <output_contract>      — XML schema for <analysis> + <narration>
+<kernel_logic>           - LAWS 1–6; {user_character} replaced
++ <protocol>             - combat | dramatic | social (one block)
++ <style_constraints>    - register, contrast rules, dialogue markup
++ <output_contract>      - XML schema for <analysis> + <narration>
 ```
 
 ### Kernel laws (summary)
 
-- **LAW_1:** Player boundary — do not invent PC speech/actions; only NPCs + world react.
-- **LAW_2:** Terminal resolution — actions reach physical conclusion.
-- **LAW_3:** State sync — `[SYS_COMMAND]` lines after narration for HP/CE deltas.
-- **LAW_4:** Dialogue integrity — `Name: "Dialogue"`.
-- **LAW_5:** Gear lock — props from Inventory/Appearance only.
-- **LAW_6:** Markup — `"..."` = dialogue; `*...*` = non-dialogue.
+- **LAW_1:** Player boundary - do not invent PC speech/actions; only NPCs + world react.
+- **LAW_2:** Terminal resolution - actions reach physical conclusion.
+- **LAW_3:** State sync - `[SYS_COMMAND]` lines after narration for HP/CE deltas.
+- **LAW_4:** Dialogue integrity - `Name: "Dialogue"`.
+- **LAW_5:** Gear lock - props from Inventory/Appearance only.
+- **LAW_6:** Markup - `"..."` = dialogue; `*...*` = non-dialogue.
 
 ### Caching
 
@@ -352,14 +352,14 @@ Loaded from `worlds/<id>/examples.json` by tier key, passed as `few_shot` kwarg 
 
 ---
 
-## 9. Narrator user prompt — full injection order
+## 9. Narrator user prompt - full injection order
 
 **Function:** `build_prompt(context, user_input, npc_decisions="", tier=None)`  
 **File:** `engine/context/__init__.py`
 
 ### Pre-assembly
 
-1. `apply_token_budget(context)` — DB `TokenBudgetConfig` trims history, caps entities, sets RAG char cap.
+1. `apply_token_budget(context)` - DB `TokenBudgetConfig` trims history, caps entities, sets RAG char cap.
 2. Sort scene characters; `ensure_state_inventory` for each.
 3. Build per-character blocks via `_char_to_narrator_block`.
 4. Run retrieval lanes (techniques, memory, dialogue bank).
@@ -387,7 +387,7 @@ Loaded from `worlds/<id>/examples.json` by tier key, passed as `few_shot` kwarg 
   <combat_status> (if stats/conditions present)
 </active_entities>
 
-<referenced_entities>       (Lane R — off-scene mentions, if enabled)
+<referenced_entities>       (Lane R - off-scene mentions, if enabled)
   → character/technique/item/location blurbs
 
 <logic_constraints>
@@ -493,7 +493,7 @@ Returns `""` if no NPCs.
 ```
 Player character: {name}
 <hard_rules>           (from SQLite rules table, if any)
-<world_rules>          (NCE compact JSON — see §12)
+<world_rules>          (NCE compact JSON - see §12)
 <scene>
 <available_abilities>  (PC technique summary)
 Does this action violate...
@@ -506,7 +506,7 @@ Does this action violate...
 
 ---
 
-## 12. NCE — Narrative Context Engine (Lane A)
+## 12. NCE - Narrative Context Engine (Lane A)
 
 ST-style lorebook retrieval: BM25 + keyword activation + 1-hop graph + salience decay.
 
@@ -514,7 +514,7 @@ ST-style lorebook retrieval: BM25 + keyword activation + 1-hop graph + salience 
 
 | Module | Role |
 |--------|------|
-| `compiler.py` | `compile_world()` — ingest sources, chunk, adjacency, write `nce_index.json` |
+| `compiler.py` | `compile_world()` - ingest sources, chunk, adjacency, write `nce_index.json` |
 | `index.py` | In-memory SQLite FTS5 (`entries_fts`, `chunks_fts`) |
 | `activation.py` | Keyword gate: constants always; others need primary-key hit on scan buffer |
 | `engine.py` | `NceEngine.run_turn()`, `build_referee_world_context()` |
@@ -522,9 +522,9 @@ ST-style lorebook retrieval: BM25 + keyword activation + 1-hop graph + salience 
 
 ### Data sources (compiler order)
 
-1. `worlds/<id>/world.json` — string fields + `sections` dict (`chunk_*` → constant)
+1. `worlds/<id>/world.json` - string fields + `sections` dict (`chunk_*` → constant)
 2. `worlds/<id>/world_lore.json` (optional)
-3. `worlds/<id>/lorebooks/*.json` — SillyTavern-style `entries[]`
+3. `worlds/<id>/lorebooks/*.json` - SillyTavern-style `entries[]`
 
 **Chunking:** paragraphs (`\n\n+`) → `entry_id#0`, `entry_id#1`, …
 
@@ -552,12 +552,12 @@ FTS index is **rebuilt in RAM** on load (not persisted).
 
 **Entry:** `StateManager.run_lore_context(history, scene, extras, active_state, max_token_budget)`
 
-1. **Scan buffer** — last N history lines + scene + extras (user input, NPC decisions)
-2. **Activate** — constants + keyword-matched entries; inclusion groups resolve by `insertion_order`
+1. **Scan buffer** - last N history lines + scene + extras (user input, NPC decisions)
+2. **Activate** - constants + keyword-matched entries; inclusion groups resolve by `insertion_order`
 3. **BM25** direct hits on gated entries
-4. **Graph expand** — 1-hop (`max_graph_depth`)
-5. **Chunk pick** — up to `max_chunks_per_entry` per entry
-6. **Salience merge** — decay prior `nce_active` chunks (`decay_rate`, `min_salience`)
+4. **Graph expand** - 1-hop (`max_graph_depth`)
+5. **Chunk pick** - up to `max_chunks_per_entry` per entry
+6. **Salience merge** - decay prior `nce_active` chunks (`decay_rate`, `min_salience`)
 7. **Budget pack** by salience
 8. **Gravity tiers:**
    - salience > 0.8 → **Immediate**
@@ -566,9 +566,9 @@ FTS index is **rebuilt in RAM** on load (not persisted).
 
 **Output (`NceInjectionResult`):**
 
-- `world_block` — Background + Context sections
-- `immediate_block` — Immediate tier (intended near `<user_action>`)
-- `next_active` — serialized chunk state for next turn's decay
+- `world_block` - Background + Context sections
+- `immediate_block` - Immediate tier (intended near `<user_action>`)
+- `next_active` - serialized chunk state for next turn's decay
 
 ### Config (`worlds/<id>/config.json` → `nce`)
 
@@ -579,9 +579,9 @@ FTS index is **rebuilt in RAM** on load (not persisted).
 | Consumer | Wired? |
 |----------|--------|
 | Referee `<world_rules>` JSON | **Yes** |
-| Narrator `[1] STATIC WORLD STATE` | **No** — uses flat `_baseline_world_rules_text()` |
-| `<immediate_lore>` | **Yes** — injected from NCE `immediate_block` |
-| `nce_active` session persistence | **No** — not written back in pipeline |
+| Narrator `[1] STATIC WORLD STATE` | **No** - uses flat `_baseline_world_rules_text()` |
+| `<immediate_lore>` | **Yes** - injected from NCE `immediate_block` |
+| `nce_active` session persistence | **No** - not written back in pipeline |
 | `diagnostics["nce"]` | Populated if wired; `_last_nce_debug` not set in `build_prompt` today |
 
 **Intended narrator wiring:** `world_block` → static world section; `immediate_block` → `<immediate_lore>`; persist `next_active` on session metadata.
@@ -590,11 +590,11 @@ FTS index is **rebuilt in RAM** on load (not persisted).
 
 ## 13. Technique RAG (Lane M)
 
-**File:** `engine/technique_retrieval.py` — `TechniqueRetriever`
+**File:** `engine/technique_retrieval.py` - `TechniqueRetriever`
 
 ### Data source
 
-`StateManager.techniques` — merged catalog from world `techniques.json` + library.
+`StateManager.techniques` - merged catalog from world `techniques.json` + library.
 
 ### Index
 
@@ -613,7 +613,7 @@ retrieved = state.retrieve_knowledge(query, allowed_for_user, top_k, max_chars)
 
 ### Permission gating
 
-`_is_allowed_technique()` — exact title, root, or `root:*` prefix.
+`_is_allowed_technique()` - exact title, root, or `root:*` prefix.
 
 If BM25 returns nothing and `permission_fallback_inject=True` (default), inject allowed list at minimal score so prompt still names PC capabilities.
 
@@ -637,7 +637,7 @@ Clamped by `technique_text_max_chars` (token economy / preset).
 
 ## 14. Referenced entities (Lane R)
 
-**File:** `engine/referenced_entities.py` — `ReferencedEntityIndex`, `build_referenced_entities_block()`
+**File:** `engine/referenced_entities.py` - `ReferencedEntityIndex`, `build_referenced_entities_block()`
 
 ### Purpose
 
@@ -654,9 +654,9 @@ When user/NPC text mentions entities **not in the active scene**, inject minimal
 
 ### Matching
 
-1. **Lexical** — whole-word (tokens ≥ 3 chars) + fuzzy name match for longer names; skip anyone already in `context["characters"]`.
-2. **Technique FTS** — `retrieve_mentioned(scan_buffer)` on turn retrieval `primary_query`.
-3. **Semantic fallback** (optional) — when lexical+FTS yield zero hits, configured embedder compares query to blurb vectors (threshold 0.72, max 2 hits). Embeddings are **lazy** (only on semantic miss). Fail-soft if embedder unavailable.
+1. **Lexical** - whole-word (tokens ≥ 3 chars) + fuzzy name match for longer names; skip anyone already in `context["characters"]`.
+2. **Technique FTS** - `retrieve_mentioned(scan_buffer)` on turn retrieval `primary_query`.
+3. **Semantic fallback** (optional) - when lexical+FTS yield zero hits, configured embedder compares query to blurb vectors (threshold 0.72, max 2 hits). Embeddings are **lazy** (only on semantic miss). Fail-soft if embedder unavailable.
 
 **Relationship bridge:** for matched off-scene characters, append one line from an in-scene speaker’s `state.relationships[target]` when present.
 
@@ -666,7 +666,7 @@ After `</active_entities>`, before `<logic_constraints>`:
 
 ```xml
 <referenced_entities>
-[character] Gojo Satoru — … (not in scene; reference only)
+[character] Gojo Satoru - … (not in scene; reference only)
 </referenced_entities>
 ```
 
@@ -684,15 +684,15 @@ After `</active_entities>`, before `<logic_constraints>`:
 
 ### Diagnostics
 
-- `context["_last_referenced_entities_debug"]` — matches, sources, chars used, drops by cap
+- `context["_last_referenced_entities_debug"]` - matches, sources, chars used, drops by cap
 - Pipeline: `diagnostics.referenced_entities`, `prompt_blocks.referenced_entities`
 - UI: DeploymentPanel checkboxes; AnalystLogs Lane R summary
 
 ### Relation to other lanes
 
-- **Lane A (NCE)** — deep lore chunks; Lane R does not index NCE.
-- **Lane M** — permission-gated PC techniques in `<logic_constraints>`; Lane R FTS is mention-only for any technique name.
-- **Session memory** — episodic recall; Lane R is static catalog blurbs.
+- **Lane A (NCE)** - deep lore chunks; Lane R does not index NCE.
+- **Lane M** - permission-gated PC techniques in `<logic_constraints>`; Lane R FTS is mention-only for any technique name.
+- **Session memory** - episodic recall; Lane R is static catalog blurbs.
 
 ### Legacy note
 
@@ -704,14 +704,14 @@ After `</active_entities>`, before `<logic_constraints>`:
 
 When RAG returns no `world_rule` hits (always, with current retriever), narrator uses:
 
-**`_baseline_world_rules_text(state)`** — sorted keys from `state.world_rules` (flat `world.json` string fields only; **not** lorebooks — those are NCE-only).
+**`_baseline_world_rules_text(state)`** - sorted keys from `state.world_rules` (flat `world.json` string fields only; **not** lorebooks - those are NCE-only).
 
 Clamped by `world_rules_max_chars`.
 
 **Overrides:**
 
-- `context.standalone_world_context` — replaces entire world text (Character DM / standalone)
-- `persona_only` init — caps world rules to ~900 chars
+- `context.standalone_world_context` - replaces entire world text (Character DM / standalone)
+- `persona_only` init - caps world rules to ~900 chars
 
 **NCE world lore** (lorebooks, sections, graph-expanded chunks) is **not** in narrator static world block until wired (§12).
 
@@ -721,8 +721,8 @@ Clamped by `world_rules_max_chars`.
 
 ### Write path (post-turn)
 
-1. `log_event(session_id, turn_number, "turn", content)` — FTS-indexed row in `events`
-2. Background thread: `_embed_and_store_event()` — Ollama `nomic-embed-text` → `event_vec` (sqlite-vec, dim 768)
+1. `log_event(session_id, turn_number, "turn", content)` - FTS-indexed row in `events`
+2. Background thread: `_embed_and_store_event()` - Ollama `nomic-embed-text` → `event_vec` (sqlite-vec, dim 768)
 
 Also written by **analyst** (`log_event` type `analyst_extraction`, milestones).
 
@@ -734,8 +734,8 @@ Also written by **analyst** (`log_event` type `analyst_extraction`, milestones).
 
 | Layer | Function |
 |-------|----------|
-| Semantic | `search_events_semantic()` — cosine on `event_vec` |
-| BM25 | `search_events_bm25()` — `events_fts` |
+| Semantic | `search_events_semantic()` - cosine on `event_vec` |
+| BM25 | `search_events_bm25()` - `events_fts` |
 | Graph | `query_relations_graph()` for up to 2 active entity names |
 
 **Query in `build_prompt`:** `user_input` only (not scene + NPC decisions).
@@ -753,7 +753,7 @@ Also written by **analyst** (`log_event` type `analyst_extraction`, milestones).
 
 ### Separate: active relations block
 
-`[3] ACTIVE RELATIONS` from `get_active_relations(memory_session_id)` — deterministic session graph, not BM25 retrieval.
+`[3] ACTIVE RELATIONS` from `get_active_relations(memory_session_id)` - deterministic session graph, not BM25 retrieval.
 
 **Skipped when:** `memory_isolated=True` → isolation message in deterministic block too.
 
@@ -763,7 +763,7 @@ Also written by **analyst** (`log_event` type `analyst_extraction`, milestones).
 
 ### Deprecated path
 
-`memory_router.run_post_turn_memory()` — tiered LLM memory extraction. **Not called** from play pipeline; analyst replaced it.
+`memory_router.run_post_turn_memory()` - tiered LLM memory extraction. **Not called** from play pipeline; analyst replaced it.
 
 ---
 
@@ -793,7 +793,7 @@ Three distinct voice mechanisms:
 
 **Source:** character card `mes_example`, `example_dialogue`, `dialogue_templates`
 
-**Function:** `character_example_dialogue_for_prompt()` — expands `{{user}}`/`{{char}}`
+**Function:** `character_example_dialogue_for_prompt()` - expands `{{user}}`/`{{char}}`
 
 **Location:** Inside `<active_entities>` per character block
 
@@ -829,7 +829,7 @@ Three distinct voice mechanisms:
 
 **Load:** `get_active_rules(world_entity_id, character_entity_ids)`
 
-**Injection:** Referee only — `<hard_rules>` block
+**Injection:** Referee only - `<hard_rules>` block
 
 **World/character entity IDs for rules:**
 
@@ -845,15 +845,15 @@ Studio **Library Rules** UI writes these scopes.
 ## 20. Analyst pipeline
 
 **File:** `engine/analyst.py`  
-**Entry:** `execute_analyst_pipeline(message, context, ask_fn)` — post-turn only
+**Entry:** `execute_analyst_pipeline(message, context, ask_fn)` - post-turn only
 
 ### Stages
 
-1. **Classifier** (`run_classifier`) — `state_relevant` boolean + confidence  
+1. **Classifier** (`run_classifier`) - `state_relevant` boolean + confidence  
    - Uses `ask_fn` → routed as **`analyst`** task (not `classifier` task)
-2. **Extractor** (`run_extractor`) — JSON `changes[]`: `attribute` | `relation` | `milestone`
-3. **Validator** (`run_validator`) — per-item confidence check (skipped in DM firewall / high conf)
-4. **Commit** — `bulk_set_attributes`, `bulk_set_relations`, `log_event`
+2. **Extractor** (`run_extractor`) - JSON `changes[]`: `attribute` | `relation` | `milestone`
+3. **Validator** (`run_validator`) - per-item confidence check (skipped in DM firewall / high conf)
+4. **Commit** - `bulk_set_attributes`, `bulk_set_relations`, `log_event`
 
 ### Confidence tiers (`get_confidence_tier`)
 
@@ -865,11 +865,11 @@ Studio **Library Rules** UI writes these scopes.
 
 ### Character DM firewall
 
-`_build_dm_firewall()` — only target NPC + player names; other entities get `firewalled` on relations.
+`_build_dm_firewall()` - only target NPC + player names; other entities get `firewalled` on relations.
 
 ### Sandbox lore promotion
 
-`maybe_promote_sandbox_lore()` — milestones (conf ≥ 0.70) and firewalled relations → `dm_*/world.json` sections → NCE recompile.
+`maybe_promote_sandbox_lore()` - milestones (conf ≥ 0.70) and firewalled relations → `dm_*/world.json` sections → NCE recompile.
 
 In Character DM, analyst now runs in **sandbox-only mode** (`persist_changes=False`) even when `memory_isolated=True`, then promotions are applied to sandbox `world.json`.
 
@@ -889,19 +889,19 @@ Merged at init via `resolve_token_economy(config, init_preset)`:
 | `world_rules_max_chars` | 8000 | 5000 |
 | `narration_max_tokens` | 768 | 640 |
 | `decision_max_tokens` | 512 | 384 |
-| `skip_validation_llm` | — | **true** |
-| `skip_narration_few_shot` | — | **true** |
-| `always_pruned_character_profiles` | — | **true** |
+| `skip_validation_llm` | - | **true** |
+| `skip_narration_few_shot` | - | **true** |
+| `always_pruned_character_profiles` | - | **true** |
 
 ### DB budget (`TokenBudgetConfig` in `model_config.py`)
 
 Stored as `task='budget'` in SQLite. Applied by `apply_token_budget()`:
 
-- `history_turns` — trim history list
-- `max_active_entities` — cap roster (PC kept first)
+- `history_turns` - trim history list
+- `max_active_entities` - cap roster (PC kept first)
 - `rag_max_tokens` → `rag_max_chars = tokens * 4`
-- `inject_inactive_memos` — suppress inactive memos in state block
-- `prompt_total_max_chars`, waterfall shares — see below
+- `inject_inactive_memos` - suppress inactive memos in state block
+- `prompt_total_max_chars`, waterfall shares - see below
 
 ### Waterfall budget (`engine/prompt_budget.py`)
 
@@ -919,7 +919,7 @@ Stored as `task='budget'` in SQLite. Applied by `apply_token_budget()`:
 
 ### Provisioning
 
-`engine/dm_sandbox.py` — copies target character into private `worlds/dm_<hash>/` with minimal world scaffold.
+`engine/dm_sandbox.py` - copies target character into private `worlds/dm_<hash>/` with minimal world scaffold.
 
 ### Init flags
 
@@ -943,7 +943,7 @@ Stored as `task='budget'` in SQLite. Applied by `apply_token_budget()`:
 - `log_event` + embeddings skipped
 - Episodic `<memory_context>` stays sparse
 
-**Note:** Analyst defaults to on in `systems`, but isolation prevents it from running — analyst off in practice for Character DM.
+**Note:** Analyst defaults to on in `systems`, but isolation prevents it from running - analyst off in practice for Character DM.
 
 ### Protocol
 
@@ -957,7 +957,7 @@ Stored as `task='budget'` in SQLite. Applied by `apply_token_budget()`:
 
 ### UI
 
-Opening message renders as mixed prose (`RegularTurn.jsx` `kind: 'opening'`) — not framed as single dialogue line.
+Opening message renders as mixed prose (`RegularTurn.jsx` `kind: 'opening'`) - not framed as single dialogue line.
 
 ---
 
@@ -979,7 +979,7 @@ Opening message renders as mixed prose (`RegularTurn.jsx` `kind: 'opening'`) —
 
 ### Global library (`library/`)
 
-`characters.json`, `techniques.json`, `items.json`, portraits — shared across worlds.
+`characters.json`, `techniques.json`, `items.json`, portraits - shared across worlds.
 
 ### SQLite (`saves/engine.db`)
 
@@ -1008,7 +1008,7 @@ Character DM wizard (`DeploymentPanel.jsx`) requires player name before start.
 
 Panels rendered by `RegularTurn.jsx` / `MangaPage.jsx` from `turn.panels[]`.
 
-Model settings UI (`ModelSettings.jsx`) edits `/api/settings/models` — does not affect play until saved to DB (loaded each turn into `routing_config`).
+Model settings UI (`ModelSettings.jsx`) edits `/api/settings/models` - does not affect play until saved to DB (loaded each turn into `routing_config`).
 
 ---
 
@@ -1017,7 +1017,7 @@ Model settings UI (`ModelSettings.jsx`) edits `/api/settings/models` — does no
 ```
 .env keys (ANTHROPIC, OPENAI, GROQ, OLLAMA_BASE_URL)
     ↓
-SQLite model_config (per-task routing + budget) — Settings UI
+SQLite model_config (per-task routing + budget) - Settings UI
     ↓
 world config.json (nce, rag, dialogue_bank, token_economy preset)
     ↓
@@ -1086,21 +1086,21 @@ Honest status as of this document:
 
 ---
 
-## Appendix A — Retrieval lane summary
+## Appendix A - Retrieval lane summary
 
 | Lane | Name | Index | Query inputs | Gating | Prompt tag |
 |------|------|-------|--------------|--------|------------|
 | A | NCE lore | FTS5 + graph | history, scene, user, NPC decisions | keyword activation, inclusion groups | Referee `<world_rules>`; narrator **pending** |
 | M | Techniques | FTS5 | user + scene + NPC decisions | PC allowed techniques | `<logic_constraints>` |
 | B | Episodic memory | FTS5 + vectors | user input only | session id | `<memory_context>` |
-| — | Baseline world | none | n/a | n/a | `[1] STATIC WORLD STATE` |
-| — | Dialogue bank | JSONL scan | user + scene + NPC decisions | participants in scene | `<ensemble_examples>` |
-| — | Relations | SQLite | n/a | session id | `[3] ACTIVE RELATIONS` |
-| — | Deterministic state | SQLite | n/a | active entities | `[2] DYNAMIC ENTITY STATE` |
+| - | Baseline world | none | n/a | n/a | `[1] STATIC WORLD STATE` |
+| - | Dialogue bank | JSONL scan | user + scene + NPC decisions | participants in scene | `<ensemble_examples>` |
+| - | Relations | SQLite | n/a | session id | `[3] ACTIVE RELATIONS` |
+| - | Deterministic state | SQLite | n/a | active entities | `[2] DYNAMIC ENTITY STATE` |
 
 ---
 
-## Appendix B — LLM call diagram
+## Appendix B - LLM call diagram
 
 ```mermaid
 flowchart TD
@@ -1132,7 +1132,7 @@ flowchart TD
 
 ---
 
-## Appendix C — File index (injection-related)
+## Appendix C - File index (injection-related)
 
 ```
 engine/context/__init__.py     build_prompt, build_decision_prompt, compile_system_prompt

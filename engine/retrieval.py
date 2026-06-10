@@ -1,4 +1,4 @@
-import math
+﻿import math
 from typing import Dict, List, Set
 
 import requests
@@ -105,7 +105,7 @@ class HybridRetriever:
 
     def _build_index(self):
         """
-        Pure in-memory catalog only. No HTTP here — avoids blocking /api/init and roster.
+        Pure in-memory catalog only. No HTTP here - avoids blocking /api/init and roster.
         Embeddings run lazily inside retrieve() (query + small candidate pool).
         """
         docs: List[Dict] = []

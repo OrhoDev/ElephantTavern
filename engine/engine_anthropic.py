@@ -1,5 +1,5 @@
-"""
-Anthropic provider — thin wrapper around the Anthropic Messages API.
+﻿"""
+Anthropic provider - thin wrapper around the Anthropic Messages API.
 Returns the same 4-tuple (content, prompt_tokens, completion_tokens, status)
 as engine_groq and engine_local so all callers are uniform.
 
@@ -70,7 +70,7 @@ def ask(
         messages.append({"role": "assistant", "content": few_shot["output"]})
     messages.append({"role": "user", "content": prompt})
 
-    # Build system payload — use cached content blocks when supported.
+    # Build system payload - use cached content blocks when supported.
     system_payload: str | list[dict]
     if enable_cache and system:
         system_payload = _build_system_blocks(system)

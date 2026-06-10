@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
+import PrimaryButton from '../../components/ui/PrimaryButton';
 import { Icons } from '../../components/ui/Icons';
 
 function attrsFromObject(obj) {
@@ -369,14 +370,14 @@ export default function ItemModal({ apiBase, existing, linkContext, onClose, onC
                     <GhostButton type="button" className="et-studio-btn" onClick={onClose}>
                         Cancel
                     </GhostButton>
-                    <GhostButton
+                    <PrimaryButton
                         type="button"
                         className="et-studio-btn et-studio-btn--primary"
                         disabled={!name.trim() || busy}
                         onClick={submit}
                     >
                         {busy ? 'Saving…' : isEdit ? 'Save' : 'Create'}
-                    </GhostButton>
+                    </PrimaryButton>
                 </div>
             </div>
         </div>

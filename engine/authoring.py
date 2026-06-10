@@ -1,8 +1,8 @@
-"""
+﻿"""
 Deterministic form → JSON for worlds/characters. No LLM: predictable, debuggable.
 
 Placeholders in stored text (dialogue templates, etc.):
-  {user} {character} {world} — expanded at prompt-build time (see context._char_to_narrator_block).
+  {user} {character} {world} - expanded at prompt-build time (see context._char_to_narrator_block).
 """
 from __future__ import annotations
 

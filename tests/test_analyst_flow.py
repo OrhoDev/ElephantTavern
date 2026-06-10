@@ -1,4 +1,4 @@
-"""
+﻿"""
 Analyst Pipeline Integration Tests
 ====================================
 Tests the full 4-stage pipeline (Classify → Extract → Validate → Commit) against
@@ -96,7 +96,7 @@ class TestInventoryLoss:
         set_attribute(eid, "inventory.golden_artifact", True, "bool", source="architect")
 
         res = execute_analyst_pipeline(
-            "Kaelen grimaces and drops the golden artifact — the curse is too strong.",
+            "Kaelen grimaces and drops the golden artifact - the curse is too strong.",
             ctx, ask_fn
         )
         attrs = get_active_attributes(eid)
@@ -210,7 +210,7 @@ class TestEmotionalState:
         ask_fn, _ = get_engine(ctx)
 
         res = execute_analyst_pipeline(
-            "Kaelen's vision goes red. Rage consumes him entirely — he is beyond reason.",
+            "Kaelen's vision goes red. Rage consumes him entirely - he is beyond reason.",
             ctx, ask_fn
         )
         eid = get_entity_id_by_name("Kaelen")
@@ -289,7 +289,7 @@ class TestClassifierGate:
         )
         print("\nClassifier result:", res)
         # Both 'skipped' (classifier gate) and 'no_extractions' (extractor found nothing)
-        # are acceptable — either way, no state was committed from pure flavor text.
+        # are acceptable - either way, no state was committed from pure flavor text.
         assert res["status"] in ("skipped", "no_extractions"), \
             f"FAIL: Classifier let pure flavor text through with real extractions. Result: {res['status']}"
 

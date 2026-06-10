@@ -1,4 +1,5 @@
 import GhostButton from '../../components/ui/GhostButton';
+import { EtRow, EtRowItem, EtRowLine, EtRowList } from '../../components/ui/EtRow';
 import { Icons } from '../../components/ui/Icons';
 
 function sectionLabel(key) {
@@ -17,75 +18,81 @@ function formatTags(tags) {
     return tags.slice(0, 4).join(', ');
 }
 
-function SuggestionChip({
-    children,
+function SuggestionRow({
+    title,
+    trail = null,
+    preview = null,
     onAccept,
     onDismiss,
     acceptLabel = 'Add',
     acceptBusy = false,
-    acceptIcon: AcceptIcon = Icons.Plus,
-    checked = true,
-    onToggleChecked,
-    showCheckbox = false,
 }) {
     return (
-        <div className={`et-studio-chip et-studio-architect-chip${showCheckbox && !checked ? ' et-studio-architect-chip--unchecked' : ''}`}>
-            {showCheckbox && onToggleChecked ? (
-                <label className="et-studio-architect-chip__check">
-                    <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={onToggleChecked}
-                        aria-label="Include in provision"
-                    />
-                </label>
-            ) : null}
-            <div className="et-studio-architect-chip__body">{children}</div>
-            {onAccept ? (
-                <GhostButton
-                    type="button"
-                    className="et-studio-chip__btn et-btn--icon"
-                    disabled={acceptBusy}
-                    onClick={onAccept}
-                    title={acceptLabel}
-                    aria-label={acceptLabel}
-                >
-                    <AcceptIcon className="et-studio-chip__icon" aria-hidden />
-                </GhostButton>
-            ) : null}
-            {onDismiss ? (
-                <GhostButton
-                    type="button"
-                    className="et-studio-chip__x et-btn--icon"
-                    onClick={onDismiss}
-                    title="Dismiss"
-                    aria-label="Dismiss suggestion"
-                >
-                    <Icons.X className="et-studio-chip__icon" aria-hidden />
-                </GhostButton>
-            ) : null}
-        </div>
+        <EtRowItem>
+            <EtRow
+                size="sm"
+                className="et-row--stacked"
+                actions={(
+                    <>
+                        {onAccept ? (
+                            <GhostButton
+                                type="button"
+                                className="et-icon-action"
+                                disabled={acceptBusy}
+                                onClick={onAccept}
+                                title={acceptLabel}
+                                aria-label={acceptLabel}
+                            >
+                                <Icons.Plus aria-hidden />
+                            </GhostButton>
+                        ) : null}
+                        {onDismiss ? (
+                            <GhostButton
+                                type="button"
+                                className="et-icon-action et-icon-action--remove"
+                                onClick={onDismiss}
+                                title="Dismiss"
+                                aria-label="Dismiss suggestion"
+                            >
+                                <Icons.X aria-hidden />
+                            </GhostButton>
+                        ) : null}
+                    </>
+                )}
+            >
+                <div className="et-architect-suggest__body">
+                    <EtRowLine title={title} trail={trail} />
+                    {preview ? (
+                        <span className="et-architect-suggest__preview">{preview}</span>
+                    ) : null}
+                </div>
+            </EtRow>
+        </EtRowItem>
     );
 }
 
-function BlockHeader({ label, count, onAcceptAll, acceptAllLabel, acceptBusy, checkedCount }) {
-    const showBulk = onAcceptAll && (checkedCount ?? count) > 0;
+function BlockHeader({ label, count, onAcceptAll, acceptAllLabel, acceptBusy, hint = null }) {
     return (
         <div className="et-studio-architect-pending__block-head">
-            <h3 className="et-studio-h3 et-studio-architect-pending__label">
-                {label}
-                {count > 0 ? (
-                    <span className="et-studio-architect-pending__count">{count}</span>
+            <div>
+                <h3 className="et-studio-h3 et-studio-architect-pending__label">
+                    {label}
+                    {count > 0 ? (
+                        <span className="et-studio-architect-pending__count">{count}</span>
+                    ) : null}
+                </h3>
+                {hint ? (
+                    <p className="et-studio-muted et-studio-architect-pending__hint">{hint}</p>
                 ) : null}
-            </h3>
-            {showBulk ? (
+            </div>
+            {onAcceptAll && count > 0 ? (
                 <GhostButton
                     type="button"
                     className="et-studio-btn et-studio-btn--sm et-studio-architect-pending__accept-all"
                     disabled={acceptBusy}
                     onClick={onAcceptAll}
                 >
-                    {acceptBusy ? 'Provisioning…' : acceptAllLabel}
+                    {acceptBusy ? 'Accepting…' : acceptAllLabel}
                 </GhostButton>
             ) : null}
         </div>
@@ -98,10 +105,6 @@ export default function ArchitectPendingPanel({
     schemaSuggest = [],
     techniqueSuggest = [],
     itemSuggest = [],
-    techniqueChecked = null,
-    itemChecked = null,
-    onToggleTechniqueChecked,
-    onToggleItemChecked,
     onAcceptSection,
     onDismissSection,
     onAcceptAllSections,
@@ -116,6 +119,7 @@ export default function ArchitectPendingPanel({
     onDismissAll,
     acceptBusy = false,
     formFilled = false,
+    provisionHint = 'Creates library entries and links them to this world',
 }) {
     const hasDraft = Boolean(
         worldDraft
@@ -136,13 +140,6 @@ export default function ArchitectPendingPanel({
     if (!hasAny) return null;
 
     const pendingCount = sections.length + schemaSuggest.length + techniqueSuggest.length + itemSuggest.length;
-    const checkedTechniqueCount = techniqueChecked
-        ? techniqueSuggest.filter((_, i) => techniqueChecked.has(i)).length
-        : techniqueSuggest.length;
-    const checkedItemCount = itemChecked
-        ? itemSuggest.filter((_, i) => itemChecked.has(i)).length
-        : itemSuggest.length;
-
     return (
         <section className="et-studio-section et-studio-architect-pending">
             <div className="et-studio-architect-pending__header">
@@ -152,7 +149,7 @@ export default function ArchitectPendingPanel({
                         <p className="et-studio-muted et-studio-architect-pending__subtitle">
                             {pendingCount}
                             {' '}
-                            pending — check items to provision, then accept or use bulk actions.
+                            pending
                         </p>
                     ) : null}
                 </div>
@@ -171,7 +168,7 @@ export default function ArchitectPendingPanel({
 
             {formFilled && hasDraft ? (
                 <p className="et-studio-muted et-studio-architect-pending__filled">
-                    Simulation fields on the right were filled from your prose. Review them, then save when ready.
+                    The right panel was filled from your prose. Skim it and save when ready.
                 </p>
             ) : null}
 
@@ -185,35 +182,35 @@ export default function ArchitectPendingPanel({
                         {worldDraft.intro_message ? (
                             <li>
                                 <code className="et-studio-code">intro</code>
-                                {' — '}
+                                {': '}
                                 <span className="et-studio-muted">{previewText(worldDraft.intro_message, 80)}</span>
                             </li>
                         ) : null}
                         {worldDraft.system_directive ? (
                             <li>
                                 <code className="et-studio-code">system_directive</code>
-                                {' — '}
+                                {': '}
                                 <span className="et-studio-muted">{previewText(worldDraft.system_directive)}</span>
                             </li>
                         ) : null}
                         {worldDraft.narrator_style ? (
                             <li>
                                 <code className="et-studio-code">narrator_style</code>
-                                {' — '}
+                                {': '}
                                 <span className="et-studio-muted">{previewText(worldDraft.narrator_style)}</span>
                             </li>
                         ) : null}
                         {Object.entries(worldDraft.terminology || {}).filter(([, v]) => v).map(([k, v]) => (
                             <li key={k}>
                                 <code className="et-studio-code">{k}</code>
-                                {' — '}
+                                {': '}
                                 {v}
                             </li>
                         ))}
                         {worldDraft.forbidden_words?.length ? (
                             <li>
                                 <code className="et-studio-code">forbidden_words</code>
-                                {' — '}
+                                {': '}
                                 {worldDraft.forbidden_words.slice(0, 8).join(', ')}
                                 {worldDraft.forbidden_words.length > 8 ? '…' : ''}
                             </li>
@@ -231,60 +228,41 @@ export default function ArchitectPendingPanel({
                         acceptAllLabel="Add all"
                         acceptBusy={acceptBusy}
                     />
-                    <div className="et-studio-chips">
+                    <EtRowList className="et-architect-suggest-list">
                         {sections.map((s, i) => (
-                            <SuggestionChip
+                            <SuggestionRow
                                 key={`${s.key}-${i}`}
+                                title={sectionLabel(s.key)}
+                                trail={s.key || null}
+                                preview={previewText(s.text, 72)}
                                 acceptLabel="Add to lore"
                                 onAccept={onAcceptSection ? () => onAcceptSection(s, i) : null}
                                 onDismiss={onDismissSection ? () => onDismissSection(i) : null}
-                            >
-                                <span className="et-studio-architect-chip__title">
-                                    <code className="et-studio-code">{s.key}</code>
-                                    <span className="et-studio-muted">{sectionLabel(s.key)}</span>
-                                </span>
-                                <span className="et-studio-muted et-studio-architect-chip__preview">
-                                    {previewText(s.text, 72)}
-                                </span>
-                            </SuggestionChip>
+                            />
                         ))}
-                    </div>
+                    </EtRowList>
                 </div>
             ) : null}
 
             {hasSchema ? (
                 <div className="et-studio-architect-pending__block">
-                    <h3 className="et-studio-h3 et-studio-architect-pending__label">
-                        Character schema fields
-                        <span className="et-studio-architect-pending__count">{schemaSuggest.length}</span>
-                    </h3>
-                    <p className="et-studio-muted et-studio-architect-pending__hint">
-                        Adds a field definition to this world. Per-character values go in each character&apos;s
-                        {' '}
-                        <strong>World fields</strong>
-                        {' '}
-                        tab.
-                    </p>
-                    <div className="et-studio-chips">
+                    <BlockHeader
+                        label="Character schema fields"
+                        count={schemaSuggest.length}
+                        hint="Adds a field definition to this world. Fill in values on each character."
+                    />
+                    <EtRowList className="et-architect-suggest-list">
                         {schemaSuggest.map((s, i) => (
-                            <SuggestionChip
+                            <SuggestionRow
                                 key={`${s.name}-${i}`}
+                                title={s.name}
+                                trail={s.type || 'text'}
                                 acceptLabel="Add field"
                                 onAccept={onAddSchemaField ? () => onAddSchemaField(s, i) : null}
                                 onDismiss={onDismissSchema ? () => onDismissSchema(i) : null}
-                            >
-                                <span className="et-studio-architect-chip__title">
-                                    <strong>{s.name}</strong>
-                                    <span className="et-studio-muted">
-                                        {' '}
-                                        (
-                                        {s.type || 'text'}
-                                        )
-                                    </span>
-                                </span>
-                            </SuggestionChip>
+                            />
                         ))}
-                    </div>
+                    </EtRowList>
                 </div>
             ) : null}
 
@@ -293,53 +271,30 @@ export default function ArchitectPendingPanel({
                     <BlockHeader
                         label="Techniques"
                         count={techniqueSuggest.length}
-                        checkedCount={checkedTechniqueCount}
                         onAcceptAll={onAcceptAllTechniques}
-                        acceptAllLabel="Provision assets & link"
+                        acceptAllLabel="Accept all"
                         acceptBusy={acceptBusy}
+                        hint={provisionHint}
                     />
-                    <div className="et-studio-chips">
+                    <EtRowList className="et-architect-suggest-list">
                         {techniqueSuggest.map((t, i) => (
-                            <SuggestionChip
+                            <SuggestionRow
                                 key={`${t.name}-${i}`}
+                                title={t.name}
+                                trail={[t.cost, formatTags(t.tags)].filter(Boolean).join(' · ') || null}
+                                preview={t.description
+                                    ? previewText(t.description, 90)
+                                    : previewText(
+                                        [t.root_concept, t.mechanism, t.output].filter(Boolean).join(' · '),
+                                        90,
+                                    ) || null}
                                 acceptLabel="Provision & link"
                                 acceptBusy={acceptBusy}
-                                showCheckbox
-                                checked={techniqueChecked ? techniqueChecked.has(i) : true}
-                                onToggleChecked={onToggleTechniqueChecked ? () => onToggleTechniqueChecked(i) : null}
                                 onAccept={onAcceptTechnique ? () => onAcceptTechnique(t, i) : null}
                                 onDismiss={onDismissTechnique ? () => onDismissTechnique(i) : null}
-                            >
-                                <span className="et-studio-architect-chip__title">
-                                    <strong>{t.name}</strong>
-                                    {t.cost ? (
-                                        <span className="et-studio-muted">
-                                            {' '}
-                                            ·
-                                            {t.cost}
-                                        </span>
-                                    ) : null}
-                                </span>
-                                {formatTags(t.tags) ? (
-                                    <span className="et-studio-muted et-studio-architect-chip__meta">
-                                        {formatTags(t.tags)}
-                                    </span>
-                                ) : null}
-                                {t.description ? (
-                                    <span className="et-studio-muted et-studio-architect-chip__preview">
-                                        {previewText(t.description, 90)}
-                                    </span>
-                                ) : t.mechanism || t.output ? (
-                                    <span className="et-studio-muted et-studio-architect-chip__preview">
-                                        {previewText(
-                                            [t.root_concept, t.mechanism, t.output].filter(Boolean).join(' · '),
-                                            90,
-                                        )}
-                                    </span>
-                                ) : null}
-                            </SuggestionChip>
+                            />
                         ))}
-                    </div>
+                    </EtRowList>
                 </div>
             ) : null}
 
@@ -348,46 +303,27 @@ export default function ArchitectPendingPanel({
                     <BlockHeader
                         label="Items"
                         count={itemSuggest.length}
-                        checkedCount={checkedItemCount}
                         onAcceptAll={onAcceptAllItems}
-                        acceptAllLabel="Provision assets & link"
+                        acceptAllLabel="Accept all"
                         acceptBusy={acceptBusy}
+                        hint={provisionHint}
                     />
-                    <div className="et-studio-chips">
+                    <EtRowList className="et-architect-suggest-list">
                         {itemSuggest.map((it, i) => (
-                            <SuggestionChip
+                            <SuggestionRow
                                 key={`${it.name}-${i}`}
+                                title={it.name}
+                                trail={it.slot || null}
+                                preview={it.prompt_blurb
+                                    ? previewText(it.prompt_blurb, 72)
+                                    : previewText(it.description, 90) || null}
                                 acceptLabel="Provision & link"
                                 acceptBusy={acceptBusy}
-                                showCheckbox
-                                checked={itemChecked ? itemChecked.has(i) : true}
-                                onToggleChecked={onToggleItemChecked ? () => onToggleItemChecked(i) : null}
                                 onAccept={onAcceptItem ? () => onAcceptItem(it, i) : null}
                                 onDismiss={onDismissItem ? () => onDismissItem(i) : null}
-                            >
-                                <span className="et-studio-architect-chip__title">
-                                    <strong>{it.name}</strong>
-                                    {it.slot ? (
-                                        <span className="et-studio-muted">
-                                            {' '}
-                                            ·
-                                            {it.slot}
-                                        </span>
-                                    ) : null}
-                                </span>
-                                {it.prompt_blurb ? (
-                                    <span className="et-studio-muted et-studio-architect-chip__meta">
-                                        {previewText(it.prompt_blurb, 72)}
-                                    </span>
-                                ) : null}
-                                {it.description ? (
-                                    <span className="et-studio-muted et-studio-architect-chip__preview">
-                                        {previewText(it.description, 90)}
-                                    </span>
-                                ) : null}
-                            </SuggestionChip>
+                            />
                         ))}
-                    </div>
+                    </EtRowList>
                 </div>
             ) : null}
         </section>

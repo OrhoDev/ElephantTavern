@@ -1,4 +1,4 @@
-"""Session chronicle summaries via the summarizer routing task."""
+﻿"""Session chronicle summaries via the summarizer routing task."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ def _recent_turn_excerpt(turn_log: List[Dict[str, Any]], *, max_turns: int = 12)
         turn_no = entry.get("turn")
         user = str(entry.get("user_input") or "").strip()
         if user:
-            lines.append(f"Turn {turn_no} — Player: {user[:400]}")
+            lines.append(f"Turn {turn_no} - Player: {user[:400]}")
         panels = entry.get("panels") if isinstance(entry.get("panels"), list) else []
         for p in panels:
             if not isinstance(p, dict):
@@ -21,7 +21,7 @@ def _recent_turn_excerpt(turn_log: List[Dict[str, Any]], *, max_turns: int = 12)
             if p.get("type") == "narration":
                 text = str(p.get("text") or "").strip()
                 if text:
-                    lines.append(f"Turn {turn_no} — Narrator: {text[:600]}")
+                    lines.append(f"Turn {turn_no} - Narrator: {text[:600]}")
                     break
     return "\n".join(lines).strip()
 
@@ -53,7 +53,7 @@ def maybe_refresh_chronicle(
     prior = str(context.get("session_chronicle") or "").strip()
     system = (
         "You write concise campaign chronicles for a tabletop RPG engine. "
-        "Return plain prose only — no markdown, no bullet lists."
+        "Return plain prose only - no markdown, no bullet lists."
     )
     prompt = f"""Scene: {scene or 'unknown'}
 Turn count: {turn_count}

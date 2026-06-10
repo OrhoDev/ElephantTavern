@@ -1,4 +1,4 @@
-# ElephantTavern — World & Character Authoring Guide
+﻿# ElephantTavern - World & Character Authoring Guide
 
 Practical guide for shipping high-quality worlds and characters. Extends `DATA_GUIDE.md` with audit-backed discipline and examples.
 
@@ -11,8 +11,8 @@ Practical guide for shipping high-quality worlds and characters. Extends `DATA_G
 **Data is law; the LLM is the camera.**
 
 Write for two readers:
-1. **Engine** — IDs, links, typed fields, retrievable technique text.
-2. **Model** — short, concrete, testable sentences.
+1. **Engine** - IDs, links, typed fields, retrievable technique text.
+2. **Model** - short, concrete, testable sentences.
 
 ### Token discipline (summary)
 
@@ -20,13 +20,13 @@ Write for two readers:
 |------------|---------------|--------------------------------|
 | Lore / NCE chunks | High | NCE budget cap first |
 | Character psychology | Medium | Prune to bullets |
-| Technique descriptions | Medium | BM25 needs keywords — don't over-trim |
-| Inventory / appearance | Low-Med | Gear lock — keep accurate |
+| Technique descriptions | Medium | BM25 needs keywords - don't over-trim |
+| Inventory / appearance | Low-Med | Gear lock - keep accurate |
 | Relationships | Low | Stance one-liners |
 
 ---
 
-## 2. Characters — complete guide
+## 2. Characters - complete guide
 
 ### Core fields
 | Field | Purpose | Authoring tip |
@@ -44,7 +44,7 @@ Write for two readers:
 - PCs: persona + user character label at init.
 - NPCs: need `combat_behavior` for fight scenes.
 
-### Worked example — combat NPC
+### Worked example - combat NPC
 ```json
 {
   "name": "Maki Zenin",
@@ -55,19 +55,19 @@ Write for two readers:
 }
 ```
 
-### Worked example — social NPC
+### Worked example - social NPC
 Emphasize `psychology` + `speech_style`; leave `combat_behavior` as de-escalation.
 
 ---
 
-## 3. Worlds — complete guide
+## 3. Worlds - complete guide
 
 ### config.json highlights
-- `system_directive` — simulation contract (what the world is *about*).
-- `narrator_style` — genre voice.
-- `system_math` — `health_stat`, `energy_stat`, tiers, costs.
-- `mechanics` / `lore` — gate techniques vs schema fields.
-- `nce` — compile settings; tune `decay_rate`, `max_token_budget`.
+- `system_directive` - simulation contract (what the world is *about*).
+- `narrator_style` - genre voice.
+- `system_math` - `health_stat`, `energy_stat`, tiers, costs.
+- `mechanics` / `lore` - gate techniques vs schema fields.
+- `nce` - compile settings; tune `decay_rate`, `max_token_budget`.
 
 ### world.json lore
 Use section keys the NCE compiler indexes. Put **keywords** in headings or first lines for activation.
@@ -87,7 +87,7 @@ Use section keys the NCE compiler indexes. Put **keywords** in headings or first
 
 ---
 
-## 4. Techniques — complete guide
+## 4. Techniques - complete guide
 
 Structure: **ROOT** + mechanism + limitation.
 
@@ -101,8 +101,8 @@ Structure: **ROOT** + mechanism + limitation.
 
 ## 5. Items
 
-- `description` — one sentence for AI hint.
-- `ai_hint` — even shorter trigger phrase.
+- `description` - one sentence for AI hint.
+- `ai_hint` - even shorter trigger phrase.
 - Stackable vs unique affects inventory commands.
 
 ---
@@ -148,11 +148,11 @@ Optimization checklist:
 ## 9. Anti-patterns catalog
 
 From DATA_GUIDE + audit:
-- **Wiki character** — full plot in every field.
+- **Wiki character** - full plot in every field.
 - **Duplicate technique text** on character + library.
-- **Wrong link ID** — silent missing technique.
-- **Lore in hard rules** — token waste + false blocks.
-- **Forbidden gear in appearance** — narrator gear-lock confusion.
+- **Wrong link ID** - silent missing technique.
+- **Lore in hard rules** - token waste + false blocks.
+- **Forbidden gear in appearance** - narrator gear-lock confusion.
 
 ---
 
@@ -161,10 +161,10 @@ From DATA_GUIDE + audit:
 ### Field → prompt injection
 | Field | When `lore: true` | When mechanics on |
 |-------|-------------------|-------------------|
-| `world_fields` / schema | Narrator block | — |
+| `world_fields` / schema | Narrator block | - |
 | Techniques | Lane M | Permission gated |
-| NCE chunks | `[1]` / immediate | — |
-| Relationships | Social map | — |
+| NCE chunks | `[1]` / immediate | - |
+| Relationships | Social map | - |
 
 ### Slash command × world feature
 | Command | Needs library item | Needs character in scene |

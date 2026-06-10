@@ -1,4 +1,4 @@
-"""Lane R — referenced off-scene entity blurbs."""
+﻿"""Lane R - referenced off-scene entity blurbs."""
 
 from __future__ import annotations
 

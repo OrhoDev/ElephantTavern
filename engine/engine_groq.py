@@ -77,11 +77,11 @@ def ask(
         except (TypeError, ValueError):
             pass
 
-    from engine.structured_output import apply_openai_compatible_schema, pop_json_schema_kwargs
+    from engine.structured_output import apply_groq_schema, groq_json_schema_retry_payload, pop_json_schema_kwargs
 
     schema, schema_name, strict = pop_json_schema_kwargs(kwargs)
     if schema:
-        apply_openai_compatible_schema(payload, schema, schema_name, strict=strict)
+        apply_groq_schema(payload, schema, schema_name, strict=strict, model_id=model_id)
 
     url = "https://api.groq.com/openai/v1/chat/completions"
     headers = {
@@ -97,6 +97,15 @@ def ask(
             print(f"\n[GROQ] [WARN] RATE LIMIT REACHED. Reset in {reset_tokens}")
             return f"ERROR: Rate Limit. Resets in {reset_tokens}.", 0, 0, reset_tokens
             
+        if response.status_code == 400 and schema:
+            try:
+                err_json = response.json()
+                err_msg = str(err_json).lower()
+            except Exception:
+                err_msg = ""
+            if "json_schema" in err_msg and groq_json_schema_retry_payload(payload):
+                response = _do_ask_request(url, headers, payload)
+
         if response.status_code != 200:
             response_json = response.json()
             print(f"[GROQ] [ERROR] API ERROR ({response.status_code}): {response_json}")

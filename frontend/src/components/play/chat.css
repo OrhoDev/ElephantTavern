@@ -1,6 +1,6 @@
-  /* ══ PANELS ═══════════════════════════════════════════ */
+﻿  /* ══ PANELS ═══════════════════════════════════════════ */
 
-  /* Explanation — white box */
+  /* Explanation - white box */
   .p-exp {
       background:var(--color-white); border:var(--border-default); border-radius: 4px;
       padding:1.3rem 1.6rem; display:flex; flex-direction:column; width:100%; flex: 1;
@@ -14,7 +14,7 @@
       letter-spacing: -.3px;
   }
 
-  /* Thought — dashed */
+  /* Thought - dashed */
   .p-tho {
       background:var(--color-white); border:3px dashed var(--color-black); border-radius: 4px;
       padding:1.1rem 1.4rem; display:flex; flex-direction:column; width:100%; flex: 1;
@@ -38,7 +38,7 @@
       line-height: 1.5;
   }
 
-  /* Announcement — white text on raw black page */
+  /* Announcement - white text on raw black page */
   .p-ann {
       width: 100%;
       padding: 2rem 0;
@@ -68,7 +68,7 @@
       padding: 0 1rem;
   }
 
-  /* Impact — black, speedlines */
+  /* Impact - black, speedlines */
   .p-imp {
       background: var(--color-black);
       border: 5px solid var(--color-white);
@@ -104,7 +104,7 @@
       line-height: .9;
   }
 
-  /* Exclamation — angular dark */
+  /* Exclamation - angular dark */
   .p-excl {
       background: var(--color-black);
       border: var(--border-thick);
@@ -1228,7 +1228,7 @@
       border-top: none;
   }
 
-  /* Footer bar — same max width as narrative (drawer gutters) */
+  /* Footer bar - same max width as narrative (drawer gutters) */
   .app-shell--play .input-form.glass {
       max-width: var(--play-chat-max);
       width: 100%;
@@ -1329,7 +1329,7 @@
       font-size: 0.8rem;
   }
 
-  /* ══ Analyst pipeline (Memory tab) — tokens aligned with play / wing UI ══ */
+  /* ══ Analyst pipeline (Memory tab) - tokens aligned with play / wing UI ══ */
   .app-shell--play .analyst-logs {
       display: flex;
       flex-direction: column;

@@ -4,6 +4,7 @@ const ICONS = {
     ok: Icons.CheckCircle,
     err: Icons.AlertCircle,
     warn: Icons.AlertTriangle,
+    integrity: Icons.AlertTriangle,
     info: Icons.Info,
 };
 

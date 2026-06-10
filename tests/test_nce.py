@@ -1,4 +1,4 @@
-"""
+﻿"""
 Unit tests for the Narrative Context Engine (Lane A).
 
 Run: python -m unittest tests.test_nce
@@ -201,7 +201,7 @@ class TestEngineEndToEnd(unittest.TestCase):
         )
         self.assertTrue(first.next_active)
 
-        # Next turn, no keyword present — decay should prune it out.
+        # Next turn, no keyword present - decay should prune it out.
         second = engine.run_turn(
             history=["Player: I sit quietly."],
             scene="",

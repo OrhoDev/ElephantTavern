@@ -1,4 +1,4 @@
-import { useState, useLayoutEffect, useRef, useEffect, useCallback } from 'react';
+﻿import { useState, useLayoutEffect, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 
 const HOVER_CLOSE_MS = 200;
@@ -67,7 +67,7 @@ export default function CharacterHoverTip({ character, children, className = '',
     }
 
     const st = character.state?.stats || {};
-    const conds = [...(character.state?.conditions || [])].slice(0, 4).join(', ') || '—';
+    const conds = [...(character.state?.conditions || [])].slice(0, 4).join(', ') || '-';
 
     const popover =
         open &&
@@ -89,13 +89,13 @@ export default function CharacterHoverTip({ character, children, className = '',
                 <div className="gp-row">
                     <span className="gp-k">HP</span>
                     <span className="gp-v">
-                        {st.hp ?? '—'} / {st.max_hp ?? '—'}
+                        {st.hp ?? '-'} / {st.max_hp ?? '-'}
                     </span>
                 </div>
                 <div className="gp-row">
                     <span className="gp-k">Resource</span>
                     <span className="gp-v">
-                        {st.energy ?? st.ce ?? '—'} / {st.max_energy ?? st.max_ce ?? '—'}
+                        {st.energy ?? st.ce ?? '-'} / {st.max_energy ?? st.max_ce ?? '-'}
                     </span>
                 </div>
                 <div className="gp-row gp-conds">

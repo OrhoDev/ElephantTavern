@@ -1,4 +1,4 @@
-import json
+﻿import json
 import re
 import uuid
 from functools import lru_cache
@@ -164,12 +164,12 @@ You MUST respond using this exact XML schema and no additional wrapper text:
 <analysis>
 - Intent: (what the player aimed to do)
 - Abilities/techniques involved: (none, or names from context only)
-- NPC beat plan: (who does or says what — must follow <resolved_npc_actions> when present)
+- NPC beat plan: (who does or says what - must follow <resolved_npc_actions> when present)
 </analysis>
 
 <narration>
 Write only scene results and NPC reactions according to active protocol. Never put words in the player character's mouth; they already spoke in <user_action>.
-Props and weapons must match each NPC's **Inventory** and **Appearance** in <active_entities> — if <history> mentions gear that contradicts them, ignore the history and follow Inventory + Appearance.
+Props and weapons must match each NPC's **Inventory** and **Appearance** in <active_entities> - if <history> mentions gear that contradicts them, ignore the history and follow Inventory + Appearance.
 </narration>
 </output_contract>"""
 
@@ -581,7 +581,7 @@ def import_session(session_data):
 
 
 def record_narration_feedback(world: str, sentiment: str, user_input: str, narration: str, note: str = "") -> int:
-    """Persist /good or /bad preference (not model training — prompt steering only)."""
+    """Persist /good or /bad preference (not model training - prompt steering only)."""
     return add_narration_feedback(world, sentiment, user_input, narration, note)
 
 
@@ -598,7 +598,7 @@ def _format_world_field_value(val) -> str:
 
 
 def _world_fields_prompt_lines(character: dict, context: dict) -> list:
-    """Inject character_schema values — setting identity (lore layer), not combat mechanics."""
+    """Inject character_schema values - setting identity (lore layer), not combat mechanics."""
     sm = context.get("state_manager")
     if sm is None:
         return []
@@ -689,7 +689,7 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
     example_block_pruned = ""
     if example_full:
         example_block_full = (
-            "\n**Example dialogue (voice reference — do not copy verbatim):**\n"
+            "\n**Example dialogue (voice reference - do not copy verbatim):**\n"
             f"{example_full}\n"
         )
     if not use_full_example:
@@ -870,7 +870,7 @@ def _build_scene_social_map(context: dict) -> str:
                 bits.append(f"{en} (declared enemy)")
             elif pc and not character_matches_user_token(char, ut):
                 if _names_match_fuzzy(en, str(pc.get("name") or "")):
-                    bits.append(f"{pc.get('name')} (declared enemy — player)")
+                    bits.append(f"{pc.get('name')} (declared enemy - player)")
 
         if pc and not character_matches_user_token(char, ut):
             pc_name = str(pc.get("name") or "Player")
@@ -886,7 +886,7 @@ def _build_scene_social_map(context: dict) -> str:
             lines.append(f"- {cname}: " + "; ".join(deduped))
 
     if not lines:
-        return "No established relationships in scene data — infer hostility from psychology, goals, and world lore."
+        return "No established relationships in scene data - infer hostility from psychology, goals, and world lore."
     return "\n".join(lines)
 
 
@@ -1044,7 +1044,7 @@ The following entities exist in the database and can be summoned using [SYS_COMM
 {spawnables_text}
 
 [RELATIONSHIP INSTRUCTIONS]
-- OBEY <social_map> and each NPC's **Enemies** / **Psychology**. Marked enemies stay hostile (wary, contemptuous, combative) — not polite small talk.
+- OBEY <social_map> and each NPC's **Enemies** / **Psychology**. Marked enemies stay hostile (wary, contemptuous, combative) - not polite small talk.
 - Do not treat the player ({user_cn}) as a friend unless <social_map> or psychology explicitly supports it.
 - Do not attack allies/family/friends unless Goals/Psychology demand betrayal.
 - CHECK COMBAT STATE: If any character has taken damage or used energy, the scene is in COMBAT. NPCs must act tactically.
@@ -1225,7 +1225,7 @@ _SUPPRESSED_ATTR_PREFIXES = frozenset({"profile", "legacy", "world", "procedural
 def _build_deterministic_state_block(context) -> str:
     """Bulk-fetch active character attributes from the DB for the prompt state block."""
     if bool(context.get("memory_isolated")):
-        return "Isolated session — no shared state graph."
+        return "Isolated session - no shared state graph."
     chars = context.get("characters") or []
     session_id = context.get("memory_session_id")
     te = context.get("token_economy") or {}
@@ -1301,7 +1301,7 @@ def _build_deterministic_state_block(context) -> str:
 def _build_active_relations_block(context) -> str:
     """Fetch active relationships from the DB."""
     if bool(context.get("memory_isolated")):
-        return "Isolated session — no shared relations."
+        return "Isolated session - no shared relations."
     session_id = context.get("memory_session_id")
     rels = get_active_relations(session_id)
     if not rels:
@@ -1613,12 +1613,12 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         dnames = ", ".join(str(c.get("name") or "?") for c in defeated)
         defeated_block = (
             f"<defeated_npcs>\n"
-            f"DOWN — must NOT speak or take voluntary actions: {dnames}\n"
+            f"DOWN - must NOT speak or take voluntary actions: {dnames}\n"
             f"</defeated_npcs>\n\n"
         )
     all_npc_down = bool(defeated) and not eligible
     critical_directive = (
-        "CRITICAL: Every NPC is DEFEATED this turn. Write NO NPC dialogue and NO voluntary NPC actions — only injury, silence, environment, or the player's consequences.\n"
+        "CRITICAL: Every NPC is DEFEATED this turn. Write NO NPC dialogue and NO voluntary NPC actions - only injury, silence, environment, or the player's consequences.\n"
         if all_npc_down
         else ""
     )
@@ -1666,7 +1666,7 @@ user_character={user_cn}
     systems = context.get("systems") or {}
     if _use_dramatic_protocol(context):
         style_hint = (
-            "Kinetic beats in prose: felt force, speed, and cursed-energy flavor — no SI units or "
+            "Kinetic beats in prose: felt force, speed, and cursed-energy flavor - no SI units or "
             "SOUND/IMPACT placeholders. Mechanics are disabled; resolve action dramatically, not statistically."
         )
     elif systems.get("techniques", True) is False and systems.get("inventory", True) is False:
@@ -1745,13 +1745,13 @@ rp_style={rp_style}
 ALLOWED TO ACT/SPEAK: {npc_string}
 FORBIDDEN TO ACT/SPEAK: {user_cn}
 
-{critical_directive}1. NPC lines must respond to the player's actual words in <user_action>, <scene_social_map>, and each NPC's psychology/goals — not generic interchangeable banter. Enemies stay in character (hostile, guarded, or lethal as appropriate).
+{critical_directive}1. NPC lines must respond to the player's actual words in <user_action>, <scene_social_map>, and each NPC's psychology/goals - not generic interchangeable banter. Enemies stay in character (hostile, guarded, or lethal as appropriate).
 2. Plan NPC beats under 'NPC beat plan' in <analysis>; execute in <narration>. If <resolved_npc_actions> is present, follow it for who says/does what.
 3. **Gear lock:** Use only props listed in each NPC's **Inventory** and **Appearance** (and innate techniques). Do not invent carried items; do not copy mistaken props from <history> if they contradict Inventory or Appearance.
 4. If damage is 0, DO NOT output a /damage command.
-5. Follow CONTRAST_RULES in style_constraints — physical evidence over abstract clichés.
+5. Follow CONTRAST_RULES in style_constraints - physical evidence over abstract clichés.
 6. Style intent: {style_hint}
-7. In <narration>, "..." is dialogue; plain prose is everything else — no *asterisk* action wrappers (see <message_format>).
+7. In <narration>, "..." is dialogue; plain prose is everything else - no *asterisk* action wrappers (see <message_format>).
 8. {length_hint}
 {kinetic_directive}
 Start immediately with <analysis>.

@@ -1,4 +1,4 @@
-import json
+﻿import json
 import re
 import sys
 import os
@@ -165,7 +165,7 @@ def _build_referee_world_context(state, scene, user_input, budget_chars: int = 8
             # Fall through to baseline on any compile/runtime issue.
             pass
 
-    # Baseline fallback — first two world-rule sections, each clamped so the
+    # Baseline fallback - first two world-rule sections, each clamped so the
     # whole JSON stays under the budget.
     if not getattr(state, "world_rules", None):
         return "{}"
@@ -182,7 +182,7 @@ def _build_referee_world_context(state, scene, user_input, budget_chars: int = 8
     return json.dumps(selected, sort_keys=True)
 
 
-# Back-compat alias — older imports still reference _build_validation_rules.
+# Back-compat alias - older imports still reference _build_validation_rules.
 _build_validation_rules = _build_referee_world_context
 
 
@@ -425,7 +425,7 @@ def handle_command(cmd_input, context, turn_events=None):
             if turn_events is not None:
                 turn_events.append({
                     "type": "system",
-                    "text": "No narration to save — play a normal turn first, then /good.",
+                    "text": "No narration to save - play a normal turn first, then /good.",
                 })
         else:
             record_narration_feedback(world, "good", ui, nar, rest)
@@ -443,7 +443,7 @@ def handle_command(cmd_input, context, turn_events=None):
             if turn_events is not None:
                 turn_events.append({
                     "type": "system",
-                    "text": "No narration to flag — play a normal turn first, then /bad.",
+                    "text": "No narration to flag - play a normal turn first, then /bad.",
                 })
         else:
             record_narration_feedback(world, "bad", ui, nar, rest)
@@ -646,7 +646,7 @@ def handle_command(cmd_input, context, turn_events=None):
         if turn_events is not None:
             turn_events.append({
                 "type": "system",
-                "text": f"Weather set to {label or '—'}." if label else "Weather cleared.",
+                "text": f"Weather set to {label or '-'}." if label else "Weather cleared.",
             })
     elif command == "/chapter":
         try:

@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useRef, useState } from 'react';
 import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import InteractiveItem from '../components/ui/InteractiveItem';
 import NarrativeSeed from './components/NarrativeSeed';
 import SchemaEditor from './components/SchemaEditor';
 import LoreSectionsEditor, { loreSectionsFromWorldRules } from './components/LoreSectionsEditor';
-import WorldSimulationPanel, { simulationFromConfig, configPatchFromSimulation } from './components/WorldSimulationPanel';
+import WorldSimulationPanel, { WorldLoreLayersPanel, simulationFromConfig, configPatchFromSimulation } from './components/WorldSimulationPanel';
 import JsonPasteImport from './components/JsonPasteImport';
 import ArchitectPendingPanel from './components/ArchitectPendingPanel';
 import StudioBanner from './components/StudioBanner';
+import StudioPanelGroup from './components/StudioPanelGroup';
 import {
     applyWorldDraftToSimulation,
     isConfigJson,
@@ -26,7 +27,7 @@ import EntityCombobox from '../components/ui/EntityCombobox';
 import CoverUpload from './components/CoverUpload';
 import CustomSelect from '../components/ui/CustomSelect';
 import { Icons } from '../components/ui/Icons';
-import { EtRow, EtRowItem, EtRowList, EtRowTag } from '../components/ui/EtRow';
+import { EtRow, EtRowItem, EtRowLine, EtRowList } from '../components/ui/EtRow';
 import LibraryRulesSection from '../components/library/LibraryRulesSection';
 import { useNotifications } from '../context/NotificationContext';
 
@@ -92,8 +93,6 @@ export default function WorldEditor({
     const [pendingWorldDraft, setPendingWorldDraft] = useState(null);
     const [techniqueSuggest, setTechniqueSuggest] = useState([]);
     const [itemSuggest, setItemSuggest] = useState([]);
-    const [techniqueChecked, setTechniqueChecked] = useState(() => new Set());
-    const [itemChecked, setItemChecked] = useState(() => new Set());
     const [applyArchitectBusy, setApplyArchitectBusy] = useState(false);
     const [schemaSuggest, setSchemaSuggest] = useState([]);
     const [schemaBanner, setSchemaBanner] = useState('');
@@ -125,14 +124,6 @@ export default function WorldEditor({
     useEffect(() => {
         loreRef.current = lore;
     }, [lore]);
-
-    useEffect(() => {
-        setTechniqueChecked(new Set(techniqueSuggest.map((_, i) => i)));
-    }, [techniqueSuggest]);
-
-    useEffect(() => {
-        setItemChecked(new Set(itemSuggest.map((_, i) => i)));
-    }, [itemSuggest]);
 
     useEffect(() => {
         if (!focusTechniquesToken) return;
@@ -307,7 +298,7 @@ export default function WorldEditor({
             + itemSuggest.length;
         if (pendingCount > 0) {
             notify?.(
-                `World saved. ${pendingCount} Architect suggestion(s) still pending — accept or dismiss each when ready.`,
+                `World saved, ${pendingCount} Architect suggestion(s) still pending, accept or dismiss each when ready`,
                 'info',
             );
         } else {
@@ -632,27 +623,7 @@ export default function WorldEditor({
                 notify?.(`Provisioned ${techCount} technique(s) and ${itemCount} item(s).`, 'success');
             }
         }
-        if (techCount) techniquesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        if (itemCount) itemsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         return { ok: techCount + itemCount > 0, data };
-    };
-
-    const toggleTechniqueChecked = (index) => {
-        setTechniqueChecked((prev) => {
-            const next = new Set(prev);
-            if (next.has(index)) next.delete(index);
-            else next.add(index);
-            return next;
-        });
-    };
-
-    const toggleItemChecked = (index) => {
-        setItemChecked((prev) => {
-            const next = new Set(prev);
-            if (next.has(index)) next.delete(index);
-            else next.add(index);
-            return next;
-        });
     };
 
     const acceptArchitectTechnique = async (suggestion, index) => {
@@ -661,14 +632,6 @@ export default function WorldEditor({
             const { ok } = await provisionAssets({ techniques: [suggestion] });
             if (ok) {
                 setTechniqueSuggest((rows) => rows.filter((_, j) => j !== index));
-                setTechniqueChecked((prev) => {
-                    const next = new Set();
-                    for (const i of prev) {
-                        if (i < index) next.add(i);
-                        else if (i > index) next.add(i - 1);
-                    }
-                    return next;
-                });
             }
         } finally {
             setApplyArchitectBusy(false);
@@ -676,15 +639,13 @@ export default function WorldEditor({
     };
 
     const acceptAllArchitectTechniques = async () => {
-        const selected = techniqueSuggest.filter((_, i) => techniqueChecked.has(i));
-        if (!selected.length) return;
+        if (!techniqueSuggest.length) return;
         setApplyArchitectBusy(true);
         try {
-            const { ok, data } = await provisionAssets({ techniques: selected, silent: true });
+            const { ok, data } = await provisionAssets({ techniques: techniqueSuggest, silent: true });
             if (ok) {
                 const createdNames = new Set((data?.created_techniques || []).map((t) => String(t.name || '').toLowerCase()));
                 setTechniqueSuggest((rows) => rows.filter((t) => !createdNames.has(String(t.name || '').toLowerCase())));
-                setTechniqueChecked(new Set());
                 const count = (data?.created_techniques || []).length;
                 if (count) notify?.(`Provisioned ${count} technique(s).`, 'success');
             }
@@ -699,14 +660,6 @@ export default function WorldEditor({
             const { ok } = await provisionAssets({ items: [suggestion] });
             if (ok) {
                 setItemSuggest((rows) => rows.filter((_, j) => j !== index));
-                setItemChecked((prev) => {
-                    const next = new Set();
-                    for (const i of prev) {
-                        if (i < index) next.add(i);
-                        else if (i > index) next.add(i - 1);
-                    }
-                    return next;
-                });
             }
         } finally {
             setApplyArchitectBusy(false);
@@ -714,15 +667,13 @@ export default function WorldEditor({
     };
 
     const acceptAllArchitectItems = async () => {
-        const selected = itemSuggest.filter((_, i) => itemChecked.has(i));
-        if (!selected.length) return;
+        if (!itemSuggest.length) return;
         setApplyArchitectBusy(true);
         try {
-            const { ok, data } = await provisionAssets({ items: selected, silent: true });
+            const { ok, data } = await provisionAssets({ items: itemSuggest, silent: true });
             if (ok) {
                 const createdNames = new Set((data?.created_items || []).map((t) => String(t.name || '').toLowerCase()));
                 setItemSuggest((rows) => rows.filter((t) => !createdNames.has(String(t.name || '').toLowerCase())));
-                setItemChecked(new Set());
                 const count = (data?.created_items || []).length;
                 if (count) notify?.(`Provisioned ${count} item(s).`, 'success');
             }
@@ -934,7 +885,7 @@ export default function WorldEditor({
             setSchemaRows(normalizeCharacterSchemaRows(parsed.character_schema));
         }
         onDirtyChange?.(true);
-        notify?.('Config loaded into the form — click Save world when ready.', 'success');
+        notify?.('Config loaded into the form, click Save world when ready', 'success');
     };
 
     const handleImportLore = (parsed) => {
@@ -956,7 +907,7 @@ export default function WorldEditor({
         }
         setLoreSections(rows);
         onDirtyChange?.(true);
-        notify?.('Lore sections loaded — click Save world when ready.', 'success');
+        notify?.('Lore sections loaded, click Save world when ready', 'success');
     };
 
     const saveWorldJson = async () => {
@@ -1013,26 +964,28 @@ export default function WorldEditor({
                     }}
                     onRunArchitect={runArchitect}
                     architectBusy={architectBusy}
-                    placeholder="Paste your entire world premise — wiki dump, notes, or prose…"
-                />
-                {worldId ? (
-                    <div className="et-studio-json-imports et-studio-json-imports--under-architect">
-                        <div className="et-studio-json-imports__row">
-                            <JsonPasteImport
-                                label="Import config.json"
-                                placeholder={'{\n  "world_name": "My World",\n  "system_directive": "..."\n}'}
-                                applyLabel="Load into form"
-                                onApply={handleImportConfig}
-                            />
-                            <JsonPasteImport
-                                label="Import world.json"
-                                placeholder={'{\n  "setting": "Your premise...",\n  "factions": "..."\n}'}
-                                applyLabel="Load lore sections"
-                                onApply={handleImportLore}
-                            />
+                    canRunArchitect={!!worldId}
+                    placeholder="Paste your entire world premise: wiki dump, notes, or prose..."
+                >
+                    {worldId ? (
+                        <div className="et-studio-json-imports et-studio-json-imports--under-architect">
+                            <div className="et-studio-json-imports__row">
+                                <JsonPasteImport
+                                    label="Import config.json"
+                                    placeholder={'{\n  "world_name": "My World",\n  "system_directive": "..."\n}'}
+                                    applyLabel="Load into form"
+                                    onApply={handleImportConfig}
+                                />
+                                <JsonPasteImport
+                                    label="Import world.json"
+                                    placeholder={'{\n  "setting": "Your premise...",\n  "factions": "..."\n}'}
+                                    applyLabel="Load lore sections"
+                                    onApply={handleImportLore}
+                                />
+                            </div>
                         </div>
-                    </div>
-                ) : null}
+                    ) : null}
+                </NarrativeSeed>
                 {worldId ? (
                     <ArchitectPendingPanel
                         worldDraft={pendingWorldDraft}
@@ -1040,10 +993,6 @@ export default function WorldEditor({
                         schemaSuggest={schemaSuggest}
                         techniqueSuggest={techniqueSuggest}
                         itemSuggest={itemSuggest}
-                        techniqueChecked={techniqueChecked}
-                        itemChecked={itemChecked}
-                        onToggleTechniqueChecked={toggleTechniqueChecked}
-                        onToggleItemChecked={toggleItemChecked}
                         formFilled
                         acceptBusy={applyArchitectBusy}
                         onAcceptSection={acceptArchitectSection}
@@ -1170,14 +1119,10 @@ export default function WorldEditor({
                                                             </GhostButton>
                                                         )}
                                                     >
-                                                        <span className="et-row__title">{t?.name || tid}</span>
-                                                        {(t?.tags || []).length ? (
-                                                            <div className="et-row__meta">
-                                                                {(t?.tags || []).map((tag) => (
-                                                                    <EtRowTag key={tag}>{tag}</EtRowTag>
-                                                                ))}
-                                                            </div>
-                                                        ) : null}
+                                                        <EtRowLine
+                                                            title={t?.name || tid}
+                                                            trail={(t?.tags || []).length ? (t.tags).join(', ') : null}
+                                                        />
                                                     </EtRow>
                                                 </EtRowItem>
                                             );
@@ -1223,12 +1168,10 @@ export default function WorldEditor({
                                                             </GhostButton>
                                                         )}
                                                     >
-                                                        <span className="et-row__title">{it?.name || iid}</span>
-                                                        {it?.slot ? (
-                                                            <div className="et-row__meta">
-                                                                <EtRowTag>{it.slot}</EtRowTag>
-                                                            </div>
-                                                        ) : null}
+                                                        <EtRowLine
+                                                            title={it?.name || iid}
+                                                            trail={it?.slot || null}
+                                                        />
                                                     </EtRow>
                                                 </EtRowItem>
                                             );
@@ -1274,15 +1217,11 @@ export default function WorldEditor({
                         </section>
                         <section className="et-studio-section et-studio-section--schema">
                                 {!lore ? (
-                                    <p className="et-studio-muted et-studio-field__hint">Enable <strong>Lore layer</strong> on the right for schema fields to appear in play.</p>
+                                    <p className="et-studio-muted et-studio-field__hint">Enable Lore layer in the right panel before schema fields show up in play</p>
                                 ) : null}
                                 {schemaBanner ? <StudioBanner variant="warn">{schemaBanner}</StudioBanner> : null}
                                 <p className="et-studio-muted et-studio-field__hint">
-                                    Field definitions live here; values per character are in each character&apos;s
-                                    {' '}
-                                    <strong>World fields</strong>
-                                    {' '}
-                                    section.
+                                    Define fields for this world here, each character gets values under World fields
                                 </p>
                                 <SchemaEditor rows={schemaRows} onChange={(r) => { setSchemaRows(r); onDirtyChange?.(true); }} />
                                 <PrimaryButton type="button" className="et-studio-btn" onClick={saveSchema}>
@@ -1297,54 +1236,52 @@ export default function WorldEditor({
                     <h2 className="et-studio-h2">World</h2>
                     {!isNewWorld ? (
                         <div className="et-studio-editor__head-actions">
-                            {worldId ? (
-                                <>
-                                    <GhostButton
-                                        type="button"
-                                        className={`et-studio-btn et-studio-btn--sm et-studio-json-toggle ${jsonMode ? 'active' : ''}`}
-                                        onClick={jsonMode ? () => setJsonMode(false) : enterWorldJson}
-                                        title={jsonMode ? 'Switch to form view' : 'Edit lore as raw JSON'}
-                                    >
-                                        {jsonMode ? 'Form' : 'JSON'}
-                                    </GhostButton>
-                                    <GhostButton
-                                        type="button"
-                                        className="et-studio-btn et-studio-btn--sm"
-                                        disabled={lintBusy}
-                                        onClick={() => void runLint(false)}
-                                        title="Run integrity checks"
-                                    >
-                                        {lintBusy ? 'Lint…' : 'Lint'}
-                                    </GhostButton>
-                                    <GhostButton
-                                        type="button"
-                                        className="et-studio-btn et-studio-btn--sm"
-                                        disabled={exportBusy}
-                                        onClick={() => void handleExportWorld()}
-                                    >
-                                        {exportBusy ? 'Export…' : 'Export .etw'}
-                                    </GhostButton>
-                                    <GhostButton
-                                        type="button"
-                                        className="et-studio-btn et-studio-btn--sm"
-                                        disabled={importBusy}
-                                        onClick={() => importFileRef.current?.click()}
-                                    >
-                                        {importBusy ? 'Import…' : 'Import .etw'}
-                                    </GhostButton>
-                                    <input
-                                        ref={importFileRef}
-                                        type="file"
-                                        accept=".etw,application/zip"
-                                        className="et-studio-hidden-input"
-                                        onChange={(e) => {
-                                            const f = e.target.files?.[0];
-                                            if (f) void handleImportWorldFile(f);
-                                        }}
-                                    />
-                                </>
-                            ) : null}
                             <div className="et-studio-editor__head-primary-actions">
+                                {worldId ? (
+                                    <>
+                                        <GhostButton
+                                            type="button"
+                                            className="et-studio-btn et-studio-btn--sm"
+                                            disabled={lintBusy}
+                                            onClick={() => void runLint(false)}
+                                        >
+                                            {lintBusy ? 'Linting…' : 'Lint'}
+                                        </GhostButton>
+                                        <GhostButton
+                                            type="button"
+                                            className="et-studio-btn et-studio-btn--sm"
+                                            onClick={() => (jsonMode ? setJsonMode(false) : enterWorldJson())}
+                                        >
+                                            {jsonMode ? 'Form' : 'JSON'}
+                                        </GhostButton>
+                                        <GhostButton
+                                            type="button"
+                                            className="et-studio-btn et-studio-btn--sm"
+                                            disabled={exportBusy}
+                                            onClick={() => void handleExportWorld()}
+                                        >
+                                            {exportBusy ? 'Exporting…' : 'Export'}
+                                        </GhostButton>
+                                        <GhostButton
+                                            type="button"
+                                            className="et-studio-btn et-studio-btn--sm"
+                                            disabled={importBusy}
+                                            onClick={() => importFileRef.current?.click()}
+                                        >
+                                            {importBusy ? 'Importing…' : 'Import'}
+                                        </GhostButton>
+                                    </>
+                                ) : null}
+                                <input
+                                    ref={importFileRef}
+                                    type="file"
+                                    accept=".etw,application/zip"
+                                    className="et-studio-hidden-input"
+                                    onChange={(e) => {
+                                        const f = e.target.files?.[0];
+                                        if (f) void handleImportWorldFile(f);
+                                    }}
+                                />
                                 <PrimaryButton
                                     type="button"
                                     className="et-studio-btn et-studio-btn--primary"
@@ -1374,18 +1311,12 @@ export default function WorldEditor({
                 </div>
                 {architectErr ? <StudioBanner variant="err">{architectErr}</StudioBanner> : null}
                 {lintIssues.some((i) => i.severity === 'error') ? (
-                    <StudioBanner variant="warn">
+                    <StudioBanner variant="integrity">
                         {lintIssues.filter((i) => i.severity === 'error').length}
                         {' '}
-                        integrity issue(s) — check character cards or run Lint for details.
+                        integrity issue(s), check the character list or run Lint
                     </StudioBanner>
                 ) : null}
-                {architectBusy ? (
-                    <p className="et-studio-architect-hint">
-                        <span className="et-studio-dot" /> Architect running…
-                    </p>
-                ) : null}
-
                 {jsonMode && !isNewWorld ? (
                     <div className="et-studio-json-editor">
                         {jsonErr ? <StudioBanner variant="err">{jsonErr}</StudioBanner> : null}
@@ -1395,106 +1326,84 @@ export default function WorldEditor({
                             onChange={(e) => { setJsonText(e.target.value); setJsonErr(''); }}
                             rows={28}
                             spellCheck={false}
-                            placeholder={'{\n  "setting": "Your world premise...",\n  "factions": "1. Group A — ...\\n2. Group B — ..."\n}'}
+                            placeholder={'{\n  "setting": "Your world premise...",\n  "factions": "1. Group A - ...\\n2. Group B - ..."\n}'}
                         />
                     </div>
                 ) : (
                 <>
-                {isNewWorld ? (
-                    <label className="et-studio-field">
-                        <span className="et-studio-field__l">World id</span>
-                        <span className="et-studio-field__hint">e.g. my_story</span>
-                        <input
-                            type="text"
-                            className="et-studio-input"
-                            placeholder="my_world"
-                            value={worldSlugDraft}
-                            onChange={(e) => setWorldSlugDraft(e.target.value)}
-                            autoComplete="off"
-                            spellCheck={false}
-                        />
-                        {normalizeWorldSlug(worldSlugDraft) ? (
-                            <span className="et-studio-field__hint">
-                                Saved as <code className="font-mono">{normalizeWorldSlug(worldSlugDraft)}</code>
-                            </span>
+                <StudioPanelGroup title="World identity" flush>
+                        {isNewWorld ? (
+                            <label className="et-studio-field">
+                                <span className="et-studio-field__l">World id</span>
+                                <span className="et-studio-field__hint">e.g. my_story</span>
+                                <input
+                                    type="text"
+                                    className="et-studio-input"
+                                    placeholder="my_world"
+                                    value={worldSlugDraft}
+                                    onChange={(e) => setWorldSlugDraft(e.target.value)}
+                                    autoComplete="off"
+                                    spellCheck={false}
+                                />
+                                {normalizeWorldSlug(worldSlugDraft) ? (
+                                    <span className="et-studio-field__hint">
+                                        Saved as <code className="font-mono">{normalizeWorldSlug(worldSlugDraft)}</code>
+                                    </span>
+                                ) : null}
+                            </label>
                         ) : null}
-                    </label>
-                ) : null}
 
-                <CoverUpload apiBase={apiBase} worldId={worldId} coverUrl={coverImage} onCoverSaved={(url) => setCoverImage(url)} />
+                        <CoverUpload apiBase={apiBase} worldId={worldId} coverUrl={coverImage} onCoverSaved={(url) => setCoverImage(url)} />
 
-                <label className="et-studio-field">
-                    <span className="et-studio-field__l">Display name</span>
-                    <input
-                        type="text"
-                        className="et-studio-input"
-                        placeholder={isNewWorld ? normalizeWorldSlug(worldSlugDraft) || 'My world' : undefined}
-                        value={displayName}
-                        onChange={(e) => {
-                            setDisplayName(e.target.value);
-                            onDirtyChange?.(true);
-                        }}
-                        autoComplete="off"
-                    />
-                </label>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">Display name</span>
+                            <input
+                                type="text"
+                                className="et-studio-input"
+                                placeholder={isNewWorld ? normalizeWorldSlug(worldSlugDraft) || 'My world' : undefined}
+                                value={displayName}
+                                onChange={(e) => {
+                                    setDisplayName(e.target.value);
+                                    onDirtyChange?.(true);
+                                }}
+                                autoComplete="off"
+                            />
+                        </label>
+                </StudioPanelGroup>
                 {worldId ? (
                     <>
-                <section className="et-studio-section">
-                    <h3 className="et-studio-h3">Hard rules</h3>
+                <WorldLoreLayersPanel
+                    sim={simulation}
+                    onChange={(next) => { setSimulation(next); onDirtyChange?.(true); }}
+                    showMechanics={mechanics}
+                    showLore={lore}
+                    onMechanicsChange={(v) => {
+                        setMechanics(v);
+                        pushConfig(v, lore);
+                    }}
+                    onLoreChange={(v) => {
+                        setLore(v);
+                        pushConfig(mechanics, v);
+                    }}
+                />
+                <StudioPanelGroup title="Hard rules" defaultOpen={false}>
                     <LibraryRulesSection
                         apiBase={apiBase}
                         title="World rules"
                         scope="world"
                         scopeKey={worldId}
                     />
-                </section>
+                </StudioPanelGroup>
                 <WorldSimulationPanel
                     sim={simulation}
                     onChange={(next) => { setSimulation(next); onDirtyChange?.(true); }}
                     showMechanics={mechanics}
-                    showLore={lore}
+                    introMessage={introMessage}
+                    onIntroMessageChange={(v) => {
+                        setIntroMessage(v);
+                        onDirtyChange?.(true);
+                    }}
                 />
-
-                <label className="et-studio-field">
-                    <span className="et-studio-field__l">Intro message</span>
-                    <textarea
-                        className="et-studio-textarea"
-                        rows={3}
-                        placeholder="Opening line when a session starts (not a lore section)."
-                        value={introMessage}
-                        onChange={(e) => {
-                            setIntroMessage(e.target.value);
-                            onDirtyChange?.(true);
-                        }}
-                    />
-                </label>
-
-                <div className="et-studio-toggles">
-                    <label className="et-studio-check">
-                        <input
-                            type="checkbox"
-                            checked={mechanics}
-                            onChange={(e) => {
-                                const v = e.target.checked;
-                                setMechanics(v);
-                                pushConfig(v, lore);
-                            }}
-                        />
-                        Mechanics layer
-                    </label>
-                    <label className="et-studio-check">
-                        <input
-                            type="checkbox"
-                            checked={lore}
-                            onChange={(e) => {
-                                const v = e.target.checked;
-                                setLore(v);
-                                pushConfig(mechanics, v);
-                            }}
-                        />
-                        Lore layer
-                    </label>
-                </div>
 
                 {lore ? (
                     <LoreSectionsEditor
@@ -1506,7 +1415,7 @@ export default function WorldEditor({
                         <div className="et-studio-danger-zone">
                             <GhostButton
                                 type="button"
-                                className="et-studio-btn et-studio-btn--danger"
+                                className="et-studio-btn et-studio-btn--danger et-btn--danger"
                                 onClick={() => void handleDeleteWorld()}
                             >
                                 Delete world

@@ -1,5 +1,5 @@
-"""
-OpenAI provider — thin wrapper around the OpenAI Chat Completions API.
+﻿"""
+OpenAI provider - thin wrapper around the OpenAI Chat Completions API.
 Returns the same 4-tuple (content, prompt_tokens, completion_tokens, status)
 as engine_groq and engine_local so all callers are uniform.
 """

@@ -1,5 +1,5 @@
-"""
-Lane R — off-scene entity blurbs on mention (lexical/FTS primary, optional semantic fallback).
+﻿"""
+Lane R - off-scene entity blurbs on mention (lexical/FTS primary, optional semantic fallback).
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ def _character_blurb(data: dict) -> str:
 def _technique_blurb(title: str, desc: str) -> str:
     first = (desc or "").split("\n", 1)[0].strip()
     body = first or title
-    return _trim(f"{title} — {body}" if body != title else title, 100)
+    return _trim(f"{title} - {body}" if body != title else title, 100)
 
 
 def _location_blurb(key: str, value: Any) -> str:
@@ -46,7 +46,7 @@ def _location_blurb(key: str, value: Any) -> str:
         snippet = _trim(value, 200)
     else:
         snippet = _trim(str(value), 200)
-    return _trim(f"{title} — {snippet}", 220) if snippet else title
+    return _trim(f"{title} - {snippet}", 220) if snippet else title
 
 
 class ReferencedEntityIndex:
@@ -251,7 +251,7 @@ def _lexical_match(scan: str, index: ReferencedEntityIndex, scene_chars: list) -
         seen.add(key)
         line = ent["blurb"]
         if ent["kind"] == "character":
-            line = f"{ent['names'][0]} — {line} (not in scene; reference only)"
+            line = f"{ent['names'][0]} - {line} (not in scene; reference only)"
             line += _relationship_bridge(ent["names"][0], scene_chars)
         hits.append(
             {
@@ -325,7 +325,7 @@ def _semantic_hits(
     for score, ent in ranked[:max_hits]:
         line = ent["blurb"]
         if ent["kind"] == "character":
-            line = f"{ent['names'][0]} — {line} (not in scene; reference only)"
+            line = f"{ent['names'][0]} - {line} (not in scene; reference only)"
             line += _relationship_bridge(ent["names"][0], scene_chars)
         hits.append(
             {

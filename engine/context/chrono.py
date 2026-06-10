@@ -1,4 +1,4 @@
-from typing import Dict
+﻿from typing import Dict
 
 
 _TIME_HINT_TOKENS = {
@@ -72,7 +72,7 @@ def chrono_prompt_block(context, user_input: str, npc_decisions: str) -> str:
     dow = _DOW_NAMES[(start_weekday + day - 1) % 7]
     salient = should_surface_time(user_input, npc_decisions, "")
     extra = (
-        "This turn is time-sensitive — reflect the clock in prose when it matters."
+        "This turn is time-sensitive - reflect the clock in prose when it matters."
         if salient
         else "Use this clock for continuity; mention time only when it naturally matters."
     )

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+﻿import { useCallback, useEffect, useState } from 'react';
 import GhostButton from './ui/GhostButton';
 import PrimaryButton from './ui/PrimaryButton';
 
@@ -457,7 +457,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult }) {
                                         }}
                                         title={row.set || isUrl ? 'Click to edit' : 'Click to set'}
                                     >
-                                        {row.set || isUrl ? (row.preview || '—') : 'not configured'}
+                                        {row.set || isUrl ? (row.preview || '-') : 'not configured'}
                                     </button>
                                 )}
                             </span>
@@ -465,7 +465,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult }) {
                                 {isEditing ? (
                                     <>
                                         <GhostButton
-                                            className="et-ms-keys-action"
+                                            className="et-ms-keys-action et-btn--primary"
                                             onClick={() => {
                                                 if (draft.trim()) handleSaveKey(keyName, draft);
                                             }}
@@ -593,7 +593,7 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) 
             >
                 <span className="et-ms-task-label">{TASK_LABELS[task] || task}</span>
                 <span className="et-ms-task-model">
-                    {primary.model || '—'}
+                    {primary.model || '-'}
                     <span
                         className={providerBadgeClass}
                         title={providerTip}

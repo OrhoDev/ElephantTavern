@@ -1,4 +1,4 @@
-"""
+﻿"""
 Waterfall token budget for `build_prompt`.
 
 The prompt is allocated in tiers: fixed scaffolding (Tier 1) is non-negotiable,
@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, asdict
 from typing import Any, Dict, Iterable
 
 # ---------------------------------------------------------------------------
-# Accurate token estimation — tiktoken when available, char-count fallback.
+# Accurate token estimation - tiktoken when available, char-count fallback.
 # ---------------------------------------------------------------------------
 try:
     import tiktoken as _tiktoken
@@ -165,7 +165,7 @@ def reallocate_unused(
 ) -> WaterfallBudget:
     """
     Donate unused share between NCE and memory. `favor` controls which lane
-    gets the leftovers when both are partially filled — defaults to NCE because
+    gets the leftovers when both are partially filled - defaults to NCE because
     canon lore is always relevant whereas session memory often saturates fast.
     """
     nce_used = max(0, int(nce_used))

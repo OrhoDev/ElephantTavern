@@ -1,5 +1,5 @@
-"""
-Universe Manager — persistent cross-session world state.
+﻿"""
+Universe Manager - persistent cross-session world state.
 
 Stores global facts that survive individual session boundaries:
   - Which characters are alive/dead

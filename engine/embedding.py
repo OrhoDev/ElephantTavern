@@ -1,7 +1,7 @@
-"""
+﻿"""
 Pluggable text embeddings: Ollama, OpenAI, Gemini, or auto (first available).
 
-All callers should use embed_text() / probe_embedder() — never block the turn pipeline.
+All callers should use embed_text() / probe_embedder() - never block the turn pipeline.
 """
 
 from __future__ import annotations

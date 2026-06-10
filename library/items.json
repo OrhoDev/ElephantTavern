@@ -142,5 +142,41 @@
     "used_by": [
       "archworld"
     ]
+  },
+  "subspace-messenger-bag-4": {
+    "id": "subspace-messenger-bag-4",
+    "name": "Subspace Messenger Bag",
+    "description": "A worn canvas bag that connects to the Subspace Highway, allowing the user to store massive objects in a tiny space.",
+    "prompt_blurb": "A shoulder bag housing a portal for infinite, weightless storage.",
+    "tags": [
+      "utility",
+      "storage"
+    ],
+    "slot": "shoulder",
+    "effects": "Infinite inventory storage; no encumbrance.",
+    "attributes": {},
+    "stackable": false,
+    "default_qty": 1,
+    "used_by": [
+      "larpland"
+    ]
+  },
+  "mithril-skateboard-2": {
+    "id": "mithril-skateboard-2",
+    "name": "Mithril Skateboard",
+    "description": "A sleek, glowing board that never breaks, perfect for grinding down infinite staircases.",
+    "prompt_blurb": "An indestructible skateboard forged from fantasy metal.",
+    "tags": [
+      "mobility",
+      "defense"
+    ],
+    "slot": "vehicle",
+    "effects": "Passive defense bonus against melee attacks to feet; infinite durability.",
+    "attributes": {},
+    "stackable": false,
+    "default_qty": 1,
+    "used_by": [
+      "larpland"
+    ]
   }
 }

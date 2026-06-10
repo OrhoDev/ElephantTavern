@@ -1,4 +1,4 @@
-"""Unit tests for studio world analyst coercion (no live LLM)."""
+﻿"""Unit tests for studio world analyst coercion (no live LLM)."""
 
 from engine.studio_analyst import (
     PRESET_LORE_SECTION_KEYS,
@@ -92,7 +92,7 @@ def test_run_world_analyst_uses_seed_fallback_when_llm_unparseable(monkeypatch):
 SCOTT_PILGRIM_MOCK_JSON = {
     "world_draft": {
         "suggested_world_name": "Toronto Arcade",
-        "intro_message": "Welcome to Toronto — where indie rock and boss fights share the same slushy streets.",
+        "intro_message": "Welcome to Toronto - where indie rock and boss fights share the same slushy streets.",
         "system_directive": "Simulate video-game-logic combat with visible stats, non-lethal defeats, coin drops, and emotional power-ups.",
         "narrator_style": "Snappy, comic-book kinetic with arcade SFX and dry humor.",
         "forbidden_words": ["magic", "mana", "spellcasting"],

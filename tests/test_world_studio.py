@@ -1,4 +1,4 @@
-"""World Studio settings and lore section helpers."""
+﻿"""World Studio settings and lore section helpers."""
 
 from engine.studio.world_authoring import merge_world_lore_sections, normalize_character_schema
 
@@ -27,7 +27,7 @@ def test_merge_world_lore_sections_writes_plain_prose(tmp_path, monkeypatch):
     merge_world_lore_sections(
         "demo",
         {
-            "factions": "1. Sex Bob-omb — indie band.\n2. League of Evil Exes — syndicate.",
+            "factions": "1. Sex Bob-omb - indie band.\n2. League of Evil Exes - syndicate.",
             "setting": "Mid-2000s Toronto.",
         },
         intro_message="Snow falls on slushy streets.",

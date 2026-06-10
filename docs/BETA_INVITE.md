@@ -1,4 +1,4 @@
-# ElephantTavern — beta invite kit
+﻿# ElephantTavern - beta invite kit
 
 Use these templates for closed beta outreach. Tweak tone for your audience; keep the ask consistent.
 
@@ -7,7 +7,7 @@ Use these templates for closed beta outreach. Tweak tone for your audience; keep
 ## Short Discord post
 
 ```
-🐘 **ElephantTavern** — looking for beta testers
+🐘 **ElephantTavern** - looking for beta testers
 
 RP engine where **state lives in Python**, not in the model. HP, inventory, techniques, and rules are database rows the narrator can't rewrite.
 
@@ -31,12 +31,12 @@ Docs: see `docs/USER_GUIDE.md` in the repo.
 
 ## Reddit post (r/SillyTavern or r/LocalLLaMA)
 
-**Title:** `[Beta] ElephantTavern — deterministic RP state + SillyTavern card import (local/Groq)`
+**Title:** `[Beta] ElephantTavern - deterministic RP state + SillyTavern card import (local/Groq)`
 
 **Body:**
 
 ```
-I'm building **ElephantTavern**, a narration engine where simulation state is authoritative — HP, inventory, techniques, and world rules live in structured data and SQLite, not in whatever the LLM remembers this turn.
+I'm building **ElephantTavern**, a narration engine where simulation state is authoritative - HP, inventory, techniques, and world rules live in structured data and SQLite, not in whatever the LLM remembers this turn.
 
 **Why it might interest ST users**
 - Import SillyTavern character cards (PNG/JSON) and start a private one-on-one chat immediately
@@ -89,7 +89,7 @@ Reply or DM if you want access. Happy to walk through setup on Discord.
 - **Setup:** developer-style install (`python`, `npm`, `.env`); no graphical installer yet.
 - **Name / repo:** product is **ElephantTavern**; GitHub repo may still be `OrhoRPEngine`.
 - **Extensions:** no plugin system before public launch; extensibility is world packs + card import.
-- **Bundled content:** sample worlds ship with the repo; quality varies — testers should try import path first.
+- **Bundled content:** sample worlds ship with the repo; quality varies - testers should try import path first.
 - **API keys:** Groq free tier works for testing; local Ollama avoids cloud keys but needs disk/RAM.
 - **Multiplayer:** single-player sessions only.
 - **Mobile:** desktop browser only for now.

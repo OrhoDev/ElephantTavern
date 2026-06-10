@@ -1,4 +1,4 @@
-"""Unit checks for ElephantTavern character import helpers."""
+﻿"""Unit checks for ElephantTavern character import helpers."""
 
 import pytest
 
@@ -44,7 +44,7 @@ def test_extract_png_rejects_random_bytes():
 
 def test_extract_png_reads_minimal_placeholder(monkeypatch):
     """
-    Monkeypatch PNG reader — real card tests need a fixture file; structural check only.
+    Monkeypatch PNG reader - real card tests need a fixture file; structural check only.
     """
     monkeypatch.setattr(
         "engine.studio.studio_character_import.read_character_card_png",
@@ -66,7 +66,7 @@ def _patch_worlds_dir(monkeypatch, worlds_root):
 
 
 def test_import_world_scaffold_creates_imported(tmp_path, monkeypatch):
-    """Welcome-flow imports target worlds/imported/ — scaffold on first use."""
+    """Welcome-flow imports target worlds/imported/ - scaffold on first use."""
     worlds = tmp_path / "worlds"
     _patch_worlds_dir(monkeypatch, worlds)
     from engine.card_ingestor import _ensure_world_scaffold

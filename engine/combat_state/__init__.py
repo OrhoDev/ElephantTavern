@@ -1,4 +1,4 @@
-"""Combat vitals helpers — incapacitation sync and narrator-facing stat lines."""
+﻿"""Combat vitals helpers - incapacitation sync and narrator-facing stat lines."""
 from __future__ import annotations
 
 import re
@@ -81,7 +81,7 @@ def format_vitals_line(character: dict, context: Optional[dict] = None) -> str:
     lines: List[str] = []
     if parts:
         defeated = is_defeated(character)
-        suffix = " — DEFEATED" if defeated else ""
+        suffix = " - DEFEATED" if defeated else ""
         lines.append(f"**Vitals:** {', '.join(parts)}{suffix}")
     if conditions:
         lines.append(f"**Conditions:** {', '.join(conditions)}")
@@ -171,7 +171,7 @@ def build_combat_status_block(context: dict, characters: Optional[List[dict]] = 
             )
         if not bits:
             continue
-        tag = " [DEFEATED — cannot act or speak]" if is_defeated(c) else ""
+        tag = " [DEFEATED - cannot act or speak]" if is_defeated(c) else ""
         rows.append(f"- {name}{tag}: " + "; ".join(bits))
 
     if not rows:

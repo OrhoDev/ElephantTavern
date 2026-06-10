@@ -1,6 +1,6 @@
-# ElephantTavern — Technical Systems Guide
+﻿# ElephantTavern - Technical Systems Guide
 
-Deep reference for debugging and extending ElephantTavern. **Code is truth** — June 2026 audit.
+Deep reference for debugging and extending ElephantTavern. **Code is truth** - June 2026 audit.
 
 ---
 
@@ -35,22 +35,22 @@ POST /api/turn { user_input, stream? }
 
 ---
 
-## 2. Turn pipeline — complete reference
+## 2. Turn pipeline - complete reference
 
 ### Stage order
 | # | Stage | Skippable | Notes |
 |---|-------|-----------|-------|
-| 0 | Preflight slash commands | — | Early exit panels |
-| 1 | Combat math | — | Technique costs |
+| 0 | Preflight slash commands | - | Early exit panels |
+| 1 | Combat math | - | Technique costs |
 | 2 | Referee (`hard_rules`) | `systems.rules_validation` off or no rules | INVALID_RULE blocks |
 | 3 | Intent (NPC JSON) | No NPCs or `npc_intent` off | |
-| 4 | Sync math | — | `push_state_to_db` before narration |
+| 4 | Sync math | - | `push_state_to_db` before narration |
 | 5 | Narrator | Never | Main LLM call |
 | 6 | Post-turn sync | Analyst skippable | Extract, commit, agendas |
 
 ### Skip predicates (representative)
 - **Referee:** no active rules → skip
-- **Intent:** `_should_skip_intent` — no scene NPCs
+- **Intent:** `_should_skip_intent` - no scene NPCs
 - **Analyst:** classifier confidence, `systems.analyst` off, fast-path dialogue
 
 ### Diagnostic keys (per stage)
@@ -67,10 +67,10 @@ Kernel laws, message format, protocols from `engine/prompts/library.yaml`.
 Manifest → `[1] STATIC WORLD STATE` → `[2] DYNAMIC ENTITY STATE` → `[3] ACTIVE RELATIONS` → `<active_entities>` → Lane R → `<logic_constraints>` (techniques) → `<memory_context>` → `<recall_context>` → `<immediate_lore>` → `<session_snapshot>` → atmosphere → chrono → inventory → feedback → `<history>` → `<turn_frame>` → dialogue examples → directives.
 
 ### Character blocks
-`_char_to_narrator_block` — full vs pruned by `token_economy.always_pruned_character_profiles`.
+`_char_to_narrator_block` - full vs pruned by `token_economy.always_pruned_character_profiles`.
 
 ### Token economy presets
-Applied via `apply_token_budget` before assembly — trims history, RAG, dialogue, character fields.
+Applied via `apply_token_budget` before assembly - trims history, RAG, dialogue, character fields.
 
 ### Waterfall budgeting
 `prompt_budget.allocate()` **is called** in `build_prompt` when budget loads; failures set `waterfall=None` silently.
@@ -83,10 +83,10 @@ Applied via `apply_token_budget` before assembly — trims history, RAG, dialogu
 
 | Lane | Module | Prompt tag | Gating |
 |------|--------|------------|--------|
-| A — NCE | `engine/nce/` | `[1]` + `<immediate_lore>` | `nce.enabled`, activation keywords |
-| M — Techniques | `technique_retrieval.py` | `<logic_constraints>` | PC allowed techniques |
-| B — Memory | `memory_retrieval.py` | `<memory_context>` | session id, embeddings |
-| R — Referenced entities | `referenced_entities.py` | `<referenced_entities>` | deploy toggles |
+| A - NCE | `engine/nce/` | `[1]` + `<immediate_lore>` | `nce.enabled`, activation keywords |
+| M - Techniques | `technique_retrieval.py` | `<logic_constraints>` | PC allowed techniques |
+| B - Memory | `memory_retrieval.py` | `<memory_context>` | session id, embeddings |
+| R - Referenced entities | `referenced_entities.py` | `<referenced_entities>` | deploy toggles |
 | Dialogue | `dialogue_bank.py` | `<ensemble_examples>` | participants, tier |
 
 **Recall:** `<recall_context>` filled from `search_session_turns` when hits exist.
@@ -95,8 +95,8 @@ Applied via `apply_token_budget` before assembly — trims history, RAG, dialogu
 
 ## 5. LLM routing
 
-- Config: `engine/model_config.py` — defaults + SQLite overrides (`model_config` table).
-- Router: `engine/llm_router.py` — `ask_sync`, fallback chain, provider probe.
+- Config: `engine/model_config.py` - defaults + SQLite overrides (`model_config` table).
+- Router: `engine/llm_router.py` - `ask_sync`, fallback chain, provider probe.
 - Tasks: classifier, analyst, referee, intent, narrator, architect, summarizer, embedder.
 - **Classifier/summarizer Settings rows:** classifier runs inside analyst; summarizer unused.
 - **Ollama bug:** `engine_local.py` hardcodes `qwen2.5:7b`.
@@ -123,7 +123,7 @@ Classifier → extractor → validator → commit. Revert via `/api/memory/analy
 
 ## 7. Narration tiers and protocols
 
-Tier heuristic in `build_prompt` — combat vs downtime affects dialogue bank state and examples.
+Tier heuristic in `build_prompt` - combat vs downtime affects dialogue bank state and examples.
 
 ---
 
@@ -140,14 +140,14 @@ Tier heuristic in `build_prompt` — combat vs downtime affects dialogue bank st
 
 - Source: `world.json` sections.
 - Compile: Studio → `nce_index.json`.
-- Runtime: `NceEngine.run_turn` — activation, decay, graph expansion.
+- Runtime: `NceEngine.run_turn` - activation, decay, graph expansion.
 - **`nce_active`:** updated in context each turn; **not reliably persisted** across save/load.
 
 ---
 
 ## 10. Hard rules and referee
 
-`engine/hard_rules.py` — compose prompt, parse VALID / INVALID_RULE / CAUTION.
+`engine/hard_rules.py` - compose prompt, parse VALID / INVALID_RULE / CAUTION.
 
 ---
 
@@ -174,7 +174,7 @@ Sandbox world + target character fork + `memory_isolated`.
 
 | Layer | Location |
 |-------|----------|
-| API keys | `.env` — see `.env.example` |
+| API keys | `.env` - see `.env.example` |
 | Model routing | SQLite `model_config` |
 | Token budget | SQLite `model_config` task=`budget` |
 | Embeddings | SQLite task=`embedding` + world `rag` |
@@ -191,9 +191,9 @@ Sandbox world + target character fork + `memory_isolated`.
 **UI:** Play → Diagnostics drawer (`AnalystLogs.jsx`).
 
 **Debugging a bad turn:**
-1. Check `llm_stages` — which LLM calls ran?
-2. Check `prompt_blocks` sizes — what was injected?
-3. Check `systems` — toggles match Deploy?
+1. Check `llm_stages` - which LLM calls ran?
+2. Check `prompt_blocks` sizes - what was injected?
+3. Check `systems` - toggles match Deploy?
 4. Check API terminal for provider errors.
 5. Check `referenced_entities` / `memory_context` empty reasons.
 
@@ -202,7 +202,7 @@ Sandbox world + target character fork + `memory_isolated`.
 ## 15. Studio API reference
 
 Prefix: `/api/studio/`. Key endpoints:
-- `GET /world/{id}` — full world bundle
+- `GET /world/{id}` - full world bundle
 - `POST /world/save`, `/world/config`, `/world/schema`
 - `POST /character/save`, `/character/link`
 - `POST /portrait`, `GET /portrait`

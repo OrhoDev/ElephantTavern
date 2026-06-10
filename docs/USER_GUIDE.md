@@ -1,4 +1,4 @@
-# ElephantTavern User Guide
+﻿# ElephantTavern User Guide
 
 Complete guide for installing, playing, and authoring in ElephantTavern.  
 **Last updated:** June 2026 (post-remediation, Sprints 0–3).
@@ -16,13 +16,13 @@ Complete guide for installing, playing, and authoring in ElephantTavern.
 7. [Slash commands](#7-slash-commands-complete-with-examples)
 8. [Sessions: save, load, export](#8-sessions-save-load-export)
 9. [Settings & models](#9-settings--models)
-10. [Studio — overview](#10-studio--overview)
-11. [Studio — characters](#11-studio--characters)
-12. [Studio — personas](#12-studio--personas)
-13. [Studio — worlds](#13-studio--worlds)
-14. [Studio — techniques](#14-studio--techniques)
-15. [Studio — items](#15-studio--items)
-16. [Studio — music tracks](#16-studio--music-tracks)
+10. [Studio - overview](#10-studio--overview)
+11. [Studio - characters](#11-studio--characters)
+12. [Studio - personas](#12-studio--personas)
+13. [Studio - worlds](#13-studio--worlds)
+14. [Studio - techniques](#14-studio--techniques)
+15. [Studio - items](#15-studio--items)
+16. [Studio - music tracks](#16-studio--music-tracks)
 17. [Importing SillyTavern cards](#17-importing-sillytavern-cards)
 18. [Hard rules](#18-hard-rules)
 19. [How a turn works](#19-how-a-turn-works-step-by-step)
@@ -47,7 +47,7 @@ git clone https://github.com/OrhoDev/OrhoRPEngine.git
 cd OrhoRPEngine
 npm run setup
 cp .env.example .env
-# Edit .env — paste API keys and Ollama URL
+# Edit .env - paste API keys and Ollama URL
 npm start
 ```
 
@@ -63,7 +63,7 @@ This runs:
 
 1. Open `http://localhost:5173`.
 2. Go to **Settings** (gear icon).
-3. Paste API keys under **API keys** — stored in `.env` locally.
+3. Paste API keys under **API keys** - stored in `.env` locally.
 4. Click **Test** per provider (or **Test all**).
 5. Under **Embeddings**, choose provider and save. Use **Test embedding** to verify.
 6. Under **Model assignments**, confirm narrator, referee, intent, classifier, and analyst models.
@@ -77,7 +77,7 @@ This runs:
 
 **Data is law; the LLM is the camera.**
 
-- Character HP, inventory, techniques, and world rules live in **SQLite** and JSON — not in the model's imagination.
+- Character HP, inventory, techniques, and world rules live in **SQLite** and JSON - not in the model's imagination.
 - The **narrator** LLM writes prose; the **analyst** extracts facts afterward; slash commands apply math directly.
 - **Worlds** bundle lore, math, techniques, and links to library characters.
 - **Character DM** is a private 1:1 sandbox. `memory_isolated` blocks shared memory writes; lore can still accumulate in that session’s `world.json`.
@@ -86,10 +86,10 @@ This runs:
 
 ## 4. Home screen
 
-- **Shelf** — worlds and standalone characters.
-- **Deploy** — launch wizard (world play or Character DM).
-- **Sessions** — resume saved games.
-- **Studio** — edit library and worlds.
+- **Shelf** - worlds and standalone characters.
+- **Deploy** - launch wizard (world play or Character DM).
+- **Sessions** - resume saved games.
+- **Studio** - edit library and worlds.
 
 ---
 
@@ -103,18 +103,18 @@ This runs:
 ### Character DM
 1. Home → character card → **Chat**.
 2. Wizard sets persona; engine provisions `worlds/dm_<id>/` sandbox.
-3. **Start** — lore-only session. Global memory writes are blocked (`memory_isolated`); private lore accumulates in the sandbox only.
+3. **Start** - lore-only session. Global memory writes are blocked (`memory_isolated`); private lore accumulates in the sandbox only.
 
 ---
 
 ## 6. The play screen
 
-- **Chat input** — normal turns or slash commands. Type `/` for autocomplete, `?` or `/help` for the full command list with syntax.
-- **Streaming narration** — prose appears incrementally as the narrator generates. If streaming fails, the client falls back to a normal full-response turn.
-- **Diagnostics drawer** — pipeline stages, prompt blocks, systems toggles, and prompt-budget errors when allocation fails.
-- **Vitals / inventory panels** — runtime state.
-- **Timeline** — rewind, branch, regenerate, edit turns. Editing a specific turn patches **that** turn only.
-- **Manga view** — chapter-style layout. Chapter length follows **Session customization → Chapter turns** (or `/chapter N` during play).
+- **Chat input** - normal turns or slash commands. Type `/` for autocomplete, `?` or `/help` for the full command list with syntax.
+- **Streaming narration** - prose appears incrementally as the narrator generates. If streaming fails, the client falls back to a normal full-response turn.
+- **Diagnostics drawer** - pipeline stages, prompt blocks, systems toggles, and prompt-budget errors when allocation fails.
+- **Vitals / inventory panels** - runtime state.
+- **Timeline** - rewind, branch, regenerate, edit turns. Editing a specific turn patches **that** turn only.
+- **Manga view** - chapter-style layout. Chapter length follows **Session customization → Chapter turns** (or `/chapter N` during play).
 
 [Screenshot: play screen chrome]
 
@@ -151,7 +151,7 @@ Commands start with `/`. They skip LLM narration and return system panels.
 | `/weather` | `/weather rain` | Weather label |
 | `/chapter` | `/chapter 15` | Turns per chapter |
 
-**Not implemented:** `/status` (listed in older docs) — use **Diagnostics** instead.
+**Not implemented:** `/status` (listed in older docs) - use **Diagnostics** instead.
 
 **Edge cases:**
 - Character names with spaces: use quotes in `/give` and `/spawn`.
@@ -162,22 +162,22 @@ Commands start with `/`. They skip LLM narration and return system panels.
 
 ## 8. Sessions: save, load, export
 
-- **Autosave** — after each turn to SQLite (`save_sessions`). Manual save and park also refresh the session **chronicle** (summarized history memo).
-- **Park** — leave play without losing state.
-- **Load** — Home → Sessions → resume. Failures show a toast (e.g. API offline or corrupt session).
-- **Export** — downloads JSON via `/api/export/{id}`. Success and failure both surface as toasts.
-- **Import** — `/api/import` from exported file.
-- **Rewind / Branch** — timeline actions (destructive rewind truncates log).
+- **Autosave** - after each turn to SQLite (`save_sessions`). Manual save and park also refresh the session **chronicle** (summarized history memo).
+- **Park** - leave play without losing state.
+- **Load** - Home → Sessions → resume. Failures show a toast (e.g. API offline or corrupt session).
+- **Export** - downloads JSON via `/api/export/{id}`. Success and failure both surface as toasts.
+- **Import** - `/api/import` from exported file.
+- **Rewind / Branch** - timeline actions (destructive rewind truncates log).
 
 ---
 
 ## 9. Settings & models
 
-**API keys** — Anthropic, OpenAI, Groq, Gemini, Ollama URL. Use **Test** / **Test all** to verify connectivity.
+**API keys** - Anthropic, OpenAI, Groq, Gemini, Ollama URL. Use **Test** / **Test all** to verify connectivity.
 
-**Embeddings** — global default for memory search and semantic entity matching. Shows a reachability pill and **Test embedding** for a live probe. Per-world override: `worlds/<id>/config.json` → `rag.embedding_provider`.
+**Embeddings** - global default for memory search and semantic entity matching. Shows a reachability pill and **Test embedding** for a live probe. Per-world override: `worlds/<id>/config.json` → `rag.embedding_provider`.
 
-**Model assignments** — per-task provider chains:
+**Model assignments** - per-task provider chains:
 
 | Task | Role |
 |------|------|
@@ -191,13 +191,13 @@ Commands start with `/`. They skip LLM narration and return system panels.
 
 Embedder is configured in **Embeddings**, not model assignments.
 
-**Token budget** — history window, RAG caps, entity limits.
+**Token budget** - history window, RAG caps, entity limits.
 
 Restart API after code updates if new endpoints 404 (stale process on port 8000).
 
 ---
 
-## 10. Studio — overview
+## 10. Studio - overview
 
 Studio edits `library/` and `worlds/<id>/` JSON. Changes hot-reload into active sessions when flagged `studio_dirty` (reload from play menu).
 
@@ -207,7 +207,7 @@ Tabs: Characters, Personas, Worlds, Techniques, Items, Tracks.
 
 ---
 
-## 11. Studio — characters
+## 11. Studio - characters
 
 - One file per ID: `library/characters/<id>.json`
 - World links: `worlds/<w>/characters/<id>.json` stub `{"_link": true}` or full override
@@ -216,21 +216,21 @@ Tabs: Characters, Personas, Worlds, Techniques, Items, Tracks.
 
 ---
 
-## 12. Studio — personas
+## 12. Studio - personas
 
-Player-facing identity (`joh_persona`, etc.) — separate from NPC characters.
+Player-facing identity (`joh_persona`, etc.) - separate from NPC characters.
 
 ---
 
-## 13. Studio — worlds
+## 13. Studio - worlds
 
 World editor (no file editor required):
 
-- **Import JSON** — paste `config.json` or `world.json` blobs; loads into forms
-- **Simulation** — system directive, narrator style, forbidden words, terminology
-- **Combat math** / **Lore retrieval** — when mechanics / lore toggles are on
-- **Lore sections** — one topic per row (plain prose, not nested JSON)
-- **Intro message** — opening line at session start (separate from lore sections)
+- **Import JSON** - paste `config.json` or `world.json` blobs; loads into forms
+- **Simulation** - system directive, narrator style, forbidden words, terminology
+- **Combat math** / **Lore retrieval** - when mechanics / lore toggles are on
+- **Lore sections** - one topic per row (plain prose, not nested JSON)
+- **Intro message** - opening line at session start (separate from lore sections)
 - Link techniques, items, tracks, and cast from the library
 
 On disk: `config.json`, `world.json`, auto-built `nce_index.json`, optional cover/examples/dialogue JSONL.
@@ -239,19 +239,19 @@ Full walkthrough: [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md) (includes Sco
 
 ---
 
-## 14. Studio — techniques
+## 14. Studio - techniques
 
 Library: `library/techniques.json`. World patches: `worlds/<id>/techniques.json`. Grant via character `base_techniques`.
 
 ---
 
-## 15. Studio — items
+## 15. Studio - items
 
 Library: `library/items.json`. Link to worlds/characters. Inventory uses item IDs.
 
 ---
 
-## 16. Studio — music tracks
+## 16. Studio - music tracks
 
 `library/tracks/` and per-world `tracks/`. Link in world `config.json`.
 
@@ -259,27 +259,27 @@ Library: `library/items.json`. Link to worlds/characters. Inventory uses item ID
 
 ## 17. Importing SillyTavern cards
 
-- **PNG card** — Home/Studio import → `/api/import/card`
-- **JSON** — `/api/import/preview` then save
-- **Plain text** — Welcome flow `/api/import/plaintext`
+- **PNG card** - Home/Studio import → `/api/import/card`
+- **JSON** - `/api/import/preview` then save
+- **Plain text** - Welcome flow `/api/import/plaintext`
 
 ---
 
 ## 18. Hard rules
 
-Always-on constraints in rules DB — referee validates before narration. Distinct from lore (setting truth). Author in Studio rules panel or API.
+Always-on constraints in rules DB - referee validates before narration. Distinct from lore (setting truth). Author in Studio rules panel or API.
 
 ---
 
 ## 19. How a turn works (step by step)
 
-1. **Preflight** — slash command? → panels only (early exit).
-2. **Combat math** — technique costs, energy deduction.
-3. **Referee** — hard rules LLM check (skippable).
-4. **Intent** — NPC decisions JSON (skippable).
-5. **Sync math** — push HP/state to DB before narration (skipped in Character DM `memory_isolated` mode).
-6. **Narration** — `build_prompt` + narrator LLM (streamed to the UI when available).
-7. **Post-turn** — parse SYS_COMMANDs; analyst runs (classifier may skip low-value turns); episodic log + embeddings when memory is enabled and not isolated; panels returned.
+1. **Preflight** - slash command? → panels only (early exit).
+2. **Combat math** - technique costs, energy deduction.
+3. **Referee** - hard rules LLM check (skippable).
+4. **Intent** - NPC decisions JSON (skippable).
+5. **Sync math** - push HP/state to DB before narration (skipped in Character DM `memory_isolated` mode).
+6. **Narration** - `build_prompt` + narrator LLM (streamed to the UI when available).
+7. **Post-turn** - parse SYS_COMMANDs; analyst runs (classifier may skip low-value turns); episodic log + embeddings when memory is enabled and not isolated; panels returned.
 
 Open **Diagnostics** after a turn to see which stages ran, analyst skip reasons, and prompt-budget errors.
 
@@ -301,11 +301,11 @@ Open **Diagnostics** after a turn to see which stages ran, analyst skip reasons,
 
 Key fields (see `docs/TECHNICAL_GUIDE.md` for full reference):
 
-- `mechanics` / `lore` — gate technique vs schema injection
-- `system_math` — HP/energy stat names, tiers
-- `nce` — `enabled`, `scan_depth`, `decay_rate`, `max_token_budget`
-- `rag` — `embedding_provider`, `embedding_model` (overrides Settings)
-- `techniques` / `items` / `tracks` — ID lists linking library
+- `mechanics` / `lore` - gate technique vs schema injection
+- `system_math` - HP/energy stat names, tiers
+- `nce` - `enabled`, `scan_depth`, `decay_rate`, `max_token_budget`
+- `rag` - `embedding_provider`, `embedding_model` (overrides Settings)
+- `techniques` / `items` / `tracks` - ID lists linking library
 
 ---
 
@@ -318,8 +318,8 @@ Key fields (see `docs/TECHNICAL_GUIDE.md` for full reference):
 | Embeddings show **Unavailable** | Settings → Embeddings → check provider/key; click **Test embedding**; for Ollama ensure the daemon is running |
 | Ollama model ignored | Confirm the model in Settings → Model assignments for that task; Ollama uses your routed choice |
 | Session load/export failed | Toast explains the error; confirm API is running at `http://127.0.0.1:8000` |
-| Slash command returns panels but no narration | Expected — commands are deterministic, not LLM turns |
-| Character DM memory feels empty vs world play | By design — isolated sessions do not pollute shared episodic memory |
+| Slash command returns panels but no narration | Expected - commands are deterministic, not LLM turns |
+| Character DM memory feels empty vs world play | By design - isolated sessions do not pollute shared episodic memory |
 | Gemini 503 / rate limit | Retry or switch narrator fallback in Settings |
 | Analyst revert fails | Confirm API is reachable; revert uses the configured API base in dev and production |
 
@@ -329,15 +329,15 @@ Key fields (see `docs/TECHNICAL_GUIDE.md` for full reference):
 
 | Term | Meaning |
 |------|---------|
-| NCE | Narrative Context Engine — compiled lore FTS |
+| NCE | Narrative Context Engine - compiled lore FTS |
 | Lane M | Technique retrieval (BM25) |
 | Lane B | Episodic/session memory |
 | Lane R | Referenced entities (off-scene blurbs) |
 | Analyst | Post-turn fact extractor |
 | Referee | Pre-narration rules checker |
-| Character DM | 1:1 sandbox session (`memory_isolated` — no shared graph writes) |
+| Character DM | 1:1 sandbox session (`memory_isolated` - no shared graph writes) |
 | Chronicle | Summarized session history memo (updated on save/park) |
-| Classifier | Lightweight analyst gate — skips extraction on low-value turns |
+| Classifier | Lightweight analyst gate - skips extraction on low-value turns |
 
 ---
 

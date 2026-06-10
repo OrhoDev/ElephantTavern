@@ -1,4 +1,4 @@
-"""
+﻿"""
 Engine core: authoritative world/character state for ElephantTavern.
 
 Design wedge (vs. prose-only chat UIs): HP, CE, techniques, cooldowns, and world
@@ -76,12 +76,12 @@ class StateManager:
         self.examples = self._load_json("examples.json")
         self.config = self._load_json("config.json")
         self.universe = get_universe_state(world_name)
-        # Lane M — technique BM25 (canon lore is Lane A / NCE).
+        # Lane M - technique BM25 (canon lore is Lane A / NCE).
         self.retriever = TechniqueRetriever(self.techniques, self.config) if enable_retriever else None
         self.dialogue_bank = DialogueExchangeBank(self.world_path, self.characters, self.config)
         self._referenced_entity_index = None
 
-        # Lane A — NCE
+        # Lane A - NCE
         self.nce: NceEngine | None = None
         if enable_retriever:
             try:
@@ -134,7 +134,7 @@ class StateManager:
         """
         Legacy: append character card lorebooks (worlds/<id>/lorebooks/*.json)
         as extra `world_rules` sections. Kept for DB bootstrap and the
-        deterministic `_baseline_world_rules_text` fallback only — the narrator
+        deterministic `_baseline_world_rules_text` fallback only - the narrator
         and referee both go through `self.nce` (Lane A) for canon retrieval.
         """
         merged = dict(world_rules)

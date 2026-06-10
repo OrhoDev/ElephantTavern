@@ -1,4 +1,4 @@
-"""NCE data structures."""
+﻿"""NCE data structures."""
 
 from __future__ import annotations
 
@@ -81,9 +81,9 @@ class NceConfig:
 
 @dataclass
 class NceInjectionResult:
-    """Output of one NCE turn — ready for prompt assembly."""
+    """Output of one NCE turn - ready for prompt assembly."""
     world_block: str            # full gravity-split string for [1] STATIC WORLD STATE
-    immediate_block: str        # depth_0 — placed nearest to user action
+    immediate_block: str        # depth_0 - placed nearest to user action
     context_block: str          # depth_2
     background_block: str       # depth_4
     debug: Dict[str, Any]

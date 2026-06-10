@@ -1,4 +1,4 @@
-import json
+﻿import json
 from typing import Any, Callable, Dict, List, Tuple, Union, Literal, Optional
 from concurrent.futures import ThreadPoolExecutor
 from pydantic import BaseModel, Field, ValidationError
@@ -246,10 +246,10 @@ def run_extractor(message: str, relevant_db_state: str, ask_fn: Callable) -> Lis
 
     prompt = f"""Extract durable world-state deltas from this message.
 
-TYPE FIELD (critical): every change object MUST set "type" to exactly one of these lowercase literals — no other strings:
-- "attribute" — entity field updates (health, inventory, location, status)
-- "relation" — relationship edges between entities
-- "milestone" — irreversible story beats worth logging
+TYPE FIELD (critical): every change object MUST set "type" to exactly one of these lowercase literals - no other strings:
+- "attribute" - entity field updates (health, inventory, location, status)
+- "relation" - relationship edges between entities
+- "milestone" - irreversible story beats worth logging
 
 KEY NAMING RULES (follow strictly):
 - Physical status: status.condition (e.g. "unconscious"), status.form

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import GhostButton from '../components/ui/GhostButton';
-import { EtRow, EtRowItem, EtRowList, EtRowTag } from '../components/ui/EtRow';
+import PrimaryButton from '../components/ui/PrimaryButton';
+import { EtRow, EtRowItem, EtRowLine, EtRowList, EtRowTag } from '../components/ui/EtRow';
 import { Icons } from '../components/ui/Icons';
 
 export default function ItemLibrary({ apiBase, onOpenModal, onRefreshToken }) {
@@ -33,19 +34,20 @@ export default function ItemLibrary({ apiBase, onOpenModal, onRefreshToken }) {
         <div className="et-library-view">
             <div className="et-library-head">
                 <h2 className="et-studio-h2">Items</h2>
-                <GhostButton
+                <PrimaryButton
                     type="button"
                     className="et-studio-btn et-studio-btn--primary"
                     onClick={() => onOpenModal?.('item', null)}
                 >
                     New item
-                </GhostButton>
+                </PrimaryButton>
             </div>
             {items.length === 0 && <p className="et-studio-muted">None.</p>}
             <EtRowList>
                 {items.map((it) => (
                     <EtRowItem key={it.id}>
                         <EtRow
+                            size="sm"
                             clickable={deleteConfirm?.id !== it.id}
                             lead={it.image ? (
                                 <img src={`${base}${it.image}`} alt="" className="et-row__thumb" />
@@ -73,7 +75,7 @@ export default function ItemLibrary({ apiBase, onOpenModal, onRefreshToken }) {
                                     <div className="et-row__actions">
                                         <GhostButton
                                             type="button"
-                                            className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
+                                            className="et-studio-btn et-studio-btn--sm et-studio-btn--danger et-btn--danger"
                                             onClick={() => handleDelete(it.id, true)}
                                         >
                                             Force delete
@@ -88,20 +90,15 @@ export default function ItemLibrary({ apiBase, onOpenModal, onRefreshToken }) {
                                     </div>
                                 </div>
                             ) : (
-                                <>
-                                    <span className="et-row__title">{it.name}</span>
-                                    <div className="et-row__meta">
-                                        {it.slot ? <EtRowTag>{it.slot}</EtRowTag> : null}
-                                        {(it.tags || []).map((tag) => (
-                                            <EtRowTag key={tag}>{tag}</EtRowTag>
-                                        ))}
-                                        {(it.used_by || []).length > 0 ? (
-                                            <span className="et-row-used-by">
-                                                Linked: {it.used_by.length}
-                                            </span>
-                                        ) : null}
-                                    </div>
-                                </>
+                                <EtRowLine
+                                    title={it.name}
+                                    trail={(it.used_by || []).length > 0 ? `Linked: ${it.used_by.length}` : null}
+                                >
+                                    {it.slot ? <EtRowTag>{it.slot}</EtRowTag> : null}
+                                    {(it.tags || []).map((tag) => (
+                                        <EtRowTag key={tag}>{tag}</EtRowTag>
+                                    ))}
+                                </EtRowLine>
                             )}
                         </EtRow>
                     </EtRowItem>

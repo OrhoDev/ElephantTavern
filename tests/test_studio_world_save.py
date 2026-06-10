@@ -1,4 +1,4 @@
-"""Studio world save API — lore_sections body validation."""
+﻿"""Studio world save API - lore_sections body validation."""
 
 from __future__ import annotations
 

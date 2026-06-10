@@ -1,4 +1,4 @@
-  /* ══ HOME / LIBRARY (Observation deck + shelves) ═════════════════ */
+﻿  /* ══ HOME / LIBRARY (Observation deck + shelves) ═════════════════ */
 
   .app-shell--setup .et-home-wrap {
       align-items: stretch;
@@ -361,7 +361,7 @@
       color: rgba(255, 255, 255, 0.4) /* TODO: token */;
   }
 
-  /* Characters: world filter — dropdown scales with many worlds (see grouped rows below). */
+  /* Characters: world filter - dropdown scales with many worlds (see grouped rows below). */
   .et-home-shelf__filter-wrap {
       display: flex;
       align-items: center;
@@ -765,7 +765,7 @@
       isolation: isolate;
   }
 
-  /* Plain button — not .et-btn — so global hover/z-index rules never fight the modal. */
+  /* Plain button - not .et-btn - so global hover/z-index rules never fight the modal. */
   .et-home-deploy-backdrop {
       position: absolute;
       inset: 0;

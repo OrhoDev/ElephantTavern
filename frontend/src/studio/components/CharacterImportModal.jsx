@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
 import CustomSelect from '../../components/ui/CustomSelect';
@@ -183,11 +183,11 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
                             <div className="et-studio-import-preview">
                                 <div className="et-studio-import-preview__row">
                                     <span className="et-studio-import-meta">Name</span>
-                                    <span>{pv.name || '—'}</span>
+                                    <span>{pv.name || '-'}</span>
                                 </div>
                                 <div className="et-studio-import-preview__row">
                                     <span className="et-studio-import-meta">Format</span>
-                                    <span>{pv.spec || preview?.preview?.keys_preview?.spec || '—'}</span>
+                                    <span>{pv.spec || preview?.preview?.keys_preview?.spec || '-'}</span>
                                 </div>
                                 {pv.personality ? (
                                     <p className="et-studio-import-snippet">{String(pv.personality).slice(0, 280)}</p>

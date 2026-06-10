@@ -19,7 +19,7 @@ export default function SchemaEditor({ rows, onChange }) {
             <details className="et-studio-schema-example">
                 <summary className="et-studio-muted et-studio-schema-example__summary">Example</summary>
                 <p className="et-studio-muted et-studio-schema-example__steps">
-                    Enum + text fields; set per character after save.
+                    Enum and text fields work well, each character fills in values after you save
                 </p>
             </details>
             <div className="et-studio-nav-scroll et-studio-nav-scroll--in-pane">

@@ -1,7 +1,21 @@
 import GhostButton from '../../components/ui/GhostButton';
+import { EtRow, EtRowItem, EtRowList } from '../../components/ui/EtRow';
 import { Icons } from '../../components/ui/Icons';
+import StudioPanelGroup from './StudioPanelGroup';
 
 const DEFAULT_TIER = { name: 'Standard', triggers: [''], cost: 10, cooldown: 0 };
+
+export function formatForbiddenWords(words) {
+    if (!Array.isArray(words)) return '';
+    return words.map((w) => String(w).trim()).filter(Boolean).join(', ');
+}
+
+export function parseForbiddenWords(raw) {
+    return String(raw || '')
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+}
 
 export function simulationFromConfig(cfg) {
     const c = cfg || {};
@@ -11,7 +25,7 @@ export function simulationFromConfig(cfg) {
     return {
         systemDirective: c.system_directive || '',
         narratorStyle: c.narrator_style || '',
-        forbiddenWords: Array.isArray(c.forbidden_words) ? c.forbidden_words.join('\n') : '',
+        forbiddenWords: formatForbiddenWords(c.forbidden_words),
         terminology: {
             magic_system: term.magic_system || '',
             ultimate_move: term.ultimate_move || '',
@@ -43,10 +57,7 @@ export function configPatchFromSimulation(sim) {
     return {
         system_directive: sim.systemDirective || '',
         narrator_style: sim.narratorStyle || '',
-        forbidden_words: String(sim.forbiddenWords || '')
-            .split('\n')
-            .map((s) => s.trim())
-            .filter(Boolean),
+        forbidden_words: parseForbiddenWords(sim.forbiddenWords),
         terminology: {
             magic_system: sim.terminology?.magic_system || 'Abilities',
             ultimate_move: sim.terminology?.ultimate_move || 'Ultimate',
@@ -69,176 +80,38 @@ export function configPatchFromSimulation(sim) {
     };
 }
 
-export default function WorldSimulationPanel({ sim, onChange, showMechanics, showLore }) {
+export function WorldLoreLayersPanel({
+    sim,
+    onChange,
+    showMechanics,
+    showLore,
+    onMechanicsChange,
+    onLoreChange,
+}) {
     const set = (patch) => onChange({ ...sim, ...patch });
-    const setTerm = (key, val) => set({ terminology: { ...sim.terminology, [key]: val } });
-    const setTier = (i, patch) => {
-        const next = [...(sim.abilityTiers || [])];
-        next[i] = { ...next[i], ...patch };
-        set({ abilityTiers: next });
-    };
 
     return (
-        <>
-            <section className="et-studio-section">
-                <h3 className="et-studio-h3">Simulation</h3>
-                <label className="et-studio-field">
-                    <span className="et-studio-field__l">System directive</span>
-                    <textarea
-                        className="et-studio-textarea"
-                        rows={3}
-                        value={sim.systemDirective}
-                        placeholder="What this world simulates and what the engine must track."
-                        onChange={(e) => set({ systemDirective: e.target.value })}
+        <StudioPanelGroup title="Lore and Mechanics" defaultOpen={false}>
+            <div className="et-studio-toggles">
+                <label className="et-studio-check">
+                    <input
+                        type="checkbox"
+                        checked={!!showMechanics}
+                        onChange={(e) => onMechanicsChange?.(e.target.checked)}
                     />
+                    Mechanics layer
                 </label>
-                <label className="et-studio-field">
-                    <span className="et-studio-field__l">Narrator style</span>
-                    <textarea
-                        className="et-studio-textarea"
-                        rows={3}
-                        value={sim.narratorStyle}
-                        placeholder="Genre voice, pacing, comic-book SFX, etc."
-                        onChange={(e) => set({ narratorStyle: e.target.value })}
+                <label className="et-studio-check">
+                    <input
+                        type="checkbox"
+                        checked={!!showLore}
+                        onChange={(e) => onLoreChange?.(e.target.checked)}
                     />
+                    Lore layer
                 </label>
-                <label className="et-studio-field">
-                    <span className="et-studio-field__l">Forbidden words</span>
-                    <textarea
-                        className="et-studio-textarea"
-                        rows={3}
-                        value={sim.forbiddenWords}
-                        placeholder={'magic\nmana\nthe air shimmers'}
-                        onChange={(e) => set({ forbiddenWords: e.target.value })}
-                    />
-                    <span className="et-studio-field__hint">One phrase per line.</span>
-                </label>
-                <div className="et-studio-terminology-row">
-                    <label className="et-studio-field">
-                        <span className="et-studio-field__l">Magic label</span>
-                        <input className="et-studio-input" value={sim.terminology?.magic_system || ''} onChange={(e) => setTerm('magic_system', e.target.value)} />
-                    </label>
-                    <label className="et-studio-field">
-                        <span className="et-studio-field__l">Ultimate label</span>
-                        <input className="et-studio-input" value={sim.terminology?.ultimate_move || ''} onChange={(e) => setTerm('ultimate_move', e.target.value)} />
-                    </label>
-                    <label className="et-studio-field">
-                        <span className="et-studio-field__l">Energy label</span>
-                        <input className="et-studio-input" value={sim.terminology?.energy || ''} onChange={(e) => setTerm('energy', e.target.value)} />
-                    </label>
-                </div>
-            </section>
-
-            {showMechanics ? (
-                <section className="et-studio-section">
-                    <h3 className="et-studio-h3">Combat math</h3>
-                    <div className="et-studio-terminology-row">
-                        <label className="et-studio-field">
-                            <span className="et-studio-field__l">Health stat</span>
-                            <input className="et-studio-input" value={sim.healthStat} onChange={(e) => set({ healthStat: e.target.value })} />
-                        </label>
-                        <label className="et-studio-field">
-                            <span className="et-studio-field__l">Energy stat</span>
-                            <input className="et-studio-input" value={sim.energyStat} onChange={(e) => set({ energyStat: e.target.value })} />
-                        </label>
-                        <label className="et-studio-field">
-                            <span className="et-studio-field__l">Base max HP</span>
-                            <input className="et-studio-input et-studio-input--narrow" type="number" value={sim.baseMaxHealth} onChange={(e) => set({ baseMaxHealth: e.target.value })} />
-                        </label>
-                        <label className="et-studio-field">
-                            <span className="et-studio-field__l">Base max energy</span>
-                            <input className="et-studio-input et-studio-input--narrow" type="number" value={sim.baseMaxEnergy} onChange={(e) => set({ baseMaxEnergy: e.target.value })} />
-                        </label>
-                    </div>
-                    <p className="et-studio-muted et-studio-field__hint">
-                        Technique names are matched against <strong>triggers</strong> (first matching tier wins).
-                        <strong> Cost</strong> = energy stat deducted (e.g. 10 Willpower).
-                        <strong> CD</strong> = turns before reuse (e.g. 3) — not a tier index.
-                        Empty triggers = catch-all tier.
-                    </p>
-                    <div className="et-studio-tier-table-wrap">
-                        <table className="et-studio-tier-table" aria-label="Ability tiers">
-                            <thead>
-                                <tr>
-                                    <th scope="col">Tier name</th>
-                                    <th scope="col">Triggers (comma-separated)</th>
-                                    <th scope="col" title="Energy deducted per use">Cost</th>
-                                    <th scope="col" title="Turns before reuse">CD</th>
-                                    <th scope="col" className="et-studio-tier-table__actions-col" aria-label="Actions" />
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {(sim.abilityTiers || []).map((tier, i) => (
-                                    <tr key={i}>
-                                        <td>
-                                            <input
-                                                className="et-studio-input et-studio-tier-table__input"
-                                                aria-label={`Tier ${i + 1} name`}
-                                                placeholder="Basic Move"
-                                                value={tier.name || ''}
-                                                onChange={(e) => setTier(i, { name: e.target.value })}
-                                            />
-                                        </td>
-                                        <td>
-                                            <input
-                                                className="et-studio-input et-studio-tier-table__input"
-                                                aria-label={`Tier ${i + 1} triggers`}
-                                                placeholder="strike, block"
-                                                value={Array.isArray(tier.triggers) ? tier.triggers.join(', ') : ''}
-                                                onChange={(e) => setTier(i, { triggers: e.target.value.split(',').map((s) => s.trim()) })}
-                                            />
-                                        </td>
-                                        <td>
-                                            <input
-                                                className="et-studio-input et-studio-tier-table__input et-studio-tier-table__input--num"
-                                                aria-label={`Tier ${i + 1} cost`}
-                                                type="number"
-                                                min={0}
-                                                value={tier.cost ?? 0}
-                                                onChange={(e) => setTier(i, { cost: e.target.value })}
-                                            />
-                                        </td>
-                                        <td>
-                                            <input
-                                                className="et-studio-input et-studio-tier-table__input et-studio-tier-table__input--num"
-                                                aria-label={`Tier ${i + 1} cooldown`}
-                                                type="number"
-                                                min={0}
-                                                value={tier.cooldown ?? 0}
-                                                onChange={(e) => setTier(i, { cooldown: e.target.value })}
-                                            />
-                                        </td>
-                                        <td className="et-studio-tier-table__actions-col">
-                                            <GhostButton
-                                                type="button"
-                                                className="et-icon-action et-icon-action--remove et-studio-tier-table__remove"
-                                                onClick={() => set({ abilityTiers: (sim.abilityTiers || []).filter((_, j) => j !== i) })}
-                                                title="Remove tier"
-                                                aria-label={`Remove tier ${i + 1}`}
-                                            >
-                                                <Icons.Trash aria-hidden />
-                                            </GhostButton>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                    <GhostButton
-                        type="button"
-                        className="et-icon-action"
-                        onClick={() => set({ abilityTiers: [...(sim.abilityTiers || []), { ...DEFAULT_TIER }] })}
-                        title="Add tier"
-                        aria-label="Add tier"
-                    >
-                        <Icons.Plus aria-hidden />
-                    </GhostButton>
-                </section>
-            ) : null}
-
+            </div>
             {showLore ? (
-                <section className="et-studio-section">
-                    <h3 className="et-studio-h3">Lore retrieval (NCE)</h3>
+                <>
                     <label className="et-studio-check">
                         <input type="checkbox" checked={!!sim.nceEnabled} onChange={(e) => set({ nceEnabled: e.target.checked })} />
                         Enable lore retrieval
@@ -257,7 +130,185 @@ export default function WorldSimulationPanel({ sim, onChange, showMechanics, sho
                             <input className="et-studio-input et-studio-input--narrow" type="number" min={0} max={1} step={0.05} value={sim.nceDecay} onChange={(e) => set({ nceDecay: e.target.value })} />
                         </label>
                     </div>
-                </section>
+                </>
+            ) : null}
+        </StudioPanelGroup>
+    );
+}
+
+export default function WorldSimulationPanel({
+    sim,
+    onChange,
+    showMechanics,
+    introMessage = '',
+    onIntroMessageChange,
+}) {
+    const set = (patch) => onChange({ ...sim, ...patch });
+    const setTerm = (key, val) => set({ terminology: { ...sim.terminology, [key]: val } });
+    const setTier = (i, patch) => {
+        const next = [...(sim.abilityTiers || [])];
+        next[i] = { ...next[i], ...patch };
+        set({ abilityTiers: next });
+    };
+
+    return (
+        <>
+            <StudioPanelGroup title="Simulation">
+                <label className="et-studio-field">
+                    <span className="et-studio-field__l">System directive</span>
+                    <textarea
+                        className="et-studio-textarea"
+                        rows={3}
+                        value={sim.systemDirective}
+                        placeholder="Track HP, energy, cooldowns, domain rules..."
+                        onChange={(e) => set({ systemDirective: e.target.value })}
+                    />
+                </label>
+                <label className="et-studio-field">
+                    <span className="et-studio-field__l">Narrator style</span>
+                    <textarea
+                        className="et-studio-textarea"
+                        rows={3}
+                        value={sim.narratorStyle}
+                        placeholder="Tense third-person, clipped sentences, SFX in caps..."
+                        onChange={(e) => set({ narratorStyle: e.target.value })}
+                    />
+                </label>
+                {typeof onIntroMessageChange === 'function' ? (
+                    <label className="et-studio-field">
+                        <span className="et-studio-field__l">Opening line</span>
+                        <textarea
+                            className="et-studio-textarea"
+                            rows={3}
+                            placeholder="Rain hammers the rooftop as you step inside..."
+                            value={introMessage}
+                            onChange={(e) => onIntroMessageChange(e.target.value)}
+                        />
+                    </label>
+                ) : null}
+                <label className="et-studio-field">
+                    <span className="et-studio-field__l">Forbidden words</span>
+                    <input
+                        type="text"
+                        className="et-studio-input"
+                        value={sim.forbiddenWords}
+                        placeholder="magic, mana, the air shimmers"
+                        onChange={(e) => set({ forbiddenWords: e.target.value })}
+                    />
+                    <span className="et-studio-field__hint">Separate with commas</span>
+                </label>
+            </StudioPanelGroup>
+
+            {showMechanics ? (
+                <StudioPanelGroup title="Combat" defaultOpen={false}>
+                    <div className="et-studio-combat-fields">
+                        <div className="et-studio-combat-fields__row">
+                            <label className="et-studio-field">
+                                <span className="et-studio-field__l">Magic label</span>
+                                <input className="et-studio-input" value={sim.terminology?.magic_system || ''} onChange={(e) => setTerm('magic_system', e.target.value)} />
+                            </label>
+                            <label className="et-studio-field">
+                                <span className="et-studio-field__l">Ultimate label</span>
+                                <input className="et-studio-input" value={sim.terminology?.ultimate_move || ''} onChange={(e) => setTerm('ultimate_move', e.target.value)} />
+                            </label>
+                            <label className="et-studio-field">
+                                <span className="et-studio-field__l">Energy label</span>
+                                <input className="et-studio-input" value={sim.terminology?.energy || ''} onChange={(e) => setTerm('energy', e.target.value)} />
+                            </label>
+                        </div>
+                        <div className="et-studio-combat-fields__row">
+                            <label className="et-studio-field">
+                                <span className="et-studio-field__l">Health stat</span>
+                                <input className="et-studio-input" value={sim.healthStat} onChange={(e) => set({ healthStat: e.target.value })} />
+                            </label>
+                            <label className="et-studio-field">
+                                <span className="et-studio-field__l">Energy stat</span>
+                                <input className="et-studio-input" value={sim.energyStat} onChange={(e) => set({ energyStat: e.target.value })} />
+                            </label>
+                            <label className="et-studio-field">
+                                <span className="et-studio-field__l">Base max HP</span>
+                                <input className="et-studio-input et-studio-input--narrow" type="number" value={sim.baseMaxHealth} onChange={(e) => set({ baseMaxHealth: e.target.value })} />
+                            </label>
+                            <label className="et-studio-field">
+                                <span className="et-studio-field__l">Base max energy</span>
+                                <input className="et-studio-input et-studio-input--narrow" type="number" value={sim.baseMaxEnergy} onChange={(e) => set({ baseMaxEnergy: e.target.value })} />
+                            </label>
+                        </div>
+                    </div>
+                    <p className="et-studio-muted et-studio-field__hint">
+                        Technique names match trigger words, cost drains energy, CD is turns until reuse, empty triggers = catch-all tier
+                    </p>
+                    <div className="et-studio-tier-list">
+                        <div className="et-studio-tier-list__columns" aria-hidden>
+                            <span>Tier name</span>
+                            <span>Triggers</span>
+                            <span title="Energy deducted per use">Cost</span>
+                            <span title="Turns before reuse">CD</span>
+                        </div>
+                        <EtRowList>
+                            {(sim.abilityTiers || []).map((tier, i) => (
+                                <EtRowItem key={i}>
+                                    <EtRow
+                                        size="sm"
+                                        actions={(
+                                            <GhostButton
+                                                type="button"
+                                                className="et-icon-action et-icon-action--remove"
+                                                onClick={() => set({ abilityTiers: (sim.abilityTiers || []).filter((_, j) => j !== i) })}
+                                                title="Remove tier"
+                                                aria-label={`Remove tier ${i + 1}`}
+                                            >
+                                                <Icons.Trash aria-hidden />
+                                            </GhostButton>
+                                        )}
+                                    >
+                                        <div className="et-studio-tier-row__grid">
+                                            <input
+                                                className="et-studio-input et-studio-input--sm"
+                                                aria-label={`Tier ${i + 1} name`}
+                                                placeholder="Basic Move"
+                                                value={tier.name || ''}
+                                                onChange={(e) => setTier(i, { name: e.target.value })}
+                                            />
+                                            <input
+                                                className="et-studio-input et-studio-input--sm"
+                                                aria-label={`Tier ${i + 1} triggers`}
+                                                placeholder="strike, block"
+                                                value={Array.isArray(tier.triggers) ? tier.triggers.join(', ') : ''}
+                                                onChange={(e) => setTier(i, { triggers: e.target.value.split(',').map((s) => s.trim()) })}
+                                            />
+                                            <input
+                                                className="et-studio-input et-studio-input--sm et-studio-tier-row__num"
+                                                aria-label={`Tier ${i + 1} cost`}
+                                                type="number"
+                                                min={0}
+                                                value={tier.cost ?? 0}
+                                                onChange={(e) => setTier(i, { cost: e.target.value })}
+                                            />
+                                            <input
+                                                className="et-studio-input et-studio-input--sm et-studio-tier-row__num"
+                                                aria-label={`Tier ${i + 1} cooldown`}
+                                                type="number"
+                                                min={0}
+                                                value={tier.cooldown ?? 0}
+                                                onChange={(e) => setTier(i, { cooldown: e.target.value })}
+                                            />
+                                        </div>
+                                    </EtRow>
+                                </EtRowItem>
+                            ))}
+                        </EtRowList>
+                    </div>
+                    <GhostButton
+                        type="button"
+                        className="et-icon-action"
+                        onClick={() => set({ abilityTiers: [...(sim.abilityTiers || []), { ...DEFAULT_TIER }] })}
+                        title="Add tier"
+                        aria-label="Add tier"
+                    >
+                        <Icons.Plus aria-hidden />
+                    </GhostButton>
+                </StudioPanelGroup>
             ) : null}
         </>
     );

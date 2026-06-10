@@ -1,4 +1,4 @@
-"""
+﻿"""
 Studio character import: SillyTavern cards and plaintext seeds → library + world overrides.
 Uses save_studio_character (same persistence path as the character editor).
 """
@@ -39,7 +39,7 @@ def extract_chara_from_png(png_bytes: bytes) -> Optional[Dict[str, Any]]:
         return read_character_card_png(png_bytes)
     except CardParseError:
         pass
-    # Legacy: tEXt "chara" only (user spec) — covered by read_character_card_png for ccv3/chara + zTXt/iTXt
+    # Legacy: tEXt "chara" only (user spec) - covered by read_character_card_png for ccv3/chara + zTXt/iTXt
     pos = 8
     while pos < len(png_bytes):
         if pos + 8 > len(png_bytes):
@@ -95,7 +95,7 @@ def card_to_character(normalized: Dict[str, Any]) -> Dict[str, Any]:
     ex = normalized["example_dialogue"]
     if ex:
         speaking_style = (
-            "Derived from example dialogue — review and edit as needed. "
+            "Derived from example dialogue - review and edit as needed. "
             f"Sample: {ex[:200]}"
         )
     return {
@@ -122,7 +122,7 @@ def import_character_to_db(
     """
     Persist imported character via the Studio pipeline (filesystem library + optional world stub).
     `character_data` holds import lineage (source, notes). `studio_character` is the full sheet.
-    Optional memory entity id — best-effort; may be 0 if graph has no matching name yet.
+    Optional memory entity id - best-effort; may be 0 if graph has no matching name yet.
     """
     from engine.memory_store import get_entity_id_by_name, set_attribute
 
@@ -407,7 +407,7 @@ def import_from_plaintext_struct(
     base_techniques = _expand_list(data.get("base_techniques") or [])
 
     src = (
-        "Imported from plaintext (parse failed — review required)"
+        "Imported from plaintext (parse failed - review required)"
         if fallback_parse
         else "Imported from plaintext"
     )

@@ -1,5 +1,5 @@
-"""
-Narrative Context Engine (NCE) — Lane A canon lore retrieval and injection.
+﻿"""
+Narrative Context Engine (NCE) - Lane A canon lore retrieval and injection.
 
 Combines:
 - ST-style activation primitives (constant entries, primary key OR over scan buffer,

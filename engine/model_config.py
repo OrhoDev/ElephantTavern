@@ -1,5 +1,5 @@
-"""
-Model routing configuration — single source of truth for which provider/model
+﻿"""
+Model routing configuration - single source of truth for which provider/model
 handles each pipeline task.  DB rows override defaults; missing tasks fall through
 to DEFAULT_ROUTING.
 """
@@ -51,7 +51,7 @@ class FallbackChain:
 
 
 # ---------------------------------------------------------------------------
-# Default routing — users override via the settings UI (stored in engine.db)
+# Default routing - users override via the settings UI (stored in engine.db)
 # ---------------------------------------------------------------------------
 
 DEFAULT_ROUTING: dict[str, FallbackChain] = {
@@ -118,7 +118,7 @@ class TokenBudgetConfig:
     rag_min_score: float = 0.3
     inject_inactive_memos: bool = False
     max_active_entities: int = 5
-    # Waterfall budget — chars are used as a tokens*4 v1 proxy. The total cap
+    # Waterfall budget - chars are used as a tokens*4 v1 proxy. The total cap
     # bounds tier1+tier2+tier3 retriever output; remaining char share is split
     # between techniques, NCE, and session memory.
     prompt_total_max_chars: int = 12000
@@ -131,7 +131,7 @@ class TokenBudgetConfig:
 DEFAULT_BUDGET = TokenBudgetConfig()
 
 # ---------------------------------------------------------------------------
-# Embedding provider config (global default — worlds may override via config.json rag)
+# Embedding provider config (global default - worlds may override via config.json rag)
 # ---------------------------------------------------------------------------
 
 EMBEDDING_PROVIDERS = ("auto", "ollama", "openai", "gemini")
@@ -229,7 +229,7 @@ def save_embedding_config(embedding: EmbeddingConfig) -> None:
 
 
 # ---------------------------------------------------------------------------
-# DB loaders — lazy import to avoid circular deps at module level
+# DB loaders - lazy import to avoid circular deps at module level
 # ---------------------------------------------------------------------------
 
 def _get_db():

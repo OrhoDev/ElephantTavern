@@ -1,4 +1,4 @@
-"""
+﻿"""
 Hard user-defined rules: Referee prompt injection and verdict parsing.
 """
 
@@ -13,7 +13,7 @@ REF_VALIDATE_SYSTEM = """You are a pre-narration referee for a roleplay engine.
 
 You must enforce HARD RULES (if any appear in <hard_rules>) as absolute constraints: if the player's proposed action would violate any hard rule, block with INVALID_RULE (see output format below).
 
-Output format — respond with exactly ONE outcome (no preamble, no markdown):
+Output format - respond with exactly ONE outcome (no preamble, no markdown):
 
 1) If the action is allowed:
 VALID
@@ -25,20 +25,20 @@ MESSAGE: [one short line explaining to the player]
 
 3) If blocked due to forbidden abilities/mechanics or world_rules JSON contradiction (not a hard-rule line):
 INVALID_MECHANIC
-REASON: [one line — technique not listed, violates world_rules excerpt, impossible scene state, etc.]
+REASON: [one line - technique not listed, violates world_rules excerpt, impossible scene state, etc.]
 
 ALWAYS VALID for hard rules evaluation:
 - The player declares dialogue, movement, gestures, mundane social beats that do not break HARD RULES.
 
 Never mark VALID if a HARD RULE is clearly violated.
 
-Never mark INVALID because "the narrator must not voice the player" — that is narration policy, not your job here.
+Never mark INVALID because "the narrator must not voice the player" - that is narration policy, not your job here.
 
 Mechanical INVALID (INVALID_MECHANIC) only when:
 - They explicitly name or clearly use a technique/ability NOT listed in <available_abilities>, OR
 - The action flatly contradicts <world_rules> JSON or impossible physical state in <scene>.
 
-When HARD RULES and mechanics conflict, HARD RULES win — use INVALID_RULE."""
+When HARD RULES and mechanics conflict, HARD RULES win - use INVALID_RULE."""
 
 
 def compose_validate_prompt(
@@ -92,7 +92,7 @@ def _build_referee_rules_block(world_id: int | None, active_character_ids: List[
     if world_id is not None:
         world_rules = get_active_rules("world", world_id)
         if world_rules:
-            lines.append("WORLD RULES (absolute — cannot be violated under any circumstance):")
+            lines.append("WORLD RULES (absolute - cannot be violated under any circumstance):")
             for r in world_rules:
                 lines.append(f"  - {r['rule_text']}")
 

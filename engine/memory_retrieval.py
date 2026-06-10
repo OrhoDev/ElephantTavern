@@ -1,4 +1,4 @@
-"""
+﻿"""
 Retrieve typed memory for narrator prompt injection.
 Hybrid retrieval: BM25 (FTS5) + Semantic (sqlite-vec) + Graph (relations).
 """
@@ -15,7 +15,7 @@ from engine.memory_store import get_db_connection
 
 logger = logging.getLogger(__name__)
 
-# sqlite-vec — optional; degrades gracefully when Ollama / sqlite-vec unavailable
+# sqlite-vec - optional; degrades gracefully when Ollama / sqlite-vec unavailable
 try:
     import sqlite_vec as _sqlite_vec
     _SQLITE_VEC_AVAILABLE = True
@@ -117,7 +117,7 @@ def _embed_and_store_event(event_id: int, content: str, config: dict | None = No
     """
     Generate and store an embedding for a completed event.
     Must be called after the turn completes, in a background thread.
-    Failures are logged and silently swallowed — never propagated.
+    Failures are logged and silently swallowed - never propagated.
     """
     if not content or not content.strip():
         return

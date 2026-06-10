@@ -1,4 +1,4 @@
-def session_atmosphere_block(context) -> str:
+﻿def session_atmosphere_block(context) -> str:
     """Player-set weather / temperature labels from session customization."""
     sp = context.get("session_prefs") if isinstance(context.get("session_prefs"), dict) else {}
     weather = str(sp.get("weather") or "").strip()
@@ -21,9 +21,9 @@ def narration_length_hint(context) -> str:
     if pref not in {"brief", "normal", "vivid"}:
         pref = {"short": "brief", "medium": "normal", "long": "vivid"}.get(rl, "normal")
     return {
-        "brief": "Narration length: brief — about 2–4 tight sentences in <narration> unless the beat requires more.",
-        "normal": "Narration length: standard — one solid paragraph; do not ramble.",
-        "vivid": "Narration length: vivid — richer sensory detail and emotional texture; still close </narration> promptly.",
+        "brief": "Narration length: brief - about 2–4 tight sentences in <narration> unless the beat requires more.",
+        "normal": "Narration length: standard - one solid paragraph; do not ramble.",
+        "vivid": "Narration length: vivid - richer sensory detail and emotional texture; still close </narration> promptly.",
     }.get(pref, "Narration length: standard - one solid paragraph.")
 
 

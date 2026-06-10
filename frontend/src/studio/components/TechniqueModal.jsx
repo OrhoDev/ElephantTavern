@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
+import PrimaryButton from '../../components/ui/PrimaryButton';
 
 export default function TechniqueModal({ apiBase, existing, linkContext, onClose, onCreated }) {
     const base = apiBase.replace(/\/$/, '');
@@ -143,14 +144,14 @@ export default function TechniqueModal({ apiBase, existing, linkContext, onClose
                     <GhostButton type="button" className="et-studio-btn" onClick={onClose}>
                         Cancel
                     </GhostButton>
-                    <GhostButton
+                    <PrimaryButton
                         type="button"
                         className="et-studio-btn et-studio-btn--primary"
                         disabled={!name.trim() || busy}
                         onClick={submit}
                     >
                         {busy ? 'Saving…' : isEdit ? 'Save changes' : 'Create technique'}
-                    </GhostButton>
+                    </PrimaryButton>
                 </div>
             </div>
         </div>

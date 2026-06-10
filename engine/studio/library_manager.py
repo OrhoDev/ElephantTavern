@@ -1,4 +1,4 @@
-import copy
+﻿import copy
 import re
 import shutil
 from pathlib import Path
@@ -284,7 +284,7 @@ def link_character_to_world(world_id: str, char_id: str) -> Dict[str, Any]:
         raise KeyError(f"Character '{cid}' not found in library")
 
     if str(base.get("type") or "").strip().lower() == "persona":
-        raise ValueError("Personas are player shells — link NPC/character cards instead")
+        raise ValueError("Personas are player shells - link NPC/character cards instead")
 
     if cid in cs.list_world_character_ids(wid):
         mode = character_link_mode(wid, cid)

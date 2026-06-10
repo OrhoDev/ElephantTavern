@@ -1,4 +1,4 @@
-"""
+﻿"""
 Unified LLM router.  All pipeline stages call `ask()` with a task label;
 the router resolves the correct provider + model via the routing config,
 tries fallbacks on failure, and returns the same 4-tuple as individual providers:
@@ -41,7 +41,7 @@ def get_last_llm_route() -> Optional[dict[str, str]]:
 def _set_last_llm_route(provider: str, model: str) -> None:
     _last_llm_route.set({"provider": provider, "model": model})
 
-# Cached Ollama reachability — avoid hammering /api/tags on every sub-call.
+# Cached Ollama reachability - avoid hammering /api/tags on every sub-call.
 _OLLAMA_PROBE_AT: float = 0.0
 _OLLAMA_PROBE_OK: bool = False
 _OLLAMA_PROBE_TTL_S = 15.0
@@ -168,7 +168,7 @@ def ask_sync(
     Synchronous version of ask().  Safe to call from threads / ThreadPoolExecutor.
 
     Returns (content, prompt_tokens, completion_tokens, status).
-    Never raises — returns an error tuple on total failure.
+    Never raises - returns an error tuple on total failure.
     """
     if routing_config is None:
         routing_config = get_routing_config()
@@ -255,7 +255,7 @@ async def ask(
     **kwargs,
 ) -> tuple[str, int, int, str]:
     """
-    Async version — wraps ask_sync in asyncio.to_thread so it doesn't block
+    Async version - wraps ask_sync in asyncio.to_thread so it doesn't block
     the event loop.  Returns (content, prompt_tokens, completion_tokens, status).
     """
     return await asyncio.to_thread(ask_sync, task, prompt, system, routing_config, **kwargs)

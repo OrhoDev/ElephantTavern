@@ -1,7 +1,7 @@
-"""
+﻿"""
 Lightweight connection tests for each provider.
 Each test makes the smallest possible API call to verify the key works.
-Never used in the main pipeline — only called from the settings UI.
+Never used in the main pipeline - only called from the settings UI.
 """
 
 from __future__ import annotations

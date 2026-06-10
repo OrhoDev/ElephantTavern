@@ -1,5 +1,5 @@
-/**
- * Unified list row chrome — relationship container is the visual reference.
+﻿/**
+ * Unified list row chrome - relationship container is the visual reference.
  */
 export function EtRowList({ className = '', children }) {
     return (
@@ -58,4 +58,15 @@ export function EtRow({
 
 export function EtRowTag({ children }) {
     return <span className="et-row__tag">{children}</span>;
+}
+
+/** Single-line title row: name, optional inline tags, trailing muted detail. */
+export function EtRowLine({ title, trail = null, children }) {
+    return (
+        <div className="et-row__line">
+            <span className="et-row__title">{title}</span>
+            {children}
+            {trail ? <span className="et-row__trail">{trail}</span> : null}
+        </div>
+    );
 }

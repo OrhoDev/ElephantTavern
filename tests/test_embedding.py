@@ -1,4 +1,4 @@
-"""Pluggable embedding providers."""
+﻿"""Pluggable embedding providers."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ def test_probe_embedder_openai_key(monkeypatch):
 
 
 def test_lane_r_no_embed_on_lexical_hit():
-    """Semantic path not taken — no embedding calls when lexical matches."""
+    """Semantic path not taken - no embedding calls when lexical matches."""
     from engine.referenced_entities import ReferencedEntityIndex, build_referenced_entities_block
 
     state = MagicMock()

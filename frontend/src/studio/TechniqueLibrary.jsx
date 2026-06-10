@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import GhostButton from '../components/ui/GhostButton';
-import { EtRow, EtRowItem, EtRowList, EtRowTag } from '../components/ui/EtRow';
+import PrimaryButton from '../components/ui/PrimaryButton';
+import { EtRow, EtRowItem, EtRowLine, EtRowList, EtRowTag } from '../components/ui/EtRow';
 import { Icons } from '../components/ui/Icons';
 
 export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken }) {
@@ -33,19 +34,20 @@ export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken 
         <div className="et-library-view">
             <div className="et-library-head">
                 <h2 className="et-studio-h2">Techniques</h2>
-                <GhostButton
+                <PrimaryButton
                     type="button"
                     className="et-studio-btn et-studio-btn--primary"
                     onClick={() => onOpenModal?.('technique', null)}
                 >
                     New technique
-                </GhostButton>
+                </PrimaryButton>
             </div>
             {techniques.length === 0 && <p className="et-studio-muted">None.</p>}
             <EtRowList>
                 {techniques.map((t) => (
                     <EtRowItem key={t.id}>
                         <EtRow
+                            size="sm"
                             clickable={deleteConfirm?.id !== t.id}
                             onClick={() => {
                                 if (deleteConfirm?.id !== t.id) onOpenModal?.('technique', t);
@@ -70,7 +72,7 @@ export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken 
                                     <div className="et-row__actions">
                                         <GhostButton
                                             type="button"
-                                            className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
+                                            className="et-studio-btn et-studio-btn--sm et-studio-btn--danger et-btn--danger"
                                             onClick={() => handleDelete(t.id, true)}
                                         >
                                             Force delete
@@ -85,20 +87,15 @@ export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken 
                                     </div>
                                 </div>
                             ) : (
-                                <>
-                                    <span className="et-row__title">{t.name}</span>
-                                    <div className="et-row__meta">
-                                        {t.cost ? <EtRowTag>{t.cost}</EtRowTag> : null}
-                                        {(t.tags || []).map((tag) => (
-                                            <EtRowTag key={tag}>{tag}</EtRowTag>
-                                        ))}
-                                        {(t.used_by || []).length > 0 ? (
-                                            <span className="et-row-used-by">
-                                                Linked: {t.used_by.length}
-                                            </span>
-                                        ) : null}
-                                    </div>
-                                </>
+                                <EtRowLine
+                                    title={t.name}
+                                    trail={(t.used_by || []).length > 0 ? `Linked: ${t.used_by.length}` : null}
+                                >
+                                    {t.cost ? <EtRowTag>{t.cost}</EtRowTag> : null}
+                                    {(t.tags || []).map((tag) => (
+                                        <EtRowTag key={tag}>{tag}</EtRowTag>
+                                    ))}
+                                </EtRowLine>
                             )}
                         </EtRow>
                     </EtRowItem>

@@ -1,4 +1,4 @@
-"""World authoring helpers — schema normalization and lore sections."""
+﻿"""World authoring helpers - schema normalization and lore sections."""
 
 from __future__ import annotations
 

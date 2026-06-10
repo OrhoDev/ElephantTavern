@@ -1,5 +1,5 @@
-"""
-Lane M (Mechanics) retriever — FTS5/BM25 over technique descriptions.
+﻿"""
+Lane M (Mechanics) retriever - FTS5/BM25 over technique descriptions.
 
 Replaces the Ollama-backed HybridRetriever for techniques. Worlds rarely have
 more than a few hundred techniques, so lexical search is faster, deterministic,
@@ -25,7 +25,7 @@ def _split_root(name: str) -> str:
 
 def _is_allowed_technique(title: str, root: str, allowed: Set[str]) -> bool:
     if not allowed:
-        # No permission list means no gate — accept everything.
+        # No permission list means no gate - accept everything.
         return True
     if title in allowed:
         return True
@@ -218,7 +218,7 @@ class TechniqueRetriever:
 
     def retrieve_mentioned(self, query_text: str, top_k: int = 3) -> List[Dict[str, Any]]:
         """
-        Lane R mention pass — FTS over all techniques without permission gating.
+        Lane R mention pass - FTS over all techniques without permission gating.
         """
         if not self.enabled:
             self.last_debug = {

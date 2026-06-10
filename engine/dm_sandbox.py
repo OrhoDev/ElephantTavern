@@ -1,4 +1,4 @@
-"""
+﻿"""
 Per-chat Character DM sandboxes.
 
 A sandbox is a private throwaway world (`worlds/dm_<id>/`) that backs a single
@@ -54,7 +54,7 @@ def _fork_character(src_card: Dict[str, Any]) -> Dict[str, Any]:
     """Strip world-coupled fields so the forked card stands alone in the sandbox."""
     forked = dict(src_card)
     forked.pop("is_override", None)
-    # Techniques are world-mechanical — sandbox starts without them.
+    # Techniques are world-mechanical - sandbox starts without them.
     forked.pop("base_techniques", None)
     state = forked.get("state")
     if isinstance(state, dict):
@@ -183,7 +183,7 @@ def copy_dm_sandbox(parent_world_id: str, *, new_world_id: Optional[str] = None)
         shutil.rmtree(dst)
     shutil.copytree(src, dst)
 
-    # Stale NCE index — rebuilt on next StateManager load against fresh world.json.
+    # Stale NCE index - rebuilt on next StateManager load against fresh world.json.
     stale_nce = dst / "nce_index.json"
     if stale_nce.is_file():
         try:

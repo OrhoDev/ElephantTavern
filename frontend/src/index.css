@@ -1,4 +1,4 @@
-@tailwind base;
+﻿@tailwind base;
 @tailwind components;
 @tailwind utilities;
 
@@ -45,7 +45,7 @@
   --z-toast: 9000;
   --focus-ring: 0 0 0 2px rgba(228, 228, 231, 0.15);
 
-  /* Interaction: solid surface shifts — no translucent washes */
+  /* Interaction: solid surface shifts - no translucent washes */
   --state-hover-bg: #2A2A2E;
   --state-selected-bg: #323235;
   --ring-subtle: none;
@@ -129,7 +129,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Recessed inputs app-wide — darker interior than surrounding surfaces */
+/* Recessed inputs app-wide - darker interior than surrounding surfaces */
 input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='hidden']):not([type='color']):not([type='button']):not([type='submit']):not([type='reset']),
 textarea,
 select {
@@ -138,7 +138,7 @@ select {
 
 /* ═══════════════════════════════════════════════════════════
    GLOBAL INTERACTION SYSTEM (coherent hover vs selected)
-   · Hover (transient): background --state-hover-bg only — no accent color, no heavy border.
+   · Hover (transient): background --state-hover-bg only - no accent color, no heavy border.
    · Selected / nav active (persistent): --state-selected-bg + --ring-subtle (1px neutral edge).
    · Primary buttons: shared .et-btn tokens (components.css); optional spring scale on components.
    · Avoid bright borders on hover; reserve stronger edges for selected/focused states only.
@@ -183,7 +183,7 @@ select {
   z-index: 5;
 }
 
-.et-btn:hover:not(:disabled):not(.et-global-nav__tab):not(.et-icon-action):not(.et-studio-icon-action) {
+.et-btn:hover:not(:disabled):not(.et-global-nav__tab):not(.et-icon-action):not(.et-studio-icon-action):not(.et-btn--primary):not(.et-studio-btn--primary):not(.et-btn--danger):not(.et-studio-btn--danger) {
   background: var(--btn-hover);
   color: var(--text);
   z-index: 10;
@@ -350,7 +350,7 @@ select {
             text-align: center;
 }
 
-/* Slash-command menus above the play input — same dropdown as CustomSelect */
+/* Slash-command menus above the play input - same dropdown as CustomSelect */
 .et-slash-menu {
             position: absolute;
             left: 0;
@@ -425,6 +425,19 @@ select {
   letter-spacing: 0.02em;
 }
 
+.et-combobox__placeholder {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.et-combobox__value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .et-studio-input--select {
             display: flex;
             justify-content: space-between;
@@ -456,7 +469,6 @@ select {
 .et-hint,
 .et-caption,
 .et-studio-field__hint,
-.et-studio-architect-hint,
 .et-home-welcome__hint,
 .et-home-welcome__lead,
 .et-home-welcome__advanced-copy,
@@ -513,6 +525,22 @@ select {
 .et-home-banner--warn,
 .et-studio-banner--warn .et-studio-banner__icon {
   color: #facc15;
+}
+
+.et-studio-banner--integrity {
+  padding: 0.75rem 0.9rem;
+  background: rgba(180, 120, 20, 0.42);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fff7ed;
+  font-weight: 500;
+}
+
+.et-studio-banner--integrity .et-studio-banner__icon {
+  color: #fcd34d;
+}
+
+.et-studio-banner--integrity .et-studio-banner__body {
+  color: #fff7ed;
 }
 
 .et-banner--err,

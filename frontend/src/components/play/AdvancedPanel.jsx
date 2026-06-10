@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+﻿import { useRef } from 'react';
 import GhostButton from '../ui/GhostButton';
 import CustomSelect from '../ui/CustomSelect';
 import {
@@ -81,7 +81,7 @@ export default function AdvancedPanel({
                             <h1 className="adv-screen-title">Preferences</h1>
                         </div>
                         <p className="adv-screen-sub">
-                            <kbd className="adv-kbd">Esc</kbd> — back
+                            <kbd className="adv-kbd">Esc</kbd> - back
                         </p>
                     </div>
                 </header>

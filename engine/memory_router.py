@@ -1,4 +1,4 @@
-"""
+﻿"""
 Post-turn memory extraction (tiered LLM + fallbacks) and pinned-memory heuristics.
 
 DEPRECATED FOR PLAY (2026-05). The narrator pipeline no longer calls
@@ -85,7 +85,7 @@ Extract memory records. Answer in JSON only, no other text:
 }}
 
 For semantic: extract any new stable facts about characters, the user, relationships, or the world.
-Only include facts that are durable — not temporary states.
+Only include facts that are durable - not temporary states.
 Examples: ("Aria", "distrusts", "city guards"), ("User", "mentioned", "has a sister named Lena")
 Use false for significant if nothing major happened."""
 

@@ -1,4 +1,4 @@
-"""Shared RP message conventions for prompts and ingest."""
+﻿"""Shared RP message conventions for prompts and ingest."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ Player lines in <user_action> and story in <narration> use simple plaintext mark
 - Do NOT wrap actions or stage directions in *asterisks* or **double asterisks**.
 - Asterisks are reserved for optional UI emphasis only; the model should not emit them for actions.
 - Do not wrap an entire mixed message in one outer pair of quotes.
-- Mix dialogue and plain prose naturally — no special action markup required.
+- Mix dialogue and plain prose naturally - no special action markup required.
 </message_format>
 """
 

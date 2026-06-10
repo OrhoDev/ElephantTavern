@@ -1,5 +1,5 @@
-"""
-NceEngine — public façade. Owns the compiled catalog + FTS5 index and runs
+﻿"""
+NceEngine - public façade. Owns the compiled catalog + FTS5 index and runs
 one R&I turn against a scan buffer.
 
 A single instance is held by `StateManager`. Per-turn flow:
@@ -68,7 +68,7 @@ class NceEngine:
     def load(cls, world_path: Path, world_config: Dict[str, Any] | None = None) -> "NceEngine":
         """
         Read cached `nce_index.json`, recompile if missing/stale, and build
-        the in-memory FTS index. Always returns an engine — even if empty.
+        the in-memory FTS index. Always returns an engine - even if empty.
         """
         world_path = Path(world_path)
         cfg = NceConfig.from_dict((world_config or {}).get("nce") or {})
@@ -120,7 +120,7 @@ class NceEngine:
             return NceInjectionResult.empty(reason="zero_budget")
         scan = build_scan_buffer(history or [], cfg.scan_depth, scene=scene, extras=extras)
 
-        # 1. ST activation gate — constants always; others need primary key hit.
+        # 1. ST activation gate - constants always; others need primary key hit.
         constants, keyword_hits = activate(self.entries, scan, whole_word=cfg.match_whole_words)
         gated = resolve_inclusion_groups(constants + keyword_hits)
         gated_ids = {e.id for e in gated}
@@ -155,10 +155,10 @@ class NceEngine:
         # 2. Direct hits via BM25 (restricted to gated entries)
         direct_hits = self._direct_hits(query, gated_ids, cfg)
 
-        # 3. Graph expansion — pull 1-hop neighbours of direct hits
+        # 3. Graph expansion - pull 1-hop neighbours of direct hits
         graph_hit_ids = self._graph_expand(direct_hits.keys(), exclude=set(direct_hits.keys()))
 
-        # 4. Constants — always seeded as direct-hit baseline so authors get
+        # 4. Constants - always seeded as direct-hit baseline so authors get
         #    predictable canon even when nothing keyword-fires.
         constant_ids = {e.id for e in constants if e.id in gated_ids}
 
@@ -173,7 +173,7 @@ class NceEngine:
         # 6. Merge with prior session actives (decay ticked, salience refreshed)
         merged = self._merge_with_prior(new_actives, active_state or [], cfg)
 
-        # 7. Budget pack — sort by salience desc, fill until token cap
+        # 7. Budget pack - sort by salience desc, fill until token cap
         budgeted, dropped = self._apply_budget(merged, budget_cap)
 
         # 8. Gravity tiers
@@ -341,7 +341,7 @@ class NceEngine:
             if pac.parent_entry_id not in self._entries_by_id:
                 continue
             if pac.chunk_id in merged:
-                # Re-triggered this turn — fresh salience already set.
+                # Re-triggered this turn - fresh salience already set.
                 continue
             pac.turns_since_trigger += 1
             pac.salience = pac.base_score * (cfg.decay_rate ** pac.turns_since_trigger)
@@ -481,7 +481,7 @@ class NceEngine:
             max_token_budget=token_cap,
         )
         used = 0
-        # Pack immediate first, then context, then background — same gravity
+        # Pack immediate first, then context, then background - same gravity
         # the narrator sees, but flat for the referee's compact JSON.
         for ac in result.next_active:
             entry = self._entries_by_id.get(ac.get("parent_entry_id", ""))

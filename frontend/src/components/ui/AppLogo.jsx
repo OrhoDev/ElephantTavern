@@ -1,4 +1,4 @@
-/** App mark — served from /public/icon.png */
+﻿/** App mark - served from /public/icon.png */
 export default function AppLogo({ size = 28, className = '', alt = 'ElephantTavern' }) {
     return (
         <img

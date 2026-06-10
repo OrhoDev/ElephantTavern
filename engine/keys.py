@@ -1,4 +1,4 @@
-"""
+﻿"""
 API key management via .env file.
 Keys are read from environment variables (loaded from .env at startup).
 Writing keys updates the .env file directly.
@@ -55,7 +55,7 @@ def ollama_url(path: str) -> str:
 def get_all_key_status() -> dict:
     """
     Return status of all managed keys for the frontend.
-    Never returns actual key values — only masked previews.
+    Never returns actual key values - only masked previews.
     """
     result: dict = {}
     for env_var, meta in MANAGED_KEYS.items():

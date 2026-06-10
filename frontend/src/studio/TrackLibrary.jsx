@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import GhostButton from '../components/ui/GhostButton';
-import { EtRow, EtRowItem, EtRowList, EtRowTag } from '../components/ui/EtRow';
+import PrimaryButton from '../components/ui/PrimaryButton';
+import { EtRow, EtRowItem, EtRowLine, EtRowList, EtRowTag } from '../components/ui/EtRow';
 import { Icons } from '../components/ui/Icons';
 
 export default function TrackLibrary({ apiBase, onOpenModal, onRefreshToken }) {
@@ -55,19 +56,20 @@ export default function TrackLibrary({ apiBase, onOpenModal, onRefreshToken }) {
         <div className="et-library-view">
             <div className="et-library-head">
                 <h2 className="et-studio-h2">Tracks</h2>
-                <GhostButton
+                <PrimaryButton
                     type="button"
                     className="et-studio-btn et-studio-btn--primary"
                     onClick={() => onOpenModal?.('track', null)}
                 >
                     New track
-                </GhostButton>
+                </PrimaryButton>
             </div>
             {tracks.length === 0 && <p className="et-studio-muted">None.</p>}
             <EtRowList>
                 {tracks.map((t) => (
                     <EtRowItem key={t.id}>
                         <EtRow
+                            size="sm"
                             clickable={deleteConfirm?.id !== t.id}
                             lead={deleteConfirm?.id !== t.id ? (
                                 <GhostButton
@@ -103,7 +105,7 @@ export default function TrackLibrary({ apiBase, onOpenModal, onRefreshToken }) {
                                     <div className="et-row__actions">
                                         <GhostButton
                                             type="button"
-                                            className="et-studio-btn et-studio-btn--sm et-studio-btn--danger"
+                                            className="et-studio-btn et-studio-btn--sm et-studio-btn--danger et-btn--danger"
                                             onClick={() => handleDelete(t.id, true)}
                                         >
                                             Force delete
@@ -118,19 +120,14 @@ export default function TrackLibrary({ apiBase, onOpenModal, onRefreshToken }) {
                                     </div>
                                 </div>
                             ) : (
-                                <>
-                                    <span className="et-row__title">{t.name}</span>
-                                    <div className="et-row__meta">
-                                        {(t.tags || []).map((tag) => (
-                                            <EtRowTag key={tag}>{tag}</EtRowTag>
-                                        ))}
-                                        {(t.used_by || []).length > 0 ? (
-                                            <span className="et-row-used-by">
-                                                Linked: {t.used_by.length}
-                                            </span>
-                                        ) : null}
-                                    </div>
-                                </>
+                                <EtRowLine
+                                    title={t.name}
+                                    trail={(t.used_by || []).length > 0 ? `Linked: ${t.used_by.length}` : null}
+                                >
+                                    {(t.tags || []).map((tag) => (
+                                        <EtRowTag key={tag}>{tag}</EtRowTag>
+                                    ))}
+                                </EtRowLine>
                             )}
                         </EtRow>
                     </EtRowItem>

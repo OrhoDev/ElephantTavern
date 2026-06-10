@@ -1,4 +1,4 @@
-/** Helpers for pasting author JSON into Studio world editor. */
+﻿/** Helpers for pasting author JSON into Studio world editor. */
 
 export function normalizeCharacterSchemaRows(raw) {
     if (Array.isArray(raw)) {
@@ -53,7 +53,7 @@ export function loreSectionsFromJson(obj) {
         .map(([key, text]) => ({ key, text }));
 }
 
-/** Fallback key order when the model returns lore_chunks[] only — keep in sync with engine/studio_analyst.py */
+/** Fallback key order when the model returns lore_chunks[] only - keep in sync with engine/studio_analyst.py */
 export const PRESET_LORE_KEYS = [
     'setting',
     'factions',
@@ -321,7 +321,7 @@ export function applyWorldDraftToSimulation(currentSim, draft) {
         systemDirective: draft.system_directive || currentSim.systemDirective,
         narratorStyle: draft.narrator_style || currentSim.narratorStyle,
         forbiddenWords: draft.forbidden_words?.length
-            ? draft.forbidden_words.join('\n')
+            ? draft.forbidden_words.map((x) => String(x).trim()).filter(Boolean).join(', ')
             : currentSim.forbiddenWords,
         terminology: {
             ...currentSim.terminology,

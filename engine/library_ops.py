@@ -1,8 +1,8 @@
-"""
+﻿"""
 Global Library operations for ElephantTavern.
 
 Techniques and tracks are first-class library entities stored under ``library/``.
-Worlds and characters hold *reference lists* — arrays of IDs pointing into the
+Worlds and characters hold *reference lists* - arrays of IDs pointing into the
 library.  Link / unlink helpers keep ``used_by`` in sync.
 """
 
@@ -204,7 +204,7 @@ def delete_technique(technique_id: str, force: bool = False) -> dict:
             "used_by": used_by,
             "message": f"Used by {len(used_by)} world(s). Unlink first or force delete.",
         }
-    # Force delete — clean up all references
+    # Force delete - clean up all references
     if used_by:
         for ref in used_by:
             _remove_technique_ref_from_world(ref, technique_id)
@@ -897,7 +897,7 @@ def run_library_migration() -> bool:
                         counter += 1
 
                     if tid in all_techniques:
-                        # Already exists — just add used_by
+                        # Already exists - just add used_by
                         ub = list(all_techniques[tid].get("used_by") or [])
                         if world_id not in ub:
                             ub.append(world_id)

@@ -1,4 +1,4 @@
-"""LLM router — skip unconfigured providers and treat local/API failures as fallback."""
+﻿"""LLM router - skip unconfigured providers and treat local/API failures as fallback."""
 
 from unittest.mock import MagicMock, patch
 

@@ -588,5 +588,33 @@
     "used_by": [
       "test_world"
     ]
+  },
+  "vegan-psychic-blast-4": {
+    "id": "vegan-psychic-blast-4",
+    "name": "Vegan Psychic Blast",
+    "description": "ROOT. Dietary-fueled telekinesis. MECHANISM: Channels absolute dietary abstinence into brain potential. OUTPUT: A massive telekinetic shockwave. LIMITATION: Instant loss of all psychic power upon consuming dairy.",
+    "cost": "50 Willpower",
+    "requirements": "Strict vegan diet",
+    "tags": [
+      "psychic",
+      "ranged"
+    ],
+    "used_by": [
+      "larpland"
+    ]
+  },
+  "acoustic-resonance-3": {
+    "id": "acoustic-resonance-3",
+    "name": "Acoustic Resonance",
+    "description": "ROOT. Music as physical force. MECHANISM: Converts musical chords into hard-light constructs. OUTPUT: Kinetic soundwaves or solid light barriers. LIMITATION: Requires an equipped instrument; drains Willpower per chord.",
+    "cost": "10 Willpower per second",
+    "requirements": "Equipped musical instrument",
+    "tags": [
+      "support",
+      "offensive"
+    ],
+    "used_by": [
+      "larpland"
+    ]
   }
 }

@@ -1,4 +1,4 @@
-"""
+﻿"""
 Ingest SillyTavern character cards into worlds/*/characters/<id>.json (+ lorebook, avatars).
 """
 
@@ -168,7 +168,7 @@ def _parse_character_book_entries(character_book: Any, warnings: List[str]) -> L
             keys = []
         keys = [str(k).strip() for k in keys if str(k).strip()]
         content = (ent.get("content") or "").strip()
-        # Don't fall back to `comment` for content — comment is a title, not
+        # Don't fall back to `comment` for content - comment is a title, not
         # body text; using it as content corrupts the NCE chunker.
         if not content:
             continue
@@ -227,7 +227,7 @@ def _recompile_nce_index(world_id: str) -> None:
                 world_cfg = {}
         NceEngine.recompile(world_dir, world_config=world_cfg)
     except Exception:
-        # Recompile is best-effort — fall through silently and let the next
+        # Recompile is best-effort - fall through silently and let the next
         # StateManager load lazily rebuild via `is_stale`.
         pass
 
@@ -381,7 +381,7 @@ Generate a character card in JSON. Return JSON only, no other text:
 
 Use {{{{user}}}} and {{{{char}}}} as placeholders in mes_example.'''
 
-    # Pass api_key/model as extra kwargs — llm_router forwards them to the provider.
+    # Pass api_key/model as extra kwargs - llm_router forwards them to the provider.
     extra: Dict[str, Any] = {"temperature": 0.35, "max_tokens": 2048}
     if api_key:
         extra["api_key"] = api_key

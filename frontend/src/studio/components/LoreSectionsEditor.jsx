@@ -1,5 +1,7 @@
+﻿import { useState } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import { Icons } from '../../components/ui/Icons';
+import StudioPanelGroup from './StudioPanelGroup';
 
 const SECTION_PRESETS = [
     { key: 'setting', label: 'Setting' },
@@ -26,26 +28,46 @@ export function loreSectionsFromWorldRules(wr) {
     return out;
 }
 
+function sectionLabel(row) {
+    const key = String(row.key || '').trim();
+    if (key) return key;
+    return 'Untitled section';
+}
+
 export default function LoreSectionsEditor({ sections, onChange }) {
+    const [openIndex, setOpenIndex] = useState(null);
+
     const update = (i, patch) => onChange(sections.map((row, j) => (j === i ? { ...row, ...patch } : row)));
-    const remove = (i) => onChange(sections.filter((_, j) => j !== i));
-    const add = (key = '') => onChange([...sections, { key, text: '' }]);
+
+    const remove = (i) => {
+        onChange(sections.filter((_, j) => j !== i));
+        setOpenIndex((prev) => {
+            if (prev === null) return null;
+            if (prev === i) return null;
+            if (prev > i) return prev - 1;
+            return prev;
+        });
+    };
+
+    const add = (key = '') => {
+        const next = [...sections, { key, text: '' }];
+        onChange(next);
+        setOpenIndex(next.length - 1);
+    };
 
     return (
-        <section className="et-studio-section">
-            <h3 className="et-studio-h3">Lore sections</h3>
+        <StudioPanelGroup title="Lore sections" defaultOpen={false}>
             <p className="et-studio-muted et-studio-field__hint">
-                One topic per section. <strong>Section id</strong> → key in world.json (e.g. <code>factions</code>).
-                <strong> Text</strong> is plain prose — bullets and line breaks are fine.
+                One topic per section, section id becomes the key in world.json (like <code>factions</code>), text can be prose or lists
             </p>
             <details className="et-studio-schema-example">
-                <summary className="et-studio-muted et-studio-schema-example__summary">What section text looks like</summary>
+                <summary className="et-studio-muted et-studio-schema-example__summary">Example</summary>
                 <pre className="et-studio-lore-example">{`Section id: factions
 
 Text:
-1. Sex Bob-omb — indie band (Stephen, Kim, Scott).
-2. League of Evil Exes — syndicate of Ramona's exes.
-3. The Clash at Demonhead — sell-out band led by Envy Adams.`}</pre>
+1. Sex Bob-omb - indie band (Stephen, Kim, Scott).
+2. League of Evil Exes - syndicate of Ramona's exes.
+3. The Clash at Demonhead - sell-out band led by Envy Adams.`}</pre>
             </details>
             <div className="et-studio-lore-presets">
                 {SECTION_PRESETS.map((p) => (
@@ -71,12 +93,22 @@ Text:
                     Custom
                 </GhostButton>
             </div>
-            <div className="et-studio-lore-sections">
+            <div className="et-studio-panel-group-list">
                 {sections.length === 0 ? (
-                    <p className="et-studio-muted">No sections yet. Add one above or paste JSON bulk mode.</p>
+                    <p className="et-studio-muted">No sections yet, use the buttons above to add one</p>
                 ) : null}
                 {sections.map((row, i) => (
-                    <div key={`${row.key}-${i}`} className="et-studio-lore-section-card">
+                    <StudioPanelGroup
+                        key={`${row.key}-${i}`}
+                        nested
+                        row
+                        rowLg
+                        flush
+                        title={sectionLabel(row)}
+                        trail={!row.text?.trim() ? 'Empty' : null}
+                        open={openIndex === i}
+                        onOpenChange={(next) => setOpenIndex(next ? i : null)}
+                    >
                         <label className="et-studio-field et-studio-field--inline">
                             <span className="et-studio-field__l">Section id</span>
                             <input
@@ -90,25 +122,27 @@ Text:
                         <label className="et-studio-field">
                             <span className="et-studio-field__l">Text</span>
                             <textarea
-                                className="et-studio-textarea"
-                                rows={4}
+                                className="et-studio-textarea et-studio-textarea--lore"
+                                rows={8}
                                 value={row.text}
-                                placeholder={'Mid-2000s Toronto. Winters are brutal...\n\n1. Sex Bob-omb — indie band...\n2. League of Evil Exes — ...'}
+                                placeholder={'Mid-2000s Toronto. Winters are brutal...\n\n1. Sex Bob-omb - indie band...\n2. League of Evil Exes - ...'}
                                 onChange={(e) => update(i, { text: e.target.value })}
                             />
                         </label>
-                        <GhostButton
-                            type="button"
-                            className="et-icon-action et-icon-action--remove"
-                            onClick={() => remove(i)}
-                            title="Remove section"
-                            aria-label="Remove section"
-                        >
-                            <Icons.Trash aria-hidden />
-                        </GhostButton>
-                    </div>
+                        <div className="et-studio-panel-group__actions">
+                            <GhostButton
+                                type="button"
+                                className="et-icon-action et-icon-action--remove"
+                                onClick={() => remove(i)}
+                                title="Remove section"
+                                aria-label="Remove section"
+                            >
+                                <Icons.Trash aria-hidden />
+                            </GhostButton>
+                        </div>
+                    </StudioPanelGroup>
                 ))}
             </div>
-        </section>
+        </StudioPanelGroup>
     );
 }

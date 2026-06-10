@@ -274,7 +274,7 @@ export default function App() {
                     );
                 }
             } catch {
-                /* ignore — roster fetch will surface errors */
+                /* ignore: roster fetch will surface errors */
             }
         })();
         return () => {
@@ -1241,7 +1241,7 @@ export default function App() {
             data-rp-open={rightWingOpen ? 'true' : 'false'}
             data-view-mode={viewMode}
         >
-            {/* Ambient image only on chat — Studio/Settings use their own surfaces */}
+            {/* Ambient image only on chat; Studio/Settings use their own surfaces */}
             {playBackgroundDataUrl &&
             navActiveView !== 'STUDIO' &&
             navActiveView !== 'SETTINGS' ? (

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+﻿import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { animated, useSpring } from '@react-spring/web';
 import GhostButton from '../../components/ui/GhostButton';
 import { Icons } from '../../components/ui/Icons';
@@ -174,7 +174,7 @@ function TechniqueRow({ name, ent, isOpen, onToggle, onRename, onPatch, onRemove
         <li className="et-studio-tech">
             <GhostButton type="button" className="et-studio-tech-head" onClick={onToggle}>
                 <span className="et-studio-tech-name">{name}</span>
-                <span className="et-studio-tech-preview">{preview || '—'}</span>
+                <span className="et-studio-tech-preview">{preview || '-'}</span>
             </GhostButton>
             <animated.div className="et-studio-tech-body-wrap et-studio-tech-body-wrap--spring" style={bodySpring}>
                 <div ref={innerRef} className="et-studio-tech-body">

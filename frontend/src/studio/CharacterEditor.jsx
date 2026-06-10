@@ -11,6 +11,7 @@ import { Icons } from '../components/ui/Icons';
 import { EtRow, EtRowItem, EtRowList } from '../components/ui/EtRow';
 import LibraryRulesSection from '../components/library/LibraryRulesSection';
 import StudioBanner from './components/StudioBanner';
+import StudioPanelGroup from './components/StudioPanelGroup';
 import ArchitectPendingPanel from './components/ArchitectPendingPanel';
 import {
     compileTechniqueDescription,
@@ -135,8 +136,6 @@ export default function CharacterEditor({
     const [inventorySuggestions, setInventorySuggestions] = useState([]);
     const [techniqueSuggest, setTechniqueSuggest] = useState([]);
     const [itemSuggest, setItemSuggest] = useState([]);
-    const [techniqueChecked, setTechniqueChecked] = useState(() => new Set());
-    const [itemChecked, setItemChecked] = useState(() => new Set());
     const [applyArchitectBusy, setApplyArchitectBusy] = useState(false);
     const [charLintIssues, setCharLintIssues] = useState([]);
     const [baselineSnap, setBaselineSnap] = useState(null);
@@ -151,14 +150,6 @@ export default function CharacterEditor({
     const isPersona = String(char.type || '').toLowerCase() === 'persona';
     const effectiveWorld = isPersona ? 'standalone' : assignWorld === 'standalone' ? 'standalone' : assignWorld;
     const [liveConfig, setLiveConfig] = useState({ lore: false, character_schema: [] });
-
-    useEffect(() => {
-        setTechniqueChecked(new Set(techniqueSuggest.map((_, i) => i)));
-    }, [techniqueSuggest]);
-
-    useEffect(() => {
-        setItemChecked(new Set(itemSuggest.map((_, i) => i)));
-    }, [itemSuggest]);
 
     useEffect(() => {
         let cancelled = false;
@@ -336,24 +327,6 @@ export default function CharacterEditor({
         }
     };
 
-    const toggleTechniqueChecked = (index) => {
-        setTechniqueChecked((prev) => {
-            const next = new Set(prev);
-            if (next.has(index)) next.delete(index);
-            else next.add(index);
-            return next;
-        });
-    };
-
-    const toggleItemChecked = (index) => {
-        setItemChecked((prev) => {
-            const next = new Set(prev);
-            if (next.has(index)) next.delete(index);
-            else next.add(index);
-            return next;
-        });
-    };
-
     const addTechniqueToChar = (techId) => {
         if (!techId) return;
         setChar((c) => {
@@ -520,15 +493,13 @@ export default function CharacterEditor({
     };
 
     const acceptAllArchitectTechniques = async () => {
-        const selected = techniqueSuggest.filter((_, i) => techniqueChecked.has(i));
-        if (!selected.length) return;
+        if (!techniqueSuggest.length) return;
         setApplyArchitectBusy(true);
         try {
-            const { ok, createdTech } = await provisionCharacterAssets({ techniques: selected, silent: true });
+            const { ok, createdTech } = await provisionCharacterAssets({ techniques: techniqueSuggest, silent: true });
             if (ok) {
                 const createdNames = new Set((createdTech || []).map((t) => String(t.name || '').toLowerCase()));
                 setTechniqueSuggest((rows) => rows.filter((t) => !createdNames.has(String(t.name || '').toLowerCase())));
-                setTechniqueChecked(new Set());
                 notify?.(`Provisioned ${createdTech.length} technique(s).`, 'success');
             }
         } finally {
@@ -552,15 +523,13 @@ export default function CharacterEditor({
     };
 
     const acceptAllArchitectItems = async () => {
-        const selected = itemSuggest.filter((_, i) => itemChecked.has(i));
-        if (!selected.length) return;
+        if (!itemSuggest.length) return;
         setApplyArchitectBusy(true);
         try {
-            const { ok, createdItems } = await provisionCharacterAssets({ items: selected, silent: true });
+            const { ok, createdItems } = await provisionCharacterAssets({ items: itemSuggest, silent: true });
             if (ok) {
                 const createdNames = new Set((createdItems || []).map((t) => String(t.name || '').toLowerCase()));
                 setItemSuggest((rows) => rows.filter((t) => !createdNames.has(String(t.name || '').toLowerCase())));
-                setItemChecked(new Set());
                 notify?.(`Provisioned ${createdItems.length} item(s).`, 'success');
             }
         } finally {
@@ -1009,7 +978,7 @@ export default function CharacterEditor({
                     <div className="et-studio-patch-banner">
                         <strong>{effectiveWorld}</strong>
                         {' '}
-                        — edits save as a local patch; the global library card stays unchanged.
+                        Edits here save as a local patch, the global library card stays unchanged
                         {linkMode === 'override' ? ' (This copy is a full world override.)' : ''}
                     </div>
                 )}
@@ -1024,11 +993,8 @@ export default function CharacterEditor({
                     <ArchitectPendingPanel
                         techniqueSuggest={techniqueSuggest}
                         itemSuggest={itemSuggest}
-                        techniqueChecked={techniqueChecked}
-                        itemChecked={itemChecked}
-                        onToggleTechniqueChecked={toggleTechniqueChecked}
-                        onToggleItemChecked={toggleItemChecked}
                         formFilled
+                        provisionHint="Creates library entries and adds them to this character"
                         acceptBusy={applyArchitectBusy}
                         onAcceptTechnique={acceptArchitectTechnique}
                         onAcceptAllTechniques={acceptAllArchitectTechniques}
@@ -1351,10 +1317,10 @@ export default function CharacterEditor({
                 {architectBanner ? <StudioBanner variant="ok">{architectBanner}</StudioBanner> : null}
                 {architectErr ? <StudioBanner variant="err">{architectErr}</StudioBanner> : null}
                 {charLintIssues.filter((i) => i.severity === 'error').length > 0 ? (
-                    <StudioBanner variant="warn">
+                    <StudioBanner variant="integrity">
                         {charLintIssues.filter((i) => i.severity === 'error').length}
                         {' '}
-                        integrity issue(s) for this character —
+                        integrity issue(s) for this character:
                         {' '}
                         {charLintIssues.filter((i) => i.severity === 'error').map((i) => i.message).join(' ')}
                     </StudioBanner>
@@ -1362,12 +1328,6 @@ export default function CharacterEditor({
                 {saveState.startsWith('err') ? (
                     <StudioBanner variant="err">{saveState.slice(4)}</StudioBanner>
                 ) : null}
-                {architectBusy ? (
-                    <p className="et-studio-architect-hint">
-                        <span className="et-studio-dot" /> Architect running…
-                    </p>
-                ) : null}
-
                 {jsonMode ? (
                     <div className="et-studio-json-editor">
                         {jsonErr ? <StudioBanner variant="err">{jsonErr}</StudioBanner> : null}
@@ -1382,98 +1342,111 @@ export default function CharacterEditor({
                     </div>
                 ) : (
                 <>
-                <PortraitUpload
-                    apiBase={apiBase}
-                    worldId={effectiveWorld}
-                    charId={charKeyForPortrait}
-                    portraitUrl={char.portrait}
-                    name={char.name}
-                    isCardPortrait={isCardPortrait}
-                    onPortraitSaved={(url) => setChar((c) => ({ ...c, portrait: url }))}
-                />
-                {isNew && typeof onRequestImport === 'function' ? (
-                    <GhostButton
-                        type="button"
-                        className="et-studio-btn et-studio-char-import-follow"
-                        onClick={() => onRequestImport(effectiveWorld)}
-                    >
-                        Import character
-                    </GhostButton>
-                ) : null}
+                <StudioPanelGroup title="Identity" flush>
+                        <PortraitUpload
+                            apiBase={apiBase}
+                            worldId={effectiveWorld}
+                            charId={charKeyForPortrait}
+                            portraitUrl={char.portrait}
+                            name={char.name}
+                            isCardPortrait={isCardPortrait}
+                            onPortraitSaved={(url) => setChar((c) => ({ ...c, portrait: url }))}
+                        />
+                        {isNew && typeof onRequestImport === 'function' ? (
+                            <GhostButton
+                                type="button"
+                                className="et-studio-btn et-studio-char-import-follow"
+                                onClick={() => onRequestImport(effectiveWorld)}
+                            >
+                                Import character
+                            </GhostButton>
+                        ) : null}
 
-                <label className="et-studio-field">
-                    <span className="et-studio-field__l">Name</span>
-                    <input
-                        type="text"
-                        className="et-studio-input"
-                        value={char.name}
-                        onChange={(e) => setChar((c) => ({ ...c, name: e.target.value }))}
-                    />
-                </label>
-                <label className="et-studio-field">
-                    <span className="et-studio-field__l">Type</span>
-                    <CustomSelect
-                        value={char.type || 'character'}
-                        onChange={(v) => setChar((c) => ({ ...c, type: v }))}
-                        options={[
-                            { label: 'character', value: 'character' },
-                            { label: 'persona', value: 'persona' },
-                        ]}
-                    />
-                </label>
-                <label className="et-studio-field">
-                    <span className="et-studio-field__l">Personality</span>
-                    <textarea
-                        className="et-studio-textarea"
-                        rows={3}
-                        value={char.personality}
-                        onChange={(e) => setChar((c) => ({ ...c, personality: e.target.value }))}
-                    />
-                </label>
-                <label className="et-studio-field">
-                    <span className="et-studio-field__l">Speaking style</span>
-                    <textarea
-                        className="et-studio-textarea"
-                        rows={2}
-                        value={char.speech_style}
-                        onChange={(e) => setChar((c) => ({ ...c, speech_style: e.target.value }))}
-                    />
-                </label>
-                <label className="et-studio-field">
-                    <span className="et-studio-field__l">Background</span>
-                    <textarea
-                        className="et-studio-textarea"
-                        rows={3}
-                        value={char.background}
-                        onChange={(e) => setChar((c) => ({ ...c, background: e.target.value }))}
-                    />
-                </label>
-                <label className="et-studio-field">
-                    <span className="et-studio-field__l">First message</span>
-                    <textarea
-                        className="et-studio-textarea"
-                        rows={3}
-                        value={char.first_message}
-                        onChange={(e) => setChar((c) => ({ ...c, first_message: e.target.value }))}
-                    />
-                </label>
-                <label className="et-studio-field">
-                    <span className="et-studio-field__l">Example dialogue</span>
-                    <textarea
-                        className="et-studio-textarea"
-                        rows={6}
-                        value={char.mes_example}
-                        placeholder={'{{char}}: *looks up* "Short line."\n{{user}}: *steps closer* "Reply."\n{{char}}: "Another line."'}
-                        onChange={(e) => setChar((c) => ({ ...c, mes_example: e.target.value }))}
-                    />
-                </label>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">Name</span>
+                            <input
+                                type="text"
+                                className="et-studio-input"
+                                value={char.name}
+                                onChange={(e) => setChar((c) => ({ ...c, name: e.target.value }))}
+                            />
+                        </label>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">Type</span>
+                            <CustomSelect
+                                value={char.type || 'character'}
+                                onChange={(v) => setChar((c) => ({ ...c, type: v }))}
+                                options={[
+                                    { label: 'character', value: 'character' },
+                                    { label: 'persona', value: 'persona' },
+                                ]}
+                            />
+                        </label>
+                </StudioPanelGroup>
+
+                <StudioPanelGroup title="Voice" defaultOpen={false}>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">Personality</span>
+                            <textarea
+                                className="et-studio-textarea"
+                                rows={3}
+                                value={char.personality}
+                                onChange={(e) => setChar((c) => ({ ...c, personality: e.target.value }))}
+                            />
+                        </label>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">Speaking style</span>
+                            <textarea
+                                className="et-studio-textarea"
+                                rows={2}
+                                value={char.speech_style}
+                                onChange={(e) => setChar((c) => ({ ...c, speech_style: e.target.value }))}
+                            />
+                        </label>
+                </StudioPanelGroup>
+
+                <StudioPanelGroup title="Background & history" defaultOpen={false}>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">Background</span>
+                            <textarea
+                                className="et-studio-textarea"
+                                rows={3}
+                                value={char.background}
+                                onChange={(e) => setChar((c) => ({ ...c, background: e.target.value }))}
+                            />
+                        </label>
+                </StudioPanelGroup>
+
+                <StudioPanelGroup title="Dialogue" defaultOpen={false}>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">First message</span>
+                            <textarea
+                                className="et-studio-textarea"
+                                rows={3}
+                                value={char.first_message}
+                                onChange={(e) => setChar((c) => ({ ...c, first_message: e.target.value }))}
+                            />
+                        </label>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">Example dialogue</span>
+                            <textarea
+                                className="et-studio-textarea"
+                                rows={6}
+                                value={char.mes_example}
+                                placeholder={'{{char}}: *looks up* "Short line."\n{{user}}: *steps closer* "Reply."\n{{char}}: "Another line."'}
+                                onChange={(e) => setChar((c) => ({ ...c, mes_example: e.target.value }))}
+                            />
+                        </label>
+                </StudioPanelGroup>
 
                 {!isPersona ? (
-                    <WorldFields
-                        schemaDefs={schemaDefs}
-                        values={char.world_fields}
-                        onChange={(wf) => setChar((c) => ({ ...c, world_fields: wf }))}
-                    />
+                    <StudioPanelGroup title="World fields" defaultOpen={false}>
+                        <WorldFields
+                            schemaDefs={schemaDefs}
+                            values={char.world_fields}
+                            onChange={(wf) => setChar((c) => ({ ...c, world_fields: wf }))}
+                        />
+                    </StudioPanelGroup>
                 ) : null}
 
                 </>
@@ -1493,7 +1466,7 @@ export default function CharacterEditor({
                         ) : null}
                         <GhostButton
                             type="button"
-                            className="et-studio-btn et-studio-btn--danger"
+                            className="et-studio-btn et-studio-btn--danger et-btn--danger"
                             onClick={() => void handleDeleteCharacter()}
                         >
                             {effectiveWorld === 'standalone' ? 'Delete character' : 'Remove from world'}

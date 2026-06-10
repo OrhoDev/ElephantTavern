@@ -1,8 +1,8 @@
-# ElephantTavern
+﻿# ElephantTavern
 
 **Narration quality from the LLM. Simulation truth from the database.**
 
-ElephantTavern is a self-hosted AI roleplay **simulation engine** — not a SillyTavern-style chat shell. A FastAPI backend owns HP, inventory, techniques, lore retrieval, and session state in SQLite; a React UI provides Home, Play, Studio, and Settings.
+ElephantTavern is a self-hosted AI roleplay **simulation engine** - not a SillyTavern-style chat shell. A FastAPI backend owns HP, inventory, techniques, lore retrieval, and session state in SQLite; a React UI provides Home, Play, Studio, and Settings.
 
 ---
 

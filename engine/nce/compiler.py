@@ -1,5 +1,5 @@
-"""
-NCE Compiler — load LoreEntry from disk, chunk, build adjacency graph.
+﻿"""
+NCE Compiler - load LoreEntry from disk, chunk, build adjacency graph.
 
 Sources:
 - `worlds/<id>/lorebooks/*.json` (ST-style entries from card import).
@@ -267,7 +267,7 @@ def compile_world(world_path: Path) -> Dict[str, Any]:
     entries.extend(_load_world_lore_bundle(world_path))
     entries.extend(_load_lorebook_entries(world_path))
 
-    # Stable ID dedupe — last writer wins (lorebooks override world fallback).
+    # Stable ID dedupe - last writer wins (lorebooks override world fallback).
     by_id: Dict[str, LoreEntry] = {}
     for e in entries:
         by_id[e.id] = e

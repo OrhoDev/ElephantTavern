@@ -70,7 +70,7 @@ export default function StudioSidebar({
                     className={`et-studio-nav-h ${section === 'characters' ? 'active' : ''}`}
                     onClick={() => onSection('characters')}
                 >
-                    CHARACTERS
+                    Characters
                 </button>
                 {section === 'characters' ? (
                     <>
@@ -116,7 +116,7 @@ export default function StudioSidebar({
                     className={`et-studio-nav-h ${section === 'worlds' ? 'active' : ''}`}
                     onClick={() => onSection('worlds')}
                 >
-                    WORLDS
+                    Worlds
                 </button>
                 {section === 'worlds' ? (
                     <div className="et-studio-nav-scroll">
@@ -144,7 +144,7 @@ export default function StudioSidebar({
                     className={`et-studio-nav-h ${section === 'techniques' ? 'active' : ''}`}
                     onClick={() => onSection('techniques')}
                 >
-                    TECHNIQUES
+                    Techniques
                 </button>
 
                 <button
@@ -152,7 +152,7 @@ export default function StudioSidebar({
                     className={`et-studio-nav-h ${section === 'items' ? 'active' : ''}`}
                     onClick={() => onSection('items')}
                 >
-                    ITEMS
+                    Items
                 </button>
 
                 <button
@@ -160,7 +160,7 @@ export default function StudioSidebar({
                     className={`et-studio-nav-h ${section === 'tracks' ? 'active' : ''}`}
                     onClick={() => onSection('tracks')}
                 >
-                    TRACKS
+                    Tracks
                 </button>
             </nav>
         </aside>

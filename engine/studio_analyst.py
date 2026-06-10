@@ -1,4 +1,4 @@
-"""
+﻿"""
 Studio LLM extraction: character / world seeds → JSON.
 Tier A: Groq (API key). Tier B: Ollama local. Tier C: empty structure, no error.
 """
@@ -437,7 +437,7 @@ Grounding rules:
 - Only include example_dialogue when sample dialogue is explicitly present in the seed.
 - If first_message is not explicit, infer an in-character opener with brief action prose + speech from provided traits only.
 - For first_message: mixed plain prose and quoted spoken lines only (no *asterisk* action wrappers). Never wrap the entire first_message in outer quotation marks.
-- suggested_techniques / suggested_items: structured library-ready objects (not bare name strings). Backend compiles technique ROOT/MECHANISM fields on provision — do not bake flat description strings.'''
+- suggested_techniques / suggested_items: structured library-ready objects (not bare name strings). Backend compiles technique ROOT/MECHANISM fields on provision - do not bake flat description strings.'''
 
     system_b = "Extract character fields as JSON only. Be concise."
     user_b = user_a[:8000]
@@ -550,7 +550,7 @@ PRESET_LORE_SECTION_KEYS = (
     "items_and_inventory",
 )
 
-# Not preset lore section ids — fold prose into physics / rules sections instead.
+# Not preset lore section ids - fold prose into physics / rules sections instead.
 _DISALLOWED_LORE_SECTION_KEYS = frozenset({"subspace", "the_glow"})
 
 
@@ -925,7 +925,7 @@ def technique_has_structured_fields(row: Dict[str, Any]) -> bool:
 
 
 def compile_technique_description(row: Dict[str, Any]) -> str:
-    """Deterministic ROOT/MECHANISM/OUTPUT/LIMITATION assembly — no LLM."""
+    """Deterministic ROOT/MECHANISM/OUTPUT/LIMITATION assembly - no LLM."""
     name = str(row.get("name") or "").strip()
     existing = str(row.get("description") or "").strip()
     if existing and not description_needs_root(existing):
@@ -1092,11 +1092,11 @@ Extract a full world package. Return JSON only:
 }}
 
 Rules:
-- world_draft: INFER everything — suggested_world_name, directive, narrator voice, terminology labels, stat names, ability_tiers, and forbidden_words from tone even when the prose never names them explicitly. forbidden_words: genre clichés that break the tone (e.g. "magic", "mana" in a video-game-logic modern city).
-- lore_sections: split prose into RAG-ready sections. ALWAYS try these keys first when supported: {preset_keys}. snake_case only. Add other custom keys when needed. Never use subspace or the_glow as section keys — fold that content into physics, setting, or factions. Each text = 1–2 dense paragraphs.
+- world_draft: INFER everything - suggested_world_name, directive, narrator voice, terminology labels, stat names, ability_tiers, and forbidden_words from tone even when the prose never names them explicitly. forbidden_words: genre clichés that break the tone (e.g. "magic", "mana" in a video-game-logic modern city).
+- lore_sections: split prose into RAG-ready sections. ALWAYS try these keys first when supported: {preset_keys}. snake_case only. Add other custom keys when needed. Never use subspace or the_glow as section keys - fold that content into physics, setting, or factions. Each text = 1–2 dense paragraphs.
 - Do NOT return lore_chunks; use lore_sections only.
 - suggested_schema_fields: per-character mechanical fields (level, band_affiliation), not pure flavor.
-- suggested_techniques: structured objects (not bare strings). REQUIRED per entry: name, root_concept, mechanism, output, limitation, cost, requirements. Optional: id (kebab-case), tags. Do NOT bake a flat description string — the backend compiles ROOT/MECHANISM/OUTPUT/LIMITATION deterministically from those fields.
+- suggested_techniques: structured objects (not bare strings). REQUIRED per entry: name, root_concept, mechanism, output, limitation, cost, requirements. Optional: id (kebab-case), tags. Do NOT bake a flat description string - the backend compiles ROOT/MECHANISM/OUTPUT/LIMITATION deterministically from those fields.
 - suggested_items: structured objects. REQUIRED: name, slot, prompt_blurb (one clear sentence under 15 words), description (lore), effects. Optional: id, tags, stackable, default_qty.'''
 
     from engine.studio.world_analyst_schema import (
@@ -1114,6 +1114,7 @@ Rules:
             api_key_override=api_key_override,
             json_schema=WORLD_ANALYST_RESPONSE_SCHEMA,
             json_schema_name=WORLD_ANALYST_SCHEMA_NAME,
+            json_schema_strict=False,
         )
         parsed = _parse_json_response(raw)
         if parsed:

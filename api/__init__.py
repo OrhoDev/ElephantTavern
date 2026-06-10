@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException, File, Form, UploadFile, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -212,7 +212,7 @@ def _validate_char_id(cid: str) -> str:
         raise HTTPException(status_code=400, detail=f"Invalid character id: '{cid}'")
     return s
 
-# Global session — fine for single-player local use.
+# Global session - fine for single-player local use.
 GAME_SESSION = {}
 GLOBAL_STATUS = {"groq": "ACTIVE", "reset_time": ""}
 
@@ -236,7 +236,7 @@ def _form_bool(v: Any) -> bool:
 
 @app.get("/api/ping")
 def api_ping() -> Dict[str, str]:
-    """Instant liveness probe — no external calls. Use before /api/health on bootstrap."""
+    """Instant liveness probe - no external calls. Use before /api/health on bootstrap."""
     return {"ok": "true"}
 
 
@@ -397,7 +397,7 @@ class TurnRegenerateRequest(BaseModel):
 
 
 class TurnPatchLatestRequest(BaseModel):
-    """Patch a turn — optional user prompt and/or AI panels (truth for save + prompt history)."""
+    """Patch a turn - optional user prompt and/or AI panels (truth for save + prompt history)."""
 
     user_input: Optional[str] = None
     panels: Optional[List[Dict[str, Any]]] = None
@@ -701,7 +701,7 @@ def _sync_turn_entry_active_fields(turn_entry: Dict[str, Any]) -> None:
 
 
 def _ensure_turn_entry_drafts(turn_entry: Dict[str, Any]) -> None:
-    """Bootstrap / legacy turns may only have top-level panels — promote to editable drafts."""
+    """Bootstrap / legacy turns may only have top-level panels - promote to editable drafts."""
     if isinstance(turn_entry.get("drafts"), list) and turn_entry["drafts"]:
         return
     panels = turn_entry.get("panels")
@@ -789,7 +789,7 @@ def _deepcopy_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
     Deep-copy a play context and attach a fresh StateManager.
 
     ``state_manager`` embeds in-memory SQLite FTS handles (NCE + techniques)
-    that cannot be pickled or ``copy.deepcopy``'d — strip before copy, then
+    that cannot be pickled or ``copy.deepcopy``'d - strip before copy, then
     rehydrate from ``_rehydrate_world`` (or live session / default).
     """
     if not isinstance(ctx, dict):
@@ -1420,7 +1420,7 @@ def home_catalog():
 def authoring_create_world(body: AuthoringCreateWorld):
     """
     Create worlds/<slug>/ with config.json, world.json, empty characters/techniques,
-    starter examples.json, and universe.json. Pure JSON — no LLM.
+    starter examples.json, and universe.json. Pure JSON - no LLM.
     """
     slug = _validate_world_slug(body.world_slug)
     root = os.path.join(str(_PROJECT_ROOT), "worlds", slug)
@@ -1522,10 +1522,10 @@ async def import_character_card(
     from engine.card_parser import PNG_SIGNATURE, CardParseError
     from engine.studio.studio_character_import import import_sillytavern_card_bytes
 
-    _ = _form_bool(overwrite)  # reserved for legacy clients — studio import allocates unique ids
+    _ = _form_bool(overwrite)  # reserved for legacy clients - studio import allocates unique ids
     raw = await file.read()
     if not raw:
-        raise HTTPException(status_code=400, detail="Empty upload — choose a PNG or JSON card file.")
+        raise HTTPException(status_code=400, detail="Empty upload - choose a PNG or JSON card file.")
     fn = (file.filename or "").lower()
     is_png = fn.endswith(".png") or raw.startswith(PNG_SIGNATURE)
     is_json = fn.endswith(".json")
@@ -1646,7 +1646,7 @@ async def import_character_preview(file: UploadFile = File(...)):
 
     raw = await file.read()
     if not raw:
-        raise HTTPException(status_code=400, detail="Empty upload — choose a PNG or JSON card file.")
+        raise HTTPException(status_code=400, detail="Empty upload - choose a PNG or JSON card file.")
     try:
         return preview_card(raw)
     except CardParseError as e:

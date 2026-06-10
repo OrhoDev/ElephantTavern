@@ -1,6 +1,6 @@
-# ElephantTavern — Data Authoring Guide
+﻿# ElephantTavern - Data Authoring Guide
 
-How to write **good** characters, worlds, techniques, and items — in **Studio** or **JSON**. This complements [USER_GUIDE.md](./USER_GUIDE.md) (how to use the app). For a **step-by-step first world**, start with [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md).
+How to write **good** characters, worlds, techniques, and items - in **Studio** or **JSON**. This complements [USER_GUIDE.md](./USER_GUIDE.md) (how to use the app). For a **step-by-step first world**, start with [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md).
 
 ---
 
@@ -33,8 +33,8 @@ How to write **good** characters, worlds, techniques, and items — in **Studio*
 
 **Write for two readers:**
 
-1. **The engine** — structured, consistent IDs, linkable library refs.
-2. **The model** — short, concrete, testable sentences (not wiki essays in every field).
+1. **The engine** - structured, consistent IDs, linkable library refs.
+2. **The model** - short, concrete, testable sentences (not wiki essays in every field).
 
 ---
 
@@ -43,14 +43,14 @@ How to write **good** characters, worlds, techniques, and items — in **Studio*
 | Layer | Path | Holds |
 |-------|------|--------|
 | **Global library** | `library/characters/<id>.json` | Canonical character/persona records (one file per ID) |
-| | `library/characters.json` | Legacy monolith — auto-migrated to per-file on first Studio list / API startup (`.bak` backup) |
+| | `library/characters.json` | Legacy monolith - auto-migrated to per-file on first Studio list / API startup (`.bak` backup) |
 | | `library/techniques.json` | Technique definitions |
 | | `library/items.json` | Item definitions |
 | | `library/tracks/` | Shared BGM |
 | **Per world** | `worlds/<id>/config.json` | World rules, math, **ID lists** linking library |
 | | `worlds/<id>/world.json` | Lore sections (setting, physics, factions…) |
 | | `worlds/<id>/characters/<id>.json` | `{"_link": true}` stubs (linked) or full **overrides** (`is_override: true`) |
-| | `worlds/<id>/characters.json` | Legacy monolith — migrated to per-file like the library |
+| | `worlds/<id>/characters.json` | Legacy monolith - migrated to per-file like the library |
 | | `worlds/<id>/techniques.json` | Optional **patches** to library techniques |
 | | `worlds/<id>/items.json` | Optional **patches** to library items |
 | **Runtime** | Session SQLite | Live HP, inventory, scene, history |
@@ -64,7 +64,7 @@ library/
   characters/
     maki.json          # canonical card (all fields)
     gojo.json
-  characters.json.bak  # after migration only — old monolith backup
+  characters.json.bak  # after migration only - old monolith backup
   techniques.json
   items.json
 
@@ -73,7 +73,7 @@ worlds/
     config.json
     world.json
     characters/
-      maki.json        # {"_link": true}  — linked stub, loads library/maki.json
+      maki.json        # {"_link": true}  - linked stub, loads library/maki.json
       yuji.json        # full override + "is_override": true
     techniques.json
     items.json
@@ -93,25 +93,25 @@ worlds/
 
 ## 3. Studio vs hand-edited JSON
 
-### Studio UI — what changed for authors
+### Studio UI - what changed for authors
 
 **Character creation and editing are the same in Studio.** Screens, buttons, and workflows are unchanged:
 
-- **Standalone** — create/import/edit a library card (`CharacterEditor`, Import, JSON/form save).
-- **World** — **Link library character…** adds a cast stub; saving from that world writes a **world override** when you fork.
-- **APIs** — still `POST /api/studio/character/save`, `/link`, `/unlink`, `/delete`; GET `/api/studio/character` and `/api/studio/characters`.
+- **Standalone** - create/import/edit a library card (`CharacterEditor`, Import, JSON/form save).
+- **World** - **Link library character…** adds a cast stub; saving from that world writes a **world override** when you fork.
+- **APIs** - still `POST /api/studio/character/save`, `/link`, `/unlink`, `/delete`; GET `/api/studio/character` and `/api/studio/characters`.
 
 Only the **on-disk layout** changed (one JSON file per character ID). Studio calls the same backend; you do not pick file paths in the UI.
 
-**Play / deploy (not Studio):** World sessions can enable **Referenced entities (Lane R)** in the deployment panel — off-scene mentions inject short blurbs at runtime. Character DM keeps this off. See [SYSTEM_ARCHITECTURE.md](./SYSTEM_ARCHITECTURE.md) §14.
+**Play / deploy (not Studio):** World sessions can enable **Referenced entities (Lane R)** in the deployment panel - off-scene mentions inject short blurbs at runtime. Character DM keeps this off. See [SYSTEM_ARCHITECTURE.md](./SYSTEM_ARCHITECTURE.md) §14.
 
 ### JSON on disk (authors)
 
 | Layer | Format | Notes |
 |-------|--------|--------|
 | **On disk (authoritative)** | **JSON only** | `library/characters/<id>.json`, `worlds/<id>/config.json`, `world.json`, `characters/<id>.json`, techniques/items, session SQLite exports |
-| **Engine prompts** | **YAML** | `engine/prompts/library.yaml` — kernel laws and protocols (not user content) |
-| **Studio raw editor** | **JSON** | World lore and character bulk edit — same shape as on disk. |
+| **Engine prompts** | **YAML** | `engine/prompts/library.yaml` - kernel laws and protocols (not user content) |
+| **Studio raw editor** | **JSON** | World lore and character bulk edit - same shape as on disk. |
 
 The runtime **never** reads your character or world folders as YAML. (Internal engine prompts use `library.yaml`; that is not author content.)
 
@@ -125,11 +125,11 @@ The runtime **never** reads your character or world folders as YAML. (Internal e
 
 **If your data is already JSON:**
 
-1. **Character** — Studio → Character → **JSON** toggle → paste → Save (or **Import** → upload `.json` card).
-2. **World config** — Studio → World → **Paste config.json** → Load into form → **Save world**.
-3. **World lore** — **Paste world.json**, **Lore sections** form, or **JSON** toggle → **Save world**.
-4. **Direct** — Write/edit per-character files: `library/characters/<id>.json` and `worlds/<id>/characters/<id>.json` (see §2). Restart session or wait for `studio_dirty` reload.
-5. **API** — `POST /api/studio/character/save` with a JSON `character` object; `POST /api/studio/world/save` for lore chunks.
+1. **Character** - Studio → Character → **JSON** toggle → paste → Save (or **Import** → upload `.json` card).
+2. **World config** - Studio → World → **Paste config.json** → Load into form → **Save world**.
+3. **World lore** - **Paste world.json**, **Lore sections** form, or **JSON** toggle → **Save world**.
+4. **Direct** - Write/edit per-character files: `library/characters/<id>.json` and `worlds/<id>/characters/<id>.json` (see §2). Restart session or wait for `studio_dirty` reload.
+5. **API** - `POST /api/studio/character/save` with a JSON `character` object; `POST /api/studio/world/save` for lore chunks.
 
 **Rules for JSON editing:**
 
@@ -163,7 +163,7 @@ Optional but useful: `gender`, `height`, `species`, `eye_color`, `enemies`, `con
 
 ### What actually enters prompts
 
-**Turn 0 (full profile)** — for each character in scene:
+**Turn 0 (full profile)** - for each character in scene:
 
 - Name, optional profile bits (gender, height, …)
 - **Appearance**
@@ -172,7 +172,7 @@ Optional but useful: `gender`, `height`, `species`, `eye_color`, `enemies`, `con
 - **Base / unlocked techniques** (IDs/names)
 - Expanded **dialogue_templates** (if set)
 
-**Later turns (pruned profile)** — every turn still gets:
+**Later turns (pruned profile)** - every turn still gets:
 
 - **Appearance** (gear lock)
 - **Inventory** (shorter cap)
@@ -195,7 +195,7 @@ So: put **fight-relevant** truth in `combat_behavior` and techniques; put **voic
 #### `name`
 
 - Display name as you want it in prose: `Yuji Itadori`, not `yuji_itadori`.
-- JSON **key** (file id) is slugified: `yuji_itadori` — stable, lowercase, underscores.
+- JSON **key** (file id) is slugified: `yuji_itadori` - stable, lowercase, underscores.
 
 #### `appearance`
 
@@ -212,7 +212,7 @@ So: put **fight-relevant** truth in `combat_behavior` and techniques; put **voic
 
 #### `speech_style`
 
-- Diction, sentence length, taboos, catchphrases — **examples help**.
+- Diction, sentence length, taboos, catchphrases - **examples help**.
 - Good: *"Short clauses. No honorifics. Swears when CE spikes."*
 
 #### `combat_behavior`
@@ -230,7 +230,7 @@ So: put **fight-relevant** truth in `combat_behavior` and techniques; put **voic
 
 - Prefer **library IDs** (`blood-manipulation`), not display names, when linked in Studio.
 - `base_techniques` = innate kit; `unlocked_techniques` = learned or situational extras.
-- Technique **descriptions** live in the library; retrieval pulls them when relevant — you do not need to paste full technique text on the character.
+- Technique **descriptions** live in the library; retrieval pulls them when relevant - you do not need to paste full technique text on the character.
 
 #### `inventory`
 
@@ -254,8 +254,8 @@ So: put **fight-relevant** truth in `combat_behavior` and techniques; put **voic
 #### `mes_example` / `example_dialogue` (Studio: **Example dialogue**)
 
 - **This is the main voice field.** Injected into narrator prompts **every turn** (full on turn 0, trimmed later) and into **NPC decision** prompts.
-- Use SillyTavern-style placeholders: `{{char}}`, `{{user}}` — or `{character}`, `{user}`.
-- Write 2–6 lines showing how they speak under pressure. Label: *voice reference — do not copy verbatim*.
+- Use SillyTavern-style placeholders: `{{char}}`, `{{user}}` - or `{character}`, `{user}`.
+- Write 2–6 lines showing how they speak under pressure. Label: *voice reference - do not copy verbatim*.
 
 Example:
 
@@ -274,7 +274,7 @@ Example:
 
 - Used when **starting a session** (bootstrap chat), not every narration turn.
 - Good for opening beat; does not replace `mes_example` for ongoing voice.
-- `"quoted speech"` = dialogue; actions and description = **plain prose** (no asterisk wrappers). Do not wrap the entire message in outer quotes — the play UI colors quoted dialogue separately; optional `*asterisks*` are visual styling only.
+- `"quoted speech"` = dialogue; actions and description = **plain prose** (no asterisk wrappers). Do not wrap the entire message in outer quotes - the play UI colors quoted dialogue separately; optional `*asterisks*` are visual styling only.
 - `{{user}}` and `{{char}}` placeholders expand at session start (`{{user}}` needs a player name from the Character DM wizard).
 
 #### World ensemble bank (`dialogue_exchanges.jsonl`)
@@ -323,14 +323,14 @@ Characters are **reusable blocks**: one canonical card in the library, linked in
 | **World stub** | `worlds/<w>/characters/maki.json` → `{"_link": true}` | Linked into this world; play loads library base until you fork. |
 | **World override** | same path → full record + `"is_override": true` | World-specific fork (JJK Maki vs MHA Maki). Library base unchanged. |
 
-**Studio workflow** (unchanged — storage is per-file under the hood)
+**Studio workflow** (unchanged - storage is per-file under the hood)
 
 1. Create or import the character in **Standalone** (library).
 2. Open the target **World** → **Characters in this world** → **Link library character…**
-3. To fork for that setting only, open the character **from that world** and save — Studio writes an override, not a new library ID.
+3. To fork for that setting only, open the character **from that world** and save - Studio writes an override, not a new library ID.
 4. **Unlink** removes the world entry only; **Delete** from Standalone removes the library card (and breaks links that depended on it).
 
-**API:** `POST /api/studio/character/link` with `{ world_id, char_key }` adds a stub without copying JSON. Personas (`type: "persona"`) cannot be linked as cast — they are player shells.
+**API:** `POST /api/studio/character/link` with `{ world_id, char_key }` adds a stub without copying JSON. Personas (`type: "persona"`) cannot be linked as cast - they are player shells.
 
 Use overrides for “same person, different timeline/power scale” without duplicating the global library entry.
 
@@ -360,25 +360,25 @@ Use personas when **you** are the constant across worlds; use a **character** wh
 | Cast in Studio | PCs and NPCs with stubs or overrides |
 | `intro_message` (in `world.json`) | Optional opening line when session starts |
 
-### `config.json` — write for the engine
+### `config.json` - write for the engine
 
 **Must-have for mechanics worlds:**
 
-- `system_directive` — One tight paragraph: what the sim **is** and what it must **track**.
-- `narrator_style` — Voice of prose (clinical, lyrical, etc.).
-- `system_math` — HP/energy labels, tier costs/cooldowns, trait overrides.
-- `terminology` — Rename “magic” / “ultimate” for your setting.
-- `techniques` / `items` / `tracks` — Arrays of **library IDs** enabled in this world.
+- `system_directive` - One tight paragraph: what the sim **is** and what it must **track**.
+- `narrator_style` - Voice of prose (clinical, lyrical, etc.).
+- `system_math` - HP/energy labels, tier costs/cooldowns, trait overrides.
+- `terminology` - Rename “magic” / “ultimate” for your setting.
+- `techniques` / `items` / `tracks` - Arrays of **library IDs** enabled in this world.
 
 **Optional but powerful:**
 
-- `forbidden_words` — Clichés to ban (see JJK example: “the air shimmers”).
-- `character_schema` — Per-character **setting identity** when `lore: true` (e.g. `curse_grade`, `clan`, `rank`) — not combat mechanics. Define in Studio → World → enable **Lore layer** → **Character schema** → **Save schema**; fill per card under **World fields**. Values inject into `<active_entities>` narrator profiles as `**Curse Grade:** …` while Lore is on.
-- `rag` / `nce` — Retrieval tuning (leave defaults until you need perf).
-- `rag.embedding_provider` — `auto` (default: OpenAI key → Gemini key → Ollama), or `ollama` / `openai` / `gemini`.
-- `rag.embedding_model` — e.g. `nomic-embed-text`, `text-embedding-3-small`, `text-embedding-004`.
-- `rag.embedding_dimensions` — default `768` (sqlite-vec session memory; OpenAI accepts `dimensions: 768`).
-- `system_runtime.token_economy` — Default token preset for this world.
+- `forbidden_words` - Clichés to ban (see JJK example: “the air shimmers”).
+- `character_schema` - Per-character **setting identity** when `lore: true` (e.g. `curse_grade`, `clan`, `rank`) - not combat mechanics. Define in Studio → World → enable **Lore layer** → **Character schema** → **Save schema**; fill per card under **World fields**. Values inject into `<active_entities>` narrator profiles as `**Curse Grade:** …` while Lore is on.
+- `rag` / `nce` - Retrieval tuning (leave defaults until you need perf).
+- `rag.embedding_provider` - `auto` (default: OpenAI key → Gemini key → Ollama), or `ollama` / `openai` / `gemini`.
+- `rag.embedding_model` - e.g. `nomic-embed-text`, `text-embedding-3-small`, `text-embedding-004`.
+- `rag.embedding_dimensions` - default `768` (sqlite-vec session memory; OpenAI accepts `dimensions: 768`).
+- `system_runtime.token_economy` - Default token preset for this world.
 
 Example directive style:
 
@@ -388,19 +388,19 @@ Not:
 
 > *"Be creative and have fun :)"*
 
-### `world.json` — write for retrieval
+### `world.json` - write for retrieval
 
 Lore is stored as **named sections** (keys → markdown-ish text). Studio merges chunks into sections like `chunk_0`, `physics`, `factions`.
 
 **Good lore section:**
 
-- **Scoped** — one topic per key (`physics`, `factions`, `locations`).
+- **Scoped** - one topic per key (`physics`, `factions`, `locations`).
 - **Bullet or numbered rules** the model can cite.
 - **Keywords** in the text that match what players will type (faction names, place names).
 
 **Weak lore section:**
 
-- One 40k-word essay in a single key (retrieval will only pull slices — structure helps).
+- One 40k-word essay in a single key (retrieval will only pull slices - structure helps).
 - Duplicate info across ten keys (confuses salience).
 
 Example structure:
@@ -409,7 +409,7 @@ Example structure:
 {
   "intro_message": "Rain hammers the neon quarter. Your contact is late.",
   "setting": "Year 2140. Orbital habitats...",
-  "factions": "1. Dock Union — controls airlocks...\n2. Grey Ledger — ...",
+  "factions": "1. Dock Union - controls airlocks...\n2. Grey Ledger - ...",
   "physics": "FTL corrupts biology over 3 jumps..."
 }
 ```
@@ -491,7 +491,7 @@ Example:
 
 - Putting technique prose only in `combat_behavior` but not in the library (retrieval never sees it).
 - Listing a technique on the character that is **not** linked to the world (ID missing from catalog).
-- Description that only says *"a powerful attack"* — retrieval cannot distinguish it from fifty others.
+- Description that only says *"a powerful attack"* - retrieval cannot distinguish it from fifty others.
 
 ---
 
@@ -506,7 +506,7 @@ Example:
 | `prompt_blurb` / **AI hint** | **One line** injected when carried (cheap) |
 | `description` | Studio / author reference; long lore OK |
 | `effects` | Mechanical notes; fallback for blurb if empty |
-| `attributes` | Freeform key/value (`damage`, `rarity`) — UI/metadata, not auto-prompt |
+| `attributes` | Freeform key/value (`damage`, `rarity`) - UI/metadata, not auto-prompt |
 | `tags` | Search/filter |
 | `stackable` | Whether stacks merge |
 | `default_qty` / **Starting count** | Default when linking to character or `/gadd` |
@@ -515,12 +515,12 @@ Example:
 ### How items reach prompts
 
 - **Always:** character **Inventory** line lists names (and quantities).
-- **When carried:** optional `<carried_item_detail>` with **AI hint** (or trimmed description) — budget-limited.
+- **When carried:** optional `<carried_item_detail>` with **AI hint** (or trimmed description) - budget-limited.
 - **Global stash:** same for `global_inventory` items.
 
 Write **AI hint** as the single sentence the narrator must respect:
 
-> *"Healing potion — restores a small amount of HP once per fight; glass vial."*
+> *"Healing potion - restores a small amount of HP once per fight; glass vial."*
 
 Put backstory in **description**, not in the hint.
 
@@ -537,7 +537,7 @@ Put backstory in **description**, not in the hint.
 
 ### World overrides
 
-Same as techniques — patch `prompt_blurb` or `description` per world in `worlds/<w>/items.json`.
+Same as techniques - patch `prompt_blurb` or `description` per world in `worlds/<w>/items.json`.
 
 ---
 
@@ -545,7 +545,7 @@ Same as techniques — patch `prompt_blurb` or `description` per world in `world
 
 - **Global library:** `library/tracks/` + `metadata.json`.
 - **Link** to world via `config.tracks` ID list.
-- Tags (combat, calm, boss) help you pick in UI — not sent to narrator.
+- Tags (combat, calm, boss) help you pick in UI - not sent to narrator.
 
 Legacy worlds may still have `worlds/<w>/tracks/*.mp3` only; prefer library + links for new work.
 
@@ -568,7 +568,7 @@ Studio **relationship triples** (object + predicate) compile to this map.
 
 - Use names that match roster **display names** exactly.
 - Stances should imply **behavior**: *"Ally (will flank)"* not *"friend"*.
-- Decision pass only uses edges to **other NPCs in scene** — no need to list the whole cast.
+- Decision pass only uses edges to **other NPCs in scene** - no need to list the whole cast.
 
 ---
 
@@ -601,7 +601,7 @@ Everything you write has a **cost**:
 - Duplicate facts in one canonical place (technique in library, not also 2k chars on character).
 - Use **Moderate/Aggressive** token preset while testing bloated worlds.
 - Prefer library **IDs** over embedding full text on characters.
-- Romance/slice RP styles **suppress inventory** blocks when `rp_style` is `romance` or `slice` (and when `systems.inventory` is off) — do not rely on gear prompts in those modes.
+- Romance/slice RP styles **suppress inventory** blocks when `rp_style` is `romance` or `slice` (and when `systems.inventory` is off) - do not rely on gear prompts in those modes.
 
 ### RP style (`rp_style`)
 
@@ -609,7 +609,7 @@ Set at session init (`balanced` | `romance` | `slice` | `tactical`). It is injec
 
 | Style | Typical effect |
 |-------|----------------|
-| `balanced` | Default — mechanics + social mix. |
+| `balanced` | Default - mechanics + social mix. |
 | `tactical` | Emphasizes combat/mechanics in prompts. |
 | `romance` / `slice` | Softer mechanical friction; inventory prompt blocks suppressed unless you explicitly enable `systems.inventory`. |
 
@@ -666,28 +666,28 @@ Explicit **Deployment / Setup toggles** (`systems.inventory`, `systems.technique
 | `appearance` lists items not in `inventory` | Gear lock contradicts; model confusion |
 | Lore that contradicts `system_math` | Narrator vs referee conflict |
 | Placeholder portraits | Broken HUD, 404 noise |
-| `"Not specified."` everywhere | Prefer **empty** — engine skips empty fields |
-| 50 techniques on one character | Permission list huge; retrieval noisy — curate kit |
+| `"Not specified."` everywhere | Prefer **empty** - engine skips empty fields |
+| 50 techniques on one character | Permission list huge; retrieval noisy - curate kit |
 | World with no `config.techniques` but huge legacy `techniques.json` only | Works in legacy mode; prefer ID lists + library for new worlds |
 
 ---
 
-## Quick reference — field → prompt
+## Quick reference - field → prompt
 
 | Field | Narrator (PC/NPC) | NPC decisions | Retrieval |
 |-------|-------------------|---------------|-----------|
-| appearance | Every turn | — | — |
-| inventory | Every turn | — | — |
-| combat_behavior | Every turn (trimmed) | Yes | — |
-| psychology / personality | Turn 0 / decisions | Yes | — |
-| speech_style | Turn 0 | — | — |
-| goals / enemies | Turn 0 / decisions | Yes | — |
+| appearance | Every turn | - | - |
+| inventory | Every turn | - | - |
+| combat_behavior | Every turn (trimmed) | Yes | - |
+| psychology / personality | Turn 0 / decisions | Yes | - |
+| speech_style | Turn 0 | - | - |
+| goals / enemies | Turn 0 / decisions | Yes | - |
 | base_techniques | Listed | Yes | Technique body |
-| technique description | If retrieved | — | BM25 |
-| item AI hint | If carried | — | — |
-| world lore | If retrieved | — | NCE/RAG |
-| hard rules | If active | — | — |
+| technique description | If retrieved | - | BM25 |
+| item AI hint | If carried | - | - |
+| world lore | If retrieved | - | NCE/RAG |
+| hard rules | If active | - | - |
 
 ---
 
-*Write less, structure more, link everything through IDs — the engine does the rest.*
+*Write less, structure more, link everything through IDs - the engine does the rest.*

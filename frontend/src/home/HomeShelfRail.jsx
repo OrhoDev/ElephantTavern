@@ -1,6 +1,6 @@
-import { useEffect, useRef } from 'react';
+﻿import { useEffect, useRef } from 'react';
 
-// Home shelf — map vertical wheel to horizontal scroll when overflowing
+// Home shelf - map vertical wheel to horizontal scroll when overflowing
 export default function HomeShelfRail({ className = '', children }) {
     const ref = useRef(null);
 

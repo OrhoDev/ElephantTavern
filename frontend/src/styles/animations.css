@@ -1,8 +1,8 @@
-  /*
+﻿  /*
    * Motion budget (keep light):
-   * · View enter — screenIn + .et-nav-screen.screen-enter only
-   * · Hovers / presses — CSS transitions on tokens (components), not spring loops
-   * · Story panels — slideUpFade in index.css (short)
+   * · View enter - screenIn + .et-nav-screen.screen-enter only
+   * · Hovers / presses - CSS transitions on tokens (components), not spring loops
+   * · Story panels - slideUpFade in index.css (short)
    */
 
   @media (prefers-reduced-motion: reduce) {

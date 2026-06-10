@@ -1,4 +1,4 @@
-import CustomSelect from '../../components/ui/CustomSelect';
+﻿import CustomSelect from '../../components/ui/CustomSelect';
 
 export default function WorldFields({ schemaDefs, values, onChange }) {
     if (!schemaDefs?.length) return null;
@@ -8,8 +8,7 @@ export default function WorldFields({ schemaDefs, values, onChange }) {
     };
 
     return (
-        <section className="et-studio-section">
-            <h3 className="et-studio-h3">World fields</h3>
+        <>
             {schemaDefs.map((def) => {
                 const n = def.name;
                 const t = (def.type || 'text').toLowerCase();
@@ -36,7 +35,7 @@ export default function WorldFields({ schemaDefs, values, onChange }) {
                                 value={String(val)}
                                 onChange={(v) => setField(n, v)}
                                 options={[
-                                    { label: '—', value: '' },
+                                    { label: '-', value: '' },
                                     ...opts.map((o) => ({ label: o, value: o })),
                                 ]}
                             />
@@ -77,6 +76,6 @@ export default function WorldFields({ schemaDefs, values, onChange }) {
                     </label>
                 );
             })}
-        </section>
+        </>
     );
 }

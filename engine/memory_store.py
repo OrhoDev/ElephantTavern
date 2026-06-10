@@ -1,4 +1,4 @@
-"""
+﻿"""
 ElephantTavern Deterministic State Layer (SQLite).
 Implementation of the Tier 1 Hard Structured memory system.
 """
@@ -18,7 +18,7 @@ DB_PATH = ROOT / "saves" / "engine.db"
 
 _schema_ready = False
 
-# sqlite-vec extension — optional; loaded once per connection when available
+# sqlite-vec extension - optional; loaded once per connection when available
 try:
     import sqlite_vec as _sqlite_vec
     _SQLITE_VEC_AVAILABLE = True
@@ -538,7 +538,7 @@ def update_rule(rule_id: int, rule_text: str) -> None:
 
 
 def delete_rule(rule_id: int) -> None:
-    """Soft delete — sets active = FALSE."""
+    """Soft delete - sets active = FALSE."""
     ensure_schema()
     conn = get_db_connection()
     try:
@@ -1081,7 +1081,7 @@ def clone_session_memory_upto(src_sid: str, dst_sid: str, max_turn: int) -> None
         attr_rows = cur_attrs.fetchall()
         ts_now = int(datetime.now().timestamp())
         for ar in attr_rows:
-            # Insert fresh row for the branch — no superseded_by chain to carry over
+            # Insert fresh row for the branch - no superseded_by chain to carry over
             conn.execute(
                 """
                 INSERT INTO attributes
