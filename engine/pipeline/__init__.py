@@ -20,6 +20,7 @@ from engine.inventory import add_item, remove_item, ensure_state_inventory, form
 from engine.narration_checks import run_post_narration_checks
 from engine.combat_state import suppress_defeated_dialogue, sync_incapacitation_from_hp, is_defeated
 from engine.analyst import execute_analyst_pipeline
+from engine.analyst_routing import apply_classification_to_diagnostics, make_analyst_ask_fns
 from engine.memory_store import (
     advance_world_time,
     get_entity_id_by_name,
@@ -42,9 +43,7 @@ from engine.chat import (clean_json_output, extract_json_object, _extract_tag_bl
                         _build_referee_world_context, _parse_quoted_target_payload,
                         get_engine, handle_command, normalize_sys_command)
 
-# ---------------------------------------------------------------------------
-# Fast-path heuristic — skip Analyst + Referee for obvious pure-dialogue
-# ---------------------------------------------------------------------------
+# --- Analyst fast path ---
 
 FAST_PATH_MAX_WORDS = 12
 _ACTION_VERBS = frozenset({
@@ -56,11 +55,6 @@ _ACTION_VERBS = frozenset({
 
 
 def _is_fast_path_eligible(message: str) -> tuple[bool, str]:
-    """
-    Heuristic pre-check: skip Analyst + Referee for obvious pure-dialogue.
-    Does NOT replace the classifier — runs before it as a cheap pre-check.
-    Returns (eligible, reason).
-    """
     stripped = (message or "").strip()
     words = stripped.lower().split()
 
@@ -76,12 +70,9 @@ def _is_fast_path_eligible(message: str) -> tuple[bool, str]:
     return True, "fast_path_eligible"
 
 
-# ---------------------------------------------------------------------------
-# Stage-level skip predicates
-# ---------------------------------------------------------------------------
+# --- Stage skip predicates ---
 
 def _should_skip_analyst(diagnostics: Dict[str, Any]) -> tuple[bool, str]:
-    """Skip Analyst if classifier already determined turn is not state-relevant."""
     clf = diagnostics.get("classifier")
     if not clf:
         return False, "no_classifier_result"
@@ -94,11 +85,6 @@ def _should_skip_referee(
     tc: "TurnContextState",
     hard_rules_block: str,
 ) -> tuple[bool, str]:
-    """
-    Skip Referee if:
-    - No hard rules are defined for this world/character combo
-    - token_economy already requested skip_validation_llm
-    """
     te = tc.context.get("token_economy") or {}
     systems = tc.context.get("systems") or {}
     if systems.get("rules_validation") is False:
@@ -106,8 +92,6 @@ def _should_skip_referee(
     if te.get("skip_validation_llm"):
         return True, "token_economy_skip"
     if not (hard_rules_block or "").strip():
-        # Check whether there's any meaningful world_rules JSON content either.
-        # If the only validation value is "no rules defined" we can skip the referee LLM call.
         world_rules_str = _build_referee_world_context(tc.state, tc.context["scene"], tc.user_input)
         if not (world_rules_str or "").strip() or world_rules_str.strip() == "{}":
             return True, "no_rules_defined"
@@ -417,7 +401,6 @@ class TurnPipeline:
         char_entity_ids = _rules_character_entity_ids(tc)
         hard_rules_block = _build_referee_rules_block(world_eid, char_entity_ids)
 
-        # Skip logic recorded in diagnostics (fast-path + no-rules cases handled in run()).
         skip_ref, ref_reason = _should_skip_referee(tc, hard_rules_block)
         tc.diagnostics["referee_skip"] = {"skipped": skip_ref, "reason": ref_reason}
 
@@ -513,7 +496,6 @@ class TurnPipeline:
             }
             if top_p_f is not None:
                 router_kw["top_p"] = top_p_f
-            # Honour per-session model override when set (preserves existing behaviour).
             if model_s:
                 router_kw["model"] = model_s
             if api_key_ov:
@@ -554,10 +536,6 @@ class TurnPipeline:
 
     async def _stage_sync_math(self):
         tc = self.tc
-        """
-        Syncs in-memory mechanical changes (energy deduction, command effects) to the DB 
-        BEFORE narration prompt generation, ensuring Ground Truth is up to date.
-        """
         _mem_sid = (tc.context.get("memory_session_id") or "").strip()
         mem_isolated = bool(tc.context.get("memory_isolated"))
         turn_num = tc.context.get("turn_count", 0)
@@ -663,7 +641,6 @@ class TurnPipeline:
             "prompt": tc.context["total_prompt_tokens"],
             "completion": tc.context["total_completion_tokens"],
         }
-        # Parse Anthropic cache telemetry from the status string if present.
         if tc.status and tc.status.startswith("{"):
             try:
                 _cache_tel = json.loads(tc.status)
@@ -672,7 +649,6 @@ class TurnPipeline:
             except Exception:
                 pass
 
-        # Be tolerant to minor XML-ish tag variations (<Narration>, whitespace, attributes).
         narration_match = re.search(
             r"<\s*narration\b[^>]*>(.*?)</\s*narration\s*>",
             tc.response,
@@ -761,9 +737,6 @@ class TurnPipeline:
             else:
                 tc.panels.append({"type": "narration", "text": paragraph})
 
-        # Mechanical SYS_COMMAND echoes (CE deltas, heals, etc.) stay off the chat UI;
-        # state still updates via handle_command and selective event_log entries below.
-
         if truth.get("enabled") and not truth.get("ok"):
             bits = [f"{v.get('character', '?')}: matched {v.get('match', '')!r} (state disallows this weapon class)" for v in truth.get("violations", [])]
             tc.panels.append({"type": "system", "text": "⚠ GROUNDING CHECK: " + " | ".join(bits)})
@@ -843,19 +816,17 @@ class TurnPipeline:
             combined_message = f"User: {tc.user_input}\nNarrator: {tc.final_output}"
             from engine.llm_router import ask_sync as _llm_ask_sync
             _routing_cfg = tc.routing_config
-            def _routed_ask_fn(prompt, system="", **kw):
-                content, _, _, _ = _llm_ask_sync("analyst", prompt, system, routing_config=_routing_cfg, **kw)
-                return content, 0, 0, ""
+            _routed_ask_fn, _routed_classifier_ask_fn = make_analyst_ask_fns(_routing_cfg)
             try:
                 analyst_out = execute_analyst_pipeline(
                     combined_message,
                     tc.context,
                     _routed_ask_fn,
+                    classifier_ask_fn=_routed_classifier_ask_fn,
                     persist_changes=not run_sandbox_only_analyst,
                 )
                 tc.diagnostics["analyst_pipeline"] = analyst_out
-                # Character DM: promote firewalled relations + milestones into the
-                # sandbox's world.json so private lore accumulates per chat.
+                apply_classification_to_diagnostics(tc.diagnostics, analyst_out)
                 if is_character_dm:
                     try:
                         from engine.dm_sandbox import maybe_promote_sandbox_lore
@@ -877,8 +848,7 @@ class TurnPipeline:
             tc.diagnostics["agenda_tick"] = []
             llm_debug.record_stage_skip("analyst", analyst_reason)
 
-        # Log the turn content to events and kick off background embedding.
-        # Always guarded by memory_isolated so isolated DM sessions are skipped.
+        # --- Episodic log ---
         if _mem_sid and not mem_isolated and memory_enabled:
             _turn_content = f"User: {tc.user_input}\nNarrator: {tc.final_output}"
             from engine.memory_store import resolve_memory_event_id
@@ -905,9 +875,6 @@ class TurnPipeline:
                     pass
 
         for char in tc.context["characters"]:
-            # Do not pull_state_from_db here without merging, it overwrites combat math!
-            # Since we are authoritative, we just process ticks and push.
-                
             cds = char["state"].get("cooldowns", {})
             for tech in list(cds.keys()):
                 cds[tech] -= 1
@@ -964,12 +931,10 @@ class TurnPipeline:
             if self.tc.early_exit:
                 return self.tc.result
 
-            # Fast-path heuristic: mark before any LLM stage runs.
             fast_path, fast_reason = _is_fast_path_eligible(self.tc.user_input)
             self.tc.diagnostics["fast_path"] = {"eligible": fast_path, "reason": fast_reason}
 
             if fast_path:
-                # Synthetic classifier result so downstream skips work.
                 self.tc.diagnostics["classifier"] = {
                     "state_relevant": False,
                     "confidence": 1.0,
@@ -982,7 +947,6 @@ class TurnPipeline:
             if self.tc.early_exit:
                 return self.tc.result
 
-            # Referee validation (skip logic evaluated inside the stage).
             await self._stage_llm_validation()
             if self.tc.early_exit:
                 return self.tc.result
@@ -990,7 +954,6 @@ class TurnPipeline:
                 self.tc.result = self._build_rule_blocked_turn()
                 return self.tc.result
 
-            # NPC intent — skip when there are no NPCs.
             skip_intent, intent_reason = _should_skip_intent(self.tc)
             self.tc.diagnostics["intent_skip"] = {"skipped": skip_intent, "reason": intent_reason}
             if skip_intent:

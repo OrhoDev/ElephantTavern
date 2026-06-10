@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import GhostButton from '../ui/GhostButton';
 
-/**
- * Read-only collapsed list of HARD RULES for the live session (Engine drawer footer).
- * Row click opens the left “Hard rules” tab for editing.
- */
 export default function EngineActiveRules({ apiBase, rightWingOpen, onOpenRulesEditor }) {
     const base = String(apiBase || '').replace(/\/$/, '');
     const [expanded, setExpanded] = useState(false);
@@ -52,12 +48,11 @@ export default function EngineActiveRules({ apiBase, rightWingOpen, onOpenRulesE
                 <span className="et-engine-active-rules__title">Active rules</span>
                 <span className="et-engine-active-rules__count">{count}</span>
                 <span className="et-engine-active-rules__chev">{expanded ? '▼' : '▶'}</span>
-                <span className="et-engine-active-rules__expand-hint">{expanded ? 'collapse' : 'expand'}</span>
             </GhostButton>
             {expanded ? (
                 <div className="et-engine-active-rules__body">
                     {loading ? <p className="wing-muted">Loading…</p> : null}
-                    {!loading && rules.length === 0 ? <p className="wing-muted">No active hard rules.</p> : null}
+                    {!loading && rules.length === 0 ? <p className="wing-muted">No hard rules.</p> : null}
                     <ul className="et-engine-active-rules__list">
                         {rules.map((r) => (
                             <li key={`${r.scope_label}-${r.id}`}>
@@ -65,7 +60,7 @@ export default function EngineActiveRules({ apiBase, rightWingOpen, onOpenRulesE
                                     type="button"
                                     className="et-engine-active-rules__row"
                                     onClick={() => handleRowClick(r)}
-                                    title="Edit in Hard rules drawer"
+                                    title="Edit rule"
                                 >
                                     <span className="et-engine-active-rules__meta">
                                         <span className="et-engine-active-rules__badge">{r.scope_label}</span>

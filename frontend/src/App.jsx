@@ -15,6 +15,7 @@ import SetupWorldBuilderScreen from './setup/SetupWorldBuilderScreen';
 import FirstRunChooser from './setup/FirstRunChooser';
 import PlayChatSpinner from './components/play/PlayChatSpinner';
 import AdvancedPanel, { loadDirectStatPref } from './components/play/AdvancedPanel';
+import { resolvePortraitUrl } from './utils/portraitUrl';
 import {
     applyPlayPreferences,
     loadCustomFont,
@@ -39,58 +40,6 @@ const API_BASE = 'http://127.0.0.1:8000';
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
 const LS_ET_WORLD_SELECTED = 'ET_WORLD_SELECTED';
 
-/** Portrait URLs from the API are often `/api/...`; the UI runs on Vite so we must use the API origin. */
-function resolveCharacterPortraitUrl(raw, apiBase, worldId) {
-    const s = String(raw || '').trim();
-    if (!s) return '';
-    if (s.startsWith('data:')) return s;
-    if (/via\.placeholder\.com|placehold\.co/i.test(s)) return '';
-
-    const base = String(apiBase || '').replace(/\/$/, '');
-    const wid = String(worldId || '').trim();
-    const allowWorld = wid && wid.toLowerCase() !== 'standalone';
-
-    const injectWorldIfPortraitApi = (urlObj) => {
-        if (!allowWorld) return urlObj.toString();
-        const path = urlObj.pathname || '';
-        if (!path.includes('/studio/portrait')) return urlObj.toString();
-        if (urlObj.searchParams.get('world_id')) return urlObj.toString();
-        urlObj.searchParams.set('world_id', wid);
-        return urlObj.toString();
-    };
-
-    // Absolute URLs: Studio sometimes saves full http://127.0.0.1:8000/api/studio/portrait?char_id=...
-    // Without world_id those requests skip worlds/<id>/portraits — must merge query here too.
-    if (/^https?:\/\//i.test(s)) {
-        try {
-            const u = new URL(s);
-            return injectWorldIfPortraitApi(u);
-        } catch {
-            return s;
-        }
-    }
-
-    if (s.startsWith('/')) {
-        const combined = `${base}${s}`;
-        try {
-            const u = new URL(combined);
-            return injectWorldIfPortraitApi(u);
-        } catch {
-            return combined;
-        }
-    }
-    const norm = s.replace(/\\/g, '/');
-    const av = /^avatars\/([^/]+)\.(png|jpe?g|webp)$/i.exec(norm);
-    if (av) {
-        const cid = av[1];
-        if (allowWorld) {
-            return `${base}/api/studio/portrait?world_id=${encodeURIComponent(wid)}&char_id=${encodeURIComponent(cid)}`;
-        }
-        return `${base}/api/studio/portrait?char_id=${encodeURIComponent(cid)}`;
-    }
-    return s;
-}
-
 function readActiveDraft(turn) {
     if (!turn || !Array.isArray(turn.drafts) || turn.drafts.length === 0) return null;
     const raw = Number(turn.active_draft_index ?? 0);
@@ -108,7 +57,34 @@ function loadPlayBackground() {
     }
 }
 
+const SLASH_COMMANDS = [
+    { command: '/help', description: 'All commands', syntax: '/help' },
+    { command: '/spawn', description: 'Spawn character', syntax: '/spawn "CharacterName"' },
+    { command: '/damage', description: 'Damage', syntax: '/damage amount character' },
+    { command: '/heal', description: 'Heal', syntax: '/heal amount character' },
+    { command: '/condition', description: 'Apply status', syntax: '/condition "effect" duration character' },
+    { command: '/remove', description: 'Remove from scene', syntax: '/remove character' },
+    { command: '/dead', description: 'Remove (alias)', syntax: '/dead character' },
+    { command: '/good', description: 'Mark narration good', syntax: '/good optional note' },
+    { command: '/bad', description: 'Mark narration bad', syntax: '/bad optional note' },
+    { command: '/give', description: 'Give item', syntax: '/give "Character Name" "Item name"' },
+    { command: '/take', description: 'Take item', syntax: '/take "Character Name" item_id_or_name' },
+    { command: '/inv', description: 'List inventory', syntax: '/inv  or  /inv CharacterName' },
+    { command: '/ginv', description: 'Global inventory', syntax: '/ginv' },
+    { command: '/gadd', description: 'Add global item', syntax: '/gadd "Item name"' },
+    { command: '/guse', description: 'Use global item', syntax: '/guse "Item name"' },
+    { command: '/time', description: 'Set time', syntax: '/time 14:30' },
+    { command: '/day', description: 'Set day', syntax: '/day 3' },
+    { command: '/location', description: 'Rename location', syntax: '/location Market square' },
+    { command: '/scene', description: 'Rename scene', syntax: '/scene Tavern' },
+    { command: '/weekday', description: 'Set weekday', syntax: '/weekday fri' },
+    { command: '/weather', description: 'Set weather', syntax: '/weather light rain' },
+    { command: '/chapter', description: 'Turns per chapter', syntax: '/chapter 20' },
+];
+
 export default function App() {
+    const { notify, confirm: modalConfirm, prompt: modalPrompt } = useNotifications();
+
     const {
         turns,
         characters,
@@ -147,10 +123,8 @@ export default function App() {
         syncProgression,
         rewindToTurn: _hookRewindToTurn,
         branchFromTurn: _hookBranchFromTurn,
-    } = useChatState();
+    } = useChatState({ onNotify: notify });
 
-    const { notify, confirm: modalConfirm, prompt: modalPrompt } = useNotifications();
-    
     const [isSetup, setIsSetup] = useState(false);
     const [isDemoMode, setIsDemoMode] = useState(false);
     const [smartBgm, setSmartBgm] = useState(() => loadSmartBgm());
@@ -159,7 +133,6 @@ export default function App() {
     const [apiStatus, setApiStatus] = useState({ groq: "ACTIVE", reset_time: "" });
     const [worldConfig, setWorldConfig] = useState({});
 
-    // Dynamic Roster Setup
     const [roster, setRoster] = useState([]);
     const [worldName, setWorldName] = useState('jjk');
     const [userChar, setUserChar] = useState('');
@@ -176,13 +149,10 @@ export default function App() {
     const [startChapter, setStartChapter] = useState('');
     const [sessionLabel, setSessionLabel] = useState('');
 
-    // Session Persistence
-
     const [leftWingOpen, setLeftWingOpen] = useState(true);
     const [leftWingTab, setLeftWingTab] = useState('social');
     const [rightWingOpen, setRightWingOpen] = useState(true);
     const [rightWingTab, setRightWingTab] = useState('vitals');
-    /** Top-level play screen: browser-style tab, not a modal */
     const [playTopTab, setPlayTopTab] = useState('chat');
     const [directStatEdit, setDirectStatEdit] = useState(() => loadDirectStatPref());
     const [fontMode, setFontMode] = useState(() => loadFontMode());
@@ -282,7 +252,6 @@ export default function App() {
     }, [loadHealth]);
 
     useEffect(() => {
-        // Legacy first-run route retired: default to modern Home.
         if (!sessionsLoaded || !bootstrapDone || !health?.has_any_backend || serverUnreachable) return;
         setSetupRoute((r) => (r === 'sessions' ? 'sessions' : 'home'));
     }, [sessionsLoaded, bootstrapDone, health, serverUnreachable]);
@@ -295,7 +264,6 @@ export default function App() {
     }, [savedSessions.length, sessionsLoaded]);
 
     useEffect(() => {
-        // Collapse all legacy setup routes to Home.
         if (['first-run', 'new-run', 'worlds', 'hub'].includes(setupRoute)) {
             setSetupRoute('home');
         }
@@ -406,8 +374,7 @@ export default function App() {
     }, [turns]);
 
 
-    // TODO: wire UI to show slash-command help (setShowCommandHelp is toggled from input handlers)
-    const [, setShowCommandHelp] = useState(false);
+    const [showCommandHelp, setShowCommandHelp] = useState(false);
     const [filteredCommands, setFilteredCommands] = useState([]);
     const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
     const [parameterSuggestions, setParameterSuggestions] = useState([]);
@@ -415,11 +382,9 @@ export default function App() {
     const [showParamSuggestions, setShowParamSuggestions] = useState(false);
 
 
-    // Audio State
     const [tracks, setTracks] = useState([]);
     const [currentTrack, setCurrentTrack] = useState('');
     const [isMuted, setIsMuted] = useState(false);
-    /** BGM does not start until the user presses Play (avoids instant autoplay on session start). */
     const [musicPlaybackActive, setMusicPlaybackActive] = useState(false);
     const audioRef = useRef(null);
 
@@ -432,7 +397,9 @@ export default function App() {
 
 
     useEffect(() => {
-        if (!input.startsWith('/') || filteredCommands.length === 0) return;
+        const isHelp = input === '?' || input.trim() === '/help';
+        const menuLen = isHelp ? SLASH_COMMANDS.length : filteredCommands.length;
+        if ((!input.startsWith('/') && !isHelp) || menuLen === 0) return;
         const root = commandMenuRef.current;
         if (!root) return;
         const el = root.querySelector(`[data-ac-index="${selectedCommandIndex}"]`);
@@ -447,32 +414,6 @@ export default function App() {
         el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }, [selectedParamIndex, parameterSuggestions, showParamSuggestions]);
 
-    // Available slash commands
-    const slashCommands = [
-        { command: '/spawn', description: 'Spawn a character', syntax: '/spawn "CharacterName"' },
-        { command: '/damage', description: 'Deal damage to character', syntax: '/damage amount character' },
-        { command: '/heal', description: 'Heal a character', syntax: '/heal amount character' },
-        { command: '/condition', description: 'Apply status effect', syntax: '/condition "effect" duration character' },
-        { command: '/remove', description: 'Remove character from scene', syntax: '/remove character' },
-        { command: '/dead', description: 'Remove character from scene', syntax: '/dead character' },
-        { command: '/good', description: 'Save last narration as preferred style (this world)', syntax: '/good optional note' },
-        { command: '/bad', description: 'Flag last narration as unwanted pattern', syntax: '/bad optional note' },
-        { command: '/give', description: 'Add item to a character’s runtime inventory', syntax: '/give "Character Name" "Item name"' },
-        { command: '/take', description: 'Remove item stack (by id or name) from a character', syntax: '/take "Character Name" item_id_or_name' },
-        { command: '/inv', description: 'List inventories (all in scene, or one character)', syntax: '/inv  or  /inv CharacterName' },
-        { command: '/ginv', description: 'List global inventory', syntax: '/ginv' },
-        { command: '/gadd', description: 'Add item to global inventory', syntax: '/gadd "Item name"' },
-        { command: '/guse', description: 'Use/remove one global item', syntax: '/guse "Item name"' },
-        { command: '/time', description: 'Set in-world clock', syntax: '/time 14:30' },
-        { command: '/day', description: 'Set in-world day number', syntax: '/day 3' },
-        { command: '/location', description: 'Rename scene / location', syntax: '/location Market square' },
-        { command: '/scene', description: 'Rename scene (alias)', syntax: '/scene Tavern' },
-        { command: '/weekday', description: 'Set weekday anchor', syntax: '/weekday fri' },
-        { command: '/weather', description: 'Set weather label', syntax: '/weather light rain' },
-        { command: '/chapter', description: 'Turns per chapter', syntax: '/chapter 20' },
-    ];
-
-    // Handle input changes with autocomplete
     const handleInputChange = (e) => {
         const value = e.target.value;
         setInput(value);
@@ -481,9 +422,8 @@ export default function App() {
             const parts = value.trim().split(' ');
             const command = parts[0].toLowerCase();
             
-            // Check if we're typing the main command
             if (parts.length === 1) {
-                const filtered = slashCommands.filter(cmd => 
+                const filtered = SLASH_COMMANDS.filter(cmd => 
                     cmd.command.toLowerCase().startsWith(command)
                 );
                 setFilteredCommands(filtered);
@@ -491,13 +431,11 @@ export default function App() {
                 setShowCommandHelp(true);
                 setShowParamSuggestions(false);
             } 
-            // Check if we're typing parameters
             else if (parts.length >= 2) {
                 setShowCommandHelp(false);
                 const currentParam = parts[parts.length - 1].toLowerCase();
                 
                 if (command === '/spawn') {
-                    // Show available characters for spawn
                     const availableChars = roster.filter(name => 
                         !characters.some(char => char.name.toLowerCase() === name.toLowerCase())
                     );
@@ -508,7 +446,6 @@ export default function App() {
                     setShowParamSuggestions(true);
                 } 
                 else if (command === '/damage' || command === '/heal' || command === '/remove' || command === '/dead' || command === '/give' || command === '/take' || command === '/inv') {
-                    // Show current characters in scene for damage/heal/remove/dead
                     const currentChars = characters.map(char => char.name);
                     const filteredChars = currentChars.filter(name => 
                         name.toLowerCase().includes(currentParam)
@@ -517,7 +454,6 @@ export default function App() {
                     setShowParamSuggestions(true);
                 }
                 else if (command === '/condition') {
-                    // Show status effects for condition command
                     const statusEffects = ['stunned', 'burnout', 'paralyzed', 'unconscious', 'frozen', 'incapacitated', 'bleeding', 'poisoned', 'burning'];
                     const filteredEffects = statusEffects.filter(effect => 
                         effect.toLowerCase().includes(currentParam.replace(/"/g, ''))
@@ -530,6 +466,11 @@ export default function App() {
                 }
                 setSelectedParamIndex(0);
             }
+        } else if (value === '?' || value.trim() === '/help') {
+            setFilteredCommands(SLASH_COMMANDS);
+            setSelectedCommandIndex(0);
+            setShowCommandHelp(true);
+            setShowParamSuggestions(false);
         } else {
             setFilteredCommands([]);
             setShowCommandHelp(false);
@@ -537,35 +478,40 @@ export default function App() {
         }
     };
 
+    const isFullSlashHelp = input === '?' || input.trim() === '/help';
+    const slashMenuCommands = isFullSlashHelp ? SLASH_COMMANDS : filteredCommands;
+    const showSlashCommandMenu = showCommandHelp && slashMenuCommands.length > 0
+        && (input.startsWith('/') || isFullSlashHelp);
+
     const handleInputKeyDown = (e) => {
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             if (loading) return;
+            const trimmed = input.trim();
+            if (trimmed === '?' || trimmed === '/help') return;
             const form = e.currentTarget.closest('form');
-            if (form && input.trim()) form.requestSubmit();
+            if (form && trimmed) form.requestSubmit();
             return;
         }
         handleKeyDown(e);
     };
 
-    // Handle keyboard navigation for autocomplete
     const handleKeyDown = (e) => {
-        if (!input.startsWith('/')) return;
+        if (!input.startsWith('/') && !isFullSlashHelp) return;
         
         const parts = input.trim().split(' ');
         
-        if (parts.length === 1 && filteredCommands.length > 0) {
-            // Command selection
+        if ((parts.length === 1 || isFullSlashHelp) && slashMenuCommands.length > 0) {
             if (e.key === 'ArrowDown') {
                 e.preventDefault();
-                setSelectedCommandIndex(prev => (prev + 1) % filteredCommands.length);
+                setSelectedCommandIndex(prev => (prev + 1) % slashMenuCommands.length);
             } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
-                setSelectedCommandIndex(prev => (prev - 1 + filteredCommands.length) % filteredCommands.length);
+                setSelectedCommandIndex(prev => (prev - 1 + slashMenuCommands.length) % slashMenuCommands.length);
             } else if (e.key === 'Tab') {
                 e.preventDefault();
-                if (filteredCommands[selectedCommandIndex]) {
-                    setInput(filteredCommands[selectedCommandIndex].command + ' ');
+                if (slashMenuCommands[selectedCommandIndex]) {
+                    setInput(slashMenuCommands[selectedCommandIndex].command + ' ');
                 }
             } else if (e.key === 'Escape') {
                 setShowCommandHelp(false);
@@ -573,7 +519,6 @@ export default function App() {
             }
         } 
         else if (parts.length >= 2 && showParamSuggestions && parameterSuggestions.length > 0) {
-            // Parameter selection
             if (e.key === 'ArrowDown') {
                 e.preventDefault();
                 setSelectedParamIndex(prev => (prev + 1) % parameterSuggestions.length);
@@ -597,14 +542,12 @@ export default function App() {
         }
     };
 
-    // Select command from autocomplete
     const selectCommand = (command) => {
         setInput(command + ' ');
         setShowCommandHelp(false);
         setFilteredCommands([]);
     };
 
-    // Select parameter from suggestions
     const selectParameter = (param) => {
         const parts = input.trim().split(' ');
         const needsQuotes = param.includes(' ');
@@ -648,7 +591,6 @@ export default function App() {
         }).catch(() => {});
     }, [sessionId, isSetup, tokenEconomyPreset]);
 
-    // ══ Sync sessionId to localStorage whenever it changes ══
     useEffect(() => {
         if (sessionId) {
             localStorage.setItem('ELEPHANTTAVERN_SESSION_ID', sessionId);
@@ -786,14 +728,20 @@ export default function App() {
     useEffect(() => {
         if (!isSetup || loading) return undefined;
         const poll = () => {
+            if (document.hidden) return;
             fetch(`${API_BASE}/api/api_status`)
                 .then(res => res.json())
                 .then(data => setApiStatus(data))
                 .catch(() => setApiStatus({ groq: "OFFLINE", reset_time: "" }));
         };
         poll();
-        const id = setInterval(poll, 5000);
-        return () => clearInterval(id);
+        const id = setInterval(poll, 10000);
+        const onVisible = () => { if (!document.hidden) poll(); };
+        document.addEventListener('visibilitychange', onVisible);
+        return () => {
+            clearInterval(id);
+            document.removeEventListener('visibilitychange', onVisible);
+        };
     }, [isSetup, loading]);
 
     const _uiSettersForInit = {
@@ -872,7 +820,7 @@ export default function App() {
         for (const c of characters || []) {
             const raw = c?.portrait;
             if (!raw) continue;
-            const url = resolveCharacterPortraitUrl(raw, API_BASE, worldName);
+            const url = resolvePortraitUrl(raw, API_BASE, worldName);
             if (!url) continue;
             const nm = String(c.name || '').trim().toLowerCase();
             if (nm) {
@@ -895,7 +843,7 @@ export default function App() {
             const ch = findCharacterByName(characters, speaker);
             const raw = ch?.portrait;
             if (!raw) return null;
-            const u = resolveCharacterPortraitUrl(raw, API_BASE, worldName);
+            const u = resolvePortraitUrl(raw, API_BASE, worldName);
             return u && String(u).trim() ? u : null;
         },
         [portraitMap, characters, worldName],
@@ -905,7 +853,6 @@ export default function App() {
         ? `${API_BASE}/api/studio/world/cover?world_id=${encodeURIComponent(String(worldName).trim())}`
         : '';
 
-    // Fetch saved sessions on mount
     useEffect(() => { fetchSessionsOnMount(); }, [fetchSessionsOnMount]);
 
     const loadSession = useCallback(async (sid) => {
@@ -1043,10 +990,6 @@ export default function App() {
                             Start the backend from the project folder, then retry. In a terminal at{' '}
                             <code className="et-backend-gate__code">ElephantTavern</code>, run:{' '}
                             <code className="et-backend-gate__code">npm start</code>
-                        </p>
-                        <p className="setup-sub setup-sub--muted">
-                            After fixing errors, stop the server (Ctrl+C) and run{' '}
-                            <code className="et-backend-gate__code">npm start</code> again.
                         </p>
                         <PrimaryButton type="button" className="setup-btn" onClick={() => loadHealth()}>
                             Retry
@@ -1478,6 +1421,7 @@ export default function App() {
                                                           <MangaPage
                                                               turn={t}
                                                               idx={i}
+                                                              chapterTurns={Math.max(1, Number(sessionPrefs?.chapter_turns) || 20)}
                                                               scene={scene}
                                                               portraitMap={portraitMap}
                                                               portraitUrlForSpeaker={portraitUrlForSpeaker}
@@ -1552,10 +1496,10 @@ export default function App() {
                                               })}
                 </div>
                 <div className="input-zone">
-                                        {input.startsWith('/') && filteredCommands.length > 0 && (
+                                        {showSlashCommandMenu && (
                                             <div ref={commandMenuRef} className="et-slash-menu">
                                                 <ul className="et-combobox__list et-combobox__list--up" role="listbox" aria-label="Slash commands">
-                                                    {filteredCommands.map((cmd, i) => (
+                                                    {slashMenuCommands.map((cmd, i) => (
                                                         <li key={cmd.command} role="option" aria-selected={i === selectedCommandIndex}>
                                                             <GhostButton
                                                                 type="button"
@@ -1565,6 +1509,9 @@ export default function App() {
                                                             >
                                                                 <code className="et-slash-menu__cmd">{cmd.command}</code>
                                                                 <span className="et-slash-menu__desc">{cmd.description}</span>
+                                                                {isFullSlashHelp && cmd.syntax ? (
+                                                                    <span className="et-slash-menu__syntax">{cmd.syntax}</span>
+                                                                ) : null}
                                                             </GhostButton>
                                                         </li>
                                                     ))}

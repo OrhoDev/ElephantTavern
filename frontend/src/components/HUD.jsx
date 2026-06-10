@@ -152,7 +152,7 @@ export default function HUD({
                             options={playTrackSelectOptions(tracks)}
                         />
                     ) : (
-                        <p className="hud-muted">No tracks yet. Add audio in Studio → Library.</p>
+                        <p className="hud-muted">No tracks.</p>
                     )}
                 </div>
 

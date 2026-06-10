@@ -33,7 +33,7 @@ export default function PlaySessionRulesScroll({ apiBase, worldName, characters 
                     scopeKey={n}
                 />
             ))}
-            {!rosterNames.length ? <p className="wing-muted">No characters on the roster yet.</p> : null}
+            {!rosterNames.length ? <p className="wing-muted">Roster empty.</p> : null}
         </div>
     );
 }

@@ -146,6 +146,23 @@ class EmbeddingConfig:
 
 DEFAULT_EMBEDDING = EmbeddingConfig()
 
+_LEGACY_GEMINI_EMBED_MODELS = frozenset({
+    "text-embedding-004",
+    "embedding-001",
+    "models/text-embedding-004",
+    "models/embedding-001",
+})
+
+
+def _normalize_saved_embedding_model(provider: str, model: str) -> str:
+    m = str(model or "").strip()
+    if str(provider or "").strip().lower() != "gemini":
+        return m
+    bare = m.split("/", 1)[-1] if m.startswith("models/") else m
+    if bare in _LEGACY_GEMINI_EMBED_MODELS or m in _LEGACY_GEMINI_EMBED_MODELS:
+        return "gemini-embedding-001"
+    return m
+
 
 def load_embedding_config() -> EmbeddingConfig:
     """Load global embedding settings from DB (task='embedding')."""
@@ -163,9 +180,18 @@ def load_embedding_config() -> EmbeddingConfig:
             provider = str(data.get("embedding_provider") or "auto").strip().lower()
             if provider not in EMBEDDING_PROVIDERS:
                 provider = "auto"
-            model = str(data.get("embedding_model") or "").strip()
+            model = _normalize_saved_embedding_model(
+                provider, str(data.get("embedding_model") or "").strip()
+            )
             dim = int(data.get("embedding_dimensions") or 768)
-            return EmbeddingConfig(provider, model, dim)
+            saved = EmbeddingConfig(provider, model, dim)
+            raw_model = str(data.get("embedding_model") or "").strip()
+            if provider == "gemini" and raw_model and raw_model != model:
+                try:
+                    save_embedding_config(saved)
+                except Exception:
+                    pass
+            return saved
     except Exception as e:
         logger.warning(f"[model_config] Could not load embedding config: {e}")
     return EmbeddingConfig()
@@ -179,10 +205,13 @@ def save_embedding_config(embedding: EmbeddingConfig) -> None:
     dim = int(embedding.embedding_dimensions or 768)
     if dim < 1 or dim > 4096:
         raise ValueError("embedding_dimensions must be between 1 and 4096")
+    model = _normalize_saved_embedding_model(
+        provider, str(embedding.embedding_model or "").strip()
+    )
     _ensure_model_config_table()
     payload = json.dumps({
         "embedding_provider": provider,
-        "embedding_model": str(embedding.embedding_model or "").strip(),
+        "embedding_model": model,
         "embedding_dimensions": dim,
     })
     conn = _get_db()

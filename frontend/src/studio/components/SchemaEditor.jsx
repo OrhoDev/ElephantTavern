@@ -16,26 +16,11 @@ export default function SchemaEditor({ rows, onChange }) {
     return (
         <section className="et-studio-section">
             <h3 className="et-studio-h3">Character schema</h3>
-            <p className="et-studio-muted et-studio-muted--tight">
-                Setting identity for every cast member (grade, clan, rank — lore, not combat math). After you{' '}
-                <strong>Save schema</strong>, open a linked character → fill <strong>World fields</strong> → Save.
-                Values inject into play prompts when <strong>Lore layer</strong> is on.
-            </p>
             <details className="et-studio-schema-example">
-                <summary className="et-studio-muted et-studio-schema-example__summary">Example workflow</summary>
-                <ol className="et-studio-schema-example__steps">
-                    <li>
-                        Add <code>curse_grade</code> (enum: Grade 4, Special Grade) and <code>clan</code> (text).
-                    </li>
-                    <li>Save schema, then open Maki from this world.</li>
-                    <li>
-                        Set World fields: <em>Curse grade = Special Grade</em>, <em>Clan = Zenin</em>.
-                    </li>
-                    <li>
-                        In play, the narrator sees{' '}
-                        <code>**Curse Grade:** Special Grade</code> on that character&apos;s profile.
-                    </li>
-                </ol>
+                <summary className="et-studio-muted et-studio-schema-example__summary">Example</summary>
+                <p className="et-studio-muted et-studio-schema-example__steps">
+                    Enum + text fields; set per character after save.
+                </p>
             </details>
             <div className="et-studio-nav-scroll et-studio-nav-scroll--in-pane">
                 <ul className="et-studio-schema-list">
@@ -90,7 +75,7 @@ export default function SchemaEditor({ rows, onChange }) {
                 </GhostButton>
                 {!rows.length ? (
                     <GhostButton type="button" className="et-studio-btn et-studio-btn--ghost" onClick={loadExample}>
-                        Insert example (curse_grade + clan)
+                        Load example
                     </GhostButton>
                 ) : null}
             </div>

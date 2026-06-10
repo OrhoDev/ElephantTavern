@@ -24,8 +24,7 @@ def test_resolve_memory_event_id_from_digit_string():
     assert resolve_memory_event_id(ctx) == 42
 
 
-@pytest.mark.asyncio
-async def test_slash_command_preflight_no_name_error():
+def test_slash_command_preflight_no_name_error():
     from engine.pipeline import TurnPipeline
 
     state = MagicMock()
@@ -48,7 +47,7 @@ async def test_slash_command_preflight_no_name_error():
         "use_inventory": True,
     }
     pipeline = TurnPipeline("/inv", ctx)
-    result = await pipeline.run()
+    result = asyncio.run(pipeline.run())
     assert result is not None
     assert result.get("diagnostics", {}).get("command_mode") is True
 
@@ -66,5 +65,5 @@ def test_ollama_uses_routed_model():
         }
         mock_req.return_value = mock_resp
         engine_local.ask("hi", model="llama3.2:3b")
-        payload = mock_req.call_args.kwargs.get("json") or {}
+        payload = mock_req.call_args[0][0]
         assert payload.get("model") == "llama3.2:3b"

@@ -1,10 +1,7 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { buildMemoryFacts } from '../../utils/memoryFacts';
 
-/**
- * Right drawer: chat-first — story search + grounded context facts only.
- * Events and techniques live in the play timeline drawer.
- */
+// History drawer
 export default function HistoryPanel({
     isOpen,
     turnLog,
@@ -14,9 +11,7 @@ export default function HistoryPanel({
     turns: _turns = [],
     sessionId = null,
     onMemoryHoverEngineTurn,
-    /** When true, panel fills a parent drawer (no fixed overlay). */
     embedInDrawer = false,
-    /** Story-only: hide context facts tab (History drawer transcript). */
     dialogueOnly = false,
 }) {
     const [query, setQuery] = useState('');
@@ -179,9 +174,6 @@ export default function HistoryPanel({
                 <div className="hp-results">
                     {effectiveTab === 'context' && (
                         <>
-                            <div className="ctx-rail-hint ctx-rail-hint--soft et-hint">
-                                Hover to jump · pin or dismiss per session
-                            </div>
                             {visibleFacts.length === 0 && (
                                 <div className="hp-empty">Nothing here yet.</div>
                             )}

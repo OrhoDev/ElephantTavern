@@ -99,44 +99,31 @@ TOKEN_ECONOMY_PRESETS = {
 
 
 def apply_token_budget(context: dict) -> None:
-    """
-    Apply TokenBudgetConfig controls to the context dict in-place.
-    Called once at the start of build_prompt so all prompt-assembly code
-    sees the trimmed history / entity list / RAG results automatically.
-    Budget settings from the DB are soft caps that layer on top of
-    token_economy presets (budget wins for the keys it governs).
-    """
+    """Apply DB token-budget caps to context before prompt assembly."""
     budget = _load_budget()
     if budget is None:
         return
 
     te = context.get("token_economy") or {}
-    systems = context.get("systems") or {}
 
-    # 1. History window — only trim if budget is tighter than current setting.
     current_max = context.get("max_his_size", 5)
     if budget.history_turns < current_max:
         context["max_his_size"] = budget.history_turns
         hist = context.get("history")
         if isinstance(hist, list) and len(hist) > budget.history_turns * 2:
-            # history stores alternating user/narrator lines; keep last N turns worth.
             context["history"] = hist[-(budget.history_turns * 2):]
 
-    # 2. Cap active entities (characters list).
     chars = context.get("characters")
     if isinstance(chars, list) and len(chars) > budget.max_active_entities:
-        # Keep user character first, then trim the rest.
         uc = context.get("user_character") or ""
         user_entries = [c for c in chars if (c.get("name") or "").lower() == uc.lower()]
         other_entries = [c for c in chars if (c.get("name") or "").lower() != uc.lower()]
         context["characters"] = (user_entries + other_entries)[:budget.max_active_entities]
 
-    # 3. RAG token cap → rag_max_chars (used by build_prompt).
     if budget.rag_max_tokens and not te.get("rag_max_chars"):
-        te["rag_max_chars"] = budget.rag_max_tokens * 4  # ~4 chars per token
+        te["rag_max_chars"] = budget.rag_max_tokens * 4
         context["token_economy"] = te
 
-    # 4. Inject-inactive-memos guard (record for _build_deterministic_state_block).
     if not budget.inject_inactive_memos:
         context["_budget_suppress_inactive_memos"] = True
 
@@ -329,7 +316,6 @@ def create_context(
 
     token_economy = resolve_token_economy(config, token_economy_preset)
     max_hist = token_economy.get("max_history_turns")
-    # Each turn adds user + narrator lines; preset value is *turns*, not raw list slots.
     _hist_turns = int(max_hist) if max_hist is not None else 5
     max_his_size = max(2, _hist_turns * 2)
     
@@ -337,11 +323,9 @@ def create_context(
     chrono_cfg = runtime_cfg.get("chrono_tracker") or {}
     start_minutes = int(chrono_cfg.get("start_minutes", 9 * 60))
     day_start = int(chrono_cfg.get("start_day", 1))
-    # 0=SUN … 6=SAT — UI aligns "Day N" weekday strip; optional in world config.json system_runtime.chrono_tracker
     start_weekday = int(chrono_cfg.get("start_weekday", 0)) % 7
 
     if use_inventory is None:
-        # Romance / slice style defaults to lower mechanical friction.
         use_inventory = rp_style not in {"romance", "slice", "slice_of_life"}
 
     global_inv_seed = runtime_cfg.get("global_inventory") or []
@@ -386,9 +370,6 @@ def create_context(
         "memory_session_id": str(uuid.uuid4()),
         "memory_migrated": False,
         "style_sample": "",
-        # `memory_router_tier` is set by api.py for the dementia-test endpoint
-        # only; the narrator play path does not read it. Kept off the default
-        # to avoid confusion about which writer runs in production.
         "memory_embeddings_enabled": False,
         "nce_active": [],
     }
@@ -444,8 +425,7 @@ def save_session(context, session_id=None, label=None, turn_log=None):
         )
     
     save_data = {k: v for k, v in context.items() if k != "state_manager"}
-    
-    # Extract world name safely (never persist object reprs into metadata.world)
+
     sm = context.get("state_manager")
     world_name = "unknown"
     if sm is not None and hasattr(sm, "world_name"):
@@ -687,9 +667,7 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
             return ""
         return expand_dialogue_placeholders(raw, user=user, character_name=char_name, world=world)
 
-    # Determine whether to inject full examples or just a single-line voice anchor.
-    # Full: turn 0 OR character hasn't appeared in the last 4 turns of history.
-    # Anchor: character has spoken recently — saves ~200–800 chars per NPC per turn.
+    # --- Example injection (full vs voice anchor) ---
     char_name_lower = str(character.get("name") or "").lower()
     _recently_spoke = False
     if turn_count > 0 and char_name_lower:
@@ -715,7 +693,6 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
             f"{example_full}\n"
         )
     if not use_full_example:
-        # Voice anchor: compact single-line style hint instead of full examples.
         anchor = character_example_dialogue_for_prompt(
             character,
             user=user,
@@ -743,7 +720,7 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
     )
 
     if turn_count == 0 and not force_pruned:
-        # Full profile on init turn
+        # --- Init-turn character profile ---
         lines = [f"## {character['name']}{extra}"]
         if vitals_line:
             lines.append(vitals_line)
@@ -772,7 +749,7 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
             lines.append(example_block_full)
         return "\n".join(lines)
     else:
-        # Pruned profile — keep vitals + appearance every turn so the model cannot "forget" gear or HP.
+        # --- Pruned character profile ---
         lines = [f"## {character['name']}"]
         if vitals_line:
             lines.append(vitals_line)
@@ -807,8 +784,6 @@ def _char_to_narrator_block(character, turn_count: int = 0, context=None, force_
             if len(psych) > 420:
                 psych = psych[:417].rstrip() + "…"
             lines.append(f"**Psychology:** {psych}")
-        # use_full_example = char hasn't spoken recently → re-inject full example
-        # otherwise example_block_pruned holds the compact voice anchor
         if use_full_example and example_block_full:
             lines.append(example_block_full)
         elif example_block_pruned:
@@ -1248,34 +1223,23 @@ _SUPPRESSED_ATTR_PREFIXES = frozenset({"profile", "legacy", "world", "procedural
 
 
 def _build_deterministic_state_block(context) -> str:
-    """Fetch ALL current attributes for active characters from the DB.
-
-    Uses bulk queries (2 total instead of 2×N) and injects every attribute
-    category — vitals, status, inventory, location, knowledge, etc. —
-    grouped by prefix.  Only ``profile.*`` and ``legacy.*`` are suppressed
-    (profile data is already in the character narrator block; legacy keys
-    are noisy shim artefacts).
-    """
+    """Bulk-fetch active character attributes from the DB for the prompt state block."""
     if bool(context.get("memory_isolated")):
-        return "Character DM memory mode: deterministic world-state graph is isolated."
+        return "Isolated session — no shared state graph."
     chars = context.get("characters") or []
     session_id = context.get("memory_session_id")
     te = context.get("token_economy") or {}
     max_chars = int(te.get("max_state_chars") or 3000)
 
-    # --- Agenda lookup (unchanged) ---
     agendas_by_name: dict = {}
     if get_active_agendas and session_id:
         agendas = get_active_agendas(session_id)
         for a in agendas:
             agendas_by_name.setdefault(a['entity_name'], []).append(a)
 
-    # --- BULK entity-ID resolution: 1 query instead of N ---
     char_names = [c.get("name") for c in chars if c.get("name")]
     name_to_eid = get_entity_ids_by_names(char_names) if char_names else {}
     eid_list = list(name_to_eid.values())
-
-    # --- BULK attribute fetch: 1 query instead of N ---
     all_attrs = get_active_attributes_bulk(eid_list) if eid_list else {}
 
     lines: list[str] = []
@@ -1287,7 +1251,6 @@ def _build_deterministic_state_block(context) -> str:
 
         attrs = all_attrs.get(eid, {})
 
-        # Group attributes by category prefix
         categories: dict[str, dict[str, object]] = {}
         for key, val in attrs.items():
             prefix = key.split(".", 1)[0] if "." in key else "misc"
@@ -1296,7 +1259,6 @@ def _build_deterministic_state_block(context) -> str:
             short_key = key.split(".", 1)[1] if "." in key else key
             categories.setdefault(prefix, {})[short_key] = val
 
-        # Render categories in stable order
         parts: list[str] = []
         for cat in sorted(categories.keys()):
             kvs = categories[cat]
@@ -1305,14 +1267,12 @@ def _build_deterministic_state_block(context) -> str:
 
         attr_str = " | ".join(parts)
 
-        # Append Agendas
         char_agendas = agendas_by_name.get(name, [])
         for a in char_agendas:
             block_txt = f" (Blocked: {a['blocking_condition']})" if a.get('blocking_condition') else ""
             agenda_str = f"Agenda: {a['goal']} (Progress: {a['progress']}){block_txt}"
             attr_str += f" | {agenda_str}"
 
-        # Append Voice
         if get_entity_voice:
             voice = get_entity_voice(eid)
             if voice:
@@ -1322,7 +1282,6 @@ def _build_deterministic_state_block(context) -> str:
                 if voice.get('avoids'): voice_str += f" Avoids: {voice.get('avoids')}."
                 attr_str += f"\n  - {voice_str}"
 
-        # Append Memos
         if get_entity_memos:
             memos = get_entity_memos(eid)
             for m in memos:
@@ -1342,7 +1301,7 @@ def _build_deterministic_state_block(context) -> str:
 def _build_active_relations_block(context) -> str:
     """Fetch active relationships from the DB."""
     if bool(context.get("memory_isolated")):
-        return "Character DM memory mode: active relations are isolated per session."
+        return "Isolated session — no shared relations."
     session_id = context.get("memory_session_id")
     rels = get_active_relations(session_id)
     if not rels:
@@ -1396,7 +1355,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
 
     mechanics_block = ""
 
-    # Prefer hybrid semantic retrieval with deterministic permission gating.
+    # --- Retrieval (RAG + NCE + dialogue bank) ---
     world_text = ""
     retrieval_query = retrieval_plan["primary_query"]
     user_char = get_active_character(context, context.get("user_character", ""))
@@ -1414,8 +1373,6 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     inferred_state = "combat" if tier in {"tier1", "tier2"} else "downtime"
     selected_tier = tier or _detect_tier(user_input, context)
 
-    # Apply dialogue cap; when waterfall budget is unavailable, fall back
-    # to token_economy/default reservation.
     _dialogue_economy = dict(te or {})
     _existing_dlg_cap = _dialogue_economy.get("dialogue_bank_max_chars")
     _fallback_dlg_cap = int(_existing_dlg_cap) if _existing_dlg_cap is not None else 600
@@ -1455,7 +1412,6 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             }
             context["_last_nce_debug"] = {"path": "nce", "error": str(ex)}
     else:
-        # Backward-compatible path for test stubs and older state_manager variants.
         retrieval_bundle = {
             "retrieved": state.retrieve_knowledge(
                 retrieval_query,
@@ -1560,27 +1516,28 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     if wrmc_i is not None and (world_text or "").strip():
         world_text = _clamp_plain_text(world_text, wrmc_i)
 
-    from engine.memory_retrieval import retrieve_memory_context
-
     _mem_session = (context.get("memory_session_id") or "").strip()
     _mem_tok = te.get("memory_context_max_tokens")
     _mem_tok_i = int(_mem_tok) if _mem_tok is not None else 300
     _mem_k = te.get("memory_top_k")
     _mem_k_i = int(_mem_k) if _mem_k is not None else 5
 
-    from engine.memory_store import resolve_memory_event_id
+    _mem_hits: list = []
+    if not bool(context.get("memory_isolated")):
+        from engine.memory_retrieval import retrieve_memory_context
+        from engine.memory_store import resolve_memory_event_id
 
-    _mem_sid_int = resolve_memory_event_id(context)
-    _active_names = [c.get("name") for c in active_sorted if c.get("name")] or None
+        _mem_sid_int = resolve_memory_event_id(context)
+        _active_names = [c.get("name") for c in active_sorted if c.get("name")] or None
 
-    _mem_hits = retrieve_memory_context(
-        query=retrieval_plan["memory_query"],
-        session_id=_mem_sid_int,
-        active_entity_names=_active_names,
-        limit_per_source=_mem_k_i,
-        total_limit=max(_mem_k_i, 5),
-        config=getattr(state, "config", None),
-    )
+        _mem_hits = retrieve_memory_context(
+            query=retrieval_plan["memory_query"],
+            session_id=_mem_sid_int,
+            active_entity_names=_active_names,
+            limit_per_source=_mem_k_i,
+            total_limit=max(_mem_k_i, 5),
+            config=getattr(state, "config", None),
+        )
 
     if _mem_hits:
         _epi_lines = [
@@ -1693,8 +1650,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             )
         feedback_block = "<player_feedback>\n" + "\n\n".join(fb_chunks) + "\n</player_feedback>\n\n"
 
-    # Cache-friendly order: large stable slices first (rules + cast), volatile session + history last,
-    # turn-specific tail at the very end (so growing history does not shift earlier prefixes).
+    # Stable prefix first; volatile tail last (prompt cache).
     manifest = f"""<context_manifest>
 format={ENGINE_USER_PROMPT_FORMAT}
 world={world_name}
@@ -1739,8 +1695,6 @@ user_character={user_cn}
         "deterministic_state": deterministic_state,
         "active_relations": active_relations
     }
-    # Optional retrieval/lore slices; keep prompt assembly resilient if
-    # those providers are unavailable in the current runtime.
     atmosphere_block = _session_atmosphere_block(context)
     length_hint = _narration_length_hint(context)
     carried_items_detail = ""

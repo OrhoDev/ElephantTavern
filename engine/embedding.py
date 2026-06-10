@@ -18,7 +18,13 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_OLLAMA_MODEL = "nomic-embed-text"
 DEFAULT_OPENAI_MODEL = "text-embedding-3-small"
-DEFAULT_GEMINI_MODEL = "text-embedding-004"
+DEFAULT_GEMINI_MODEL = "gemini-embedding-001"
+_LEGACY_GEMINI_EMBED_MODELS = frozenset({
+    "text-embedding-004",
+    "embedding-001",
+    "models/text-embedding-004",
+    "models/embedding-001",
+})
 DEFAULT_TIMEOUT = 5.0
 SQLITE_VEC_DIM = 768  # event_vec virtual table dimension
 
@@ -65,6 +71,16 @@ def _effective_rag(config: Optional[dict]) -> dict:
     return merged
 
 
+def _normalize_gemini_embed_model(model: str) -> str:
+    raw = str(model or "").strip()
+    if not raw:
+        return DEFAULT_GEMINI_MODEL
+    bare = raw.split("/", 1)[-1] if raw.startswith("models/") else raw
+    if bare in _LEGACY_GEMINI_EMBED_MODELS or raw in _LEGACY_GEMINI_EMBED_MODELS:
+        return DEFAULT_GEMINI_MODEL
+    return bare
+
+
 def resolve_embedding_settings(config: Optional[dict] = None) -> EmbeddingSettings:
     rag = _effective_rag(config)
     timeout = float(rag.get("embed_timeout_sec") or DEFAULT_TIMEOUT)
@@ -76,7 +92,7 @@ def resolve_embedding_settings(config: Optional[dict] = None) -> EmbeddingSettin
     if explicit == "openai" and get_key("OPENAI_API_KEY"):
         return EmbeddingSettings("openai", model or DEFAULT_OPENAI_MODEL, timeout, ollama, dim)
     if explicit == "gemini" and get_key("GEMINI_API_KEY"):
-        return EmbeddingSettings("gemini", model or DEFAULT_GEMINI_MODEL, timeout, ollama, dim)
+        return EmbeddingSettings("gemini", _normalize_gemini_embed_model(model or DEFAULT_GEMINI_MODEL), timeout, ollama, dim)
     if explicit == "ollama":
         return EmbeddingSettings("ollama", model or DEFAULT_OLLAMA_MODEL, timeout, ollama, dim)
 
@@ -84,7 +100,7 @@ def resolve_embedding_settings(config: Optional[dict] = None) -> EmbeddingSettin
         if get_key("OPENAI_API_KEY"):
             return EmbeddingSettings("openai", model or DEFAULT_OPENAI_MODEL, timeout, ollama, dim)
         if get_key("GEMINI_API_KEY"):
-            return EmbeddingSettings("gemini", model or DEFAULT_GEMINI_MODEL, timeout, ollama, dim)
+            return EmbeddingSettings("gemini", _normalize_gemini_embed_model(model or DEFAULT_GEMINI_MODEL), timeout, ollama, dim)
 
     return EmbeddingSettings("ollama", model or DEFAULT_OLLAMA_MODEL, timeout, ollama, dim)
 
@@ -144,18 +160,20 @@ def _embed_gemini(text: str, settings: EmbeddingSettings) -> Optional[List[float
     api_key = get_key("GEMINI_API_KEY")
     if not api_key:
         return None
-    model = settings.model
-    if not model.startswith("models/"):
-        model = f"models/{model}"
+    model_name = _normalize_gemini_embed_model(settings.model)
+    model = model_name if model_name.startswith("models/") else f"models/{model_name}"
     url = f"https://generativelanguage.googleapis.com/v1beta/{model}:embedContent"
+    body: Dict[str, Any] = {
+        "model": model,
+        "content": {"parts": [{"text": text}]},
+    }
+    if settings.dimensions > 0:
+        body["outputDimensionality"] = settings.dimensions
     try:
         resp = httpx.post(
             url,
             params={"key": api_key},
-            json={
-                "model": model,
-                "content": {"parts": [{"text": text}]},
-            },
+            json=body,
             timeout=settings.timeout,
         )
         resp.raise_for_status()

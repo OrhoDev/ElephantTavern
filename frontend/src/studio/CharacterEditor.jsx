@@ -105,11 +105,8 @@ export default function CharacterEditor({
     onDirtyChange,
     onSaved,
     defaultType = 'character',
-    /** Open character import modal; receives current assign-world for default target. */
     onRequestImport,
-    /** Called after successful delete (selection cleared by parent). */
     onDeleted,
-    /** Open the same character-DM deploy wizard used from Home. */
     onOpenCharacterDeploy,
 }) {
     const base = apiBase.replace(/\/$/, '');
@@ -399,8 +396,8 @@ export default function CharacterEditor({
         const ok = await modalConfirm({
             title: isLibrary ? 'Delete character' : 'Remove from world',
             message: isLibrary
-                ? `Permanently delete "${char.name || charId}" from the library? This cannot be undone.`
-                : `Remove "${char.name || charId}" from world "${scopeWorld}" only? The library copy is unchanged; delete from Standalone to remove it entirely.`,
+                ? `Delete "${char.name || charId}" from the library?`
+                : `Remove "${char.name || charId}" from "${scopeWorld}"? Library copy stays.`,
             confirmText: isLibrary ? 'Delete' : 'Remove',
             type: 'danger',
         });
@@ -609,7 +606,7 @@ export default function CharacterEditor({
             if (!r.ok) throw new Error(await r.text());
             const d = await r.json();
             const parsed = d.json_data;
-            if (!parsed?.name) throw new Error('Paste must include a "name" field (JSON or YAML object).');
+            if (!parsed?.name) throw new Error('Paste needs a name field.');
             const saveKey = isNew ? slugify(parsed.name) : charId;
 
             if (isNew && !isPersona && effectiveWorld !== 'standalone') {
@@ -665,7 +662,7 @@ export default function CharacterEditor({
             <div className="et-studio-editor__col et-studio-editor__col--seed">
                 {effectiveWorld !== 'standalone' && (
                     <div style={{ background: 'var(--accent)', color: 'var(--accent-text)', padding: '12px', borderRadius: 'var(--radius)', marginBottom: '16px', fontSize: '12px', fontWeight: '500' }}>
-                        Editing the <strong>{effectiveWorld}</strong> variant. The library base card is unchanged — link this character into other worlds from the World editor.
+                        <strong>{effectiveWorld}</strong> variant — library card unchanged.
                     </div>
                 )}
                 <NarrativeSeed
@@ -692,9 +689,6 @@ export default function CharacterEditor({
                 />
                 <section className="et-studio-section mt-4">
                     <h3 className="et-studio-h3 mb-2">Hard rules</h3>
-                    <p className="et-studio-muted mb-2">
-                        Structural constraints checked by the Referee each turn.
-                    </p>
                     {String(char.name || '').trim() ? (
                         <LibraryRulesSection
                             apiBase={apiBase}
@@ -703,7 +697,7 @@ export default function CharacterEditor({
                             scopeKey={char.name}
                         />
                     ) : (
-                        <p className="et-studio-muted">Set a character name to attach rules.</p>
+                        <p className="et-studio-muted">Name required.</p>
                     )}
                 </section>
             </div>
@@ -747,12 +741,11 @@ export default function CharacterEditor({
                 {(char.import_review_recommended && (char.import_source || '').trim()) ? (
                     <div className="et-studio-import-hint-banner" role="status">
                         Imported from <span className="et-studio-import-hint-strong">{char.import_source}</span>.
-                        Review before use.
                         <GhostButton
                             type="button"
                             className="et-studio-import-hint-dismiss et-btn--icon"
                             onClick={() => setChar((c) => ({ ...c, import_review_recommended: false }))}
-                            title="Dismiss (banner returns after reload until you save)"
+                            title="Dismiss"
                             aria-label="Dismiss import notice"
                         >
                             <Icons.X className="et-studio-chip__icon" aria-hidden />
@@ -781,9 +774,6 @@ export default function CharacterEditor({
                             spellCheck={false}
                             placeholder="Paste character JSON or YAML here..."
                         />
-                        <p className="et-hint" style={{ marginTop: '8px' }}>
-                            Form parses YAML back into fields. Save writes as-is.
-                        </p>
                     </div>
                 ) : (
                 <>
@@ -861,9 +851,6 @@ export default function CharacterEditor({
                         value={char.first_message}
                         onChange={(e) => setChar((c) => ({ ...c, first_message: e.target.value }))}
                     />
-                    <span className="et-studio-field__hint et-hint">
-                        &quot;Quotes&quot; = speech; actions are plain prose (no *asterisk* wrappers). {'{{user}}'} expands to the player&apos;s name at session start.
-                    </span>
                 </label>
                 <label className="et-studio-field">
                     <span className="et-studio-field__l">Example dialogue</span>
@@ -874,9 +861,6 @@ export default function CharacterEditor({
                         placeholder={'{{char}}: *looks up* "Short line."\n{{user}}: *steps closer* "Reply."\n{{char}}: "Another line."'}
                         onChange={(e) => setChar((c) => ({ ...c, mes_example: e.target.value }))}
                     />
-                    <span className="et-studio-field__hint et-hint">
-                        Voice reference each turn. {'{{char}}'} / {'{{user}}'} tokens ok.
-                    </span>
                 </label>
 
                 {!isPersona ? (
@@ -1116,11 +1100,6 @@ export default function CharacterEditor({
                         >
                             {effectiveWorld === 'standalone' ? 'Delete character' : 'Remove from world'}
                         </GhostButton>
-                        <p className="et-studio-muted et-studio-danger-zone__hint">
-                            {effectiveWorld === 'standalone'
-                                ? 'Removes this character from the library and deletes portraits.'
-                                : 'Removes this character from this world only (overrides and links).'}
-                        </p>
                     </div>
                 ) : null}
             </div>

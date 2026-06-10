@@ -15,9 +15,6 @@ import requests
 from engine.card_ingestor import _import_json_object
 from engine.text_format import normalize_opening_message, strip_outer_wrapping_quotes
 
-_OLLAMA_GEN = "http://127.0.0.1:11434/api/generate"
-
-
 def _groq_available(api_key_override: Optional[str] = None) -> bool:
     key = (api_key_override or "").strip() or (os.getenv("GROQ_API_KEY") or "").strip()
     return bool(key)
@@ -39,37 +36,18 @@ def resolve_studio_tier(api_key_override: Optional[str] = None) -> str:
     return "C"
 
 
-def _ask_groq(system: str, user: str, *, max_tokens: int = 2048, api_key_override: Optional[str] = None) -> str:
-    from engine import engine_groq
+def _ask_architect(system: str, user: str, *, max_tokens: int = 1024, api_key_override: Optional[str] = None) -> str:
+    """Studio extraction via Settings → Architect model routing."""
+    from engine.llm_router import ask_sync
 
-    raw, *_ = engine_groq.ask(
-        user,
-        system=system,
-        temperature=0.25,
-        max_tokens=max_tokens,
-        api_key=api_key_override,
-    )
-    return raw if isinstance(raw, str) else ""
-
-
-def _ask_ollama(system: str, user: str, *, max_tokens: int = 1024) -> str:
-    try:
-        r = requests.post(
-            _OLLAMA_GEN,
-            json={
-                "model": "qwen2.5:7b",
-                "system": system,
-                "prompt": user,
-                "stream": False,
-                "options": {"temperature": 0.2, "num_predict": int(max_tokens)},
-            },
-            timeout=120,
-        )
-        r.raise_for_status()
-        data = r.json()
-        return str(data.get("response") or "")
-    except Exception:
+    kwargs: Dict[str, Any] = {"max_tokens": int(max_tokens), "temperature": 0.25}
+    if api_key_override:
+        kwargs["api_key_override"] = api_key_override
+    content, _, _, _ = ask_sync("architect", user, system=system, **kwargs)
+    text = str(content or "").strip()
+    if text.startswith("[All providers failed") or text.startswith("API Error:"):
         return ""
+    return text
 
 
 def _parse_json_response(raw: str) -> Optional[Dict[str, Any]]:
@@ -426,10 +404,13 @@ Grounding rules:
     user_b = user_a[:8000]
 
     raw = ""
-    if tier == "A":
-        raw = _ask_groq(system_a, user_a, max_tokens=2048, api_key_override=api_key_override)
-    elif tier == "B":
-        raw = _ask_ollama(system_b, user_b, max_tokens=900)
+    if tier in ("A", "B"):
+        raw = _ask_architect(
+            system_a if tier == "A" else system_b,
+            user_a if tier == "A" else user_b,
+            max_tokens=2048 if tier == "A" else 900,
+            api_key_override=api_key_override,
+        )
 
     parsed = _parse_json_response(raw)
     out = dict(empty)
@@ -528,11 +509,12 @@ Rules:
 - suggested_schema_fields: mechanical / game stats only, not pure narrative flavor.
 - suggested_techniques: named abilities with short descriptions.'''
 
-    raw = ""
-    if tier == "A":
-        raw = _ask_groq(system, user, max_tokens=2500, api_key_override=api_key_override)
-    else:
-        raw = _ask_ollama(system, user[:8000], max_tokens=1200)
+    raw = _ask_architect(
+        system,
+        user[:8000],
+        max_tokens=2500 if tier == "A" else 1200,
+        api_key_override=api_key_override,
+    )
 
     parsed = _parse_json_response(raw)
     if not parsed:
@@ -594,11 +576,12 @@ Extract technique data. Return JSON only:
   "tags": ["..."]
 }}'''
 
-    raw = ""
-    if tier == "A":
-        raw = _ask_groq(system, user, max_tokens=512, api_key_override=api_key_override)
-    else:
-        raw = _ask_ollama(system, user[:4000], max_tokens=400)
+    raw = _ask_architect(
+        system,
+        user[:4000],
+        max_tokens=512 if tier == "A" else 400,
+        api_key_override=api_key_override,
+    )
 
     parsed = _parse_json_response(raw)
     if not parsed:

@@ -64,13 +64,11 @@ export default function SetupNewRun({
         };
     }, [apiBase]);
 
-    // Format options for CustomSelect. Ensure the current worldName is an option even if catalog fails/misses it.
     const worldOptions = catalogWorlds.map(w => ({
         label: w.display_name || w.id,
         value: w.id
     }));
     
-    // If the current world isn't in the catalog, add it manually
     if (worldName && !worldOptions.some(o => o.value === worldName.toLowerCase())) {
         worldOptions.push({ label: worldName, value: worldName.toLowerCase() });
     }
@@ -85,13 +83,13 @@ export default function SetupNewRun({
 
                 {isDemoMode && (
                     <div className="setup-demo-banner">
-                        Backend offline. Demo roster only.
+                        API offline.
                     </div>
                 )}
 
                 {rosterFetchFailed && !isDemoMode && worldName.trim() ? (
                     <div className="setup-demo-banner">
-                        Couldn&apos;t load the roster for this world. Check the world id and that the API is running.
+                        Couldn&apos;t load roster for this world.
                     </div>
                 ) : null}
 
@@ -169,13 +167,13 @@ export default function SetupNewRun({
                                 />
                             </div>
                             <div className="sf" style={{ gridColumn: '1 / -1' }}>
-                                <label>Token budget (free APIs)</label>
+                                <label>Token budget</label>
                                 <CustomSelect
                                     value={tokenEconomyPreset}
                                     onChange={setTokenEconomyPreset}
                                     upwards
                                     options={[
-                                        { label: 'Off (full prompts)', value: 'off' },
+                                        { label: 'Off', value: 'off' },
                                         { label: 'Moderate', value: 'moderate' },
                                         { label: 'Aggressive', value: 'aggressive' },
                                     ]}
@@ -198,7 +196,7 @@ export default function SetupNewRun({
                                 />
                             </div>
                             <div className="sf">
-                                <label>Techniques / combat mechanics</label>
+                                <label>Techniques</label>
                                 <CustomSelect
                                     value={sessionSystems?.techniques ? 'on' : 'off'}
                                     onChange={(v) => setSessionSystems?.((s) => ({ ...(s || {}), techniques: v === 'on' }))}
@@ -210,7 +208,7 @@ export default function SetupNewRun({
                                 />
                             </div>
                             <div className="sf">
-                                <label>NPC tactical decision stage</label>
+                                <label>NPC intent</label>
                                 <CustomSelect
                                     value={sessionSystems?.npc_intent ? 'on' : 'off'}
                                     onChange={(v) => setSessionSystems?.((s) => ({ ...(s || {}), npc_intent: v === 'on' }))}
@@ -222,7 +220,7 @@ export default function SetupNewRun({
                                 />
                             </div>
                             <div className="sf">
-                                <label>Rule validation stage</label>
+                                <label>Rules validation</label>
                                 <CustomSelect
                                     value={sessionSystems?.rules_validation ? 'on' : 'off'}
                                     onChange={(v) => setSessionSystems?.((s) => ({ ...(s || {}), rules_validation: v === 'on' }))}
@@ -234,7 +232,7 @@ export default function SetupNewRun({
                                 />
                             </div>
                             <div className="sf">
-                                <label>Analyst state extraction</label>
+                                <label>Analyst</label>
                                 <CustomSelect
                                     value={sessionSystems?.analyst ? 'on' : 'off'}
                                     onChange={(v) => setSessionSystems?.((s) => ({ ...(s || {}), analyst: v === 'on' }))}
@@ -246,7 +244,7 @@ export default function SetupNewRun({
                                 />
                             </div>
                             <div className="sf">
-                                <label>Memory retrieval/updates</label>
+                                <label>Memory</label>
                                 <CustomSelect
                                     value={sessionSystems?.memory ? 'on' : 'off'}
                                     onChange={(v) => setSessionSystems?.((s) => ({ ...(s || {}), memory: v === 'on' }))}

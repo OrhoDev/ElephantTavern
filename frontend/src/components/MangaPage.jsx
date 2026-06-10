@@ -16,6 +16,7 @@ export default function MangaPage({
     userChar,
     userCharLabel = '',
     startChapter,
+    chapterTurns = 20,
     characters = [],
     isLatestTurn = false,
     messageEdit = null,
@@ -29,8 +30,9 @@ export default function MangaPage({
         </div>
     );
 
-    const chN = Math.floor(idx / 20) + 1;
-    const isChStart = idx % 20 === 0;
+    const span = Math.max(1, Number(chapterTurns) || 20);
+    const chN = Math.floor(idx / span) + 1;
+    const isChStart = idx % span === 0;
     const currentChName = (chN === 1 && startChapter) ? startChapter : null;
 
     let userActionText = turn.user_input || '';

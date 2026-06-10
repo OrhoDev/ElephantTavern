@@ -104,7 +104,7 @@ export default function WorldEditor({
         setSchemaRows(Array.isArray(d.config?.character_schema) ? d.config.character_schema : []);
         setTechniques(d.techniques && typeof d.techniques === 'object' ? d.techniques : {});
         setSeed(worldSeedFromRules(d.world_rules));
-        setTracks(Array.isArray(d.tracks) ? d.tracks : []); // Legacy tracks
+        setTracks(Array.isArray(d.tracks) ? d.tracks : []);
         setCoverImage(d.cover_image || '');
         setIntroMessage(typeof d.world_rules?.intro_message === 'string' ? d.world_rules.intro_message : '');
         setWorldCharIds(Array.isArray(d.characters) ? d.characters : []);
@@ -138,7 +138,7 @@ export default function WorldEditor({
             body: JSON.stringify({ world_id: worldId, character_schema: schemaRows.filter((r) => r.name?.trim()) }),
         });
         if (res.ok) {
-            setSchemaBanner('Schema updated. Existing characters missing new fields can be re-extracted in the Character Editor.');
+            setSchemaBanner('Schema updated — re-extract characters if needed.');
             onSchemaSaved?.();
             setTimeout(() => setSchemaBanner(''), 8000);
         }
@@ -202,7 +202,7 @@ export default function WorldEditor({
     };
 
     const handleUnlink = async (cid) => {
-        if (!confirm('Unlink character from this world? This does not delete the base character.')) return;
+        if (!confirm('Unlink from this world?')) return;
         try {
             const res = await fetch(`${base}/api/studio/character/unlink`, {
                 method: 'POST',
@@ -382,7 +382,7 @@ export default function WorldEditor({
         if (!worldId || isNewWorld) return;
         const ok = await modalConfirm({
             title: 'Delete world',
-            message: `Permanently delete "${displayName || worldId}" (${worldId})? The entire world folder and its assets will be removed. This cannot be undone.`,
+            message: `Delete "${displayName || worldId}" (${worldId})?`,
             confirmText: 'Delete world',
             type: 'danger',
         });
@@ -492,14 +492,11 @@ export default function WorldEditor({
                     }}
                     onRunAnalyst={runAnalyst}
                     analystBusy={analystBusy}
-                    placeholder="Paste setting lore, factions, history, magic rules… Run Analyst to structure it."
+                    placeholder="Paste world lore…"
                 />
                 {worldId ? (
                     <section className="et-studio-section">
                         <h3 className="et-studio-h3">Characters in this world</h3>
-                        <p className="et-studio-muted mb-2">
-                            Link library characters into this world. The base card stays in the library; edits here create a world-specific variant.
-                        </p>
                         <CustomSelect
                             className="mb-3"
                             value=""
@@ -547,7 +544,7 @@ export default function WorldEditor({
                 ) : (
                     <section className="et-studio-section">
                         <h3 className="et-studio-h3">Characters in this world</h3>
-                        <p className="et-studio-muted">After you create this world you can link characters from standalone.</p>
+                        <p className="et-studio-muted">Create the world first.</p>
                     </section>
                 )}
                 {pendingLoreChunks?.length && worldId ? (
@@ -632,16 +629,13 @@ export default function WorldEditor({
                             spellCheck={false}
                             placeholder='{"section_key": "Lore text content..."}'
                         />
-                        <p className="et-hint" style={{ marginTop: '8px' }}>
-                            Keys become lore entries. Paste JSON or YAML — saved as JSON on disk.
-                        </p>
                     </div>
                 ) : (
                 <>
                 {isNewWorld ? (
                     <label className="et-studio-field">
                         <span className="et-studio-field__l">World id</span>
-                        <span className="et-studio-field__hint">Lowercase slug for files · e.g. my_story</span>
+                        <span className="et-studio-field__hint">e.g. my_story</span>
                         <input
                             type="text"
                             className="et-studio-input"
@@ -679,9 +673,6 @@ export default function WorldEditor({
                     <>
                         <section className="et-studio-section mt-3">
                     <h3 className="et-studio-h3 mb-2">Hard rules</h3>
-                    <p className="et-studio-muted mb-2">
-                        World ceiling constraints enforced by the Referee.
-                    </p>
                     <LibraryRulesSection
                         apiBase={apiBase}
                         title="World rules"
@@ -917,14 +908,11 @@ placeholder="Search tracks..."
                             >
                                 Delete world
                             </GhostButton>
-                            <p className="et-studio-muted et-studio-danger-zone__hint">
-                                Removes the whole world directory from disk (not available for Standalone).
-                            </p>
                         </div>
                     </>
                 ) : (
                     <p className="et-studio-muted mt-4" style={{ maxWidth: '26rem', lineHeight: 1.45 }}>
-                        Click Create world to finish. Rules, intro, mechanics, and music appear like any other world.
+                        Create the world first.
                     </p>
                 )}
                 </>

@@ -7,6 +7,9 @@ import {
     inventoryItemTooltip,
     normalizeInventoryList,
 } from './inventoryUi';
+import { resolvePortraitUrl } from '../../utils/portraitUrl';
+
+const API_BASE = import.meta.env.VITE_API_BASE || 'http://127.0.0.1:8000';
 
 function compactPreviewLine(character) {
     const raw = [character?.appearance, character?.personality, character?.psychology_and_rp]
@@ -187,8 +190,8 @@ export default function CharacterCard({
     userCharacterName,
     /** Compact roster / player card: name, portrait, bars, cooldowns, inventory */
     compact = false,
-    /** @deprecated use compact */
     sceneDrawer = false,
+    worldName = '',
     showInventory = false,
     showEmptyInventory = false,
     showPreview = true,
@@ -240,9 +243,18 @@ export default function CharacterCard({
         onPatch({ name: character.name, present: false });
     };
 
-    const portraitUrl = typeof character.portrait === 'string' && /^https?:\/\//i.test(character.portrait.trim())
-        ? character.portrait.trim()
-        : null;
+    const portraitUrl = resolvePortraitUrl(character?.portrait, API_BASE, worldName) || null;
+    const [portraitFailed, setPortraitFailed] = useState(false);
+    useEffect(() => {
+        setPortraitFailed(false);
+    }, [portraitUrl]);
+
+    const portraitInitial = (character.name || '?')
+        .split(/\s+/)
+        .map((w) => w[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase();
 
     return (
         <div
@@ -251,10 +263,15 @@ export default function CharacterCard({
         >
             <div className={`cc-name-row ${isCompact ? 'cc-name-row--compact' : ''}`}>
                 <div className={`cc-portrait ${damaged ? 'cc-portrait-hit' : ''} ${isCompact ? 'cc-portrait--compact' : ''}`}>
-                    {portraitUrl ? (
-                        <img src={portraitUrl} alt="" className="cc-portrait-img" />
+                    {portraitUrl && !portraitFailed ? (
+                        <img
+                            src={portraitUrl}
+                            alt=""
+                            className="cc-portrait-img"
+                            onError={() => setPortraitFailed(true)}
+                        />
                     ) : (
-                        character.name?.[0] || '?'
+                        portraitInitial
                     )}
                 </div>
                 <div className="cc-name-wrap">
@@ -296,7 +313,7 @@ export default function CharacterCard({
                         type="button"
                         className="cc-presence-off"
                         onClick={handlePresenceOff}
-                        title="Remove from active scene (engine truth)"
+                        title="Remove from scene"
                     >
                         Leave scene
                     </GhostButton>

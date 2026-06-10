@@ -1,15 +1,17 @@
 import GroundedText from '../GroundedText';
 import CharacterHoverTip, { findCharacterByName } from '../CharacterHoverTip';
+import { isBlockedPortraitUrl } from '../../utils/portraitUrl';
 
 export default function PortraitUnit({ data, portrait, side, compact, characters = [] }) {
     const init = (data.speaker || '?').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
     const isThought = data.type === 'thought';
     const speakerCh = findCharacterByName(characters, data.speaker);
 
+    const portraitSrc = portrait && !isBlockedPortraitUrl(portrait) ? portrait : null;
     const head = (
         <div className="portrait-head">
-            {portrait ? (
-                <img src={portrait} alt={data.speaker} onError={(e) => (e.target.style.display = 'none')} />
+            {portraitSrc ? (
+                <img src={portraitSrc} alt={data.speaker} onError={(e) => (e.target.style.display = 'none')} />
             ) : (
                 <span className="portrait-init">{init}</span>
             )}

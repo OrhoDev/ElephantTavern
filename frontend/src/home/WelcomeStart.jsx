@@ -161,7 +161,7 @@ export default function WelcomeStart({
     return (
         <section className="et-home-welcome" aria-labelledby="et-home-welcome-title">
             <p id="et-home-welcome-title" className="et-home-welcome__lead">
-                Import a card or describe someone new — start chatting right away.
+                Import or describe a character.
             </p>
 
             <label className="et-home-deploy-scene-label" htmlFor="et-welcome-player-name">
@@ -211,7 +211,7 @@ export default function WelcomeStart({
                     <textarea
                         className="et-first-run-textarea"
                         rows={5}
-                        placeholder="e.g. A weary knight who speaks in short sentences and hides a soft spot for stray cats…"
+                        placeholder="e.g. weary knight, terse but kind"
                         value={describeText}
                         onChange={(e) => setDescribeText(e.target.value)}
                         disabled={busy}
@@ -249,11 +249,11 @@ export default function WelcomeStart({
                         onClick={() => setAdvancedOpen((o) => !o)}
                         aria-expanded={advancedOpen}
                     >
-                        {advancedOpen ? 'Hide' : 'Advanced'}: world-based play
+                        {advancedOpen ? 'Hide' : 'Advanced'}: worlds
                     </GhostButton>
                     {advancedOpen ? (
                         <p className="et-home-welcome__advanced-copy">
-                            For HP, techniques, and inventory rules, pick a world from the shelf below.
+                            World play lives on the shelf.
                         </p>
                     ) : null}
                 </div>

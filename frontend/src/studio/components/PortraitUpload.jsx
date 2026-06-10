@@ -1,4 +1,4 @@
-/** Mirrors App.jsx: dead third-party placeholders break with ERR_CONNECTION_CLOSED; show initials instead. */
+// Portrait — file upload or imported card art
 function sanitizedPortraitRaw(raw) {
     const s = String(raw || '').trim();
     if (!s || /via\.placeholder\.com|placehold\.co/i.test(s)) return '';
@@ -33,7 +33,7 @@ export default function PortraitUpload({
         return (
             <div className="et-studio-portrait et-studio-portrait--card">
                 <img src={src} alt="" className="et-studio-portrait__img" />
-                <span className="et-studio-portrait__note">Portrait from imported card</span>
+                <span className="et-studio-portrait__note">From card</span>
             </div>
         );
     }

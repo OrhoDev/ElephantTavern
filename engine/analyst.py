@@ -347,7 +347,6 @@ def _build_dm_firewall(context: Dict[str, Any]) -> Optional[set]:
     user_id = str(context.get("user_character") or "").strip().lower()
     if user_id:
         allowed.add(user_id)
-    # Always permit the generic player handle so prose-mentioned "you" doesn't trip the firewall.
     allowed.add("you")
     for c in context.get("characters") or []:
         if not isinstance(c, dict):
@@ -378,13 +377,10 @@ def execute_analyst_pipeline(
     context: Dict[str, Any],
     ask_fn: Callable,
     *,
+    classifier_ask_fn: Optional[Callable] = None,
     persist_changes: bool = True,
 ) -> Dict[str, Any]:
-    """Runs the 4-stage Analyst pipeline.
-
-    persist_changes=False keeps extraction/validation behavior but skips DB writes.
-    Used for Character DM sandbox lore promotion when memory graph is isolated.
-    """
+    """Run classifier → extract → validate → commit. persist_changes=False skips DB writes."""
     session_id = context.get("memory_session_id")
     turn_number = context.get("turn_count", 0)
     dm_firewall = _build_dm_firewall(context)
@@ -409,18 +405,23 @@ def execute_analyst_pipeline(
         for eid, name in char_entities.items():
             db_state[name] = bulk_attrs.get(eid, {})
             
+    clf_fn = classifier_ask_fn or ask_fn
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-        future_class = executor.submit(run_classifier, message, brief_ctx, ask_fn)
+        future_class = executor.submit(run_classifier, message, brief_ctx, clf_fn)
         future_ext = executor.submit(run_extractor, message, json.dumps(db_state), ask_fn)
         
         classification = future_class.result()
         if not classification.get("state_relevant", False) and classification.get("confidence", 0.0) >= 0.85:
-            return {"status": "skipped", "reason": "Classifier determined no state change."}
+            return {
+                "status": "skipped",
+                "reason": "Classifier determined no state change.",
+                "classification": classification,
+            }
             
         extractions = future_ext.result()
         
     if not extractions:
-        return {"status": "no_extractions"}
+        return {"status": "no_extractions", "classification": classification}
         
     results = []
     attr_changes = []
@@ -459,8 +460,6 @@ def execute_analyst_pipeline(
             subj_id = resolve_entity(subject_name, char_entities) or get_entity_id_by_name(subject_name)
             obj_id = resolve_entity(object_name, char_entities) or get_entity_id_by_name(object_name)
 
-            # Character DM firewall: any third-party relation becomes a lore
-            # candidate, never a graph node.
             if dm_firewall is not None and (
                 _firewall_blocks(subject_name, dm_firewall)
                 or _firewall_blocks(object_name, dm_firewall)
@@ -531,8 +530,6 @@ def execute_analyst_pipeline(
                 
             eid = resolve_entity(entity_name, char_entities) or get_entity_id_by_name(entity_name)
 
-            # Character DM firewall: drop attribute changes about anyone who
-            # isn't the target NPC or the player.
             if dm_firewall is not None and _firewall_blocks(entity_name, dm_firewall):
                 ext["committed"] = False
                 ext["flag"] = "firewalled"
@@ -609,4 +606,9 @@ def execute_analyst_pipeline(
             extractions={"extractions": extractions, "results": results}
         )
     
-    return {"status": "success", "extractions": results, "persist_changes": bool(persist_changes)}
+    return {
+        "status": "success",
+        "extractions": results,
+        "persist_changes": bool(persist_changes),
+        "classification": classification,
+    }

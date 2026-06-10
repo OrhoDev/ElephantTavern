@@ -29,10 +29,6 @@ const emptyChar = {
     dialogue_templates: '',
 };
 
-/**
- * Form → server writes engine JSON (no LLM). Placeholders: {user} {character} {world}
- * variant: "compact" = collapsible (setup embed); "page" = full screen builder
- */
 export default function AuthoringPanel({ apiBase, worldName, setWorldName, onRosterRefresh, variant = 'compact' }) {
     const [worlds, setWorlds] = useState([]);
     const [tab, setTab] = useState('world');
@@ -201,7 +197,7 @@ export default function AuthoringPanel({ apiBase, worldName, setWorldName, onRos
                         </div>
                         <div className="sf" style={{ gridColumn: '1 / -1' }}>
                             <label>What the sim should enforce (system)</label>
-                            <textarea value={wDirective} onChange={(e) => setWDirective(e.target.value)} rows={3} placeholder="Tone, safety, and what must stay consistent…" />
+                            <textarea value={wDirective} onChange={(e) => setWDirective(e.target.value)} rows={3} placeholder="Tone and constraints…" />
                         </div>
                         <div className="sf" style={{ gridColumn: '1 / -1' }}>
                             <label>Narrator voice</label>
@@ -321,7 +317,7 @@ export default function AuthoringPanel({ apiBase, worldName, setWorldName, onRos
                             <textarea value={char.enemies} onChange={(e) => setField('enemies', e.target.value)} rows={2} />
                         </div>
                         <div className="sf" style={{ gridColumn: '1 / -1' }}>
-                            <label>Relationships (one per line: Name | status)</label>
+                            <label>Relationships (Name | status)</label>
                             <textarea value={char.relationships} onChange={(e) => setField('relationships', e.target.value)} rows={2} />
                         </div>
                         <div className="sf" style={{ gridColumn: '1 / -1' }}>
@@ -365,12 +361,12 @@ export default function AuthoringPanel({ apiBase, worldName, setWorldName, onRos
                         />
                     </div>
                     <div className="sf" style={{ marginTop: '0.5rem' }}>
-                        <label>Techniques (Name | description per line, or blocks separated by blank lines)</label>
+                        <label>Techniques (name | description per line)</label>
                         <textarea value={techText} onChange={(e) => setTechText(e.target.value)} rows={10} />
                     </div>
                     <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '0.5rem', cursor: 'pointer', fontSize: '0.7rem' }}>
                         <input type="checkbox" checked={techReplace} onChange={(e) => setTechReplace(e.target.checked)} />
-                        Replace entire techniques file (destructive)
+                        Replace entire file
                     </label>
                     <PrimaryButton type="submit" className="setup-btn" style={{ marginTop: '0.75rem' }}>
                         Merge techniques

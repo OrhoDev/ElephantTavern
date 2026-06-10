@@ -1,6 +1,3 @@
-/**
- * Turn + chapter progress. `chapterTurns` comes from session_prefs (default 20).
- */
 export default function TurnTracker({ turnCount = 0, chapterTurns = 20, compact = false }) {
     const span = Math.max(1, Number(chapterTurns) || 20);
     const chapterNum = Math.floor(turnCount / span) + 1;

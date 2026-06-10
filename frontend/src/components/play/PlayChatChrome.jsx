@@ -30,7 +30,6 @@ const API_BASE = 'http://127.0.0.1:8000';
 
 const RAIL_ICON = 25;
 
-/** Global library row shape or legacy string filenames. */
 function playTrackSelectOptions(tracks) {
     return (tracks || [])
         .map((t) => {
@@ -61,7 +60,6 @@ function RailIcon({ label, active, onClick, children }) {
     );
 }
 
-/** Lore body: preserve paragraph breaks and single newlines (world.json / bios are plain text). */
 function LoreEntryBody({ text }) {
     const raw = text == null ? '' : String(text);
     if (!raw.trim()) {
@@ -105,7 +103,6 @@ function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top' }
     const mmStr = String(mm).padStart(2, '0');
     const clock = `${hh}:${mmStr}`;
     const tick = Number(ch.minutes_per_turn) || 5;
-    // Engine: each midnight wrap increments `day`. Week strip = start_weekday (0=SUN) + (day-1), mod 7.
     const startWeekday = Math.max(0, Math.min(6, Number(ch.start_weekday) || 0));
     const dowIndex = (startWeekday + Math.max(1, day) - 1) % 7;
     return (
@@ -201,7 +198,6 @@ export default function PlayChatChrome({
     tokenEconomyPreset: _tokenEconomyPreset,
     setTokenEconomyPreset: _setTokenEconomyPreset,
     setPlayTopTab: _setPlayTopTab,
-    /** Last engine diagnostics (prompt_blocks ≈ injected prompt sections). */
     diagnostics = null,
     leftWingOpen,
     leftWingTab,
@@ -499,12 +495,13 @@ export default function PlayChatChrome({
                                     </div>
                                     <div className="wing-char-stack">
                                         {rosterWithoutPlayer.length === 0 && (
-                                            <p className="hud-no-chars">No other characters in view yet.</p>
+                                            <p className="hud-no-chars">No one else in scene.</p>
                                         )}
                                         {rosterWithoutPlayer.map((c, i) => (
                                             <CharacterCard
                                                 key={`${c.name}-${i}`}
                                                 character={c}
+                                                worldName={worldName}
                                                 resourceConfig={fallbackResources}
                                                 showCooldowns={showCooldowns}
                                                 showStatusEffects={false}
@@ -656,7 +653,7 @@ export default function PlayChatChrome({
                                                 options={trackSelectOptions}
                                             />
                                         ) : (
-                                            <p className="hud-muted">No tracks yet. Add audio in Studio → Library.</p>
+                                            <p className="hud-muted">No tracks.</p>
                                         )}
                                     </div>
                                     <SessionCustomization
@@ -883,6 +880,7 @@ export default function PlayChatChrome({
                                         <>
                                             <CharacterCard
                                                 character={player}
+                                                worldName={worldName}
                                                 resourceConfig={fallbackResources}
                                                 showCooldowns={showCooldowns}
                                                 showStatusEffects={false}
@@ -949,7 +947,7 @@ export default function PlayChatChrome({
                                         <p className="wing-muted">Loading routes…</p>
                                     )}
 
-                                    <div className="wing-subhead wing-subhead--sp">Session sampling</div>
+                                    <div className="wing-subhead wing-subhead--sp">Sampling</div>
 
                                     <label className="wing-set-label">
                                         Narration temperature{' '}

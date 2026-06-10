@@ -5,8 +5,71 @@ from typing import Any, Dict, List, Optional
 from engine.state_manager import StateManager
 
 
+def _play_world_id(context: Optional[Dict[str, Any]]) -> str:
+    ctx = context or {}
+    sm = ctx.get("state_manager")
+    if sm is not None:
+        wid = str(getattr(sm, "world_name", "") or "").strip().lower()
+        if wid:
+            return wid
+    for key in ("sandbox_world_id", "target_world_id"):
+        wid = str(ctx.get(key) or "").strip().lower()
+        if wid:
+            return wid
+    return ""
+
+
+def sanitize_characters_for_client(
+    characters: List[Dict[str, Any]], world_id: str = ""
+) -> List[Dict[str, Any]]:
+    """Resolve portraits for play UI; drop dead placeholder CDN links."""
+    from engine.studio.media_manager import resolve_play_portrait_url
+
+    wid = str(world_id or "").strip().lower()
+    out: List[Dict[str, Any]] = []
+    for raw in characters or []:
+        if not isinstance(raw, dict):
+            continue
+        row = dict(raw)
+        ck = str(row.get("character_id") or row.get("char_key") or "").strip()
+        row["portrait"] = resolve_play_portrait_url(row.get("portrait"), wid, ck) or ""
+        out.append(row)
+    return out
+
+
+def sanitize_turn_log_for_client(
+    turn_log: List[Dict[str, Any]], world_id: str = ""
+) -> List[Dict[str, Any]]:
+    """Strip dead portrait URLs from turn snapshots before sending to the client."""
+    out: List[Dict[str, Any]] = []
+    for entry in turn_log or []:
+        if not isinstance(entry, dict):
+            out.append(entry)
+            continue
+        row = dict(entry)
+        if isinstance(row.get("characters"), list):
+            row["characters"] = sanitize_characters_for_client(row["characters"], world_id)
+        drafts = row.get("drafts")
+        if isinstance(drafts, list):
+            row["drafts"] = [
+                (
+                    {
+                        **d,
+                        "characters": sanitize_characters_for_client(d["characters"], world_id),
+                    }
+                    if isinstance(d, dict) and isinstance(d.get("characters"), list)
+                    else d
+                )
+                for d in drafts
+            ]
+        out.append(row)
+    return out
+
+
 def _inject_persona_bootstrap(context: Dict[str, Any], persona: Dict[str, Any]) -> None:
     """Persist persona facts into typed memory stores at session start."""
+    if bool(context.get("memory_isolated")):
+        return
     sid = str(context.get("memory_session_id") or "").strip()
     if not sid:
         return

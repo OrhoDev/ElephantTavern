@@ -18,6 +18,14 @@ def test_resolve_auto_prefers_openai_when_key_set(monkeypatch):
     assert s.provider == "openai"
 
 
+def test_load_embedding_config_migrates_legacy_gemini_model():
+    from engine.model_config import EmbeddingConfig, load_embedding_config, save_embedding_config
+
+    save_embedding_config(EmbeddingConfig("gemini", "text-embedding-004", 768))
+    loaded = load_embedding_config()
+    assert loaded.embedding_model == "gemini-embedding-001"
+
+
 def test_resolve_explicit_ollama():
     s = resolve_embedding_settings({"rag": {"embedding_provider": "ollama", "embedding_model": "mxbai-embed-large"}})
     assert s.provider == "ollama"
@@ -27,11 +35,17 @@ def test_resolve_explicit_ollama():
 def test_resolve_global_embedding_when_world_unset():
     from engine.model_config import EmbeddingConfig, save_embedding_config
 
-    save_embedding_config(EmbeddingConfig("gemini", "text-embedding-004", 768))
+    save_embedding_config(EmbeddingConfig("gemini", "gemini-embedding-001", 768))
     with patch("engine.embedding.get_key", return_value="gem-key"):
         s = resolve_embedding_settings({"rag": {}})
     assert s.provider == "gemini"
-    assert s.model == "text-embedding-004"
+    assert s.model == "gemini-embedding-001"
+
+
+def test_legacy_gemini_embed_model_remapped():
+    with patch("engine.embedding.get_key", return_value="gem-key"):
+        s = resolve_embedding_settings({"rag": {"embedding_provider": "gemini", "embedding_model": "text-embedding-004"}})
+    assert s.model == "gemini-embedding-001"
 
 
 @patch("engine.embedding._embed_openai")

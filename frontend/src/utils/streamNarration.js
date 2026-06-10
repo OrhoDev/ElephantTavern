@@ -1,7 +1,4 @@
-/**
- * Extract visible narration prose from a partial streamed LLM response.
- * Hides <analysis>, beat plans, and other tags until <narration> content arrives.
- */
+// Visible prose from a partial streamed narrator response
 export function extractStreamingNarration(raw) {
     const s = String(raw || '');
     if (!s.trim()) return '';
@@ -15,7 +12,6 @@ export function extractStreamingNarration(raw) {
         body = body.slice(0, close.index);
     }
 
-    // Strip SYS_COMMAND echoes and beat plan prefixes the model sometimes emits inside narration.
     return body
         .replace(/\[SYS_COMMAND:\s*.*?\]/gi, '')
         .replace(/^BEAT\s*\d+:\s*/gim, '')
@@ -25,7 +21,6 @@ export function extractStreamingNarration(raw) {
         .trim();
 }
 
-/** True when this session is a private one-on-one character DM (not world play). */
 export function isCharacterDmSession(chatMode, worldName) {
     if (String(chatMode || '').toLowerCase() === 'character_dm') return true;
     const w = String(worldName || '').trim().toLowerCase();

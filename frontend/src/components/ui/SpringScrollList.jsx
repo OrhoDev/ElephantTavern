@@ -5,10 +5,7 @@ import { SPRING_SNAPPY } from '../../springs';
 
 const SPRING_SCROLL_MEMORY = new Map();
 
-/**
- * Springy scroll via transform (not native scroll). Do not use on chat transcript.
- * @param {'x' | 'y'} axis
- */
+// Transform-based spring scroll (not for chat transcript)
 export default function SpringScrollList({
     axis = 'y',
     className = '',
@@ -50,15 +47,9 @@ export default function SpringScrollList({
                 const el = containerRef.current;
                 const inner = el?.firstElementChild;
                 const max = el && inner ? Math.max(0, inner.scrollWidth - el.clientWidth) : 0;
-                /* No real horizontal overflow — do not capture wheel (page can scroll). */
                 if (max < 1) return;
 
-                /*
-                 * Most mouse wheels are vertical-only. Mapping deltaY into horizontal scroll was
-                 * stealing vertical page scroll even over empty rail area next to a short strip.
-                 * Let vertical wheel bubble to the page; use horizontal delta (trackpad) or
-                 * Shift+vertical wheel for shelf motion.
-                 */
+                // Vertical wheel bubbles to page; Shift+wheel or trackpad horizontal scrolls shelf
                 const verticalIntent =
                     !e.shiftKey && Math.abs(e.deltaY) >= Math.abs(e.deltaX);
                 if (verticalIntent) return;
@@ -98,7 +89,6 @@ export default function SpringScrollList({
         const nativeWheel = (evt) => {
             handleWheel(evt);
         };
-        // Capture + passive:false guarantees preventDefault works before parent scroll hosts.
         el.addEventListener('wheel', nativeWheel, { passive: false, capture: true });
         return () => {
             el.removeEventListener('wheel', nativeWheel, { capture: true });

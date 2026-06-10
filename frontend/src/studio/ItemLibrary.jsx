@@ -40,7 +40,7 @@ export default function ItemLibrary({ apiBase, onOpenModal, onRefreshToken }) {
                     New item
                 </GhostButton>
             </div>
-            {items.length === 0 && <p className="et-studio-muted">No items in the library yet.</p>}
+            {items.length === 0 && <p className="et-studio-muted">None.</p>}
             <ul className="et-library-list">
                 {items.map((it) => (
                     <li key={it.id} className="et-library-row" onClick={() => onOpenModal?.('item', it)}>

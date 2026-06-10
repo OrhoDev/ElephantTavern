@@ -1,9 +1,6 @@
 import GhostButton from '../ui/GhostButton';
 import { Icons } from '../ui/Icons';
 
-/**
- * Icon-only rewind / branch controls (sits in the play message name row).
- */
 export default function TurnTimelineActions({
     turnNo,
     disabled = false,
@@ -19,7 +16,7 @@ export default function TurnTimelineActions({
                 type="button"
                 className="et-draft-btn et-draft-btn--icon et-turn-timeline-actions__btn"
                 disabled={disabled}
-                title={`Rewind to turn ${n} (later turns are deleted)`}
+                title={`Rewind to turn ${n}`}
                 aria-label={`Rewind to turn ${n}`}
                 onClick={() => onRewind?.(n)}
             >
@@ -29,7 +26,7 @@ export default function TurnTimelineActions({
                 type="button"
                 className="et-draft-btn et-draft-btn--icon et-turn-timeline-actions__btn"
                 disabled={disabled}
-                title={`Branch from turn ${n} (new session)`}
+                title={`Branch from turn ${n}`}
                 aria-label={`Branch from turn ${n}`}
                 onClick={() => onBranch?.(n)}
             >

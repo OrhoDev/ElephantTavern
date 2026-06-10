@@ -2,11 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import GhostButton from './ui/GhostButton';
 import PrimaryButton from './ui/PrimaryButton';
 
-// ---------------------------------------------------------------------------
-// Cost tables (approximate — updated when models change)
-// ---------------------------------------------------------------------------
 const PRICE_PER_1K = {
-    // provider:model → [input $/1k tokens, output $/1k tokens]
     'anthropic:claude-sonnet-4-6':           [0.003,  0.015],
     'anthropic:claude-haiku-4-5-20251001':   [0.00025, 0.00125],
     'openai:gpt-4o':                         [0.0025, 0.010],
@@ -27,7 +23,6 @@ const PRICE_PER_1K = {
     'ollama:*':                              [0,       0],
 };
 
-// Approximate token counts per task per turn
 const TASK_TOKENS = {
     narrator:   { input: 1800, output: 350 },
     intent:     { input: 800,  output: 200 },
@@ -133,7 +128,7 @@ const EMBEDDING_MODEL_DEFAULTS = {
     auto: '',
     ollama: 'nomic-embed-text',
     openai: 'text-embedding-3-small',
-    gemini: 'text-embedding-004',
+    gemini: 'gemini-embedding-001',
 };
 
 function modelKey(provider, model) {
@@ -158,10 +153,6 @@ function fmt$(n) {
     if (n < 0.001) return `<$0.001`;
     return `$${n.toFixed(3)}`;
 }
-
-// ---------------------------------------------------------------------------
-// Sub-components
-// ---------------------------------------------------------------------------
 
 function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
     const provider = String(a.provider || 'ollama');
@@ -261,11 +252,11 @@ const KEY_ORDER = [
 
 function providerStatusFromKeys(keysData, testFailures = {}) {
     const status = {
-        anthropic: { state: 'missing', detail: 'No API key configured.' },
-        openai: { state: 'missing', detail: 'No API key configured.' },
-        groq: { state: 'missing', detail: 'No API key configured.' },
-        gemini: { state: 'missing', detail: 'No API key configured.' },
-        ollama: { state: 'untested', detail: 'Run Test to verify local Ollama is reachable.' },
+        anthropic: { state: 'missing', detail: 'No API key.' },
+        openai: { state: 'missing', detail: 'No API key.' },
+        groq: { state: 'missing', detail: 'No API key.' },
+        gemini: { state: 'missing', detail: 'No API key.' },
+        ollama: { state: 'untested', detail: 'Not tested.' },
     };
     if (!keysData) return status;
 
@@ -278,26 +269,26 @@ function providerStatusFromKeys(keysData, testFailures = {}) {
         const row = byProvider[p] || {};
         const test = testFailures[p];
         if (p !== 'ollama' && !row.set) {
-            status[p] = { state: 'missing', detail: `No API key configured for ${PROVIDER_DISPLAY[p] || p}.` };
+            status[p] = { state: 'missing', detail: 'No API key.' };
             return;
         }
         if (test?.ok) {
             status[p] = {
                 state: test.warning ? 'warn' : 'ok',
-                detail: test.warning || 'Connection test passed.',
+                detail: test.warning || 'Connected.',
             };
             return;
         }
         if (test && !test.ok) {
             status[p] = {
                 state: 'fail',
-                detail: test.error || 'Connection test failed.',
+                detail: test.error || 'Connection failed.',
             };
             return;
         }
         status[p] = {
             state: 'untested',
-            detail: `Provider configured but untested. Run Test for ${PROVIDER_DISPLAY[p] || p}.`,
+            detail: 'Not tested.',
         };
     });
     return status;
@@ -416,9 +407,6 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult }) {
     return (
         <div className="et-ms-keys">
             <h3 className="et-ms-section-title">API keys</h3>
-            <p className="et-ms-keys-hint et-hint">
-                Stored locally in <code className="et-ms-code">.env</code>. Paste a key here — no manual file edit needed.
-            </p>
             {saveError ? (
                 <p className="et-ms-keys-hint" style={{ color: 'var(--et-coral, #e07a5f)' }}>{saveError}</p>
             ) : null}
@@ -665,10 +653,6 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) 
     );
 }
 
-// ---------------------------------------------------------------------------
-// Budget section
-// ---------------------------------------------------------------------------
-
 function BudgetSection({ apiBase }) {
     const [budget, setBudget] = useState(null);
     const [saving, setSaving] = useState(false);
@@ -752,14 +736,12 @@ function BudgetSection({ apiBase }) {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Embedding provider
-// ---------------------------------------------------------------------------
-
 function EmbeddingSection({ apiBase, providerKeyStatus }) {
     const [settings, setSettings] = useState(null);
     const [saving, setSaving] = useState(false);
     const [msg, setMsg] = useState('');
+    const [health, setHealth] = useState(null);
+    const [probing, setProbing] = useState(false);
 
     const load = useCallback(async () => {
         try {
@@ -775,7 +757,24 @@ function EmbeddingSection({ apiBase, providerKeyStatus }) {
         }
     }, [apiBase]);
 
+    const loadHealth = useCallback(async (deep = false) => {
+        try {
+            const r = await fetch(`${apiBase}/api/settings/embedding/health${deep ? '?deep=1' : ''}`);
+            if (!r.ok) throw new Error('Health check failed');
+            setHealth(await r.json());
+        } catch {
+            setHealth({ available: false, probe_ok: false, message: 'Health check failed.' });
+        }
+    }, [apiBase]);
+
     useEffect(() => { load(); }, [load]);
+    useEffect(() => { if (settings) loadHealth(false); }, [settings, loadHealth]);
+
+    const runDeepProbe = async () => {
+        setProbing(true);
+        await loadHealth(true);
+        setProbing(false);
+    };
 
     const save = async () => {
         setSaving(true);
@@ -790,6 +789,7 @@ function EmbeddingSection({ apiBase, providerKeyStatus }) {
             if (!r.ok) throw new Error(d.error || 'Save failed');
             setMsg('Saved');
             await load();
+            await loadHealth(false);
         } catch (e) {
             setMsg(e.message || 'Save failed');
         } finally {
@@ -808,10 +808,6 @@ function EmbeddingSection({ apiBase, providerKeyStatus }) {
     return (
         <div className="et-ms-embedding">
             <h3 className="et-ms-section-title">Embeddings</h3>
-            <p className="et-ms-keys-hint et-hint">
-                Used for memory search and semantic entity matching. Per-world overrides live in
-                {' '}<code className="et-ms-code">config.json</code> under <code className="et-ms-code">rag</code>.
-            </p>
             <div className="et-ms-embedding-row">
                 <label className="et-ms-budget-field">
                     <span className="et-ms-budget-label">Provider</span>
@@ -848,19 +844,32 @@ function EmbeddingSection({ apiBase, providerKeyStatus }) {
                     {providerStatus.detail}
                 </p>
             ) : null}
+            {health ? (
+                <div className="et-ms-embedding-health" role="status">
+                    <span className={`et-ms-health-pill ${health.probe_ok ? 'ok' : 'warn'}`}>
+                        {health.probe_ok ? 'Reachable' : 'Unavailable'}
+                    </span>
+                    <span className="et-ms-keys-hint">
+                        Active: <code className="et-ms-code">{health.model_key || `${health.provider}:${health.model}`}</code>
+                        {health.dimensions ? ` · ${health.dimensions} dims` : ''}
+                    </span>
+                    {health.message && !health.probe_ok ? (
+                        <span className="et-ms-keys-hint">{health.message}</span>
+                    ) : null}
+                </div>
+            ) : null}
             <div className="et-ms-editor-actions">
                 <PrimaryButton onClick={save} disabled={saving}>
                     {saving ? 'Saving…' : 'Save embeddings'}
                 </PrimaryButton>
+                <GhostButton type="button" onClick={runDeepProbe} disabled={probing}>
+                    {probing ? 'Testing…' : 'Test embedding'}
+                </GhostButton>
                 {msg && <span className="et-ms-msg">{msg}</span>}
             </div>
         </div>
     );
 }
-
-// ---------------------------------------------------------------------------
-// Cost summary
-// ---------------------------------------------------------------------------
 
 function CostSummary({ config }) {
     const rows = Object.entries(TASK_TOKENS)
@@ -901,15 +910,11 @@ function CostSummary({ config }) {
                 </tbody>
             </table>
             <p className="et-ms-cost-note">
-                Estimates based on approximate per-turn token counts. Actual costs vary.
+                Rough estimates only.
             </p>
         </div>
     );
 }
-
-// ---------------------------------------------------------------------------
-// Root component
-// ---------------------------------------------------------------------------
 
 export default function ModelSettings({ apiBase }) {
     const base = (apiBase || '').replace(/\/$/, '');
@@ -955,9 +960,6 @@ export default function ModelSettings({ apiBase }) {
 
             <section className="et-ms-section">
                 <h3 className="et-ms-section-title">Model assignments</h3>
-                <p className="et-ms-assign-hint et-hint">
-                    Pick a preset model or enter a custom ID. Test providers above first.
-                </p>
                 <div className="et-ms-table-header">
                     <span>Task</span>
                     <span>Primary model</span>

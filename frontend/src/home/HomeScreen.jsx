@@ -9,6 +9,7 @@ import GhostButton from '../components/ui/GhostButton';
 import HomeCardButton from '../components/ui/HomeCardButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import WelcomeStart from './WelcomeStart';
+import { resolvePortraitUrl } from '../utils/portraitUrl';
 
 const LS_MRU_WORLDS = 'et_home_mru_worlds';
 const LS_MRU_PERSONAS = 'et_home_mru_personas';
@@ -50,23 +51,16 @@ function sortPersonasByMru(personas, order) {
     return [...(personas || [])].sort((a, b) => pos(a) - pos(b));
 }
 
-/** Use catalog `portrait` only when the API resolved real art (avoids flooding `/api/studio/portrait` with 404s). */
 function catalogPersonaImageUrl(persona, apiBase) {
     if (!persona || typeof persona !== 'object') return '';
-    const raw = String(persona.portrait || '').trim();
-    if (!raw) return '';
-    if (raw.startsWith('data:') || /^https?:\/\//i.test(raw)) return raw;
-    const base = String(apiBase || '').replace(/\/$/, '');
-    return `${base}${raw.startsWith('/') ? raw : `/${raw}`}`;
+    return resolvePortraitUrl(persona.portrait, apiBase, persona.world_id || '');
 }
 
-/** Home cards must never show Python object reprs if metadata was corrupted. */
 function displayWorldSlug(raw) {
     const s = String(raw ?? '').trim();
     if (!s) return 'standalone';
     if (s.includes('StateManager') && s.includes('object at')) return 'standalone';
     if (s.startsWith('<') && s.includes(' object at 0x')) return 'standalone';
-    // Per-chat DM sandboxes (`dm_<id>`) are runtime detail, never shown.
     if (s.toLowerCase().startsWith('dm_')) return 'character DM';
     return s;
 }
@@ -113,7 +107,6 @@ function sessionCardMonogram(chat) {
     return String(chat?.user_character || chat?.title || '?').substring(0, 2).toUpperCase();
 }
 
-/** Session cards: character DM shows the NPC portrait; world play prefers PC then world cover. */
 function resolveSessionCardPortrait(chat, catalog, apiBase) {
     const personas = catalog?.personas || [];
     const worlds = catalog?.worlds || [];
@@ -198,7 +191,6 @@ export default function HomeScreen({
     const { notify, confirm: modalConfirm, prompt: modalPrompt } = useNotifications();
     const [catalog, setCatalog] = useState(initialCatalog || { worlds: [], personas: [], resume: null });
     const [catalogError, setCatalogError] = useState('');
-    /** After first /api/home/catalog response — avoids showing "Welcome back" then swapping to "Latest chat". */
     const [catalogHydrated, setCatalogHydrated] = useState(initialHydrated || false);
     const [deploy, setDeploy] = useState(null);
     const [activePersonaWorld, setActivePersonaWorld] = useState('all');
@@ -461,7 +453,6 @@ export default function HomeScreen({
     );
 
     const isLibraryEmpty = catalogHydrated && userWorlds.length === 0 && sortedPersonas.length === 0;
-    /** No saved chats yet — show card-import welcome (works even when bundled worlds exist). */
     const showWelcomePanel =
         catalogHydrated && recentChats.length === 0 && !resumeSnapshot && typeof onQuickStartComplete === 'function';
 
@@ -562,7 +553,7 @@ export default function HomeScreen({
 
                 {isDemoMode && (
                     <div className="setup-demo-banner">
-                        Backend offline. Demo roster only. Start the API to use your worlds.
+                        API offline.
                     </div>
                 )}
 
@@ -659,7 +650,7 @@ export default function HomeScreen({
                         >
                             Welcome to ElephantTavern
                         </h1>
-                        <p className="et-home-deck__subtitle">Import a card or describe a character to start chatting.</p>
+                        <p className="et-home-deck__subtitle">Import or describe a character.</p>
                     </header>
                 ) : (
                     <header className="et-home-deck" style={{ background: 'none', border: 'none', minHeight: 'auto', maxHeight: 'none', height: 'auto', alignItems: 'center', textAlign: 'center', padding: '1.5rem 0 0.5rem 0' }}>
@@ -742,7 +733,7 @@ export default function HomeScreen({
                             className="et-home-shelf__refresh"
                             onClick={refreshLibrary}
                             disabled={loading || catalogRefreshing}
-                            title="Reload worlds and personas from disk"
+                            title="Reload shelf"
                         >
                             {catalogRefreshing ? 'Refreshing…' : 'Refresh library'}
                         </GhostButton>
@@ -783,7 +774,7 @@ export default function HomeScreen({
                                                     onClick={() => onStudioImportCharacter(String(w.id).toLowerCase())}
                                                     title={`Import character into ${w.display_name || w.id}`}
                                                 >
-                                                    Import character to this world
+                                                    Import character
                                                 </GhostButton>
                                             ) : null}
                                         </div>

@@ -176,7 +176,7 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
                                 disabled={busy}
                                 onChange={(e) => onPickFile(e.target.files?.[0] || null)}
                             />
-                            <span>{file ? file.name : 'PNG or JSON. Click or drag here.'}</span>
+                            <span>{file ? file.name : 'PNG or JSON'}</span>
                         </label>
                         {cardErr ? <p className="et-studio-import-err">{cardErr}</p> : null}
                         {preview ? (
@@ -204,7 +204,7 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
                             className="et-studio-import-paste"
                             rows={12}
                             disabled={busy}
-                            placeholder="Paste any character description, bio, wiki text…"
+                            placeholder="Paste character bio or wiki text…"
                             value={paste}
                             onChange={(e) => setPaste(e.target.value)}
                         />

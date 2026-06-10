@@ -71,16 +71,7 @@ function normalizeTurn(turn) {
     return withActiveDraftApplied(next, next.active_draft_index);
 }
 
-/**
- * useChatState — owns all simulation state and API orchestration.
- *
- * Returns:
- *  - Reactive state (turns, characters, scene, loading, etc.)
- *  - Action functions (submitTurn, loadSession, performInit, etc.)
- *  - Setters only for state that UI directly mutates (input, sessionId, etc.)
- */
-export function useChatState({ musicCallbacks } = {}) {
-    // ── Core simulation state ──────────────────────────────────
+export function useChatState({ musicCallbacks, onNotify } = {}) {
     const [turns, setTurns] = useState([]);
     const [characters, setCharacters] = useState([]);
     const [scene, setScene] = useState('');
@@ -95,20 +86,15 @@ export function useChatState({ musicCallbacks } = {}) {
     const [sessionPrefs, setSessionPrefs] = useState({ chapter_turns: 20 });
     const [globalInventory, setGlobalInventory] = useState([]);
 
-    // ── Session state ──────────────────────────────────────────
     const [sessionId, setSessionId] = useState(null);
     const [chatMode, setChatMode] = useState('');
     const [savedSessions, setSavedSessions] = useState([]);
     const [sessionsLoaded, setSessionsLoaded] = useState(false);
 
-    // ── Draft management ───────────────────────────────────────
     const [draftBusyTurnIdx, setDraftBusyTurnIdx] = useState(null);
     const latestUserPromptOverrideRef = useRef(null);
     const initAbortRef = useRef(null);
 
-    // ── Internal helpers ───────────────────────────────────────
-
-    /** Apply a server response onto the latest (or matching) turn in state. */
     const patchTurnByTurnNumber = useCallback((updatedTurn) => {
         const normalized = normalizeTurn(updatedTurn);
         const targetTurnNo = Number(updatedTurn?.turn);
@@ -142,8 +128,6 @@ export function useChatState({ musicCallbacks } = {}) {
         if (normalized.session_prefs) setSessionPrefs(normalized.session_prefs);
         if (Array.isArray(normalized.global_inventory)) setGlobalInventory(normalized.global_inventory);
     }, []);
-
-    // ── Public action: Submit a turn ───────────────────────────
 
     const submitTurn = useCallback(async (e, {
         smartBgm,
@@ -284,20 +268,67 @@ export function useChatState({ musicCallbacks } = {}) {
             applySmartMusic(data);
         };
 
-        try {
+        const runTurnRequest = async (useStream) => {
             const res = await fetch(`${API_BASE}/api/turn`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ user_input: cur, stream: false }),
+                body: JSON.stringify({ user_input: cur, stream: !!useStream }),
                 signal: AbortSignal.timeout(180000),
             });
-            const data = await res.json();
-            applyCompletedTurn(data);
+            if (!res.ok) {
+                const errBody = await res.json().catch(() => ({}));
+                throw new Error(errBody.detail || errBody.error || `HTTP ${res.status}`);
+            }
+            if (!useStream || !res.body?.getReader) {
+                applyCompletedTurn(await res.json());
+                return;
+            }
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            let streamText = '';
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop() || '';
+                for (const line of lines) {
+                    const trimmed = line.trim();
+                    if (!trimmed) continue;
+                    let evt;
+                    try {
+                        evt = JSON.parse(trimmed);
+                    } catch {
+                        continue;
+                    }
+                    if (evt.type === 'chunk' && evt.text) {
+                        streamText += evt.text;
+                        replaceOrAppendTurn({
+                            user_input: cur,
+                            turn: Number.isFinite(turnCount) ? turnCount + 1 : undefined,
+                            _pending: true,
+                            _isStreaming: true,
+                            panels: [{ type: 'narration', text: streamText }],
+                        });
+                    } else if (evt.type === 'sync_complete' || evt.type === 'error') {
+                        applyCompletedTurn(evt);
+                    }
+                }
+            }
+        };
+
+        try {
+            try {
+                await runTurnRequest(true);
+            } catch (_streamErr) {
+                await runTurnRequest(false);
+            }
         } catch (_err) {
             setTurns((prev) => {
                 const errTurn = {
                     isError: true,
-                    text: 'Neural Link Lost! Please check if your engine backend is running (npm start).',
+                    text: "Couldn't reach the API. Is npm start running?",
                     user_input: cur,
                 };
                 if (streamTurnIndex !== null && streamTurnIndex < prev.length) {
@@ -312,8 +343,6 @@ export function useChatState({ musicCallbacks } = {}) {
         }
     }, [loading, input, sessionId, scene, turnCount]);
 
-    // ── Public action: Load a session ──────────────────────────
-
     const loadSession = useCallback(async (sid, {
         setIsSetup, setNavActiveView, setMusicPlaybackActive, setWorldName, setUserChar, setUserCharLabel,
         setSessionLabel, setWorldConfig, setSessionSystems, setUseInventory,
@@ -326,7 +355,9 @@ export function useChatState({ musicCallbacks } = {}) {
                 signal: AbortSignal.timeout(120000),
             });
             const data = await res.json();
-            if (data.status === 'loaded') {
+            if (!res.ok || data.status !== 'loaded') {
+                onNotify?.(data.detail || data.error || 'Session could not be loaded.', 'error');
+            } else {
                 try {
                     localStorage.setItem('et_world_selected', '1');
                 } catch { /* ignore */ }
@@ -366,11 +397,10 @@ export function useChatState({ musicCallbacks } = {}) {
                 setNavActiveView?.('CHAT');
                 setMusicPlaybackActive?.(false);
             }
-        } catch { /* session load failed */ }
-        finally { setLoading(false); }
-    }, []);
-
-    // ── Public action: Initialize a new world ──────────────────
+        } catch {
+            onNotify?.('Could not load session.', 'error');
+        } finally { setLoading(false); }
+    }, [onNotify]);
 
     const performInit = useCallback(async (e, overrides = {}, {
         worldName, userChar, setupScene, npcList, playMode,
@@ -389,10 +419,10 @@ export function useChatState({ musicCallbacks } = {}) {
 
         if (!skipRosterCheck) {
             if (!w) { setInitError?.('Enter a world id before starting.'); return; }
-            if (!(roster || []).length) { setInitError?.('This world has no characters yet. Add one before starting.'); return; }
+            if (!(roster || []).length) { setInitError?.('No characters in this world.'); return; }
             if (!ucRaw) { setInitError?.('Choose who you play as.'); return; }
         } else if (!ucRaw) {
-            setInitError?.('Could not determine which character you play. Try importing again.'); return;
+            setInitError?.('Pick a player character.'); return;
         }
 
         if (initAbortRef.current) {
@@ -518,14 +548,14 @@ export function useChatState({ musicCallbacks } = {}) {
                     msg = typeof j.detail === 'string' ? j.detail : (Array.isArray(j.detail) ? j.detail.map(x => x.msg || JSON.stringify(x)).join(' ') : t || `Error ${res.status}`);
                 } catch { msg = t || `Error ${res.status}`; }
                 if (res.status === 404) setInitError?.(`World '${w}' wasn't found. Check the name or create a new world.`);
-                else if (res.status >= 500) setInitError?.('Something went wrong on startup. Try again or check the server.');
+                else if (res.status >= 500) setInitError?.('Server error on startup.');
                 else setInitError?.(msg || "Couldn't start. Check your world and try again.");
             }
         } catch (err) {
             if (initAbortRef.current !== initAc) return;
             const name = err?.name || '';
             if (name === 'AbortError' || name === 'TimeoutError') {
-                setInitError?.('Startup was interrupted or timed out. Try once more.');
+                setInitError?.('Startup timed out.');
             } else {
                 console.error('[performInit]', err);
                 setInitError?.("Couldn't reach the backend. Is the server running?");
@@ -568,7 +598,6 @@ export function useChatState({ musicCallbacks } = {}) {
         setNavActiveView?.(targetView);
     }, []);
 
-    /** Save live session to disk, then clear backend + UI (return to Home without losing the run). */
     const parkPlaySession = useCallback(async (callbacks = {}, targetView = 'HOME') => {
         let parkedSid = null;
         try {
@@ -588,7 +617,7 @@ export function useChatState({ musicCallbacks } = {}) {
                 }
             }
         } catch {
-            /* park failed — do not reset; session may still be live on the server */
+            /* park failed */
             return { ok: false, session_id: null };
         }
         clearPlayUiState(callbacks, targetView);
@@ -603,8 +632,6 @@ export function useChatState({ musicCallbacks } = {}) {
         }
         return { ok: true, session_id: parkedSid };
     }, [clearPlayUiState]);
-
-    // ── Public action: New simulation (reset, discard unsaved in-memory only after explicit confirm) ──
 
     const newSimulation = useCallback(async (callbacks = {}, targetView = 'HOME') => {
         try {
@@ -623,8 +650,6 @@ export function useChatState({ musicCallbacks } = {}) {
             .then((data) => setSavedSessions(data.sessions || []))
             .catch(() => {});
     }, [clearPlayUiState]);
-
-    // ── Public action: Regenerate latest turn ──────────────────
 
     const regenerateLatestTurn = useCallback(async (opts = {}) => {
         if (loading) return;
@@ -653,8 +678,6 @@ export function useChatState({ musicCallbacks } = {}) {
         } catch { /* regen failed */ }
         finally { setDraftBusyTurnIdx(null); }
     }, [loading, turns.length, patchTurnByTurnNumber]);
-
-    // ── Public action: Patch latest turn ───────────────────────
 
     const patchLatestTurn = useCallback(async (patchBody) => {
         if (loading) return;
@@ -698,8 +721,6 @@ export function useChatState({ musicCallbacks } = {}) {
         finally { setDraftBusyTurnIdx(null); }
     }, [loading, turns, patchTurnByTurnNumber]);
 
-    // ── Public action: Select draft at turn ────────────────────
-
     const selectDraftAtTurn = useCallback(async (turnIdx, draftIdx) => {
         if (turnIdx < 0) return;
         setTurns((prev) => {
@@ -726,8 +747,6 @@ export function useChatState({ musicCallbacks } = {}) {
         finally { setDraftBusyTurnIdx(null); }
     }, [turns.length, patchTurnByTurnNumber]);
 
-    // ── Public action: Patch character stat ─────────────────────
-
     const patchCharacter = useCallback(async (payload) => {
         try {
             const res = await fetch(`${API_BASE}/api/context/patch_character`, {
@@ -742,7 +761,6 @@ export function useChatState({ musicCallbacks } = {}) {
         } catch { /* ignore */ }
     }, []);
 
-    // ── Session CRUD ───────────────────────────────────────────
 
     const refetchSessions = useCallback(async () => {
         try {
@@ -758,9 +776,10 @@ export function useChatState({ musicCallbacks } = {}) {
             const res = await fetch(`${API_BASE}/api/sessions`);
             const data = await res.json();
             setSavedSessions(data.sessions || []);
-        } catch {}
-        finally { setSessionsLoaded(true); }
-    }, []);
+        } catch {
+            onNotify?.('Could not fetch saved sessions.', 'error');
+        } finally { setSessionsLoaded(true); }
+    }, [onNotify]);
 
     const renameSession = useCallback(async (sid, label) => {
         const trimmed = String(label ?? '').trim();
@@ -796,9 +815,17 @@ export function useChatState({ musicCallbacks } = {}) {
 
     const exportSession = useCallback(async (sid) => {
         const targetSid = sid || sessionId;
-        if (!targetSid) return;
+        if (!targetSid) {
+            onNotify?.('No session selected to export.', 'error');
+            return false;
+        }
         try {
             const res = await fetch(`${API_BASE}/api/export/${targetSid}`);
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                onNotify?.(err.detail || err.error || `Export failed (${res.status})`, 'error');
+                return false;
+            }
             const data = await res.json();
             const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
@@ -809,8 +836,13 @@ export function useChatState({ musicCallbacks } = {}) {
             a.click();
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
-        } catch { /* export failed */ }
-    }, [sessionId]);
+            onNotify?.('Session exported.', 'success');
+            return true;
+        } catch {
+            onNotify?.('Export failed.', 'error');
+            return false;
+        }
+    }, [sessionId, onNotify]);
 
     const importSession = useCallback(async (loadSessionFn) => {
         const fileInput = document.createElement('input');
@@ -885,11 +917,11 @@ export function useChatState({ musicCallbacks } = {}) {
             const confirmed = confirm
                 ? await confirm({
                     title: `Rewind to turn ${n}?`,
-                    message: `Turns ${n + 1} and later will be permanently deleted.`,
+                    message: `Delete turns after ${n}.`,
                     confirmText: 'Rewind',
                     danger: true,
                 })
-                : window.confirm(`Rewind to turn ${n}? Turns ${n + 1} and later will be permanently deleted.`);
+                : window.confirm(`Rewind to turn ${n}? Later turns will be deleted.`);
             if (!confirmed) {
                 return { ok: false, cancelled: true };
             }
@@ -937,10 +969,10 @@ export function useChatState({ musicCallbacks } = {}) {
             const confirmed = confirm
                 ? await confirm({
                     title: `Branch from turn ${n}?`,
-                    message: 'A new session will start here; this timeline stays saved separately.',
+                    message: 'New session from here. Original save stays.',
                     confirmText: 'Create Branch',
                 })
-                : window.confirm(`Branch from turn ${n}? A new session will start here; this timeline stays saved separately.`);
+                : window.confirm(`Branch from turn ${n}?`);
             if (!confirmed) {
                 return { ok: false, cancelled: true };
             }
@@ -948,7 +980,7 @@ export function useChatState({ musicCallbacks } = {}) {
             if (prompt) {
                 const raw = await prompt({
                     title: 'Branch name',
-                    message: 'Optional: label this branch.',
+                    message: 'Branch label (optional).',
                     placeholder: `Branch @ turn ${n}`,
                     initialValue: '',
                     confirmText: 'Create',
@@ -993,7 +1025,6 @@ export function useChatState({ musicCallbacks } = {}) {
     );
 
     return {
-        // ── State (read) ──
         turns,
         characters,
         scene,
@@ -1014,7 +1045,6 @@ export function useChatState({ musicCallbacks } = {}) {
         draftBusyTurnIdx,
         latestUserPromptOverrideRef,
 
-        // ── Setters (for UI-driven state) ──
         setTurns,
         setCharacters,
         setScene,
@@ -1033,7 +1063,6 @@ export function useChatState({ musicCallbacks } = {}) {
         setSavedSessions,
         setSessionsLoaded,
 
-        // ── Actions (API orchestration) ──
         submitTurn,
         loadSession,
         performInit,
@@ -1055,7 +1084,6 @@ export function useChatState({ musicCallbacks } = {}) {
         rewindToTurn,
         branchFromTurn,
 
-        // ── Utilities ──
         normalizeTurn,
         withActiveDraftApplied,
     };

@@ -5,6 +5,7 @@ import CustomSelect from '../components/ui/CustomSelect';
 import HomeCardButton from '../components/ui/HomeCardButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import LibraryRulesSection from '../components/library/LibraryRulesSection';
+import { resolvePortraitUrl } from '../utils/portraitUrl';
 
 function scoreCharacterMru(savedSessions, worldId, charKey, charName) {
     const targetWorld = String(worldId || '').toLowerCase();
@@ -21,12 +22,8 @@ function scoreCharacterMru(savedSessions, worldId, charKey, charName) {
     return score;
 }
 
-function portraitUrlFor(entry, apiBase) {
-    const raw = String(entry?.portrait || '').trim();
-    if (!raw) return '';
-    if (raw.startsWith('data:') || /^https?:\/\//i.test(raw)) return raw;
-    const base = String(apiBase || '').replace(/\/$/, '');
-    return `${base}${raw.startsWith('/') ? raw : `/${raw}`}`;
+function portraitUrlFor(entry, apiBase, worldId) {
+    return resolvePortraitUrl(entry?.portrait, apiBase, worldId || entry?.world_id || '');
 }
 
 function charLabel(entry) {
@@ -155,7 +152,6 @@ export default function DeploymentPanel({
     }, [allCharsInWorld, npcQuery, selectedPc]);
 
     const worlds = catalog?.worlds || [];
-    /** Canonical studio source for Character DM — from the shelf card only, never user-picked here. */
     const characterDmSourceWorldId = useMemo(() => {
         const wid = String(persona?.world_id || '').trim().toLowerCase();
         return wid || 'standalone';
@@ -240,7 +236,7 @@ export default function DeploymentPanel({
                 <label><input type="checkbox" checked={!!systems.analyst} onChange={() => toggleSystem('analyst')} /> Analyst</label>
                 <label><input type="checkbox" checked={!!systems.memory} onChange={() => toggleSystem('memory')} /> Memory</label>
                 <label><input type="checkbox" checked={!!systems.referenced_entities} onChange={() => toggleSystem('referenced_entities')} /> Referenced entities</label>
-                <label><input type="checkbox" checked={!!systems.referenced_entities_semantic} onChange={() => toggleSystem('referenced_entities_semantic')} disabled={!systems.referenced_entities} /> Referenced entities (semantic)</label>
+                <label><input type="checkbox" checked={!!systems.referenced_entities_semantic} onChange={() => toggleSystem('referenced_entities_semantic')} disabled={!systems.referenced_entities} /> Semantic refs</label>
             </div>
             <div className="et-home-deploy-rules">
                 <LibraryRulesSection
@@ -289,7 +285,7 @@ export default function DeploymentPanel({
                                     <div className="et-home-deploy-npc-list">
                                         {filteredPc.map((c) => {
                                             const active = selectedPc?.char_key === c.char_key;
-                                            const avSrc = portraitUrlFor(c, apiBase);
+                                            const avSrc = portraitUrlFor(c, apiBase, world?.id);
                                             const avInitials = String(c.name || c.char_key || '?')
                                                 .split(/\s+/)
                                                 .map((x) => x[0])
@@ -333,7 +329,7 @@ export default function DeploymentPanel({
                                     <div className="et-home-deploy-npc-list">
                                         {filteredNpc.map((c) => {
                                             const active = selectedNpcs.some((n) => n.char_key === c.char_key);
-                                            const avSrc = portraitUrlFor(c, apiBase);
+                                            const avSrc = portraitUrlFor(c, apiBase, world?.id);
                                             const avInitials = String(c.name || c.char_key || '?')
                                                 .split(/\s+/)
                                                 .map((x) => x[0])
@@ -404,7 +400,7 @@ export default function DeploymentPanel({
                                                     onClose();
                                                 }}
                                             >
-                                                No personas yet. Create one in Studio →
+                                                Create in Studio →
                                             </GhostButton>
                                         )
                                     ) : null}
@@ -473,9 +469,6 @@ export default function DeploymentPanel({
                                     placeholder="How should they address you?"
                                     autoComplete="nickname"
                                 />
-                                <p className="et-home-deploy-persona-hint">
-                                    Required — used for {'{{user}}'} tokens and your turn label.
-                                </p>
                                 {personaOptions.length ? (
                                     <>
                                         <h4 className="et-home-deploy-subhead">Or pick a saved persona</h4>
@@ -514,7 +507,7 @@ export default function DeploymentPanel({
                                 ) : (
                                     <div className="et-home-deploy-empty-state">
                                         <p className="et-home-deploy-persona-hint">
-                                            No saved personas yet — enter your name above.
+                                            No saved personas yet.
                                         </p>
                                         <GhostButton
                                             type="button"

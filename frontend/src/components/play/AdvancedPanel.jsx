@@ -41,8 +41,6 @@ export default function AdvancedPanel({
     setProseSize,
     directStatEdit,
     setDirectStatEdit,
-    sessionActive = false,
-    /** 'play' = in-session Advanced tab; 'settings' = global Settings */
     variant = 'play',
 }) {
     const isSettings = variant === 'settings';
@@ -83,8 +81,7 @@ export default function AdvancedPanel({
                             <h1 className="adv-screen-title">Preferences</h1>
                         </div>
                         <p className="adv-screen-sub">
-                            Token budget, reading font, and play options. Press{' '}
-                            <kbd className="adv-kbd">Esc</kbd> to return to Chat.
+                            <kbd className="adv-kbd">Esc</kbd> — back
                         </p>
                     </div>
                 </header>
@@ -100,21 +97,16 @@ export default function AdvancedPanel({
                                     value={tokenEconomyPreset}
                                     onChange={setTokenEconomyPreset}
                                     options={[
-                                        { label: 'Off (full prompts)', value: 'off' },
+                                        { label: 'Off', value: 'off' },
                                         { label: 'Moderate', value: 'moderate' },
                                         { label: 'Aggressive', value: 'aggressive' },
                                     ]}
                                 />
                             </label>
-                            <p className="adv-hint et-hint" style={{ marginTop: '-0.35rem', marginBottom: '0.85rem' }}>
-                                {sessionActive
-                                    ? 'Applies to the current session immediately. New sessions also start with this preset.'
-                                    : 'Used when you start or resume a session. Separate from Models & Cost token caps.'}
-                            </p>
 
                             <label className="adv-check">
                                 <input type="checkbox" checked={smartBgm} onChange={(e) => setSmartBgm(e.target.checked)} />
-                                Smart BGM (pick track from narration mood)
+                                Smart BGM
                             </label>
                             {smartBgm ? (
                                 <label className="adv-check" style={{ marginLeft: '1.25rem' }}>
@@ -123,12 +115,9 @@ export default function AdvancedPanel({
                                         checked={smartBgmAutoplay}
                                         onChange={(e) => setSmartBgmAutoplay(e.target.checked)}
                                     />
-                                    Start BGM automatically when a mood match is found
+                                    Autoplay on match
                                 </label>
                             ) : null}
-                            <p className="adv-hint et-hint" style={{ marginTop: '-0.35rem', marginBottom: '0.85rem' }}>
-                                Tag tracks in Studio so moods like &quot;downtime&quot; or &quot;combat&quot; can match.
-                            </p>
 
                             <label className="adv-label">
                                 Reading font
@@ -164,7 +153,7 @@ export default function AdvancedPanel({
                                                 </GhostButton>
                                             </>
                                         ) : (
-                                            <span className="et-hint">.woff2, .woff, .ttf, or .otf — max 4 MB</span>
+                                            <span className="et-hint">woff/ttf/otf · 4 MB max</span>
                                         )}
                                     </div>
                                 </div>
@@ -189,7 +178,7 @@ export default function AdvancedPanel({
                                         persistDirectStatPref(e.target.checked);
                                     }}
                                 />
-                                Enable direct stat editing & “leave scene” on roster cards (god-mode)
+                                Direct stat editing (god mode)
                             </label>
                         </div>
                     </div>

@@ -609,7 +609,7 @@ def log_event(session_id: int, turn_number: int, event_type: str, content: str, 
     finally:
         conn.close()
 
-# --- Session id helpers (string memory_session_id vs integer events.session_id) ---
+# Session id mapping (string session id → integer events.session_id)
 
 def _stable_event_id_from_string(raw: str) -> int:
     import zlib
@@ -653,12 +653,9 @@ def resolve_memory_event_id(context: Optional[dict]) -> Optional[int]:
         return None
 
 
-# --- COMPATIBILITY SHIMS FOR OLD ENGINE ---
+# Legacy episodic API
 
 def insert_episodic(session_id: str, content: str, turn_number: int, keywords: str = "", character_id: str = "", embedding_json: Optional[str] = None) -> int:
-    # Map to events table
-    # session_id in old system was a string (UUID), in new system we might need an integer ID.
-    # For now, we'll try to cast or use it as is if SQLite allows.
     return log_event(session_id, turn_number, 'action', content)
 
 
@@ -815,7 +812,6 @@ def bootstrap_world_to_db(world_name: str, world_data: Dict[str, Any], character
     Uses bulk_set_attributes for atomic commit.
     """
     ensure_schema()
-    # 1. World Entity
     world_id = create_entity(world_name, 'concept')
     world_attrs = []
     for key, val in world_data.items():
@@ -833,7 +829,6 @@ def bootstrap_world_to_db(world_name: str, world_data: Dict[str, Any], character
     if world_attrs:
         bulk_set_attributes(world_attrs)
 
-    # 2. Characters — collect all attributes, then commit once
     all_char_attrs = []
     for char_key, cdata in characters.items():
         is_player = cdata.get('type') == 'persona' or char_key == 'player'

@@ -32,7 +32,7 @@ def test_relationships_and_dialogue_require_explicit_seed(monkeypatch):
         "example_dialogue": "<START>\n{{user}}: hi\n{{char}}: hello",
         "suggested_relationships": [{"predicate": "ally", "object": "Rin"}],
     }
-    monkeypatch.setattr(studio_analyst, "_ask_ollama", lambda *_args, **_kwargs: json.dumps(payload))
+    monkeypatch.setattr(studio_analyst, "_ask_architect", lambda *_args, **_kwargs: json.dumps(payload))
 
     # No explicit relationship or dialogue cues in the seed -> cleared.
     out_plain = studio_analyst.run_character_analyst(
@@ -68,7 +68,7 @@ def test_character_analyst_normalizes_labels_and_splits_compound_lists(monkeypat
         "inventory": ["rope, lantern and medkit"],
         "base_techniques": ["shadow step; iron stance"],
     }
-    monkeypatch.setattr(studio_analyst, "_ask_ollama", lambda *_args, **_kwargs: json.dumps(payload))
+    monkeypatch.setattr(studio_analyst, "_ask_architect", lambda *_args, **_kwargs: json.dumps(payload))
     seed = """
 Name: Mira Kade
 Relationship: Mira and Rin are dating but it is tense.

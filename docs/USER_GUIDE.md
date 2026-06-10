@@ -1,7 +1,7 @@
 # ElephantTavern User Guide
 
 Complete guide for installing, playing, and authoring in ElephantTavern.  
-**Last updated:** June 2026 (post-audit).
+**Last updated:** June 2026 (post-remediation, Sprints 0–3).
 
 ---
 
@@ -65,8 +65,8 @@ This runs:
 2. Go to **Settings** (gear icon).
 3. Paste API keys under **API keys** — stored in `.env` locally.
 4. Click **Test** per provider (or **Test all**).
-5. Under **Embeddings**, choose provider (Auto / Ollama / OpenAI / Gemini) and save.
-6. Under **Model assignments**, confirm narrator/referee/intent models.
+5. Under **Embeddings**, choose provider and save. Use **Test embedding** to verify.
+6. Under **Model assignments**, confirm narrator, referee, intent, classifier, and analyst models.
 7. Return to **Home** and start a session.
 
 [Screenshot: Settings page with API keys and Embeddings section]
@@ -80,7 +80,7 @@ This runs:
 - Character HP, inventory, techniques, and world rules live in **SQLite** and JSON — not in the model's imagination.
 - The **narrator** LLM writes prose; the **analyst** extracts facts afterward; slash commands apply math directly.
 - **Worlds** bundle lore, math, techniques, and links to library characters.
-- **Character DM** is a private 1:1 sandbox — isolated from shared world memory when configured.
+- **Character DM** is a private 1:1 sandbox. `memory_isolated` blocks shared memory writes; lore can still accumulate in that session’s `world.json`.
 
 ---
 
@@ -103,21 +103,20 @@ This runs:
 ### Character DM
 1. Home → character card → **Chat**.
 2. Wizard sets persona; engine provisions `worlds/dm_<id>/` sandbox.
-3. **Start** — lore-only, `memory_isolated` for global graph writes.
+3. **Start** — lore-only session. Global memory writes are blocked (`memory_isolated`); private lore accumulates in the sandbox only.
 
 ---
 
 ## 6. The play screen
 
-- **Chat input** — normal turns or slash commands (`/` shows autocomplete).
-- **Diagnostics drawer** — pipeline stages, prompt blocks, systems toggles.
+- **Chat input** — normal turns or slash commands. Type `/` for autocomplete, `?` or `/help` for the full command list with syntax.
+- **Streaming narration** — prose appears incrementally as the narrator generates. If streaming fails, the client falls back to a normal full-response turn.
+- **Diagnostics drawer** — pipeline stages, prompt blocks, systems toggles, and prompt-budget errors when allocation fails.
 - **Vitals / inventory panels** — runtime state.
-- **Timeline** — rewind, branch, regenerate, edit turns (see known limitations).
-- **Manga view** — chapter-style layout ([Screenshot: play screen chrome])
+- **Timeline** — rewind, branch, regenerate, edit turns. Editing a specific turn patches **that** turn only.
+- **Manga view** — chapter-style layout. Chapter length follows **Session customization → Chapter turns** (or `/chapter N` during play).
 
-> **Known limitation:** Editing a **non-latest** turn may incorrectly patch the latest turn until BUG-004 is fixed. Prefer regenerate on the latest turn for now.
-
-> **Known limitation:** Turn **streaming** exists on the API but the UI always uses non-streaming mode.
+[Screenshot: play screen chrome]
 
 ---
 
@@ -125,8 +124,11 @@ This runs:
 
 Commands start with `/`. They skip LLM narration and return system panels.
 
+**Help:** Type `?` or `/help` for the full list.
+
 | Command | Syntax | What it does |
 |---------|--------|--------------|
+| `/help` | `/help` | Show all slash commands (same as typing `?`) |
 | `/spawn` | `/spawn "Name"` | Add roster character to scene |
 | `/damage` | `/damage 20 Maki` | Reduce HP |
 | `/heal` | `/heal 15 Yuji` | Increase HP |
@@ -154,32 +156,40 @@ Commands start with `/`. They skip LLM narration and return system panels.
 **Edge cases:**
 - Character names with spaces: use quotes in `/give` and `/spawn`.
 - `/good` requires a prior normal (non-command) turn.
-- Autocomplete may not match multi-word names mid-typing (known UX bug).
-
-> **Known limitation:** Slash commands may **crash the turn** (500) due to pipeline preflight bug — fix in progress (BUG-001).
+- Autocomplete suggests in-scene characters for `/damage`, `/heal`, `/give`, `/take`, `/inv`, and roster names for `/spawn`.
 
 ---
 
 ## 8. Sessions: save, load, export
 
-- **Autosave** — after each turn to SQLite (`save_sessions`).
+- **Autosave** — after each turn to SQLite (`save_sessions`). Manual save and park also refresh the session **chronicle** (summarized history memo).
 - **Park** — leave play without losing state.
-- **Load** — Home → Sessions → resume.
-- **Export** — downloads JSON blob via `/api/export/{id}`.
+- **Load** — Home → Sessions → resume. Failures show a toast (e.g. API offline or corrupt session).
+- **Export** — downloads JSON via `/api/export/{id}`. Success and failure both surface as toasts.
 - **Import** — `/api/import` from exported file.
 - **Rewind / Branch** — timeline actions (destructive rewind truncates log).
-
-Failed loads currently show little feedback — check API terminal if load silently fails.
 
 ---
 
 ## 9. Settings & models
 
-**API keys** — Anthropic, OpenAI, Groq, Gemini, Ollama URL.
+**API keys** — Anthropic, OpenAI, Groq, Gemini, Ollama URL. Use **Test** / **Test all** to verify connectivity.
 
-**Embeddings** — global default for memory search and semantic entity matching. Per-world override: `worlds/<id>/config.json` → `rag.embedding_provider`.
+**Embeddings** — global default for memory search and semantic entity matching. Shows a reachability pill and **Test embedding** for a live probe. Per-world override: `worlds/<id>/config.json` → `rag.embedding_provider`.
 
-**Model assignments** — per-task provider chains (narrator, intent, referee, analyst, architect). Embedder row removed; use Embeddings section.
+**Model assignments** — per-task provider chains:
+
+| Task | Role |
+|------|------|
+| Narrator | Prose generation |
+| Intent | NPC decision JSON |
+| Referee | Hard-rules check |
+| Classifier | Analyst pre-filter (state-relevant vs skip) |
+| Analyst | Post-turn fact extraction |
+| Summarizer | Session chronicle on save/park |
+| Architect | Studio AI assist |
+
+Embedder is configured in **Embeddings**, not model assignments.
 
 **Token budget** — history window, RAG caps, entity limits.
 
@@ -257,11 +267,11 @@ Always-on constraints in rules DB — referee validates before narration. Distin
 2. **Combat math** — technique costs, energy deduction.
 3. **Referee** — hard rules LLM check (skippable).
 4. **Intent** — NPC decisions JSON (skippable).
-5. **Sync math** — push HP/state to DB before narration.
-6. **Narration** — `build_prompt` + narrator LLM.
-7. **Post-turn** — parse SYS_COMMANDs, analyst extract/commit, event log, panels.
+5. **Sync math** — push HP/state to DB before narration (skipped in Character DM `memory_isolated` mode).
+6. **Narration** — `build_prompt` + narrator LLM (streamed to the UI when available).
+7. **Post-turn** — parse SYS_COMMANDs; analyst runs (classifier may skip low-value turns); episodic log + embeddings when memory is enabled and not isolated; panels returned.
 
-Open **Diagnostics** after a turn to see which stages ran and which prompt blocks were injected.
+Open **Diagnostics** after a turn to see which stages ran, analyst skip reasons, and prompt-budget errors.
 
 ---
 
@@ -295,11 +305,13 @@ Key fields (see `docs/TECHNICAL_GUIDE.md` for full reference):
 |---------|-----|
 | Settings embedding 404 | Restart API; kill stale process on :8000 |
 | `npm run api exited with code 1` | Port 8000 in use |
-| Ollama embeddings fail | Start Ollama or switch Embeddings to OpenAI/Gemini in Settings |
-| Narrator uses wrong local model | Known bug — Ollama hardcodes qwen2.5:7b |
-| Analyst revert fails in dev | Known bug — relative URL; use production build or fix pending |
-| Memory seems empty | Known bug — session event logging gated on numeric id |
+| Embeddings show **Unavailable** | Settings → Embeddings → check provider/key; click **Test embedding**; for Ollama ensure the daemon is running |
+| Ollama model ignored | Confirm the model in Settings → Model assignments for that task; Ollama uses your routed choice |
+| Session load/export failed | Toast explains the error; confirm API is running at `http://127.0.0.1:8000` |
+| Slash command returns panels but no narration | Expected — commands are deterministic, not LLM turns |
+| Character DM memory feels empty vs world play | By design — isolated sessions do not pollute shared episodic memory |
 | Gemini 503 / rate limit | Retry or switch narrator fallback in Settings |
+| Analyst revert fails | Confirm API is reachable; revert uses the configured API base in dev and production |
 
 ---
 
@@ -313,7 +325,9 @@ Key fields (see `docs/TECHNICAL_GUIDE.md` for full reference):
 | Lane R | Referenced entities (off-scene blurbs) |
 | Analyst | Post-turn fact extractor |
 | Referee | Pre-narration rules checker |
-| Character DM | 1:1 sandbox session |
+| Character DM | 1:1 sandbox session (`memory_isolated` — no shared graph writes) |
+| Chronicle | Summarized session history memo (updated on save/park) |
+| Classifier | Lightweight analyst gate — skips extraction on low-value turns |
 
 ---
 

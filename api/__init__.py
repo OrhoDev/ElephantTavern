@@ -63,8 +63,11 @@ from api.init_runtime import (
     _ensure_runtime_user_character,
     _inject_persona_bootstrap,
     _inject_runtime_npc_character,
+    _play_world_id,
     _resolve_runtime_character_token,
     _world_label_for_session,
+    sanitize_characters_for_client,
+    sanitize_turn_log_for_client,
 )
 from engine import authoring as world_authoring
 
@@ -250,16 +253,16 @@ def api_health() -> Dict[str, Any]:
 
     if not has_any:
         status = "no_backend"
-        message = "No AI backend detected. Add an API key (e.g. Groq) or start Ollama on localhost:11434."
+        message = "No AI backend. Add a key or start Ollama."
     elif has_cloud and ollama:
         status = "ok"
-        message = "Cloud API key(s) configured; Ollama is reachable."
+        message = "Cloud + Ollama ready."
     elif has_cloud:
         status = "ok"
-        message = "Cloud API key(s) configured."
+        message = "Cloud ready."
     else:
         status = "degraded"
-        message = "Groq key missing — using Ollama only."
+        message = "Ollama only (no Groq key)."
 
     return {
         "status": status,
@@ -361,22 +364,14 @@ class InitRequest(BaseModel):
     user_character: str
     scene: str
     session_label: Optional[str] = None
-    # off | moderate | aggressive — saves prompt tokens (see system_runtime.token_economy in config)
     token_economy_preset: Optional[str] = None
-    # balanced | romance | slice | tactical
     rp_style: Optional[str] = "balanced"
     use_inventory: Optional[bool] = None
-    # Explicit feature toggles for session mechanics.
     systems: Optional[Dict[str, bool]] = None
-    # Strip RAG / dialogue bank / heavy world rules for 1:1 persona-focused runs
     persona_only: Optional[bool] = None
-    # Optional persona to seed into semantic memory.
     persona_id: Optional[str] = None
-    # Display name for the player when no persona record exists (Character DM).
     user_character_label: Optional[str] = None
-    # Standalone sessions do not load authored world rules.
     standalone: Optional[bool] = False
-    # Dedicated direct-message mode against one target character.
     chat_mode: Optional[str] = None
     target_character_id: Optional[str] = None
     target_world_id: Optional[str] = None
@@ -892,8 +887,7 @@ def _coerce_latest_runtime(latest_entry: Dict[str, Any]) -> Optional[Dict[str, A
     if not isinstance(drafts, list) or not drafts:
         return None
 
-    # Backward-compat fallback for old sessions saved before runtime snapshots existed.
-    # We duplicate current context for all draft slots so draft navigation/regenerate can still function.
+    # Legacy saves without per-draft runtime snapshots
     current_ctx = _deepcopy_context(GAME_SESSION.get("context") or {})
     fallback = _build_runtime_snapshot(
         turn_no=latest_turn_no,
@@ -1080,8 +1074,6 @@ def init_game(req: InitRequest):
         user_character_id=req.user_character,
         persona_character=(persona_found or {}).get("character"),
     )
-    # Additional safety: if the normal user injection path missed due token mismatch,
-    # retry with robust token resolution.
     if not any(
         str((c or {}).get("character_id") or (c or {}).get("char_key") or (c or {}).get("name") or "").strip().lower()
         == str(req.user_character or "").strip().lower()
@@ -1090,7 +1082,6 @@ def init_game(req: InitRequest):
         fallback_user = _resolve_runtime_character_token(state, req.user_character)
         if fallback_user is not None and fallback_user not in active_chars:
             active_chars.append(fallback_user)
-    # Fail loudly instead of silently starting an empty scene.
     if not active_chars:
         _available = []
         for k, v in (getattr(state, "characters", {}) or {}).items():
@@ -1118,10 +1109,7 @@ def init_game(req: InitRequest):
         )
 
     systems = dict(req.systems or {})
-    # Backward-compatible defaults (functionality first):
-    # - inventory follows explicit toggle, else legacy use_inventory, else on
     if is_character_dm:
-        # DM defaults are conservative; explicit req.systems from the UI overrides these.
         systems.setdefault("inventory", False)
         systems.setdefault("techniques", False)
         systems.setdefault("npc_intent", False)
@@ -1212,7 +1200,6 @@ def init_game(req: InitRequest):
         GAME_SESSION["context"]["chat_mode"] = "character_dm"
         GAME_SESSION["context"]["target_character_id"] = target_char_id
         GAME_SESSION["context"]["target_world_id"] = str(req.target_world_id or req.world or "standalone").strip().lower()
-        # Character DM memory must not bleed into authored-world entity graph.
         GAME_SESSION["context"]["memory_isolated"] = True
         try:
             roster_names = [str((c or {}).get("name") or (c or {}).get("character_id") or "?") for c in active_chars]
@@ -1308,10 +1295,17 @@ def init_game(req: InitRequest):
         except Exception as ex:
             print(f"[API] init autosave: {ex}")
 
+    play_world = _play_world_id(GAME_SESSION.get("context") or {})
+    GAME_SESSION["context"]["characters"] = sanitize_characters_for_client(
+        GAME_SESSION["context"].get("characters") or active_chars,
+        play_world,
+    )
+    client_chars = GAME_SESSION["context"]["characters"]
+
     init_payload = {
         "status": "success",
         "message": "Engine initialized",
-        "characters": active_chars,
+        "characters": client_chars,
         "config": state.config,
         "turn_count": 0,
         "world_state": GAME_SESSION["context"].get("world_state") or "",
@@ -1320,7 +1314,6 @@ def init_game(req: InitRequest):
         "global_inventory": GAME_SESSION["context"].get("global_inventory") or [],
         "systems": GAME_SESSION["context"].get("systems") or {},
         "metadata": {
-            # Canonical runtime slug. Character DM points at its private sandbox world.
             "world": str(getattr(state, "world_name", "") or target_world or "").strip().lower() or target_world,
             "standalone": bool(standalone_mode),
             "chat_mode": dm_mode if is_character_dm else None,
@@ -1343,7 +1336,7 @@ def init_game(req: InitRequest):
                 "panels": bootstrap_panels,
                 "scene": req.scene,
                 "turn_count": 0,
-                "characters": active_chars,
+                "characters": client_chars,
                 "bootstrap": True,
             }
             if bootstrap_panels
@@ -2180,7 +2173,6 @@ def post_session_play_prefs(body: SessionPlayPrefsBody):
     if not ctx:
         raise HTTPException(status_code=400, detail="Game not initialized")
     _apply_play_prefs_patch(ctx, body)
-    # Prefs live in context; full DB rewrite on every slider tick made chapter pacing feel stuck.
     prefs = _play_prefs_from_context(ctx)
     return {
         "status": "ok",
@@ -2197,6 +2189,11 @@ def _enrich_turn_payload(payload: Dict[str, Any], sid: Optional[str] = None) -> 
     payload["session_prefs"] = copy.deepcopy(ctx.get("session_prefs") or _default_session_prefs())
     payload["scene"] = ctx.get("scene", payload.get("scene", ""))
     payload["turn_count"] = ctx.get("turn_count", payload.get("turn", 0))
+    if "characters" in payload:
+        payload["characters"] = sanitize_characters_for_client(
+            payload.get("characters") or [],
+            _play_world_id(ctx),
+        )
     if sid:
         payload["session_id"] = sid
     return payload
@@ -2302,7 +2299,6 @@ def _launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot:
                 except Exception:
                     agenda_out = []
 
-            # Best-effort diagnostics refresh for latest turn UI.
             turn_log = GAME_SESSION.get("turn_log") or []
             if turn_log:
                 latest = turn_log[-1]
@@ -2696,8 +2692,7 @@ def load_game(req: LoadRequest):
     meta = session_data.get("metadata", {})
     ctx_data = session_data.get("context", {})
 
-    # Character DM saves point at a private sandbox world (dm_*). Resolve from
-    # metadata first; fall back to the legacy 'standalone' runtime world.
+    # --- Load: sandbox vs world play ---
     sandbox_meta = str(meta.get("sandbox_world_id") or "").strip().lower()
     sandbox_ctx = str((ctx_data or {}).get("sandbox_world_id") or "").strip().lower()
     sandbox_world_id = sandbox_meta or sandbox_ctx
@@ -2709,7 +2704,6 @@ def load_game(req: LoadRequest):
     if is_dm and is_dm_sandbox_world(sandbox_world_id):
         wn = sandbox_world_id
     else:
-        # Rebuild state manager from the saved world (metadata.world may be legacy-corrupt)
         wn = coerce_session_world_slug(
             meta.get("world"),
             context=ctx_data if isinstance(ctx_data, dict) else {},
@@ -2768,7 +2762,6 @@ def load_game(req: LoadRequest):
     if "standalone_world_context" in ctx_data:
         context["standalone_world_context"] = ctx_data.get("standalone_world_context")
 
-    # Character DM lineage — restore so prompt + analyst firewall stay scoped.
     for dm_key in (
         "chat_mode",
         "target_character_id",
@@ -2782,6 +2775,8 @@ def load_game(req: LoadRequest):
             context[dm_key] = val
     if is_dm and not context.get("sandbox_world_id") and is_dm_sandbox_world(wn):
         context["sandbox_world_id"] = wn
+    if is_dm:
+        context["memory_isolated"] = True
     if "persona_id" in ctx_data:
         context["persona_id"] = ctx_data.get("persona_id")
     if "standalone" in ctx_data:
@@ -2789,7 +2784,6 @@ def load_game(req: LoadRequest):
     if "standalone_world_context" in ctx_data:
         context["standalone_world_context"] = ctx_data.get("standalone_world_context")
 
-    # Backward-compat: older saves may have user_character id but no player object in characters.
     persona_seed = None
     persona_id_saved = str(ctx_data.get("persona_id") or "").strip()
     if persona_id_saved:
@@ -2855,6 +2849,12 @@ def load_game(req: LoadRequest):
     else:
         ensure_user_character_label(context)
 
+    play_world = _play_world_id(context)
+    context["characters"] = sanitize_characters_for_client(
+        context.get("characters") or [],
+        play_world,
+    )
+
     GAME_SESSION["context"] = context
     GAME_SESSION["turn_log"] = session_data.get("turn_log", [])
     GAME_SESSION["session_id"] = req.session_id
@@ -2866,6 +2866,8 @@ def load_game(req: LoadRequest):
             _coerce_latest_runtime(latest_loaded)
     _sync_ui_prefs_into_context()
 
+    client_turn_log = sanitize_turn_log_for_client(GAME_SESSION["turn_log"], play_world)
+
     return {
         "status": "loaded",
         "metadata": meta,
@@ -2873,7 +2875,7 @@ def load_game(req: LoadRequest):
         "characters": context["characters"],
         "scene": context["scene"],
         "turn_count": context["turn_count"],
-        "turn_log": GAME_SESSION["turn_log"],
+        "turn_log": client_turn_log,
         "config": state.config,
         "world_state": context.get("world_state") or "",
         "event_log": event_log_restored,
@@ -2980,10 +2982,7 @@ def _timeline_apply_to_active(max_turn: int) -> Dict[str, Any]:
 
 @app.post("/api/session/rewind")
 def rewind_session(body: TimelineTurnBody):
-    """
-    Destructively rewind the active session to the end of turn ``body.turn``.
-    Later turns and downstream memory are removed permanently.
-    """
+    """Rewind active session to end of turn ``body.turn``."""
     try:
         max_turn = int(body.turn)
     except (TypeError, ValueError):
@@ -3035,8 +3034,7 @@ def branch_session(body: TimelineTurnBody):
         world,
     )
 
-    # Character DM: branch gets its own copy of the parent sandbox so the two
-    # timelines diverge without sharing future lore writes.
+    # --- DM branch: fork sandbox ---
     parent_sandbox_id = str(
         live.get("sandbox_world_id")
         or parent_meta.get("sandbox_world_id")
@@ -4329,12 +4327,69 @@ def update_embedding_settings(payload: dict):
     """Update global embedding provider settings."""
     from engine.model_config import EmbeddingConfig, save_embedding_config
     try:
+        from engine.model_config import _normalize_saved_embedding_model
+
+        provider = str(payload.get("embedding_provider") or "auto").strip().lower()
         emb = EmbeddingConfig(
-            embedding_provider=str(payload.get("embedding_provider") or "auto").strip().lower(),
-            embedding_model=str(payload.get("embedding_model") or "").strip(),
+            embedding_provider=provider,
+            embedding_model=_normalize_saved_embedding_model(
+                provider, str(payload.get("embedding_model") or "").strip()
+            ),
             embedding_dimensions=int(payload.get("embedding_dimensions") or 768),
         )
         save_embedding_config(emb)
         return {"status": "saved"}
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.get("/api/settings/embedding/health")
+def get_embedding_health(deep: bool = False):
+    """Resolved embedding provider and optional live probe."""
+    from engine.model_config import load_embedding_config
+    from engine.embedding import (
+        embed_text_with_meta,
+        probe_embedder,
+        resolve_embedding_settings,
+        vec_dim_ok,
+    )
+
+    emb = load_embedding_config()
+    cfg = {
+        "rag": {
+            "embedding_provider": emb.embedding_provider,
+            "embedding_model": emb.embedding_model,
+            "embedding_dimensions": emb.embedding_dimensions,
+        }
+    }
+    settings = resolve_embedding_settings(cfg)
+    available = bool(probe_embedder(cfg))
+    probe_ok = False
+    dim = 0
+    message = ""
+    model_key = settings.model_key
+
+    if not available:
+        message = "No provider reachable."
+    elif deep:
+        try:
+            vec, model_key = embed_text_with_meta("embedding health check", cfg)
+            probe_ok = bool(vec) and vec_dim_ok(vec, settings.dimensions)
+            dim = len(vec) if vec else 0
+            if not probe_ok:
+                message = f"Bad vector (expected {settings.dimensions} dims)."
+        except Exception as ex:
+            message = str(ex)
+    else:
+        message = ""
+
+    return {
+        "provider": settings.provider,
+        "model": settings.model,
+        "model_key": model_key,
+        "available": available,
+        "probe_ok": probe_ok if deep else available,
+        "dimensions": dim or settings.dimensions,
+        "expected_dimensions": settings.dimensions,
+        "message": message,
+    }

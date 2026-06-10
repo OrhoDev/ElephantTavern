@@ -71,24 +71,17 @@ class StateManager:
         if not isinstance(wr, dict):
             wr = {}
         wr = _flatten_world_json_sections(wr)
-        # Lorebooks are NOT merged into `world_rules` anymore — that feed went
-        # exclusively to the narrator via legacy injection paths and produced
-        # double exposure with NCE. They still bootstrap into the deterministic
-        # state DB on first load, and the NCE compiler reads them directly off
-        # disk for canon retrieval. `self.world_rules` is `world.json` only and
-        # exists to back `_baseline_world_rules_text` when NCE is unavailable.
+        # world_rules = world.json only; lorebooks are NCE/compiler canon, not merged here.
         self.world_rules = dict(wr)
         self.examples = self._load_json("examples.json")
         self.config = self._load_json("config.json")
         self.universe = get_universe_state(world_name)
-        # Lane M — techniques only, FTS5/BM25 (no Ollama). `world_rules` live on
-        # the state for legacy bootstrap / fallbacks but are NOT indexed here;
-        # Lane A canon retrieval is owned by `self.nce`.
+        # Lane M — technique BM25 (canon lore is Lane A / NCE).
         self.retriever = TechniqueRetriever(self.techniques, self.config) if enable_retriever else None
         self.dialogue_bank = DialogueExchangeBank(self.world_path, self.characters, self.config)
         self._referenced_entity_index = None
 
-        # Lane A — Narrative Context Engine (NCE)
+        # Lane A — NCE
         self.nce: NceEngine | None = None
         if enable_retriever:
             try:

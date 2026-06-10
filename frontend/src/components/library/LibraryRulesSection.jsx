@@ -3,7 +3,7 @@ import GhostButton from '../ui/GhostButton';
 import PrimaryButton from '../ui/PrimaryButton';
 import { Icons } from '../ui/Icons';
 
-/** Inline HARD RULES editor for a world slug or character display name (resolves via /api/rules/lookup). */
+// Scoped hard-rules editor
 export default function LibraryRulesSection({ apiBase, title = 'Rules', scope, scopeKey }) {
     const base = useMemo(() => String(apiBase || '').replace(/\/$/, ''), [apiBase]);
     const [scopeId, setScopeId] = useState(null);
@@ -106,10 +106,7 @@ export default function LibraryRulesSection({ apiBase, title = 'Rules', scope, s
             <div className="et-library-rules__hr" />
             {scopeId == null ? (
                 <p className="wing-muted et-library-rules__hint">
-                    Hard rules for “{String(scopeKey)}” are not in memory yet.
-                    {scope === 'character'
-                        ? ' Start a session with this character in the roster, or save them in Studio.'
-                        : ' Start a session in this world, or save the world in Studio.'}
+                    Save first.
                 </p>
             ) : (
                 <>

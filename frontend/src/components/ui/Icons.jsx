@@ -141,7 +141,6 @@ export const Icons = {
             <path d="m9 18 6-6-6-6" />
         </svg>
     ),
-    /** Rewind timeline to this turn (destructive). */
     Rewind: ({ className = 'w-4 h-4', ...props }) => (
         <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -160,7 +159,6 @@ export const Icons = {
             <path d="M12 8v5l3 3" />
         </svg>
     ),
-    /** Branch a new session from this turn. */
     Branch: ({ className = 'w-4 h-4', ...props }) => (
         <svg
             xmlns="http://www.w3.org/2000/svg"

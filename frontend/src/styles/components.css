@@ -2347,6 +2347,15 @@
   .et-ms-embedding-row {
       display: flex; flex-direction: column; gap: 0.55rem;
   }
+  .et-ms-embedding-health {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.75rem;
+  }
+  .et-ms-health-pill {
+      font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+      padding: 0.15rem 0.5rem; border-radius: 999px; border: 1px solid var(--border);
+  }
+  .et-ms-health-pill.ok { color: var(--accent-green, #3d9970); border-color: currentColor; }
+  .et-ms-health-pill.warn { color: var(--et-coral, #e07a5f); border-color: currentColor; }
 
   .et-ms-budget {
       padding: 0.85rem 1rem; border: 1px solid var(--term-border, var(--border));

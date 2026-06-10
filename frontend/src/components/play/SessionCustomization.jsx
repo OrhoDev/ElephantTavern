@@ -120,7 +120,6 @@ export default function SessionCustomization({
         } else if (mode === 'pause') {
             pushPatch({ chrono_enabled: true, minutes_per_turn: 0 });
         } else if (mode === 'custom') {
-            // Custom minutes save via Apply custom pace.
         } else {
             pushPatch({ chrono_enabled: true, minutes_per_turn: parseInt(mode, 10) || 5 });
         }

@@ -14,7 +14,6 @@ import PlayChatSpinner from './play/PlayChatSpinner';
 import './play/playMessagePencil.css';
 import TurnTimelineActions from './play/TurnTimelineActions';
 
-/** Mechanical echoes from [SYS_COMMAND] — applied in sim, not shown in chat. */
 function isMechanicalCommandPanel(panel) {
     if (!panel || (panel.type !== 'system' && panel.type !== 'sys_event')) return false;
     const t = String(panel.text || '').trim();
@@ -127,11 +126,7 @@ function Portrait({ speaker, portraitMap, portraitUrlForSpeaker }) {
                 decoding="async"
                 onLoad={() => setImgState('loaded')}
                 onError={() =>
-                    setImgState((prev) => {
-                        // Ignore late/stale errors after an image already rendered once.
-                        if (prev === 'loaded') return prev;
-                        return 'error';
-                    })
+                    setImgState((prev) => (prev === 'loaded' ? prev : 'error'))
                 }
             />
         );
@@ -145,7 +140,6 @@ function Portrait({ speaker, portraitMap, portraitUrlForSpeaker }) {
     return <span className="rt-portrait-fallback">{init}</span>;
 }
 
-/** User line intent in play: mirrors AI block types. */
 export function classifyUserPlayInput(raw) {
     const t = String(raw || '').trim();
     if (!t) return 'description';
@@ -226,13 +220,9 @@ export default function RegularTurn({
     characters = [],
     inPlay = false,
     worldPortraitUrl = '',
-    /** Authored world slug (jjk, dm_*, etc.). Conversation layout when not world-scoped play. */
     worldName = '',
-    /** `character_dm` for private one-on-one chats; hides per-line NPC speaker labels. */
     chatMode = '',
-    /** Latest-turn only: inline pencil editors under user / AI bubbles. */
     messageEdit = null,
-    /** Turn-level timeline (rewind / branch). */
     onRewindTurn = null,
     onBranchTurn = null,
     timelineDisabled = false,

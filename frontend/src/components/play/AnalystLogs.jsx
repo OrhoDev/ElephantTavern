@@ -188,7 +188,7 @@ export default function AnalystLogs({ diagnostics }) {
                     </header>
                     {waterfallError ? (
                         <div className="analyst-muted" style={{ color: 'var(--danger, #c44)' }}>
-                            Prompt budget error: {waterfallError}
+                            Budget: {waterfallError}
                         </div>
                     ) : null}
                     {systemsSummary ? (
@@ -211,7 +211,7 @@ export default function AnalystLogs({ diagnostics }) {
                     <span className="analyst-title">Raw model output</span>
                 </header>
                 {!fullRawDump.trim() ? (
-                    <div className="analyst-muted">No raw model payloads captured for this turn.</div>
+                    <div className="analyst-muted">No raw output this turn.</div>
                 ) : (
                     <pre className="raw-model-output__body raw-model-output__body--wing">{fullRawDump}</pre>
                 )}
@@ -268,7 +268,7 @@ export default function AnalystLogs({ diagnostics }) {
                     {pipeline.extractions && pipeline.extractions.length > 0 ? (
                         pipeline.extractions.map(renderExtraction)
                     ) : (
-                        <div className="analyst-muted">No state extractions this turn.</div>
+                        <div className="analyst-muted">No extractions.</div>
                     )}
                 </div>
             </section>
@@ -304,7 +304,7 @@ export default function AnalystLogs({ diagnostics }) {
                             </div>
                         ))
                     ) : (
-                        <div className="analyst-muted">No active NPC plans in this region.</div>
+                        <div className="analyst-muted">No NPC agendas.</div>
                     )}
                 </div>
             </section>

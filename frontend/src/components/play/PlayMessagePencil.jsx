@@ -5,7 +5,6 @@ import PrimaryButton from '../ui/PrimaryButton';
 import { Icons } from '../ui/Icons';
 import { aiBlocksFromTurn, blocksToEditablePlain, plainToPanels } from '../../utils/turnEditing';
 
-/** Sync textarea draft to ref when user editor is open (draft-bar regenerate uses override). */
 export function useSyncUserOverrideRef(overrideRef, editOpen, draftText, canonicalUser) {
     useEffect(() => {
         if (!overrideRef) return;
@@ -19,10 +18,6 @@ export function useSyncUserOverrideRef(overrideRef, editOpen, draftText, canonic
     }, [overrideRef, editOpen, draftText, canonicalUser]);
 }
 
-/**
- * Inline pencil + expandable editor anchored under the user or AI message (latest turn only from parent).
- * @param {'user' | 'ai'} props.role
- */
 export default function PlayMessagePencil({
     role,
     enabled,

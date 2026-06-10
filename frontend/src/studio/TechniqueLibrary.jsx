@@ -40,7 +40,7 @@ export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken 
                     New technique
                 </GhostButton>
             </div>
-            {techniques.length === 0 && <p className="et-studio-muted">No techniques in the library yet.</p>}
+            {techniques.length === 0 && <p className="et-studio-muted">None.</p>}
             <ul className="et-library-list">
                 {techniques.map((t) => (
                     <li key={t.id} className="et-library-row" onClick={() => onOpenModal?.('technique', t)}>

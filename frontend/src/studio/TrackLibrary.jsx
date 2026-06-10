@@ -62,7 +62,7 @@ export default function TrackLibrary({ apiBase, onOpenModal, onRefreshToken }) {
                     New track
                 </GhostButton>
             </div>
-            {tracks.length === 0 && <p className="et-studio-muted">No tracks in the library yet.</p>}
+            {tracks.length === 0 && <p className="et-studio-muted">None.</p>}
             <ul className="et-library-list">
                 {tracks.map((t) => (
                     <li key={t.id} className="et-library-row" onClick={() => onOpenModal?.('track', t)}>

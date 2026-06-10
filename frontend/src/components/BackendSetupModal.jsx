@@ -55,18 +55,15 @@ export default function BackendSetupModal({ apiBase, onContinue }) {
             const ok = Boolean(h.has_any_backend);
             setCheckOk(ok);
             if (ok) {
-                setCheckMessage('Connected. You are ready to play.');
+                setCheckMessage('Connected.');
             } else if (ollamaAck) {
-                setCheckMessage(
-                    (h.message || 'No model detected.') +
-                        ' Make sure Ollama is running at http://localhost:11434.',
-                );
+                setCheckMessage(h.message || 'Ollama not reachable.');
             } else {
-                setCheckMessage(h.message || 'Paste a Groq key above, or enable Ollama below.');
+                setCheckMessage(h.message || 'Add a Groq key or enable Ollama.');
             }
             return ok;
         } catch (e) {
-            setCheckMessage(e?.message || "Couldn't reach the ElephantTavern API. Is the server running (npm start)?");
+                setCheckMessage(e?.message || "Couldn't reach the API. Is npm start running?");
             setCheckOk(false);
             return false;
         } finally {
@@ -91,7 +88,7 @@ export default function BackendSetupModal({ apiBase, onContinue }) {
                     Connect a model
                 </h1>
                 <p className="setup-sub setup-sub--muted et-backend-gate__lead">
-                    Groq key or local Ollama. Keys stay on this machine.
+                    Groq API key or local Ollama.
                 </p>
 
                 <section className="et-backend-gate__primary" aria-labelledby="et-backend-gate-groq">
@@ -130,7 +127,7 @@ export default function BackendSetupModal({ apiBase, onContinue }) {
                 <details className="et-backend-gate__alt">
                     <summary>Or use Ollama on this PC</summary>
                     <p className="et-backend-gate__alt-note">
-                        Ollama must be running on port 11434.
+                        localhost:11434
                     </p>
                     <label className="et-backend-gate__check">
                         <input
