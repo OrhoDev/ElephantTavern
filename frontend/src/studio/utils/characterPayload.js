@@ -1,3 +1,5 @@
+import { sanitizeStartingScenariosForSave } from './startingScenarios';
+
 /** Relationship map ↔ editor triples. */
 export function relationshipTriplesFromJson(parsed) {
     if (Array.isArray(parsed?.relationship_triples) && parsed.relationship_triples.length) {
@@ -37,6 +39,13 @@ export function mergeParsedIntoCharForm(parsed, prev = {}) {
             ? String(p.combat_behavior)
             : (prev.combat_behavior || ''),
         first_message: p.first_message != null ? String(p.first_message) : (prev.first_message || ''),
+        scenario: p.scenario != null ? String(p.scenario) : (prev.scenario || ''),
+        starting_scenarios: Array.isArray(p.starting_scenarios)
+            ? p.starting_scenarios.map((row, i) => ({
+                title: String(row?.title || `Scenario ${i + 1}`),
+                scenario: String(row?.scenario || row?.scene || row?.description || '').trim(),
+            })).filter((row) => row.scenario)
+            : (prev.starting_scenarios || []),
         mes_example: p.mes_example != null
             ? String(p.mes_example)
             : (p.example_dialogue != null ? String(p.example_dialogue) : (prev.mes_example || '')),
@@ -86,6 +95,11 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
         enemies: Array.isArray(c.enemies) ? c.enemies : [],
         inventory: Array.isArray(c.inventory) ? c.inventory : [],
         first_message: String(c.first_message || '').trim() || undefined,
+        scenario: String(c.scenario || '').trim() || undefined,
+        starting_scenarios: (() => {
+            const rows = sanitizeStartingScenariosForSave(c.starting_scenarios);
+            return rows.length ? rows : undefined;
+        })(),
         mes_example: c.mes_example || undefined,
         example_dialogue: c.mes_example || undefined,
         background: String(c.background || '').trim() || undefined,
@@ -119,4 +133,59 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
     }
 
     return body;
+}
+
+/** Merged save body for world-bound persona instances (mind from form + mechanics). */
+export function buildPersonaInstanceSaveBody(char, libraryBase = {}) {
+    const base = libraryBase && typeof libraryBase === 'object' ? { ...libraryBase } : {};
+    const mind = buildCharacterSaveBody(char, { isPersona: true });
+    const mechanics = buildCharacterSaveBody(char, { isPersona: false });
+    return {
+        ...base,
+        ...mind,
+        type: 'persona',
+        base_techniques: mechanics.base_techniques || [],
+        goals: mechanics.goals || [],
+        enemies: mechanics.enemies || [],
+        inventory: mechanics.inventory || [],
+        combat_behavior: mechanics.combat_behavior,
+        world_fields: mechanics.world_fields || {},
+        state: mechanics.state || {},
+    };
+}
+
+/** Unwrap export / bulk-import / raw card shapes into a character object. */
+export function unwrapImportedCharacterJson(parsed) {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Expected a JSON object');
+    }
+    if (parsed.character && typeof parsed.character === 'object' && !Array.isArray(parsed.character)) {
+        return {
+            body: parsed.character,
+            editingContext: parsed.editing_context || parsed.world_id || null,
+            charId: parsed.char_id || null,
+        };
+    }
+    if (parsed.entries && typeof parsed.entries === 'object' && !Array.isArray(parsed.entries)) {
+        const keys = Object.keys(parsed.entries);
+        if (!keys.length) throw new Error('No entries in import');
+        const kid = keys[0];
+        const val = parsed.entries[kid];
+        if (!val || typeof val !== 'object' || Array.isArray(val)) {
+            throw new Error('Invalid entry in import');
+        }
+        return { body: val, charId: kid };
+    }
+    return { body: parsed };
+}
+
+/** Studio character export envelope (round-trip with unwrapImportedCharacterJson). */
+export function buildCharacterExportDocument({ charId, editingContext, body }) {
+    return {
+        format: 'etchr',
+        version: 1,
+        char_id: charId || null,
+        editing_context: editingContext || 'standalone',
+        character: body,
+    };
 }

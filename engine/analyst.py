@@ -1,4 +1,4 @@
-﻿import json
+import json
 from typing import Any, Callable, Dict, List, Tuple, Union, Literal, Optional
 from concurrent.futures import ThreadPoolExecutor
 from pydantic import BaseModel, Field, ValidationError
@@ -9,6 +9,7 @@ from engine.analyst_attributes import (
     is_location_value_sane,
     requires_validator_llm,
 )
+from engine.vitals_apply import apply_vitals_delta
 from engine.memory_store import (
     bulk_set_attributes,
     bulk_set_relations,
@@ -49,6 +50,9 @@ _TYPE_ALIASES = {
     "hard milestone": "milestone",
     "hard_milestone": "milestone",
     "event": "milestone",
+    "vitals_delta": "vitals_delta",
+    "vitals": "vitals_delta",
+    "vitals delta": "vitals_delta",
 }
 
 
@@ -60,6 +64,8 @@ def _infer_change_type(item: dict) -> Optional[str]:
         return "milestone"
     if item.get("subject") or item.get("predicate") or item.get("object"):
         return "relation"
+    if item.get("impact_severity") is not None or item.get("hp_delta") is not None:
+        return "vitals_delta"
     if item.get("entity") or item.get("entity_name") or item.get("attribute") or item.get("key"):
         return "attribute"
     return None
@@ -98,6 +104,14 @@ def _normalize_change_item(item: Any) -> Optional[dict]:
             or norm.get("text")
             or norm.get("milestone")
         )
+    elif canonical == "vitals_delta":
+        norm["entity"] = norm.get("entity") or norm.get("entity_name") or norm.get("name")
+        if norm.get("impact_severity") is None:
+            norm["impact_severity"] = "none"
+        try:
+            norm["ce_delta"] = int(norm.get("ce_delta") or 0)
+        except (TypeError, ValueError):
+            norm["ce_delta"] = 0
 
     if norm.get("confidence") is None:
         norm["confidence"] = 1.0
@@ -133,7 +147,18 @@ class MilestoneChange(BaseModel):
     content: str
     confidence: float
 
-ExtractionChange = Union[AttributeChange, RelationChange, MilestoneChange]
+
+class VitalsDeltaChange(BaseModel):
+    type: Literal['vitals_delta']
+    entity: str
+    impact_severity: str = "none"
+    ce_delta: int = 0
+    condition_applied: Optional[str] = None
+    condition_removed: Optional[str] = None
+    confidence: float
+
+
+ExtractionChange = Union[AttributeChange, RelationChange, MilestoneChange, VitalsDeltaChange]
 
 class AnalystExtraction(BaseModel):
     changes: List[ExtractionChange] = Field(default_factory=list)
@@ -147,6 +172,8 @@ def _validate_change_item(norm: dict) -> Optional[ExtractionChange]:
             return RelationChange.model_validate(norm)
         if norm.get("type") == "milestone":
             return MilestoneChange.model_validate(norm)
+        if norm.get("type") == "vitals_delta":
+            return VitalsDeltaChange.model_validate(norm)
     except ValidationError:
         return None
     return None
@@ -178,6 +205,13 @@ def parse_analyst_extraction(response: str) -> List[Dict[str, Any]]:
                 continue
             if attr_key.startswith("location.") and not is_location_value_sane(row.get("new_value")):
                 continue
+        if row.get("type") == "vitals_delta":
+            sev = str(row.get("impact_severity") or "none").strip().lower()
+            if sev == "none" and int(row.get("ce_delta") or 0) == 0:
+                ca = str(row.get("condition_applied") or "none").strip().lower()
+                cr = str(row.get("condition_removed") or "none").strip().lower()
+                if ca in ("none", "", "null") and cr in ("none", "", "null"):
+                    continue
         parsed.append(row)
     return cap_extractions(parsed)
 
@@ -219,6 +253,7 @@ def run_classifier(message: str, brief_context: str, ask_fn: Callable) -> Dict[s
     system = "You are a fast, highly accurate classification system. Return ONLY valid JSON."
     prompt = f"""Determine if this message changes OR describes any world state:
 - Physical state (health, location, inventory, status)
+- Combat vitals (hits, damage, healing, KO, technique energy cost) — category "combat_vitals"
 - Relational state (trust, alliance, hostility)
 - Knowledge state (character learns something)
 - Condition statements (e.g., 'I am healthy', 'The room is empty') - these are relevant for consistency checks.
@@ -253,6 +288,7 @@ def run_extractor(
     ask_fn: Callable,
     *,
     roster: Optional[List[str]] = None,
+    intent_plan: str = "",
 ) -> List[Dict[str, Any]]:
     system = "You are a state extraction analyst. Return ONLY a valid JSON object matching the requested schema."
     
@@ -274,12 +310,24 @@ def run_extractor(
             "Do NOT copy names from this prompt template. Do NOT invent characters not in the message.\n"
         )
 
+    intent_block = ""
+    if (intent_plan or "").strip():
+        intent_block = f"\nIntent plan (causal blueprint — validate prose against this):\n{intent_plan.strip()}\n"
+
     prompt = f"""Extract durable world-state deltas from this message.
 
 TYPE FIELD (critical): every change object MUST set "type" to exactly one of these lowercase literals:
+- "vitals_delta" - combat HP/CE/condition changes (see below)
 - "attribute" - only allowlisted entity fields (see below)
 - "relation" - relationship edges between entities present in the scene
 - "milestone" - irreversible story beats worth logging
+
+VITALS_DELTA (max 2 per turn, combat only when HP/CE/conditions clearly changed):
+- "vitals_delta" — entity name + impact_severity, ce_delta (integer; negative = loss)
+- condition_applied / condition_removed — string or "none"
+- impact_severity: "minor" (grazes, scrapes), "medium" (solid hits), "major" (critical/technique hits), "fatal" (finishers/KO), "none"
+- Do NOT extract from vague threats or misses. Prefer "none" on banter turns.
+- Use intent plan + narrator prose together; extract only when outcome is clear.
 
 ALLOWLISTED ATTRIBUTE KEYS ONLY (max {MAX_ATTRIBUTE_CHANGES_PER_TURN} attribute changes total):
 - status.mood OR status.emotional_state - coarse mood label (e.g. "hostile", "calm", "enraged")
@@ -298,12 +346,13 @@ Prefer 0-2 attribute changes on banter turns. Use relations for social shifts wh
 {roster_line}
 Known Schema:
 {schema_info}
-
+{intent_block}
 Message: {message}
 
 Return JSON object with a single key "changes":
 {{
   "changes": [
+    {{"type": "vitals_delta", "entity": "TargetNPC", "impact_severity": "medium", "ce_delta": 0, "condition_applied": "none", "condition_removed": "none", "confidence": 0.9}},
     {{"type": "attribute", "entity": "TargetNPC", "attribute": "status.mood", "old_value": "calm", "new_value": "hostile", "confidence": 0.9}},
     {{"type": "relation", "subject": "TargetNPC", "predicate": "hostile_toward", "object": "Player", "strength": 0.8, "valence": "negative", "confidence": 0.85}},
     {{"type": "milestone", "content": "TargetNPC swore an oath to Player", "confidence": 0.9}}
@@ -424,9 +473,13 @@ def execute_analyst_pipeline(
     *,
     classifier_ask_fn: Optional[Callable] = None,
     persist_changes: bool = True,
+    intent_plan: str = "",
+    turn_events: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Run classifier → extract → validate → commit. persist_changes=False skips DB writes."""
-    session_id = context.get("memory_session_id")
+    from engine.memory_store import resolve_memory_event_id
+
+    session_id = resolve_memory_event_id(context)
     turn_number = context.get("turn_count", 0)
     dm_firewall = _build_dm_firewall(context)
 
@@ -465,14 +518,18 @@ def execute_analyst_pipeline(
         json.dumps(db_state),
         ask_fn,
         roster=chars if dm_firewall is not None else None,
+        intent_plan=intent_plan,
     )
         
     if not extractions:
         return {"status": "no_extractions", "classification": classification}
         
+    from engine.context import get_active_character
+
     results = []
     attr_changes = []
     rel_changes = []
+    vitals_applied: Dict[str, set] = {}
     
     def validate_extraction(ext):
         ext_type = ext.get("type", "attribute")
@@ -571,8 +628,49 @@ def execute_analyst_pipeline(
                 ext["flag"] = "sandbox_only"
             
             results.append(ext)
-            
-        else:
+            return None
+
+        if ext_type == "vitals_delta":
+            entity_name = ext.get("entity")
+            if not entity_name:
+                return None
+
+            if dm_firewall is not None and _firewall_blocks(entity_name, dm_firewall):
+                ext["committed"] = False
+                ext["flag"] = "firewalled"
+                results.append(ext)
+                return None
+
+            if confidence < 0.60:
+                ext["committed"] = False
+                ext["flag"] = "uncertain"
+                results.append(ext)
+                return None
+
+            target_char = get_active_character(context, entity_name)
+            if not target_char:
+                ext["committed"] = False
+                ext["flag"] = "entity_not_in_scene"
+                results.append(ext)
+                return None
+
+            changed, kinds = apply_vitals_delta(
+                target_char, ext, context, turn_events=turn_events
+            )
+            if not changed:
+                ext["committed"] = False
+                ext["flag"] = "no_op"
+                results.append(ext)
+                return None
+
+            ext["committed"] = True
+            ext["applied_kinds"] = sorted(kinds)
+            key = str(target_char.get("name") or entity_name).strip().lower()
+            vitals_applied.setdefault(key, set()).update(kinds)
+            results.append(ext)
+            return None
+
+        if ext_type == "attribute":
             entity_name = ext.get("entity")
             attribute = ext.get("attribute")
             new_val = ext.get("new_value")
@@ -675,4 +773,5 @@ def execute_analyst_pipeline(
         "extractions": results,
         "persist_changes": bool(persist_changes),
         "classification": classification,
+        "vitals_applied": {k: sorted(v) for k, v in vitals_applied.items()},
     }

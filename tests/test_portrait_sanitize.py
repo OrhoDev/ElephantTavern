@@ -13,6 +13,12 @@ def test_sanitize_strips_placeholder_portrait():
     assert out[0]["portrait"] == ""
 
 
+def test_sanitize_turn_log_strips_runtime():
+    log = [{"turn": 1, "_runtime": {"draft_contexts": [{"nce_active": []}]}}]
+    out = sanitize_turn_log_for_client(log, "jjk")
+    assert "_runtime" not in out[0]
+
+
 def test_sanitize_turn_log_strips_placeholder_portraits():
     log = [
         {

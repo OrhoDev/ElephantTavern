@@ -107,7 +107,9 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
             if (targetIdx < 0) targetIdx = prev.length - 1;
             if (targetIdx < 0) return prev;
             const out = [...prev];
-            out[targetIdx] = { ...out[targetIdx], ...normalized };
+            const merged = { ...out[targetIdx], ...normalized };
+            delete merged._pending;
+            out[targetIdx] = merged;
             return out;
         });
         setTurnLog((prev) => {
@@ -454,6 +456,9 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                     characters: npcs,
                     user_character: ucRaw,
                     scene: finalScene,
+                    ...(overrides.starting_scenario
+                        ? { starting_scenario: String(overrides.starting_scenario).trim() }
+                        : {}),
                     session_label: overrides.session_label !== undefined ? overrides.session_label : sessionLabel || null,
                     token_economy_preset: tokenEconomyPreset && tokenEconomyPreset !== 'off' ? tokenEconomyPreset : null,
                     rp_style: rpStyle,
@@ -681,7 +686,35 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
         } else if (fromRef != null && String(fromRef).trim() !== '') {
             payload.user_input = String(fromRef).trim();
         }
-        setDraftBusyTurnIdx(latestIdx);
+        const nextUserInput = payload.user_input || turns[latestIdx]?.user_input || '';
+        const turnSnapshot = turns[latestIdx];
+        setLoading(true);
+        setTurns((prev) => {
+            const idx = prev.length - 1;
+            if (idx < 0) return prev;
+            const t = prev[idx];
+            const activeIdx = Math.max(
+                0,
+                Math.min(
+                    (Array.isArray(t?.drafts) ? t.drafts.length : 1) - 1,
+                    Number(t?.active_draft_index ?? 0) || 0,
+                ),
+            );
+            const cleared = { panels: [], narration_text: '' };
+            let next = {
+                ...t,
+                user_input: nextUserInput,
+                _pending: true,
+                ...cleared,
+            };
+            if (Array.isArray(t?.drafts) && t.drafts.length > 0) {
+                const drafts = t.drafts.map((d, i) => (i === activeIdx ? { ...d, ...cleared } : d));
+                next = withActiveDraftApplied({ ...next, drafts, active_draft_index: activeIdx }, activeIdx);
+            }
+            const out = [...prev];
+            out[idx] = next;
+            return out;
+        });
         try {
             const res = await fetch(`${API_BASE}/api/turn/regenerate`, {
                 method: 'POST',
@@ -690,11 +723,33 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                 signal: AbortSignal.timeout(180000),
             });
             const data = await res.json().catch(() => ({}));
-            if (!res.ok || data.error) return;
+            if (!res.ok || data.error) {
+                if (turnSnapshot) {
+                    setTurns((prev) => {
+                        const idx = prev.length - 1;
+                        if (idx < 0) return prev;
+                        const out = [...prev];
+                        out[idx] = turnSnapshot;
+                        return out;
+                    });
+                }
+                return;
+            }
             patchTurnByTurnNumber(data);
-        } catch { /* regen failed */ }
-        finally { setDraftBusyTurnIdx(null); }
-    }, [loading, turns.length, patchTurnByTurnNumber]);
+        } catch {
+            if (turnSnapshot) {
+                setTurns((prev) => {
+                    const idx = prev.length - 1;
+                    if (idx < 0) return prev;
+                    const out = [...prev];
+                    out[idx] = turnSnapshot;
+                    return out;
+                });
+            }
+        } finally {
+            setLoading(false);
+        }
+    }, [loading, turns, patchTurnByTurnNumber]);
 
     const patchLatestTurn = useCallback(async (patchBody) => {
         if (loading) return;

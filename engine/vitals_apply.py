@@ -1,0 +1,189 @@
+"""Deterministic HP/CE/condition application from analyst vitals_delta extractions."""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+from engine.combat_state import sync_incapacitation_from_hp
+
+DEFAULT_DAMAGE_TIERS = {
+    "minor": 5,
+    "medium": 15,
+    "major": 30,
+    "fatal": None,
+    "none": 0,
+}
+
+_VALID_SEVERITIES = frozenset({"minor", "medium", "major", "fatal", "none"})
+
+
+def damage_tiers_from_context(context: Optional[dict]) -> Dict[str, Optional[int]]:
+    sm = (context or {}).get("state_manager")
+    cfg = getattr(sm, "config", None) if sm is not None else None
+    math = (cfg or {}).get("system_math") or {} if isinstance(cfg, dict) else {}
+    raw = math.get("damage_tiers") or {}
+    out = dict(DEFAULT_DAMAGE_TIERS)
+    if isinstance(raw, dict):
+        for k, v in raw.items():
+            key = str(k).strip().lower()
+            if key not in _VALID_SEVERITIES:
+                continue
+            if v is None:
+                out[key] = None
+            else:
+                try:
+                    out[key] = int(v)
+                except (TypeError, ValueError):
+                    pass
+    return out
+
+
+def severity_to_hp_delta(severity: str, character: dict, context: Optional[dict]) -> int:
+    sev = str(severity or "none").strip().lower()
+    if sev not in _VALID_SEVERITIES or sev in ("none",):
+        return 0
+    tiers = damage_tiers_from_context(context)
+    if sev == "fatal":
+        stats = (character.get("state") or {}).get("stats") or {}
+        try:
+            return -int(stats.get("hp", 0))
+        except (TypeError, ValueError):
+            return 0
+    val = tiers.get(sev, 0)
+    return -int(val) if val else 0
+
+
+def _norm_condition(val: Any) -> Optional[str]:
+    s = str(val or "").strip()
+    if not s or s.lower() in ("none", "null", ""):
+        return None
+    return s
+
+
+def apply_vitals_delta(
+    character: dict,
+    delta: dict,
+    context: Optional[dict],
+    turn_events: Optional[List[dict]] = None,
+) -> Tuple[bool, Set[str]]:
+    """
+    Apply vitals_delta to in-memory character state.
+    Returns (changed, applied_kinds) where kinds are hp, ce, condition subsets.
+    """
+    if not character or not isinstance(delta, dict):
+        return False, set()
+
+    applied: Set[str] = set()
+    st = character.setdefault("state", {})
+    stats = st.setdefault("stats", {})
+    name = str(character.get("name") or delta.get("entity") or "")
+
+    severity = str(delta.get("impact_severity") or "none").strip().lower()
+    hp_delta = severity_to_hp_delta(severity, character, context)
+
+    try:
+        ce_delta = int(delta.get("ce_delta") or 0)
+    except (TypeError, ValueError):
+        ce_delta = 0
+
+    cond_add = _norm_condition(delta.get("condition_applied"))
+    cond_rem = _norm_condition(delta.get("condition_removed"))
+
+    if hp_delta != 0 and "hp" in stats:
+        before = int(stats.get("hp", 0))
+        max_hp = stats.get("max_hp")
+        new_hp = before + hp_delta
+        if max_hp is not None:
+            try:
+                new_hp = min(int(max_hp), new_hp)
+            except (TypeError, ValueError):
+                pass
+        stats["hp"] = max(0, new_hp)
+        applied.add("hp")
+        if turn_events is not None and hp_delta < 0:
+            turn_events.append({
+                "type": "impact",
+                "text": f"{name} took {abs(hp_delta)} damage.",
+            })
+            if stats["hp"] <= 0 and turn_events is not None:
+                turn_events.append({
+                    "type": "impact",
+                    "text": f"{name} is defeated.",
+                })
+
+    if ce_delta != 0:
+        ce_key = "ce" if "ce" in stats else "energy"
+        if ce_key in stats or ce_delta:
+            try:
+                cur = int(stats.get(ce_key, 0))
+            except (TypeError, ValueError):
+                cur = 0
+            stats[ce_key] = max(0, cur + ce_delta)
+            applied.add("ce")
+
+    conditions: List[str] = list(st.get("conditions") or [])
+    if cond_rem and cond_rem in conditions:
+        conditions = [c for c in conditions if c != cond_rem]
+        st["conditions"] = conditions
+        applied.add("condition")
+    if cond_add and cond_add not in conditions:
+        conditions.append(cond_add)
+        st["conditions"] = conditions
+        applied.add("condition")
+
+    if applied:
+        sync_incapacitation_from_hp(character)
+        return True, applied
+    return False, applied
+
+
+def ghost_command_target(cmd: str) -> Optional[str]:
+    """Extract target entity name from a normalized slash command."""
+    parts = (cmd or "").strip().split()
+    if len(parts) < 3:
+        return None
+    if parts[0] in ("/damage", "/heal"):
+        return parts[2].strip('"\'')
+    if parts[0] == "/stat" and len(parts) >= 4:
+        return parts[3].strip('"\'')
+    if parts[0] == "/condition":
+        return parts[-1].strip('"\'')
+    return None
+
+
+def ghost_command_kind(cmd: str) -> Optional[str]:
+    parts = (cmd or "").strip().split()
+    if not parts:
+        return None
+    if parts[0] in ("/damage", "/heal"):
+        return "hp"
+    if parts[0] == "/stat" and len(parts) >= 2 and parts[1].lower() == "ce":
+        return "ce"
+    if parts[0] == "/condition":
+        return "condition"
+    return None
+
+
+def _entity_keys_match(applied_key: str, target: str) -> bool:
+    a = str(applied_key or "").strip().lower()
+    t = str(target or "").strip().lower()
+    if not a or not t:
+        return False
+    if a == t or a in t or t in a:
+        return True
+    return False
+
+
+def should_skip_ghost_command(
+    cmd: str,
+    vitals_applied: Dict[str, Set[str]],
+) -> bool:
+    """Skip ghost apply when analyst already committed the same stat class for entity."""
+    target = ghost_command_target(cmd)
+    kind = ghost_command_kind(cmd)
+    if not target or not kind:
+        return False
+    t = target.strip().lower()
+    for ent_key, kinds in (vitals_applied or {}).items():
+        if _entity_keys_match(ent_key, t) and kind in kinds:
+            return True
+    return False

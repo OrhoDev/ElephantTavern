@@ -25,6 +25,7 @@ import InteractiveItem from '../ui/InteractiveItem';
 import { Icons } from '../ui/Icons';
 import { SPRING_SNAPPY } from '../../springs';
 import { characterMatchesUserToken, isPlayerCharacter } from '../../utils/userDisplayName';
+import { joinMeta } from '../../utils/inlineText';
 import { isCharacterDmSession } from '../../utils/streamNarration';
 
 const API_BASE = 'http://127.0.0.1:8000';
@@ -148,7 +149,7 @@ function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top' }
                 </div>
             </div>
             <p className="wing-chrono-meta">
-                +{tick}m per turn · {enabled ? 'tracker on' : 'tracker off'}
+                {joinMeta([`+${tick}m per turn`, enabled ? 'tracker on' : 'tracker off'])}
             </p>
             <div className="wing-chrono-location">
                 <span className="wing-chrono-location-lbl">Location</span>
@@ -538,6 +539,7 @@ export default function PlayChatChrome({
                                                 godMode={!!directStatEdit && !!patchCharacter}
                                                 userCharacterName={userChar}
                                                 personaId={personaId}
+                                                systemMath={worldConfig?.system_math}
                                                 compact
                                             />
                                         ))}
@@ -819,7 +821,9 @@ export default function PlayChatChrome({
                                         const isActive = s.session_id === sessionId;
                                         const turns = s.turn_log_count ?? s.turn_count ?? '-';
                                         const branchNote =
-                                            s.branch_point_turn != null ? ` · branch @ T${s.branch_point_turn}` : '';
+                                            s.branch_point_turn != null
+                                                ? `branch @ T${s.branch_point_turn}`
+                                                : '';
                                         const title = s.label || s.scene || s.session_id;
                                         return (
                                             <li
@@ -835,7 +839,11 @@ export default function PlayChatChrome({
                                                     {title}
                                                 </GhostButton>
                                                 <span className="wing-session-meta">
-                                                    {s.world || worldName} · {turns} turns{branchNote}
+                                                    {joinMeta([
+                                                        s.world || worldName,
+                                                        `${turns} turns`,
+                                                        branchNote,
+                                                    ])}
                                                 </span>
                                                 {!s._unsaved ? (
                                                     <GhostButton
@@ -919,6 +927,7 @@ export default function PlayChatChrome({
                                                 godMode={!!directStatEdit && !!patchCharacter}
                                                 userCharacterName={userChar}
                                                 personaId={personaId}
+                                                systemMath={worldConfig?.system_math}
                                                 compact
                                             />
                                         </>
@@ -960,7 +969,7 @@ export default function PlayChatChrome({
                                                     const primary = chain?.assignments?.[0];
                                                     const prov = primary?.provider === 'ollama' ? 'local' : primary?.provider;
                                                     const line = primary
-                                                        ? `${prov || '?'} · ${primary.model || '?'}`
+                                                        ? `${prov || '?'} / ${primary.model || '?'}`
                                                         : '-';
                                                     return (
                                                         <li key={task} className="wing-routing-row">

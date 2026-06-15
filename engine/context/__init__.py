@@ -160,27 +160,17 @@ def _load_prompt_library():
 
 def _output_contract_narration() -> str:
     return """<output_contract>
-You MUST respond using this exact XML schema and no additional wrapper text:
-
-<analysis>
-- Intent: (what the player aimed to do)
-- Abilities/techniques involved: (none, or names from context only)
-- NPC beat plan: (who does what physically — follow <resolved_npc_actions> for blocking; you write all dialogue)
-</analysis>
-
 <narration>
-Write only scene results and NPC reactions according to active protocol. Never put words in the player character's mouth; they already spoke in <user_action>.
-Props and weapons must match each NPC's **Inventory** and **Appearance** in <active_entities> - if <history> mentions gear that contradicts them, ignore the history and follow Inventory + Appearance.
+Scene results and NPC reactions per active protocol. Props match <active_entities> Inventory
+and Appearance — <history> does not override them.
 </narration>
 </output_contract>"""
 
 
 def _use_dramatic_protocol(context: Optional[dict]) -> bool:
-    """Prose-first kinetic beats when mechanics are off or in character DM."""
+    """Prose-first kinetic beats when both techniques and inventory are disabled."""
     if not context:
         return False
-    if str(context.get("chat_mode") or "").strip().lower() == "character_dm":
-        return True
     systems = context.get("systems") or {}
     if systems.get("techniques") is False and systems.get("inventory") is False:
         return True
@@ -206,7 +196,12 @@ def _compile_system_prompt(tier: str, user_char: str, protocol_key: str) -> str:
         "dramatic": lib["dramatic"]["content"],
     }
     protocol = proto_map.get(protocol_key, lib["combat"]["content"])
-    return kernel + "\n" + protocol + "\n" + style + "\n" + _output_contract_narration()
+    parts = [kernel, protocol, style]
+    example_block = (lib.get("example") or {}).get("content", "").strip()
+    if protocol_key in ("combat", "dramatic") and example_block:
+        parts.append(example_block)
+    parts.append(_output_contract_narration())
+    return "\n".join(parts)
 
 
 def sanitize_kinetic_narration(text: str) -> str:
@@ -291,12 +286,26 @@ def load_system_prompts():
 
 SYSTEM_PROMPTS = load_system_prompts()
 
+def _starting_scenario_prompt_block(context: dict) -> str:
+    """Opening guidance (tone/stakes/approach) — not the physical location."""
+    text = str(context.get("starting_scenario") or "").strip()
+    if not text:
+        return ""
+    return (
+        "<starting_scenario>\n"
+        "Opening guidance for tone, stakes, and how to approach the start — not a script.\n"
+        f"{text}\n"
+        "</starting_scenario>\n\n"
+    )
+
+
 def create_context(
     state_manager,
     characters=[],
     response_length="medium",
     user_character="",
     scene="",
+    starting_scenario: str = "",
     mode="api",
     token_economy_preset: Optional[str] = None,
     rp_style: str = "balanced",
@@ -344,6 +353,7 @@ def create_context(
         "response_length": response_length,
         "world_state": "",
         "scene": scene,
+        "starting_scenario": str(starting_scenario or "").strip(),
         "user_character": user_character,
         "user_character_label": "",
         "seen_techniques": [],
@@ -1103,12 +1113,6 @@ def build_decision_prompt(context, user_input):
         for name in npc_names
     ]) + "\n}}"
 
-    spawnables = context["state_manager"].config.get(
-        "spawnable_entities",
-        ["spirit_swarm", "divine_dog_totality", "nue", "rabbit_escape"],
-    )
-    spawnables_text = ", ".join(spawnables)
-
     history_block = _build_decision_history_block(context, user_cn)
 
     return f"""<scene>
@@ -1129,10 +1133,6 @@ def build_decision_prompt(context, user_input):
 </npcs>
 
 {combat_status_text}
-
-[SPAWNABLE ENTITIES]
-The following entities exist in the database and can be summoned using [SYS_COMMAND: /spawn "Name"]:
-{spawnables_text}
 
 [RELATIONSHIP INSTRUCTIONS]
 - OBEY <social_map> and each NPC's **Enemies** / **Psychology**. Marked enemies stay hostile (wary, contemptuous, combative) - not polite small talk.
@@ -1744,8 +1744,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         else ""
     )
     intent_follow_rule = (
-        "2. Plan NPC beats under 'NPC beat plan' in <analysis>; execute in <narration>. "
-        "<resolved_npc_actions> gives DO (blocking), BEAT (what to communicate and why — no quoted lines), and AT (target). "
+        "2. Execute <resolved_npc_actions> in <narration>: DO (blocking), BEAT (what to communicate and why — no quoted lines), AT (target). "
         "Follow BEAT for rhetorical intent; write the actual spoken lines yourself using <voice_reference>."
     )
 
@@ -1842,6 +1841,12 @@ user_character={user_cn}
     atmosphere_block = _session_atmosphere_block(context)
     length_hint = _narration_length_hint(context)
     carried_items_detail = ""
+    starting_scenario_block = _starting_scenario_prompt_block(context)
+    opening_guidance_rule = ""
+    if str(context.get("starting_scenario") or "").strip() and int(turn_count or 0) <= 2:
+        opening_guidance_rule = (
+            "0. Honor <starting_scenario> for opening tone and stakes; establish CURRENT LOCATION in prose.\n"
+        )
 
     return f"""{manifest}[1] STATIC WORLD STATE (KV-cached)
 {world_text}
@@ -1865,8 +1870,8 @@ user_character={user_cn}
 <logic_constraints>
 {mechanics_block}
 </logic_constraints>
-{memory_block}{recall_block}{(f"<immediate_lore>{chr(10)}{immediate_lore_text}{chr(10)}</immediate_lore>{chr(10)}" if immediate_lore_text else "")}<session_snapshot>
-# CURRENT SCENE
+{memory_block}{recall_block}{(f"<immediate_lore>{chr(10)}{immediate_lore_text}{chr(10)}</immediate_lore>{chr(10)}" if immediate_lore_text else "")}{starting_scenario_block}<session_snapshot>
+# CURRENT LOCATION
 {context['scene']}
 </session_snapshot>
 {atmosphere_block}{chrono_block}{global_inv_block}{carried_items_detail}
@@ -1875,7 +1880,6 @@ user_character={user_cn}
 {hist}
 </history>
 
-{MESSAGE_FORMAT_PROMPT_BLOCK}
 <turn_frame>
 turn={turn_count}
 rp_style={rp_style}
@@ -1889,16 +1893,14 @@ rp_style={rp_style}
 ALLOWED TO ACT/SPEAK: {npc_string}
 FORBIDDEN TO ACT/SPEAK: {user_cn}
 
-{critical_directive}1. NPC lines must respond to the player's actual words in <user_action>, <scene_social_map>, and each NPC's psychology/goals - not generic interchangeable banter. Enemies stay in character (hostile, guarded, or lethal as appropriate).
+{critical_directive}{opening_guidance_rule}1. NPC lines must respond to the player's actual words in <user_action>, <scene_social_map>, and each NPC's psychology/goals - not generic interchangeable banter. Enemies stay in character (hostile, guarded, or lethal as appropriate).
 1b. When <voice_reference> is present, match each NPC's cadence and attitude from those samples — but write NEW lines for this turn; card examples are voice guides, not a teleprompter.
 {prose_variety_rule}{intent_follow_rule}
 3. **Gear lock:** Use only props listed in each NPC's **Inventory** and **Appearance** (and innate techniques). Do not invent carried items; do not copy mistaken props from <history> if they contradict Inventory or Appearance.
-4. If damage is 0, DO NOT output a /damage command.
-5. Follow CONTRAST_RULES in style_constraints - physical evidence over abstract clichés.
-6. Style intent: {style_hint}
-7. In <narration>, "..." is dialogue; plain prose is everything else - no *asterisk* action wrappers (see <message_format>).
-8. {length_hint}
+4. Follow <style_constraints> — physical evidence over abstract clichés (LAW_5 markup applies).
+5. Style intent: {style_hint}
+6. {length_hint}
 {kinetic_directive}
-Start immediately with <analysis>.
+Start immediately with <narration>.
 </turn_frame>
 """

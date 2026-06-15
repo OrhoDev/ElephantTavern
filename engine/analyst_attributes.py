@@ -27,6 +27,7 @@ ALLOWED_PREFIXES = ("knowledge.", "inventory.")
 MAX_ATTRIBUTE_CHANGES_PER_TURN = 4
 MAX_RELATION_CHANGES_PER_TURN = 2
 MAX_MILESTONE_CHANGES_PER_TURN = 1
+MAX_VITALS_DELTAS_PER_TURN = 2
 
 _LOCATION_REJECT_PHRASES = (
     "same location as",
@@ -90,8 +91,13 @@ def filter_attributes_for_prompt(attrs: Optional[Dict[str, Any]]) -> Dict[str, A
 
 
 def cap_extractions(changes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Limit per-turn analyst commits; prefer milestones, then relations, then attributes."""
+    """Limit per-turn analyst commits; prefer milestones, then vitals, relations, attributes."""
     milestones = [c for c in changes if c.get("type") == "milestone"]
+    vitals = sorted(
+        [c for c in changes if c.get("type") == "vitals_delta"],
+        key=lambda x: float(x.get("confidence") or 0),
+        reverse=True,
+    )
     relations = sorted(
         [c for c in changes if c.get("type") == "relation"],
         key=lambda x: float(x.get("confidence") or 0),
@@ -105,6 +111,7 @@ def cap_extractions(changes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
     out: List[Dict[str, Any]] = []
     out.extend(milestones[:MAX_MILESTONE_CHANGES_PER_TURN])
+    out.extend(vitals[:MAX_VITALS_DELTAS_PER_TURN])
     out.extend(relations[:MAX_RELATION_CHANGES_PER_TURN])
     out.extend(attributes[:MAX_ATTRIBUTE_CHANGES_PER_TURN])
     return out

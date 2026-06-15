@@ -53,10 +53,10 @@ export default function PlayMessagePencil({
 
     const handleUserRegen = useCallback(async () => {
         const trimmed = String(userDraft ?? '').trim();
-        if (!trimmed) return;
-        await onRegenerateUser?.({ user_input: trimmed });
+        if (!trimmed || busy) return;
         close();
-    }, [userDraft, onRegenerateUser, close]);
+        await onRegenerateUser?.({ user_input: trimmed });
+    }, [userDraft, onRegenerateUser, close, busy]);
 
     const handleAiSave = useCallback(async () => {
         const panels = plainToPanels(aiDraft);
@@ -115,12 +115,13 @@ export default function PlayMessagePencil({
                         {role === 'user' ? (
                             <GhostButton
                                 type="button"
-                                className="et-draft-regen"
+                                className="et-draft-confirm"
                                 disabled={disabled || !String(userDraft).trim()}
-                                title="Regenerate with edited message"
+                                title="Confirm edited message"
+                                aria-label="Confirm edited message"
                                 onClick={handleUserRegen}
                             >
-                                <Icons.RegenerateLoop className="et-draft-icon" aria-hidden />
+                                <Icons.Check className="et-draft-icon" aria-hidden />
                             </GhostButton>
                         ) : (
                             <PrimaryButton

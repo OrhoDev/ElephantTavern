@@ -112,7 +112,7 @@ function InventoryStrip({ items, maxVisible = 6 }) {
     const extra = hidden.length;
     const moreTip =
         extra > 0
-            ? hidden.map((it) => inventoryItemTooltip(it)).join(' · ')
+            ? hidden.map((it) => inventoryItemTooltip(it)).join('; ')
             : '';
     return (
         <div className="cc-inv-block">
@@ -180,6 +180,23 @@ function InventoryStrip({ items, maxVisible = 6 }) {
     );
 }
 
+function statsForDisplay(character, systemMath) {
+    const raw = character?.state?.stats;
+    const stats = raw && typeof raw === 'object' ? { ...raw } : {};
+    const math = systemMath && typeof systemMath === 'object' ? systemMath : {};
+    const hasVitals = Boolean(math.health_stat || math.energy_stat);
+    if (!hasVitals) return stats;
+    const maxHp = Number(stats.max_hp ?? math.base_max_health ?? 100);
+    const maxEnergy = Number(stats.max_energy ?? math.base_max_energy ?? 100);
+    return {
+        ...stats,
+        hp: stats.hp ?? maxHp,
+        max_hp: maxHp,
+        energy: stats.energy ?? maxEnergy,
+        max_energy: maxEnergy,
+    };
+}
+
 export default function CharacterCard({
     character,
     resourceConfig,
@@ -198,8 +215,9 @@ export default function CharacterCard({
     showEmptyInventory = false,
     showPreview = true,
     inventoryMaxVisible = 5,
+    systemMath = null,
 }) {
-    const stats = character.state?.stats || {};
+    const stats = statsForDisplay(character, systemMath);
     const cooldowns = character.state?.cooldowns || {};
     const statusEffects = character.state?.status_effects || {};
     const cdEntries = Object.entries(cooldowns);

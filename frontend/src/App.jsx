@@ -1174,6 +1174,9 @@ export default function App() {
                     onStudioOpenCharacter={(worldId, charId) =>
                         openStudioFromHome({ type: 'character', worldId, charId })
                     }
+                    onStudioOpenPersonaInstance={(worldId, charId) =>
+                        openStudioFromHome({ type: 'persona_instance', worldId, charId })
+                    }
                     onStudioOpenSection={(section) => openStudioFromHome({ type: 'section', section })}
                     onStudioForgeWorld={() => forgePick('world')}
                     onStudioForgeCharacter={() => forgePick('character')}

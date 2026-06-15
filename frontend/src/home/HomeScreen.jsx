@@ -9,6 +9,7 @@ import GhostButton from '../components/ui/GhostButton';
 import HomeCardButton from '../components/ui/HomeCardButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import WelcomeStart from './WelcomeStart';
+import { joinList } from '../utils/inlineText';
 import { resolvePortraitUrl } from '../utils/portraitUrl';
 
 const LS_MRU_WORLDS = 'et_home_mru_worlds';
@@ -98,6 +99,50 @@ function isCharacterDmSession(chat) {
     if (String(chat?.sandbox_world_id || '').toLowerCase().startsWith('dm_')) return true;
     const title = String(chat?.title || '');
     return w === 'standalone' && title && !title.includes(':');
+}
+
+/** Character DM cards: RP name on top, character name below. */
+function characterDmCardTitles(chat) {
+    const charName = String(chat?.target_character_name || '').trim();
+    const raw = String(chat?.title || '').trim();
+    if (!raw) {
+        return { rpName: charName || 'Character DM', charName };
+    }
+    if (charName && raw.endsWith(` - ${charName}`)) {
+        return { rpName: raw.slice(0, -(charName.length + 3)).trim() || charName, charName };
+    }
+    const sep = ' - ';
+    const idx = raw.lastIndexOf(sep);
+    if (idx > 0) {
+        return {
+            rpName: raw.slice(0, idx).trim(),
+            charName: raw.slice(idx + sep.length).trim() || charName,
+        };
+    }
+    return { rpName: raw, charName };
+}
+
+function renderSessionCardInfo(chat) {
+    if (isCharacterDmSession(chat)) {
+        const { rpName, charName } = characterDmCardTitles(chat);
+        return (
+            <div className="et-home-card__info">
+                <span className="et-home-card__title">{rpName}</span>
+                {charName ? <span className="et-home-card__meta">{charName}</span> : null}
+            </div>
+        );
+    }
+    return (
+        <div className="et-home-card__info">
+            <span className="et-home-card__title">{chat.title}</span>
+            <span className="et-home-card__meta">{displayWorldSlug(chat.world)}</span>
+        </div>
+    );
+}
+
+function worldCardCharacterLabel(count) {
+    const n = Number(count) || 0;
+    return n === 1 ? '1 character' : `${n} characters`;
 }
 
 function sessionCardMonogram(chat) {
@@ -199,6 +244,7 @@ export default function HomeScreen({
     renameSession = async () => false,
     onStudioOpenWorld,
     onStudioOpenCharacter,
+    onStudioOpenPersonaInstance,
     onStudioOpenSection: _onStudioOpenSection,
     onStudioForgeWorld,
     onStudioForgeCharacter,
@@ -211,10 +257,13 @@ export default function HomeScreen({
     onConfigureKeys,
 }) {
     const { notify, confirm: modalConfirm, prompt: modalPrompt } = useNotifications();
-    const [catalog, setCatalog] = useState(initialCatalog || { worlds: [], personas: [], resume: null });
+    const [catalog, setCatalog] = useState(
+        initialCatalog || { worlds: [], personas: [], library_personas: [], resume: null },
+    );
     const [catalogError, setCatalogError] = useState('');
     const [catalogHydrated, setCatalogHydrated] = useState(initialHydrated || false);
     const [deploy, setDeploy] = useState(null);
+    const [charSetupWorld, setCharSetupWorld] = useState(null);
     const [activePersonaWorld, setActivePersonaWorld] = useState('all');
     const [catalogRefreshing, setCatalogRefreshing] = useState(false);
 
@@ -640,16 +689,7 @@ export default function HomeScreen({
                                             </div>
                                         )}
                                     </div>
-                                    <div className="et-home-card__info">
-                                        <span className="et-home-card__title">{resumeSnapshot.title}</span>
-                                        <span className="et-home-card__meta">
-                                            {isCharacterDmSession(resumeSnapshot)
-                                                ? 'chat'
-                                                : displayWorldSlug(resumeSnapshot.world)}{' '}
-                                            ·{' '}
-                                            {resumeSnapshot.turn_count ?? resumeSnapshot.readout?.TURN_COUNT ?? 0} turns
-                                        </span>
-                                    </div>
+                                    {renderSessionCardInfo(resumeSnapshot)}
                                 </HomeCardButton>
                             </HomeSessionCardShell>
                         </div>
@@ -730,17 +770,7 @@ export default function HomeScreen({
                                                         </div>
                                                     )}
                                                 </div>
-                                                <div className="et-home-card__info">
-                                                    <span className="et-home-card__title">{chat.title}</span>
-                                                    <span className="et-home-card__meta">
-                                                        {isCharacterDmSession(chat)
-                                                            ? `chat · ${chat.turn_count} turns`
-                                                            : `${displayWorldSlug(chat.world)} · ${chat.turn_count} turns`}
-                                                        {chat.is_branch && chat.branch_point_turn != null
-                                                            ? ` · branch @ T${chat.branch_point_turn}`
-                                                            : ''}
-                                                    </span>
-                                                </div>
+                                                {renderSessionCardInfo(chat)}
                                             </HomeCardButton>
                                         </HomeSessionCardShell>
                                     );
@@ -750,7 +780,7 @@ export default function HomeScreen({
                     </section>
                 ) : null}
 
-                <section className="et-home-shelf" aria-labelledby="et-shelf-worlds">
+                <section className="et-home-shelf et-home-shelf--worlds" aria-labelledby="et-shelf-worlds">
                     <div className="et-home-shelf__head">
                         <h2 id="et-shelf-worlds" className="et-home-shelf__title">
                             Worlds
@@ -768,12 +798,14 @@ export default function HomeScreen({
                             {catalogRefreshing ? 'Refreshing…' : 'Refresh library'}
                         </GhostButton>
                     </div>
-                    <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--scroll">
+                    <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--scroll et-home-shelf__rail--worlds">
                         <div className="et-home-shelf__strip">
                             {userWorlds.length ? (
                                 userWorlds.map((w) => {
                                     const cover = worldCoverUrl(w.cover_image, apiBase);
                                     const monogram = w.display_name?.substring(0, 1).toUpperCase() || '?';
+                                    const techCount = w.technique_count ?? 0;
+                                    const loreCount = w.lore_entry_count ?? 0;
                                     return (
                                         <div key={w.id} className="et-home-world-card-slot">
                                             <HomeCardButton
@@ -791,22 +823,38 @@ export default function HomeScreen({
                                                 <div className="et-home-card__info">
                                                     <span className="et-home-card__title">{w.display_name}</span>
                                                     <span className="et-home-card__meta">
-                                                        {w.technique_count ?? 0} techniques · {w.lore_entry_count ?? 0}{' '}
-                                                        lore
+                                                        {worldCardCharacterLabel(w.entity_count)}
+                                                    </span>
+                                                    <span className="et-home-card__sub">
+                                                        {joinList([
+                                                            `${techCount} techniques`,
+                                                            `${loreCount} lore entries`,
+                                                        ])}
                                                     </span>
                                                 </div>
                                             </HomeCardButton>
-                                            {typeof onStudioImportCharacter === 'function' ? (
-                                                <GhostButton
-                                                    type="button"
-                                                    className="et-home-world-import"
-                                                    style={{ marginBottom: '2.5rem', width: 'calc(100% - 2rem)', marginLeft: '1rem', marginRight: '1rem' }}
-                                                    onClick={() => onStudioImportCharacter(String(w.id).toLowerCase())}
-                                                    title={`Import character into ${w.display_name || w.id}`}
-                                                >
-                                                    Import character
-                                                </GhostButton>
-                                            ) : null}
+                                            <div className="et-home-world-card-actions">
+                                                {typeof onStudioOpenPersonaInstance === 'function' ? (
+                                                    <GhostButton
+                                                        type="button"
+                                                        className="et-home-world-import"
+                                                        onClick={() => setCharSetupWorld(w)}
+                                                        title={`Set up your character in ${w.display_name || w.id}`}
+                                                    >
+                                                        Set up character
+                                                    </GhostButton>
+                                                ) : null}
+                                                {typeof onStudioImportCharacter === 'function' ? (
+                                                    <GhostButton
+                                                        type="button"
+                                                        className="et-home-world-import"
+                                                        onClick={() => onStudioImportCharacter(String(w.id).toLowerCase())}
+                                                        title={`Import character into ${w.display_name || w.id}`}
+                                                    >
+                                                        Import character
+                                                    </GhostButton>
+                                                ) : null}
+                                            </div>
                                         </div>
                                     );
                                 })
@@ -896,6 +944,57 @@ export default function HomeScreen({
                 </section>
             </div>
 
+            {charSetupWorld ? (
+                <div className="et-home-deploy-overlay" role="dialog" aria-modal="true">
+                    <button
+                        type="button"
+                        className="et-home-deploy-backdrop"
+                        onClick={() => setCharSetupWorld(null)}
+                        aria-label="Close"
+                    />
+                    <div className="et-home-deploy-panel et-home-deploy-panel--world">
+                        <div className="et-home-deploy-head">
+                            <h2 className="et-home-deploy-title">
+                                Set up character — {charSetupWorld.display_name || charSetupWorld.id}
+                            </h2>
+                            <GhostButton
+                                type="button"
+                                className="et-home-deploy-close et-icon-action"
+                                onClick={() => setCharSetupWorld(null)}
+                                aria-label="Close"
+                            >
+                                ×
+                            </GhostButton>
+                        </div>
+                        <section className="et-home-deploy-section">
+                            <p className="et-home-deploy-hint">Pick a persona to configure world mechanics before you play.</p>
+                            {(catalog.library_personas || []).length ? (
+                                <div className="et-home-deploy-npc-list">
+                                    {(catalog.library_personas || []).map((p) => (
+                                        <GhostButton
+                                            key={p.char_id || p.char_key}
+                                            type="button"
+                                            className="et-home-deploy-npc-row"
+                                            onClick={() => {
+                                                const pid = String(p.char_id || p.char_key || '');
+                                                const wid = String(charSetupWorld.id || '').toLowerCase();
+                                                onStudioOpenPersonaInstance?.(wid, pid);
+                                                setCharSetupWorld(null);
+                                            }}
+                                        >
+                                            <span className="et-home-deploy-npc-name">{p.name || p.char_id}</span>
+                                        </GhostButton>
+                                    ))}
+                                </div>
+                            ) : (
+                                <GhostButton type="button" onClick={() => { onStudioForgePersona?.(); setCharSetupWorld(null); }}>
+                                    Create a persona in Studio →
+                                </GhostButton>
+                            )}
+                        </section>
+                    </div>
+                </div>
+            ) : null}
             {deploy?.mode === 'world' ? (
                 <DeploymentPanel
                     apiBase={apiBase}

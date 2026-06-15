@@ -11,7 +11,8 @@ export default function CustomSelect({
     options, 
     className = '', 
     placeholder = 'Select option...',
-    upwards = false
+    upwards = false,
+    disabled = false,
 }) {
     const [open, setOpen] = useState(false);
     const wrapRef = useRef(null);
@@ -30,8 +31,9 @@ export default function CustomSelect({
         <div ref={wrapRef} className={`et-combobox ${className}`}>
             <button
                 type="button"
-                className={`et-studio-input et-studio-input--select ${open ? 'et-studio-input--open' : ''} ${open && upwards ? 'et-studio-input--open-up' : ''}`}
-                onClick={() => setOpen(!open)}
+                className={`et-studio-input et-studio-input--select ${open ? 'et-studio-input--open' : ''} ${open && upwards ? 'et-studio-input--open-up' : ''} ${disabled ? 'is-disabled' : ''}`}
+                onClick={() => { if (!disabled) setOpen(!open); }}
+                disabled={disabled}
             >
                 {selectedOption ? (
                     <span className="et-combobox__value">{selectedOption.label}</span>

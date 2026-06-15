@@ -231,7 +231,7 @@ export default function WelcomeStart({
                                 <strong>{describeResult.character.name}</strong>
                             </p>
                             {(describeResult.warnings || []).length ? (
-                                <p className="setup-sub">{describeResult.warnings.join(' · ')}</p>
+                                <p className="setup-sub">{describeResult.warnings.join('; ')}</p>
                             ) : null}
                             <PrimaryButton type="button" className="setup-btn" onClick={startFromDescribe} disabled={busy || !hasPlayerName}>
                                 Start chat

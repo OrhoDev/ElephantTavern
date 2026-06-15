@@ -306,7 +306,7 @@ function formatTestResult(result) {
     if (!result) return null;
     if (result.ok && result.warning) return { kind: 'warn', text: `⚠ ${result.warning}` };
     if (result.ok) {
-        if (result.model_count != null) return { kind: 'ok', text: `✓ Connected · ${result.model_count} models` };
+        if (result.model_count != null) return { kind: 'ok', text: `✓ Connected (${result.model_count} models)` };
         if (result.model) return { kind: 'ok', text: `✓ Connected` };
         return { kind: 'ok', text: '✓ Connected' };
     }
@@ -806,7 +806,7 @@ function EmbeddingSection({ apiBase, providerKeyStatus }) {
     const modelPlaceholder = EMBEDDING_MODEL_DEFAULTS[provider] || 'default model';
 
     return (
-        <div className="et-ms-embedding">
+        <div className="et-ms-keys">
             <h3 className="et-ms-section-title">Embeddings</h3>
             <p className="et-ms-assign-hint">
                 Provider and model used for RAG memory vectors. Auto picks the first reachable backend.
@@ -854,7 +854,7 @@ function EmbeddingSection({ apiBase, providerKeyStatus }) {
                     </span>
                     <span className="et-ms-keys-hint">
                         Active: <code className="et-ms-code">{health.model_key || `${health.provider}:${health.model}`}</code>
-                        {health.dimensions ? ` · ${health.dimensions} dims` : ''}
+                        {health.dimensions ? `, ${health.dimensions} dims` : ''}
                     </span>
                     {health.message && !health.probe_ok ? (
                         <span className="et-ms-keys-hint">{health.message}</span>
@@ -862,10 +862,19 @@ function EmbeddingSection({ apiBase, providerKeyStatus }) {
                 </div>
             ) : null}
             <div className="et-ms-editor-actions">
-                <PrimaryButton onClick={save} disabled={saving}>
+                <GhostButton
+                    className="et-ms-keys-action et-btn--primary"
+                    onClick={save}
+                    disabled={saving}
+                >
                     {saving ? 'Saving…' : 'Save embeddings'}
-                </PrimaryButton>
-                <GhostButton type="button" onClick={runDeepProbe} disabled={probing}>
+                </GhostButton>
+                <GhostButton
+                    className="et-ms-keys-action"
+                    type="button"
+                    onClick={runDeepProbe}
+                    disabled={probing}
+                >
                     {probing ? 'Testing…' : 'Test embedding'}
                 </GhostButton>
                 {msg && <span className="et-ms-msg">{msg}</span>}

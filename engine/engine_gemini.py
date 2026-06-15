@@ -58,15 +58,34 @@ def _build_contents(prompt: str, few_shot=None) -> list:
     return contents
 
 
-def _build_config(system: str, temperature: float, max_tokens: int, top_p=None, **kwargs):
+def _is_thinking_capable_model(model_id: str) -> bool:
+    m = str(model_id or "").strip().lower()
+    if not m:
+        return False
+    return any(tok in m for tok in ("2.5", "2-5", "gemini-3", "gemini3"))
+
+
+def _build_config(
+    system: str,
+    temperature: float,
+    max_tokens: int,
+    top_p=None,
+    *,
+    model_id: str = "",
+    **kwargs,
+):
     from google.genai import types
     from engine.structured_output import pop_json_schema_kwargs, strip_additional_properties
 
+    mt = max(int(max_tokens), 256)
     config_kw: dict = {
         "temperature": float(temperature),
-        "max_output_tokens": int(max_tokens),
+        "max_output_tokens": mt,
         "safety_settings": _safety_settings(),
     }
+    if _is_thinking_capable_model(model_id):
+        # Thinking models can burn the entire output budget internally, yielding ~30 visible tokens.
+        config_kw["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
     if system:
         config_kw["system_instruction"] = system
     if top_p is not None:
@@ -79,6 +98,36 @@ def _build_config(system: str, temperature: float, max_tokens: int, top_p=None, 
         config_kw["response_mime_type"] = "application/json"
         config_kw["response_schema"] = strip_additional_properties(schema)
     return types.GenerateContentConfig(**config_kw)
+
+
+def _extract_visible_chunk_text(chunk) -> str:
+    text = getattr(chunk, "text", None) or ""
+    if text:
+        return text
+    try:
+        candidates = getattr(chunk, "candidates", None) or []
+        if not candidates:
+            return ""
+        content = getattr(candidates[0], "content", None)
+        parts = getattr(content, "parts", None) or []
+        return "".join(
+            str(getattr(part, "text", "") or "")
+            for part in parts
+            if not getattr(part, "thought", False)
+        )
+    except Exception:
+        return ""
+
+
+def _chunk_finish_reason(chunk) -> str:
+    try:
+        candidates = getattr(chunk, "candidates", None) or []
+        if not candidates:
+            return ""
+        reason = getattr(candidates[0], "finish_reason", None)
+        return str(reason or "").strip()
+    except Exception:
+        return ""
 
 
 def _usage_counts(response) -> tuple[int, int]:
@@ -127,7 +176,7 @@ def ask(
     model_id = (model or "").strip() or DEFAULT_MODEL
     temp = TEMPERATURE if temperature is None else float(temperature)
     mt = 1024 if max_tokens is None else int(max_tokens)
-    config = _build_config(system, temp, mt, top_p=top_p, **kwargs)
+    config = _build_config(system, temp, mt, top_p=top_p, model_id=model_id, **kwargs)
     contents = _build_contents(prompt, few_shot)
 
     try:
@@ -175,20 +224,34 @@ async def ask_stream(
     model_id = (model or "").strip() or DEFAULT_MODEL
     temp = TEMPERATURE if temperature is None else float(temperature)
     mt = 1024 if max_tokens is None else int(max_tokens)
-    config = _build_config(system, temp, mt, top_p=top_p, **kwargs)
+    config = _build_config(system, temp, mt, top_p=top_p, model_id=model_id, **kwargs)
     contents = _build_contents(prompt, few_shot)
 
     try:
+        from engine.llm_router import set_last_stream_usage
+
         stream = client.models.generate_content_stream(
             model=model_id,
             contents=contents,
             config=config,
         )
+        last_p, last_c = 0, 0
+        last_finish = ""
         for chunk in stream:
-            text = getattr(chunk, "text", None) or ""
+            text = _extract_visible_chunk_text(chunk)
             if text:
                 yield text
+            p_tok, c_tok = _usage_counts(chunk)
+            if p_tok or c_tok:
+                last_p, last_c = p_tok, c_tok
+            finish = _chunk_finish_reason(chunk)
+            if finish:
+                last_finish = finish
             await asyncio.sleep(0)
+        if last_p or last_c:
+            set_last_stream_usage(last_p, last_c)
+        if last_finish and last_finish not in ("STOP", "FinishReason.STOP", ""):
+            logger.warning("[GEMINI STREAM] finish_reason=%s model=%s", last_finish, model_id)
     except Exception as e:
         logger.error(f"[GEMINI STREAM] {type(e).__name__}: {e}")
         yield f"\n[Stream Error: {e}]"

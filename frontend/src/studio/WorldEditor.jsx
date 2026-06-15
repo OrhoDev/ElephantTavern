@@ -7,6 +7,7 @@ import SchemaEditor from './components/SchemaEditor';
 import LoreSectionsEditor, { loreSectionsFromWorldRules } from './components/LoreSectionsEditor';
 import WorldSimulationPanel, { WorldLoreLayersPanel, simulationFromConfig, configPatchFromSimulation } from './components/WorldSimulationPanel';
 import JsonPasteImport from './components/JsonPasteImport';
+import { STUDIO_TOOLBAR_BTN_CLASS } from './utils/studioToolbarButton';
 import ArchitectPendingPanel from './components/ArchitectPendingPanel';
 import StudioBanner from './components/StudioBanner';
 import StudioPanelGroup from './components/StudioPanelGroup';
@@ -65,6 +66,8 @@ export default function WorldEditor({
     onWorldDeleted,
     allCharacters,
     onSelectCharacter,
+    onSelectPersonaInstance,
+    libraryPersonas = [],
     onDirtyChange,
     onSchemaSaved,
     focusTechniquesToken = 0,
@@ -104,6 +107,7 @@ export default function WorldEditor({
     const [tracks, setTracks] = useState([]);
     const [trackIds, setTrackIds] = useState([]);
     const [worldCharIds, setWorldCharIds] = useState([]);
+    const [personaInstances, setPersonaInstances] = useState([]);
     const [worldSlugDraft, setWorldSlugDraft] = useState('');
     const [createBusy, setCreateBusy] = useState(false);
     const [jsonMode, setJsonMode] = useState(false);
@@ -158,6 +162,13 @@ export default function WorldEditor({
         lastTrackCount.current = (d.track_ids || []).length;
         setSimulation(simulationFromConfig(d.config));
         setLoreSections(loreSectionsFromWorldRules(d.world_rules));
+        try {
+            const piR = await fetch(`${base}/api/studio/world/${encodeURIComponent(worldId)}/persona-instances`);
+            const piData = piR.ok ? await piR.json() : {};
+            setPersonaInstances(Array.isArray(piData.instances) ? piData.instances : []);
+        } catch {
+            setPersonaInstances([]);
+        }
     }, [base, worldId]);
 
     const runLint = useCallback(async (silent = false) => {
@@ -367,6 +378,32 @@ export default function WorldEditor({
         }
         lastTrackCount.current = trackIds.length;
     }, [trackIds.length]);
+
+    const handleProvisionPersona = async (personaId) => {
+        const pid = String(personaId || '').trim();
+        if (!pid || !worldId) return;
+        try {
+            const res = await fetch(`${base}/api/studio/persona/provision`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ world_id: worldId, persona_id: pid }),
+            });
+            if (!res.ok) {
+                let detail = await res.text();
+                try {
+                    const parsed = JSON.parse(detail);
+                    detail = parsed?.detail || detail;
+                } catch { /* */ }
+                notify?.(detail || 'Provision failed', 'error');
+                return;
+            }
+            const label = (libraryPersonas || []).find((p) => p.char_id === pid)?.name || pid;
+            notify?.(`Added ${label} to ${displayName || worldId}`, 'success');
+            await load();
+        } catch (e) {
+            notify?.(String(e), 'error');
+        }
+    };
 
     const handleLinkCharacter = async (charId) => {
         const cid = String(charId || '').trim();
@@ -694,7 +731,10 @@ export default function WorldEditor({
         setSchemaSuggest((x) => x.filter((_, j) => j !== index));
     };
 
-    const inWorldChars = worldCharIds.map((cid) => {
+    const personaIds = new Set(personaInstances.map((i) => i.char_id));
+    const inWorldChars = worldCharIds
+        .filter((cid) => !personaIds.has(cid))
+        .map((cid) => {
         const found = (allCharacters || []).find((c) => c.char_id === cid);
         return found || { char_id: cid, name: cid };
     });
@@ -1074,6 +1114,60 @@ export default function WorldEditor({
                 ) : null}
                 {worldId ? (
                     <section className="et-studio-section">
+                        <h3 className="et-studio-h3">Your persona in this world</h3>
+                        <p className="et-studio-muted">
+                            The player character for this world. Set up mechanics in the character editor.
+                        </p>
+                        {personaInstances.length === 0 ? (
+                            <CustomSelect
+                                className="mb-3"
+                                value=""
+                                placeholder="Add persona to world…"
+                                options={(libraryPersonas || []).map((p) => ({
+                                    label: p.name || p.char_id,
+                                    value: p.char_id,
+                                }))}
+                                onChange={handleProvisionPersona}
+                            />
+                        ) : null}
+                        <EtRowList>
+                            {personaInstances.length === 0 ? (
+                                <p className="et-studio-muted">No persona in this world yet.</p>
+                            ) : (
+                                personaInstances.map((inst) => (
+                                    <EtRowItem key={inst.char_id}>
+                                        <EtRow
+                                            actions={(
+                                                <>
+                                                    <GhostButton
+                                                        className="et-icon-action"
+                                                        onClick={() => onSelectPersonaInstance?.(worldId, inst.char_id)}
+                                                        title="Edit persona"
+                                                        aria-label="Edit persona"
+                                                    >
+                                                        <Icons.Edit aria-hidden />
+                                                    </GhostButton>
+                                                    <GhostButton
+                                                        className="et-icon-action et-icon-action--remove"
+                                                        onClick={() => handleUnlink(inst.char_id)}
+                                                        title="Remove persona from world"
+                                                        aria-label="Remove persona from world"
+                                                    >
+                                                        <Icons.Trash aria-hidden />
+                                                    </GhostButton>
+                                                </>
+                                            )}
+                                        >
+                                            <span className="et-row__title">{inst.name || inst.char_id}</span>
+                                        </EtRow>
+                                    </EtRowItem>
+                                ))
+                            )}
+                        </EtRowList>
+                    </section>
+                ) : null}
+                {worldId ? (
+                    <section className="et-studio-section">
                         <h3 className="et-studio-h3">Characters in this world</h3>
                         <CustomSelect
                             className="mb-3"
@@ -1084,7 +1178,7 @@ export default function WorldEditor({
                                 .filter((c) => !worldCharIds.includes(c.char_id))
                                 .map((c) => {
                                     const also = Array.isArray(c.linked_worlds) ? c.linked_worlds.filter((w) => w !== worldId) : [];
-                                    const suffix = also.length ? ` · also in ${also.join(', ')}` : '';
+                                    const suffix = also.length ? ` — also in ${also.join(', ')}` : '';
                                     return {
                                         label: `${c.name} (library${suffix})`,
                                         value: c.char_id,
@@ -1340,7 +1434,7 @@ export default function WorldEditor({
                                         </GhostButton>
                                         <GhostButton
                                             type="button"
-                                            className="et-studio-btn et-studio-btn--sm"
+                                            className={STUDIO_TOOLBAR_BTN_CLASS}
                                             onClick={() => (jsonMode ? setJsonMode(false) : enterWorldJson())}
                                         >
                                             {jsonMode ? 'Form' : 'JSON'}

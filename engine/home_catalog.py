@@ -13,6 +13,7 @@ from engine.authoring import WORLDS_DIR, list_world_ids
 from engine.context import list_sessions, load_session
 from engine.session_store import coerce_session_world_slug
 from engine.studio.media_manager import find_world_cover_path, resolve_play_portrait_url
+from engine.character_scenarios import normalize_starting_scenarios
 from engine.studio.library_manager import load_character
 
 
@@ -203,6 +204,7 @@ def _append_library_only_personas(personas_out: List[Dict[str, Any]]) -> None:
                 "type_badge": _infer_persona_badge(cdata, ck),
                 "portrait": port_url,
                 "linked_worlds": linked_worlds,
+                "starting_scenarios": normalize_starting_scenarios(cdata),
             }
         )
         listed_keys.add(ck.lower())
@@ -221,8 +223,13 @@ def build_home_catalog() -> Dict[str, Any]:
         tech_n = len(techs) if isinstance(techs, dict) else 0
 
         from engine import character_storage as cs
+        from engine.player_instance import is_persona_instance_entry
 
-        char_ids = cs.list_world_character_ids(wid)
+        char_ids = [
+            cid
+            for cid in cs.list_world_character_ids(wid)
+            if not is_persona_instance_entry(wid, cid)
+        ]
         char_n = len(char_ids)
 
         lore_n = _count_lore_entries(wdir)
@@ -269,15 +276,45 @@ def build_home_catalog() -> Dict[str, Any]:
                     "type_badge": _infer_persona_badge(merged_for_badge, str(char_key)),
                     "portrait": port_url,
                     "linked_worlds": cs.worlds_linked_to_character(str(char_key)),
+                    "starting_scenarios": normalize_starting_scenarios(merged_for_badge),
                 }
             )
 
     _append_library_only_personas(personas_out)
+
+    library_personas_out: List[Dict[str, Any]] = []
+    try:
+        from engine.studio.library_manager import list_personas
+
+        for row in list_personas():
+            if not isinstance(row, dict):
+                continue
+            cid = str(row.get("char_id") or "").strip()
+            if not cid:
+                continue
+            port_url = resolve_play_portrait_url(row.get("portrait_url"), "standalone", cid) or ""
+            library_personas_out.append(
+                {
+                    "world_id": "standalone",
+                    "char_key": cid,
+                    "char_id": cid,
+                    "name": str(row.get("name") or cid).strip(),
+                    "type": "persona",
+                    "type_badge": "Persona",
+                    "portrait": port_url,
+                    "linked_worlds": cs.worlds_linked_to_character(cid),
+                }
+            )
+    except Exception:
+        library_personas_out = [
+            r for r in personas_out if str(r.get("type") or "").strip().lower() == "persona"
+        ]
 
     resume = build_home_resume_snapshot()
 
     return {
         "worlds": worlds_out,
         "personas": personas_out,
+        "library_personas": library_personas_out,
         "resume": resume,
     }

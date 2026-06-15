@@ -220,12 +220,42 @@ def compute_character_patch(base: Dict[str, Any], desired: Dict[str, Any]) -> Di
     if inv_add:
         patch["inventory_append"] = inv_add
 
-    base_rel = (base.get("state") or {}).get("relationships") if isinstance(base.get("state"), dict) else {}
-    des_rel = (desired.get("state") or {}).get("relationships") if isinstance(desired.get("state"), dict) else {}
+    base_st = base.get("state") if isinstance(base.get("state"), dict) else {}
+    des_st = desired.get("state") if isinstance(desired.get("state"), dict) else {}
+    state_patch: Dict[str, Any] = {}
+
+    base_rel = base_st.get("relationships") if isinstance(base_st.get("relationships"), dict) else {}
+    des_rel = des_st.get("relationships") if isinstance(des_st.get("relationships"), dict) else {}
     if isinstance(des_rel, dict):
         rel_delta = {k: v for k, v in des_rel.items() if base_rel.get(k) != v}
         if rel_delta:
-            patch["state"] = {"relationships": rel_delta}
+            state_patch["relationships"] = rel_delta
+
+    base_stats = base_st.get("stats") if isinstance(base_st.get("stats"), dict) else {}
+    des_stats = des_st.get("stats") if isinstance(des_st.get("stats"), dict) else {}
+    if isinstance(des_stats, dict):
+        stats_delta = {k: v for k, v in des_stats.items() if base_stats.get(k) != v}
+        if stats_delta:
+            state_patch["stats"] = stats_delta
+
+    if state_patch:
+        patch["state"] = state_patch
+
+    base_goals = [str(x) for x in (base.get("goals") or []) if str(x).strip()]
+    des_goals = [str(x) for x in (desired.get("goals") or []) if str(x).strip()]
+    if des_goals != base_goals:
+        patch["goals"] = des_goals
+
+    base_enemies = [str(x) for x in (base.get("enemies") or []) if str(x).strip()]
+    des_enemies = [str(x) for x in (desired.get("enemies") or []) if str(x).strip()]
+    if des_enemies != base_enemies:
+        patch["enemies"] = des_enemies
+
+    base_cb = str(base.get("combat_behavior") or "").strip()
+    des_cb = str(desired.get("combat_behavior") or "").strip()
+    if des_cb != base_cb:
+        patch["combat_behavior"] = des_cb
+
     return patch
 
 

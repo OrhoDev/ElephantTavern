@@ -1,6 +1,6 @@
 ﻿# ElephantTavern - World & Character Authoring Guide
 
-Practical guide for shipping high-quality worlds and characters. Extends `DATA_GUIDE.md` with audit-backed discipline and examples.
+Practical guide for shipping high-quality worlds and characters. Extends `DATA_GUIDE.md` with discipline and examples.
 
 **New world from zero?** Start with [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md) (step-by-step layout, linking, deploy).
 
@@ -33,7 +33,7 @@ Write for two readers:
 |-------|---------|---------------|
 | `name` | Identity | Match roster slug style |
 | `appearance` | Gear lock | List visible carried gear only |
-| `psychology` | Intent/narrator | Motives, not plot summary |
+| `psychology_and_rp` | Intent/narrator | Motives, not plot summary (`personality` is the short form) |
 | `speech_style` | Dialogue | Diction, length, verbal tics |
 | `combat_behavior` | NPC intent pass | When they escalate, retreat |
 | `base_techniques` | Lane M permissions | Library technique IDs |
@@ -41,8 +41,9 @@ Write for two readers:
 | `relationships` | Social map | `name`, `stance`, `detail` |
 
 ### PC vs NPC
-- PCs: persona + user character label at init.
-- NPCs: need `combat_behavior` for fight scenes.
+- **Personas** (`type: "persona"`): player shell in library; mind fields only on standalone save. Per-world mechanics in `worlds/<w>/characters/<persona_id>.json` patch. One persona slot per world.
+- **NPCs / cast characters**: link library cards into worlds; world context saves mechanical deltas as `_patch` (or full override).
+- PCs at play: persona id + optional borrow mechanics from a cast shell.
 
 ### Worked example - combat NPC
 ```json
@@ -56,7 +57,7 @@ Write for two readers:
 ```
 
 ### Worked example - social NPC
-Emphasize `psychology` + `speech_style`; leave `combat_behavior` as de-escalation.
+Emphasize `psychology_and_rp` + `speech_style`; leave `combat_behavior` as de-escalation.
 
 ---
 
@@ -91,7 +92,7 @@ Use section keys the NCE compiler indexes. Put **keywords** in headings or first
 
 Structure: **ROOT** + mechanism + limitation.
 
-- IDs: `snake_case`, stable forever.
+- IDs: **kebab-case** (`blood-manipulation`), stable forever.
 - Description: include words players will type ("domain expansion", "cursed energy").
 - Costs/cooldowns in world `system_math` or technique patch.
 
@@ -102,7 +103,7 @@ Structure: **ROOT** + mechanism + limitation.
 ## 5. Items
 
 - `description` - one sentence for AI hint.
-- `ai_hint` - even shorter trigger phrase.
+- `prompt_blurb` - even shorter trigger phrase (runtime field; `ai_hint` accepted as alias on import only).
 - Stackable vs unique affects inventory commands.
 
 ---
@@ -147,7 +148,7 @@ Optimization checklist:
 
 ## 9. Anti-patterns catalog
 
-From DATA_GUIDE + audit:
+From DATA_GUIDE:
 - **Wiki character** - full plot in every field.
 - **Duplicate technique text** on character + library.
 - **Wrong link ID** - silent missing technique.

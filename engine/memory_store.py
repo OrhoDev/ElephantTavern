@@ -656,20 +656,31 @@ def resolve_memory_event_id(context: Optional[dict]) -> Optional[int]:
 # Legacy episodic API
 
 def insert_episodic(session_id: str, content: str, turn_number: int, keywords: str = "", character_id: str = "", embedding_json: Optional[str] = None) -> int:
-    return log_event(session_id, turn_number, 'action', content)
+    sid_raw = (session_id or "").strip()
+    if not sid_raw:
+        return 0
+    if sid_raw.isdigit():
+        sid_int = int(sid_raw)
+    else:
+        sid_int = _stable_event_id_from_string(sid_raw)
+    return log_event(sid_int, turn_number, 'action', content)
 
 
 def count_episodic_for_session(session_id: str) -> int:
     """How many episodic rows exist for this memory session id (maps to `events`)."""
-    sid = (session_id or "").strip()
-    if not sid:
+    sid_raw = (session_id or "").strip()
+    if not sid_raw:
         return 0
+    if sid_raw.isdigit():
+        sid_int = int(sid_raw)
+    else:
+        sid_int = _stable_event_id_from_string(sid_raw)
     ensure_schema()
     conn = _connect()
     try:
         row = conn.execute(
             "SELECT COUNT(*) AS n FROM events WHERE session_id = ?",
-            (sid,),
+            (sid_int,),
         ).fetchone()
         return int(row["n"] if row is not None else 0)
     finally:
@@ -695,7 +706,7 @@ def backfill_episodic_from_event_log(session_id: str, event_log: Any) -> None:
         detail = str(item.get("detail") or item.get("text") or "").strip()
         char = str(item.get("character") or "").strip()
         parts = [p for p in (typ, char, detail) if p]
-        content = " · ".join(parts)[:2000].strip()
+        content = " — ".join(parts)[:2000].strip()
         if not content:
             continue
         try:

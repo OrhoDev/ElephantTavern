@@ -240,5 +240,40 @@
     "stackable": false,
     "default_qty": 1,
     "used_by": []
+  },
+  "subspace-coin": {
+    "id": "subspace-coin",
+    "name": "Subspace Coin",
+    "description": "Loose change that manifests when an opponent is defeated in combat.",
+    "prompt_blurb": "A glowing, metallic token dropped by defeated foes.",
+    "tags": [
+      "currency"
+    ],
+    "slot": "currency",
+    "effects": "Used for purchasing upgrades or social favors.",
+    "attributes": {},
+    "stackable": true,
+    "default_qty": 10,
+    "used_by": [
+      "scott_pilgrim"
+    ]
+  },
+  "bass-guitar": {
+    "id": "bass-guitar",
+    "name": "Beat-up Bass",
+    "description": "A reliable, if slightly battered, bass guitar used for both gigs and combat.",
+    "prompt_blurb": "A scratched-up instrument capable of dealing heavy sonic damage.",
+    "tags": [
+      "weapon",
+      "instrument"
+    ],
+    "slot": "weapon",
+    "effects": "Enables Acoustic Resonance technique.",
+    "attributes": {},
+    "stackable": false,
+    "default_qty": 1,
+    "used_by": [
+      "scott_pilgrim"
+    ]
   }
 }

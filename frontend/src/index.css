@@ -138,10 +138,10 @@ select {
 
 /* ═══════════════════════════════════════════════════════════
    GLOBAL INTERACTION SYSTEM (coherent hover vs selected)
-   · Hover (transient): background --state-hover-bg only - no accent color, no heavy border.
-   · Selected / nav active (persistent): --state-selected-bg + --ring-subtle (1px neutral edge).
-   · Primary buttons: shared .et-btn tokens (components.css); optional spring scale on components.
-   · Avoid bright borders on hover; reserve stronger edges for selected/focused states only.
+   - Hover (transient): background --state-hover-bg only - no accent color, no heavy border.
+   - Selected / nav active (persistent): --state-selected-bg + --ring-subtle (1px neutral edge).
+   - Primary buttons: shared .et-btn tokens (components.css); optional spring scale on components.
+   - Avoid bright borders on hover; reserve stronger edges for selected/focused states only.
    ══════════════════════════════════════════════════════════ */
 
 /* --- Nav / rail: persistent selection --- */

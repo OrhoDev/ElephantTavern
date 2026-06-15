@@ -95,13 +95,18 @@ worlds/
 
 ### Studio UI - what changed for authors
 
-**Character creation and editing are the same in Studio.** Screens, buttons, and workflows are unchanged:
+**Character creation and editing** use one **`CharacterEditor`** with an **Editing context** dropdown:
 
-- **Standalone** - create/import/edit a library card (`CharacterEditor`, Import, JSON/form save).
-- **World** - **Link library character…** adds a cast stub; saving from that world writes a **world override** when you fork.
-- **APIs** - still `POST /api/studio/character/save`, `/link`, `/unlink`, `/delete`; GET `/api/studio/character` and `/api/studio/characters`.
+- **Global Template** (`standalone`) — library card; persona saves strip mechanics fields.
+- **World context** — linked NPC: mechanical deltas → world `_patch`; persona: split-save (mind → library, mechanics → patch).
 
-Only the **on-disk layout** changed (one JSON file per character ID). Studio calls the same backend; you do not pick file paths in the UI.
+**World editor:**
+
+- **Link library character…** — NPC cast stubs (personas cannot be linked here).
+- **Your persona in this world** — one player slot; provision + edit via CharacterEditor pencil icon.
+- No **Player template** section (removed); set persona mechanics in CharacterEditor.
+
+**APIs:** `POST /api/studio/character/save`, `/link`, `/unlink`, `/delete`, `/promote`; `POST /api/studio/persona/provision`; `GET /api/studio/world/{id}/persona-instances`; GET `/api/studio/character` and `/api/studio/characters`.
 
 **Play / deploy (not Studio):** World sessions can enable **Referenced entities (Lane R)** in the deployment panel - off-scene mentions inject short blurbs at runtime. Character DM keeps this off. See [SYSTEM_ARCHITECTURE.md](./SYSTEM_ARCHITECTURE.md) §14.
 
@@ -345,6 +350,30 @@ Use overrides for “same person, different timeline/power scale” without dupl
 **Stripped on save:** `world_fields`, `base_techniques`, `goals`, `enemies`, `inventory`.
 
 Use personas when **you** are the constant across worlds; use a **character** when the PC is defined inside a setting (stats, techniques, gear).
+
+### Persona world instances
+
+When a persona enters a campaign world, the engine provisions `worlds/<world>/characters/<persona_id>.json`:
+
+```json
+{
+  "_link": "my_persona",
+  "_patch": {
+    "type": "persona",
+    "persona_instance": true,
+    "base_techniques": ["starter-tech"],
+    "state": { "stats": { "hp": 100, "max_hp": 100 } }
+  }
+}
+```
+
+- **Mind** (personality, speech, appearance) always loads from `library/characters/<persona_id>.json`.
+- **Mechanics** live in the world patch only (`base_techniques`, `inventory`, `world_fields`, `goals`, `state.stats`, etc.). On first provision, vitals default from `system_math`; techniques/goals start empty until you edit them.
+- **One persona per world** — a campaign has a single player slot. Add via Studio → World → **Your persona in this world**; remove before swapping to another library persona.
+- **Studio save (split-save):** editing a persona in **world context** writes mind → library, mechanics → world patch. **Global Template** context edits the library card only (mechanics stripped on save).
+- Edit mechanics in **CharacterEditor** (pencil on the persona row) with **Editing context** set to that world, or Home → **Set up character** before deploy.
+- At play init, `user_character` and `persona_id` both set to the persona id = persona-first mode. Optional **borrow world character mechanics** overlays persona mind onto a cast NPC shell (conjoin).
+- **API:** `POST /api/studio/persona/provision`, `GET /api/studio/world/{world_id}/persona-instances`.
 
 ---
 
@@ -637,6 +666,14 @@ Explicit **Deployment / Setup toggles** (`systems.inventory`, `systems.technique
 ---
 
 ## 13. Checklists
+
+### Before publishing a persona (per world)
+
+- [ ] Persona card in library (`type: "persona"`) with voice fields complete
+- [ ] Provisioned in target world (**Your persona in this world**)
+- [ ] Mechanics set in CharacterEditor (world context): vitals, techniques, inventory, goals
+- [ ] Technique/item IDs exist in library and world link lists
+- [ ] Only one persona in that world (remove old slot before swapping)
 
 ### Before publishing a character
 

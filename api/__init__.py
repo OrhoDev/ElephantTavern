@@ -373,6 +373,7 @@ class InitRequest(BaseModel):
     characters: list[str]
     user_character: str
     scene: str
+    starting_scenario: Optional[str] = None
     session_label: Optional[str] = None
     token_economy_preset: Optional[str] = None
     rp_style: Optional[str] = "balanced"
@@ -580,6 +581,11 @@ class StudioWorldSchemaBody(BaseModel):
     character_schema: List[Dict[str, Any]] = []
 
 
+class StudioWorldPlayerTemplateBody(BaseModel):
+    world_id: str
+    player_template: Dict[str, Any] = {}
+
+
 class StudioWorldTechniquesBody(BaseModel):
     world_id: str
     techniques: Dict[str, Any] = {}
@@ -627,6 +633,12 @@ class StudioCharacterSaveBody(BaseModel):
     character: Dict[str, Any]
     persist_semantic: bool = True
     is_override: bool = False
+
+
+class StudioPersonaProvisionBody(BaseModel):
+    world_id: str
+    persona_id: str
+
 
 class StudioCharacterUnlinkBody(BaseModel):
     world_id: str
@@ -785,9 +797,7 @@ def _sanitize_turn_log_for_persistence(turn_log: list[Dict[str, Any]]) -> list[D
     for entry in turn_log or []:
         if not isinstance(entry, dict):
             continue
-        clean = copy.deepcopy(entry)
-        clean.pop("_runtime", None)
-        sanitized.append(clean)
+        sanitized.append(copy.deepcopy(entry))
     return sanitized
 
 
@@ -1080,10 +1090,12 @@ def init_game(req: InitRequest):
             raise HTTPException(status_code=404, detail=f"Persona '{req.persona_id}' not found")
 
     if req.persona_id and persona_found and not standalone_mode and not is_character_dm:
+        from engine.player_instance import hydrate_persona_instance_in_state
         from engine.studio.library_manager import provision_persona_world_instance
 
         try:
             provision_persona_world_instance(target_world, str(req.persona_id))
+            hydrate_persona_instance_in_state(state, target_world, str(req.persona_id))
         except (ValueError, FileNotFoundError) as ex:
             raise HTTPException(status_code=400, detail=str(ex)) from ex
 
@@ -1112,7 +1124,25 @@ def init_game(req: InitRequest):
         active_chars=active_chars,
         user_character_id=req.user_character,
         persona_character=(persona_found or {}).get("character"),
+        persona_id=str(req.persona_id or ""),
     )
+    if (
+        not is_character_dm
+        and not standalone_mode
+        and persona_found
+        and str(req.persona_id or "").strip()
+        and str(req.persona_id or "").strip().lower()
+        != str(req.user_character or "").strip().lower()
+    ):
+        from api.init_runtime import conjoin_player_persona_on_roster
+
+        conjoin_player_persona_on_roster(
+            state,
+            active_chars,
+            user_character_id=str(req.user_character or ""),
+            persona_character=(persona_found or {}).get("character") or {},
+            persona_id=str(req.persona_id or ""),
+        )
     if not any(
         str((c or {}).get("character_id") or (c or {}).get("char_key") or (c or {}).get("name") or "").strip().lower()
         == str(req.user_character or "").strip().lower()
@@ -1149,10 +1179,10 @@ def init_game(req: InitRequest):
 
     systems = dict(req.systems or {})
     if is_character_dm:
-        systems.setdefault("inventory", False)
-        systems.setdefault("techniques", False)
+        systems.setdefault("inventory", True)
+        systems.setdefault("techniques", True)
         systems.setdefault("npc_intent", True)
-        systems.setdefault("rules_validation", False)
+        systems.setdefault("rules_validation", True)
         systems.setdefault("analyst", True)
         systems.setdefault("memory", True)
         systems.setdefault("referenced_entities", False)
@@ -1186,6 +1216,7 @@ def init_game(req: InitRequest):
         characters=active_chars,
         user_character=req.user_character,
         scene=req.scene,
+        starting_scenario=str(req.starting_scenario or "").strip(),
         mode=req.mode,
         token_economy_preset=req.token_economy_preset,
         rp_style=rp_style,
@@ -1288,7 +1319,13 @@ def init_game(req: InitRequest):
         ctx["persona_only_mode"] = True
     GAME_SESSION["turn_log"] = []
     GAME_SESSION["session_id"] = None
-    GAME_SESSION["session_label"] = req.session_label or None
+    GAME_SESSION["session_label"] = _default_session_label_for_init(
+        req,
+        active_chars,
+        is_character_dm=is_character_dm,
+        target_seed=target_seed if is_character_dm else None,
+        target_char_id=target_char_id,
+    )
     GAME_SESSION["latest_turn_runtime"] = None
     _sync_ui_prefs_into_context()
     try:
@@ -2336,6 +2373,7 @@ def _launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot:
                 context_snapshot,
                 _routed_ask_fn,
                 persist_changes=not run_sandbox_only,
+                intent_plan=str(deferred_payload.get("intent_plan") or ""),
             )
             agenda_out = []
             sandbox_out = None
@@ -2779,6 +2817,7 @@ def load_game(req: LoadRequest):
         characters=ctx_data.get("characters", []),
         user_character=ctx_data.get("user_character", ""),
         scene=ctx_data.get("scene", ""),
+        starting_scenario=str(ctx_data.get("starting_scenario") or "").strip(),
         mode=ctx_data.get("mode", "api"),
         token_economy_preset=None,
         rp_style=ctx_data.get("rp_style", "balanced"),
@@ -2835,9 +2874,12 @@ def load_game(req: LoadRequest):
     if is_dm:
         context["memory_isolated"] = True
         _dm_systems = context.setdefault("systems", {})
-        # Older Character DM sessions defaulted npc_intent off; re-enable planning loop.
+        # Older Character DM sessions defaulted mechanics off; re-enable planning + combat loops.
         if _dm_systems.get("npc_intent") is False:
             _dm_systems["npc_intent"] = True
+        for _key in ("inventory", "techniques", "rules_validation"):
+            if _dm_systems.get(_key) is False:
+                _dm_systems[_key] = True
         _dm_systems.setdefault("analyst", True)
         _dm_systems.setdefault("memory", True)
     if "persona_id" in ctx_data:
@@ -2856,12 +2898,38 @@ def load_game(req: LoadRequest):
             persona_seed = (find_persona_by_id(persona_id_saved) or {}).get("character")
         except Exception:
             persona_seed = None
+    if (
+        not is_dm
+        and not context.get("standalone")
+        and persona_id_saved
+    ):
+        from engine.player_instance import hydrate_persona_instance_in_state
+
+        hydrate_persona_instance_in_state(state, wn, persona_id_saved)
+
     _ensure_runtime_user_character(
         state=state,
         active_chars=context["characters"],
         user_character_id=context.get("user_character") or "",
         persona_character=persona_seed,
+        persona_id=persona_id_saved,
     )
+    if (
+        not is_dm
+        and not context.get("standalone")
+        and persona_seed
+        and persona_id_saved
+        and str(context.get("user_character") or "").strip().lower() != persona_id_saved.lower()
+    ):
+        from api.init_runtime import conjoin_player_persona_on_roster
+
+        conjoin_player_persona_on_roster(
+            state,
+            context["characters"],
+            user_character_id=str(context.get("user_character") or ""),
+            persona_character=persona_seed,
+            persona_id=persona_id_saved,
+        )
 
     mem_sid = str((ctx_data or {}).get("memory_session_id") or "").strip()
     if not mem_sid:
@@ -2982,9 +3050,11 @@ def _merge_snapshot_into_context(live: Dict[str, Any], snap: Optional[Dict[str, 
         "source_world_id",
         "sandbox_world_id",
         "memory_session_id",
+        "memory_event_id",
         "memory_migrated",
         "memory_router_tier",
         "memory_embeddings_enabled",
+        "nce_active",
         "session_prefs",
         "rp_style",
         "use_inventory",
@@ -3410,6 +3480,34 @@ def studio_list_personas():
 
     ensure_standalone_world()
     return list_personas()
+
+
+@app.post("/api/studio/persona/provision")
+def studio_provision_persona_instance(body: StudioPersonaProvisionBody):
+    from engine.studio.library_manager import provision_persona_world_instance
+    from engine.studio.world_authoring import world_exists
+
+    wid = body.world_id.strip().lower()
+    pid = body.persona_id.strip()
+    if not world_exists(wid):
+        raise HTTPException(status_code=404, detail=f"World '{wid}' not found")
+    try:
+        return provision_persona_world_instance(wid, pid)
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex)) from ex
+    except FileNotFoundError as ex:
+        raise HTTPException(status_code=404, detail=str(ex)) from ex
+
+
+@app.get("/api/studio/world/{world_id}/persona-instances")
+def studio_list_persona_instances(world_id: str):
+    from engine.player_instance import list_persona_instances_for_world
+    from engine.studio.world_authoring import world_exists
+
+    wid = (world_id or "").strip().lower()
+    if not world_exists(wid):
+        raise HTTPException(status_code=404, detail=f"World '{wid}' not found")
+    return {"world_id": wid, "instances": list_persona_instances_for_world(wid)}
 
 
 @app.get("/api/studio/character")
@@ -3872,6 +3970,21 @@ def studio_world_settings(body: StudioWorldSettingsBody):
             if key in body.nce:
                 nce[key] = body.nce[key]
         cfg["nce"] = nce
+    save_config(w, cfg)
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "ok", "config": cfg}
+
+
+@app.post("/api/studio/world/player-template")
+def studio_world_player_template(body: StudioWorldPlayerTemplateBody):
+    from engine.studio.world_authoring import load_config, mark_studio_dirty_if_active, save_config, world_exists
+
+    w = body.world_id.strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    cfg = load_config(w)
+    tpl = body.player_template if isinstance(body.player_template, dict) else {}
+    cfg["player_template"] = tpl
     save_config(w, cfg)
     mark_studio_dirty_if_active(GAME_SESSION, w)
     return {"status": "ok", "config": cfg}

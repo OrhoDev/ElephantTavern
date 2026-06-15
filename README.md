@@ -16,7 +16,7 @@ ElephantTavern is a self-hosted AI roleplay **simulation engine** - not a SillyT
 | Techniques | BM25 retrieval + permissions | Mention in bio |
 | Studio | Worlds, links, rules | Card-focused |
 
-**Honest limitations (June 2026):** Ollama ignores routed model names; episodic event logging has a session-id bug; slash commands may 500 (preflight bug); turn streaming is API-only; ~500 lines of duplicate routes in `api/__init__.py`. See `AUDIT_REPORT.md`.
+**Known limitations (June 2026):** rewind/branch require per-turn `_runtime` checkpoints in saved turn logs (now persisted); very old saves without runtime blobs cannot rewind lore activation state. See `docs/TECHNICAL_GUIDE.md` for architecture detail.
 
 ---
 
@@ -54,17 +54,20 @@ npm start
 
 ## Documentation
 
+**New here?** Read in this order:
+
+1. [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — install, play, Studio, slash commands  
+2. [docs/CREATE_WORLD_GUIDE.md](docs/CREATE_WORLD_GUIDE.md) — build a world step-by-step (if authoring)  
+3. [docs/AUTHORING_GUIDE.md](docs/AUTHORING_GUIDE.md) — quality tips for lore and characters  
+
 | Doc | Audience |
 |-----|----------|
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Players and authors |
-| [docs/CREATE_WORLD_GUIDE.md](docs/CREATE_WORLD_GUIDE.md) | Build a world from scratch (step-by-step) |
+| [docs/CREATE_WORLD_GUIDE.md](docs/CREATE_WORLD_GUIDE.md) | First world from scratch |
 | [docs/AUTHORING_GUIDE.md](docs/AUTHORING_GUIDE.md) | World/character quality |
-| [docs/TECHNICAL_GUIDE.md](docs/TECHNICAL_GUIDE.md) | Debugging and extension |
 | [docs/DATA_GUIDE.md](docs/DATA_GUIDE.md) | On-disk formats (field reference) |
-| [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md) | Architecture map (§27 partially stale) |
-| [AUDIT_REPORT.md](AUDIT_REPORT.md) | June 2026 audit |
-| [BUG_REPORT.md](BUG_REPORT.md) | Tracked bugs |
-| [REMEDIATION_PLAN.md](REMEDIATION_PLAN.md) | Fix order |
+| [docs/TECHNICAL_GUIDE.md](docs/TECHNICAL_GUIDE.md) | Debugging and extension |
+| [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md) | Full architecture map |
 
 ---
 
@@ -76,12 +79,8 @@ npm start
 
 ## Known limitations
 
-- Ollama hardcodes `qwen2.5:7b` (Settings ignored)
-- Memory event log skipped for non-numeric session ids
-- Historical turn edit may patch wrong turn
-- Analyst revert broken in Vite dev (relative URL)
-- NCE activation not fully persistent across reload
-- No multi-user auth (local single-player)
+- Very old saves may lack per-turn `_runtime` checkpoints → rewind/branch cannot restore lore activation state on those sessions
+- No multi-user auth (local single-player tool)
 
 ---
 

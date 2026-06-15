@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import GhostButton from './GhostButton';
 
 export default function EntityCombobox({ apiBase, endpoint, placeholder, onSelect, onCreatenew, upwards }) {
-    const base = apiBase.replace(/\/$/, '');
+    const base = String(apiBase || '').replace(/\/$/, '');
     const [query, setQuery] = useState('');
     const [options, setOptions] = useState([]);
     const [open, setOpen] = useState(false);

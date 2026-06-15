@@ -71,7 +71,7 @@ export function factsAsTriples(facts) {
         if (f.kind === 'condition') {
             return { id: f.id, subj: 'Entity', pred: 'status', obj: f.label };
         }
-        return { id: f.id, subj: f.tag || 'Fact', pred: '·', obj: f.label };
+        return { id: f.id, subj: f.tag || 'Fact', pred: '—', obj: f.label };
     });
 }
 

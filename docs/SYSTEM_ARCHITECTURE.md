@@ -1,8 +1,8 @@
-﻿# ElephantTavern - Full System Architecture
+# ElephantTavern - Full System Architecture
 
 This document is the authoritative technical reference for how ElephantTavern turns a player message into narration, state updates, and persisted session data. It covers prompt injection, retrieval lanes (NCE, RAG, memory), the turn pipeline, model routing, budgeting, Character DM mode, and what is **fully wired today** versus **implemented but not yet connected**.
 
-For a shorter, older map see `docs/CHAT_SYSTEM_DEEP_DIVE.md` (partially outdated paths).
+For a shorter debugging-oriented map see [TECHNICAL_GUIDE.md](./TECHNICAL_GUIDE.md).
 
 ---
 
@@ -137,10 +137,12 @@ Created on `/api/init`. Key fields:
 ### World play
 
 1. Load `StateManager(world_name=...)`.
-2. Resolve PC + NPC tokens from `characters[]` into `active_chars`.
-3. `create_context(...)` with full `systems` defaults (mechanics on).
-4. Optional `persona_id` → semantic bootstrap into memory.
-5. Optional `world.json` `intro_message` → bootstrap turn 0 panel.
+2. Optional `persona_id` → `provision_persona_world_instance` (empty mechanics patch + vitals from `system_math`) + hydrate roster.
+3. Resolve player + NPC tokens from `characters[]` into `active_chars`.
+4. **Persona-first** (`user_character == persona_id`): merged library mind + world patch mechanics; no conjoin.
+5. **Legacy conjoin** (`user_character` = world cast id, `persona_id` different): overlay persona mind onto NPC shell via `conjoin_persona_and_character`.
+6. `create_context(...)` with full `systems` defaults (mechanics on); persona semantic bootstrap into memory when `persona_id` set.
+7. Optional `world.json` `intro_message` → bootstrap turn 0 panel.
 
 ### Character DM
 
@@ -148,7 +150,7 @@ Created on `/api/init`. Key fields:
 2. Runtime world becomes sandbox id (not source world).
 3. Target NPC injected into roster; player is persona or `you` + `user_character_label`.
 4. **Requires** a real player name (`user_character_label` or persona name).
-5. Default `systems`: inventory/techniques/rules_validation **off**; npc_intent, analyst + memory **on**.
+5. Default `systems`: inventory/techniques/rules_validation **on** (same as world play unless deploy toggles off); npc_intent, analyst + memory **on**; referenced_entities **off**.
 6. `memory_isolated = True` - blocks shared-world DB pollution (see §21).
 7. `first_message` from character card → bootstrap opening panel; `{{user}}`/`{{char}}` expanded at init.
 
@@ -161,7 +163,7 @@ If world intro or character `first_message` exists, API returns `bootstrap_turn`
 ## 5. Turn pipeline
 
 **Class:** `TurnPipeline` in `engine/pipeline/__init__.py`  
-**Entry:** `POST /api/turn` → `TurnPipeline.run()` (non-streaming today)
+**Entry:** `POST /api/turn` → `TurnPipeline.run()` (optional `stream: true` → NDJSON; consumed by `useChatState.jsx`)
 
 ### Stage order
 
@@ -198,7 +200,7 @@ If referee returns `INVALID_RULE`, pipeline sets `rule_violation` and returns a 
 
 ### Post-turn
 
-- Parse `<narration>`, `<world_update>`, `<scene_update>`, `<music_mood>`, `[SYS_COMMAND:...]`
+- Parse `<narration>`, `<scene_update>`, `<music_mood>`, `[SYS_COMMAND:...]` (legacy `<world_update>` is **not** parsed post-turn; old UI may still display historical `turn.world_update` panels)
 - Build UI `panels` (user_action, dialogue lines, narration paragraphs)
 - Append to `history`; increment `turn_count` (done in narration stage)
 - Analyst + `log_event` + background embedding thread
@@ -241,7 +243,7 @@ For each task, ordered assignments (provider + model + temperature + max_tokens)
 
 **Known provider quirks:**
 
-- `engine_local.py` (Ollama) **ignores** routed `model` in payload - hardcodes `qwen2.5:7b` in `/api/generate`.
+- `engine_local.py` (Ollama) uses routed `model` from `llm_router` (default `llama3.1:8b` if unset).
 - OpenAI adapter has no streaming implementation.
 - Legacy `get_engine(context)` returns `engine_groq.ask` but pipeline uses `llm_ask` router, not `tc.ask`.
 
@@ -295,10 +297,9 @@ Turn **diagnostics** include `systems`, `llm_stages`, per-stage skip reasons, an
 
 **Dramatic protocol** when:
 
-- `chat_mode == "character_dm"`, OR
 - `systems.techniques == False` AND `systems.inventory == False`
 
-Dramatic = kinetic prose without stat crunch; social = interpersonal; combat = full mechanics voice.
+(Character DM uses **combat** protocol by default with current init defaults unless both systems are disabled.)
 
 ### Dialogue bank state
 
@@ -317,14 +318,16 @@ Dramatic = kinetic prose without stat crunch; social = interpersonal; combat = f
 <kernel_logic>           - LAWS 1–6; {user_character} replaced
 + <protocol>             - combat | dramatic | social (one block)
 + <style_constraints>    - register, contrast rules, dialogue markup
-+ <output_contract>      - XML schema for <analysis> + <narration>
++ <output_contract>      - XML schema for <narration> only
 ```
 
 ### Kernel laws (summary)
 
 - **LAW_1:** Player boundary - do not invent PC speech/actions; only NPCs + world react.
 - **LAW_2:** Terminal resolution - actions reach physical conclusion.
-- **LAW_3:** State sync - `[SYS_COMMAND]` lines after narration for HP/CE deltas.
+- **LAW_3:** Terminal resolution - actions reach physical conclusion this tick.
+- **LAW_5:** Output only `<narration>` — no analysis blocks or `[SYS_COMMAND]` in narrator contract.
+- **Vitals:** Post-turn analyst `vitals_delta` (`impact_severity` tiers) is primary; `[SYS_COMMAND]` parser remains a silent fallback (analyst wins on dedup).
 - **LAW_4:** Dialogue integrity - `Name: "Dialogue"`.
 - **LAW_5:** Gear lock - props from Inventory/Appearance only.
 - **LAW_6:** Markup - `"..."` = dialogue; `*...*` = non-dialogue.
@@ -579,12 +582,10 @@ FTS index is **rebuilt in RAM** on load (not persisted).
 | Consumer | Wired? |
 |----------|--------|
 | Referee `<world_rules>` JSON | **Yes** |
-| Narrator `[1] STATIC WORLD STATE` | **No** - uses flat `_baseline_world_rules_text()` |
+| Narrator `[1] STATIC WORLD STATE` | **Yes** when NCE `world_block` present; else baseline `world.json` rules |
 | `<immediate_lore>` | **Yes** - injected from NCE `immediate_block` |
-| `nce_active` session persistence | **No** - not written back in pipeline |
-| `diagnostics["nce"]` | Populated if wired; `_last_nce_debug` not set in `build_prompt` today |
-
-**Intended narrator wiring:** `world_block` → static world section; `immediate_block` → `<immediate_lore>`; persist `next_active` on session metadata.
+| `nce_active` session persistence | **Yes** - `context_json` + per-turn `_runtime` in `turn_log_json` |
+| `diagnostics["nce"]` | Populated via `_last_nce_debug` in `build_prompt` |
 
 ---
 
@@ -851,9 +852,12 @@ Studio **Library Rules** UI writes these scopes.
 
 1. **Classifier** (`run_classifier`) - `state_relevant` boolean + confidence  
    - Uses `ask_fn` → routed as **`analyst`** task (not `classifier` task)
-2. **Extractor** (`run_extractor`) - JSON `changes[]`: `attribute` | `relation` | `milestone`
-3. **Validator** (`run_validator`) - per-item confidence check (skipped in DM firewall / high conf)
-4. **Commit** - `bulk_set_attributes`, `bulk_set_relations`, `log_event`
+2. **Extractor** (`run_extractor`) - JSON `changes[]`: `vitals_delta` | `attribute` | `relation` | `milestone`  
+   - Dual-input: user action + intent plan + narrator prose  
+   - `vitals_delta` uses `impact_severity` tiers → Python `apply_vitals_delta()` (in-memory stats)
+3. **Validator** (`run_validator`) - per-item confidence check (skipped in DM firewall / high conf / vitals)
+4. **Commit** - `apply_vitals_delta`, `bulk_set_attributes`, `bulk_set_relations`, `log_event`  
+   - Post-turn: analyst vitals run before ghost `[SYS_COMMAND]` fallback (`vitals_applied` dedup)
 
 ### Confidence tiers (`get_confidence_tier`)
 
@@ -927,27 +931,26 @@ Stored as `task='budget'` in SQLite. Applied by `apply_token_budget()`:
 |---------|---------------------|
 | `chat_mode` | `"character_dm"` |
 | `memory_isolated` | `True` |
-| `systems.inventory` | `False` |
-| `systems.techniques` | `False` |
+| `systems.inventory` | `True` |
+| `systems.techniques` | `True` |
 | `systems.npc_intent` | `True` |
-| `systems.rules_validation` | `False` |
+| `systems.rules_validation` | `True` |
 | `systems.analyst` | `True` |
 | `systems.memory` | `True` |
+| `systems.referenced_entities` | `False` |
 
 ### Effects of `memory_isolated=True`
 
 - `push_state_to_db` skipped in sync math
 - `_build_deterministic_state_block` returns isolation message
 - `_build_active_relations_block` skipped
-- Analyst DB persistence skipped; Character DM runs analyst in sandbox-only extraction mode
-- `log_event` + embeddings skipped
-- Episodic `<memory_context>` stays sparse
-
-**Note:** Analyst defaults to on in `systems`, but isolation prevents it from running - analyst off in practice for Character DM.
+- Shared-world episodic `log_event` + embeddings skipped
+- **Analyst still runs** in sandbox-only mode (`run_sandbox_only_analyst`) — extracts/promotes lore inside the DM sandbox without polluting the source world's memory graph
+- Episodic `<memory_context>` from shared sessions stays sparse in DM
 
 ### Protocol
 
-`_use_dramatic_protocol` → **dramatic** kernel (kinetic prose, no stat crunch).
+Uses **combat** kernel by default (mechanics on). **Dramatic** only if deploy disables both `techniques` and `inventory`.
 
 ### Player identity
 
@@ -969,17 +972,18 @@ Opening message renders as mixed prose (`RegularTurn.jsx` `kind: 'opening'`) - n
 |------|---------|
 | `config.json` | World metadata, `nce`, `rag`, `dialogue_bank`, `system_runtime` |
 | `world.json` | World rules strings, `sections`, `intro_message` |
-| `characters.json` | World cast overrides |
-| `techniques.json` | Technique definitions |
-| `items.json` | Item catalog |
+| `characters/<id>.json` | Per-cast entry: stub, `_patch`, override, or persona instance |
+| `techniques.json` | Technique definitions / patches |
+| `items.json` | Item catalog / patches |
 | `examples.json` | Tier few-shot narration examples |
 | `dialogue_exchanges.jsonl` | Ensemble bank |
 | `nce_index.json` | Compiled NCE cache |
 | `lorebooks/*.json` | ST-style lore entries |
+| `characters.json` | **Legacy** monolith (migrated to per-file on first Studio/API load) |
 
 ### Global library (`library/`)
 
-`characters.json`, `techniques.json`, `items.json`, portraits - shared across worlds.
+`characters/<id>.json`, `techniques.json`, `items.json`, portraits — shared across worlds. Legacy `characters.json` monolith auto-migrates to per-file layout.
 
 ### SQLite (`saves/engine.db`)
 
@@ -1055,7 +1059,7 @@ Each turn populates `diagnostics` in API response:
 
 ## 27. Known gaps and wiring status
 
-Honest status as of this document:
+Honest status as of June 2026:
 
 | Feature | Implementation | Narrator prompt |
 |---------|----------------|-----------------|
@@ -1063,26 +1067,24 @@ Honest status as of this document:
 | Episodic memory retrieval | Complete | **Wired** → `<memory_context>` |
 | Dialogue bank | Complete | **Wired** → `<ensemble_examples>` |
 | Baseline world.json rules | Complete | **Wired** → `[1] STATIC WORLD STATE` |
-| NCE `run_turn` | Complete | **Wired** (referee + narrator static/immediate blocks) |
-| NCE `immediate_block` | Complete | **Stub** `<immediate_lore>` |
-| NCE `nce_active` decay | Complete | **Not persisted** between turns |
-| Waterfall `allocate()` | Complete | **Not called** |
-| `<recall_context>` | Hook exists | **Empty** |
-| `_session_atmosphere_block` | Implemented | **Not called** in build_prompt |
-| `_narration_length_hint` | Implemented | **Not called** |
-| `classifier` / `summarizer` tasks | Config only | Analyst uses `analyst` route |
-| HybridRetriever world_rule | Legacy | Dead branch in build_prompt |
-| Character DM lore promotion | Implemented | **Wired** via sandbox-only analyst mode |
-| Ollama routed model | Config says llama* | **Hardcoded qwen2.5:7b** in engine_local |
-| `/api/turn` streaming | Router supports | **Not exposed** |
+| NCE `run_turn` | Complete | **Wired** (referee + narrator blocks) |
+| NCE `immediate_block` | Complete | **Wired** → `<immediate_lore>` |
+| NCE `world_block` | Complete | **Wired** into static world section when present |
+| NCE `nce_active` decay | Complete | **Persisted** in session context + turn runtime |
+| Waterfall `allocate()` | Complete | **Called** in `build_prompt` |
+| `<recall_context>` | Complete | **Filled** when session FTS recall hits |
+| `classifier` / `summarizer` tasks | Config only | Analyst uses `analyst` route; classifier inside analyst |
+| Character DM lore promotion | Complete | **Wired** via sandbox-only analyst |
+| Ollama routed model | Complete | Uses `kwargs["model"]` from router (default `llama3.1:8b`) |
+| `/api/turn` streaming | Complete | **Exposed**; frontend consumes NDJSON when enabled |
+| Post-turn `<world_update>` parser | Removed | Legacy UI may show old turn panels |
+| `player_template` provisioning | Removed | Persona vitals from `system_math`; mechanics edited per instance |
 
-### Recommended integration order (for future work)
+### Remaining gaps
 
-1. Wire `StateManager.run_lore_context()` into `build_prompt` → `[1]` + `<immediate_lore>`; persist `nce_active` on session.
-2. Invoke `prompt_budget.allocate()` to enforce total cap and NCE/memory split.
-3. Optional: tune sandbox-only analyst confidence thresholds if promotions feel too conservative or too noisy.
-4. Connect `_session_atmosphere_block` and `_narration_length_hint` when session prefs set.
-5. Fix Ollama adapter to respect routed `model` name.
+- Saves created before June 2026 may lack `_runtime` in turn log → rewind cannot restore per-turn lore activation on those sessions
+
+Narrator slim-down (`world_update` removal, analyst vitals as primary path) is described in §5 (turn pipeline) and §20 (analyst pipeline).
 
 ---
 
@@ -1090,7 +1092,7 @@ Honest status as of this document:
 
 | Lane | Name | Index | Query inputs | Gating | Prompt tag |
 |------|------|-------|--------------|--------|------------|
-| A | NCE lore | FTS5 + graph | history, scene, user, NPC decisions | keyword activation, inclusion groups | Referee `<world_rules>`; narrator **pending** |
+| A | NCE lore | FTS5 + graph | history, scene, user, NPC decisions | keyword activation, inclusion groups | Referee `<world_rules>`; narrator `world_block` + `<immediate_lore>` |
 | M | Techniques | FTS5 | user + scene + NPC decisions | PC allowed techniques | `<logic_constraints>` |
 | B | Episodic memory | FTS5 + vectors | user input only | session id | `<memory_context>` |
 | - | Baseline world | none | n/a | n/a | `[1] STATIC WORLD STATE` |
@@ -1120,13 +1122,14 @@ flowchart TD
         J --> L[sync_state_to_db]
         K --> L
         L --> M[build_prompt + LLM narrator]
-        M --> N[Parse narration + SYS_COMMANDs]
+        M --> N[Parse narration strip commands]
         N --> O{Skip analyst?}
-        O -->|no| P[LLM analyst pipeline]
+        O -->|no| P[LLM analyst vitals_delta]
         O -->|yes| Q[Skip]
-        P --> R[log_event + embed]
-        Q --> S[Panels + history]
-        R --> S
+        P --> P2[Ghost SYS_COMMAND fallback deduped]
+        Q --> P2
+        P2 --> R[log_event + embed]
+        R --> S[Panels + history]
     end
 ```
 

@@ -89,11 +89,54 @@ def test_create_context_nce_active_default():
     assert ctx.get("nce_active") == []
 
 
-def test_nce_active_restores_from_saved_context():
-    """Mirrors load_game restore path for nce_active (S1-1)."""
+def test_nce_active_save_load_roundtrip(tmp_path, monkeypatch):
+    """nce_active survives save_session → load_session context_json."""
+    from engine.context import create_context, save_session, load_session
+
+    monkeypatch.setattr("engine.session_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.session_store._schema_ready", False)
+
     state = _StubState()
     ctx = create_context(state, user_character="Player", scene="Forest edge")
-    saved = {"nce_active": [{"chunk_id": "oath#0"}, {"chunk_id": "glade#2"}]}
-    if isinstance(saved.get("nce_active"), list):
-        ctx["nce_active"] = list(saved.get("nce_active") or [])
-    assert ctx["nce_active"] == saved["nce_active"]
+    ctx["nce_active"] = [{"chunk_id": "oath#0"}, {"chunk_id": "glade#2"}]
+    ctx["memory_event_id"] = 4242
+
+    sid = save_session(ctx, session_id="testworld_scene_1", label="Test")
+    loaded = load_session(sid)
+    assert loaded is not None
+    restored = (loaded.get("context") or {}).get("nce_active")
+    assert restored == [{"chunk_id": "oath#0"}, {"chunk_id": "glade#2"}]
+    assert (loaded.get("context") or {}).get("memory_event_id") == 4242
+
+
+def test_rewind_restores_nce_active_from_runtime():
+    """Timeline merge uses per-turn runtime snapshot including nce_active."""
+    import api as api_mod
+
+    live = {
+        "scene": "Glade",
+        "nce_active": [{"chunk_id": "new#9"}],
+        "memory_session_id": "sess",
+        "characters": [],
+        "history": [],
+    }
+    snap = {
+        "scene": "Glade",
+        "nce_active": [{"chunk_id": "oath#0"}],
+        "characters": [],
+        "turn_count": 2,
+    }
+    merged = api_mod._merge_snapshot_into_context(live, snap, truncated=[])
+    assert merged["nce_active"] == [{"chunk_id": "oath#0"}]
+
+
+def test_truncate_turn_log_keeps_runtime():
+    log = [
+        {"turn": 1, "_runtime": {"draft_contexts": [{"nce_active": []}]}},
+        {"turn": 2},
+    ]
+    from engine.timeline_ops import truncate_turn_log
+
+    out = truncate_turn_log(log, 2)
+    assert len(out) == 2
+    assert "_runtime" in out[0]

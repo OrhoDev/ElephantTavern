@@ -167,6 +167,7 @@ async def ask_stream(
         "temperature": temp,
         "max_tokens": mt,
         "stream": True,
+        "stream_options": {"include_usage": True},
     }
     if top_p is not None:
         try: payload["top_p"] = float(top_p)
@@ -203,6 +204,9 @@ async def ask_stream(
         def _iter_lines():
             return response.iter_lines()
             
+        from engine.llm_router import set_last_stream_usage
+
+        last_p, last_c = 0, 0
         for line in response.iter_lines():
             if line:
                 decoded = line.decode('utf-8')
@@ -212,12 +216,18 @@ async def ask_stream(
                         break
                     try:
                         data = json.loads(data_str)
+                        usage = data.get("usage") or {}
+                        if usage:
+                            last_p = int(usage.get("prompt_tokens") or last_p)
+                            last_c = int(usage.get("completion_tokens") or last_c)
                         chunk = data["choices"][0]["delta"].get("content", "")
                         if chunk:
                             yield chunk
                     except json.JSONDecodeError:
                         pass
             await asyncio.sleep(0) # yield control to event loop
+        if last_p or last_c:
+            set_last_stream_usage(last_p, last_c)
     except Exception as e:
         yield f"\n[Stream Error: {e}]"
 

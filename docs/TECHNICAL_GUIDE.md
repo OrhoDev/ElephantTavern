@@ -1,6 +1,6 @@
 ﻿# ElephantTavern - Technical Systems Guide
 
-Deep reference for debugging and extending ElephantTavern. **Code is truth** - June 2026 audit.
+Deep reference for debugging and extending ElephantTavern. **Code is truth.**
 
 ---
 
@@ -99,7 +99,7 @@ Applied via `apply_token_budget` before assembly - trims history, RAG, dialogue,
 - Router: `engine/llm_router.py` - `ask_sync`, fallback chain, provider probe.
 - Tasks: classifier, analyst, referee, intent, narrator, architect, summarizer, embedder.
 - **Classifier/summarizer Settings rows:** classifier runs inside analyst; summarizer unused.
-- **Ollama bug:** `engine_local.py` hardcodes `qwen2.5:7b`.
+- **Ollama:** `engine_local.py` uses the routed `model` from Settings (fallback `llama3.1:8b`).
 
 ### Embeddings (`engine/embedding.py`)
 Global Settings + per-world `rag.*`. Providers: auto, openai, gemini, ollama.
@@ -117,7 +117,7 @@ Entities, attributes, relations, events, rules, vectors (`sqlite-vec`). Append/s
 ### Analyst pipeline (`engine/analyst.py`)
 Classifier → extractor → validator → commit. Revert via `/api/memory/analyst/revert`.
 
-> **Bug:** `log_event` requires integer session id; `memory_session_id` is UUID/slug → events skipped.
+Episodic rows use stable integer `memory_event_id` (CRC32 of `memory_session_id` when slug/UUID) via `resolve_memory_event_id()`.
 
 ---
 
@@ -130,34 +130,46 @@ Tier heuristic in `build_prompt` - combat vs downtime affects dialogue bank stat
 ## 8. Character DM mode
 
 - `engine/dm_sandbox.py` provisions `worlds/dm_<hash>/`.
-- API sets `memory_isolated=True` on init (`api/__init__.py:1387`).
-- Analyst sandbox-only mode for lore promotion.
+- API sets `memory_isolated=True` on init.
+- Default `systems`: inventory, techniques, rules_validation **on** (deploy can disable).
+- Analyst **sandbox-only** mode for lore promotion (runs; does not write to shared world memory).
 - `{{user}}`/`{{char}}` expanded at bootstrap (`authoring.py`), not each turn.
 
 ---
 
-## 9. NCE
+## 9. Persona world instances
+
+- **Provision:** `POST /api/studio/persona/provision` → `worlds/<w>/characters/<persona_id>.json` with `_link` + `_patch`.
+- **List:** `GET /api/studio/world/{world_id}/persona-instances`.
+- **Save (split):** `POST /api/studio/character/save` with world context + `type: persona` → mind → library, mechanics → patch (`library_manager.save_studio_character`).
+- **One persona per world** enforced at provision.
+- **Studio UI:** World → **Your persona in this world** → CharacterEditor with **EditingContextSelect** (no separate instance editor).
+- **Legacy:** `POST /api/studio/world/player-template` writes `config.player_template` but provisioning no longer reads it.
+
+---
+
+## 10. NCE
 
 - Source: `world.json` sections.
 - Compile: Studio → `nce_index.json`.
 - Runtime: `NceEngine.run_turn` - activation, decay, graph expansion.
-- **`nce_active`:** updated in context each turn; **not reliably persisted** across save/load.
+- **`nce_active`:** updated in context each turn; persisted in `context_json` on save/load. Rewind/branch restore from per-turn `_runtime` snapshots (also persisted in `turn_log_json`).
 
 ---
 
-## 10. Hard rules and referee
+## 11. Hard rules and referee
 
 `engine/hard_rules.py` - compose prompt, parse VALID / INVALID_RULE / CAUTION.
 
 ---
 
-## 11. Token economy and budgeting
+## 12. Token economy and budgeting
 
 Presets: Off / Moderate / Aggressive. `apply_token_budget()` trims fields. Waterfall caps technique/NCE/memory/dialogue shares when `allocate()` succeeds.
 
 ---
 
-## 12. Session initialization
+## 13. Session initialization
 
 ### World play
 `POST /api/init` → StateManager bootstrap → context dict → optional bootstrap turn.
@@ -166,11 +178,14 @@ Presets: Off / Moderate / Aggressive. `apply_token_budget()` trims fields. Water
 Sandbox world + target character fork + `memory_isolated`.
 
 ### systems toggles (defaults)
-`inventory`, `techniques`, `npc_intent`, `rules_validation`, `analyst`, `memory`, `referenced_entities`, `referenced_entities_semantic`
+
+**World play:** `inventory`, `techniques`, `npc_intent`, `rules_validation`, `analyst`, `memory`, `referenced_entities` on.
+
+**Character DM:** same mechanics defaults **on**; `referenced_entities` off; `memory_isolated` true; analyst runs sandbox-only.
 
 ---
 
-## 13. Configuration layers
+## 14. Configuration layers
 
 | Layer | Location |
 |-------|----------|
@@ -186,7 +201,7 @@ Sandbox world + target character fork + `memory_isolated`.
 
 ---
 
-## 14. Diagnostics and observability
+## 15. Diagnostics and observability
 
 **UI:** Play → Diagnostics drawer (`AnalystLogs.jsx`).
 
@@ -199,19 +214,22 @@ Sandbox world + target character fork + `memory_isolated`.
 
 ---
 
-## 15. Studio API reference
+## 16. Studio API reference
 
 Prefix: `/api/studio/`. Key endpoints:
 - `GET /world/{id}` - full world bundle
 - `POST /world/save`, `/world/config`, `/world/schema`
-- `POST /character/save`, `/character/link`
+- `POST /character/save`, `/character/link`, `/character/unlink`, `/character/promote`
+- `POST /persona/provision` - ensure persona world instance (one per world)
+- `GET /world/{id}/persona-instances` - list persona in world
 - `POST /portrait`, `GET /portrait`
+- `POST /world/player-template` - **legacy** (writes config only; not used by provisioning)
 
 Errors: 400 validation, 404 missing world/character.
 
 ---
 
-## 16. Data file formats
+## 17. Data file formats
 
 See `docs/AUTHORING_GUIDE.md` §10 and `DATA_GUIDE.md` for field-level detail.
 
@@ -226,7 +244,7 @@ See `docs/AUTHORING_GUIDE.md` §10 and `DATA_GUIDE.md` for field-level detail.
 
 ---
 
-## 17. Extending ElephantTavern
+## 18. Extending ElephantTavern
 
 ### New LLM provider
 1. Add engine module (`engine/engine_<name>.py`).
@@ -246,4 +264,4 @@ See `docs/AUTHORING_GUIDE.md` §10 and `DATA_GUIDE.md` for field-level detail.
 
 ---
 
-*See `AUDIT_REPORT.md`, `BUG_REPORT.md`, `REMEDIATION_PLAN.md` for known issues and fix order.*
+*For open issues, check `tests/` and diagnostics on a live turn before changing engine code.*

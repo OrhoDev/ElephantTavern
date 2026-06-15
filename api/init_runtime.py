@@ -52,6 +52,11 @@ def finalize_character_dm_roster(
     return out
 
 
+def _player_row_has_mechanics(row: Dict[str, Any]) -> bool:
+    st = row.get("state") if isinstance(row.get("state"), dict) else {}
+    return bool(row.get("persona_instance")) or bool(row.get("base_techniques")) or bool(st.get("stats"))
+
+
 def tag_session_roster(
     characters: List[Dict[str, Any]],
     user_character: str = "",
@@ -74,7 +79,9 @@ def tag_session_roster(
             is_player = True
         if is_player:
             row["is_player"] = True
-            if pid and character_matches_user_token(row, pid):
+            if _player_row_has_mechanics(row):
+                row["type"] = "character"
+            elif pid and character_matches_user_token(row, pid):
                 row["type"] = "persona"
             elif str(row.get("type") or "").strip().lower() == "persona":
                 row["type"] = "persona"
@@ -82,6 +89,21 @@ def tag_session_roster(
             row.pop("is_player", None)
         out.append(row)
     return out
+
+
+def _upsert_active_char(active_chars: List[Dict[str, Any]], row: Dict[str, Any]) -> None:
+    """Replace an existing roster row by id, or append when missing."""
+    rid = str(row.get("character_id") or row.get("char_key") or "").strip().lower()
+    if rid:
+        for i, raw in enumerate(active_chars):
+            if not isinstance(raw, dict):
+                continue
+            cid = str(raw.get("character_id") or raw.get("char_key") or "").strip().lower()
+            if cid == rid:
+                active_chars[i] = row
+                return
+    if row not in active_chars:
+        active_chars.append(row)
 
 
 def sanitize_characters_for_client(
@@ -92,15 +114,26 @@ def sanitize_characters_for_client(
     persona_id: str = "",
 ) -> List[Dict[str, Any]]:
     """Resolve portraits for play UI; tag player vs NPC rows."""
+    from engine.character_vitals import ensure_character_stats
     from engine.studio.media_manager import resolve_play_portrait_url
+    from engine.studio.world_authoring import load_config, world_exists
 
     wid = str(world_id or "").strip().lower()
+    system_math: Dict[str, Any] = {}
+    if wid and world_exists(wid):
+        cfg = load_config(wid)
+        if isinstance(cfg, dict):
+            system_math = cfg.get("system_math") if isinstance(cfg.get("system_math"), dict) else {}
+    has_vitals = bool(system_math.get("health_stat") or system_math.get("energy_stat"))
+
     tagged = tag_session_roster(characters, user_character, persona_id)
     out: List[Dict[str, Any]] = []
     for raw in tagged:
         if not isinstance(raw, dict):
             continue
         row = dict(raw)
+        if has_vitals:
+            ensure_character_stats(row, system_math)
         ck = str(row.get("character_id") or row.get("char_key") or "").strip()
         row["portrait"] = resolve_play_portrait_url(row.get("portrait"), wid, ck) or ""
         out.append(row)
@@ -117,6 +150,7 @@ def sanitize_turn_log_for_client(
             out.append(entry)
             continue
         row = dict(entry)
+        row.pop("_runtime", None)
         if isinstance(row.get("characters"), list):
             row["characters"] = sanitize_characters_for_client(row["characters"], world_id)
         drafts = row.get("drafts")
@@ -267,11 +301,77 @@ def _resolve_runtime_character_token(state: StateManager, token: str) -> Optiona
     return None
 
 
+def conjoin_player_persona_on_roster(
+    state: StateManager,
+    active_chars: List[Dict[str, Any]],
+    *,
+    user_character_id: str,
+    persona_character: Dict[str, Any],
+    persona_id: str,
+) -> bool:
+    """
+    Overlay persona (mind) onto the world PC (body) in the active roster.
+    Returns True when a conjoined player row was written.
+    """
+    from engine.context import character_matches_user_token
+    from engine.player_conjoin import conjoin_persona_and_character, should_conjoin_persona_body
+
+    ut = str(user_character_id or "").strip().lower()
+    if not ut:
+        return False
+
+    body_row: Optional[Dict[str, Any]] = None
+    body_idx = -1
+    for i, row in enumerate(active_chars):
+        if isinstance(row, dict) and character_matches_user_token(row, ut):
+            body_row = row
+            body_idx = i
+            break
+
+    if body_row is None:
+        resolved = _resolve_runtime_character_token(state, ut)
+        if isinstance(resolved, dict):
+            body_row = resolved
+            if resolved not in active_chars:
+                active_chars.append(resolved)
+
+    if not isinstance(body_row, dict):
+        return False
+    if not should_conjoin_persona_body(
+        user_character_id=ut,
+        persona_id=persona_id,
+        body=body_row,
+        mind=persona_character,
+    ):
+        return False
+
+    merged = conjoin_persona_and_character(
+        body_row,
+        persona_character,
+        persona_id=str(persona_id or "").strip(),
+    )
+    merged["is_player"] = True
+
+    if body_idx >= 0:
+        active_chars[body_idx] = merged
+    else:
+        for i, row in enumerate(active_chars):
+            if isinstance(row, dict) and character_matches_user_token(row, ut):
+                active_chars[i] = merged
+                break
+
+    cid = str(merged.get("character_id") or merged.get("char_key") or ut).strip().lower()
+    if cid:
+        state.characters[cid] = merged
+    return True
+
+
 def _ensure_runtime_user_character(
     state: StateManager,
     active_chars: List[Dict[str, Any]],
     user_character_id: str,
     persona_character: Optional[Dict[str, Any]] = None,
+    persona_id: str = "",
 ) -> None:
     """
     Guarantee the player character exists in runtime roster/context.
@@ -280,6 +380,19 @@ def _ensure_runtime_user_character(
     user_id = str(user_character_id or "").strip().lower()
     if not user_id:
         return
+
+    pid = str(persona_id or "").strip().lower()
+    world = str(getattr(state, "world_name", "") or "").strip().lower()
+    if pid and user_id == pid and world and world != "standalone":
+        from engine.player_instance import hydrate_persona_instance_in_state
+        from engine.character_vitals import ensure_character_stats
+
+        hydrated = hydrate_persona_instance_in_state(state, world, pid)
+        if hydrated is not None:
+            hydrated["is_player"] = True
+            ensure_character_stats(hydrated, state.config.get("system_math"))
+            _upsert_active_char(active_chars, hydrated)
+            return
 
     user_char_data = _resolve_runtime_character_token(state, user_id)
     if user_char_data is None and isinstance(persona_character, dict):
@@ -292,10 +405,14 @@ def _ensure_runtime_user_character(
 
     if user_char_data is not None:
         user_char_data["is_player"] = True
-        if isinstance(persona_character, dict) or str(user_char_data.get("type") or "").strip().lower() == "persona":
+        if _player_row_has_mechanics(user_char_data):
+            user_char_data["type"] = "character"
+            if pid:
+                user_char_data["persona_id"] = pid
+                user_char_data["persona_instance"] = True
+        elif isinstance(persona_character, dict) or str(user_char_data.get("type") or "").strip().lower() == "persona":
             user_char_data["type"] = "persona"
-        if user_char_data not in active_chars:
-            active_chars.append(user_char_data)
+        _upsert_active_char(active_chars, user_char_data)
 
 
 def _inject_runtime_npc_character(
@@ -411,6 +528,24 @@ def _character_display_name(active_chars: list, token: str) -> str:
     return t.replace("_", " ").title()
 
 
+def _compose_session_label(name: str, scene: str) -> str:
+    """Display title for saved sessions: ``Character/World - Scene``."""
+    title = str(name or "").strip()
+    place = str(scene or "").strip() or "Open scene"
+    if title:
+        return f"{title} - {place}"
+    return place
+
+
+def _compose_character_dm_session_label(rp_name: str, character_name: str) -> str:
+    """Character DM shelf title: ``RP name - Character name``."""
+    rp = str(rp_name or "").strip()
+    char = str(character_name or "").strip()
+    if rp and char:
+        return f"{rp} - {char}"
+    return rp or char or "Character DM"
+
+
 def _default_session_label_for_init(
     req: Any,
     active_chars: list,
@@ -420,18 +555,22 @@ def _default_session_label_for_init(
     target_char_id: str,
 ) -> str:
     custom = (req.session_label or "").strip()
-    if custom:
-        return custom
+    scene = str(getattr(req, "scene", None) or "").strip() or "Open scene"
     if is_character_dm:
         if isinstance(target_seed, dict):
-            nm = str(target_seed.get("name") or "").strip()
-            if nm:
-                return nm
-        return _character_display_name(active_chars, target_char_id)
-    pc = _character_display_name(active_chars, req.user_character)
+            char_nm = str(target_seed.get("name") or "").strip()
+        else:
+            char_nm = _character_display_name(active_chars, target_char_id)
+        if custom:
+            return _compose_character_dm_session_label(custom, char_nm)
+        if char_nm:
+            return char_nm
+        return "Character DM"
+    if custom:
+        return custom
     world_slug = str(req.world or "").strip().lower() or "standalone"
     try:
         wl = _world_label_for_session(StateManager(world_slug), world_slug)
     except Exception:
         wl = _world_label_for_session(None, world_slug)
-    return f"{wl}: {pc}"
+    return _compose_session_label(wl, scene)

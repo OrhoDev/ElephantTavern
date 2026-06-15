@@ -1,4 +1,5 @@
 import GhostButton from '../../components/ui/GhostButton';
+import { joinMeta } from '../../utils/inlineText';
 import { EtRow, EtRowItem, EtRowLine, EtRowList } from '../../components/ui/EtRow';
 import { Icons } from '../../components/ui/Icons';
 
@@ -281,11 +282,11 @@ export default function ArchitectPendingPanel({
                             <SuggestionRow
                                 key={`${t.name}-${i}`}
                                 title={t.name}
-                                trail={[t.cost, formatTags(t.tags)].filter(Boolean).join(' · ') || null}
+                                trail={joinMeta([t.cost, formatTags(t.tags)]) || null}
                                 preview={t.description
                                     ? previewText(t.description, 90)
                                     : previewText(
-                                        [t.root_concept, t.mechanism, t.output].filter(Boolean).join(' · '),
+                                        joinMeta([t.root_concept, t.mechanism, t.output]),
                                         90,
                                     ) || null}
                                 acceptLabel="Provision & link"

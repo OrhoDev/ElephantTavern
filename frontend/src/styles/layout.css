@@ -1,4 +1,4 @@
-﻿  /* ══ SETUP (dark block shell, matches play) ═══════════════════════════════════════════ */
+  /* ══ SETUP (dark block shell, matches play) ═══════════════════════════════════════════ */
   .app-shell--setup {
       min-height: 100vh;
       width: 100%;
@@ -2232,7 +2232,8 @@
       opacity: 0.28;
   }
 
-  .et-draft-regen.et-draft-btn--icon {
+  .et-draft-regen.et-draft-btn--icon,
+  .et-draft-confirm.et-draft-btn--icon {
       margin-left: 0.05rem;
   }
 
@@ -2242,7 +2243,8 @@
       flex-shrink: 0;
   }
 
-  .et-draft-regen.et-draft-btn--icon .et-draft-icon {
+  .et-draft-regen.et-draft-btn--icon .et-draft-icon,
+  .et-draft-confirm.et-draft-btn--icon .et-draft-icon {
       width: 1.2rem;
       height: 1.2rem;
   }

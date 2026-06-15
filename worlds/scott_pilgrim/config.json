@@ -89,6 +89,20 @@
   },
   "mechanics": true,
   "lore": true,
+  "player_template": {
+    "base_techniques": [],
+    "inventory": [],
+    "world_fields": {
+      "level": 1,
+      "band_affiliation": "Independent"
+    },
+    "goals": [
+      "Survive the next battle of the bands"
+    ],
+    "state": {
+      "stats": {}
+    }
+  },
   "character_schema": [
     {
       "name": "level",
@@ -110,5 +124,17 @@
       "type": "text",
       "values": []
     }
+  ],
+  "techniques": [
+    "rika",
+    "limitless",
+    "superhuman-physicals",
+    "divergent-fist",
+    "acoustic-resonance-3",
+    "vegan-psychic-blast-5"
+  ],
+  "items": [
+    "subspace-coin",
+    "bass-guitar"
   ]
 }

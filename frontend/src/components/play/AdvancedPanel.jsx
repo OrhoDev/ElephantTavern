@@ -153,7 +153,7 @@ export default function AdvancedPanel({
                                                 </GhostButton>
                                             </>
                                         ) : (
-                                            <span className="et-hint">woff/ttf/otf · 4 MB max</span>
+                                            <span className="et-hint">woff, ttf, otf — 4 MB max</span>
                                         )}
                                     </div>
                                 </div>

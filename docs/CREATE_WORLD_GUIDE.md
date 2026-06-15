@@ -2,7 +2,7 @@
 
 Step-by-step guide for building a playable ElephantTavern world: lore, characters, techniques, items, and how to load it into the app.
 
-**Related docs:** field reference → [DATA_GUIDE.md](./DATA_GUIDE.md) · quality tips → [AUTHORING_GUIDE.md](./AUTHORING_GUIDE.md) · playing → [USER_GUIDE.md](./USER_GUIDE.md)
+**Related docs:** field reference → [DATA_GUIDE.md](./DATA_GUIDE.md) | quality tips → [AUTHORING_GUIDE.md](./AUTHORING_GUIDE.md) | playing → [USER_GUIDE.md](./USER_GUIDE.md)
 
 **Reference world on disk:** `worlds/jjk/` - full `config.json`, topical `world.json` lore, linked cast under `characters/`, and matching ids in `library/techniques.json`. Copy structure, not prose.
 
@@ -447,14 +447,21 @@ Used for **ensemble chemistry** when those characters share a scene - not the sa
 | **World cast** | Everyone linked under `worlds/<id>/characters/` - available to spawn and reference |
 | **Deploy roster** | NPCs you tick in the deploy wizard - who can appear in this run |
 | **Opening scene** | Who starts **in scene** at turn 0 (subset of roster) |
-| **Persona / PC** | Player identity (`type: "persona"`) or a library character you play as |
+| **Persona instance** | Your library persona (mind) + per-world mechanics patch (`worlds/<id>/characters/<persona_id>.json`) |
+| **Borrow mechanics** | Optional deploy toggle: persona mind on a world cast character's technique shell (conjoin) |
 
 `/spawn "Name"` only works for names on the **roster**. Gear and HP live in session state after launch, not in the JSON files alone.
+
+### Before first play (recommended)
+
+1. Studio → World → **Your persona in this world** → pick your library persona (one per world).
+2. Click **Edit** (pencil) → **CharacterEditor** opens with **Editing context** locked to this world → set techniques, inventory, vitals, world fields, goals → **Save** (split-save: mind → library, mechanics → world patch).
+3. Or Home → world card → **Set up character** → same CharacterEditor flow before deploy.
 
 ### After Studio saves
 
 1. **Home** → world appears on the shelf (needs valid `config.json` in `worlds/<slug>/`).
-2. **Deploy** → pick persona or PC, scene text, roster NPCs, systems toggles (memory, analyst, Lane R, etc.) → **Launch**.
+2. **Deploy** → pick **persona** (required), NPCs in scene, optional borrow world character mechanics, systems toggles → **Launch**.
 
 ### After hand-editing JSON
 

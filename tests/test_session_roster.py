@@ -35,3 +35,18 @@ def test_tag_session_roster_persona_id_only():
     out = tag_session_roster(roster, user_character="p1", persona_id="p1")
     assert out[0]["is_player"] is True
     assert out[0]["type"] == "persona"
+
+
+def test_tag_session_roster_persona_instance_with_mechanics():
+    roster = [
+        {
+            "character_id": "p1",
+            "name": "Alex",
+            "persona_instance": True,
+            "base_techniques": ["strike"],
+            "state": {"stats": {"hp": 100, "max_hp": 100}},
+        },
+    ]
+    out = tag_session_roster(roster, user_character="p1", persona_id="p1")
+    assert out[0]["is_player"] is True
+    assert out[0]["type"] == "character"

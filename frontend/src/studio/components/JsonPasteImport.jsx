@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
+import { STUDIO_TOOLBAR_BTN_CLASS } from '../utils/studioToolbarButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
 import { Icons } from '../../components/ui/Icons';
 
@@ -42,7 +43,7 @@ export default function JsonPasteImport({
         <div className={`et-studio-json-slot ${open ? 'is-open' : ''} ${className}`.trim()}>
             <GhostButton
                 type="button"
-                className={`et-studio-json-toggle ${open ? 'active' : ''}`}
+                className={STUDIO_TOOLBAR_BTN_CLASS}
                 onClick={() => setOpen((v) => !v)}
                 title={title}
                 aria-expanded={open}

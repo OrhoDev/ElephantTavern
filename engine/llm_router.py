@@ -25,6 +25,9 @@ logger = logging.getLogger(__name__)
 _last_llm_route: ContextVar[Optional[dict[str, str]]] = ContextVar(
     "last_llm_route", default=None
 )
+_last_stream_usage: ContextVar[Optional[tuple[int, int]]] = ContextVar(
+    "last_stream_usage", default=None
+)
 
 
 def _resolved_model(assignment: ModelAssignment, kwargs: dict) -> str:
@@ -40,6 +43,35 @@ def get_last_llm_route() -> Optional[dict[str, str]]:
 
 def _set_last_llm_route(provider: str, model: str) -> None:
     _last_llm_route.set({"provider": provider, "model": model})
+
+
+def set_last_stream_usage(prompt_tokens: int, completion_tokens: int) -> None:
+    """Providers set this after a streamed completion (usage may arrive on the final chunk)."""
+    _last_stream_usage.set((max(0, int(prompt_tokens or 0)), max(0, int(completion_tokens or 0))))
+
+
+def get_last_stream_usage() -> tuple[int, int]:
+    usage = _last_stream_usage.get()
+    if usage:
+        return usage
+    return 0, 0
+
+
+def clear_last_stream_usage() -> None:
+    _last_stream_usage.set(None)
+
+
+def estimate_token_count(text: str) -> int:
+    """Rough token estimate when providers omit usage (esp. streaming)."""
+    return max(0, len(str(text or "")) // 4)
+
+
+def estimate_prompt_tokens(prompt: str, system: str = "", few_shot=None) -> int:
+    parts = [str(system or ""), str(prompt or "")]
+    if isinstance(few_shot, dict):
+        parts.append(str(few_shot.get("input") or ""))
+        parts.append(str(few_shot.get("output") or ""))
+    return max(1, estimate_token_count("".join(parts)))
 
 # Cached Ollama reachability - avoid hammering /api/tags on every sub-call.
 _OLLAMA_PROBE_AT: float = 0.0
@@ -293,6 +325,7 @@ async def ask_stream(
     routing_config: Optional[dict] = None,
     **kwargs,
 ):
+    clear_last_stream_usage()
     if routing_config is None:
         routing_config = get_routing_config()
 

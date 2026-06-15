@@ -8,9 +8,17 @@ from engine.state_manager import StateManager
 
 class TestSimulation(unittest.TestCase):
     def setUp(self):
-        self.sm = StateManager(world_name="jjk")
-        self.maki = self.sm.get_character("maki")
-        self.assertIsNotNone(self.maki)
+        self.sm = StateManager(world_name="standalone")
+        self.maki = {
+            "name": "Maki Zenin",
+            "character_id": "maki",
+            "state": {
+                "stats": {"hp": 100, "energy": 100, "max_hp": 100, "max_energy": 100},
+                "cooldowns": {},
+                "conditions": [],
+                "relationships": {},
+            },
+        }
         self.context = create_context(
             state_manager=self.sm,
             characters=[self.maki],
@@ -24,16 +32,6 @@ class TestSimulation(unittest.TestCase):
             "analyst": False,
             "memory": False,
         }
-        if "stats" not in self.maki["state"]:
-            self.maki["state"]["stats"] = {
-                "hp": 100,
-                "energy": 100,
-                "max_hp": 100,
-                "max_energy": 100,
-            }
-        if "cooldowns" not in self.maki["state"]:
-            self.maki["state"]["cooldowns"] = {}
-
     @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
     def test_basic_turn(self, mock_llm_ask):
         mock_llm_ask.return_value = (
@@ -63,8 +61,9 @@ class TestSimulation(unittest.TestCase):
         result = process_turn("hit me", self.context)
 
         self.assertEqual(self.maki["state"]["stats"]["hp"], initial_hp - 20)
-        impacts = [p["text"] for p in result["panels"] if p["type"] == "impact"]
-        self.assertTrue(any("20" in t and "damage" in t.lower() for t in impacts))
+        diag = result.get("diagnostics") or {}
+        ghost = diag.get("ghost_fallback_applied") or []
+        self.assertTrue(any("/damage 20" in str(c) for c in ghost))
 
 
 if __name__ == "__main__":

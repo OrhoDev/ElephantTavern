@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { collectRawModelOutput } from '../../utils/dialoguePlaceholders';
+import { joinList, joinMeta } from '../../utils/inlineText';
 
 const SYSTEM_LABELS = {
     inventory: 'Inventory',
@@ -28,7 +29,7 @@ function formatSystemsSummary(diagnostics) {
     });
     const mode = String(diagnostics?.chat_mode || '').trim();
     if (mode) rows.unshift(`Mode: ${mode}`);
-    return rows.join(' · ');
+    return joinList(rows);
 }
 
 function formatStageSummary(diagnostics) {
@@ -44,7 +45,7 @@ function formatStageSummary(diagnostics) {
         if (ran) return `${label}: ran`;
         const reason = String(skip[key]?.reason || 'skipped').trim();
         return `${label}: skipped (${reason})`;
-    }).join(' · ');
+    }).join('; ');
 }
 
 const PROMPT_BLOCK_LABELS = {
@@ -81,7 +82,7 @@ function formatReferencedEntitiesSummary(debug) {
     const meta = [];
     if (debug.semantic_used) meta.push('semantic fallback');
     if (typeof debug.chars_used === 'number') meta.push(`${debug.chars_used} chars`);
-    const suffix = meta.length ? ` · ${meta.join(' · ')}` : '';
+    const suffix = meta.length ? ` (${joinList(meta)})` : '';
     return `Lane R: ${parts.join(', ') || 'no hits'}${suffix}`;
 }
 
@@ -258,7 +259,7 @@ export default function AnalystLogs({ diagnostics }) {
                         <div className="class-node">
                             <span className="class-label">Categories</span>
                             <span className="class-value">
-                                {(pipeline.classification.categories || []).join(' · ')}
+                                {joinList(pipeline.classification.categories || [])}
                             </span>
                         </div>
                     </div>

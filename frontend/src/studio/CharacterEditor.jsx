@@ -11,9 +11,19 @@ import { Icons } from '../components/ui/Icons';
 import { EtRow, EtRowItem, EtRowList } from '../components/ui/EtRow';
 import LibraryRulesSection from '../components/library/LibraryRulesSection';
 import StudioBanner from './components/StudioBanner';
-import { buildCharacterSaveBody, mergeParsedIntoCharForm } from './utils/characterPayload';
+import {
+    buildCharacterExportDocument,
+    buildCharacterSaveBody,
+    buildPersonaInstanceSaveBody,
+    mergeParsedIntoCharForm,
+    unwrapImportedCharacterJson,
+} from './utils/characterPayload';
+import { emptyStartingScenarioRow } from './utils/startingScenarios';
 import StudioPanelGroup from './components/StudioPanelGroup';
 import ArchitectPendingPanel from './components/ArchitectPendingPanel';
+import EditingContextSelect, { formatWorldLabel } from './components/EditingContextSelect';
+import JsonPasteImport from './components/JsonPasteImport';
+import { STUDIO_TOOLBAR_BTN_CLASS } from './utils/studioToolbarButton';
 import {
     compileTechniqueDescription,
     normalizeItemSuggestion,
@@ -96,6 +106,8 @@ function emptyCharacter() {
         background: '',
         combat_behavior: '',
         first_message: '',
+        scenario: '',
+        starting_scenarios: [],
         mes_example: '',
         portrait: '',
         world_fields: {},
@@ -107,7 +119,16 @@ function emptyCharacter() {
         import_source: '',
         import_review_recommended: false,
         _base: null,
+        _libraryBase: null,
     };
+}
+
+function resolveEditingContext(worldId, initialEditingWorld) {
+    const init = String(initialEditingWorld || '').trim().toLowerCase();
+    if (init && init !== 'standalone') return init;
+    const w = String(worldId || '').trim().toLowerCase();
+    if (w && w !== 'standalone') return w;
+    return 'standalone';
 }
 
 export default function CharacterEditor({
@@ -123,6 +144,8 @@ export default function CharacterEditor({
     onRequestImport,
     onDeleted,
     onOpenCharacterDeploy,
+    initialEditingWorld = null,
+    lockEditingContext = false,
 }) {
     const base = apiBase.replace(/\/$/, '');
     const { notify, confirm: modalConfirm } = useNotifications();
@@ -132,7 +155,10 @@ export default function CharacterEditor({
     const [adHocItem, setAdHocItem] = useState('');
     const [seed, setSeed] = useState('');
     const [char, setChar] = useState(emptyCharacter);
-    const [assignWorld, setAssignWorld] = useState(worldId || 'standalone');
+    const [editingContext, setEditingContext] = useState(
+        () => resolveEditingContext(worldId, initialEditingWorld),
+    );
+    const [linkedWorlds, setLinkedWorlds] = useState([]);
     const [architectBusy, setArchitectBusy] = useState(false);
     const [architectBanner, setArchitectBanner] = useState('');
     const [architectErr, setArchitectErr] = useState('');
@@ -152,16 +178,19 @@ export default function CharacterEditor({
     const [chatBusy, setChatBusy] = useState(false);
     const [linkMode, setLinkMode] = useState('missing');
     const [promoteBusy, setPromoteBusy] = useState(false);
+    const [exportBusy, setExportBusy] = useState(false);
+    const [importBusy, setImportBusy] = useState(false);
+    const importFileRef = useRef(null);
 
     const isPersona = String(char.type || '').toLowerCase() === 'persona';
-    const effectiveWorld = isPersona ? 'standalone' : assignWorld === 'standalone' ? 'standalone' : assignWorld;
+    const isGlobalContext = editingContext === 'standalone';
     const [liveConfig, setLiveConfig] = useState({ lore: false, character_schema: [] });
 
     useEffect(() => {
         let cancelled = false;
         (async () => {
             try {
-                const r = await fetch(`${base}/api/world_config?world=${encodeURIComponent(effectiveWorld)}`);
+                const r = await fetch(`${base}/api/world_config?world=${encodeURIComponent(editingContext)}`);
                 const cfg = r.ok ? await r.json() : {};
                 if (!cancelled) {
                     setLiveConfig({
@@ -176,7 +205,7 @@ export default function CharacterEditor({
         return () => {
             cancelled = true;
         };
-    }, [base, effectiveWorld]);
+    }, [base, editingContext]);
 
     const schemaDefs = useMemo(() => {
         const loreOn = liveConfig.lore === true;
@@ -184,68 +213,103 @@ export default function CharacterEditor({
         return loreOn && rows.length ? rows : [];
     }, [liveConfig]);
 
-    const load = useCallback(async () => {
-        if (!worldId || !charId || isNew) {
+    const loadForContext = useCallback(async (ctx) => {
+        const ec = String(ctx || 'standalone').trim().toLowerCase() || 'standalone';
+        if (!charId || isNew) {
             const empty = { ...emptyCharacter(), type: defaultType === 'persona' ? 'persona' : 'character' };
-            const aw = defaultType === 'persona' ? 'standalone' : worldId || 'standalone';
             setHydrating(false);
             setChar(empty);
-            setAssignWorld(aw);
+            setEditingContext(ec);
+            setLinkedWorlds([]);
             setSeed('');
             setRelSuggestions([]);
             setTechSuggestions([]);
             setInventorySuggestions([]);
-            setBaselineSnap(JSON.stringify({ seed: '', assignWorld: aw, char: stripPersistChar(empty) }));
+            setBaselineSnap(JSON.stringify({ seed: '', editingContext: ec, char: stripPersistChar(empty) }));
             return;
         }
         setHydrating(true);
-        const r = await fetch(`${base}/api/studio/character?world_id=${encodeURIComponent(worldId)}&char_id=${encodeURIComponent(charId)}`);
-        if (!r.ok) {
+        try {
+            let r = await fetch(
+                `${base}/api/studio/character?world_id=${encodeURIComponent(ec)}&char_id=${encodeURIComponent(charId)}`,
+            );
+            const personaLike = defaultType === 'persona'
+                || String(char.type || '').toLowerCase() === 'persona';
+            if (r.status === 404 && ec !== 'standalone' && personaLike) {
+                await fetch(`${base}/api/studio/persona/provision`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ world_id: ec, persona_id: charId }),
+                });
+                r = await fetch(
+                    `${base}/api/studio/character?world_id=${encodeURIComponent(ec)}&char_id=${encodeURIComponent(charId)}`,
+                );
+            }
+            if (!r.ok) {
+                const empty = emptyCharacter();
+                setChar(empty);
+                setBaselineSnap(JSON.stringify({ seed: '', editingContext: ec, char: stripPersistChar(empty) }));
+                return;
+            }
+            const d = await r.json();
+            setLinkMode(String(d.link_mode || 'missing'));
+            setLinkedWorlds(Array.isArray(d.linked_worlds) ? d.linked_worlds : []);
+
+            let libraryBase = null;
+            if (ec !== 'standalone') {
+                const libR = await fetch(
+                    `${base}/api/studio/character?world_id=standalone&char_id=${encodeURIComponent(charId)}`,
+                );
+                if (libR.ok) {
+                    const libData = await libR.json();
+                    libraryBase = libData?.character || null;
+                }
+            }
+
+            const c = d.character || {};
+            const rels = c.state?.relationships && typeof c.state.relationships === 'object' ? c.state.relationships : {};
+            const triplesFromRels = Object.entries(rels).map(([object, predicate]) => ({
+                predicate: String(predicate || ''),
+                object: String(object || ''),
+            }));
+            const next = mergeParsedIntoCharForm(c, {
+                type: c.type || 'character',
+                relationship_triples:
+                    Array.isArray(c.relationship_triples) && c.relationship_triples.length
+                        ? c.relationship_triples.map((t) => ({ predicate: t.predicate || '', object: t.object || '' }))
+                        : triplesFromRels,
+                import_source: c.import_source || c.imported_from || c.meta_import_source || '',
+                import_review_recommended: c.import_review_recommended === true,
+                _base: c,
+                _libraryBase: libraryBase || (ec === 'standalone' ? c : null),
+            });
+            setChar(next);
+            setEditingContext(ec);
+            setRelSuggestions([]);
+            setTechSuggestions([]);
+            setInventorySuggestions([]);
+            setBaselineSnap(JSON.stringify({ seed: '', editingContext: ec, char: stripPersistChar(next) }));
+        } finally {
             setHydrating(false);
-            const empty = emptyCharacter();
-            setChar(empty);
-            setBaselineSnap(JSON.stringify({ seed: '', assignWorld: worldId, char: stripPersistChar(empty) }));
-            return;
         }
-        const d = await r.json();
-        setLinkMode(String(d.link_mode || 'missing'));
-        const c = d.character || {};
-        const rels = c.state?.relationships && typeof c.state.relationships === 'object' ? c.state.relationships : {};
-        const triplesFromRels = Object.entries(rels).map(([object, predicate]) => ({
-            predicate: String(predicate || ''),
-            object: String(object || ''),
-        }));
-        const next = mergeParsedIntoCharForm(c, {
-            type: c.type || 'character',
-            relationship_triples:
-                Array.isArray(c.relationship_triples) && c.relationship_triples.length
-                    ? c.relationship_triples.map((t) => ({ predicate: t.predicate || '', object: t.object || '' }))
-                    : triplesFromRels,
-            import_source: c.import_source || c.imported_from || c.meta_import_source || '',
-            import_review_recommended: c.import_review_recommended === true,
-            _base: c,
-        });
-        setChar(next);
-        setRelSuggestions([]);
-        setTechSuggestions([]);
-        setInventorySuggestions([]);
-        setAssignWorld(worldId);
-        setBaselineSnap(JSON.stringify({ seed: '', assignWorld: worldId, char: stripPersistChar(next) }));
-        setHydrating(false);
-    }, [base, worldId, charId, isNew, defaultType]);
+    }, [base, charId, isNew, defaultType]);
 
     useEffect(() => {
-        load();
-    }, [load]);
-
-    useEffect(() => {
+        const ec = resolveEditingContext(worldId, initialEditingWorld);
+        setEditingContext(ec);
         setBaselineSnap(null);
-        setHydrating(Boolean(worldId && charId && !isNew));
-    }, [worldId, charId, isNew]);
+        setHydrating(Boolean(charId && !isNew));
+        void loadForContext(ec);
+    }, [worldId, charId, isNew, initialEditingWorld, loadForContext]);
+
+    const handleEditingContextChange = (newCtx) => {
+        if (lockEditingContext) return;
+        void loadForContext(newCtx);
+    };
 
     const currentSnap = useMemo(
-        () => JSON.stringify({ seed, assignWorld, char: stripPersistChar(char) }),
-        [char, seed, assignWorld],
+        () => JSON.stringify({ seed, editingContext, char: stripPersistChar(char) }),
+        [char, seed, editingContext],
     );
 
     useEffect(() => {
@@ -412,12 +476,12 @@ export default function CharacterEditor({
         const createdTech = [];
         const createdItems = [];
 
-        if (effectiveWorld !== 'standalone') {
+        if (editingContext !== 'standalone') {
             const res = await fetch(`${base}/api/studio/provision_assets`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    world_id: effectiveWorld,
+                    world_id: editingContext,
                     techniques: techRows,
                     items: itemRows,
                     enrich: false,
@@ -534,12 +598,12 @@ export default function CharacterEditor({
     };
 
     const runCharLint = useCallback(async () => {
-        if (!effectiveWorld || effectiveWorld === 'standalone' || !charId) {
+        if (!editingContext || editingContext === 'standalone' || !charId) {
             setCharLintIssues([]);
             return;
         }
         try {
-            const r = await fetch(`${base}/api/studio/world/${encodeURIComponent(effectiveWorld)}/lint`);
+            const r = await fetch(`${base}/api/studio/world/${encodeURIComponent(editingContext)}/lint`);
             if (!r.ok) return;
             const data = await r.json();
             const mine = (data.issues || []).filter((i) => i.char_id === charId);
@@ -547,7 +611,7 @@ export default function CharacterEditor({
         } catch {
             setCharLintIssues([]);
         }
-    }, [base, effectiveWorld, charId]);
+    }, [base, editingContext, charId]);
 
     useEffect(() => {
         void runCharLint();
@@ -564,7 +628,7 @@ export default function CharacterEditor({
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     seed,
-                    world_id: effectiveWorld === 'standalone' ? null : effectiveWorld,
+                    world_id: editingContext === 'standalone' ? null : editingContext,
                     schema_fields,
                 }),
             });
@@ -596,16 +660,78 @@ export default function CharacterEditor({
 
     const otherNames = useMemo(() => {
         const names = (allCharacters || [])
-            .filter((c) => c.world_id === effectiveWorld && c.char_id !== charId)
+            .filter((c) => c.world_id === editingContext && c.char_id !== charId)
             .map((c) => c.name)
             .filter(Boolean);
         return [...new Set(names)];
-    }, [allCharacters, effectiveWorld, charId]);
+    }, [allCharacters, editingContext, charId]);
 
     const buildPayload = () => {
         const key = slugify(char.name);
-        const body = buildCharacterSaveBody(char, { isPersona });
+        if (isPersona && editingContext !== 'standalone') {
+            const body = buildPersonaInstanceSaveBody(char, char._libraryBase || {});
+            return { key, body };
+        }
+        const body = buildCharacterSaveBody(char, {
+            isPersona: isPersona && editingContext === 'standalone',
+        });
         return { key, body };
+    };
+
+    const applyImportedCharacter = useCallback((parsed) => {
+        const { body, editingContext: importedCtx } = unwrapImportedCharacterJson(parsed);
+        setChar((prev) => mergeParsedIntoCharForm(body, prev));
+        const ctx = importedCtx ? String(importedCtx).trim().toLowerCase() : null;
+        if (ctx && ctx !== 'standalone' && !lockEditingContext) {
+            setEditingContext(ctx);
+        }
+        onDirtyChange?.(true);
+        notify?.('Character JSON loaded into form. Review and save.', 'success');
+    }, [lockEditingContext, notify, onDirtyChange]);
+
+    const handleExportCharacter = async () => {
+        if (exportBusy || hydrating) return;
+        if (!char.name.trim()) {
+            notify?.('Name required before export', 'error');
+            return;
+        }
+        setExportBusy(true);
+        try {
+            const { key, body } = buildPayload();
+            const doc = buildCharacterExportDocument({
+                charId: isNew ? key : charId,
+                editingContext,
+                body,
+            });
+            const filename = `${(isNew ? key : charId) || 'character'}.json`;
+            const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+            notify?.('Character exported', 'success');
+        } catch (e) {
+            notify?.(String(e?.message || e), 'error');
+        } finally {
+            setExportBusy(false);
+        }
+    };
+
+    const handleImportCharacterFile = async (file) => {
+        if (!file || importBusy) return;
+        setImportBusy(true);
+        try {
+            const text = await file.text();
+            const parsed = JSON.parse(text);
+            await applyImportedCharacter(parsed);
+        } catch (e) {
+            notify?.(e?.message || String(e) || 'Import failed', 'error');
+        } finally {
+            setImportBusy(false);
+            if (importFileRef.current) importFileRef.current.value = '';
+        }
     };
 
     useEffect(() => {
@@ -641,7 +767,7 @@ export default function CharacterEditor({
 
     const handleDeleteCharacter = async () => {
         if (isNew || !charId) return;
-        const scopeWorld = effectiveWorld;
+        const scopeWorld = editingContext;
         const isLibrary = !scopeWorld || scopeWorld === 'standalone';
         const ok = await modalConfirm({
             title: isLibrary ? 'Delete character' : 'Remove from world',
@@ -678,7 +804,7 @@ export default function CharacterEditor({
     };
 
     const handlePromoteToLibrary = async () => {
-        if (isNew || !charId || effectiveWorld === 'standalone') return;
+        if (isNew || !charId || editingContext === 'standalone') return;
         const ok = await modalConfirm({
             title: 'Promote to library',
             message: `Save "${char.name || charId}" as a new global library card from this world's merged state?`,
@@ -690,7 +816,7 @@ export default function CharacterEditor({
             const res = await fetch(`${base}/api/studio/character/promote`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ world_id: effectiveWorld, char_key: charId }),
+                body: JSON.stringify({ world_id: editingContext, char_key: charId }),
             });
             const txt = await res.text();
             let data = {};
@@ -719,7 +845,7 @@ export default function CharacterEditor({
             const { key, body } = buildPayload();
             const saveKey = isNew ? key : charId;
 
-            if (isNew && !isPersona && effectiveWorld !== 'standalone') {
+            if (isNew && !isPersona && editingContext !== 'standalone') {
                 const libRes = await fetch(`${base}/api/studio/character/save`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -740,7 +866,7 @@ export default function CharacterEditor({
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        world_id: effectiveWorld,
+                        world_id: editingContext,
                         char_key: saveKey,
                     }),
                 });
@@ -752,8 +878,8 @@ export default function CharacterEditor({
                 setSaveState('ok');
                 setBaselineSnap(currentSnap);
                 onDirtyChange?.(false);
-                onSaved?.({ worldId: effectiveWorld, charKey: saveKey, isNew: true });
-                notify(`Character saved to library and linked to ${effectiveWorld}`, 'success');
+                onSaved?.({ worldId: editingContext, charKey: saveKey, isNew: true });
+                notify(`Character saved to library and linked to ${editingContext}`, 'success');
                 setTimeout(() => setSaveState(''), 2000);
                 return true;
             }
@@ -762,7 +888,7 @@ export default function CharacterEditor({
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    world_id: effectiveWorld,
+                    world_id: editingContext,
                     char_key: saveKey,
                     character: body,
                     persist_semantic: true,
@@ -774,13 +900,13 @@ export default function CharacterEditor({
                 setSaveState(`err:${t}`);
                 return false;
             }
-            if (effectiveWorld !== 'standalone') {
+            if (editingContext !== 'standalone') {
                 setLinkMode(linkMode === 'override' ? 'override' : 'patch');
             }
             setSaveState('ok');
             setBaselineSnap(currentSnap);
             onDirtyChange?.(false);
-            onSaved?.({ worldId: effectiveWorld, charKey: saveKey, isNew });
+            onSaved?.({ worldId: editingContext, charKey: saveKey, isNew });
             notify(
                 isPersona ? 'Persona saved' : isNew ? 'Character created' : 'Character saved',
                 'success',
@@ -814,7 +940,7 @@ export default function CharacterEditor({
                 }
             }
             onOpenCharacterDeploy({
-                worldId: effectiveWorld,
+                worldId: editingContext,
                 charId,
                 charName: char.name,
                 portrait: char.portrait,
@@ -863,7 +989,7 @@ export default function CharacterEditor({
             if (!parsed?.name) throw new Error('Paste needs a name field.');
             const saveKey = isNew ? slugify(parsed.name) : charId;
 
-            if (isNew && !isPersona && effectiveWorld !== 'standalone') {
+            if (isNew && !isPersona && editingContext !== 'standalone') {
                 const libRes = await fetch(`${base}/api/studio/character/save`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -879,7 +1005,7 @@ export default function CharacterEditor({
                 const linkRes = await fetch(`${base}/api/studio/character/link`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ world_id: effectiveWorld, char_key: saveKey }),
+                    body: JSON.stringify({ world_id: editingContext, char_key: saveKey }),
                 });
                 if (!linkRes.ok) throw new Error(await linkRes.text());
             } else {
@@ -887,7 +1013,7 @@ export default function CharacterEditor({
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        world_id: effectiveWorld,
+                        world_id: editingContext,
                         char_key: saveKey,
                         character: parsed,
                         persist_semantic: true,
@@ -900,7 +1026,7 @@ export default function CharacterEditor({
             setSaveState('ok');
             setBaselineSnap(currentSnap);
             onDirtyChange?.(false);
-            onSaved?.({ worldId: effectiveWorld, charKey: saveKey, isNew });
+            onSaved?.({ worldId: editingContext, charKey: saveKey, isNew });
             notify(
                 isPersona ? 'Persona saved' : isNew ? 'Character created' : 'Character saved',
                 'success',
@@ -914,22 +1040,49 @@ export default function CharacterEditor({
     return (
         <div className="et-studio-editor et-studio-editor--char">
             <div className="et-studio-editor__col et-studio-editor__col--seed">
-                {effectiveWorld !== 'standalone' && (
-                    <div className="et-studio-patch-banner">
-                        <strong>{effectiveWorld}</strong>
-                        {' '}
-                        Edits here save as a local patch, the global library card stays unchanged
-                        {linkMode === 'override' ? ' (This copy is a full world override.)' : ''}
+                {!isNew && charId ? (
+                    <div className="et-studio-context-head">
+                        <EditingContextSelect
+                            value={editingContext}
+                            onChange={handleEditingContextChange}
+                            linkedWorlds={linkedWorlds}
+                            allWorlds={allWorlds}
+                            locked={lockEditingContext}
+                        />
+                        {editingContext !== 'standalone' ? (
+                            <StudioBanner variant="info" className="et-studio-context-hint">
+                                <strong>{formatWorldLabel(editingContext)}</strong>
+                                {' — '}
+                                {isPersona
+                                    ? 'Identity saves to library; mechanics save as a world patch.'
+                                    : 'Edits save as a local patch; the global library card stays unchanged.'}
+                                {linkMode === 'override' ? ' Full world override.' : ''}
+                            </StudioBanner>
+                        ) : null}
                     </div>
-                )}
+                ) : null}
                 <NarrativeSeed
                     label="Narrative seed"
                     value={seed}
                     onChange={setSeed}
                     onRunArchitect={runArchitect}
                     architectBusy={architectBusy}
-                />
-                {!isPersona && (techniqueSuggest.length > 0 || itemSuggest.length > 0) ? (
+                >
+                    <div className="et-studio-json-imports et-studio-json-imports--under-architect">
+                        <div className="et-studio-json-imports__row">
+                            <JsonPasteImport
+                                label="Import character JSON"
+                                panelTitle="Import character JSON"
+                                hint="Loads into the form without saving. Supports raw character objects or .etchr exports."
+                                placeholder={'{\n  "name": "Character",\n  "personality": "...",\n  "speech_style": "..."\n}'}
+                                applyLabel="Load into form"
+                                busy={importBusy}
+                                onApply={applyImportedCharacter}
+                            />
+                        </div>
+                    </div>
+                </NarrativeSeed>
+                {!isGlobalContext && (techniqueSuggest.length > 0 || itemSuggest.length > 0) ? (
                     <ArchitectPendingPanel
                         techniqueSuggest={techniqueSuggest}
                         itemSuggest={itemSuggest}
@@ -963,8 +1116,33 @@ export default function CharacterEditor({
                     onDismissSuggestion={(i) => setRelSuggestions((prev) => prev.filter((_, j) => j !== i))}
                     otherNames={otherNames}
                 />
-                {!isPersona ? (
+                {!isGlobalContext ? (
                     <>
+                        <section className="et-studio-section">
+                            <h3 className="et-studio-h3">Vitals</h3>
+                            <div className="et-studio-grid et-studio-grid--2">
+                                {['hp', 'max_hp', 'energy', 'max_energy'].map((key) => (
+                                    <label key={key} className="et-studio-field">
+                                        <span className="et-studio-field__l">{key}</span>
+                                        <input
+                                            type="number"
+                                            className="et-studio-input"
+                                            value={char.state?.stats?.[key] ?? ''}
+                                            onChange={(e) => {
+                                                const v = e.target.value === '' ? '' : Number(e.target.value);
+                                                setChar((c) => ({
+                                                    ...c,
+                                                    state: {
+                                                        ...(c.state || {}),
+                                                        stats: { ...(c.state?.stats || {}), [key]: v },
+                                                    },
+                                                }));
+                                            }}
+                                        />
+                                    </label>
+                                ))}
+                            </div>
+                        </section>
                         <section className="et-studio-section">
                             <h3 className="et-studio-h3">Techniques</h3>
                             {techSuggestions.length ? (
@@ -1187,6 +1365,28 @@ export default function CharacterEditor({
                                 </EtRowList>
                             </div>
                         </section>
+                        <section className="et-studio-section">
+                            <h3 className="et-studio-h3">Goals</h3>
+                            <textarea
+                                className="et-studio-textarea"
+                                rows={2}
+                                value={(char.goals || []).join('\n')}
+                                onChange={(e) => {
+                                    const goals = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean);
+                                    setChar((c) => ({ ...c, goals }));
+                                }}
+                                placeholder="One goal per line"
+                            />
+                        </section>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">Combat behavior</span>
+                            <textarea
+                                className="et-studio-textarea"
+                                rows={2}
+                                value={char.combat_behavior || ''}
+                                onChange={(e) => setChar((c) => ({ ...c, combat_behavior: e.target.value }))}
+                            />
+                        </label>
                     </>
                 ) : null}
                 <section className="et-studio-section">
@@ -1209,12 +1409,38 @@ export default function CharacterEditor({
                     <div className="et-studio-editor__head-actions">
                         <GhostButton
                             type="button"
-                            className={`et-studio-btn et-studio-btn--sm et-studio-json-toggle ${jsonMode ? 'active' : ''}`}
+                            className={STUDIO_TOOLBAR_BTN_CLASS}
                             onClick={jsonMode ? exitJsonMode : enterJsonMode}
                             title={jsonMode ? 'Switch to form view' : 'Edit as raw JSON'}
                         >
                             {jsonMode ? 'Form' : 'JSON'}
                         </GhostButton>
+                        <GhostButton
+                            type="button"
+                            className="et-studio-btn et-studio-btn--sm"
+                            disabled={exportBusy || hydrating || !char.name.trim()}
+                            onClick={() => void handleExportCharacter()}
+                        >
+                            {exportBusy ? 'Exporting…' : 'Export'}
+                        </GhostButton>
+                        <GhostButton
+                            type="button"
+                            className="et-studio-btn et-studio-btn--sm"
+                            disabled={importBusy || hydrating}
+                            onClick={() => importFileRef.current?.click()}
+                        >
+                            {importBusy ? 'Importing…' : 'Import'}
+                        </GhostButton>
+                        <input
+                            ref={importFileRef}
+                            type="file"
+                            accept=".json,application/json"
+                            className="et-studio-hidden-input"
+                            onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) void handleImportCharacterFile(f);
+                            }}
+                        />
                         <div className="et-studio-editor__head-primary-actions">
                             {canOpenCharacterDeploy ? (
                                 <button
@@ -1285,7 +1511,7 @@ export default function CharacterEditor({
                 <StudioPanelGroup title="Identity" flush>
                         <PortraitUpload
                             apiBase={apiBase}
-                            worldId={effectiveWorld}
+                            worldId={isPersona ? 'standalone' : editingContext}
                             charId={charKeyForPortrait}
                             portraitUrl={char.portrait}
                             name={char.name}
@@ -1296,7 +1522,7 @@ export default function CharacterEditor({
                             <GhostButton
                                 type="button"
                                 className="et-studio-btn et-studio-char-import-follow"
-                                onClick={() => onRequestImport(effectiveWorld)}
+                                onClick={() => onRequestImport(editingContext)}
                             >
                                 Import character
                             </GhostButton>
@@ -1367,6 +1593,57 @@ export default function CharacterEditor({
                                 onChange={(e) => setChar((c) => ({ ...c, first_message: e.target.value }))}
                             />
                         </label>
+                        <div className="et-studio-field">
+                            <span className="et-studio-field__l">Starting scenarios</span>
+                            {(char.starting_scenarios || []).map((row, i) => (
+                                <div key={`scenario-${i}`} className="et-studio-scenario-row">
+                                    <input
+                                        type="text"
+                                        className="et-studio-input"
+                                        placeholder="Title (e.g. Coffee shop)"
+                                        value={row?.title || ''}
+                                        onChange={(e) => setChar((c) => {
+                                            const next = [...(c.starting_scenarios || [])];
+                                            next[i] = { ...next[i], title: e.target.value };
+                                            return { ...c, starting_scenarios: next };
+                                        })}
+                                    />
+                                    <textarea
+                                        className="et-studio-textarea"
+                                        rows={2}
+                                        placeholder="Opening guidance — tone, stakes, how to approach the start"
+                                        value={row?.scenario || row?.scene || ''}
+                                        onChange={(e) => setChar((c) => {
+                                            const next = [...(c.starting_scenarios || [])];
+                                            next[i] = { ...next[i], scenario: e.target.value };
+                                            return { ...c, starting_scenarios: next };
+                                        })}
+                                    />
+                                    <GhostButton
+                                        type="button"
+                                        className="et-icon-action et-icon-action--remove"
+                                        title="Remove scenario"
+                                        aria-label={`Remove scenario ${i + 1}`}
+                                        onClick={() => setChar((c) => ({
+                                            ...c,
+                                            starting_scenarios: (c.starting_scenarios || []).filter((_, j) => j !== i),
+                                        }))}
+                                    >
+                                        <Icons.Trash aria-hidden />
+                                    </GhostButton>
+                                </div>
+                            ))}
+                            <GhostButton
+                                type="button"
+                                className="et-studio-btn et-studio-btn--sm"
+                                onClick={() => setChar((c) => ({
+                                    ...c,
+                                    starting_scenarios: [...(c.starting_scenarios || []), ...emptyStartingScenarioRow()],
+                                }))}
+                            >
+                                Add scenario
+                            </GhostButton>
+                        </div>
                         <label className="et-studio-field">
                             <span className="et-studio-field__l">Example dialogue</span>
                             <textarea
@@ -1379,7 +1656,7 @@ export default function CharacterEditor({
                         </label>
                 </StudioPanelGroup>
 
-                {!isPersona ? (
+                {!isGlobalContext ? (
                     <StudioPanelGroup title="World fields" defaultOpen={false}>
                         <WorldFields
                             schemaDefs={schemaDefs}
@@ -1394,7 +1671,7 @@ export default function CharacterEditor({
 
                 {!isNew && charId ? (
                     <div className="et-studio-danger-zone">
-                        {effectiveWorld !== 'standalone' ? (
+                        {editingContext !== 'standalone' ? (
                             <GhostButton
                                 type="button"
                                 className="et-studio-btn mb-2"
@@ -1409,7 +1686,7 @@ export default function CharacterEditor({
                             className="et-studio-btn et-studio-btn--danger et-btn--danger"
                             onClick={() => void handleDeleteCharacter()}
                         >
-                            {effectiveWorld === 'standalone' ? 'Delete character' : 'Remove from world'}
+                            {editingContext === 'standalone' ? 'Delete character' : 'Remove from world'}
                         </GhostButton>
                     </div>
                 ) : null}

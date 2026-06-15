@@ -25,9 +25,7 @@ def truncate_turn_log(turn_log: List[Dict[str, Any]], max_turn: int) -> List[Dic
         if not isinstance(entry, dict):
             continue
         if _turn_no(entry) <= max_turn:
-            clean = copy.deepcopy(entry)
-            clean.pop("_runtime", None)
-            out.append(clean)
+            out.append(copy.deepcopy(entry))
     return out
 
 
@@ -120,4 +118,4 @@ def validate_rewind_target(turn_log: List[Dict[str, Any]], max_turn: int) -> Tup
 
 def branch_label(parent_label: str, max_turn: int, world: str) -> str:
     base = (parent_label or world or "Session").strip() or "Session"
-    return f"{base} · branch @ T{max_turn}"[:200]
+    return f"{base} — branch @ T{max_turn}"[:200]

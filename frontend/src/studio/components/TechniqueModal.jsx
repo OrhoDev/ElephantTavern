@@ -1,10 +1,50 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
+import EditingContextSelect from './EditingContextSelect';
+import StudioBanner from './StudioBanner';
 
-export default function TechniqueModal({ apiBase, existing, linkContext, onClose, onCreated }) {
+function libraryTechniqueFields(existing) {
+    return {
+        name: existing?.name || '',
+        description: existing?.description || '',
+        cost: existing?.cost || '',
+        requirements: existing?.requirements || '',
+        tags: Array.isArray(existing?.tags) ? [...existing.tags] : [],
+    };
+}
+
+function diffTechniquePatch(library, form) {
+    const patch = {};
+    const keys = ['description', 'cost', 'requirements'];
+    for (const key of keys) {
+        if (String(form[key] ?? '') !== String(library[key] ?? '')) {
+            patch[key] = form[key];
+        }
+    }
+    const libTags = library.tags || [];
+    const formTags = form.tags || [];
+    if (JSON.stringify(libTags) !== JSON.stringify(formTags)) {
+        patch.tags = formTags;
+    }
+    return patch;
+}
+
+export default function TechniqueModal({
+    apiBase,
+    existing,
+    linkContext,
+    allWorlds = [],
+    onClose,
+    onCreated,
+}) {
     const base = apiBase.replace(/\/$/, '');
     const isEdit = Boolean(existing?.id);
+    const libraryBase = useRef(libraryTechniqueFields(existing));
+    const [editingContext, setEditingContext] = useState(
+        () => String(linkContext?.worldId || 'standalone').trim().toLowerCase() || 'standalone',
+    );
+    const isWorldContext = isEdit && editingContext !== 'standalone';
     const [name, setName] = useState(existing?.name || '');
     const [description, setDescription] = useState(existing?.description || '');
     const [cost, setCost] = useState(existing?.cost || '');
@@ -14,11 +54,54 @@ export default function TechniqueModal({ apiBase, existing, linkContext, onClose
     const [error, setError] = useState('');
     const overlayRef = useRef(null);
 
+    const applyFormFields = useCallback((fields) => {
+        setName(fields.name || '');
+        setDescription(fields.description || '');
+        setCost(fields.cost || '');
+        setRequirements(fields.requirements || '');
+        setTags((fields.tags || []).join(', '));
+    }, []);
+
+    const loadContextFields = useCallback(async (ctx) => {
+        const ec = String(ctx || 'standalone').trim().toLowerCase() || 'standalone';
+        const lib = libraryBase.current;
+        if (!isEdit || ec === 'standalone') {
+            applyFormFields(lib);
+            return;
+        }
+        try {
+            const r = await fetch(`${base}/api/studio/world/${encodeURIComponent(ec)}`);
+            if (!r.ok) {
+                applyFormFields(lib);
+                return;
+            }
+            const data = await r.json();
+            const patch = data?.technique_patches?.[existing.id] || {};
+            applyFormFields({
+                name: lib.name,
+                description: patch.description ?? lib.description,
+                cost: patch.cost ?? lib.cost,
+                requirements: patch.requirements ?? lib.requirements,
+                tags: patch.tags ?? lib.tags,
+            });
+        } catch {
+            applyFormFields(lib);
+        }
+    }, [applyFormFields, base, existing?.id, isEdit]);
+
     useEffect(() => {
         const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
         document.addEventListener('keydown', onKey);
         return () => document.removeEventListener('keydown', onKey);
     }, [onClose]);
+
+    useEffect(() => {
+        void loadContextFields(editingContext);
+    }, [editingContext, loadContextFields]);
+
+    const handleContextChange = (ctx) => {
+        setEditingContext(ctx);
+    };
 
     const submit = async () => {
         if (!name.trim()) return;
@@ -26,6 +109,32 @@ export default function TechniqueModal({ apiBase, existing, linkContext, onClose
         setError('');
         const tagList = tags.split(',').map((t) => t.trim()).filter(Boolean);
         try {
+            if (isWorldContext) {
+                const patch = diffTechniquePatch(libraryBase.current, {
+                    description,
+                    cost,
+                    requirements,
+                    tags: tagList,
+                });
+                const r = await fetch(`${base}/api/studio/world/technique-patches`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        world_id: editingContext,
+                        patches: { [existing.id]: patch },
+                    }),
+                });
+                if (!r.ok) {
+                    setError(await r.text());
+                    setBusy(false);
+                    return;
+                }
+                onCreated?.({ id: existing.id, world_patch: true });
+                onClose?.();
+                setBusy(false);
+                return;
+            }
+
             let r;
             if (isEdit) {
                 r = await fetch(`${base}/api/library/techniques/${encodeURIComponent(existing.id)}`, {
@@ -47,7 +156,6 @@ export default function TechniqueModal({ apiBase, existing, linkContext, onClose
             }
             const created = await r.json();
 
-            // Auto-link if opened from a context
             if (!isEdit && created.id && linkContext) {
                 const linkBody = {};
                 if (linkContext.worldId) linkBody.world_id = linkContext.worldId;
@@ -81,8 +189,23 @@ export default function TechniqueModal({ apiBase, existing, linkContext, onClose
             <div className="et-modal et-modal--wide">
                 <div className="et-modal-content">
                     <h3 className="et-modal-title">{isEdit ? 'Edit technique' : 'New technique'}</h3>
+                    {isEdit ? (
+                        <div className="et-studio-context-head">
+                            <EditingContextSelect
+                                value={editingContext}
+                                onChange={handleContextChange}
+                                allWorlds={allWorlds}
+                                className="et-modal-field"
+                            />
+                            {isWorldContext ? (
+                                <StudioBanner variant="info" className="et-studio-context-hint">
+                                    World overrides — global library card unchanged.
+                                </StudioBanner>
+                            ) : null}
+                        </div>
+                    ) : null}
                     {error && <div className="et-studio-banner et-studio-banner--err">{error}</div>}
-                    
+
                     <div className="et-modal-grid">
                         <label className="et-modal-field">
                             <span className="et-studio-field__l">Name *</span>
@@ -91,7 +214,8 @@ export default function TechniqueModal({ apiBase, existing, linkContext, onClose
                                 className="et-studio-input"
                                 value={name}
                                 onChange={(e) => setName(e.target.value)}
-                                autoFocus
+                                disabled={isWorldContext}
+                                autoFocus={!isWorldContext}
                             />
                         </label>
 
@@ -102,7 +226,7 @@ export default function TechniqueModal({ apiBase, existing, linkContext, onClose
                                     type="text"
                                     className="et-studio-input"
                                     value={cost}
-    placeholder="Cost..."
+                                    placeholder="Cost..."
                                     onChange={(e) => setCost(e.target.value)}
                                 />
                             </label>
@@ -125,10 +249,10 @@ export default function TechniqueModal({ apiBase, existing, linkContext, onClose
                             rows={8}
                             value={description}
                             placeholder="Detailed technique description..."
-                                onChange={(e) => setDescription(e.target.value)}
+                            onChange={(e) => setDescription(e.target.value)}
                         />
                     </label>
-                    
+
                     <label className="et-modal-field">
                         <span className="et-studio-field__l">Tags (comma-separated)</span>
                         <input
@@ -150,7 +274,7 @@ export default function TechniqueModal({ apiBase, existing, linkContext, onClose
                         disabled={!name.trim() || busy}
                         onClick={submit}
                     >
-                        {busy ? 'Saving…' : isEdit ? 'Save changes' : 'Create technique'}
+                        {busy ? 'Saving…' : isWorldContext ? 'Save world override' : isEdit ? 'Save changes' : 'Create technique'}
                     </PrimaryButton>
                 </div>
             </div>

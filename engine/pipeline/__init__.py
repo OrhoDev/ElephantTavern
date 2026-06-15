@@ -76,12 +76,19 @@ def _is_fast_path_eligible(message: str) -> tuple[bool, str]:
 def _should_skip_analyst(
     diagnostics: Dict[str, Any],
     context: Optional[Dict[str, Any]] = None,
+    *,
+    tier: str = "",
+    is_combat: bool = False,
 ) -> tuple[bool, str]:
+    if is_combat:
+        return False, "combat_move"
+    if str(tier or "").strip().lower() == "tier1":
+        return False, "tier1_bypass"
     clf = diagnostics.get("classifier")
+    if clf and clf.get("state_relevant") is False and clf.get("confidence", 0) >= 0.85:
+        return True, f"classifier_skip (confidence={clf['confidence']:.2f})"
     if not clf:
         return False, "no_classifier_result"
-    if clf.get("state_relevant") is False and clf.get("confidence", 0) >= 0.85:
-        return True, f"classifier_skip (confidence={clf['confidence']:.2f})"
     return False, "state_relevant"
 
 
@@ -154,6 +161,7 @@ class TurnContextState:
     music_mood: str = "downtime"
     status: str = "ACTIVE"
     response: str = ""
+    pending_ghost_commands: List[str] = field(default_factory=list)
 
     #: When set, Referee blocked the turn on a HARD RULE - no narration/decision advances.
     rule_violation: Optional[Dict[str, Any]] = field(default=None)
@@ -288,17 +296,26 @@ class TurnPipeline:
                 await self._emit_stream_event("chunk", text=text)
             if not stream_broken and chunks:
                 full = "".join(chunks)
-                est_c = max(1, len(full) // 4)
-                tc.turn_c_tokens += est_c
-                try:
-                    from engine.llm_router import get_last_llm_route
+                from engine.llm_router import (
+                    estimate_prompt_tokens,
+                    estimate_token_count,
+                    get_last_llm_route,
+                    get_last_stream_usage,
+                )
 
+                stream_p, stream_c = get_last_stream_usage()
+                few_shot = nar_kw.get("few_shot")
+                p_tok = stream_p or estimate_prompt_tokens(prompt, system, few_shot)
+                c_tok = stream_c or max(1, estimate_token_count(full))
+                tc.turn_p_tokens += p_tok
+                tc.turn_c_tokens += c_tok
+                try:
                     route = get_last_llm_route() or {}
                     llm_debug.record_llm_response(
                         "narrator",
                         full,
-                        0,
-                        est_c,
+                        p_tok,
+                        c_tok,
                         provider=route.get("provider", ""),
                         model=route.get("model", ""),
                     )
@@ -662,11 +679,13 @@ class TurnPipeline:
             tc.response,
             re.DOTALL | re.IGNORECASE,
         )
-        world_update_match = re.search(
-            r"<\s*world_update\b[^>]*>(.*?)</\s*world_update\s*>",
-            tc.response,
-            re.DOTALL | re.IGNORECASE,
-        )
+        narration_open_match = None
+        if not narration_match:
+            narration_open_match = re.search(
+                r"<\s*narration\b[^>]*>(.*)",
+                tc.response,
+                re.DOTALL | re.IGNORECASE,
+            )
         scene_update_match = re.search(
             r"<\s*scene_update\b[^>]*>(.*?)</\s*scene_update\s*>",
             tc.response,
@@ -686,37 +705,29 @@ class TurnPipeline:
                 tc.context["scene"] = new_scene
                 tc.turn_events.append({"type": "system", "text": f"SCENE SHIFT: {new_scene}"})
 
-        if world_update_match:
-            world_update_raw = world_update_match.group(1).strip()
-            if world_update_raw and world_update_raw.lower() != "none":
-                tc.context["world_state"] = (tc.context["world_state"] + "\n" + world_update_raw).strip()
-                for update in re.split(r'[\n.]', world_update_raw):
-                    if ":" in update:
-                        parts = update.split(":", 1)
-                        char_name = parts[0].strip()
-                        new_condition = parts[1].strip()
-                        if char_name and len(new_condition) > 1: 
-                            target_char = get_active_character(tc.context, char_name)
-                            if target_char and new_condition not in target_char["state"].setdefault("conditions", []):
-                                target_char["state"]["conditions"].append(new_condition)
-
         tc.context["turn_count"] += 1
         tc.diagnostics["turn_count_after"] = tc.context["turn_count"]
 
         sys_command_matches = re.findall(r"\[SYS_COMMAND:\s*(.*?)\]", tc.response)
         rogue_matches = re.findall(r"(/(?:damage|heal|spawn|condition|dead)\s+[0-9a-zA-Z_: \-]+)", tc.response)
-        all_commands = list(set(sys_command_matches + rogue_matches))
-        
-        if all_commands:
-            for cmd in all_commands:
-                clean_cmd = normalize_sys_command(cmd.strip(' .,"\''))
-                if clean_cmd.startswith("/damage") and " 0 " in clean_cmd:
-                    continue
-                if re.match(r"^/stat\s+ce\s+0\s+", clean_cmd, re.I):
-                    continue
-                handle_command(clean_cmd, tc.context, tc.turn_events)
+        pending: List[str] = []
+        for cmd in list(set(sys_command_matches + rogue_matches)):
+            clean_cmd = normalize_sys_command(cmd.strip(' .,"\''))
+            if clean_cmd.startswith("/damage") and " 0 " in clean_cmd:
+                continue
+            if re.match(r"^/stat\s+ce\s+0\s+", clean_cmd, re.I):
+                continue
+            if clean_cmd:
+                pending.append(clean_cmd)
+        tc.pending_ghost_commands = pending
 
-        tc.final_output = narration_match.group(1).strip() if narration_match else "(No narration block returned.)"
+        if narration_match:
+            tc.final_output = narration_match.group(1).strip()
+        elif narration_open_match:
+            tc.final_output = narration_open_match.group(1).strip()
+            tc.diagnostics["narration_parse"] = {"partial": True, "reason": "missing_closing_narration_tag"}
+        else:
+            tc.final_output = "(No narration block returned.)"
         tc.final_output = re.sub(r"\[SYS_COMMAND:\s*.*?\]", "", tc.final_output)
         tc.final_output = re.sub(r"/(?:damage|heal|spawn|condition|dead)\s+[^\n<\[]+", "", tc.final_output).strip()
         tc.final_output = sanitize_kinetic_narration(tc.final_output)
@@ -771,7 +782,7 @@ class TurnPipeline:
         if truth.get("enabled") and not truth.get("ok"):
             ts = __import__("datetime").datetime.now().isoformat()
             for v in truth.get("violations", []):
-                event_log.append({"turn": turn_num, "type": "truth_violation", "detail": f"{v.get('type', 'check')} · {v.get('character', '?')}: {v.get('match', '')}", "timestamp": ts})
+                event_log.append({"turn": turn_num, "type": "truth_violation", "detail": f"{v.get('type', 'check')} — {v.get('character', '?')}: {v.get('match', '')}", "timestamp": ts})
 
         tc.context["event_log"] = event_log[-500:]
 
@@ -782,7 +793,12 @@ class TurnPipeline:
         is_character_dm = str(tc.context.get("chat_mode") or "").lower() == "character_dm"
         run_sandbox_only_analyst = mem_isolated and is_character_dm
 
-        skip_analyst, analyst_reason = _should_skip_analyst(tc.diagnostics, tc.context)
+        skip_analyst, analyst_reason = _should_skip_analyst(
+            tc.diagnostics,
+            tc.context,
+            tier=tc.tier,
+            is_combat=tc.is_combat,
+        )
         if systems.get("analyst") is False:
             skip_analyst, analyst_reason = True, "systems_analyst_off"
         tc.diagnostics["analyst_skip"] = {"skipped": skip_analyst, "reason": analyst_reason}
@@ -812,19 +828,34 @@ class TurnPipeline:
                 "reason": "queued_background",
             }
             tc.diagnostics["agenda_tick"] = []
+            intent_block = (tc.npc_decisions or "").strip()
+            defer_msg = f"User: {tc.user_input}\nNarrator: {tc.final_output}"
+            if intent_block:
+                defer_msg = f"User: {tc.user_input}\nIntent: {intent_block}\nNarrator: {tc.final_output}"
             tc.diagnostics["_deferred_analyst_payload"] = {
                 "memory_session_id": _mem_sid,
                 "run_sandbox_only": bool(run_sandbox_only_analyst),
                 "is_character_dm": bool(is_character_dm),
                 "routing_config": tc.routing_config,
                 "turn": int(tc.context.get("turn_count") or 0),
-                "message": f"User: {tc.user_input}\nNarrator: {tc.final_output}",
+                "message": defer_msg,
+                "intent_plan": intent_block,
             }
+            ghost_applied: List[str] = []
+            for cmd in tc.pending_ghost_commands or []:
+                handle_command(cmd, tc.context, tc.turn_events)
+                ghost_applied.append(cmd)
+            tc.diagnostics["vitals_applied"] = {}
+            tc.diagnostics["ghost_fallback_applied"] = ghost_applied
         elif analyst_runnable:
+            intent_block = (tc.npc_decisions or "").strip()
             combined_message = f"User: {tc.user_input}\nNarrator: {tc.final_output}"
+            if intent_block:
+                combined_message = f"User: {tc.user_input}\nIntent: {intent_block}\nNarrator: {tc.final_output}"
             from engine.llm_router import ask_sync as _llm_ask_sync
             _routing_cfg = tc.routing_config
             _routed_ask_fn, _routed_classifier_ask_fn = make_analyst_ask_fns(_routing_cfg)
+            vitals_applied: Dict[str, set] = {}
             try:
                 analyst_out = execute_analyst_pipeline(
                     combined_message,
@@ -832,9 +863,14 @@ class TurnPipeline:
                     _routed_ask_fn,
                     classifier_ask_fn=_routed_classifier_ask_fn,
                     persist_changes=not run_sandbox_only_analyst,
+                    intent_plan=intent_block,
+                    turn_events=tc.turn_events,
                 )
                 tc.diagnostics["analyst_pipeline"] = analyst_out
                 apply_classification_to_diagnostics(tc.diagnostics, analyst_out)
+                raw_applied = analyst_out.get("vitals_applied") or {}
+                for ent, kinds in raw_applied.items():
+                    vitals_applied[str(ent).strip().lower()] = set(kinds)
                 if is_character_dm:
                     try:
                         from engine.dm_sandbox import maybe_promote_sandbox_lore
@@ -847,6 +883,17 @@ class TurnPipeline:
             except Exception as e:
                 tc.diagnostics["analyst_pipeline"] = {"error": str(e)}
 
+            from engine.vitals_apply import should_skip_ghost_command
+
+            ghost_applied: List[str] = []
+            for cmd in tc.pending_ghost_commands or []:
+                if should_skip_ghost_command(cmd, vitals_applied):
+                    continue
+                handle_command(cmd, tc.context, tc.turn_events)
+                ghost_applied.append(cmd)
+            tc.diagnostics["vitals_applied"] = {k: sorted(v) for k, v in vitals_applied.items()}
+            tc.diagnostics["ghost_fallback_applied"] = ghost_applied
+
             if tick_agendas and not run_sandbox_only_analyst:
                 tc.diagnostics["agenda_tick"] = tick_agendas(_mem_sid, tc.context, tc.ask)
             else:
@@ -855,6 +902,12 @@ class TurnPipeline:
             tc.diagnostics["analyst_pipeline"] = {"skipped": True}
             tc.diagnostics["agenda_tick"] = []
             llm_debug.record_stage_skip("analyst", analyst_reason)
+            ghost_applied: List[str] = []
+            for cmd in tc.pending_ghost_commands or []:
+                handle_command(cmd, tc.context, tc.turn_events)
+                ghost_applied.append(cmd)
+            tc.diagnostics["vitals_applied"] = {}
+            tc.diagnostics["ghost_fallback_applied"] = ghost_applied
 
         # --- Episodic log ---
         if _mem_sid and not mem_isolated and memory_enabled:
@@ -911,7 +964,7 @@ class TurnPipeline:
         if use_time:
             hh = int((after_time or {}).get("minutes", 0)) // 60
             mm = int((after_time or {}).get("minutes", 0)) % 60
-            tc.turn_events.append({"type": "system", "text": f"Clock: Day {(after_time or {}).get('day', 1)} · {hh:02d}:{mm:02d}"})
+            tc.turn_events.append({"type": "system", "text": f"Clock: Day {(after_time or {}).get('day', 1)}, {hh:02d}:{mm:02d}"})
 
         tc.result = {
             "scene": tc.context["scene"],

@@ -1,5 +1,7 @@
 /** Shared inventory display helpers for HUD cards. */
 
+import { joinMeta } from '../../utils/inlineText';
+
 export function inventoryItemLabel(it) {
     return String(it?.name || it?.id || '?').trim() || '?';
 }
@@ -35,5 +37,5 @@ export function inventoryItemTooltip(it) {
     const parts = [q > 1 ? `${label} ×${q}` : label];
     const notes = typeof it?.notes === 'string' ? it.notes.trim() : '';
     if (notes) parts.push(notes);
-    return parts.join(' · ');
+    return joinMeta(parts);
 }

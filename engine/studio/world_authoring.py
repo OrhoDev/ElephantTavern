@@ -137,7 +137,13 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
     from engine import character_storage as cs
 
     cs.migrate_monolithic_if_needed()
-    char_keys: List[str] = cs.list_world_character_ids(world_id)
+    from engine.player_instance import is_persona_instance_entry
+
+    char_keys: List[str] = [
+        cid
+        for cid in cs.list_world_character_ids(world_id)
+        if not is_persona_instance_entry(world_id, cid)
+    ]
     track_files = list_world_track_files(world_id)
     music_meta = load_music_metadata_file(world_id)
     cover_p = find_world_cover_path(world_id)

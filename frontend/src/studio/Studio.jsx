@@ -50,7 +50,7 @@ export default function Studio({
     const [characterImportOpen, setCharacterImportOpen] = useState(false);
     const [characterImportWorld, setCharacterImportWorld] = useState('standalone');
     const [characterDeploy, setCharacterDeploy] = useState(null);
- 
+
     const onListsLoadedRef = useRef(onListsLoaded);
     onListsLoadedRef.current = onListsLoaded;
 
@@ -148,9 +148,18 @@ export default function Studio({
             setIsNewChar(false);
         } else if (t.type === 'character' && t.worldId != null && t.charId) {
             setSection('characters');
-            setCharPick({ worldId: t.worldId, charId: t.charId });
+            const wid = String(t.worldId || 'standalone').trim().toLowerCase();
+            const editingWorld = t.initialEditingWorld
+                ? String(t.initialEditingWorld).trim().toLowerCase()
+                : (wid !== 'standalone' ? wid : null);
+            setCharPick({
+                worldId: wid,
+                charId: t.charId,
+                initialEditingWorld: editingWorld,
+                lockEditingContext: Boolean(t.lockEditingContext),
+            });
             setIsNewChar(false);
-            setSelectedKey(`c:${t.worldId}:${t.charId}`);
+            setSelectedKey(`c:${wid}:${t.charId}`);
             setWorldPick(null);
             setDefaultType('character');
             setCharacterFilter('all');
@@ -159,6 +168,19 @@ export default function Studio({
             setCharPick({ worldId: 'standalone', charId: null });
             setIsNewChar(true);
             setSelectedKey('new:persona');
+            setDefaultType('persona');
+            setCharacterFilter('personas');
+        } else if (t.type === 'persona_instance' && t.worldId && t.charId) {
+            setSection('characters');
+            setCharPick({
+                worldId: 'standalone',
+                charId: t.charId,
+                initialEditingWorld: t.worldId,
+                lockEditingContext: Boolean(t.lockEditingContext),
+            });
+            setIsNewChar(false);
+            setSelectedKey(`c:standalone:${t.charId}:w:${t.worldId}`);
+            setWorldPick(null);
             setDefaultType('persona');
             setCharacterFilter('personas');
         } else if (t.type === 'section' && (t.section === 'characters' || t.section === 'worlds')) {
@@ -191,14 +213,23 @@ export default function Studio({
         fn();
     };
 
-    const onSelectCharacter = (worldId, charId, isNew) => {
+    const onSelectCharacter = (worldId, charId, isNew, contextOpts = {}) => {
         void guard(() => {
             setSection('characters');
-            setCharPick({ worldId, charId });
+            const wid = String(worldId || 'standalone').trim().toLowerCase();
+            const editingWorld = contextOpts.editingWorld
+                ? String(contextOpts.editingWorld).trim().toLowerCase()
+                : (wid !== 'standalone' ? wid : null);
+            setCharPick({
+                worldId: wid,
+                charId,
+                initialEditingWorld: editingWorld,
+                lockEditingContext: Boolean(contextOpts.lock),
+            });
             setIsNewChar(isNew);
-            setSelectedKey(isNew ? 'new:char' : `c:${worldId}:${charId}`);
+            setSelectedKey(isNew ? 'new:char' : `c:${wid}:${charId}`);
             setWorldPick(null);
-            setDefaultType('character');
+            setDefaultType(contextOpts.defaultType || 'character');
         });
     };
 
@@ -293,13 +324,15 @@ export default function Studio({
     if (section === 'characters' && charPick) {
         main = (
             <CharacterEditor
-                key={`${charPick.worldId}:${charPick.charId ?? 'new'}:${isNewChar}`}
+                key={`${charPick.worldId}:${charPick.charId ?? 'new'}:${charPick.initialEditingWorld || ''}:${isNewChar}`}
                 apiBase={apiBase}
                 worldId={charPick.worldId}
                 charId={charPick.charId}
                 isNew={isNewChar}
                 allWorlds={worlds}
                 allCharacters={characters}
+                initialEditingWorld={charPick.initialEditingWorld}
+                lockEditingContext={charPick.lockEditingContext}
                 onDirtyChange={setDirty}
                 defaultType={defaultType}
                 onSaved={() => {
@@ -341,6 +374,13 @@ export default function Studio({
                 }
                 allCharacters={characters}
                 onSelectCharacter={(wid, cid) => onSelectCharacter(wid, cid, false)}
+                onSelectPersonaInstance={(wid, pid) => onSelectCharacter(
+                    'standalone',
+                    pid,
+                    false,
+                    { editingWorld: wid, defaultType: 'persona' },
+                )}
+                libraryPersonas={(characters || []).filter((c) => String(c.type || '').toLowerCase() === 'persona')}
                 onDirtyChange={setDirty}
                 onSchemaSaved={() => refreshLists()}
                 focusTechniquesToken={focusTechniquesToken}
@@ -423,6 +463,7 @@ export default function Studio({
                     apiBase={apiBase}
                     existing={modalTarget.existing}
                     linkContext={modalTarget.linkContext}
+                    allWorlds={worlds}
                     onClose={() => setModalTarget(null)}
                     onCreated={() => setRefreshToken((n) => n + 1)}
                 />
@@ -433,6 +474,7 @@ export default function Studio({
                     apiBase={apiBase}
                     existing={modalTarget.existing}
                     linkContext={modalTarget.linkContext}
+                    allWorlds={worlds}
                     onClose={() => setModalTarget(null)}
                     onCreated={() => setRefreshToken((n) => n + 1)}
                 />

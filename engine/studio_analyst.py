@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import requests
 
 from engine.card_ingestor import _import_json_object
-from engine.text_format import normalize_opening_message, strip_outer_wrapping_quotes
+from engine.text_format import normalize_opening_message
 
 def _groq_available(api_key_override: Optional[str] = None) -> bool:
     key = (api_key_override or "").strip() or (os.getenv("GROQ_API_KEY") or "").strip()
@@ -167,7 +167,7 @@ def _extract_seed_first_message(seed: str) -> str:
         ["first message", "opening message", "first line", "opening line", "greeting"],
         max_len=1600,
     )
-    return strip_outer_wrapping_quotes(explicit) if explicit else ""
+    return explicit
 
 
 def _seed_has_explicit_dialogue(seed: str) -> bool:

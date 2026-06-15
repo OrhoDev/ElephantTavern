@@ -14,6 +14,7 @@ from engine.universe_manager import apply_universe_to_character, get_universe_st
 from engine.technique_retrieval import TechniqueRetriever
 from engine.dialogue_bank import DialogueExchangeBank
 from engine.catalog_resolve import resolve_items_catalog, resolve_techniques_catalog
+from engine.character_vitals import ensure_character_stats
 from engine.inventory import ensure_state_inventory
 from engine.memory_store import ensure_schema, bootstrap_world_to_db, get_entity_id_by_name
 from engine.nce import NceEngine, NceInjectionResult
@@ -198,25 +199,7 @@ class StateManager:
         if found_char and not isinstance(found_char, dict):
             found_char = None
         if found_char:
-            if "stats" not in found_char.setdefault("state", {}):
-                math_cfg = self.config.get("system_math", {})
-                max_hp = math_cfg.get("base_max_health", 100)
-                max_energy = math_cfg.get("base_max_energy", 100)
-                
-                all_techs = found_char.get("base_techniques", []) + found_char["state"].get("unlocked_techniques",[])
-                overrides = math_cfg.get("trait_overrides", {})
-                
-                for tech in all_techs:
-                    if tech in overrides:
-                        max_hp = overrides[tech].get("max_health", max_hp)
-                        max_energy = overrides[tech].get("max_energy", max_energy)
-                        
-                found_char["state"]["stats"] = {
-                    "hp": max_hp, "max_hp": max_hp,
-                    "energy": max_energy, "max_energy": max_energy
-                }
-                found_char["state"]["cooldowns"] = {}
-                
+            ensure_character_stats(found_char, self.config.get("system_math"))
             # Apply universe-level progression overrides
             found_char = apply_universe_to_character(self.world_name, found_char)
             ensure_state_inventory(found_char, self.items_catalog)

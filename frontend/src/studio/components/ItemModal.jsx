@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
 import { Icons } from '../../components/ui/Icons';
+import EditingContextSelect from './EditingContextSelect';
+import StudioBanner from './StudioBanner';
 
 function attrsFromObject(obj) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
@@ -29,9 +31,55 @@ function toDisplayUrl(apiBase, raw) {
     return `${apiBase.replace(/\/$/, '')}${path}`;
 }
 
-export default function ItemModal({ apiBase, existing, linkContext, onClose, onCreated }) {
+function libraryItemFields(existing) {
+    return {
+        name: existing?.name || '',
+        description: existing?.description || '',
+        prompt_blurb: existing?.prompt_blurb || '',
+        slot: existing?.slot || '',
+        effects: existing?.effects || '',
+        tags: Array.isArray(existing?.tags) ? [...existing.tags] : [],
+        attributes: existing?.attributes && typeof existing.attributes === 'object'
+            ? { ...existing.attributes }
+            : {},
+        stackable: existing?.stackable !== false,
+        default_qty: existing?.default_qty ?? 1,
+    };
+}
+
+function diffItemPatch(library, form) {
+    const patch = {};
+    const scalarKeys = ['description', 'prompt_blurb', 'slot', 'effects'];
+    for (const key of scalarKeys) {
+        if (String(form[key] ?? '') !== String(library[key] ?? '')) {
+            patch[key] = form[key];
+        }
+    }
+    const libTags = library.tags || [];
+    const formTags = form.tags || [];
+    if (JSON.stringify(libTags) !== JSON.stringify(formTags)) {
+        patch.tags = formTags;
+    }
+    if (JSON.stringify(form.attributes || {}) !== JSON.stringify(library.attributes || {})) {
+        patch.attributes = form.attributes || {};
+    }
+    if (Boolean(form.stackable) !== Boolean(library.stackable)) {
+        patch.stackable = form.stackable;
+    }
+    if (Number(form.default_qty) !== Number(library.default_qty)) {
+        patch.default_qty = form.default_qty;
+    }
+    return patch;
+}
+
+export default function ItemModal({ apiBase, existing, linkContext, allWorlds = [], onClose, onCreated }) {
     const base = apiBase.replace(/\/$/, '');
     const isEdit = Boolean(existing?.id);
+    const libraryBase = useRef(libraryItemFields(existing));
+    const [editingContext, setEditingContext] = useState(
+        () => String(linkContext?.worldId || 'standalone').trim().toLowerCase() || 'standalone',
+    );
+    const isWorldContext = isEdit && editingContext !== 'standalone';
     const [name, setName] = useState(existing?.name || '');
     const [description, setDescription] = useState(existing?.description || '');
     const [promptBlurb, setPromptBlurb] = useState(existing?.prompt_blurb || '');
@@ -50,6 +98,53 @@ export default function ItemModal({ apiBase, existing, linkContext, onClose, onC
     const overlayRef = useRef(null);
     const pendingIconRef = useRef(null);
     const blobUrlRef = useRef(null);
+
+    const applyFormFields = useCallback((fields) => {
+        setName(fields.name || '');
+        setDescription(fields.description || '');
+        setPromptBlurb(fields.prompt_blurb || '');
+        setSlot(fields.slot || '');
+        setEffects(fields.effects || '');
+        setTags((fields.tags || []).join(', '));
+        setAttrRows(attrsFromObject(fields.attributes));
+        setStackable(fields.stackable !== false);
+        setDefaultCount(String(fields.default_qty ?? 1));
+    }, []);
+
+    const loadContextFields = useCallback(async (ctx) => {
+        const ec = String(ctx || 'standalone').trim().toLowerCase() || 'standalone';
+        const lib = libraryBase.current;
+        if (!isEdit || ec === 'standalone') {
+            applyFormFields(lib);
+            return;
+        }
+        try {
+            const r = await fetch(`${base}/api/studio/world/${encodeURIComponent(ec)}`);
+            if (!r.ok) {
+                applyFormFields(lib);
+                return;
+            }
+            const data = await r.json();
+            const patch = data?.item_patches?.[existing.id] || {};
+            applyFormFields({
+                name: lib.name,
+                description: patch.description ?? lib.description,
+                prompt_blurb: patch.prompt_blurb ?? lib.prompt_blurb,
+                slot: patch.slot ?? lib.slot,
+                effects: patch.effects ?? lib.effects,
+                tags: patch.tags ?? lib.tags,
+                attributes: patch.attributes ?? lib.attributes,
+                stackable: patch.stackable ?? lib.stackable,
+                default_qty: patch.default_qty ?? lib.default_qty,
+            });
+        } catch {
+            applyFormFields(lib);
+        }
+    }, [applyFormFields, base, existing?.id, isEdit]);
+
+    useEffect(() => {
+        void loadContextFields(editingContext);
+    }, [editingContext, loadContextFields]);
 
     useEffect(() => {
         const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
@@ -129,6 +224,36 @@ export default function ItemModal({ apiBase, existing, linkContext, onClose, onC
         const tagList = tags.split(',').map((t) => t.trim()).filter(Boolean);
         const count = Math.max(1, parseInt(defaultCount, 10) || 1);
         try {
+            if (isWorldContext) {
+                const patch = diffItemPatch(libraryBase.current, {
+                    description,
+                    prompt_blurb: promptBlurb,
+                    slot,
+                    effects,
+                    tags: tagList,
+                    attributes: attrsToObject(attrRows),
+                    stackable,
+                    default_qty: count,
+                });
+                const r = await fetch(`${base}/api/studio/world/item-patches`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        world_id: editingContext,
+                        patches: { [existing.id]: patch },
+                    }),
+                });
+                if (!r.ok) {
+                    setError(await r.text());
+                    setBusy(false);
+                    return;
+                }
+                onCreated?.({ id: existing.id, world_patch: true });
+                onClose?.();
+                setBusy(false);
+                return;
+            }
+
             let r;
             const payload = {
                 name,
@@ -207,6 +332,21 @@ export default function ItemModal({ apiBase, existing, linkContext, onClose, onC
             <div className="et-modal et-modal--wide">
                 <div className="et-modal-content">
                     <h3 className="et-modal-title">{isEdit ? 'Edit item' : 'New item'}</h3>
+                    {isEdit ? (
+                        <div className="et-studio-context-head">
+                            <EditingContextSelect
+                                value={editingContext}
+                                onChange={setEditingContext}
+                                allWorlds={allWorlds}
+                                className="et-modal-field"
+                            />
+                            {isWorldContext ? (
+                                <StudioBanner variant="info" className="et-studio-context-hint">
+                                    World overrides — global library card unchanged.
+                                </StudioBanner>
+                            ) : null}
+                        </div>
+                    ) : null}
                     {error && <div className="et-studio-banner et-studio-banner--err">{error}</div>}
 
                     <div className="et-modal-grid">
@@ -217,7 +357,8 @@ export default function ItemModal({ apiBase, existing, linkContext, onClose, onC
                                 className="et-studio-input"
                                 value={name}
                                 onChange={(e) => setName(e.target.value)}
-                                autoFocus
+                                disabled={isWorldContext}
+                                autoFocus={!isWorldContext}
                             />
                         </label>
                         <label className="et-modal-field">
@@ -348,7 +489,7 @@ export default function ItemModal({ apiBase, existing, linkContext, onClose, onC
                             type="file"
                             accept="image/*"
                             className="et-studio-input"
-                            disabled={iconBusy}
+                            disabled={iconBusy || isWorldContext}
                             onChange={handleIconChange}
                         />
                         {iconError ? (
@@ -376,7 +517,7 @@ export default function ItemModal({ apiBase, existing, linkContext, onClose, onC
                         disabled={!name.trim() || busy}
                         onClick={submit}
                     >
-                        {busy ? 'Saving…' : isEdit ? 'Save' : 'Create'}
+                        {busy ? 'Saving…' : isWorldContext ? 'Save world override' : isEdit ? 'Save' : 'Create'}
                     </PrimaryButton>
                 </div>
             </div>

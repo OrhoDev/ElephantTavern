@@ -8,7 +8,7 @@ from engine.context import (
 )
 
 
-def test_character_dm_uses_dramatic_protocol_on_combat_tier():
+def test_character_dm_uses_dramatic_protocol_when_mechanics_off():
     ctx = {"chat_mode": "character_dm", "systems": {"techniques": False, "inventory": False}}
     assert _protocol_key_for_turn("tier2", ctx) == "dramatic"
     prompt = compile_system_prompt("tier2", "Joh Persona", context=ctx)
@@ -16,6 +16,14 @@ def test_character_dm_uses_dramatic_protocol_on_combat_tier():
     assert "KINETIC_RESOLUTION" not in prompt
     assert "INTERPERSONAL_DYNAMICS" not in prompt
     assert "SOUND/IMPACT" not in prompt or "never" in prompt.lower()
+
+
+def test_character_dm_with_mechanics_on_uses_combat_protocol():
+    ctx = {"chat_mode": "character_dm", "systems": {"techniques": True, "inventory": True}}
+    assert _protocol_key_for_turn("tier2", ctx) == "combat"
+    prompt = compile_system_prompt("tier2", "Joh Persona", context=ctx)
+    assert "KINETIC_RESOLUTION" in prompt
+    assert "DRAMATIC_KINETIC" not in prompt
 
 
 def test_world_combat_still_uses_combat_protocol():
@@ -34,12 +42,29 @@ def test_social_tier_injects_only_social_protocol():
     assert "INTERPERSONAL_DYNAMICS" in prompt
     assert "KINETIC_RESOLUTION" not in prompt
     assert "DRAMATIC_KINETIC" not in prompt
-    assert "CONTRAST_RULES" in prompt
+    assert "Contrastive Style" in prompt
+    assert "<example_output>" not in prompt
 
 
-def test_law3_strict_sys_command_syntax_in_kernel():
+def test_kinetic_protocols_include_library_example():
+    combat = compile_system_prompt("tier2", "Player", context={"systems": {"techniques": True}})
+    assert "<example_output>" in combat
+    assert "Nanami" in combat
+
+    dramatic = compile_system_prompt(
+        "tier2",
+        "Joh",
+        context={"systems": {"techniques": False, "inventory": False}},
+    )
+    assert "<example_output>" in dramatic
+
+
+def test_kernel_is_cinematic_director_without_sys_command():
     prompt = compile_system_prompt("tier2", "Player", context={})
-    assert "target=Name, stat=HP/CE, delta=-Value" in prompt
+    assert "CINEMATIC_DIRECTOR" in prompt
+    assert "target=Name, stat=HP/CE, delta=-Value" not in prompt
+    assert "[SYS_COMMAND]" not in prompt
+    assert "<analysis>" not in prompt
 
 
 def test_normalize_sys_command_key_value_format():

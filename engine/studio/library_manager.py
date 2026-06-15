@@ -243,6 +243,32 @@ def save_studio_character(world_id: str, char_key: str, character: Dict[str, Any
             cs.link_world_stub(STANDALONE_SLUG, ck)
         return
 
+    char_type = str(character.get("type") or "").strip().lower()
+    if char_type == "persona":
+        from engine.player_instance import _MECHANICS_PATCH_KEYS
+
+        entry = cs.load_world_entry(wid, ck)
+        if entry is None:
+            provision_persona_world_instance(wid, ck)
+            entry = cs.load_world_entry(wid, ck)
+
+        mind = dict(character)
+        for key in _MECHANICS_PATCH_KEYS:
+            mind.pop(key, None)
+        mind.pop("persona_instance", None)
+        cs.save_library_character(ck, mind)
+        if cs.load_world_entry(STANDALONE_SLUG, ck) is None:
+            cs.link_world_stub(STANDALONE_SLUG, ck)
+
+        base = cs.load_library_character(ck)
+        if not isinstance(base, dict):
+            cs.save_world_override(wid, ck, character)
+            return
+
+        patch_body = cs.compute_character_patch(base, character)
+        cs.save_world_patch(wid, ck, ck, patch_body)
+        return
+
     entry = cs.load_world_entry(wid, ck)
     mode = cs.character_link_mode(wid, ck) if entry is not None else "missing"
 
@@ -364,7 +390,9 @@ def delete_studio_character(
 
 
 def provision_persona_world_instance(world_id: str, persona_id: str) -> Dict[str, Any]:
-    """Ensure a world-local persona shell exists (linked patch file)."""
+    """Ensure a world-local persona instance exists (linked patch with mechanics)."""
+    from engine.player_instance import build_persona_instance_patch
+
     wid = (world_id or "").strip().lower()
     pid = (persona_id or "").strip()
     if not pid:
@@ -378,21 +406,38 @@ def provision_persona_world_instance(world_id: str, persona_id: str) -> Dict[str
     if not isinstance(persona, dict) or str(persona.get("type") or "").strip().lower() != "persona":
         raise ValueError(f"'{pid}' is not a persona")
 
-    entry = cs.load_world_entry(wid, pid)
-    if entry is None:
-        cs.save_world_patch(wid, pid, pid, {"type": "persona"})
-        return {
-            "status": "provisioned",
-            "world_id": wid,
-            "char_id": pid,
-            "link_mode": "patch",
-        }
+    from engine.player_instance import list_persona_instances_for_world
 
+    existing_instances = list_persona_instances_for_world(wid)
+    occupied = [str(row.get("char_id") or "").strip() for row in existing_instances if str(row.get("char_id") or "").strip()]
+    if occupied and pid not in occupied:
+        raise ValueError(
+            "This world already has a player persona. Remove it before adding another."
+        )
+
+    entry = cs.load_world_entry(wid, pid)
+    existing_patch: Dict[str, Any] = {}
+    if isinstance(entry, dict):
+        raw_patch = entry.get("_patch")
+        if isinstance(raw_patch, dict):
+            existing_patch = dict(raw_patch)
+
+    patch_body = build_persona_instance_patch(
+        wid,
+        existing_patch,
+        fill_missing_only=bool(existing_patch),
+    )
+    status = "exists" if entry is not None else "provisioned"
+    cs.save_world_patch(wid, pid, pid, patch_body)
+
+    merged = load_character(wid, pid)
     return {
-        "status": "exists",
+        "status": status,
         "world_id": wid,
         "char_id": pid,
         "link_mode": character_link_mode(wid, pid),
+        "patch_applied": patch_body,
+        "character": merged if isinstance(merged, dict) else {},
     }
 
 

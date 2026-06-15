@@ -1,7 +1,7 @@
 ﻿# ElephantTavern User Guide
 
 Complete guide for installing, playing, and authoring in ElephantTavern.  
-**Last updated:** June 2026 (post-remediation, Sprints 0–3).
+**Last updated:** June 2026.
 
 ---
 
@@ -103,7 +103,7 @@ This runs:
 ### Character DM
 1. Home → character card → **Chat**.
 2. Wizard sets persona; engine provisions `worlds/dm_<id>/` sandbox.
-3. **Start** - lore-only session. Global memory writes are blocked (`memory_isolated`); private lore accumulates in the sandbox only.
+3. **Start** — private sandbox session. Global memory writes are blocked (`memory_isolated`); lore accumulates in the sandbox. **Mechanics default on** (inventory, techniques, rules validation) unless you toggle them off at deploy. Analyst runs in sandbox-only mode (promotes lore locally, does not pollute shared world memory).
 
 ---
 
@@ -201,7 +201,7 @@ Restart API after code updates if new endpoints 404 (stale process on port 8000)
 
 Studio edits `library/` and `worlds/<id>/` JSON. Changes hot-reload into active sessions when flagged `studio_dirty` (reload from play menu).
 
-Tabs: Characters, Personas, Worlds, Techniques, Items, Tracks.
+Sidebar: **Characters** (includes **Personas** sub-tab), **Worlds**, **Techniques**, **Items**, **Tracks**.
 
 **Building a new world from scratch** (lore, cast, techniques, linking IDs, deploy): see [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md).
 
@@ -210,15 +210,24 @@ Tabs: Characters, Personas, Worlds, Techniques, Items, Tracks.
 ## 11. Studio - characters
 
 - One file per ID: `library/characters/<id>.json`
-- World links: `worlds/<w>/characters/<id>.json` stub `{"_link": true}` or full override
-- **JSON/Form** toggle next to Save (bulk paste or hand-edit fields)
+- World links: `worlds/<w>/characters/<id>.json` stub `{"_link": true}` or `_patch` / full override
+- **Editing context** dropdown (Global Template vs a world) — edits save to library only, or to world patch when in world context
+- **JSON/Form** toggle, **Import** / **Export** (`.etchr` envelope)
 - Portrait upload, schema fields when world has `lore: true`
 
 ---
 
 ## 12. Studio - personas
 
-Player-facing identity (`joh_persona`, etc.) - separate from NPC characters.
+Player identity (`type: "persona"`) — separate from NPC cast. Personas live in the library; **cannot** be linked into a world cast like NPCs.
+
+**Per-world instance (one persona per campaign world):**
+
+1. Studio → **World** → **Your persona in this world** → add from library dropdown.
+2. **Edit** (pencil) → **CharacterEditor** with world context → mechanics (gear, vitals, goals, world fields). **Save** split-writes mind → library, mechanics → world patch.
+3. **Global Template** context on the same editor edits voice/appearance for all worlds.
+
+Deploy requires a persona for world play. Optional **borrow world character mechanics** uses a cast NPC's technique shell with your persona mind.
 
 ---
 
@@ -232,6 +241,7 @@ World editor (no file editor required):
 - **Lore sections** - one topic per row (plain prose, not nested JSON)
 - **Intro message** - opening line at session start (separate from lore sections)
 - Link techniques, items, tracks, and cast from the library
+- **Your persona in this world** — single player slot; persona rows do not appear under **Characters in this world**
 
 On disk: `config.json`, `world.json`, auto-built `nce_index.json`, optional cover/examples/dialogue JSONL.
 
@@ -290,10 +300,9 @@ Open **Diagnostics** after a turn to see which stages ran, analyst skip reasons,
 | Path | Purpose |
 |------|---------|
 | `.env` | API keys (gitignored) |
-| `engine.db` | Memory graph, model settings, embeddings |
-| `sessions.db` | Saved games, FTS turn search |
+| `saves/engine.db` | Memory graph, model settings, embeddings, saved sessions + FTS turn search |
 | `library/` | Global characters, techniques, items |
-| `worlds/<id>/` | Per-world config, lore, links |
+| `worlds/<id>/` | Per-world config, lore, cast patches, persona instances |
 
 ---
 

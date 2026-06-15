@@ -337,8 +337,8 @@ export default function RegularTurn({
     const submitUserBubbleRegen = async () => {
         const trimmed = String(userBubbleDraft ?? '').trim();
         if (!trimmed || messageEdit?.busy) return;
-        await messageEdit?.onRegenerateUser?.({ user_input: trimmed });
         closeUserBubbleEdit();
+        await messageEdit?.onRegenerateUser?.({ user_input: trimmed });
     };
 
     const submitAiBubbleSave = async () => {
@@ -420,7 +420,9 @@ export default function RegularTurn({
 
     if (inPlay) {
         const showUser = !!(userInput || '').trim();
-        const showAi = displayBlocks.length > 0 || !!(turn?._pending && loading);
+        const showAi =
+            displayBlocks.length > 0
+            || !!(turn?._pending && (loading || messageEdit?.busy));
         const turnNo = turn?.turn ?? turn?.turn_count;
         const showTimeline = !turn?.isError && (onRewindTurn || onBranchTurn);
         const showBubbleActions = !turn?.isError && (onCopyMessage || onDeleteTurn);
@@ -518,16 +520,16 @@ export default function RegularTurn({
                                             </GhostButton>
                                             <GhostButton
                                                 type="button"
-                                                className="et-draft-btn et-draft-btn--icon et-draft-regen"
+                                                className="et-draft-btn et-draft-btn--icon et-draft-confirm"
                                                 disabled={
                                                     !!messageEdit?.busy || !String(userBubbleDraft).trim()
                                                 }
-                                                title="Regenerate with edited message"
-                                                aria-label="Regenerate with edited message"
+                                                title="Confirm edited message"
+                                                aria-label="Confirm edited message"
                                                 onMouseDown={(e) => e.preventDefault()}
                                                 onClick={submitUserBubbleRegen}
                                             >
-                                                <Icons.RegenerateLoop className="et-draft-icon" aria-hidden />
+                                                <Icons.Check className="et-draft-icon" aria-hidden />
                                             </GhostButton>
                                         </div>
                                     </>
@@ -638,7 +640,7 @@ export default function RegularTurn({
                                         <div className="rt-blocks rt-blocks--ai-bubble">
                                             {displayBlocks.length > 0
                                                 ? displayBlocks.map(renderAiBlock)
-                                                : turn?._pending && loading
+                                                : turn?._pending && (loading || messageEdit?.busy)
                                                   ? <PlayChatSpinner label="Writing" />
                                                   : null}
                                         </div>
