@@ -1699,15 +1699,89 @@
       border: 1px solid var(--border);
   }
 
-  .rt-play-user-body--thought {
-      font-style: italic;
-      color: rgba(210, 208, 220, 0.95);
+  .rt-play-user-body--flow {
+      color: rgba(236, 236, 240, 0.92);
+      font-style: normal;
+      font-weight: 400;
+      line-height: 1.55;
+      white-space: pre-wrap;
   }
 
+  .rt-play-user-seg--inline {
+      display: inline;
+  }
+
+  .rt-play-user-seg--narration {
+      color: rgba(236, 236, 240, 0.92);
+  }
+
+  .rt-play-user-body--narration {
+      color: rgba(236, 236, 240, 0.92);
+      font-style: normal;
+      font-weight: 400;
+      line-height: 1.55;
+      white-space: pre-wrap;
+  }
+
+  .rt-play-user-body--prose {
+      color: rgba(244, 244, 246, 0.96);
+      font-style: normal;
+      font-weight: 400;
+      line-height: 1.55;
+      white-space: pre-wrap;
+  }
+
+  .rt-play-user-mixed .rt-play-user-body--narration + .rt-play-user-body--speaking,
+  .rt-play-user-mixed .rt-play-user-body--speaking + .rt-play-user-body--narration {
+      margin-top: 0.35rem;
+  }
+
+  .rt-play-user-seg--thought,
+  .rt-play-user-body--thought {
+      font-style: italic;
+      color: rgba(196, 188, 218, 0.94);
+      line-height: 1.5;
+  }
+
+  .rt-play-user-seg--action,
   .rt-play-user-body--action {
+      font-family: var(--font-ui), system-ui, sans-serif;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      color: rgba(248, 246, 240, 0.96);
+      line-height: 1.5;
+  }
+
+  .rt-play-user-seg--action-emphasis {
       font-family: var(--font-technical, var(--font-ui), system-ui, sans-serif);
-      font-weight: 750;
-      letter-spacing: 0.03em;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: rgba(255, 224, 180, 0.98);
+      line-height: 1.5;
+  }
+
+  .rt-play-user-mixed .rt-play-user-seg--action:not(.rt-play-user-seg--inline) {
+      white-space: pre-wrap;
+      border-left: 2px solid rgba(255, 200, 120, 0.45);
+      padding-left: 0.55rem;
+      margin-left: 0.05rem;
+  }
+
+  .rt-play-user-mixed .rt-play-user-seg--action-emphasis:not(.rt-play-user-seg--inline) {
+      white-space: pre-wrap;
+      border-left: 2px solid rgba(255, 170, 90, 0.55);
+      padding-left: 0.55rem;
+      margin-left: 0.05rem;
+  }
+
+  .rt-play-user-mixed .rt-play-user-seg:not(.rt-play-user-seg--inline) {
+      display: block;
+      white-space: pre-wrap;
+  }
+
+  .rt-play-user-mixed .rt-play-user-seg + .rt-play-user-seg,
+  .rt-play-user-mixed .rt-play-user-body + .rt-play-user-body {
+      margin-top: 0.35rem;
   }
 
   .rt-blocks--ai-bubble .rt-block--play {
@@ -1829,6 +1903,15 @@
       gap: 0.5rem;
       width: 100%;
       max-width: 100%;
+  }
+
+  .regular-turn--play .rt-dialogue-row--continued {
+      gap: 0;
+      margin-top: -0.15rem;
+  }
+
+  .regular-turn--play .rt-dialogue-row--continued.rt-dialogue-strip {
+      padding-top: 0.35rem;
   }
 
   .rt-dialogue-strip-header {

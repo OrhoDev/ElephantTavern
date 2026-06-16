@@ -1,0 +1,278 @@
+{
+  "format_version": 1,
+  "source_mtime": 1781624681.3135552,
+  "entries": [
+    {
+      "id": "world:setting::72386ab4ca",
+      "title": "Setting",
+      "keys": [
+        "setting"
+      ],
+      "content": "Ashfall Crossing is a fortified caravan hub on a dead volcano caldera. Trade runs on ember-salt, Guild script, and reputation. Winters are ash-gray; ash-lung shortens lives. The Ash Guild controls tolls and ash-rites licensing. Free Companies run mercenary caravans. The Cinder Church denies ash-lung exists. Death is permanent unless a recorded save point is used (rare). Key places: the Crossing Gate, Ember Market, Caldera Rim.",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 200,
+      "group": "",
+      "source": "world:setting"
+    },
+    {
+      "id": "world:factions::4ec8da6a8e",
+      "title": "Factions",
+      "keys": [
+        "factions"
+      ],
+      "content": "1. Ash Guild — tolls, ash-rite licenses, Guild script. Officers wear gray sashes; exile is worse than death.\n2. Free Companies — mercenary caravans; coin over oaths; often camp outside the wall.\n3. Cinder Church — miracle workers; preach that ash-lung is weakness of faith; tense with the Guild.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:factions"
+    },
+    {
+      "id": "world:locations::45f7777b26",
+      "title": "Locations",
+      "keys": [
+        "locations"
+      ],
+      "content": "1. Crossing Gate — toll booths, Guild scribes, lineups at dawn.\n2. Ember Market — open-air stalls; ember-salt sold by the pinch; pickpockets in ash fog.\n3. Caldera Rim — unstable trails; ambush common; wind strips filters.\n4. Cinder Chapel — incense masks ash; Church healers work for donations.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:locations"
+    },
+    {
+      "id": "world:physics::870d60cb56",
+      "title": "Physics",
+      "keys": [
+        "physics"
+      ],
+      "content": "1. Ash-rites draw heat from ember-salt; illegal without Guild license.\n2. Overuse causes ash-lung — coughing, reduced Stamina recovery.\n3. Rite of Unbinding is the ultimate ash-rite; burns all Stamina and requires a full vial.\n4. Save points exist at Guild stations; record body and mind state once per week per person.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:physics"
+    },
+    {
+      "id": "world:economy::19fa109cdc",
+      "title": "Economy",
+      "keys": [
+        "economy"
+      ],
+      "content": "Scarcity is real: food, salt, medicine tracked. Barter common. Guild script valid at tolls only. Free Companies pay in coin. Ember-salt price spikes after rim ambushes.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:economy"
+    },
+    {
+      "id": "world:items_and_inventory::8186fc6141",
+      "title": "Items And Inventory",
+      "keys": [
+        "items and inventory"
+      ],
+      "content": "Tracked items: ember-salt vials, ash-filter masks, Guild toll chits. Gear in narration must match appearance and /inv. Contraband ash-rite components confiscated at the Gate.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:items_and_inventory"
+    },
+    {
+      "id": "lore:crossing_gate",
+      "title": "Crossing Gate",
+      "keys": [
+        "crossing gate",
+        "the gate",
+        "toll gate"
+      ],
+      "content": "The Crossing Gate is the only legal entry to Ashfall Crossing. Ash Guild scribes record names, collect tolls in script or coin, and confiscate unlicensed ember-salt. Lines form before dawn; arguments are common.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 120,
+      "group": "",
+      "source": "world_lore"
+    },
+    {
+      "id": "lore:ember_market",
+      "title": "Ember Market",
+      "keys": [
+        "ember market",
+        "market",
+        "ember market stall"
+      ],
+      "content": "Open-air stalls under ash-fog. Ember-salt is sold by the pinch; quality varies. Pickpockets target caravan guards. Guild officers patrol at noon.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 120,
+      "group": "",
+      "source": "world_lore"
+    },
+    {
+      "id": "lore:ash_guild",
+      "title": "Ash Guild",
+      "keys": [
+        "ash guild",
+        "guild officer",
+        "guild script"
+      ],
+      "content": "Controls tolls and ash-rite licensing. Gray sashes mark officers. Exile strips license and reputation. The Guild denies Church miracles publicly.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 110,
+      "group": "factions",
+      "source": "world_lore"
+    },
+    {
+      "id": "lore:ash_lung",
+      "title": "Ash-lung",
+      "keys": [
+        "ash-lung",
+        "ash lung",
+        "coughing ash"
+      ],
+      "content": "Chronic condition from ash-rite overuse or rim exposure. Coughing, reduced Stamina recovery. Cinder Church claims it is faithlessness; medics stock filters and tonics.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 100,
+      "group": "",
+      "source": "world_lore"
+    }
+  ],
+  "chunks": [
+    {
+      "chunk_id": "world:setting::72386ab4ca#0",
+      "parent_entry_id": "world:setting::72386ab4ca",
+      "text": "Ashfall Crossing is a fortified caravan hub on a dead volcano caldera. Trade runs on ember-salt, Guild script, and reputation. Winters are ash-gray; ash-lung shortens lives. The Ash Guild controls tolls and ash-rites licensing. Free Companies run mercenary caravans. The Cinder Church denies ash-lung exists. Death is permanent unless a recorded save point is used (rare). Key places: the Crossing Gate, Ember Market, Caldera Rim.",
+      "token_count": 107
+    },
+    {
+      "chunk_id": "world:factions::4ec8da6a8e#0",
+      "parent_entry_id": "world:factions::4ec8da6a8e",
+      "text": "1. Ash Guild — tolls, ash-rite licenses, Guild script. Officers wear gray sashes; exile is worse than death.\n2. Free Companies — mercenary caravans; coin over oaths; often camp outside the wall.\n3. Cinder Church — miracle workers; preach that ash-lung is weakness of faith; tense with the Guild.",
+      "token_count": 73
+    },
+    {
+      "chunk_id": "world:locations::45f7777b26#0",
+      "parent_entry_id": "world:locations::45f7777b26",
+      "text": "1. Crossing Gate — toll booths, Guild scribes, lineups at dawn.\n2. Ember Market — open-air stalls; ember-salt sold by the pinch; pickpockets in ash fog.\n3. Caldera Rim — unstable trails; ambush common; wind strips filters.\n4. Cinder Chapel — incense masks ash; Church healers work for donations.",
+      "token_count": 73
+    },
+    {
+      "chunk_id": "world:physics::870d60cb56#0",
+      "parent_entry_id": "world:physics::870d60cb56",
+      "text": "1. Ash-rites draw heat from ember-salt; illegal without Guild license.\n2. Overuse causes ash-lung — coughing, reduced Stamina recovery.\n3. Rite of Unbinding is the ultimate ash-rite; burns all Stamina and requires a full vial.\n4. Save points exist at Guild stations; record body and mind state once per week per person.",
+      "token_count": 79
+    },
+    {
+      "chunk_id": "world:economy::19fa109cdc#0",
+      "parent_entry_id": "world:economy::19fa109cdc",
+      "text": "Scarcity is real: food, salt, medicine tracked. Barter common. Guild script valid at tolls only. Free Companies pay in coin. Ember-salt price spikes after rim ambushes.",
+      "token_count": 42
+    },
+    {
+      "chunk_id": "world:items_and_inventory::8186fc6141#0",
+      "parent_entry_id": "world:items_and_inventory::8186fc6141",
+      "text": "Tracked items: ember-salt vials, ash-filter masks, Guild toll chits. Gear in narration must match appearance and /inv. Contraband ash-rite components confiscated at the Gate.",
+      "token_count": 43
+    },
+    {
+      "chunk_id": "lore:crossing_gate#0",
+      "parent_entry_id": "lore:crossing_gate",
+      "text": "The Crossing Gate is the only legal entry to Ashfall Crossing. Ash Guild scribes record names, collect tolls in script or coin, and confiscate unlicensed ember-salt. Lines form before dawn; arguments are common.",
+      "token_count": 52
+    },
+    {
+      "chunk_id": "lore:ember_market#0",
+      "parent_entry_id": "lore:ember_market",
+      "text": "Open-air stalls under ash-fog. Ember-salt is sold by the pinch; quality varies. Pickpockets target caravan guards. Guild officers patrol at noon.",
+      "token_count": 36
+    },
+    {
+      "chunk_id": "lore:ash_guild#0",
+      "parent_entry_id": "lore:ash_guild",
+      "text": "Controls tolls and ash-rite licensing. Gray sashes mark officers. Exile strips license and reputation. The Guild denies Church miracles publicly.",
+      "token_count": 36
+    },
+    {
+      "chunk_id": "lore:ash_lung#0",
+      "parent_entry_id": "lore:ash_lung",
+      "text": "Chronic condition from ash-rite overuse or rim exposure. Coughing, reduced Stamina recovery. Cinder Church claims it is faithlessness; medics stock filters and tonics.",
+      "token_count": 41
+    }
+  ],
+  "adjacency": {
+    "world:setting::72386ab4ca": [
+      {
+        "target_id": "lore:crossing_gate",
+        "weight": 1.0
+      },
+      {
+        "target_id": "lore:ember_market",
+        "weight": 1.0
+      },
+      {
+        "target_id": "lore:ash_guild",
+        "weight": 1.0
+      },
+      {
+        "target_id": "lore:ash_lung",
+        "weight": 1.0
+      }
+    ],
+    "world:factions::4ec8da6a8e": [
+      {
+        "target_id": "lore:ash_guild",
+        "weight": 1.0
+      },
+      {
+        "target_id": "lore:ash_lung",
+        "weight": 1.0
+      }
+    ],
+    "world:locations::45f7777b26": [
+      {
+        "target_id": "lore:crossing_gate",
+        "weight": 1.0
+      },
+      {
+        "target_id": "lore:ember_market",
+        "weight": 1.0
+      }
+    ],
+    "world:physics::870d60cb56": [
+      {
+        "target_id": "lore:ash_lung",
+        "weight": 1.0
+      }
+    ],
+    "world:economy::19fa109cdc": [
+      {
+        "target_id": "lore:ash_guild",
+        "weight": 1.0
+      }
+    ],
+    "world:items_and_inventory::8186fc6141": [
+      {
+        "target_id": "lore:crossing_gate",
+        "weight": 1.0
+      }
+    ],
+    "lore:crossing_gate": [
+      {
+        "target_id": "lore:ash_guild",
+        "weight": 1.0
+      }
+    ],
+    "lore:ember_market": [
+      {
+        "target_id": "lore:ash_guild",
+        "weight": 1.0
+      }
+    ],
+    "lore:ash_guild": [],
+    "lore:ash_lung": []
+  }
+}

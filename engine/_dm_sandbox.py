@@ -96,12 +96,12 @@ def _sandbox_config(target_name: str) -> Dict[str, Any]:
         },
         "nce": {
             "enabled": True,
-            "scan_depth": 4,
-            "max_token_budget": 1200,
+            "scan_depth": 6,
+            "max_token_budget": 2800,
             "decay_rate": 0.65,
             "min_salience": 0.1,
             "max_graph_depth": 1,
-            "max_chunks_per_entry": 2,
+            "max_chunks_per_entry": 3,
             "match_whole_words": False,
         },
     }

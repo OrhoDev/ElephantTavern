@@ -1,0 +1,35 @@
+{
+  "_link": "jordan_reed",
+  "_patch": {
+    "goals": [
+      "Pay off a Guild toll debt before the gate closes"
+    ],
+    "base_techniques": [
+      "caldera-sprint"
+    ],
+    "inventory": [
+      {
+        "id": "guild-toll-chit",
+        "qty": 1
+      }
+    ],
+    "world_fields": {
+      "guild_standing": "none",
+      "ash_exposure": 3,
+      "caravan_role": "traveler"
+    },
+    "state": {
+      "stats": {
+        "hp": 100,
+        "max_hp": 100,
+        "energy": 100,
+        "max_energy": 100
+      },
+      "form": "base",
+      "conditions": []
+    },
+    "enemies": [],
+    "type": "persona",
+    "persona_instance": true
+  }
+}

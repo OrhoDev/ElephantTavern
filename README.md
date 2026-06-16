@@ -1,4 +1,4 @@
-﻿# ElephantTavern
+# ElephantTavern
 
 **Narration quality from the LLM. Simulation truth from the database.**
 
@@ -59,6 +59,7 @@ npm start
 1. [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — install, play, Studio, slash commands  
 2. [docs/CREATE_WORLD_GUIDE.md](docs/CREATE_WORLD_GUIDE.md) — build a world step-by-step (if authoring)  
 3. [docs/AUTHORING_GUIDE.md](docs/AUTHORING_GUIDE.md) — quality tips for lore and characters  
+4. [docs/PERFECT_WORLD_GUIDE.md](docs/PERFECT_WORLD_GUIDE.md) — full exemplar world (all data filled, NCE-optimized)
 
 | Doc | Audience |
 |-----|----------|
@@ -67,6 +68,8 @@ npm start
 | [docs/AUTHORING_GUIDE.md](docs/AUTHORING_GUIDE.md) | World/character quality |
 | [docs/DATA_GUIDE.md](docs/DATA_GUIDE.md) | On-disk formats (field reference) |
 | [docs/TECHNICAL_GUIDE.md](docs/TECHNICAL_GUIDE.md) | Debugging and extension |
+| [docs/PERFECT_WORLD_GUIDE.md](docs/PERFECT_WORLD_GUIDE.md) | Full exemplar world — all data filled, NCE-optimized |
+| [docs/WORLD_BUNDLE_REFERENCE.md](docs/WORLD_BUNDLE_REFERENCE.md) | Quick `config.json` / `world.json` shapes |
 | [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md) | Full architecture map |
 
 ---

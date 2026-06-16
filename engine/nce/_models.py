@@ -57,11 +57,11 @@ class ActiveChunk:
 class NceConfig:
     enabled: bool = True
     scan_depth: int = 4
-    max_token_budget: int = 1500
+    max_token_budget: int = 2800
     decay_rate: float = 0.65
     min_salience: float = 0.1
     max_graph_depth: int = 1
-    max_chunks_per_entry: int = 2
+    max_chunks_per_entry: int = 3
     match_whole_words: bool = False
     direct_base_score: float = 1.0
     graph_base_score: float = 0.4

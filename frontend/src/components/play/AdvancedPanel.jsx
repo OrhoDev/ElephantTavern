@@ -97,9 +97,9 @@ export default function AdvancedPanel({
                                     value={tokenEconomyPreset}
                                     onChange={setTokenEconomyPreset}
                                     options={[
-                                        { label: 'Off', value: 'off' },
-                                        { label: 'Moderate', value: 'moderate' },
-                                        { label: 'Aggressive', value: 'aggressive' },
+                                        { label: 'Off (default play)', value: 'off' },
+                                        { label: 'Moderate (free API)', value: 'moderate' },
+                                        { label: 'Aggressive (Groq TPM)', value: 'aggressive' },
                                     ]}
                                 />
                             </label>

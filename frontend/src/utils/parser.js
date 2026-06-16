@@ -1,17 +1,30 @@
-export function parseNarration(raw) {
+import {
+    findLastMentionedCharacter,
+    inferSpeakerFromAfterQuote,
+    inferSpeakerFromAttribution,
+    parseSpeakerPrefix,
+    sanitizeSpeakerName,
+} from './speakerNames';
+
+export function parseNarration(raw, { characters = [] } = {}) {
     const panels = [];
+    let lastMentioned = null;
+
+    const noteMentions = (text) => {
+        const who = findLastMentionedCharacter(text, characters);
+        if (who) lastMentioned = who;
+    };
 
     const sentencePanels = (text) => {
         const normalized = String(text || '').replace(/\s+/g, ' ').trim();
         if (!normalized) return [];
         const sentences = normalized.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [normalized];
-        const cleaned = sentences.map(s => s.trim()).filter(Boolean);
+        const cleaned = sentences.map((s) => s.trim()).filter(Boolean);
         const out = [];
         let i = 0;
         while (i < cleaned.length) {
             const current = cleaned[i];
             const next = cleaned[i + 1];
-            // Keep 1 sentence per panel by default; merge only tiny fragments.
             if (next && current.length < 38 && next.length < 38) {
                 out.push(`${current} ${next}`.trim());
                 i += 2;
@@ -27,12 +40,8 @@ export function parseNarration(raw) {
         let working = String(line || '').trim();
         if (!working) return null;
 
-        let speakerPrefix = null;
-        const speakerMatch = working.match(/^([A-Za-z][A-Za-zÀ-ÿ\s-]{1,30}):\s*/);
-        if (speakerMatch) {
-            speakerPrefix = speakerMatch[1].trim();
-            working = working.slice(speakerMatch[0].length).trim();
-        }
+        const { speaker: speakerPrefix, rest } = parseSpeakerPrefix(working, characters);
+        working = rest;
 
         const tokenRe = /(\*\*[^*]+\*\*|\*[^*]+\*|["“«][^"”»]+["”»])/g;
         const found = [];
@@ -48,32 +57,55 @@ export function parseNarration(raw) {
 
         const pushPlain = (plain) => {
             const chunks = sentencePanels(plain);
-            chunks.forEach(chunk => out.push({ type: 'explanation', text: chunk }));
+            chunks.forEach((chunk) => {
+                out.push({ type: 'explanation', text: chunk });
+                noteMentions(chunk);
+            });
         };
 
-        for (const item of found) {
+        for (let fi = 0; fi < found.length; fi += 1) {
+            const item = found[fi];
             const before = working.slice(cursor, item.idx).trim();
             if (before) pushPlain(before);
 
             const tok = item.token.trim();
+            const tailEnd = fi + 1 < found.length ? found[fi + 1].idx : working.length;
+            const between = working.slice(item.idx + item.token.length, tailEnd).trim();
+
             if (/^\*\*[^*]+\*\*$/.test(tok)) {
                 out.push({ type: 'impact', text: tok.replace(/\*\*/g, '').trim() });
             } else if (/^\*[^*]+\*$/.test(tok)) {
                 const txt = tok.slice(1, -1).trim();
-                if (speakerPrefix && !speakerUsed && item.idx === 0) {
-                    out.push({ type: 'thought', speaker: speakerPrefix, text: txt });
+                const spk =
+                    speakerPrefix && !speakerUsed && item.idx === 0 ? speakerPrefix : null;
+                const panel = { type: 'thought', text: txt };
+                const speaker = sanitizeSpeakerName(spk, characters);
+                if (speaker) {
+                    panel.speaker = speaker;
                     speakerUsed = true;
-                } else {
-                    out.push({ type: 'thought', text: txt });
+                    lastMentioned = speaker;
                 }
+                out.push(panel);
             } else if (/^["“«][^"”»]+["”»]$/.test(tok)) {
                 const txt = tok.slice(1, -1).trim();
+                let speaker = null;
                 if (speakerPrefix && !speakerUsed && item.idx === 0) {
-                    out.push({ type: 'dialogue', speaker: speakerPrefix, text: txt, shout: txt.endsWith('!') });
+                    speaker = speakerPrefix;
                     speakerUsed = true;
                 } else {
-                    out.push({ type: 'dialogue', text: txt, shout: txt.endsWith('!') });
+                    speaker =
+                        inferSpeakerFromAttribution(before, characters)
+                        || inferSpeakerFromAfterQuote(between, characters, lastMentioned)
+                        || findLastMentionedCharacter(before, characters)
+                        || lastMentioned;
                 }
+                speaker = sanitizeSpeakerName(speaker, characters);
+                const panel = { type: 'dialogue', text: txt, shout: txt.endsWith('!') };
+                if (speaker) {
+                    panel.speaker = speaker;
+                    lastMentioned = speaker;
+                }
+                out.push(panel);
             }
             cursor = item.idx + item.token.length;
         }
@@ -83,44 +115,53 @@ export function parseNarration(raw) {
         return out.length ? out : null;
     };
 
-    (raw || '').split('\n').forEach(line => {
+    (raw || '').split('\n').forEach((line) => {
         const t = line.trim();
         if (!t) return;
 
         const mixed = parseMixedSegments(t);
-        if (mixed && mixed.length > 1) {
+        const mixedStructured =
+            mixed &&
+            mixed.some((p) => p.type === 'dialogue' || p.type === 'thought' || p.type === 'impact');
+        if (mixed && (mixed.length > 1 || mixedStructured)) {
             panels.push(...mixed);
             return;
         }
 
-        // 1. Big Moment / Impact: **text**
         if (/^\*\*[^*]+\*\*$/.test(t)) {
             panels.push({ type: 'impact', text: t.replace(/\*\*/g, '').trim() });
             return;
         }
 
-        // 2. Thought: Name: *text* OR *text*
-        // Match Speaker: *Thought*
         const sthm = t.match(/^([A-Za-z][A-Za-zÀ-ÿ\s-]{1,30}):\s*\*([^*]+)\*$/i);
         if (sthm) {
-            panels.push({ type: 'thought', speaker: sthm[1].trim(), text: sthm[2].trim() });
+            const spk = sanitizeSpeakerName(sthm[1].trim(), characters);
+            const panel = { type: 'thought', text: sthm[2].trim() };
+            if (spk) {
+                panel.speaker = spk;
+                lastMentioned = spk;
+            }
+            panels.push(panel);
             return;
         }
-        // Match solo *Thought*
         if (/^\*[^*]+\*$/.test(t)) {
             panels.push({ type: 'thought', text: t.replace(/\*/g, '').trim() });
             return;
         }
 
-        // 3. Dialogue: Name: "text" OR "text"
-        // Match Speaker: "Dialogue"
         const dm = t.match(/^([A-Za-z][A-Za-zÀ-ÿ\s-]{1,30}):\s*["“«''](.+?)["”»'']$/i);
         if (dm) {
             const txt = dm[2].trim();
-            panels.push({ type: 'dialogue', speaker: dm[1].trim(), text: txt, shout: txt.endsWith('!') });
+            const spk = sanitizeSpeakerName(dm[1].trim(), characters);
+            const panel = { type: 'dialogue', text: txt, shout: txt.endsWith('!') };
+            if (spk) {
+                panel.speaker = spk;
+                lastMentioned = spk;
+            }
+            panels.push(panel);
             return;
         }
-        // Match solo "Dialogue"
+
         const soloDialogue = t.match(/^["“«''](.+?)["”»'']$/);
         if (soloDialogue) {
             const txt = soloDialogue[1].trim();
@@ -128,25 +169,27 @@ export function parseNarration(raw) {
             return;
         }
 
-        // 4. System / Background [Retained for stability]
-        if (t.startsWith('[') && t.endsWith(']')) { 
-            panels.push({ type: 'status', text: t.slice(1, -1) }); 
-            return; 
+        if (t.startsWith('[') && t.endsWith(']')) {
+            panels.push({ type: 'status', text: t.slice(1, -1) });
+            return;
         }
-        if (t.startsWith('⚙️')) { 
-            panels.push({ type: 'sys_event', text: t.replace('⚙️', '').trim() }); 
-            return; 
+        if (t.startsWith('⚙️')) {
+            panels.push({ type: 'sys_event', text: t.replace('⚙️', '').trim() });
+            return;
         }
 
-        // 5. Action (Default Fallback)
-        // Checks if it's a very short ALL CAPS line (legacy exclamation)
-        if (/^[A-Z\s!?.…]{3,30}$/.test(t) && t.replace(/[^A-Z]/g, '').length > 2) { 
-            panels.push({ type: 'exclamation', text: t }); 
-            return; 
+        if (/^[A-Z\s!?.…]{3,30}$/.test(t) && t.replace(/[^A-Z]/g, '').length > 2) {
+            panels.push({ type: 'exclamation', text: t });
+            return;
         }
 
         const chunks = sentencePanels(t);
-        chunks.forEach(chunk => panels.push({ type: 'explanation', text: chunk }));
+        chunks.forEach((chunk) => {
+            panels.push({ type: 'explanation', text: chunk });
+            noteMentions(chunk);
+        });
     });
     return panels;
 }
+
+export { sanitizeSpeakerName } from './speakerNames';

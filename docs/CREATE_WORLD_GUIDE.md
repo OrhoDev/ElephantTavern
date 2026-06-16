@@ -1,10 +1,10 @@
-﻿# Creating a World From Scratch
+# Creating a World From Scratch
 
 Step-by-step guide for building a playable ElephantTavern world: lore, characters, techniques, items, and how to load it into the app.
 
-**Related docs:** field reference → [DATA_GUIDE.md](./DATA_GUIDE.md) | quality tips → [AUTHORING_GUIDE.md](./AUTHORING_GUIDE.md) | playing → [USER_GUIDE.md](./USER_GUIDE.md)
+**Related docs:** field reference → [DATA_GUIDE.md](./DATA_GUIDE.md) | quality tips → [AUTHORING_GUIDE.md](./AUTHORING_GUIDE.md) | playing → [USER_GUIDE.md](./USER_GUIDE.md) | **full exemplar data** → [PERFECT_WORLD_GUIDE.md](./PERFECT_WORLD_GUIDE.md)
 
-**Reference world on disk:** `worlds/jjk/` - full `config.json`, topical `world.json` lore, linked cast under `characters/`, and matching ids in `library/techniques.json`. Copy structure, not prose.
+**Reference world on disk:** `worlds/ashfall_crossing/` — full exemplar (see [PERFECT_WORLD_GUIDE.md](./PERFECT_WORLD_GUIDE.md)). `library/characters/` and `library/techniques.json` also hold live examples; `worlds/jjk/` is no longer a full reference pack.
 
 ---
 
@@ -111,6 +111,18 @@ Do steps in this order so links never point at missing IDs:
 8. Optional: tracks, hard rules, `dialogue_exchanges.jsonl`, cover.
 9. **Deploy** from Home and playtest.
 
+### Lazy JSON path (paste-first authors)
+
+Most authoring happens **outside** the world form UI:
+
+1. **Library** — paste characters (`library/characters/<id>.json`), techniques, and items (Technique/Item library → JSON, or bulk import).
+2. **World shell** — create slug in Studio; paste `config.json` + `world.json` (Architect buttons or Simulation / Lore JSON).
+3. **Link** — world `config.techniques` / `config.items` lists + **Link library character** for cast; or paste keyed catalog JSON in world Techniques/Items (auto-import + link).
+4. **Optional layers** — `world_lore.json`, `examples.json`, patches (Entity triggers, Narrator examples, sparse technique/item overrides).
+5. **Persona** — library persona card + provision into world → edit mechanics patch.
+
+Copy the full wired example from `worlds/ashfall_crossing/` or re-seed with `python scripts/seed_ashfall_crossing.py`.
+
 ---
 
 ## How IDs connect
@@ -161,8 +173,8 @@ Home → **Studio** → **Worlds** → **New world** → enter slug + display na
   },
   "nce": {
     "enabled": true,
-    "scan_depth": 4,
-    "max_token_budget": 1200,
+    "scan_depth": 6,
+    "max_token_budget": 2800,
     "decay_rate": 0.65
   },
   "techniques": [],
@@ -178,7 +190,7 @@ Home → **Studio** → **Worlds** → **New world** → enter slug + display na
 | `mechanics` / `lore` | Gate techniques vs schema/lore injection |
 | `system_math` | HP/energy stat names, tiers, trait overrides |
 | `terminology` | Labels shown in prompts (magic system name, etc.) |
-| `nce` | Lore retrieval budget; tune if prompts are too large |
+| `nce` | Lore retrieval budget; tune only if prompts feel bloated or lore is missing |
 | `techniques` / `items` / `tracks` | ID allow-lists linking the library |
 
 Empty arrays are fine until you add content.
@@ -210,7 +222,7 @@ On world save, the engine compiles `world.json` → `worlds/<id>/nce_index.json`
 
 ### What section text looks like
 
-Each lore section is **plain prose** stored under a short id. Example from `worlds/jjk/world.json`:
+Each lore section is **plain prose** stored under a short id. Example shape (see [WORLD_BUNDLE_REFERENCE.md](./WORLD_BUNDLE_REFERENCE.md)):
 
 - **Section id:** `physics`
 - **Section text:** numbered rules and bullets - not nested JSON. Newlines (`\n`) are fine.

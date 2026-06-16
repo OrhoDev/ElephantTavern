@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GroundedText from './GroundedText';
 import CharacterHoverTip, { findCharacterByName } from './CharacterHoverTip';
 import ProseColored from './ProseColored';
@@ -10,6 +10,11 @@ import { aiBlocksFromTurn, blocksToEditablePlain, plainToPanels } from '../utils
 import { isPlayerCharacter, resolveUserDisplayName } from '../utils/userDisplayName';
 import { isCharacterDmSession } from '../utils/streamNarration';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
+import { parsedNarrationToPlayBlocks } from '../utils/narrationBlocks';
+import { parseUserInputSegments, userBodyForPlay, needsSpaceBetweenSegments } from '../utils/userInputSegments';
+import { annotateDialogueHeaders } from '../utils/dialogueDisplay';
+import { sanitizeSpeakerName } from '../utils/speakerNames';
+import { classifyUserPlayInput } from '../utils/userInputClassify';
 import PlayChatSpinner from './play/PlayChatSpinner';
 import './play/playMessagePencil.css';
 import TurnTimelineActions from './play/TurnTimelineActions';
@@ -44,7 +49,7 @@ function isIntroPanel(panel, turn) {
     return false;
 }
 
-function toBlocks(turn, { userLabel = '', worldName = '' } = {}) {
+function toBlocks(turn, { userLabel = '', worldName = '', characters = [] } = {}) {
     const blocks = [];
     if (!turn) return blocks;
 
@@ -60,7 +65,7 @@ function toBlocks(turn, { userLabel = '', worldName = '' } = {}) {
         for (const p of panels) {
             if (p.type === 'user_action') continue;
             if (p.type === 'dialogue') {
-                const speaker = p.speaker || 'NPC';
+                const speaker = sanitizeSpeakerName(p.speaker, characters);
                 const text = isIntroPanel(p, turn) ? expandText(p.text, speaker) : p.text || '';
                 if (isIntroPanel(p, turn)) {
                     blocks.push({ kind: 'narration', text });
@@ -74,7 +79,13 @@ function toBlocks(turn, { userLabel = '', worldName = '' } = {}) {
                 }
                 continue;
             }
-            else if (p.type === 'thought') blocks.push({ kind: 'thought', speaker: p.speaker || null, text: p.text || '' });
+            else if (p.type === 'thought') {
+                blocks.push({
+                    kind: 'thought',
+                    speaker: p.speaker ? sanitizeSpeakerName(p.speaker, characters) || null : null,
+                    text: p.text || '',
+                });
+            }
             else if (p.type === 'impact' || p.type === 'exclamation') blocks.push({ kind: 'impact', text: p.text || '' });
             else if (p.type === 'system' || p.type === 'sys_event') {
                 if (isMechanicalCommandPanel(p)) continue;
@@ -91,21 +102,21 @@ function toBlocks(turn, { userLabel = '', worldName = '' } = {}) {
                     ruleBlock: p.subtype === 'rule_block' || !!turn?.blocked,
                 });
             }
-            else if (p.type === 'narration' || p.type === 'explanation') blocks.push({ kind: 'narration', text: p.text || '' });
+            else if (p.type === 'narration' || p.type === 'explanation') {
+                const sub = parsedNarrationToPlayBlocks(p.text || '', { characters });
+                if (sub.length) blocks.push(...sub);
+                else blocks.push({ kind: 'narration', text: p.text || '' });
+            }
         }
-        return blocks;
+        return annotateDialogueHeaders(blocks, characters);
     }
 
     if (turn.narration_text) {
-        String(turn.narration_text)
-            .split('\n')
-            .map((s) => s.trim())
-            .filter(Boolean)
-            .forEach((line) => {
-                blocks.push({ kind: 'narration', text: line });
-            });
+        for (const block of parsedNarrationToPlayBlocks(turn.narration_text, { characters })) {
+            blocks.push(block);
+        }
     }
-    return blocks;
+    return annotateDialogueHeaders(blocks, characters);
 }
 
 function Portrait({ speaker, portraitMap, portraitUrlForSpeaker }) {
@@ -141,22 +152,8 @@ function Portrait({ speaker, portraitMap, portraitUrlForSpeaker }) {
     return <span className="rt-portrait-fallback">{init}</span>;
 }
 
-export function classifyUserPlayInput(raw) {
-    const t = String(raw || '').trim();
-    if (!t) return 'description';
-    if (t.startsWith('//')) return 'description';
-    if (t.startsWith('**') && t.endsWith('**') && t.length >= 4) return 'action';
-    if (t.startsWith("'") && t.endsWith("'") && t.length >= 2) return 'thought';
-    if ((t.startsWith('"') && t.endsWith('"') && t.length >= 2) || (t.startsWith('\u201c') && t.endsWith('\u201d')))
-        return 'speaking';
-    return 'description';
-}
+export { classifyUserPlayInput } from '../utils/userInputClassify';
 
-function descriptionBodyFromUser(raw) {
-    let t = String(raw || '').trim();
-    if (t.startsWith('//')) t = t.slice(2).trim();
-    return t;
-}
 
 function thoughtBodyText(raw) {
     const t = String(raw || '').trim();
@@ -210,6 +207,45 @@ function PlaySpeakerLabel({ speaker, character, variant = 'speaking' }) {
     return inner;
 }
 
+function PlayUserSegment({ seg, inline = false }) {
+    const Tag = inline ? 'span' : 'div';
+    if (seg.type === 'dialogue') {
+        return (
+            <Tag className={`rt-play-user-seg rt-play-user-seg--speaking${inline ? ' rt-play-user-seg--inline' : ''}`}>
+                <span className="rt-play-dialogue-wrap rt-play-dialogue-wrap--framed">
+                    {seg.text}
+                </span>
+            </Tag>
+        );
+    }
+    if (seg.type === 'thought') {
+        return (
+            <Tag className={`rt-play-user-seg rt-play-user-seg--thought${inline ? ' rt-play-user-seg--inline' : ''}`}>
+                {seg.text}
+            </Tag>
+        );
+    }
+    if (seg.type === 'action_emphasis') {
+        return (
+            <Tag className={`rt-play-user-seg rt-play-user-seg--action-emphasis${inline ? ' rt-play-user-seg--inline' : ''}`}>
+                {seg.text}
+            </Tag>
+        );
+    }
+    if (seg.type === 'action') {
+        return (
+            <Tag className={`rt-play-user-seg rt-play-user-seg--action${inline ? ' rt-play-user-seg--inline' : ''}`}>
+                {seg.text}
+            </Tag>
+        );
+    }
+    return (
+        <Tag className={`rt-play-user-seg rt-play-user-seg--narration${inline ? ' rt-play-user-seg--inline' : ''}`}>
+            {seg.text}
+        </Tag>
+    );
+}
+
 export default function RegularTurn({
     turn,
     idx,
@@ -233,8 +269,8 @@ export default function RegularTurn({
 }) {
     const userCharName = resolveUserDisplayName(userChar, characters, userCharLabel);
     const blocks = useMemo(
-        () => toBlocks(turn, { userLabel: userCharName, worldName }),
-        [turn, userCharName, worldName],
+        () => toBlocks(turn, { userLabel: userCharName, worldName, characters }),
+        [turn, userCharName, worldName, characters],
     );
     const userInput = turn?.user_input || '';
     const isCharacterDm = isCharacterDmSession(chatMode, worldName);
@@ -248,14 +284,20 @@ export default function RegularTurn({
         return String(roster[0]?.name || '').trim();
     }, [characters, userChar]);
 
-    const displayBlocks = blocks;
-    const userPlayKind = inPlay ? classifyUserPlayInput(userInput) : null;
-    const aiFaceSpeaker = useMemo(() => firstAiPortraitSpeaker(displayBlocks), [displayBlocks]);
-    const aiHeaderName =
-        aiFaceSpeaker ||
-        (isOmniscientWorldPlay ? 'Narrator' : soleNpcName || 'Narrator');
-    const aiAvatarSpeaker =
-        aiFaceSpeaker || (isOmniscientWorldPlay ? '' : soleNpcName);
+    const userPlayBody = useMemo(
+        () => userBodyForPlay(userInput, userCharName),
+        [userInput, userCharName],
+    );
+    const userPlaySegments = useMemo(
+        () => (inPlay ? parseUserInputSegments(userPlayBody) : []),
+        [inPlay, userPlayBody],
+    );
+    const userPlayFlowInline = inPlay && !userPlayBody.includes('\n');
+    const userPlayKind = inPlay ? classifyUserPlayInput(userPlayBody) : null;
+    const aiHeaderName = isOmniscientWorldPlay
+        ? 'Narrator'
+        : (firstAiPortraitSpeaker(blocks) || soleNpcName || 'Narrator');
+    const aiAvatarSpeaker = isOmniscientWorldPlay ? '' : (firstAiPortraitSpeaker(blocks) || soleNpcName);
 
     const [userBubbleEditOpen, setUserBubbleEditOpen] = useState(false);
     const [userBubbleDraft, setUserBubbleDraft] = useState('');
@@ -367,20 +409,22 @@ export default function RegularTurn({
             );
         }
         if (b.kind === 'dialogue') {
-            const ch = findCharacterByName(characters, b.speaker);
+            const speaker = b.speaker || '';
+            const ch = speaker ? findCharacterByName(characters, speaker) : null;
+            const showHeader = isOmniscientWorldPlay && speaker && !b.hideDialogueHeader;
             return (
                 <div
                     key={i}
-                    className="rt-dialogue-row rt-dialogue-row--play-label rt-block rt-block--speaking rt-block--play rt-dialogue-strip"
+                    className={`rt-dialogue-row rt-dialogue-row--play-label rt-block rt-block--speaking rt-block--play rt-dialogue-strip${showHeader ? '' : ' rt-dialogue-row--continued'}`}
                 >
-                    {isOmniscientWorldPlay && (
+                    {showHeader && (
                         <div className="rt-dialogue-strip-header">
                             <Portrait
-                                speaker={b.speaker}
+                                speaker={speaker}
                                 portraitMap={portraitMap}
                                 portraitUrlForSpeaker={portraitUrlForSpeaker}
                             />
-                            <PlaySpeakerLabel speaker={b.speaker} character={ch} variant="speaking" />
+                            <PlaySpeakerLabel speaker={speaker} character={ch} variant="speaking" />
                         </div>
                     )}
                     <div className="rt-dialogue-body">
@@ -421,7 +465,7 @@ export default function RegularTurn({
     if (inPlay) {
         const showUser = !!(userInput || '').trim();
         const showAi =
-            displayBlocks.length > 0
+            blocks.length > 0
             || !!(turn?._pending && (loading || messageEdit?.busy));
         const turnNo = turn?.turn ?? turn?.turn_count;
         const showTimeline = !turn?.isError && (onRewindTurn || onBranchTurn);
@@ -534,34 +578,30 @@ export default function RegularTurn({
                                         </div>
                                     </>
                                 ) : (
-                                    <>
-                                        {userPlayKind === 'speaking' && (
-                                            <div className="rt-play-user-body rt-play-user-body--speaking">
-                                                <span className="rt-play-dialogue-wrap rt-play-dialogue-wrap--user-lines">
-                                                    <GroundedText text={userInput} characters={characters} as="span" />
-                                                </span>
-                                            </div>
-                                        )}
-                                        {userPlayKind === 'thought' && (
-                                            <div className="rt-play-user-body rt-play-user-body--thought">
-                                                <ProseColored text={thoughtBodyText(userInput)} />
-                                            </div>
-                                        )}
-                                        {userPlayKind === 'action' && (
-                                            <div className="rt-play-user-body rt-play-user-body--action">
-                                                <ProseColored text={userInput.trim()} />
-                                            </div>
-                                        )}
-                                        {userPlayKind === 'description' && (
-                                            <div className="rt-play-user-body rt-play-user-body--description">
-                                                <GroundedText
-                                                    text={descriptionBodyFromUser(userInput)}
-                                                    characters={characters}
-                                                    as="span"
+                                    <div
+                                        className={
+                                            userPlayFlowInline
+                                                ? 'rt-play-user-body rt-play-user-body--flow'
+                                                : 'rt-play-user-mixed'
+                                        }
+                                    >
+                                        {userPlaySegments.map((seg, segIdx) => (
+                                            <Fragment key={segIdx}>
+                                                {segIdx > 0
+                                                && userPlayFlowInline
+                                                && needsSpaceBetweenSegments(
+                                                    userPlaySegments[segIdx - 1],
+                                                    seg,
+                                                )
+                                                    ? ' '
+                                                    : null}
+                                                <PlayUserSegment
+                                                    seg={seg}
+                                                    inline={userPlayFlowInline}
                                                 />
-                                            </div>
-                                        )}
-                                    </>
+                                            </Fragment>
+                                        ))}
+                                    </div>
                                 )}
                             </div>
                             {messageEdit?.canEditUser && !userBubbleEditOpen ? (
@@ -638,8 +678,8 @@ export default function RegularTurn({
                                 ) : (
                                     <>
                                         <div className="rt-blocks rt-blocks--ai-bubble">
-                                            {displayBlocks.length > 0
-                                                ? displayBlocks.map(renderAiBlock)
+                                            {blocks.length > 0
+                                                ? blocks.map(renderAiBlock)
                                                 : turn?._pending && (loading || messageEdit?.busy)
                                                   ? <PlayChatSpinner label="Writing" />
                                                   : null}
@@ -718,7 +758,7 @@ export default function RegularTurn({
                 )}
 
                 <div className="rt-blocks">
-                    {displayBlocks.map((b, i) => {
+                    {blocks.map((b, i) => {
                         if (b.kind === 'impact') {
                             return (
                                 <div key={i} className="rt-impact rt-block rt-block--action">

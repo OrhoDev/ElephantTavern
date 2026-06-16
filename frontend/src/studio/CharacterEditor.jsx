@@ -22,13 +22,12 @@ import { emptyStartingScenarioRow } from './utils/startingScenarios';
 import StudioPanelGroup from './components/StudioPanelGroup';
 import ArchitectPendingPanel from './components/ArchitectPendingPanel';
 import EditingContextSelect, { formatWorldLabel } from './components/EditingContextSelect';
-import JsonPasteImport from './components/JsonPasteImport';
 import { STUDIO_TOOLBAR_BTN_CLASS } from './utils/studioToolbarButton';
 import {
     compileTechniqueDescription,
     normalizeItemSuggestion,
     normalizeTechniqueSuggestion,
-} from './utils/worldImport';
+} from './utils/_worldImport';
 import { useNotifications } from '../context/NotificationContext';
 
 function slugify(name) {
@@ -245,13 +244,13 @@ export default function CharacterEditor({
                     `${base}/api/studio/character?world_id=${encodeURIComponent(ec)}&char_id=${encodeURIComponent(charId)}`,
                 );
             }
-            if (!r.ok) {
-                const empty = emptyCharacter();
-                setChar(empty);
+        if (!r.ok) {
+            const empty = emptyCharacter();
+            setChar(empty);
                 setBaselineSnap(JSON.stringify({ seed: '', editingContext: ec, char: stripPersistChar(empty) }));
-                return;
-            }
-            const d = await r.json();
+            return;
+        }
+        const d = await r.json();
             setLinkMode(String(d.link_mode || 'missing'));
             setLinkedWorlds(Array.isArray(d.linked_worlds) ? d.linked_worlds : []);
 
@@ -266,31 +265,31 @@ export default function CharacterEditor({
                 }
             }
 
-            const c = d.character || {};
-            const rels = c.state?.relationships && typeof c.state.relationships === 'object' ? c.state.relationships : {};
-            const triplesFromRels = Object.entries(rels).map(([object, predicate]) => ({
-                predicate: String(predicate || ''),
-                object: String(object || ''),
-            }));
+        const c = d.character || {};
+        const rels = c.state?.relationships && typeof c.state.relationships === 'object' ? c.state.relationships : {};
+        const triplesFromRels = Object.entries(rels).map(([object, predicate]) => ({
+            predicate: String(predicate || ''),
+            object: String(object || ''),
+        }));
             const next = mergeParsedIntoCharForm(c, {
-                type: c.type || 'character',
-                relationship_triples:
-                    Array.isArray(c.relationship_triples) && c.relationship_triples.length
-                        ? c.relationship_triples.map((t) => ({ predicate: t.predicate || '', object: t.object || '' }))
-                        : triplesFromRels,
-                import_source: c.import_source || c.imported_from || c.meta_import_source || '',
-                import_review_recommended: c.import_review_recommended === true,
-                _base: c,
+            type: c.type || 'character',
+            relationship_triples:
+                Array.isArray(c.relationship_triples) && c.relationship_triples.length
+                    ? c.relationship_triples.map((t) => ({ predicate: t.predicate || '', object: t.object || '' }))
+                    : triplesFromRels,
+            import_source: c.import_source || c.imported_from || c.meta_import_source || '',
+            import_review_recommended: c.import_review_recommended === true,
+            _base: c,
                 _libraryBase: libraryBase || (ec === 'standalone' ? c : null),
             });
-            setChar(next);
+        setChar(next);
             setEditingContext(ec);
-            setRelSuggestions([]);
-            setTechSuggestions([]);
-            setInventorySuggestions([]);
+        setRelSuggestions([]);
+        setTechSuggestions([]);
+        setInventorySuggestions([]);
             setBaselineSnap(JSON.stringify({ seed: '', editingContext: ec, char: stripPersistChar(next) }));
         } finally {
-            setHydrating(false);
+        setHydrating(false);
         }
     }, [base, charId, isNew, defaultType]);
 
@@ -376,14 +375,14 @@ export default function CharacterEditor({
             setTechSuggestions([]);
         } else {
             setTechniqueSuggest([]);
-            setTechSuggestions(normalizeTechniqueSuggestions(data?.base_techniques));
+        setTechSuggestions(normalizeTechniqueSuggestions(data?.base_techniques));
         }
         if (structuredItems.length) {
             setItemSuggest(structuredItems);
             setInventorySuggestions([]);
         } else {
             setItemSuggest([]);
-            setInventorySuggestions(normalizeInventorySuggestions(data?.inventory));
+        setInventorySuggestions(normalizeInventorySuggestions(data?.inventory));
         }
     };
 
@@ -1067,21 +1066,7 @@ export default function CharacterEditor({
                     onChange={setSeed}
                     onRunArchitect={runArchitect}
                     architectBusy={architectBusy}
-                >
-                    <div className="et-studio-json-imports et-studio-json-imports--under-architect">
-                        <div className="et-studio-json-imports__row">
-                            <JsonPasteImport
-                                label="Import character JSON"
-                                panelTitle="Import character JSON"
-                                hint="Loads into the form without saving. Supports raw character objects or .etchr exports."
-                                placeholder={'{\n  "name": "Character",\n  "personality": "...",\n  "speech_style": "..."\n}'}
-                                applyLabel="Load into form"
-                                busy={importBusy}
-                                onApply={applyImportedCharacter}
-                            />
-                        </div>
-                    </div>
-                </NarrativeSeed>
+                />
                 {!isGlobalContext && (techniqueSuggest.length > 0 || itemSuggest.length > 0) ? (
                     <ArchitectPendingPanel
                         techniqueSuggest={techniqueSuggest}
@@ -1124,9 +1109,9 @@ export default function CharacterEditor({
                                 {['hp', 'max_hp', 'energy', 'max_energy'].map((key) => (
                                     <label key={key} className="et-studio-field">
                                         <span className="et-studio-field__l">{key}</span>
-                                        <input
+                    <input
                                             type="number"
-                                            className="et-studio-input"
+                        className="et-studio-input"
                                             value={char.state?.stats?.[key] ?? ''}
                                             onChange={(e) => {
                                                 const v = e.target.value === '' ? '' : Number(e.target.value);
@@ -1138,8 +1123,8 @@ export default function CharacterEditor({
                                                     },
                                                 }));
                                             }}
-                                        />
-                                    </label>
+                    />
+                </label>
                                 ))}
                             </div>
                         </section>
@@ -1200,18 +1185,18 @@ export default function CharacterEditor({
                                             <EtRow
                                                 size="sm"
                                                 actions={(
-                                                    <GhostButton
-                                                        type="button"
+                                                <GhostButton
+                                                    type="button"
                                                         className="et-icon-action et-icon-action--remove"
-                                                        onClick={() => setChar((c) => ({
-                                                            ...c,
+                                                    onClick={() => setChar((c) => ({
+                                                        ...c,
                                                             base_techniques: (c.base_techniques || []).filter(x => x !== tid),
-                                                        }))}
+                                                    }))}
                                                         title="Remove technique"
                                                         aria-label="Remove technique"
-                                                    >
+                                                >
                                                         <Icons.Trash aria-hidden />
-                                                    </GhostButton>
+                                                </GhostButton>
                                                 )}
                                             >
                                                 <span className="et-row__title">{tid}</span>
@@ -1338,26 +1323,26 @@ export default function CharacterEditor({
                                                 >
                                                     <div className="et-row__meta">
                                                         <span className="et-row__title">{label}</span>
-                                                        {typeof entry === 'object' ? (
-                                                            <label className="et-studio-inv-count">
-                                                                <span className="et-studio-field__l">Count</span>
-                                                                <input
-                                                                    type="number"
-                                                                    min={1}
-                                                                    className="et-studio-input et-studio-input--qty"
-                                                                    value={qty}
-                                                                    onChange={(e) => {
-                                                                        const q = Math.max(1, parseInt(e.target.value, 10) || 1);
-                                                                        setChar((c) => {
-                                                                            const inv = [...(c.inventory || [])];
-                                                                            inv[idx] = { ...entry, qty: q };
-                                                                            return { ...c, inventory: inv };
-                                                                        });
-                                                                    }}
-                                                                />
-                                                            </label>
-                                                        ) : null}
-                                                    </div>
+                                                    {typeof entry === 'object' ? (
+                                                        <label className="et-studio-inv-count">
+                                                            <span className="et-studio-field__l">Count</span>
+                                                            <input
+                                                            type="number"
+                                                            min={1}
+                                                            className="et-studio-input et-studio-input--qty"
+                                                            value={qty}
+                                                            onChange={(e) => {
+                                                                const q = Math.max(1, parseInt(e.target.value, 10) || 1);
+                                                                setChar((c) => {
+                                                                    const inv = [...(c.inventory || [])];
+                                                                    inv[idx] = { ...entry, qty: q };
+                                                                    return { ...c, inventory: inv };
+                                                                });
+                                                            }}
+                                                        />
+                                                        </label>
+                                                    ) : null}
+                                                </div>
                                                 </EtRow>
                                             </EtRowItem>
                                         );
@@ -1407,8 +1392,8 @@ export default function CharacterEditor({
                 <div className="et-studio-editor__head">
                     <h2 className="et-studio-h2">Character</h2>
                     <div className="et-studio-editor__head-actions">
-                        <GhostButton
-                            type="button"
+                                                    <GhostButton
+                                                        type="button"
                             className={STUDIO_TOOLBAR_BTN_CLASS}
                             onClick={jsonMode ? exitJsonMode : enterJsonMode}
                             title={jsonMode ? 'Switch to form view' : 'Edit as raw JSON'}
@@ -1624,14 +1609,14 @@ export default function CharacterEditor({
                                         className="et-icon-action et-icon-action--remove"
                                         title="Remove scenario"
                                         aria-label={`Remove scenario ${i + 1}`}
-                                        onClick={() => setChar((c) => ({
-                                            ...c,
+                                                        onClick={() => setChar((c) => ({
+                                                            ...c,
                                             starting_scenarios: (c.starting_scenarios || []).filter((_, j) => j !== i),
-                                        }))}
-                                    >
+                                                        }))}
+                                                    >
                                         <Icons.Trash aria-hidden />
-                                    </GhostButton>
-                                </div>
+                                                    </GhostButton>
+                                                </div>
                             ))}
                             <GhostButton
                                 type="button"
@@ -1643,7 +1628,7 @@ export default function CharacterEditor({
                             >
                                 Add scenario
                             </GhostButton>
-                        </div>
+                            </div>
                         <label className="et-studio-field">
                             <span className="et-studio-field__l">Example dialogue</span>
                             <textarea
@@ -1672,8 +1657,8 @@ export default function CharacterEditor({
                 {!isNew && charId ? (
                     <div className="et-studio-danger-zone">
                         {editingContext !== 'standalone' ? (
-                            <GhostButton
-                                type="button"
+                        <GhostButton
+                            type="button"
                                 className="et-studio-btn mb-2"
                                 disabled={promoteBusy}
                                 onClick={() => void handlePromoteToLibrary()}

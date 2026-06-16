@@ -452,7 +452,9 @@ Loaded from `worlds/<id>/examples.json` by tier key, passed as `few_shot` kwarg 
 `engine/message_format.py`:
 
 - `"..."` = spoken dialogue
-- `*...*` = action/description (not spoken)
+- `'...'` = internal thought
+- `*...*` = character action
+- Plain prose = player narration / scene framing
 - No required order
 - User line: `Name: {raw body}` without wrapping entire input in quotes
 
@@ -883,19 +885,19 @@ In Character DM, analyst now runs in **sandbox-only mode** (`persist_changes=Fal
 
 ### Presets (`TOKEN_ECONOMY_PRESETS`)
 
-Merged at init via `resolve_token_economy(config, init_preset)`:
+Merged at init via `resolve_token_economy(config, init_preset)`. **`off` is default play** — engine `TokenBudgetConfig` + NCE defaults apply. Use presets only for free-tier API throughput (Groq TPM/RPM), not dollar savings.
 
-| Key | moderate | aggressive |
-|-----|----------|------------|
-| `max_history_turns` | 5 | 2 |
-| `rag_top_k` / `rag_max_chars` | 3 / 1200 | 2 / 800 |
-| `dialogue_bank_top_k` | 1 | **0** (off) |
-| `world_rules_max_chars` | 8000 | 5000 |
-| `narration_max_tokens` | 768 | 640 |
-| `decision_max_tokens` | 512 | 384 |
-| `skip_validation_llm` | - | **true** |
-| `skip_narration_few_shot` | - | **true** |
-| `always_pruned_character_profiles` | - | **true** |
+| Key | off (default) | moderate | aggressive |
+|-----|---------------|----------|------------|
+| `max_history_turns` | 10 (DB budget) | 5 | 2 |
+| `rag_top_k` / `rag_max_chars` | DB (`600` tok → 2400 chars) | 3 / 1200 | 2 / 800 |
+| `dialogue_bank_top_k` | default | 1 | **0** (off) |
+| `world_rules_max_chars` | default | 8000 | 5000 |
+| `narration_max_tokens` | default | 768 | 640 |
+| `decision_max_tokens` | default | 512 | 384 |
+| `skip_validation_llm` | - | - | **true** |
+| `skip_narration_few_shot` | - | - | **true** |
+| `always_pruned_character_profiles` | - | - | **true** |
 
 ### DB budget (`TokenBudgetConfig` in `model_config.py`)
 
@@ -905,17 +907,19 @@ Stored as `task='budget'` in SQLite. Applied by `apply_token_budget()`:
 - `max_active_entities` - cap roster (PC kept first)
 - `rag_max_tokens` → `rag_max_chars = tokens * 4`
 - `inject_inactive_memos` - suppress inactive memos in state block
-- `prompt_total_max_chars`, waterfall shares - see below
+- `prompt_total_max_chars` (default **24000**), `waterfall_tier1_history_chars` (default **2000** — history slice counted for allocation only), waterfall shares
 
 ### Waterfall budget (`engine/prompt_budget.py`)
 
 **Designed allocation:**
 
-1. **Tier 1 (fixed):** manifest, world, entities, scaffolding
-2. **Tier 2 (reserved):** dialogue bank (~600 chars default)
+1. **Tier 1 (fixed):** scene, user line, NPC decisions, capped history slice (budget sizing only)
+2. **Tier 2 (reserved):** dialogue bank (~800 chars default)
 3. **Tier 3 (remainder):** 15% techniques, then 70% NCE / 30% session memory with reallocation
 
-**Integration status:** Waterfall allocation is now applied in `build_prompt()` (`measure_tier1()` + `allocate()`), with dialogue reservation and NCE/technique budgeting exposed in diagnostics.
+**NCE defaults (play):** `max_token_budget` **2800**, `max_chunks_per_entry` **3**. Waterfall may allocate more when tier-1 is small.
+
+**Integration status:** Waterfall allocation is applied in `build_prompt()` (`measure_tier1_for_waterfall()` + `allocate()`), with dialogue reservation and NCE/technique budgeting exposed in diagnostics.
 
 ---
 

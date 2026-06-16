@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import { EtRow, EtRowItem, EtRowLine, EtRowList, EtRowTag } from '../components/ui/EtRow';
 import { Icons } from '../components/ui/Icons';
 import JsonPageToggle from './components/JsonPageToggle';
 import StudioJsonWorkspace from './components/StudioJsonWorkspace';
+import StudioListSearch from './components/StudioListSearch';
 import { entriesObjectFromJson, postLibraryImport } from './utils/jsonBulk';
+import { filterBySearch } from './utils/studioListFilter';
 
 export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken }) {
     const base = apiBase.replace(/\/$/, '');
@@ -15,6 +17,13 @@ export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken 
     const [jsonOpen, setJsonOpen] = useState(false);
     const [jsonText, setJsonText] = useState('');
     const [jsonErr, setJsonErr] = useState('');
+    const [search, setSearch] = useState('');
+
+    const visibleTechniques = useMemo(() => {
+        return filterBySearch(techniques, search, ['name', 'id']).sort((a, b) =>
+            String(a.name || a.id || '').localeCompare(String(b.name || b.id || '')),
+        );
+    }, [techniques, search]);
 
     const load = useCallback(async () => {
         try {
@@ -96,9 +105,21 @@ export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken 
                 />
             ) : (
                 <>
-                    {techniques.length === 0 && <p className="et-studio-muted">None.</p>}
+                    {!techniques.length && <p className="et-studio-muted">None.</p>}
+                    {techniques.length > 0 ? (
+                        <StudioListSearch
+                            value={search}
+                            onChange={setSearch}
+                            placeholder="Search techniques…"
+                            className="et-studio-library-search"
+                            aria-label="Search techniques"
+                        />
+                    ) : null}
+                    {techniques.length > 0 && !visibleTechniques.length ? (
+                        <p className="et-studio-muted">No matches.</p>
+                    ) : null}
                     <EtRowList>
-                        {techniques.map((t) => (
+                        {visibleTechniques.map((t) => (
                             <EtRowItem key={t.id}>
                                 <EtRow
                                     size="sm"

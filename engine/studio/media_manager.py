@@ -349,3 +349,34 @@ def find_world_cover_path(world_id: str) -> Optional[Path]:
         if p.is_file() and p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
             return p
     return None
+
+
+def world_cover_api_url(world_id: str) -> str:
+    """Relative API URL for a world's cover image, with mtime cache-bust when present."""
+    wid = (world_id or "").strip().lower()
+    if not wid:
+        return ""
+    p = find_world_cover_path(wid)
+    if not p:
+        return ""
+    ts = int(p.stat().st_mtime_ns)
+    return f"/api/studio/world/cover?world_id={wid}&t={ts}"
+
+
+def clear_world_cover(world_id: str) -> bool:
+    """Remove all cover images for a world. Returns True if any file was deleted."""
+    wid = (world_id or "").strip().lower()
+    if not wid:
+        return False
+    base = WORLDS_DIR / wid / "cover"
+    if not base.is_dir():
+        return False
+    removed = False
+    for p in base.iterdir():
+        if p.is_file():
+            try:
+                p.unlink()
+                removed = True
+            except OSError:
+                continue
+    return removed

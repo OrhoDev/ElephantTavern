@@ -4,7 +4,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from engine.authoring import WORLDS_DIR
 from engine.state_manager import StateManager
-from engine.studio.media_manager import list_world_track_files, load_music_metadata_file, find_world_cover_path
+from engine.studio.media_manager import (
+    list_world_track_files,
+    load_music_metadata_file,
+    world_cover_api_url,
+)
 STANDALONE_SLUG = "standalone"
 
 
@@ -146,7 +150,7 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
     ]
     track_files = list_world_track_files(world_id)
     music_meta = load_music_metadata_file(world_id)
-    cover_p = find_world_cover_path(world_id)
+    cover_image = world_cover_api_url(world_id)
 
     # Resolve track IDs from config
     track_ids = cfg.get("tracks")
@@ -164,10 +168,14 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
         "item_patches": read_item_patches(world_id),
         "track_ids": list(track_ids) if isinstance(track_ids, list) else [],
         "world_rules": wr if isinstance(wr, dict) else {},
+        "world_lore": load_world_lore_bundle(world_id),
+        "examples": load_examples(world_id),
+        "dialogue_exchanges": load_dialogue_exchanges(world_id),
+        "universe": load_universe_file(world_id),
         "characters": char_keys,
         "tracks": track_files,
         "music_metadata": music_meta if isinstance(music_meta, dict) else {},
-        "cover_image": f"/api/studio/world/cover?world_id={world_id}" if cover_p else "",
+        "cover_image": cover_image,
     }
 
 def write_techniques_file(world_id: str, techniques: Dict[str, Any]) -> None:
@@ -456,3 +464,256 @@ def provision_world_assets(
         "created_items": created_items,
         "errors": errors,
     }
+
+
+def _read_world_json_file(world_id: str, filename: str, default: Any) -> Any:
+    path = WORLDS_DIR / world_id / filename
+    if not path.is_file():
+        return default
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def load_world_lore_bundle(world_id: str) -> Dict[str, Any]:
+    data = _read_world_json_file(world_id, "world_lore.json", {})
+    return data if isinstance(data, dict) else {}
+
+
+def save_world_lore_bundle(world_id: str, data: Dict[str, Any]) -> None:
+    if not isinstance(data, dict):
+        raise ValueError("world_lore must be a JSON object")
+    entries = data.get("entries")
+    if entries is not None and not isinstance(entries, list):
+        raise ValueError("world_lore.entries must be an array")
+    path = WORLDS_DIR / world_id / "world_lore.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    _recompile_nce(world_id)
+
+
+def load_examples(world_id: str) -> Dict[str, Any]:
+    data = _read_world_json_file(world_id, "examples.json", {})
+    return data if isinstance(data, dict) else {}
+
+
+def save_examples(world_id: str, data: Dict[str, Any]) -> None:
+    if not isinstance(data, dict):
+        raise ValueError("examples must be a JSON object")
+    path = WORLDS_DIR / world_id / "examples.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+
+
+def normalize_dialogue_exchanges_input(raw: Any) -> List[Dict[str, Any]]:
+    if isinstance(raw, str):
+        out: List[Dict[str, Any]] = []
+        for idx, line in enumerate(raw.splitlines(), start=1):
+            chunk = line.strip()
+            if not chunk:
+                continue
+            try:
+                obj = json.loads(chunk)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"line {idx}: invalid JSON") from exc
+            if not isinstance(obj, dict):
+                raise ValueError(f"line {idx}: each JSONL row must be an object")
+            out.append(obj)
+        return out
+    if isinstance(raw, list):
+        return [x for x in raw if isinstance(x, dict)]
+    if isinstance(raw, dict) and isinstance(raw.get("exchanges"), list):
+        return [x for x in raw["exchanges"] if isinstance(x, dict)]
+    raise ValueError("dialogue_exchanges must be a JSON array or JSONL text")
+
+
+def load_dialogue_exchanges(world_id: str) -> List[Dict[str, Any]]:
+    path = WORLDS_DIR / world_id / "dialogue_exchanges.jsonl"
+    if not path.is_file():
+        return []
+    out: List[Dict[str, Any]] = []
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            for line in f:
+                chunk = line.strip()
+                if not chunk:
+                    continue
+                try:
+                    obj = json.loads(chunk)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(obj, dict):
+                    out.append(obj)
+    except OSError:
+        return []
+    return out
+
+
+def save_dialogue_exchanges(world_id: str, entries: List[Dict[str, Any]]) -> None:
+    if not isinstance(entries, list):
+        raise ValueError("dialogue_exchanges must be an array")
+    path = WORLDS_DIR / world_id / "dialogue_exchanges.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        for ent in entries:
+            if isinstance(ent, dict):
+                f.write(json.dumps(ent, ensure_ascii=False) + "\n")
+
+
+def load_universe_file(world_id: str) -> Dict[str, Any]:
+    from engine.universe_manager import get_universe_state
+
+    uni = get_universe_state(world_id)
+    return uni if isinstance(uni, dict) else {}
+
+
+def save_universe_file(world_id: str, data: Dict[str, Any]) -> None:
+    from engine.universe_manager import save_universe_state
+
+    if not isinstance(data, dict):
+        raise ValueError("universe must be a JSON object")
+    save_universe_state(world_id, data)
+
+
+def merge_config_import(world_id: str, incoming: Dict[str, Any]) -> None:
+    """Merge recognized config.json keys from an import blob."""
+    if not isinstance(incoming, dict):
+        raise ValueError("config must be a JSON object")
+    cfg = load_config(world_id)
+    merge_keys = (
+        "world_name",
+        "system_directive",
+        "narrator_style",
+        "mechanics",
+        "lore",
+        "forbidden_words",
+        "terminology",
+        "system_math",
+        "nce",
+        "rag",
+        "ui_config",
+        "system_runtime",
+        "techniques",
+        "items",
+        "tracks",
+        "characters",
+        "hard_rules",
+    )
+    for key in merge_keys:
+        if key in incoming:
+            cfg[key] = incoming[key]
+    if "character_schema" in incoming:
+        cfg["character_schema"] = normalize_character_schema(incoming["character_schema"])
+    save_config(world_id, cfg)
+
+
+def import_world_json_bundle(world_id: str, bundle: Dict[str, Any]) -> Dict[str, Any]:
+    """Apply top-level keys from an AI/wiki conversion blob onto disk."""
+    if not isinstance(bundle, dict):
+        raise ValueError("bundle must be a JSON object")
+
+    applied: List[str] = []
+
+    config_blob = bundle.get("config")
+    if isinstance(config_blob, dict):
+        merge_config_import(world_id, config_blob)
+        applied.append("config")
+
+    world_blob = bundle.get("world")
+    if world_blob is None:
+        world_blob = bundle.get("world_rules")
+    if world_blob is None and is_lore_bundle_shape(bundle):
+        world_blob = {
+            k: v
+            for k, v in bundle.items()
+            if isinstance(v, str) and k not in {"intro_message"}
+        }
+    if isinstance(world_blob, dict):
+        sections = {
+            str(k): str(v)
+            for k, v in world_blob.items()
+            if k not in {"intro_message", "world_name", "sections"} and isinstance(v, str) and str(v).strip()
+        }
+        intro = world_blob.get("intro_message")
+        if sections or intro is not None:
+            merge_world_lore_sections(
+                world_id,
+                sections,
+                intro_message=str(intro).strip() if intro is not None else None,
+            )
+            applied.append("world")
+
+    if isinstance(bundle.get("world_lore"), dict):
+        save_world_lore_bundle(world_id, bundle["world_lore"])
+        applied.append("world_lore")
+
+    if isinstance(bundle.get("examples"), dict):
+        save_examples(world_id, bundle["examples"])
+        applied.append("examples")
+
+    if bundle.get("dialogue_exchanges") is not None:
+        entries = normalize_dialogue_exchanges_input(bundle["dialogue_exchanges"])
+        save_dialogue_exchanges(world_id, entries)
+        applied.append("dialogue_exchanges")
+
+    if isinstance(bundle.get("universe"), dict):
+        save_universe_file(world_id, bundle["universe"])
+        applied.append("universe")
+
+    if isinstance(bundle.get("technique_patches"), dict):
+        from engine.catalog_patches import merge_technique_patches
+
+        merge_technique_patches(world_id, bundle["technique_patches"])
+        applied.append("technique_patches")
+
+    if isinstance(bundle.get("item_patches"), dict):
+        from engine.catalog_patches import merge_item_patches
+
+        merge_item_patches(world_id, bundle["item_patches"])
+        applied.append("item_patches")
+
+    if isinstance(bundle.get("techniques"), dict) and not isinstance(bundle.get("config"), dict):
+        write_techniques_file(world_id, bundle["techniques"])
+        applied.append("techniques")
+
+    if isinstance(bundle.get("items"), dict) and not isinstance(bundle.get("config"), dict):
+        write_items_file(world_id, bundle["items"])
+        applied.append("items")
+
+    char_blob = bundle.get("characters")
+    if isinstance(char_blob, dict) and char_blob:
+        from engine.library_ops import import_library_characters
+
+        import_library_characters(char_blob, skip_existing=False, world_id=world_id, link_to_world=True)
+        applied.append("characters")
+
+    if not applied and is_lore_bundle_shape(bundle):
+        sections = {
+            str(k): str(v)
+            for k, v in bundle.items()
+            if k not in {"intro_message", "world_name", "sections"} and isinstance(v, str) and str(v).strip()
+        }
+        intro = bundle.get("intro_message")
+        if sections or intro is not None:
+            merge_world_lore_sections(
+                world_id,
+                sections,
+                intro_message=str(intro).strip() if intro is not None else None,
+            )
+            applied.append("world")
+
+    return {"status": "ok", "applied": applied}
+
+
+def is_lore_bundle_shape(obj: Dict[str, Any]) -> bool:
+    """True when top-level keys look like world.json prose sections."""
+    if not isinstance(obj, dict) or not obj:
+        return False
+    if any(k in obj for k in ("config", "world_lore", "examples", "characters", "universe")):
+        return False
+    str_vals = sum(1 for v in obj.values() if isinstance(v, str) and v.strip())
+    return str_vals >= 2

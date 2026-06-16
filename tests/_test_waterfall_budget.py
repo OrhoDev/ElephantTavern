@@ -12,6 +12,7 @@ from engine.prompt_budget import (
     WaterfallSettings,
     allocate,
     measure_tier1,
+    measure_tier1_for_waterfall,
     reallocate_unused,
 )
 
@@ -20,6 +21,16 @@ class TestWaterfallBudget(unittest.TestCase):
     def test_measure_tier1_sums_chars_ignoring_none(self):
         self.assertEqual(measure_tier1(["abc", None, "de"]), 5)
         self.assertEqual(measure_tier1([]), 0)
+
+    def test_measure_tier1_for_waterfall_caps_history(self):
+        long_hist = ["line " * 500] * 20
+        uncapped = measure_tier1_for_waterfall(
+            ["scene"],
+            long_hist,
+            max_history_turns=99,
+            max_history_chars=2000,
+        )
+        self.assertLessEqual(uncapped, 2000 + len("scene"))
 
     def test_allocate_default_split(self):
         settings = WaterfallSettings(

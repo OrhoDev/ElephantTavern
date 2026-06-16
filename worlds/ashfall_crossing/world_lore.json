@@ -1,0 +1,53 @@
+{
+  "entries": [
+    {
+      "id": "lore:crossing_gate",
+      "keys": [
+        "crossing gate",
+        "the gate",
+        "toll gate"
+      ],
+      "comment": "Crossing Gate",
+      "content": "The Crossing Gate is the only legal entry to Ashfall Crossing. Ash Guild scribes record names, collect tolls in script or coin, and confiscate unlicensed ember-salt. Lines form before dawn; arguments are common.",
+      "constant": false,
+      "insertion_order": 120
+    },
+    {
+      "id": "lore:ember_market",
+      "keys": [
+        "ember market",
+        "market",
+        "ember market stall"
+      ],
+      "comment": "Ember Market",
+      "content": "Open-air stalls under ash-fog. Ember-salt is sold by the pinch; quality varies. Pickpockets target caravan guards. Guild officers patrol at noon.",
+      "constant": false,
+      "insertion_order": 120
+    },
+    {
+      "id": "lore:ash_guild",
+      "keys": [
+        "ash guild",
+        "guild officer",
+        "guild script"
+      ],
+      "comment": "Ash Guild",
+      "content": "Controls tolls and ash-rite licensing. Gray sashes mark officers. Exile strips license and reputation. The Guild denies Church miracles publicly.",
+      "constant": false,
+      "insertion_order": 110,
+      "group": "factions"
+    },
+    {
+      "id": "lore:ash_lung",
+      "keys": [
+        "ash-lung",
+        "ash lung",
+        "coughing ash"
+      ],
+      "comment": "Ash-lung",
+      "content": "Chronic condition from ash-rite overuse or rim exposure. Coughing, reduced Stamina recovery. Cinder Church claims it is faithlessness; medics stock filters and tonics.",
+      "constant": false,
+      "insertion_order": 100
+    }
+  ]
+}

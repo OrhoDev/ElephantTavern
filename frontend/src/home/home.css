@@ -1194,22 +1194,7 @@
   .et-home-deploy-search,
   input.et-home-deploy-search,
   textarea.et-home-deploy-search {
-      width: 100%;
-      box-sizing: border-box;
-      background-color: var(--input-bg);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      color: var(--text);
-      padding: 0.45rem 0.55rem;
       margin-bottom: 0.55rem;
-      font: inherit;
-      line-height: 1.45;
-      -webkit-appearance: none;
-      appearance: none;
-  }
-
-  .et-home-deploy-search::placeholder {
-      color: var(--text-muted);
   }
 
   .et-home-deploy-grid-scroll {

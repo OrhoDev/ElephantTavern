@@ -28,7 +28,7 @@ import { characterMatchesUserToken, isPlayerCharacter } from '../../utils/userDi
 import { joinMeta } from '../../utils/inlineText';
 import { isCharacterDmSession } from '../../utils/streamNarration';
 
-const API_BASE = 'http://127.0.0.1:8000';
+import { API_BASE } from '../../utils/apiBase';
 
 const RAIL_ICON = 25;
 
@@ -689,6 +689,7 @@ export default function PlayChatChrome({
                                         scene={scene}
                                         chronoState={chronoState}
                                         sessionPrefs={sessionPrefs}
+                                        turnCount={turnCount}
                                         onSceneChange={onSceneChange}
                                         onChronoChange={onChronoChange}
                                         onSessionPrefsChange={onSessionPrefsChange}
@@ -933,7 +934,11 @@ export default function PlayChatChrome({
                                         </>
                                     )}
                                     <div className="wing-subhead wing-subhead--sp">Chapter & time</div>
-                                    <TurnTracker turnCount={turnCount} chapterTurns={chapterTurns} />
+                                    <TurnTracker
+                                        turnCount={turnCount}
+                                        chapterTurns={chapterTurns}
+                                        chapterNames={sessionPrefs?.chapter_names}
+                                    />
                                     <ChronoLiveBlock
                                         chronoState={chronoState}
                                         scene={scene}

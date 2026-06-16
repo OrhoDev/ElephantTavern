@@ -1,4 +1,4 @@
-﻿"""
+"""
 Aggregated data for the Home / Library UI: worlds, personas, resume snapshot.
 """
 
@@ -12,7 +12,7 @@ from engine import character_storage as cs
 from engine.authoring import WORLDS_DIR, list_world_ids
 from engine.context import list_sessions, load_session
 from engine.session_store import coerce_session_world_slug
-from engine.studio.media_manager import find_world_cover_path, resolve_play_portrait_url
+from engine.studio.media_manager import resolve_play_portrait_url, world_cover_api_url
 from engine.character_scenarios import normalize_starting_scenarios
 from engine.studio.library_manager import load_character
 
@@ -234,8 +234,7 @@ def build_home_catalog() -> Dict[str, Any]:
 
         lore_n = _count_lore_entries(wdir)
 
-        cover_p = find_world_cover_path(wid)
-        cover_url = f"/api/studio/world/cover?world_id={wid}" if cover_p else ""
+        cover_url = world_cover_api_url(wid)
 
         worlds_out.append(
             {

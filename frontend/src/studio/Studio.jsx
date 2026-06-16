@@ -39,7 +39,7 @@ export default function Studio({
     const [worldPick, setWorldPick] = useState(null);
     const [isNewChar, setIsNewChar] = useState(false);
     const [defaultType, setDefaultType] = useState('character');
-    const [characterFilter, setCharacterFilter] = useState('all');
+    const [characterScope, setCharacterScope] = useState('all');
     const [characters, setCharacters] = useState(initialCharacters || []);
     const [worlds, setWorlds] = useState(initialWorlds || []);
     const [dirty, setDirty] = useState(false);
@@ -88,14 +88,14 @@ export default function Studio({
             setIsNewChar(true);
             setSelectedKey('new:char');
             setDefaultType('character');
-            setCharacterFilter('all');
+            setCharacterScope('all');
         } else if (forgeIntent === 'persona') {
             setSection('characters');
             setCharPick({ worldId: 'standalone', charId: null });
             setIsNewChar(true);
             setSelectedKey('new:persona');
             setDefaultType('persona');
-            setCharacterFilter('personas');
+            setCharacterScope('personas');
         } else if (forgeIntent === 'world') {
             setSection('worlds');
             setWorldPick(null);
@@ -162,14 +162,14 @@ export default function Studio({
             setSelectedKey(`c:${wid}:${t.charId}`);
             setWorldPick(null);
             setDefaultType('character');
-            setCharacterFilter('all');
+            setCharacterScope('all');
         } else if (t.type === 'persona') {
             setSection('characters');
             setCharPick({ worldId: 'standalone', charId: null });
             setIsNewChar(true);
             setSelectedKey('new:persona');
             setDefaultType('persona');
-            setCharacterFilter('personas');
+            setCharacterScope('personas');
         } else if (t.type === 'persona_instance' && t.worldId && t.charId) {
             setSection('characters');
             setCharPick({
@@ -182,7 +182,7 @@ export default function Studio({
             setSelectedKey(`c:standalone:${t.charId}:w:${t.worldId}`);
             setWorldPick(null);
             setDefaultType('persona');
-            setCharacterFilter('personas');
+            setCharacterScope('personas');
         } else if (t.type === 'section' && (t.section === 'characters' || t.section === 'worlds')) {
             setSection(t.section);
             setSelectedKey(null);
@@ -254,7 +254,7 @@ export default function Studio({
     const onNewPersona = () =>
         void guard(() => {
             setSection('characters');
-            setCharacterFilter('personas');
+            setCharacterScope('personas');
             setCharPick({ worldId: 'standalone', charId: null });
             setIsNewChar(true);
             setSelectedKey('new:persona');
@@ -420,13 +420,13 @@ export default function Studio({
                 onSection={(s) =>
                     void guard(() => {
                         setSection(s);
-                        if (s === 'characters') setCharacterFilter('all');
+                        if (s === 'characters') setCharacterScope('all');
                     })
                 }
                 characters={characters}
                 worlds={worlds}
-                characterFilter={characterFilter}
-                onCharacterFilter={setCharacterFilter}
+                characterScope={characterScope}
+                onCharacterScope={setCharacterScope}
                 selectedKey={selectedKey}
                 onSelectCharacter={(wid, cid, isNew) => onSelectCharacter(wid, cid, isNew)}
                 onSelectWorld={onSelectWorld}
@@ -453,7 +453,7 @@ export default function Studio({
                     setIsNewChar(false);
                     setSelectedKey(`c:${worldId}:${charId}`);
                     setDefaultType('character');
-                    setCharacterFilter('all');
+                    setCharacterScope('all');
                 }}
             />
 

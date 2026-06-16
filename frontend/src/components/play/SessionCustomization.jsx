@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import CustomSelect from '../ui/CustomSelect';
 import GhostButton from '../ui/GhostButton';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
+import { API_BASE } from '../../utils/apiBase';
+import { chapterNumberFromTurn, getChapterName } from '../../utils/chapterNames';
 
 const TIME_PRESETS = [
     { label: 'Frozen (clock off)', value: 'off' },
@@ -33,6 +34,7 @@ export default function SessionCustomization({
     scene = '',
     chronoState = null,
     sessionPrefs = null,
+    turnCount = 0,
     onSceneChange,
     onChronoChange,
     onSessionPrefsChange,
@@ -42,6 +44,7 @@ export default function SessionCustomization({
     const [customMinutes, setCustomMinutes] = useState('5');
     const [sceneDraft, setSceneDraft] = useState(scene || '');
     const [chapterTurnsDraft, setChapterTurnsDraft] = useState(20);
+    const [chapterNameDraft, setChapterNameDraft] = useState('');
     const [weatherDraft, setWeatherDraft] = useState('');
     const [tempDraft, setTempDraft] = useState('');
     const [hpColorDraft, setHpColorDraft] = useState('#e05252');
@@ -127,6 +130,12 @@ export default function SessionCustomization({
 
     const p = prefs || {};
     const chapterSaved = Number(sessionPrefs?.chapter_turns ?? p.chapter_turns) || 20;
+    const chapterNames = sessionPrefs?.chapter_names ?? p.chapter_names ?? {};
+    const currentChapterNum = useMemo(
+        () => chapterNumberFromTurn(turnCount, chapterSaved),
+        [turnCount, chapterSaved],
+    );
+    const currentChapterNameSaved = getChapterName(chapterNames, currentChapterNum);
     const hpSaved = String(p.hp_color ?? sessionPrefs?.hp_color ?? '#e05252');
     const energySaved = String(p.energy_color ?? sessionPrefs?.energy_color ?? '#5b8af5');
     const customMinutesSaved = String(p.minutes_per_turn ?? customMinutes);
@@ -134,6 +143,10 @@ export default function SessionCustomization({
     useEffect(() => {
         setChapterTurnsDraft(chapterSaved);
     }, [chapterSaved]);
+
+    useEffect(() => {
+        setChapterNameDraft(currentChapterNameSaved);
+    }, [currentChapterNum, currentChapterNameSaved]);
 
     useEffect(() => {
         setWeatherDraft(String(p.weather ?? sessionPrefs?.weather ?? ''));
@@ -151,6 +164,8 @@ export default function SessionCustomization({
 
     const chapterDirty = Number(chapterTurnsDraft) !== chapterSaved;
 
+    const chapterNameDirty = chapterNameDraft !== currentChapterNameSaved;
+
     const customMinutesDirty =
         timeMode === 'custom'
         && String(customMinutes).trim() !== String(p.minutes_per_turn ?? customMinutesSaved).trim();
@@ -163,6 +178,13 @@ export default function SessionCustomization({
         const n = Math.max(1, Math.min(500, parseInt(String(chapterTurnsDraft), 10) || 20));
         setChapterTurnsDraft(n);
         pushPatch({ chapter_turns: n }, { immediate: true });
+    };
+
+    const applyChapterName = () => {
+        pushPatch(
+            { chapter_number: currentChapterNum, chapter_name: chapterNameDraft },
+            { immediate: true },
+        );
     };
 
     const applyCustomMinutes = () => {
@@ -225,6 +247,33 @@ export default function SessionCustomization({
                         </div>
                     </>
                 ) : null}
+            </section>
+
+            <section className="wing-custom-section">
+                <div className="hud-audio-label">Chapter {currentChapterNum} title</div>
+                <input
+                    className="wing-search wing-custom-input"
+                    value={chapterNameDraft}
+                    onChange={(e) => setChapterNameDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                            e.preventDefault();
+                            applyChapterName();
+                        }
+                    }}
+                    placeholder="Optional chapter name"
+                    aria-label={`Chapter ${currentChapterNum} name`}
+                />
+                <div className="wing-custom-row">
+                    <GhostButton
+                        type="button"
+                        className="wing-custom-apply"
+                        onClick={applyChapterName}
+                        disabled={!chapterNameDirty}
+                    >
+                        Apply chapter name
+                    </GhostButton>
+                </div>
             </section>
 
             <section className="wing-custom-section">

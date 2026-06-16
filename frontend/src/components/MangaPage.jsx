@@ -1,4 +1,5 @@
 import React from 'react';
+import { getChapterName } from '../utils/chapterNames';
 import Panel from './panels/Panel';
 import PortraitUnit from './panels/PortraitUnit';
 import UserAction from './panels/UserAction';
@@ -6,6 +7,7 @@ import PlayMessagePencil from './play/PlayMessagePencil';
 import TurnTimelineActions from './play/TurnTimelineActions';
 import MessageBubbleActions from './play/MessageBubbleActions';
 import { aiBlocksFromTurn, blocksToEditablePlain } from '../utils/turnEditing';
+import { narrationNeedsClientParse } from '../utils/narrationBlocks';
 import { parseNarration } from '../utils/parser';
 import { resolveUserDisplayName } from '../utils/userDisplayName';
 
@@ -18,6 +20,7 @@ export default function MangaPage({
     userChar,
     userCharLabel = '',
     startChapter,
+    chapterNames = null,
     chapterTurns = 20,
     characters = [],
     isLatestTurn = false,
@@ -37,7 +40,8 @@ export default function MangaPage({
     const span = Math.max(1, Number(chapterTurns) || 20);
     const chN = Math.floor(idx / span) + 1;
     const isChStart = idx % span === 0;
-    const currentChName = (chN === 1 && startChapter) ? startChapter : null;
+    const currentChName = getChapterName(chapterNames, chN)
+        || ((chN === 1 && startChapter) ? String(startChapter).trim() : '');
 
     let userActionText = turn.user_input || '';
     let rawPanels = [];
@@ -47,8 +51,11 @@ export default function MangaPage({
         turn.panels.forEach(p => {
             if (p.type === 'user_action') { userActionText = userActionText || p.text; }
             else if (p.type === 'narration') {
-                const subPanels = parseNarration(p.text);
-                rawPanels.push(...subPanels);
+                if (narrationNeedsClientParse(p.text)) {
+                    rawPanels.push(...parseNarration(p.text, { characters }));
+                } else {
+                    rawPanels.push({ type: 'explanation', text: String(p.text || '').trim() });
+                }
             }
             else if (p.type === 'dialogue') rawPanels.push({ type: 'dialogue', speaker: p.speaker, text: p.text, shout: p.text?.endsWith('!') });
             else if (p.type === 'thought') rawPanels.push({ type: 'thought', speaker: p.speaker, text: p.text });
@@ -65,7 +72,12 @@ export default function MangaPage({
             else if (p.type === 'system') rawPanels.push({ type: 'sys_event', text: p.text.replace('⚙️', '').trim() });
         });
     } else {
-        rawPanels = parseNarration(turn.narration || turn.text || '');
+        const fallback = turn.narration || turn.text || '';
+        if (narrationNeedsClientParse(fallback)) {
+            rawPanels = parseNarration(fallback, { characters });
+        } else if (String(fallback).trim()) {
+            rawPanels = [{ type: 'explanation', text: String(fallback).trim() }];
+        }
     }
 
     const userDisplayName = resolveUserDisplayName(userChar, characters, userCharLabel);

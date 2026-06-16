@@ -71,6 +71,24 @@ def expand_dialogue_placeholders(
     return expand_authoring_placeholders(t, user=user, character_name=character_name, world=world)
 
 
+def _coerce_dialogue_examples(raw: Any) -> str:
+    """Normalize mes_example / dialogue_templates from string, list, or empty."""
+    if raw is None:
+        return ""
+    if isinstance(raw, str):
+        return raw.strip()
+    if isinstance(raw, list):
+        lines = [str(x).strip() for x in raw if str(x).strip()]
+        return "\n".join(lines)
+    if isinstance(raw, dict):
+        # Some imports nest examples under a single key.
+        for key in ("lines", "examples", "content", "text"):
+            nested = raw.get(key)
+            if nested is not None:
+                return _coerce_dialogue_examples(nested)
+    return str(raw).strip()
+
+
 def character_example_dialogue_for_prompt(
     character: Dict[str, Any],
     *,
@@ -89,11 +107,11 @@ def character_example_dialogue_for_prompt(
     """
     parts: List[str] = []
     for key in ("mes_example", "example_dialogue"):
-        raw = (character.get(key) or "").strip()
+        raw = _coerce_dialogue_examples(character.get(key))
         if raw:
             parts.append(raw)
             break
-    tmpl = (character.get("dialogue_templates") or "").strip()
+    tmpl = _coerce_dialogue_examples(character.get("dialogue_templates"))
     if tmpl and tmpl not in parts:
         parts.append(tmpl)
     if not parts:
@@ -143,7 +161,7 @@ def character_voice_cues_for_intent(
     if speech:
         cues.append(f"Speech style: {speech[:220]}")
     has_examples = any(
-        str(character.get(k) or "").strip()
+        _coerce_dialogue_examples(character.get(k))
         for k in ("mes_example", "example_dialogue", "dialogue_templates")
     )
     if has_examples:
@@ -426,12 +444,12 @@ def create_world_bundle(
         },
         "nce": {
             "enabled": True,
-            "scan_depth": 4,
-            "max_token_budget": 1500,
+            "scan_depth": 6,
+            "max_token_budget": 2800,
             "decay_rate": 0.65,
             "min_salience": 0.1,
             "max_graph_depth": 1,
-            "max_chunks_per_entry": 2,
+            "max_chunks_per_entry": 3,
             "match_whole_words": False,
         },
     }

@@ -1,13 +1,60 @@
+import { useMemo, useState } from 'react';
 import GhostButton from '../components/ui/GhostButton';
+import CustomSelect from '../components/ui/CustomSelect';
 import { Icons } from '../components/ui/Icons';
+import StudioListSearch from './components/StudioListSearch';
+import {
+    characterScopeOptions,
+    filterBySearch,
+    filterStudioCharacters,
+    groupStudioCharacters,
+} from './utils/studioListFilter';
+
+function CharacterNavButton({ character, selectedKey, onSelectCharacter, showWorldMeta = true }) {
+    const k = `c:${character.world_id}:${character.char_id}`;
+    const worlds = (character.linked_worlds || []).filter((w) => w && w !== 'standalone');
+    const meta = showWorldMeta && worlds.length ? worlds.join(', ') : null;
+    return (
+        <li key={k}>
+            <button
+                type="button"
+                className={`et-studio-nav-item ${selectedKey === k ? 'active' : ''}`}
+                onClick={() => onSelectCharacter(character.world_id, character.char_id, false)}
+                title={meta ? `${character.name} · ${character.char_id} · ${meta}` : `${character.name} · ${character.char_id}`}
+            >
+                <span className="et-studio-nav-item__label">{character.name}</span>
+                {meta ? <span className="et-studio-nav-item__meta">{meta}</span> : null}
+            </button>
+        </li>
+    );
+}
+
+function CharacterNavList({ items, selectedKey, onSelectCharacter, showWorldMeta = true }) {
+    if (!items.length) {
+        return <p className="et-studio-nav-empty">No matches.</p>;
+    }
+    return (
+        <ul className="et-studio-nav-list">
+            {items.map((c) => (
+                <CharacterNavButton
+                    key={`c:${c.world_id}:${c.char_id}`}
+                    character={c}
+                    selectedKey={selectedKey}
+                    onSelectCharacter={onSelectCharacter}
+                    showWorldMeta={showWorldMeta}
+                />
+            ))}
+        </ul>
+    );
+}
 
 export default function StudioSidebar({
     section,
     onSection,
     characters,
     worlds,
-    characterFilter,
-    onCharacterFilter,
+    characterScope,
+    onCharacterScope,
     selectedKey,
     onSelectCharacter,
     onSelectWorld,
@@ -18,12 +65,37 @@ export default function StudioSidebar({
     onNewItem,
     onNewTrack,
 }) {
-    const sortedChars = [...(characters || [])].sort((a, b) =>
-        String(b.last_modified || '').localeCompare(String(a.last_modified || '')),
+    const [characterSearch, setCharacterSearch] = useState('');
+    const [worldSearch, setWorldSearch] = useState('');
+
+    const scopeOptions = useMemo(
+        () => characterScopeOptions(characters, worlds),
+        [characters, worlds],
     );
-    const visibleChars = sortedChars.filter((c) =>
-        characterFilter === 'personas' ? String(c.type || '').toLowerCase() === 'persona' : true,
-    );
+
+    const filteredWorlds = useMemo(() => {
+        const list = (worlds || []).filter((w) => w !== 'standalone');
+        return filterBySearch(
+            list.map((w) => ({ id: w, name: w })),
+            worldSearch,
+            ['name', 'id'],
+        ).map((row) => row.id);
+    }, [worlds, worldSearch]);
+
+    const showGroupedCharacters = characterScope === 'all' && !characterSearch.trim();
+
+    const characterGroups = useMemo(() => {
+        if (!showGroupedCharacters) return [];
+        return groupStudioCharacters(characters, worlds);
+    }, [showGroupedCharacters, characters, worlds]);
+
+    const flatCharacters = useMemo(() => {
+        if (showGroupedCharacters) return [];
+        return filterStudioCharacters(characters, {
+            scope: characterScope,
+            query: characterSearch,
+        });
+    }, [showGroupedCharacters, characters, characterScope, characterSearch]);
 
     return (
         <aside className="et-studio-sidebar">
@@ -74,39 +146,49 @@ export default function StudioSidebar({
                 </button>
                 {section === 'characters' ? (
                     <>
-                        <div className="et-studio-subtabs">
-                            <button
-                                type="button"
-                                className={`et-studio-subtab ${characterFilter === 'all' ? 'active' : ''}`}
-                                onClick={() => onCharacterFilter?.('all')}
-                            >
-                                All characters
-                            </button>
-                            <button
-                                type="button"
-                                className={`et-studio-subtab ${characterFilter === 'personas' ? 'active' : ''}`}
-                                onClick={() => onCharacterFilter?.('personas')}
-                            >
-                                Personas
-                            </button>
+                        <div className="et-studio-sidebar-filters">
+                            <StudioListSearch
+                                value={characterSearch}
+                                onChange={setCharacterSearch}
+                                placeholder="Search characters…"
+                                aria-label="Search characters"
+                            />
+                            <CustomSelect
+                                className="et-studio-sidebar-filters__scope"
+                                value={characterScope}
+                                onChange={onCharacterScope}
+                                options={scopeOptions}
+                                placeholder="Filter by world"
+                            />
                         </div>
                         <div className="et-studio-nav-scroll">
-                            <ul className="et-studio-nav-list">
-                                {visibleChars.map((c) => {
-                                    const k = `c:${c.world_id}:${c.char_id}`;
-                                    return (
-                                        <li key={k}>
-                                            <button
-                                                type="button"
-                                                className={`et-studio-nav-item ${selectedKey === k ? 'active' : ''}`}
-                                                onClick={() => onSelectCharacter(c.world_id, c.char_id, false)}
-                                            >
-                                                {c.name}
-                                            </button>
-                                        </li>
-                                    );
-                                })}
-                            </ul>
+                            {showGroupedCharacters ? (
+                                characterGroups.length ? (
+                                    characterGroups.map((group) => (
+                                        <div key={group.id} className="et-studio-nav-group">
+                                            <div className="et-studio-nav-group__head">
+                                                <span className="et-studio-nav-group__label">{group.label}</span>
+                                                <span className="et-studio-nav-group__count">{group.items.length}</span>
+                                            </div>
+                                            <CharacterNavList
+                                                items={group.items}
+                                                selectedKey={selectedKey}
+                                                onSelectCharacter={onSelectCharacter}
+                                                showWorldMeta={false}
+                                            />
+                                        </div>
+                                    ))
+                                ) : (
+                                    <p className="et-studio-nav-empty">No characters yet.</p>
+                                )
+                            ) : (
+                                <CharacterNavList
+                                    items={flatCharacters}
+                                    selectedKey={selectedKey}
+                                    onSelectCharacter={onSelectCharacter}
+                                    showWorldMeta={characterScope === 'all' || characterScope === 'unlinked'}
+                                />
+                            )}
                         </div>
                     </>
                 ) : null}
@@ -119,24 +201,37 @@ export default function StudioSidebar({
                     Worlds
                 </button>
                 {section === 'worlds' ? (
-                    <div className="et-studio-nav-scroll">
-                        <ul className="et-studio-nav-list">
-                            {(worlds || []).map((w) => {
-                                const k = `w:${w}`;
-                                return (
-                                    <li key={k}>
-                                        <button
-                                            type="button"
-                                            className={`et-studio-nav-item ${selectedKey === k ? 'active' : ''}`}
-                                            onClick={() => onSelectWorld(w)}
-                                        >
-                                            {w}
-                                        </button>
-                                    </li>
-                                );
-                            })}
-                        </ul>
-                    </div>
+                    <>
+                        <div className="et-studio-sidebar-filters">
+                            <StudioListSearch
+                                value={worldSearch}
+                                onChange={setWorldSearch}
+                                placeholder="Search worlds…"
+                                aria-label="Search worlds"
+                            />
+                        </div>
+                        <div className="et-studio-nav-scroll">
+                            <ul className="et-studio-nav-list">
+                                {filteredWorlds.map((w) => {
+                                    const k = `w:${w}`;
+                                    return (
+                                        <li key={k}>
+                                            <button
+                                                type="button"
+                                                className={`et-studio-nav-item ${selectedKey === k ? 'active' : ''}`}
+                                                onClick={() => onSelectWorld(w)}
+                                            >
+                                                {w}
+                                            </button>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                            {!filteredWorlds.length ? (
+                                <p className="et-studio-nav-empty">No matches.</p>
+                            ) : null}
+                        </div>
+                    </>
                 ) : null}
 
                 <button

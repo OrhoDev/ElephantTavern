@@ -29,7 +29,7 @@ from engine.nce.compiler import (
     write_index,
 )
 from engine.nce.index import FtsIndex
-from engine.nce.models import (
+from engine.nce._models import (
     ActiveChunk,
     GraphNode,
     LoreChunk,

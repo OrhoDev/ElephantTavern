@@ -32,11 +32,11 @@ def test_normalize_starting_scenarios_legacy_only():
     assert rows == [{"title": "Default", "scenario": "Alone at the station."}]
 
 
-def test_should_skip_analyst_respects_fast_path_over_tier2():
+def test_should_skip_analyst_runs_after_fast_path_user_classifier():
     diag = {"classifier": {"state_relevant": False, "confidence": 1.0, "skipped": True}}
     skip, reason = _should_skip_analyst(diag, tier="tier2", is_combat=False)
-    assert skip is True
-    assert "classifier_skip" in reason
+    assert skip is False
+    assert reason == "user_fast_path_only"
 
 
 def test_should_skip_analyst_tier2_without_classifier_runs_analyst():

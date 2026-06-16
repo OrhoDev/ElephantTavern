@@ -62,9 +62,10 @@ DEFAULT_ROUTING: dict[str, FallbackChain] = {
     ]),
 
     "analyst": FallbackChain([
-        ModelAssignment("ollama", "llama3.1:8b", max_tokens=500, temperature=0.1),
-        ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=500, temperature=0.1),
-        ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=500, temperature=0.1),
+        ModelAssignment("groq", "llama-3.3-70b-versatile", max_tokens=800, temperature=0.1),
+        ModelAssignment("gemini", "gemini-2.0-flash", max_tokens=800, temperature=0.1),
+        ModelAssignment("ollama", "llama3.1:8b", max_tokens=800, temperature=0.1),
+        ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=800, temperature=0.1),
     ]),
 
     "referee": FallbackChain([
@@ -114,15 +115,18 @@ DEFAULT_ROUTING: dict[str, FallbackChain] = {
 @dataclass
 class TokenBudgetConfig:
     history_turns: int = 10
-    rag_max_tokens: int = 400
+    rag_max_tokens: int = 600
     rag_min_score: float = 0.3
     inject_inactive_memos: bool = False
     max_active_entities: int = 5
     # Waterfall budget - chars are used as a tokens*4 v1 proxy. The total cap
     # bounds tier1+tier2+tier3 retriever output; remaining char share is split
     # between techniques, NCE, and session memory.
-    prompt_total_max_chars: int = 12000
-    waterfall_dialogue_chars: int = 600
+    # Defaults target paid APIs / local models. Use token_economy preset
+    # moderate|aggressive (Deploy) for Groq free-tier TPM limits.
+    prompt_total_max_chars: int = 24000
+    waterfall_dialogue_chars: int = 800
+    waterfall_tier1_history_chars: int = 2000
     waterfall_technique_share: float = 0.15
     waterfall_nce_share: float = 0.70
     waterfall_memory_share: float = 0.30
@@ -152,12 +156,42 @@ _LEGACY_GEMINI_EMBED_MODELS = frozenset({
     "models/text-embedding-004",
     "models/embedding-001",
 })
+OLLAMA_EMBED_MODELS = frozenset({
+    "nomic-embed-text",
+    "mxbai-embed-large",
+    "all-minilm",
+    "snowflake-arctic-embed",
+})
+
+
+def _is_ollama_embed_model(model: str) -> bool:
+    low = str(model or "").strip().lower()
+    return bool(low) and low in OLLAMA_EMBED_MODELS
+
+
+def _normalize_embedding_provider_model(provider: str, model: str) -> tuple[str, str]:
+    """Ensure provider/model pairs are compatible before save/load."""
+    p = str(provider or "auto").strip().lower()
+    m = str(model or "").strip()
+    if _is_ollama_embed_model(m):
+        if p in ("gemini", "openai"):
+            return "ollama", m
+        return p, m
+    if p == "gemini":
+        return "gemini", _normalize_saved_embedding_model("gemini", m or "gemini-embedding-001")
+    if p == "openai":
+        return "openai", m or "text-embedding-3-small"
+    if p == "ollama":
+        return "ollama", m or "nomic-embed-text"
+    return p, m
 
 
 def _normalize_saved_embedding_model(provider: str, model: str) -> str:
     m = str(model or "").strip()
     if str(provider or "").strip().lower() != "gemini":
         return m
+    if _is_ollama_embed_model(m):
+        return ""
     bare = m.split("/", 1)[-1] if m.startswith("models/") else m
     if bare in _LEGACY_GEMINI_EMBED_MODELS or m in _LEGACY_GEMINI_EMBED_MODELS:
         return "gemini-embedding-001"
@@ -180,13 +214,12 @@ def load_embedding_config() -> EmbeddingConfig:
             provider = str(data.get("embedding_provider") or "auto").strip().lower()
             if provider not in EMBEDDING_PROVIDERS:
                 provider = "auto"
-            model = _normalize_saved_embedding_model(
-                provider, str(data.get("embedding_model") or "").strip()
-            )
+            raw_model = str(data.get("embedding_model") or "").strip()
+            provider, model = _normalize_embedding_provider_model(provider, raw_model)
+            model = _normalize_saved_embedding_model(provider, model)
             dim = int(data.get("embedding_dimensions") or 768)
             saved = EmbeddingConfig(provider, model, dim)
-            raw_model = str(data.get("embedding_model") or "").strip()
-            if provider == "gemini" and raw_model and raw_model != model:
+            if raw_model != model or str(data.get("embedding_provider") or "").strip().lower() != provider:
                 try:
                     save_embedding_config(saved)
                 except Exception:
@@ -205,9 +238,10 @@ def save_embedding_config(embedding: EmbeddingConfig) -> None:
     dim = int(embedding.embedding_dimensions or 768)
     if dim < 1 or dim > 4096:
         raise ValueError("embedding_dimensions must be between 1 and 4096")
-    model = _normalize_saved_embedding_model(
+    provider, model = _normalize_embedding_provider_model(
         provider, str(embedding.embedding_model or "").strip()
     )
+    model = _normalize_saved_embedding_model(provider, model)
     _ensure_model_config_table()
     payload = json.dumps({
         "embedding_provider": provider,
@@ -345,6 +379,7 @@ def save_budget_config(budget: TokenBudgetConfig) -> None:
         "max_active_entities": budget.max_active_entities,
         "prompt_total_max_chars": budget.prompt_total_max_chars,
         "waterfall_dialogue_chars": budget.waterfall_dialogue_chars,
+        "waterfall_tier1_history_chars": budget.waterfall_tier1_history_chars,
         "waterfall_technique_share": budget.waterfall_technique_share,
         "waterfall_nce_share": budget.waterfall_nce_share,
         "waterfall_memory_share": budget.waterfall_memory_share,

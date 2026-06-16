@@ -12,7 +12,7 @@ Operates over `worlds/<id>/lorebooks/*.json` and synthetic entries derived from
 episodic memory (Lane B) live elsewhere and are NOT routed through this engine.
 """
 
-from engine.nce.models import (
+from engine.nce._models import (
     ActiveChunk,
     GraphEdge,
     GraphNode,

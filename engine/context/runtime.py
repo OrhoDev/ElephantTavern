@@ -60,8 +60,8 @@ BASE = Path(__file__).parent.parent.parent
 # Bumped when user-message layout changes (diagnostics / cache behavior).
 ENGINE_USER_PROMPT_FORMAT = "2026.07"
 
-# Presets reduce prompt/output size for free-tier API limits. Override any key in
-# config system_runtime.token_economy (merged on top of the chosen preset).
+# Presets tighten caps for free-tier API rate limits (Groq TPM/RPM), not dollar
+# cost. Default play uses global TokenBudgetConfig + engine NCE defaults (`off`).
 TOKEN_ECONOMY_PRESETS = {
     "off": {},
     "moderate": {
@@ -132,12 +132,25 @@ def apply_token_budget(context: dict) -> None:
 def resolve_token_economy(config: dict, init_preset: Optional[str] = None) -> dict:
     """
     Merge preset + config overrides. init_preset (from UI /api/init) wins over config preset.
+
+    Worlds may store `system_runtime.token_economy` as a preset string (`"moderate"`)
+    or as an object (`{ "preset": "moderate", "rag_max_chars": 800 }`).
     """
-    raw = (config.get("system_runtime") or {}).get("token_economy") or {}
+    raw_field = (config.get("system_runtime") or {}).get("token_economy")
+    if isinstance(raw_field, str):
+        raw: dict = {}
+        config_preset = str(raw_field).strip().lower() or "off"
+    elif isinstance(raw_field, dict):
+        raw = raw_field
+        config_preset = str(raw.get("preset") or "off").strip().lower()
+    else:
+        raw = {}
+        config_preset = "off"
+
     if init_preset is not None and str(init_preset).strip():
         preset_name = str(init_preset).strip().lower()
     else:
-        preset_name = str(raw.get("preset") or "off").strip().lower()
+        preset_name = config_preset
     merged: dict = {"preset": preset_name}
     bundle = TOKEN_ECONOMY_PRESETS.get(preset_name) or TOKEN_ECONOMY_PRESETS["off"]
     merged.update(bundle)
@@ -373,6 +386,7 @@ def create_context(
         },
         "session_prefs": {
             "chapter_turns": 20,
+            "chapter_names": {},
             "weather": "",
             "temp": "",
             "narration_verbosity": "normal",
@@ -1436,10 +1450,16 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     _budget = _load_budget()
     if _budget is not None:
         try:
-            from engine.prompt_budget import WaterfallSettings, allocate, measure_tier1
+            from engine.prompt_budget import WaterfallSettings, allocate, measure_tier1_for_waterfall
 
-            hist_preview = chr(10).join(context["history"][-context["max_his_size"] :]) or ""
-            tier1_chars = measure_tier1([context.get("scene"), user_input, npc_decisions, hist_preview])
+            hist_cap = int(getattr(_budget, "waterfall_tier1_history_chars", 2000) or 2000)
+            hist_turns = min(int(context.get("max_his_size", 5) or 5), 4)
+            tier1_chars = measure_tier1_for_waterfall(
+                [context.get("scene"), user_input, npc_decisions],
+                context.get("history") or [],
+                max_history_turns=hist_turns,
+                max_history_chars=hist_cap,
+            )
             waterfall = allocate(
                 WaterfallSettings.from_token_budget(_budget),
                 tier1_chars,

@@ -4,6 +4,7 @@ from pathlib import Path
 
 
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "engine"))
+import engine._module_shims  # noqa: F401
 
 from engine.state_manager import StateManager
 from engine.context import create_context

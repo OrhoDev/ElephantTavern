@@ -83,3 +83,23 @@ def test_skip_validator_llm_high_confidence_world():
     assert _skip_validator_llm({"type": "attribute", "attribute": "status.mood", "confidence": 0.9}, None) is True
     assert _skip_validator_llm({"type": "attribute", "attribute": "status.mood", "confidence": 0.7}, None) is False
     assert _skip_validator_llm({"type": "attribute", "attribute": "location.current", "confidence": 0.99}, None) is False
+
+
+def test_rejects_template_placeholder_entities():
+    raw = """{
+      "changes": [
+        {
+          "type": "relation",
+          "subject": "TargetNPC",
+          "predicate": "hostile_toward",
+          "object": "Player",
+          "confidence": 0.9
+        },
+        {
+          "type": "milestone",
+          "content": "TargetNPC swore an oath to Player",
+          "confidence": 0.9
+        }
+      ]
+    }"""
+    assert parse_analyst_extraction(raw) == []

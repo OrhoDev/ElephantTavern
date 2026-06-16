@@ -1,0 +1,17 @@
+{
+  "created_at": "2026-06-10T12:00:00",
+  "updated_at": "2026-06-10T12:00:00",
+  "global_events": [
+    {
+      "timestamp": "2026-06-10T11:30:00",
+      "description": "Rim ambush — ember-salt convoy lost",
+      "session_id": "ashfall_crossing_convoy_20260610"
+    }
+  ],
+  "character_overrides": {},
+  "relationship_updates": {},
+  "dead_characters": [],
+  "flags": {
+    "market_ember_salt_spike": true
+  }
+}

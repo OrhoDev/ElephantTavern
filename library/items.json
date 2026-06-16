@@ -275,5 +275,57 @@
     "used_by": [
       "scott_pilgrim"
     ]
+  },
+  "ember-salt-vial": {
+    "id": "ember-salt-vial",
+    "name": "Ember-salt vial",
+    "description": "Glass vial of ember-salt; fuel for ash-rites.",
+    "prompt_blurb": "ember-salt vial",
+    "tags": [
+      "consumable",
+      "ash-rite"
+    ],
+    "slot": "belt",
+    "effects": "Powers one ash-rite technique",
+    "attributes": {},
+    "stackable": true,
+    "default_qty": 1,
+    "used_by": [
+      "ashfall_crossing"
+    ]
+  },
+  "guild-toll-chit": {
+    "id": "guild-toll-chit",
+    "name": "Guild toll chit",
+    "description": "Stamped chit proving toll paid at the Crossing Gate.",
+    "prompt_blurb": "toll chit",
+    "tags": [
+      "document"
+    ],
+    "slot": "pocket",
+    "effects": "",
+    "attributes": {},
+    "stackable": false,
+    "default_qty": 1,
+    "used_by": [
+      "ashfall_crossing"
+    ]
+  },
+  "ash-filter-mask": {
+    "id": "ash-filter-mask",
+    "name": "Ash-filter mask",
+    "description": "Cloth and resin mask; reduces ash-lung exposure on the Rim.",
+    "prompt_blurb": "ash filter mask",
+    "tags": [
+      "worn"
+    ],
+    "slot": "face",
+    "effects": "",
+    "attributes": {},
+    "stackable": false,
+    "default_qty": 1,
+    "used_by": [
+      "ashfall_crossing"
+    ]
   }
 }

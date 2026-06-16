@@ -1,6 +1,7 @@
 import pytest
 import sqlite3
 from pathlib import Path
+import engine._module_shims  # noqa: F401
 import engine.memory_store as ms
 
 @pytest.fixture(autouse=True)

@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Any, Callable, Dict, List, Tuple, Union, Literal, Optional
 from concurrent.futures import ThreadPoolExecutor
 from pydantic import BaseModel, Field, ValidationError
@@ -32,6 +33,31 @@ def _clean_json(text: str) -> str:
     if text.endswith("```"):
         text = text[:-3]
     return text.strip()
+
+
+_PLACEHOLDER_ENTITY_NAMES = frozenset({
+    "targetnpc",
+    "target_npc",
+    "player",
+    "user",
+    "npc",
+    "character",
+})
+
+
+def _contains_placeholder_entity(*names: Any) -> bool:
+    for raw in names:
+        token = str(raw or "").strip().lower()
+        if token in _PLACEHOLDER_ENTITY_NAMES:
+            return True
+    return False
+
+
+def _milestone_uses_template_names(content: str) -> bool:
+    low = str(content or "").lower()
+    if "targetnpc" in low or "target_npc" in low:
+        return True
+    return bool(re.search(r"\bplayer\b", low))
 
 
 _TYPE_ALIASES = {
@@ -195,6 +221,16 @@ def parse_analyst_extraction(response: str) -> List[Dict[str, Any]]:
         norm = _normalize_change_item(item)
         if not norm:
             continue
+        if norm.get("type") == "relation" and _contains_placeholder_entity(
+            norm.get("subject"), norm.get("object")
+        ):
+            continue
+        if norm.get("type") == "attribute" and _contains_placeholder_entity(norm.get("entity")):
+            continue
+        if norm.get("type") == "vitals_delta" and _contains_placeholder_entity(norm.get("entity")):
+            continue
+        if norm.get("type") == "milestone" and _milestone_uses_template_names(str(norm.get("content") or "")):
+            continue
         validated = _validate_change_item(norm)
         if validated is None:
             continue
@@ -224,8 +260,6 @@ def resolve_entity(name: str, char_entities: Dict[int, str]) -> Optional[int]:
         if name_lower == cname_lower or name_lower in cname_lower or cname_lower in name_lower:
             return eid
     return None
-
-import re
 
 def is_valid_attribute_key(key: str) -> bool:
     """Validates if a key follows the category.attribute convention."""
@@ -290,7 +324,11 @@ def run_extractor(
     roster: Optional[List[str]] = None,
     intent_plan: str = "",
 ) -> List[Dict[str, Any]]:
-    system = "You are a state extraction analyst. Return ONLY a valid JSON object matching the requested schema."
+    system = (
+        "You are a state extraction analyst. Return ONLY a valid JSON object matching the requested schema.\n"
+        "CRITICAL: Never output literal placeholder text like 'TargetNPC' or 'Player'. "
+        "You MUST resolve entity names to the actual character names present in the scene roster and message."
+    )
     
     # Extract keys from relevant_db_state to provide as a 'Known Schema'
     try:
@@ -340,6 +378,8 @@ ALLOWLISTED ATTRIBUTE KEYS ONLY (max {MAX_ATTRIBUTE_CHANGES_PER_TURN} attribute 
 
 DO NOT extract micro-narration: posture, jaw, neck, hands, eyes, weapon grip, tension, or similar prose detail.
 DO NOT invent entity names not in the message. Use names exactly as spoken in the text.
+CRITICAL: The JSON example below uses fictional names (Ren Carver, Jordan Reed) only to show shape.
+Your output MUST use real names from the scene roster and message — never copy Ren Carver, Jordan Reed, TargetNPC, or Player.
 If nothing durable changed, return {{"changes": []}}.
 
 Prefer 0-2 attribute changes on banter turns. Use relations for social shifts when appropriate.
@@ -352,10 +392,10 @@ Message: {message}
 Return JSON object with a single key "changes":
 {{
   "changes": [
-    {{"type": "vitals_delta", "entity": "TargetNPC", "impact_severity": "medium", "ce_delta": 0, "condition_applied": "none", "condition_removed": "none", "confidence": 0.9}},
-    {{"type": "attribute", "entity": "TargetNPC", "attribute": "status.mood", "old_value": "calm", "new_value": "hostile", "confidence": 0.9}},
-    {{"type": "relation", "subject": "TargetNPC", "predicate": "hostile_toward", "object": "Player", "strength": 0.8, "valence": "negative", "confidence": 0.85}},
-    {{"type": "milestone", "content": "TargetNPC swore an oath to Player", "confidence": 0.9}}
+    {{"type": "vitals_delta", "entity": "Ren Carver", "impact_severity": "medium", "ce_delta": -15, "condition_applied": "none", "condition_removed": "none", "confidence": 0.9}},
+    {{"type": "attribute", "entity": "Ren Carver", "attribute": "status.mood", "old_value": "calm", "new_value": "hostile", "confidence": 0.9}},
+    {{"type": "relation", "subject": "Ren Carver", "predicate": "hostile_toward", "object": "Jordan Reed", "strength": 0.8, "valence": "negative", "confidence": 0.85}},
+    {{"type": "milestone", "content": "Ren Carver swore an oath to Jordan Reed at the gate", "confidence": 0.9}}
   ]
 }}"""
 
@@ -517,7 +557,7 @@ def execute_analyst_pipeline(
         message,
         json.dumps(db_state),
         ask_fn,
-        roster=chars if dm_firewall is not None else None,
+        roster=chars,
         intent_plan=intent_plan,
     )
         

@@ -107,6 +107,20 @@ def test_example_dialogue_in_narrator_block():
     assert "Flat delivery" in block
 
 
+def test_dialogue_templates_list_coerced():
+    char = {
+        "name": "Mira Ashford",
+        "mes_example": '"Guild rate or market rate."',
+        "dialogue_templates": [
+            '"We move at dawn or we don\'t move."',
+            '"That\'s not ash on your collar."',
+        ],
+    }
+    out = character_example_dialogue_for_prompt(char)
+    assert "We move at dawn" in out
+    assert "not ash on your collar" in out
+
+
 def test_example_dialogue_in_npc_decision():
     ctx = {
         "scene": "Alley",

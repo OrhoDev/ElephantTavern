@@ -63,6 +63,7 @@ export default function DeploymentPanel({
     const [personaOptions, setPersonaOptions] = useState([]);
     const [borrowWorldMechanics, setBorrowWorldMechanics] = useState(false);
     const [scene, setScene] = useState('Open scene');
+    const [chapterName, setChapterName] = useState('');
     const [location, setLocation] = useState('');
     const [startingScenario, setStartingScenario] = useState('');
     const [dmName, setDmName] = useState('');
@@ -304,6 +305,7 @@ export default function DeploymentPanel({
             characters: [...new Set([personaKey, shellKey, ...npcKeys].filter(Boolean))],
             persona_id: personaKey,
             scene: scene.trim() || 'Open scene',
+            ...(chapterName.trim() ? { start_chapter_name: chapterName.trim() } : {}),
             use_inventory: Boolean(systems.inventory),
             systems,
             skipRosterCheck: true,
@@ -333,6 +335,7 @@ export default function DeploymentPanel({
             target_character_id: targetKey,
             target_world_id: sourceWorldId,
             scene: locationText,
+            ...(chapterName.trim() ? { start_chapter_name: chapterName.trim() } : {}),
             ...(scenarioText ? { starting_scenario: scenarioText } : {}),
             session_label: label,
             use_inventory: Boolean(systems.inventory),
@@ -417,6 +420,17 @@ export default function DeploymentPanel({
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 placeholder="Where are you physically? (optional — defaults to open scene)"
+            />
+            <label className="et-home-deploy-scene-label" htmlFor="et-deploy-chapter-name">
+                Chapter 1 title (optional)
+            </label>
+            <input
+                id="et-deploy-chapter-name"
+                type="text"
+                className="et-home-deploy-search et-home-deploy-scene-input"
+                value={chapterName}
+                onChange={(e) => setChapterName(e.target.value)}
+                placeholder="e.g. The crossing"
             />
         </>
     );
@@ -674,6 +688,17 @@ export default function DeploymentPanel({
                                     value={scene}
                                     onChange={(e) => setScene(e.target.value)}
                                     placeholder="Where does the story begin?"
+                                />
+                                <label className="et-home-deploy-scene-label" htmlFor="et-deploy-world-chapter-name">
+                                    Chapter 1 title (optional)
+                                </label>
+                                <input
+                                    id="et-deploy-world-chapter-name"
+                                    type="text"
+                                    className="et-home-deploy-search et-home-deploy-scene-input"
+                                    value={chapterName}
+                                    onChange={(e) => setChapterName(e.target.value)}
+                                    placeholder="e.g. Arrival"
                                 />
                                 <div className="et-home-deploy-actions">
                                     <GhostButton type="button" onClick={() => setStep(2)}>

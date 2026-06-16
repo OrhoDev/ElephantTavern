@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Dict, Iterable, List, Tuple
 
-from engine.nce.models import LoreEntry
+from engine.nce._models import LoreEntry
 
 
 def build_scan_buffer(

@@ -269,12 +269,13 @@ def _parse_time_to_minutes(raw: str):
 def _session_prefs(context) -> dict:
     sp = context.setdefault("session_prefs", {
         "chapter_turns": 20,
+        "chapter_names": {},
         "weather": "",
         "temp": "",
         "narration_verbosity": "normal",
     })
     if not isinstance(sp, dict):
-        sp = {"chapter_turns": 20, "weather": "", "temp": "", "narration_verbosity": "normal"}
+        sp = {"chapter_turns": 20, "chapter_names": {}, "weather": "", "temp": "", "narration_verbosity": "normal"}
         context["session_prefs"] = sp
     return sp
 

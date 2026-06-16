@@ -110,6 +110,7 @@ This runs:
 ## 6. The play screen
 
 - **Chat input** - normal turns or slash commands. Type `/` for autocomplete, `?` or `/help` for the full command list with syntax.
+- **Player markup** (optional, mixed in one message): plain text = narration; `"quotes"` = speech; `'quotes'` = thought; `*asterisks*` = action. The bubble colors each part separately.
 - **Streaming narration** - prose appears incrementally as the narrator generates. If streaming fails, the client falls back to a normal full-response turn.
 - **Diagnostics drawer** - pipeline stages, prompt blocks, systems toggles, and prompt-budget errors when allocation fails.
 - **Vitals / inventory panels** - runtime state.
@@ -235,15 +236,16 @@ Deploy requires a persona for world play. Optional **borrow world character mech
 
 World editor (no file editor required):
 
-- **Import JSON** - paste `config.json` or `world.json` blobs; loads into forms
-- **Simulation** - system directive, narrator style, forbidden words, terminology
-- **Combat math** / **Lore retrieval** - when mechanics / lore toggles are on
-- **Lore sections** - one topic per row (plain prose, not nested JSON)
-- **Intro message** - opening line at session start (separate from lore sections)
-- Link techniques, items, tracks, and cast from the library
+- **JSON** — one button per section (config, lore, schema, patches, etc.); head **JSON** toggle for full character / raw lore edit; **Import** `.etw` for whole worlds
+- **Simulation** — system directive, narrator style, forbidden words, terminology
+- **Combat math** / **Lore retrieval** — when mechanics / lore toggles are on
+- **Lore sections** — one topic per row (plain prose, not nested JSON)
+- **Intro message** — opening line at session start (separate from lore sections)
+- Link techniques, items, tracks, and cast from the library (or paste full catalog JSON in Techniques/Items — auto-import + link)
+- **Characters sidebar** — search; filter by world (All grouped, Personas, Unlinked, per-world)
 - **Your persona in this world** — single player slot; persona rows do not appear under **Characters in this world**
 
-On disk: `config.json`, `world.json`, auto-built `nce_index.json`, optional cover/examples/dialogue JSONL.
+On disk: `config.json`, `world.json`, auto-built `nce_index.json`, optional cover/examples/dialogue JSONL. **Reference pack:** `worlds/ashfall_crossing/`.
 
 Full walkthrough: [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md) (includes Scott Pilgrim–style field map).
 
@@ -253,11 +255,15 @@ Full walkthrough: [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md) (includes Sco
 
 Library: `library/techniques.json`. World patches: `worlds/<id>/techniques.json`. Grant via character `base_techniques`.
 
+World editor **JSON** accepts **patches** (sparse overrides) **or** full definitions (keyed object → library import + link; array → provision + link). Global definitions: Technique library → JSON.
+
 ---
 
 ## 15. Studio - items
 
 Library: `library/items.json`. Link to worlds/characters. Inventory uses item IDs.
+
+Same JSON rules as techniques (patch vs full catalog). Item library → JSON for global defs only.
 
 ---
 

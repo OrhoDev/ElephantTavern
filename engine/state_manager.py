@@ -7,6 +7,8 @@ narrates; it does not own the save file. Lane M (techniques) uses an FTS5/BM25
 retriever; Lane A (canon lore) uses the Narrative Context Engine.
 """
 
+import engine._module_shims  # noqa: F401
+
 import json
 from pathlib import Path
 

@@ -11,6 +11,7 @@ export default function StudioPanelGroup({
     open: controlledOpen,
     onOpenChange,
     trail = null,
+    actions = null,
     className = '',
     children,
 }) {
@@ -38,16 +39,28 @@ export default function StudioPanelGroup({
 
     return (
         <Tag className={rootCls}>
-            <button
-                type="button"
-                className="et-studio-panel-group__head"
-                onClick={toggle}
-                aria-expanded={open}
-            >
-                <Icons.ChevronRight className="et-studio-panel-group__chevron" aria-hidden />
-                <h3 className="et-studio-h3">{title}</h3>
-                {trail ? <span className="et-studio-panel-group__trail">{trail}</span> : null}
-            </button>
+            <div className="et-studio-panel-group__head-row">
+                <button
+                    type="button"
+                    className="et-studio-panel-group__head"
+                    onClick={toggle}
+                    aria-expanded={open}
+                >
+                    <Icons.ChevronRight className="et-studio-panel-group__chevron" aria-hidden />
+                    <h3 className="et-studio-h3">{title}</h3>
+                    {trail ? <span className="et-studio-panel-group__trail">{trail}</span> : null}
+                </button>
+                {actions ? (
+                    <div
+                        className="et-studio-panel-group__actions"
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        role="presentation"
+                    >
+                        {actions}
+                    </div>
+                ) : null}
+            </div>
             {open ? (
                 <div className="et-studio-panel-group__body">
                     {children}

@@ -1,5 +1,7 @@
 ﻿from __future__ import annotations
 
+import engine._module_shims  # noqa: F401  # AV-quarantine module aliases
+
 from fastapi import FastAPI, HTTPException, File, Form, UploadFile, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
@@ -56,6 +58,8 @@ from engine.timeline_ops import (
 )
 from engine.session_store import replace_session_turn_index
 from engine.chat import process_turn
+from engine.chapter_prefs import apply_init_chapter_names, chapter_names_from_prefs, set_chapter_name
+from engine.roster_merge import merge_character_roster_from_snapshot
 from engine.universe_manager import sync_character_progression, record_global_event, get_universe_state
 from api.init_runtime import (
     _default_session_label_for_init,
@@ -305,6 +309,7 @@ def _sync_ui_prefs_into_context() -> None:
 def _default_session_prefs() -> Dict[str, Any]:
     return {
         "chapter_turns": 20,
+        "chapter_names": {},
         "weather": "",
         "temp": "",
         "narration_verbosity": "normal",
@@ -322,6 +327,7 @@ def _play_prefs_from_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
         "minutes": int(ch.get("minutes", 0)),
         "start_weekday": int(ch.get("start_weekday", 0)) % 7,
         "chapter_turns": max(1, int(sp.get("chapter_turns", 20) or 20)),
+        "chapter_names": chapter_names_from_prefs(sp),
         "weather": str(sp.get("weather") or ""),
         "temp": str(sp.get("temp") or ""),
         "narration_verbosity": str(sp.get("narration_verbosity") or "normal"),
@@ -352,6 +358,8 @@ def _apply_play_prefs_patch(ctx: Dict[str, Any], body: SessionPlayPrefsBody) -> 
         ctx["session_prefs"] = sp
     if body.chapter_turns is not None:
         sp["chapter_turns"] = max(1, min(500, int(body.chapter_turns)))
+    if body.chapter_number is not None and body.chapter_name is not None:
+        set_chapter_name(sp, int(body.chapter_number), str(body.chapter_name))
     if body.weather is not None:
         sp["weather"] = str(body.weather).strip()[:120]
     if body.temp is not None:
@@ -375,6 +383,8 @@ class InitRequest(BaseModel):
     scene: str
     starting_scenario: Optional[str] = None
     session_label: Optional[str] = None
+    start_chapter_name: Optional[str] = None
+    chapter_names: Optional[Dict[str, str]] = None
     token_economy_preset: Optional[str] = None
     rp_style: Optional[str] = "balanced"
     use_inventory: Optional[bool] = None
@@ -453,6 +463,8 @@ class SessionPlayPrefsBody(BaseModel):
     chrono_enabled: Optional[bool] = None
     minutes_per_turn: Optional[int] = None
     chapter_turns: Optional[int] = None
+    chapter_number: Optional[int] = None
+    chapter_name: Optional[str] = None
     day: Optional[int] = None
     minutes: Optional[int] = None
     start_weekday: Optional[int] = None
@@ -1223,6 +1235,15 @@ def init_game(req: InitRequest):
         use_inventory=bool(systems.get("inventory", True)),
     )
     GAME_SESSION["context"]["systems"] = systems
+    sp = GAME_SESSION["context"].setdefault("session_prefs", _default_session_prefs())
+    if not isinstance(sp, dict):
+        sp = _default_session_prefs()
+        GAME_SESSION["context"]["session_prefs"] = sp
+    apply_init_chapter_names(
+        sp,
+        start_chapter_name=req.start_chapter_name,
+        chapter_names=req.chapter_names,
+    )
     if standalone_mode:
         GAME_SESSION["context"]["standalone"] = True
         GAME_SESSION["context"]["standalone_world_context"] = (
@@ -2357,6 +2378,7 @@ def _launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot:
             from engine.analyst import execute_analyst_pipeline
             from engine.agenda_manager import tick_agendas
             from engine.llm_router import ask_sync as _llm_ask_sync
+            from engine.memory_store import push_state_to_db
 
             routing_cfg = deferred_payload.get("routing_config")
             message = str(deferred_payload.get("message") or "").strip()
@@ -2394,6 +2416,31 @@ def _launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot:
                 except Exception:
                     agenda_out = []
 
+            live_ctx = GAME_SESSION.get("context")
+            state_merged = False
+            if isinstance(live_ctx, dict):
+                state_merged = merge_character_roster_from_snapshot(
+                    live_ctx,
+                    context_snapshot,
+                    turn_no=int(turn_no),
+                )
+                if state_merged and not run_sandbox_only:
+                    mem_isolated = bool(live_ctx.get("memory_isolated"))
+                    if not mem_isolated:
+                        for char in live_ctx.get("characters") or []:
+                            try:
+                                push_state_to_db(
+                                    char,
+                                    session_id=live_ctx.get("memory_session_id"),
+                                    turn_number=int(turn_no),
+                                )
+                            except Exception:
+                                pass
+                    try:
+                        _autosave_game_session_turn_log()
+                    except Exception as ex:
+                        print(f"[analyst] deferred autosave: {ex}")
+
             turn_log = GAME_SESSION.get("turn_log") or []
             if turn_log:
                 latest = turn_log[-1]
@@ -2404,6 +2451,8 @@ def _launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot:
                     latest_diag["agenda_tick"] = agenda_out
                     if sandbox_out is not None:
                         latest_diag["sandbox_lore"] = sandbox_out
+                    if state_merged:
+                        latest_diag["deferred_state_merged"] = True
                     latest["diagnostics"] = latest_diag
                     drafts = latest.get("drafts")
                     idx = int(latest.get("active_draft_index") or 0)
@@ -2434,12 +2483,12 @@ async def play_turn(req: TurnRequest):
     from engine.pipeline import TurnPipeline
 
     if not req.stream:
-        pipeline = TurnPipeline(req.user_input, GAME_SESSION["context"], defer_analyst=True)
+        pipeline = TurnPipeline(req.user_input, GAME_SESSION["context"], defer_analyst=False)
         turn_data = await pipeline.run()
         return _persist_turn_from_data(req.user_input, turn_data, pre_turn_context)
 
     queue: asyncio.Queue = asyncio.Queue()
-    pipeline = TurnPipeline(req.user_input, GAME_SESSION["context"], stream_events=queue, defer_analyst=True)
+    pipeline = TurnPipeline(req.user_input, GAME_SESSION["context"], stream_events=queue, defer_analyst=False)
 
     async def _run_pipeline():
         try:
@@ -2558,7 +2607,7 @@ async def regenerate_turn(req: TurnRegenerateRequest):
     }
 
     from engine.pipeline import TurnPipeline
-    pipeline = TurnPipeline(user_input, base_ctx, sampling=sampling, defer_analyst=True)
+    pipeline = TurnPipeline(user_input, base_ctx, sampling=sampling, defer_analyst=False)
     turn_data = await pipeline.run()
     
     if "error" in turn_data:
@@ -3913,7 +3962,7 @@ def studio_get_world_cover(world_id: str):
         raise HTTPException(status_code=404, detail="World not found")
     p = find_world_cover_path(w)
     if not p or not p.is_file():
-        raise HTTPException(status_code=404, detail="Cover not found")
+        return Response(status_code=204)
     ext = p.suffix.lower()
     media = {
         ".png": "image/png",
@@ -4944,14 +4993,15 @@ def update_embedding_settings(payload: dict):
     """Update global embedding provider settings."""
     from engine.model_config import EmbeddingConfig, save_embedding_config
     try:
-        from engine.model_config import _normalize_saved_embedding_model
+        from engine.model_config import _normalize_embedding_provider_model
 
         provider = str(payload.get("embedding_provider") or "auto").strip().lower()
+        provider, model = _normalize_embedding_provider_model(
+            provider, str(payload.get("embedding_model") or "").strip()
+        )
         emb = EmbeddingConfig(
             embedding_provider=provider,
-            embedding_model=_normalize_saved_embedding_model(
-                provider, str(payload.get("embedding_model") or "").strip()
-            ),
+            embedding_model=model,
             embedding_dimensions=int(payload.get("embedding_dimensions") or 768),
         )
         save_embedding_config(emb)

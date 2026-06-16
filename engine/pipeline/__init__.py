@@ -85,6 +85,8 @@ def _should_skip_analyst(
     if str(tier or "").strip().lower() == "tier1":
         return False, "tier1_bypass"
     clf = diagnostics.get("classifier")
+    if clf and clf.get("skipped"):
+        return False, "user_fast_path_only"
     if clf and clf.get("state_relevant") is False and clf.get("confidence", 0) >= 0.85:
         return True, f"classifier_skip (confidence={clf['confidence']:.2f})"
     if not clf:
@@ -744,17 +746,15 @@ class TurnPipeline:
         tc.diagnostics["truth_checks"] = truth
 
         tc.panels = [{"type": "user_action", "text": f"{user_character_label_for_prompt(tc.context)}: {tc.user_input}"}]
-        
-        for paragraph in tc.final_output.split('\n'):
-            paragraph = paragraph.strip()
-            paragraph = re.sub(r"^BEAT\s*\d+:\s*", "", paragraph)
-            if not paragraph: continue
-            
-            dialogue_match = re.match(r"^([^:]+):\s*\"(.*)\"$", paragraph)
-            if dialogue_match:
-                tc.panels.append({"type": "dialogue", "speaker": dialogue_match.group(1).strip(), "text": dialogue_match.group(2).strip()})
-            else:
-                tc.panels.append({"type": "narration", "text": paragraph})
+
+        from engine.narration_panels import narration_to_panels
+
+        for panel in narration_to_panels(tc.final_output):
+            tc.panels.append(panel)
+
+        for evt in tc.turn_events:
+            if evt.get("type") == "impact" and evt.get("text"):
+                tc.panels.append({"type": "impact", "text": str(evt["text"])})
 
         if truth.get("enabled") and not truth.get("ok"):
             bits = [f"{v.get('character', '?')}: matched {v.get('match', '')!r} (state disallows this weapon class)" for v in truth.get("violations", [])]

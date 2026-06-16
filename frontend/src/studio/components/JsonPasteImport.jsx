@@ -1,89 +1,111 @@
 import { useState } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import { STUDIO_TOOLBAR_BTN_CLASS } from '../utils/studioToolbarButton';
-import PrimaryButton from '../../components/ui/PrimaryButton';
-import { Icons } from '../../components/ui/Icons';
+import StudioBanner from './StudioBanner';
 
-/** Compact inline JSON paste (world editor, schema, sidebar, etc.). */
-export default function JsonPasteImport({
-    label = 'JSON',
-    panelTitle,
-    hint,
-    placeholder,
-    onApply,
-    applyLabel = 'Apply',
-    busy = false,
-    rows = 8,
-    className = '',
+/** JSON / Form toggle — matches character editor head. */
+export function JsonToggleButton({ active, onClick, title = 'Edit as JSON' }) {
+    return (
+        <GhostButton
+            type="button"
+            className={STUDIO_TOOLBAR_BTN_CLASS}
+            onClick={onClick}
+            title={active ? 'Switch to form view' : title}
+            aria-expanded={active}
+        >
+            {active ? 'Form' : 'JSON'}
+        </GhostButton>
+    );
+}
+
+/** Plain JSON textarea — same chrome as character editor JSON mode. */
+export function JsonEditorPane({
+    value,
+    onChange,
+    error = '',
+    placeholder = 'Paste JSON…',
+    rows = 28,
 }) {
-    const [open, setOpen] = useState(false);
+    return (
+        <div className="et-studio-json-editor">
+            {error ? <StudioBanner variant="err">{error}</StudioBanner> : null}
+            <textarea
+                className="et-studio-textarea et-studio-textarea--json"
+                value={value}
+                onChange={onChange}
+                rows={rows}
+                spellCheck={false}
+                placeholder={placeholder}
+            />
+        </div>
+    );
+}
+
+/**
+ * config.json / world.json imports under Run Architect.
+ * Buttons stay in one row; editor opens below without shifting layout.
+ */
+export function ArchitectJsonImportBar({ items, rows = 12 }) {
+    const [openLabel, setOpenLabel] = useState(null);
     const [text, setText] = useState('');
     const [err, setErr] = useState('');
 
-    const close = () => {
-        setOpen(false);
-        setErr('');
-    };
+    const active = items.find((it) => it.label === openLabel);
 
-    const apply = async () => {
-        setErr('');
-        try {
-            const parsed = JSON.parse(text);
-            await onApply(parsed);
-            setText('');
-            close();
-        } catch (e) {
-            setErr(e?.message || 'Invalid JSON');
+    const toggle = async (label) => {
+        if (openLabel === label) {
+            if (!text.trim()) {
+                setOpenLabel(null);
+                setErr('');
+                return;
+            }
+            const item = items.find((it) => it.label === label);
+            try {
+                const parsed = JSON.parse(text);
+                const applyErr = await item?.onApply?.(parsed);
+                if (typeof applyErr === 'string' && applyErr) {
+                    setErr(applyErr);
+                    return;
+                }
+                setText('');
+                setErr('');
+                setOpenLabel(null);
+            } catch (e) {
+                setErr(e?.message || 'Invalid JSON');
+            }
+            return;
         }
+        setOpenLabel(label);
+        setText('');
+        setErr('');
     };
-
-    const title = panelTitle || (label !== 'JSON' ? label : 'Paste JSON');
 
     return (
-        <div className={`et-studio-json-slot ${open ? 'is-open' : ''} ${className}`.trim()}>
-            <GhostButton
-                type="button"
-                className={STUDIO_TOOLBAR_BTN_CLASS}
-                onClick={() => setOpen((v) => !v)}
-                title={title}
-                aria-expanded={open}
-            >
-                {label}
-            </GhostButton>
-            {open ? (
-                <div className="et-studio-json-import">
-                    <div className="et-studio-json-import__head">
-                        <span className="et-studio-field__l">{title}</span>
-                        <GhostButton
-                            type="button"
-                            className="et-icon-action"
-                            onClick={close}
-                            title="Close"
-                            aria-label="Close JSON editor"
-                        >
-                            <Icons.X aria-hidden />
-                        </GhostButton>
-                    </div>
-                    {hint ? <p className="et-studio-muted et-studio-field__hint">{hint}</p> : null}
-                    <textarea
-                        className="et-studio-textarea et-studio-textarea--json"
-                        rows={rows}
-                        value={text}
-                        spellCheck={false}
-                        placeholder={placeholder}
-                        onChange={(e) => { setText(e.target.value); setErr(''); }}
-                    />
-                    {err ? <p className="et-studio-banner et-studio-banner--err">{err}</p> : null}
-                    <PrimaryButton
+        <div className="et-studio-json-imports et-studio-json-imports--under-architect">
+            <div className="et-studio-json-imports__row et-studio-json-imports__row--architect">
+                {items.map((item) => (
+                    <GhostButton
+                        key={item.label}
                         type="button"
-                        className="et-studio-btn et-studio-btn--primary"
-                        disabled={!text.trim() || busy}
-                        onClick={() => { void apply(); }}
+                        className={STUDIO_TOOLBAR_BTN_CLASS}
+                        onClick={() => { void toggle(item.label); }}
+                        aria-expanded={openLabel === item.label}
                     >
-                        {busy ? 'Working…' : applyLabel}
-                    </PrimaryButton>
-                </div>
+                        {item.label}
+                    </GhostButton>
+                ))}
+            </div>
+            {openLabel && active ? (
+                <JsonEditorPane
+                    value={text}
+                    onChange={(e) => { setText(e.target.value); setErr(''); }}
+                    error={err}
+                    placeholder={active.placeholder}
+                    rows={rows}
+                />
             ) : null}
         </div>
     );
 }
+
+export default ArchitectJsonImportBar;

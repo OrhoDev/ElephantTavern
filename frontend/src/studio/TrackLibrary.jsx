@@ -1,15 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import { EtRow, EtRowItem, EtRowLine, EtRowList, EtRowTag } from '../components/ui/EtRow';
 import { Icons } from '../components/ui/Icons';
+import StudioListSearch from './components/StudioListSearch';
+import { filterBySearch } from './utils/studioListFilter';
 
 export default function TrackLibrary({ apiBase, onOpenModal, onRefreshToken }) {
     const base = apiBase.replace(/\/$/, '');
     const [tracks, setTracks] = useState([]);
     const [deleteConfirm, setDeleteConfirm] = useState(null);
     const [playing, setPlaying] = useState(null);
+    const [search, setSearch] = useState('');
     const audioRef = useRef(null);
+
+    const visibleTracks = useMemo(() => {
+        return filterBySearch(tracks, search, ['name', 'id', 'file']).sort((a, b) =>
+            String(a.name || a.id || '').localeCompare(String(b.name || b.id || '')),
+        );
+    }, [tracks, search]);
 
     const load = useCallback(async () => {
         try {
@@ -65,8 +74,20 @@ export default function TrackLibrary({ apiBase, onOpenModal, onRefreshToken }) {
                 </PrimaryButton>
             </div>
             {tracks.length === 0 && <p className="et-studio-muted">None.</p>}
+            {tracks.length > 0 ? (
+                <StudioListSearch
+                    value={search}
+                    onChange={setSearch}
+                    placeholder="Search tracks…"
+                    className="et-studio-library-search"
+                    aria-label="Search tracks"
+                />
+            ) : null}
+            {tracks.length > 0 && !visibleTracks.length ? (
+                <p className="et-studio-muted">No matches.</p>
+            ) : null}
             <EtRowList>
-                {tracks.map((t) => (
+                {visibleTracks.map((t) => (
                     <EtRowItem key={t.id}>
                         <EtRow
                             size="sm"

@@ -1,0 +1,9 @@
+{
+  "intro_message": "Ash drifts over the crossing. The night bell hasn't rung yet, and someone is already arguing about tolls at the gate.",
+  "setting": "Ashfall Crossing is a fortified caravan hub on a dead volcano caldera. Trade runs on ember-salt, Guild script, and reputation. Winters are ash-gray; ash-lung shortens lives. The Ash Guild controls tolls and ash-rites licensing. Free Companies run mercenary caravans. The Cinder Church denies ash-lung exists. Death is permanent unless a recorded save point is used (rare). Key places: the Crossing Gate, Ember Market, Caldera Rim.",
+  "factions": "1. Ash Guild — tolls, ash-rite licenses, Guild script. Officers wear gray sashes; exile is worse than death.\n2. Free Companies — mercenary caravans; coin over oaths; often camp outside the wall.\n3. Cinder Church — miracle workers; preach that ash-lung is weakness of faith; tense with the Guild.",
+  "locations": "1. Crossing Gate — toll booths, Guild scribes, lineups at dawn.\n2. Ember Market — open-air stalls; ember-salt sold by the pinch; pickpockets in ash fog.\n3. Caldera Rim — unstable trails; ambush common; wind strips filters.\n4. Cinder Chapel — incense masks ash; Church healers work for donations.",
+  "physics": "1. Ash-rites draw heat from ember-salt; illegal without Guild license.\n2. Overuse causes ash-lung — coughing, reduced Stamina recovery.\n3. Rite of Unbinding is the ultimate ash-rite; burns all Stamina and requires a full vial.\n4. Save points exist at Guild stations; record body and mind state once per week per person.",
+  "economy": "Scarcity is real: food, salt, medicine tracked. Barter common. Guild script valid at tolls only. Free Companies pay in coin. Ember-salt price spikes after rim ambushes.",
+  "items_and_inventory": "Tracked items: ember-salt vials, ash-filter masks, Guild toll chits. Gear in narration must match appearance and /inv. Contraband ash-rite components confiscated at the Gate."
+}

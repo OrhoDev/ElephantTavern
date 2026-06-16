@@ -47,8 +47,8 @@ def _estimate(text: str | None) -> int:
 class WaterfallBudget:
     """Resolved per-turn budget. All values are character counts."""
 
-    total_cap: int = 12000
-    dialogue_reserved: int = 600
+    total_cap: int = 24000
+    dialogue_reserved: int = 800
     technique_share: float = 0.15
     nce_share: float = 0.70
     memory_share: float = 0.30
@@ -85,8 +85,8 @@ class WaterfallBudget:
 
 @dataclass
 class WaterfallSettings:
-    total_cap: int = 12000
-    dialogue_reserved: int = 600
+    total_cap: int = 24000
+    dialogue_reserved: int = 800
     technique_share: float = 0.15
     nce_share: float = 0.70
     memory_share: float = 0.30
@@ -110,6 +110,45 @@ class WaterfallSettings:
 def measure_tier1(parts: Iterable[str | None]) -> int:
     """Sum char counts for the fixed-tier blocks. Anything `None` counts as 0."""
     return sum(_estimate(p) for p in parts)
+
+
+def capped_history_text(
+    history_lines: Iterable[str] | None,
+    *,
+    max_turns: int = 4,
+    max_chars: int = 2000,
+) -> str:
+    """
+    Slice of chat history used only for waterfall tier-1 sizing.
+
+    Full history still flows into the narrator prompt; this cap stops long
+    transcripts from starving NCE / memory budget during allocation.
+    """
+    lines = [str(x) for x in (history_lines or []) if str(x).strip()]
+    if not lines:
+        return ""
+    if max_turns > 0:
+        lines = lines[-(max_turns * 2) :]
+    text = "\n".join(lines)
+    if max_chars > 0 and len(text) > max_chars:
+        text = text[-max_chars:]
+    return text
+
+
+def measure_tier1_for_waterfall(
+    parts: Iterable[str | None],
+    history_lines: Iterable[str] | None,
+    *,
+    max_history_turns: int = 4,
+    max_history_chars: int = 2000,
+) -> int:
+    """Tier-1 char count for waterfall allocation (history capped)."""
+    hist = capped_history_text(
+        history_lines,
+        max_turns=max_history_turns,
+        max_chars=max_history_chars,
+    )
+    return measure_tier1([*parts, hist])
 
 
 def allocate(
@@ -195,7 +234,9 @@ __all__ = [
     "WaterfallBudget",
     "WaterfallSettings",
     "allocate",
+    "capped_history_text",
     "estimate_tokens",
     "measure_tier1",
+    "measure_tier1_for_waterfall",
     "reallocate_unused",
 ]

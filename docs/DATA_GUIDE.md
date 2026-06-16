@@ -1,6 +1,6 @@
 ﻿# ElephantTavern - Data Authoring Guide
 
-How to write **good** characters, worlds, techniques, and items - in **Studio** or **JSON**. This complements [USER_GUIDE.md](./USER_GUIDE.md) (how to use the app). For a **step-by-step first world**, start with [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md).
+How to write **good** characters, worlds, techniques, and items - in **Studio** or **JSON**. This complements [USER_GUIDE.md](./USER_GUIDE.md) (how to use the app). For a **step-by-step first world**, start with [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md). For a **copy-paste ideal bundle** (`config.json`, `world.json`, cast stubs), see [WORLD_BUNDLE_REFERENCE.md](./WORLD_BUNDLE_REFERENCE.md). For a **fully populated exemplar** with every optional layer filled and NCE tuning explained, see [PERFECT_WORLD_GUIDE.md](./PERFECT_WORLD_GUIDE.md).
 
 ---
 
@@ -132,7 +132,9 @@ The runtime **never** reads your character or world folders as YAML. (Internal e
 
 1. **Character** - Studio → Character → **JSON** toggle → paste → Save (or **Import** → upload `.json` card).
 2. **World config** - Studio → World → **Paste config.json** → Load into form → **Save world**.
-3. **World lore** - **Paste world.json**, **Lore sections** form, or **JSON** toggle → **Save world**.
+3. **World lore** - **Paste world.json**, **Lore sections → Paste sections**, or **JSON** toggle → **Save world**.
+4. **Entity triggers / narrator examples** - **Entity triggers** or **Narrator examples** panel → **JSON** (saves directly).
+5. **Full AI bundle** - **World identity** → **JSON** → full bundle object.
 4. **Direct** - Write/edit per-character files: `library/characters/<id>.json` and `worlds/<id>/characters/<id>.json` (see §2). Restart session or wait for `studio_dirty` reload.
 5. **API** - `POST /api/studio/character/save` with a JSON `character` object; `POST /api/studio/world/save` for lore chunks.
 
@@ -164,7 +166,7 @@ A playable NPC or PC should let the engine answer, without guessing:
 | What are they carrying? | `inventory` (library IDs or names) → `state.inventory` in play |
 | Who do they care about in scene? | `state.relationships` |
 
-Optional but useful: `gender`, `height`, `species`, `eye_color`, `enemies`, `conditions`, `dialogue_templates`, `portrait`.
+Optional but useful: `age`, `gender`, `height`, `species`, `eye_color`, `fav_food`, `enemies`, `conditions`, `dialogue_templates`, `scenario`, `starting_scenarios`, `portrait`.
 
 ### What actually enters prompts
 
@@ -279,12 +281,38 @@ Example:
 
 - Used when **starting a session** (bootstrap chat), not every narration turn.
 - Good for opening beat; does not replace `mes_example` for ongoing voice.
-- `"quoted speech"` = dialogue; actions and description = **plain prose** (no asterisk wrappers). Do not wrap the entire message in outer quotes - the play UI colors quoted dialogue separately; optional `*asterisks*` are visual styling only.
+- `"quoted speech"` = dialogue; plain unmarked prose = narration; `'single quotes'` = thought; `*asterisks*` = action. Do not wrap the entire mixed message in one outer pair of quotes — the play UI styles each part separately.
 - `{{user}}` and `{{char}}` placeholders expand at session start (`{{user}}` needs a player name from the Character DM wizard).
 
-#### World ensemble bank (`dialogue_exchanges.jsonl`)
+#### `scenario` and `starting_scenarios`
 
-- Per-**world** file: multi-character scripted exchanges (see `worlds/jjk/dialogue_exchanges.jsonl`).
+- **`scenario`** — default deploy blurb for this character (Character editor → **Starting scenarios** section). One string; used when picking a opening scene in Deploy.
+- **`starting_scenarios`** — array of `{ "title": "...", "scenario": "..." }` rows. Deploy can list multiple presets; first row is often the default.
+- Neither field is required. Personas and NPCs can ship with one `scenario` string only.
+
+Example:
+
+```json
+"scenario": "A rim escort contract goes wrong when bandits shadow the convoy route.",
+"starting_scenarios": [
+  {
+    "title": "Gate papers",
+    "scenario": "Mira needs toll papers checked before the Guild office closes at sundown."
+  }
+]
+```
+
+#### Profile bits (`age`, `gender`, `height`, `species`, `eye_color`, `fav_food`)
+
+- Optional metadata injected on **turn 0** full profile (name line + compact profile bits).
+- Safe to omit; include when the model should not guess demographics.
+- Studio forms may not expose every profile field — paste via Character editor **JSON** toggle.
+
+#### World ensemble bank (`dialogue_exchanges.jsonl`) — legacy
+
+- **Optional.** Multi-character scripted exchanges when 2+ NPCs share a scene — different from per-character `mes_example` (voice) and `examples.json` (narrator tiers).
+- No Studio form; import via **full bundle** if needed. Most authors rely on character **Example dialogue** instead.
+- See `engine/dialogue_bank.py` for format.
 - Selected by who is in scene + combat/downtime + tier; injected as `<ensemble_examples>` for **chemistry**, not single-character voice.
 - Use when you need "how Nobara and Shou banter together," not "how Choso talks."
 
@@ -403,11 +431,11 @@ When a persona enters a campaign world, the engine provisions `worlds/<world>/ch
 
 - `forbidden_words` - Clichés to ban (see JJK example: “the air shimmers”).
 - `character_schema` - Per-character **setting identity** when `lore: true` (e.g. `curse_grade`, `clan`, `rank`) - not combat mechanics. Define in Studio → World → enable **Lore layer** → **Character schema** → **Save schema**; fill per card under **World fields**. Values inject into `<active_entities>` narrator profiles as `**Curse Grade:** …` while Lore is on.
-- `rag` / `nce` - Retrieval tuning (leave defaults until you need perf).
+- `rag` / `nce` - Retrieval tuning. **Defaults are relaxed for normal play**; use `system_runtime.token_economy: "moderate"` or `"aggressive"` only for free-tier API limits.
 - `rag.embedding_provider` - `auto` (default: OpenAI key → Gemini key → Ollama), or `ollama` / `openai` / `gemini`.
 - `rag.embedding_model` - e.g. `nomic-embed-text`, `text-embedding-3-small`, `text-embedding-004`.
 - `rag.embedding_dimensions` - default `768` (sqlite-vec session memory; OpenAI accepts `dimensions: 768`).
-- `system_runtime.token_economy` - Default token preset for this world.
+- `system_runtime.token_economy` - Session preset: `off` (default play), `moderate`, or `aggressive` (Groq free-tier TPM). Not required for paid APIs.
 
 Example directive style:
 
@@ -457,7 +485,18 @@ Example structure:
 
 Only include keys you want to differ from global. Empty strings do not override.
 
-**Studio:** World editor → Techniques / Items → **JSON** → **Patch** (merges into `worlds/<w>/techniques.json` or `items.json`). **Link** adds library IDs to `config.json`. **Test catalog** probes load + Lane M retrieval for linked techniques.
+**Studio — three JSON paths (do not mix intent):**
+
+| What you paste | Where | Result |
+|----------------|-------|--------|
+| Sparse patch object | World → Techniques / Items → JSON | Merges into `worlds/<w>/techniques.json` or `items.json` |
+| Keyed catalog object (`{ "id": { name, description, … } }`) | World → Techniques / Items → JSON | Imports to `library/*.json` + links ids to `config` |
+| Array of definitions (`[{ name, root_concept, … }]`) | World → Techniques / Items → JSON | Provisions via Architect pipeline + links to world |
+| Full library catalog | Technique / Item **library** → JSON | Creates/updates global library only (link in world separately) |
+
+**Link** (combobox) adds library IDs to `config.json` without pasting JSON. **Test catalog** probes load + Lane M retrieval for linked techniques.
+
+**Characters sidebar:** search by name/id; filter by world scope (All grouped, Personas, Unlinked, per-world).
 
 **Three layers (do not mix):**
 

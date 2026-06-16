@@ -2010,10 +2010,20 @@
   }
 
   .app-shell--play .tt-compact-ch {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
       font-size: 0.72rem;
       font-weight: 600;
       color: var(--term-dim);
       letter-spacing: 0.04em;
+  }
+
+  .app-shell--play .tt-chapter-name {
+      font-weight: 400;
+      opacity: 0.85;
   }
 
   .app-shell--play .tt-compact-turn {

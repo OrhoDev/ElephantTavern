@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import { EtRow, EtRowItem, EtRowList } from '../../components/ui/EtRow';
 import { Icons } from '../../components/ui/Icons';
 import StudioPanelGroup from './StudioPanelGroup';
+import { JsonToggleButton, JsonEditorPane } from './JsonPasteImport';
+import { jsonEditorValue, WORLD_JSON_EXAMPLES } from '../utils/_worldImport';
 
 const DEFAULT_TIER = { name: 'Standard', triggers: [''], cost: 10, cooldown: 0 };
 
@@ -142,7 +145,13 @@ export default function WorldSimulationPanel({
     showMechanics,
     introMessage = '',
     onIntroMessageChange,
+    onImportConfig,
+    getConfigSnapshot,
 }) {
+    const [jsonMode, setJsonMode] = useState(false);
+    const [jsonText, setJsonText] = useState('');
+    const [jsonErr, setJsonErr] = useState('');
+
     const set = (patch) => onChange({ ...sim, ...patch });
     const setTerm = (key, val) => set({ terminology: { ...sim.terminology, [key]: val } });
     const setTier = (i, patch) => {
@@ -151,9 +160,34 @@ export default function WorldSimulationPanel({
         set({ abilityTiers: next });
     };
 
-    return (
+    const toggleJson = () => {
+        if (jsonMode) {
+            if (!jsonText.trim()) {
+                setJsonMode(false);
+                return;
+            }
+            try {
+                const parsed = JSON.parse(jsonText);
+                const applyErr = onImportConfig?.(parsed);
+                if (typeof applyErr === 'string' && applyErr) {
+                    setJsonErr(applyErr);
+                    return;
+                }
+                setJsonMode(false);
+                setJsonErr('');
+            } catch (e) {
+                setJsonErr(e?.message || 'Invalid JSON');
+            }
+            return;
+        }
+        const snap = typeof getConfigSnapshot === 'function' ? getConfigSnapshot() : {};
+        setJsonText(jsonEditorValue(snap));
+        setJsonErr('');
+        setJsonMode(true);
+    };
+
+    const simulationForm = (
         <>
-            <StudioPanelGroup title="Simulation">
                 <label className="et-studio-field">
                     <span className="et-studio-field__l">System directive</span>
                     <textarea
@@ -197,6 +231,23 @@ export default function WorldSimulationPanel({
                     />
                     <span className="et-studio-field__hint">Separate with commas</span>
                 </label>
+        </>
+    );
+
+    return (
+        <>
+            <StudioPanelGroup
+                title="Simulation"
+                actions={onImportConfig ? <JsonToggleButton active={jsonMode} onClick={toggleJson} title="Paste config.json" /> : null}
+            >
+                {jsonMode ? (
+                    <JsonEditorPane
+                        value={jsonText}
+                        onChange={(e) => { setJsonText(e.target.value); setJsonErr(''); }}
+                        error={jsonErr}
+                        placeholder={WORLD_JSON_EXAMPLES.config}
+                    />
+                ) : simulationForm}
             </StudioPanelGroup>
 
             {showMechanics ? (

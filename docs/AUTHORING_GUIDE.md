@@ -118,13 +118,26 @@ Example (bad): "The world is realistic." (not enforceable)
 
 ## 7. Token discipline deep dive
 
+**Default play** uses relaxed engine budgets (`TokenBudgetConfig` + NCE defaults). Dollar cost per turn on Sonnet/Groq paid tiers is usually cents or less — tight caps exist mainly for **free-tier rate limits** (Groq ~6k TPM).
+
+Use Deploy **Token budget preset** when needed:
+
+| Preset | When |
+|--------|------|
+| **Off** | Normal play on paid or local models (default) |
+| **Moderate** | Lighter prompts; good for hobby API keys |
+| **Aggressive** | Groq free tier — minimizes calls and context per turn |
+
+**Structured lore beats prose dumps.** Sections in `world.json`, `world_lore.json` keys, and Architect output retrieve reliably; a 40k-word wiki in one `setting` field does not.
+
 Test prompt size: play one turn → Diagnostics → prompt block char counts.
 
-Optimization checklist:
-1. Remove duplicate lore in character cards.
-2. Lower NCE `max_token_budget`.
-3. Set Aggressive token economy in Deploy.
-4. Prune unused techniques from world link list.
+Optimization checklist (only if prompts are too large or lore is missing):
+1. Structure lore into topical sections + entity triggers (Architect helps).
+2. Remove duplicate lore in character cards.
+3. Enable **Moderate** or **Aggressive** preset if you hit Groq TPM/RPM limits.
+4. Lower NCE `max_token_budget` only as a last resort when prompts bloat.
+5. Prune unused techniques from world link list.
 
 ---
 

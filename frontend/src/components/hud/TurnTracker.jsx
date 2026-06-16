@@ -1,17 +1,27 @@
-export default function TurnTracker({ turnCount = 0, chapterTurns = 20, compact = false }) {
+import { getChapterName, chapterNumberFromTurn } from '../../utils/chapterNames';
+
+export default function TurnTracker({
+    turnCount = 0,
+    chapterTurns = 20,
+    chapterNames = null,
+    compact = false,
+}) {
     const span = Math.max(1, Number(chapterTurns) || 20);
-    const chapterNum = Math.floor(turnCount / span) + 1;
+    const chapterNum = chapterNumberFromTurn(turnCount, span);
     const turnInChapter = (turnCount % span) + 1;
     const pct = Math.min(100, (turnInChapter / span) * 100);
+    const chapterName = getChapterName(chapterNames, chapterNum);
+    const title = chapterName
+        ? `Chapter ${chapterNum}: ${chapterName}, turn ${turnInChapter} of ${span}`
+        : `Chapter ${chapterNum}, turn ${turnInChapter} of ${span}`;
 
     if (compact) {
         return (
-            <div
-                className="turn-tracker turn-tracker--compact"
-                title={`Chapter ${chapterNum}, turn ${turnInChapter} of ${span}`}
-            >
+            <div className="turn-tracker turn-tracker--compact" title={title}>
                 <div className="tt-compact-head">
-                    <span className="tt-compact-ch">Ch. {chapterNum}</span>
+                    <span className="tt-compact-ch">
+                        {chapterName ? `Ch. ${chapterNum}: ${chapterName}` : `Ch. ${chapterNum}`}
+                    </span>
                     <span className="tt-compact-turn font-mono">
                         {turnInChapter}/{span}
                     </span>
@@ -31,7 +41,10 @@ export default function TurnTracker({ turnCount = 0, chapterTurns = 20, compact 
             </div>
             <div className="tt-row">
                 <span className="tt-label">Chapter</span>
-                <span className="tt-value">{chapterNum}</span>
+                <span className="tt-value">
+                    {chapterNum}
+                    {chapterName ? <span className="tt-chapter-name"> — {chapterName}</span> : null}
+                </span>
             </div>
             <div className="tt-row tt-row--sub">
                 <span className="tt-label">In chapter</span>

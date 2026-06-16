@@ -10,7 +10,7 @@ import {
 import { resolvePortraitUrl } from '../../utils/portraitUrl';
 import { isPlayerCharacter } from '../../utils/userDisplayName';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://127.0.0.1:8000';
+import { API_BASE } from '../../utils/apiBase';
 
 function compactPreviewLine(character) {
     const raw = [character?.appearance, character?.personality, character?.psychology_and_rp]

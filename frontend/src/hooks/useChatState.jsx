@@ -3,7 +3,7 @@ import { userInputFromTurnLog } from '../utils/turnEditing';
 import { scoreMusicMood } from '../utils/playPreferences';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
 
-const API_BASE = 'http://127.0.0.1:8000';
+import { API_BASE } from '../utils/apiBase';
 
 function initFetchSignal(ms, parentSignal) {
     const ac = new AbortController();
@@ -83,7 +83,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
     const [eventLog, setEventLog] = useState([]);
     const [lastDiagnostics, setLastDiagnostics] = useState(null);
     const [chronoState, setChronoState] = useState(null);
-    const [sessionPrefs, setSessionPrefs] = useState({ chapter_turns: 20 });
+    const [sessionPrefs, setSessionPrefs] = useState({ chapter_turns: 20, chapter_names: {} });
     const [globalInventory, setGlobalInventory] = useState([]);
 
     const [sessionId, setSessionId] = useState(null);
@@ -473,6 +473,12 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                     ...(overrides.target_character_id ? { target_character_id: overrides.target_character_id } : {}),
                     ...(overrides.target_world_id ? { target_world_id: overrides.target_world_id } : {}),
                     ...(overrides.standalone ? { standalone: true } : {}),
+                    ...(overrides.start_chapter_name
+                        ? { start_chapter_name: String(overrides.start_chapter_name).trim() }
+                        : {}),
+                    ...(overrides.chapter_names && typeof overrides.chapter_names === 'object'
+                        ? { chapter_names: overrides.chapter_names }
+                        : {}),
                 }),
                 signal,
             });

@@ -1,4 +1,4 @@
-﻿"""
+"""
 Pluggable text embeddings: Ollama, OpenAI, Gemini, or auto (first available).
 
 All callers should use embed_text() / probe_embedder() - never block the turn pipeline.
@@ -25,6 +25,14 @@ _LEGACY_GEMINI_EMBED_MODELS = frozenset({
     "models/text-embedding-004",
     "models/embedding-001",
 })
+OLLAMA_EMBED_MODELS = frozenset({
+    "nomic-embed-text",
+    "mxbai-embed-large",
+    "all-minilm",
+    "snowflake-arctic-embed",
+})
+OPENAI_EMBED_MODEL_PREFIXES = ("text-embedding-", "text-embedding-ada-")
+GEMINI_EMBED_MODEL_PREFIXES = ("gemini-embedding", "embedding-")
 DEFAULT_TIMEOUT = 5.0
 SQLITE_VEC_DIM = 768  # event_vec virtual table dimension
 
@@ -78,7 +86,36 @@ def _normalize_gemini_embed_model(model: str) -> str:
     bare = raw.split("/", 1)[-1] if raw.startswith("models/") else raw
     if bare in _LEGACY_GEMINI_EMBED_MODELS or raw in _LEGACY_GEMINI_EMBED_MODELS:
         return DEFAULT_GEMINI_MODEL
+    if _is_ollama_embed_model(bare):
+        return DEFAULT_GEMINI_MODEL
+    if bare.lower().startswith(GEMINI_EMBED_MODEL_PREFIXES):
+        return bare
+    # Unknown model id with Gemini provider — use a known-good default.
+    if not any(bare.lower().startswith(p) for p in OPENAI_EMBED_MODEL_PREFIXES):
+        return DEFAULT_GEMINI_MODEL
     return bare
+
+
+def _is_ollama_embed_model(model: str) -> bool:
+    bare = str(model or "").strip()
+    if not bare:
+        return False
+    low = bare.lower()
+    if low in OLLAMA_EMBED_MODELS:
+        return True
+    # Ollama tags like llama3.1:8b are not embedding models; exclude OpenAI/Gemini ids.
+    if any(low.startswith(p) for p in OPENAI_EMBED_MODEL_PREFIXES):
+        return False
+    if any(low.startswith(p) for p in GEMINI_EMBED_MODEL_PREFIXES):
+        return False
+    if low in _LEGACY_GEMINI_EMBED_MODELS:
+        return False
+    return ":" in bare
+
+
+def _is_openai_embed_model(model: str) -> bool:
+    low = str(model or "").strip().lower()
+    return bool(low) and any(low.startswith(p) for p in OPENAI_EMBED_MODEL_PREFIXES)
 
 
 def resolve_embedding_settings(config: Optional[dict] = None) -> EmbeddingSettings:
@@ -89,18 +126,36 @@ def resolve_embedding_settings(config: Optional[dict] = None) -> EmbeddingSettin
     dim = int(rag.get("embedding_dimensions") or SQLITE_VEC_DIM)
     explicit = str(rag.get("embedding_provider") or "auto").strip().lower()
 
+    # Ollama-local models must never be sent to cloud embedding APIs.
+    if _is_ollama_embed_model(model):
+        return EmbeddingSettings("ollama", model or DEFAULT_OLLAMA_MODEL, timeout, ollama, dim)
+
     if explicit == "openai" and get_key("OPENAI_API_KEY"):
-        return EmbeddingSettings("openai", model or DEFAULT_OPENAI_MODEL, timeout, ollama, dim)
+        use_model = model if _is_openai_embed_model(model) else DEFAULT_OPENAI_MODEL
+        return EmbeddingSettings("openai", use_model, timeout, ollama, dim)
     if explicit == "gemini" and get_key("GEMINI_API_KEY"):
-        return EmbeddingSettings("gemini", _normalize_gemini_embed_model(model or DEFAULT_GEMINI_MODEL), timeout, ollama, dim)
+        return EmbeddingSettings(
+            "gemini",
+            _normalize_gemini_embed_model(model or DEFAULT_GEMINI_MODEL),
+            timeout,
+            ollama,
+            dim,
+        )
     if explicit == "ollama":
         return EmbeddingSettings("ollama", model or DEFAULT_OLLAMA_MODEL, timeout, ollama, dim)
 
     if explicit == "auto" or not explicit:
         if get_key("OPENAI_API_KEY"):
-            return EmbeddingSettings("openai", model or DEFAULT_OPENAI_MODEL, timeout, ollama, dim)
+            use_model = model if _is_openai_embed_model(model) else DEFAULT_OPENAI_MODEL
+            return EmbeddingSettings("openai", use_model, timeout, ollama, dim)
         if get_key("GEMINI_API_KEY"):
-            return EmbeddingSettings("gemini", _normalize_gemini_embed_model(model or DEFAULT_GEMINI_MODEL), timeout, ollama, dim)
+            return EmbeddingSettings(
+                "gemini",
+                _normalize_gemini_embed_model(model or DEFAULT_GEMINI_MODEL),
+                timeout,
+                ollama,
+                dim,
+            )
 
     return EmbeddingSettings("ollama", model or DEFAULT_OLLAMA_MODEL, timeout, ollama, dim)
 

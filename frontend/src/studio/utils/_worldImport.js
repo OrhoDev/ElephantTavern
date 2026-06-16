@@ -1,5 +1,7 @@
 ﻿/** Helpers for pasting author JSON into Studio world editor. */
 
+import { entriesObjectFromJson } from './jsonBulk';
+
 export function normalizeCharacterSchemaRows(raw) {
     if (Array.isArray(raw)) {
         return raw
@@ -312,6 +314,95 @@ export function normalizeItemSuggestion(raw) {
     };
 }
 
+const TECHNIQUE_PATCH_KEYS = new Set(['description', 'cost', 'requirements', 'tags']);
+const ITEM_PATCH_KEYS = new Set(['description', 'prompt_blurb', 'slot', 'effects', 'tags', 'stackable', 'default_qty']);
+
+function catalogEntryKeys(entry) {
+    return Object.keys(entry || {}).filter((k) => k !== 'id' && k !== 'used_by');
+}
+
+/** True when a catalog entry is a sparse world patch, not a full library definition. */
+export function isSparseCatalogPatchEntry(entry, patchKeys) {
+    if (typeof entry === 'string') return true;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+    const keys = catalogEntryKeys(entry);
+    if (!keys.length) return true;
+
+    if (['root_concept', 'mechanism', 'output', 'limitation'].some((k) => String(entry[k] || '').trim())) {
+        return false;
+    }
+
+    const desc = String(entry.description || '');
+    if (desc.length > 120 || /\bROOT\b|MECHANISM:|OUTPUT:|LIMITATION:/i.test(desc)) {
+        return false;
+    }
+
+    if (String(entry.prompt_blurb || '').trim() && keys.includes('name')) return false;
+    if (String(entry.slot || '').trim() && String(entry.effects || '').trim()) return false;
+
+    return keys.every((k) => patchKeys.has(k) || k === 'name');
+}
+
+/** Detect world-local patch JSON (not full technique definitions). */
+export function isTechniquePatchPayload(parsed) {
+    if (Array.isArray(parsed)) {
+        return parsed.length > 0 && parsed.every((item) => {
+            if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+            const id = String(item.id || '').trim();
+            return Boolean(id) && isSparseCatalogPatchEntry(item, TECHNIQUE_PATCH_KEYS);
+        });
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    return Object.entries(parsed).every(([, val]) => isSparseCatalogPatchEntry(val, TECHNIQUE_PATCH_KEYS));
+}
+
+/** Detect world-local patch JSON (not full item definitions). */
+export function isItemPatchPayload(parsed) {
+    if (Array.isArray(parsed)) {
+        return parsed.length > 0 && parsed.every((item) => {
+            if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+            const id = String(item.id || '').trim();
+            return Boolean(id) && isSparseCatalogPatchEntry(item, ITEM_PATCH_KEYS);
+        });
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    return Object.entries(parsed).every(([, val]) => isSparseCatalogPatchEntry(val, ITEM_PATCH_KEYS));
+}
+
+/** Architect-style rows for provision_assets (array or full keyed catalog). */
+export function catalogProvisionListFromJson(parsed, kind = 'technique') {
+    const patchKeys = kind === 'item' ? ITEM_PATCH_KEYS : TECHNIQUE_PATCH_KEYS;
+    const normalize = kind === 'item' ? normalizeItemSuggestion : normalizeTechniqueSuggestion;
+
+    if (Array.isArray(parsed)) {
+        return parsed.map((raw) => normalize(raw)).filter(Boolean);
+    }
+    if (parsed && typeof parsed === 'object') {
+        return Object.entries(parsed)
+            .map(([key, raw]) => {
+                const entry = typeof raw === 'string' ? { description: raw } : raw;
+                if (!entry || typeof entry !== 'object' || isSparseCatalogPatchEntry(entry, patchKeys)) return null;
+                const withId = { ...entry, id: String(entry.id || key).trim() };
+                return normalize(withId);
+            })
+            .filter(Boolean);
+    }
+    return [];
+}
+
+/** library/techniques.json or library/items.json shaped import blob. */
+export function catalogLibraryEntriesFromJson(parsed) {
+    const obj = entriesObjectFromJson(parsed);
+    const out = {};
+    for (const [key, val] of Object.entries(obj)) {
+        if (!val || typeof val !== 'object' || Array.isArray(val)) continue;
+        const id = String(val.id || key).trim();
+        if (!id) continue;
+        out[id] = { ...val, id };
+    }
+    return out;
+}
+
 export function applyWorldDraftToSimulation(currentSim, draft) {
     if (!draft) return currentSim;
     const sm = draft.system_math || {};
@@ -342,4 +433,221 @@ export function applyWorldDraftToSimulation(currentSim, draft) {
             }))
             : currentSim.abilityTiers,
     };
+}
+
+/** True when object looks like a multi-file wiki conversion bundle. */
+export function isWorldBundleJson(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+    const keys = Object.keys(obj);
+    if (!keys.length) return false;
+    const bundleKeys = [
+        'config',
+        'world',
+        'world_rules',
+        'world_lore',
+        'examples',
+        'dialogue_exchanges',
+        'universe',
+        'characters',
+        'technique_patches',
+        'item_patches',
+    ];
+    if (bundleKeys.some((k) => k in obj)) return true;
+    return isConfigJson(obj) && isLoreJson(obj);
+}
+
+/** Normalize dialogue import: JSON array, { exchanges: [] }, or JSONL string. */
+export function normalizeDialogueExchangesImport(raw) {
+    if (typeof raw === 'string') {
+        const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
+        return lines.map((line, i) => {
+            try {
+                const obj = JSON.parse(line);
+                if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+                    throw new Error(`line ${i + 1}: expected an object`);
+                }
+                return obj;
+            } catch (e) {
+                throw new Error(e?.message || `line ${i + 1}: invalid JSON`);
+            }
+        });
+    }
+    if (Array.isArray(raw)) return raw;
+    if (raw && typeof raw === 'object' && Array.isArray(raw.exchanges)) return raw.exchanges;
+    throw new Error('Expected a JSON array, { exchanges: [] }, or JSONL text');
+}
+
+export async function postWorldJsonLayer(base, layer, worldId, data) {
+    const routes = {
+        world_lore: 'world-lore',
+        examples: 'examples',
+        dialogue_exchanges: 'dialogue-exchanges',
+        universe: 'universe',
+    };
+    const path = routes[layer];
+    if (!path) throw new Error(`Unknown layer: ${layer}`);
+    const res = await fetch(`${base.replace(/\/$/, '')}/api/studio/world/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ world_id: worldId, data }),
+    });
+    if (!res.ok) {
+        let detail = await res.text();
+        try {
+            const j = JSON.parse(detail);
+            detail = typeof j.detail === 'string' ? j.detail : detail;
+        } catch { /* */ }
+        throw new Error(detail || `Save failed (${res.status})`);
+    }
+    return res.json();
+}
+
+export async function postWorldBundleImport(base, worldId, bundle) {
+    const res = await fetch(`${base.replace(/\/$/, '')}/api/studio/world/bundle-import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ world_id: worldId, bundle }),
+    });
+    if (!res.ok) {
+        let detail = await res.text();
+        try {
+            const j = JSON.parse(detail);
+            detail = typeof j.detail === 'string' ? j.detail : detail;
+        } catch { /* */ }
+        throw new Error(detail || `Import failed (${res.status})`);
+    }
+    return res.json();
+}
+
+/** Starter JSON shown as textarea placeholders when there is no saved data yet. */
+export const WORLD_JSON_EXAMPLES = {
+    config: `{
+  "world_name": "My World",
+  "system_directive": "You simulate this world. Track HP, energy, inventory, and consequences.",
+  "narrator_style": "Grounded sensory prose. Short sentences under pressure.",
+  "mechanics": true,
+  "lore": true,
+  "terminology": {
+    "magic_system": "Abilities",
+    "ultimate_move": "Ultimate"
+  },
+  "system_math": {
+    "health_stat": "HP",
+    "energy_stat": "Energy",
+    "base_max_health": 100,
+    "base_max_energy": 100
+  }
+}`,
+    world: `{
+  "intro_message": "You arrive at the edge of town.",
+  "setting": "Your premise: where we are, the tone, names of major factions and places.",
+  "factions": "1. First faction - role in the world.\\n2. Second faction - what they want.",
+  "physics": "Combat rules, injuries, death, anything the model must enforce."
+}`,
+    world_lore: `{
+  "entries": [
+    {
+      "id": "lore:ember_market",
+      "keys": ["ember market", "the market"],
+      "content": "Open-air stalls. Guild officers patrol at noon."
+    }
+  ]
+}`,
+    examples: `{
+  "downtime": {
+    "input": "The player asks about prices at the market.",
+    "output": "<narration>\\nThe stallkeeper weighs a pinch on brass scales.\\n</narration>"
+  },
+  "tier1": {
+    "input": "A guard challenges the player's papers.",
+    "output": "<narration>\\nThe guard taps the ledger twice before waving you through.\\n</narration>"
+  }
+}`,
+    schema: `[
+  { "name": "curse_grade", "type": "enum", "values": ["Grade 4", "Grade 2", "Grade 1"] },
+  { "name": "clan", "type": "text", "values": [] }
+]`,
+    technique_patches: `{
+  "smoke-step": {
+    "description": "Campaign-specific override for this technique."
+  }
+}`,
+    item_patches: `{
+  "healing-potion": {
+    "prompt_blurb": "World-specific hint when the item appears in play."
+  }
+}`,
+};
+
+/** Pretty-print saved data for the JSON editor, or empty string when nothing to show. */
+export function jsonEditorValue(data) {
+    if (data != null && typeof data === 'object' && !Array.isArray(data)) {
+        const keys = Object.keys(data);
+        const hasContent = keys.some((k) => {
+            const v = data[k];
+            if (v == null) return false;
+            if (typeof v === 'string') return v.trim().length > 0;
+            if (Array.isArray(v)) return v.length > 0;
+            if (typeof v === 'object') return Object.keys(v).length > 0;
+            return true;
+        });
+        if (hasContent) return JSON.stringify(data, null, 2);
+    }
+    if (Array.isArray(data) && data.length > 0) {
+        return JSON.stringify(data, null, 2);
+    }
+    return '';
+}
+
+const CONFIG_IMPORT_KEYS = new Set([
+    'world_name',
+    'system_directive',
+    'narrator_style',
+    'mechanics',
+    'lore',
+    'forbidden_words',
+    'terminology',
+    'system_math',
+    'nce',
+    'rag',
+    'ui_config',
+    'system_runtime',
+    'character_schema',
+    'techniques',
+    'items',
+    'tracks',
+    'hard_rules',
+]);
+
+/** Validate config.json paste - returns error string or null if OK. */
+export function validateConfigImport(parsed) {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return 'Expected a JSON object.';
+    }
+    const hasConfigKey = Object.keys(parsed).some((k) => CONFIG_IMPORT_KEYS.has(k));
+    const loreRows = loreSectionsFromJson(parsed);
+    if (!hasConfigKey) {
+        if (loreRows.length) {
+            return 'That looks like world.json - use the world.json button instead.';
+        }
+        if (!Object.keys(parsed).length) {
+            return null;
+        }
+        return 'No config fields found (world_name, system_directive, system_math, ...).';
+    }
+    return null;
+}
+
+/** Validate world.json paste - returns error string or null if OK. */
+export function validateLoreImport(parsed) {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return 'Expected a JSON object.';
+    }
+    const rows = loreSectionsFromJson(parsed);
+    const hasIntro = typeof parsed.intro_message === 'string' && parsed.intro_message.trim();
+    if (!rows.length && !hasIntro) {
+        if (!Object.keys(parsed).length) return null;
+        return 'No lore sections - use string keys like setting, factions, physics.';
+    }
+    return null;
 }

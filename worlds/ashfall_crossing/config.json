@@ -1,0 +1,134 @@
+{
+  "world_name": "Ashfall Crossing",
+  "system_directive": "You simulate Ashfall Crossing: a trade town on a dead caldera where ash-rites, Guild tolls, and scarcity decide who lives. Track HP, Stamina, injuries, reputation, inventory, and permanent death. The model narrates; the database is law.",
+  "narrator_style": "Grounded, sensory prose. Ash taste, metal smell, cracked stone. Under threat: short clauses. In downtime: one concrete detail per beat. No purple magic clichés.",
+  "mechanics": true,
+  "lore": true,
+  "forbidden_words": [
+    "the air shimmers",
+    "a chill runs down",
+    "little did they know",
+    "orb gaze"
+  ],
+  "terminology": {
+    "magic_system": "Ash-rites",
+    "ultimate_move": "Rite of Unbinding"
+  },
+  "system_math": {
+    "health_stat": "HP",
+    "energy_stat": "Stamina",
+    "base_max_health": 100,
+    "base_max_energy": 100,
+    "ability_tiers": [
+      {
+        "name": "Rite of Unbinding",
+        "triggers": [
+          "rite of unbinding",
+          "unbinding",
+          "ultimate rite"
+        ],
+        "cost": 45,
+        "cooldown": 4
+      },
+      {
+        "name": "Ash-rite",
+        "triggers": [
+          "ash-rite",
+          "ember",
+          "rite"
+        ],
+        "cost": 15,
+        "cooldown": 1
+      },
+      {
+        "name": "Standard",
+        "triggers": [
+          ""
+        ],
+        "cost": 8,
+        "cooldown": 0
+      }
+    ],
+    "trait_overrides": {
+      "ash-lung": {
+        "stamina_regen_mult": 0.5
+      }
+    }
+  },
+  "ui_config": {
+    "resources": [
+      {
+        "key": "hp",
+        "display": "HP",
+        "color": "#c44",
+        "max_key": "max_hp"
+      },
+      {
+        "key": "energy",
+        "display": "Stamina",
+        "color": "#84f",
+        "max_key": "max_energy"
+      }
+    ],
+    "show_cooldowns": true,
+    "show_status_effects": true,
+    "show_turn_counter": true
+  },
+  "system_runtime": {
+    "post_narration_checks": {
+      "enabled": true,
+      "weapon_proximity_chars": 160
+    },
+    "token_economy": "moderate"
+  },
+  "nce": {
+    "enabled": true,
+    "scan_depth": 6,
+    "max_token_budget": 1400,
+    "decay_rate": 0.6,
+    "min_salience": 0.12,
+    "max_graph_depth": 1,
+    "max_chunks_per_entry": 2,
+    "match_whole_words": false
+  },
+  "rag": {
+    "embedding_provider": "auto",
+    "embedding_model": "nomic-embed-text",
+    "embedding_dimensions": 768
+  },
+  "character_schema": [
+    {
+      "name": "guild_standing",
+      "type": "enum",
+      "values": [
+        "none",
+        "provisional",
+        "member",
+        "officer",
+        "exile"
+      ]
+    },
+    {
+      "name": "ash_exposure",
+      "type": "number",
+      "values": []
+    },
+    {
+      "name": "caravan_role",
+      "type": "text",
+      "values": []
+    }
+  ],
+  "techniques": [
+    "ember-lance",
+    "ash-veil",
+    "rite-of-unbinding",
+    "caldera-sprint"
+  ],
+  "items": [
+    "ember-salt-vial",
+    "guild-toll-chit",
+    "ash-filter-mask"
+  ],
+  "tracks": []
+}

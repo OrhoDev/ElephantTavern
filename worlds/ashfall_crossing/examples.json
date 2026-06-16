@@ -1,0 +1,18 @@
+{
+  "downtime": {
+    "input": "The player asks about ember-salt prices at the market.",
+    "output": "<narration>\nThe stallkeeper weighs a pinch on a brass scale. \"Guild rate today,\" she says, not looking up. Ash grit crunches under your boots.\n</narration>"
+  },
+  "tier1": {
+    "input": "A Guild officer challenges the player's papers at the Crossing Gate.",
+    "output": "<narration>\nThe officer's gray sash is stained at the hem. He taps your toll chit twice against the ledger before waving you through — without a word.\n</narration>"
+  },
+  "tier2": {
+    "input": "A Free Company scout triggers an ambush on the Caldera Rim.",
+    "output": "<narration>\nStone skids underfoot. The scout raises a hand — three figures detach from the ash fog, blades already low.\n</narration>"
+  },
+  "tier3": {
+    "input": "The player unleashes the Rite of Unbinding during a boss confrontation.",
+    "output": "<narration>\nThe vial shatters. Heat tears outward in a single white line — the rim wind dies for half a breath, and the ash falls straight down.\n</narration>"
+  }
+}

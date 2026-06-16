@@ -6,7 +6,7 @@ import PlayChatChrome from './components/play/PlayChatChrome';
 import { aiBlocksFromTurn } from './utils/turnEditing.js';
 import { resolveUserDisplayName } from './utils/userDisplayName';
 import RegularTurn from './components/RegularTurn';
-import { findCharacterByName } from './components/CharacterHoverTip';
+import { getChapterName, chapterNumberFromTurn } from './utils/chapterNames';
 import SetupHub from './setup/SetupHub';
 import HomeScreen from './home/HomeScreen';
 import SetupNewRun from './setup/SetupNewRun';
@@ -36,7 +36,7 @@ import GhostButton from './components/ui/GhostButton';
 import PrimaryButton from './components/ui/PrimaryButton';
 import { Icons } from './components/ui/Icons';
 
-const API_BASE = 'http://127.0.0.1:8000';
+import { API_BASE } from './utils/apiBase';
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
 const LS_ET_WORLD_SELECTED = 'ET_WORLD_SELECTED';
 
@@ -168,9 +168,9 @@ export default function App() {
     const [playMode, setPlayMode] = useState('api');
     const [tokenEconomyPreset, setTokenEconomyPreset] = useState(() => {
         try {
-            return localStorage.getItem('ELEPHANTTAVERN_TOKEN_ECONOMY') || 'moderate';
+            return localStorage.getItem('ELEPHANTTAVERN_TOKEN_ECONOMY') || 'off';
         } catch {
-            return 'moderate';
+            return 'off';
         }
     });
     const [useInventory, setUseInventory] = useState(true);
@@ -217,16 +217,21 @@ export default function App() {
             return;
         }
         const span = Math.max(1, Number(sessionPrefs?.chapter_turns) || 20);
-        const chapter = Math.floor(turnCount / span) + 1;
+        const chapter = chapterNumberFromTurn(turnCount, span);
         const prevTurn = prevTurnForChapterRef.current;
         if (prevTurn !== null && turnCount > prevTurn) {
-            const prevChapter = Math.floor(prevTurn / span) + 1;
+            const prevChapter = chapterNumberFromTurn(prevTurn, span);
             if (chapter > prevChapter) {
-                notify(`Chapter ${chapter} begins.`, 'info', 4500);
+                const name = getChapterName(sessionPrefs?.chapter_names, chapter);
+                notify(
+                    name ? `Chapter ${chapter}: ${name}` : `Chapter ${chapter} begins.`,
+                    'info',
+                    4500,
+                );
             }
         }
         prevTurnForChapterRef.current = turnCount;
-    }, [turnCount, sessionPrefs?.chapter_turns, isSetup, notify]);
+    }, [turnCount, sessionPrefs?.chapter_turns, sessionPrefs?.chapter_names, isSetup, notify]);
 
     const loadHealth = useCallback(async () => {
         if (!initialHealthDoneRef.current) {
@@ -818,7 +823,9 @@ export default function App() {
         setRightWingOpen(true);
     };
 
-    const startEngine = (e) => performInit(e, {});
+    const startEngine = (e) => performInit(e, {
+        ...(String(startChapter || '').trim() ? { start_chapter_name: String(startChapter).trim() } : {}),
+    });
 
     const handleFirstRunImportComplete = async (payload) => {
         const { world, char_id, character, player_name: playerName } = payload;
@@ -1493,6 +1500,7 @@ export default function App() {
                                                               portraitUrlForSpeaker={portraitUrlForSpeaker}
                                                               userChar={userChar}
                                                               userCharLabel={userCharLabel}
+                                                              chapterNames={sessionPrefs?.chapter_names}
                                                               startChapter={startChapter}
                                                               characters={characters}
                                                               isLatestTurn={isLatestTurn}
@@ -1628,7 +1636,7 @@ export default function App() {
                                                 placeholder={
                                                     input.startsWith('/')
                                                         ? 'Slash command…'
-                                                        : '"dialogue" or *description*…'
+                                                        : 'Plain narration · "speech" · \'thought\' · *action*'
                                                 }
                                                 disabled={loading}
                                                 autoFocus
