@@ -1518,12 +1518,9 @@ def authoring_upsert_character(body: AuthoringCharacterBody):
         raise HTTPException(status_code=400, detail=str(e))
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
-    try:
-        from engine.studio.world_authoring import mark_studio_dirty_if_active
+    from engine.studio.world_authoring import safe_mark_studio_dirty_if_active
 
-        mark_studio_dirty_if_active(GAME_SESSION, body.world.strip().lower())
-    except Exception:
-        pass
+    safe_mark_studio_dirty_if_active(GAME_SESSION, body.world.strip().lower())
     return {"status": "saved", "world": body.world, "key": key, "name": char["name"]}
 
 
@@ -1538,12 +1535,9 @@ def authoring_merge_techniques(body: AuthoringTechniquesBody):
         n = world_authoring.merge_techniques_into_file(world_slug, parsed, replace=body.replace)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
-    try:
-        from engine.studio.world_authoring import mark_studio_dirty_if_active
+    from engine.studio.world_authoring import safe_mark_studio_dirty_if_active
 
-        mark_studio_dirty_if_active(GAME_SESSION, body.world.strip().lower())
-    except Exception:
-        pass
+    safe_mark_studio_dirty_if_active(GAME_SESSION, body.world.strip().lower())
     return {"status": "saved", "world": body.world, "count": n}
 
 

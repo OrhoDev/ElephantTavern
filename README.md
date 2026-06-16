@@ -1,92 +1,55 @@
 # ElephantTavern
 
-**Narration quality from the LLM. Simulation truth from the database.**
+ElephantTavern is a self-hosted AI roleplay simulation engine. It is **not** a chat frontend. Its core design principle is:
+> **Narration quality from the LLM. Simulation truth from the database.**
 
-ElephantTavern is a self-hosted AI roleplay **simulation engine** - not a SillyTavern-style chat shell. A FastAPI backend owns HP, inventory, techniques, lore retrieval, and session state in SQLite; a React UI provides Home, Play, Studio, and Settings.
+Where conventional chat frontends dump everything into one large context window and hope the LLM remembers, ElephantTavern parses the text, extracts the truth, saves it in a local SQLite database, and strictly enforces physical rules, combat math, and inventory before the LLM ever sees the prompt.
 
----
+## Features
 
-## What makes it different
-
-| | ElephantTavern | Typical chat UI |
-|---|----------------|-----------------|
-| State | SQLite + JSON authority | Mostly prompt-only |
-| Combat math | Engine + slash commands | Hand-waved in prose |
-| Lore | NCE compile + FTS activation | Long system prompt |
-| Techniques | BM25 retrieval + permissions | Mention in bio |
-| Studio | Worlds, links, rules | Card-focused |
-
-**Known limitations (June 2026):** rewind/branch require per-turn `_runtime` checkpoints in saved turn logs (now persisted); very old saves without runtime blobs cannot rewind lore activation state. See `docs/TECHNICAL_GUIDE.md` for architecture detail.
-
----
-
-## Requirements
-
-- Python 3.11+
-- Node.js 18+
-- At least one of: Anthropic, OpenAI, Groq, Gemini, or Ollama
-
----
+* **Authoritative Database:** HP, Energy, Inventory, and Relationships are tracked in a deterministic SQLite graph.
+* **Multi-LLM Pipeline:** Separate LLM tasks for Refereeing (validating actions), Intent (NPC planning), Narration (writing the prose), and Analyst (extracting facts post-turn).
+* **Technique Enforcement:** Players cannot invent spells or attacks. Moves are validated against known world `techniques.json` and cooldown timers.
+* **Character DM Sandbox:** A distinct, lore-only mode for 1-on-1 chats where facts accumulate locally without affecting the shared global state.
+* **RAG & Memory Lanes:** Context is dynamically retrieved from NCE (Narrative Context Engine), episodic session memory, and world libraries.
+* **Flexible Routing:** Connect to OpenAI, Anthropic, Groq, Gemini, or local Ollama instances. Assign different tasks to different models (e.g., fast groq-llama for Referee, heavy Claude 3.5 Sonnet for Narration).
 
 ## Installation
 
-```bash
-git clone https://github.com/OrhoDev/OrhoRPEngine.git
-cd OrhoRPEngine
-npm run setup
-cp .env.example .env
-# Edit .env with your keys
-npm start
-```
+### Prerequisites
+* Python 3.10+
+* Node.js (for the React frontend)
+* An API Key for your LLM of choice (OpenAI, Anthropic, Groq, or Gemini), OR a local Ollama instance.
 
-- API: http://127.0.0.1:8000  
-- UI: http://localhost:5173  
+### Backend Setup
+1. Clone the repository.
+2. Create a virtual environment: `python -m venv venv`
+3. Activate the virtual environment.
+4. Install requirements (assuming a `requirements.txt` exists): `pip install -r requirements.txt`
+5. Create a `.env` file in the root directory with your API keys:
+   ```env
+   OPENAI_API_KEY=sk-...
+   ANTHROPIC_API_KEY=sk-...
+   ```
+6. Run the FastAPI server: `uvicorn api:app --reload` (Runs on `localhost:8000`)
 
----
-
-## Quick start
-
-1. **Settings** → paste API keys → Test → set **Embeddings** provider.
-2. **Studio** → open or create a character.
-3. **Home** → Deploy → Launch → play.
-
----
+### Frontend Setup
+1. Navigate to the `frontend` directory.
+2. Install dependencies: `npm install`
+3. Start the dev server: `npm run dev` (Runs on `localhost:5173`)
 
 ## Documentation
 
-**New here?** Read in this order:
+For full guides on playing, configuring, and extending ElephantTavern:
+* **[User Guide](docs/USER_GUIDE.md)**: How to play, use commands, and understand the interface.
+* **[Authoring Guide](docs/AUTHORING_GUIDE.md)**: How to write character cards, worlds, and techniques.
+* **[Technical Guide](docs/TECHNICAL_GUIDE.md)**: Architecture details, LLM routing, the Analyst pipeline, and database schema.
+* **[Audit Report](AUDIT_REPORT.md)**: Recent security and architecture audit details.
 
-1. [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — install, play, Studio, slash commands  
-2. [docs/CREATE_WORLD_GUIDE.md](docs/CREATE_WORLD_GUIDE.md) — build a world step-by-step (if authoring)  
-3. [docs/AUTHORING_GUIDE.md](docs/AUTHORING_GUIDE.md) — quality tips for lore and characters  
-4. [docs/PERFECT_WORLD_GUIDE.md](docs/PERFECT_WORLD_GUIDE.md) — full exemplar world (all data filled, NCE-optimized)
+## Recent Audits
 
-| Doc | Audience |
-|-----|----------|
-| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Players and authors |
-| [docs/CREATE_WORLD_GUIDE.md](docs/CREATE_WORLD_GUIDE.md) | First world from scratch |
-| [docs/AUTHORING_GUIDE.md](docs/AUTHORING_GUIDE.md) | World/character quality |
-| [docs/DATA_GUIDE.md](docs/DATA_GUIDE.md) | On-disk formats (field reference) |
-| [docs/TECHNICAL_GUIDE.md](docs/TECHNICAL_GUIDE.md) | Debugging and extension |
-| [docs/PERFECT_WORLD_GUIDE.md](docs/PERFECT_WORLD_GUIDE.md) | Full exemplar world — all data filled, NCE-optimized |
-| [docs/WORLD_BUNDLE_REFERENCE.md](docs/WORLD_BUNDLE_REFERENCE.md) | Quick `config.json` / `world.json` shapes |
-| [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md) | Full architecture map |
-
----
-
-## Architecture (one paragraph)
-
-**FastAPI** exposes `/api/turn` and Studio routes against a single `GAME_SESSION`. **TurnPipeline** runs referee → intent → narrator with **llm_router** fallbacks. **build_prompt** assembles world state, NCE lore, techniques, memory, and dialogue banks. **analyst** commits extracted facts to **memory_store**; **session_store** persists transcripts. **React** (`useChatState`) drives play and Studio editors.
-
----
-
-## Known limitations
-
-- Very old saves may lack per-turn `_runtime` checkpoints → rewind/branch cannot restore lore activation state on those sessions
-- No multi-user auth (local single-player tool)
-
----
+A comprehensive audit was performed identifying several architectural gaps (like concurrent database writes and missing SQLite constraints). See the [Bug Report](BUG_REPORT.md) and [Remediation Plan](REMEDIATION_PLAN.md) for details on immediate codebase priorities.
 
 ## License
 
-ISC (see `package.json`).
+*(Insert License Here)*

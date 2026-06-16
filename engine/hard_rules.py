@@ -8,6 +8,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from engine.memory_store import get_active_rules, get_entity_name
+from engine.user_input_segments import _escape_xml_text
 
 REF_VALIDATE_SYSTEM = """You are a pre-narration referee for a roleplay engine.
 
@@ -78,7 +79,7 @@ def compose_validate_prompt(
 {instr}Does this action violate HARD RULES, world mechanics / JSON world_rules, forbidden abilities, or scene impossibility?
 Follow the referee output contract in your system prompt exactly.
 
-User Action: {user_action}"""
+User Action: {_escape_xml_text(user_action)}"""
     )
 
 

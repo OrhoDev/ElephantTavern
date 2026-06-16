@@ -45,6 +45,54 @@ def _connect() -> sqlite3.Connection:
             logger.debug(f"sqlite-vec failed to load (non-fatal): {_e}")
     return conn
 
+
+def _dedupe_entity_names(conn: sqlite3.Connection) -> None:
+    """Merge duplicate entity rows (case-insensitive name) before UNIQUE index."""
+    rows = conn.execute("SELECT id, name FROM entities ORDER BY id").fetchall()
+    seen: Dict[str, int] = {}
+    for row in rows:
+        key = str(row["name"] or "").strip().lower()
+        if not key:
+            continue
+        eid = int(row["id"])
+        if key not in seen:
+            seen[key] = eid
+            continue
+        keeper = seen[key]
+        dup = eid
+        conn.execute("UPDATE attributes SET entity_id = ? WHERE entity_id = ?", (keeper, dup))
+        conn.execute("UPDATE relations SET subject_id = ? WHERE subject_id = ?", (keeper, dup))
+        conn.execute("UPDATE relations SET object_id = ? WHERE object_id = ?", (keeper, dup))
+        conn.execute("UPDATE agendas SET entity_id = ? WHERE entity_id = ?", (keeper, dup))
+        conn.execute("UPDATE voices SET entity_id = ? WHERE entity_id = ?", (keeper, dup))
+        conn.execute(
+            "UPDATE relationship_memos SET subject_id = ? WHERE subject_id = ?",
+            (keeper, dup),
+        )
+        conn.execute(
+            "UPDATE relationship_memos SET object_id = ? WHERE object_id = ?",
+            (keeper, dup),
+        )
+        conn.execute("UPDATE scene_summaries SET location_id = ? WHERE location_id = ?", (keeper, dup))
+        conn.execute("DELETE FROM entities WHERE id = ?", (dup,))
+        logger.warning("Merged duplicate entity id=%s into id=%s (name=%r)", dup, keeper, row["name"])
+
+
+def _ensure_entities_name_unique(conn: sqlite3.Connection) -> None:
+    try:
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_entities_name ON entities(name COLLATE NOCASE)"
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        _dedupe_entity_names(conn)
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_entities_name ON entities(name COLLATE NOCASE)"
+        )
+        conn.commit()
+
+
 def ensure_schema() -> None:
     global _schema_ready
     if _schema_ready:
@@ -246,12 +294,13 @@ def ensure_schema() -> None:
         try:
             conn.execute("INSERT INTO events_fts(events_fts) VALUES ('integrity-check')")
             conn.commit()
-        except Exception:
+        except Exception as fts_err:
+            logger.warning("events_fts integrity-check failed: %s", fts_err)
             try:
                 conn.execute("INSERT INTO events_fts(events_fts, rank) VALUES ('rebuild', NULL)")
                 conn.commit()
-            except Exception:
-                pass  # best-effort
+            except Exception as rebuild_err:
+                logger.warning("events_fts rebuild failed: %s", rebuild_err)
 
         # Ensure is_milestone column exists for legacy databases
         try:
@@ -259,6 +308,8 @@ def ensure_schema() -> None:
             conn.commit()
         except sqlite3.OperationalError:
             pass  # column likely exists already
+
+        _ensure_entities_name_unique(conn)
 
         _schema_ready = True
     finally:
@@ -297,12 +348,18 @@ def create_entity(name: str, entity_type: str, is_player: bool = False) -> int:
     conn = _connect()
     try:
         ticks, _ = get_world_time()
-        cur = conn.execute(
-            "INSERT INTO entities (name, type, is_player, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-            (name, entity_type, is_player, ticks, ticks)
+        conn.execute(
+            "INSERT OR IGNORE INTO entities (name, type, is_player, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (name, entity_type, is_player, ticks, ticks),
         )
         conn.commit()
-        return cur.lastrowid
+        row = conn.execute(
+            "SELECT id FROM entities WHERE name = ? COLLATE NOCASE",
+            (name,),
+        ).fetchone()
+        if not row:
+            raise RuntimeError(f"create_entity failed for name={name!r}")
+        return int(row["id"])
     finally:
         conn.close()
 
@@ -310,28 +367,25 @@ def set_attribute(entity_id: int, key: str, value: Any, value_type: str, confide
     ensure_schema()
     conn = _connect()
     try:
-        # Find the currently active attribute to supersede
-        cur = conn.execute(
+        conn.execute("BEGIN IMMEDIATE")
+        old_attr = conn.execute(
             "SELECT id FROM attributes WHERE entity_id = ? AND key = ? AND superseded_by IS NULL",
-            (entity_id, key)
-        )
-        old_attr = cur.fetchone()
-
-        # Insert new attribute
+            (entity_id, key),
+        ).fetchone()
         cur = conn.execute(
             "INSERT INTO attributes (entity_id, key, value, value_type, confidence, source, session_id, turn_number, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (entity_id, key, str(value), value_type, confidence, source, session_id, turn_number, int(datetime.now().timestamp()))
+            (entity_id, key, str(value), value_type, confidence, source, session_id, turn_number, int(datetime.now().timestamp())),
         )
         new_id = cur.lastrowid
-        
-        # Mark previous attribute as superseded
         if old_attr:
             conn.execute(
                 "UPDATE attributes SET superseded_by = ? WHERE id = ?",
-                (new_id, old_attr['id'])
+                (new_id, old_attr["id"]),
             )
-            
         conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
@@ -339,28 +393,25 @@ def set_relation(subject_id: int, predicate: str, object_id: int, strength: floa
     ensure_schema()
     conn = _connect()
     try:
-        # Find the currently active relation to supersede
-        cur = conn.execute(
+        conn.execute("BEGIN IMMEDIATE")
+        old_rel = conn.execute(
             "SELECT id FROM relations WHERE subject_id = ? AND predicate = ? AND object_id = ? AND superseded_by IS NULL",
-            (subject_id, predicate, object_id)
-        )
-        old_rel = cur.fetchone()
-
-        # Insert new relation
+            (subject_id, predicate, object_id),
+        ).fetchone()
         cur = conn.execute(
             "INSERT INTO relations (subject_id, predicate, object_id, strength, valence, memo, source, session_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (subject_id, predicate, object_id, strength, valence, memo, source, session_id, int(datetime.now().timestamp()))
+            (subject_id, predicate, object_id, strength, valence, memo, source, session_id, int(datetime.now().timestamp())),
         )
         new_id = cur.lastrowid
-        
-        # Mark previous relation as superseded
         if old_rel:
             conn.execute(
                 "UPDATE relations SET superseded_by = ? WHERE id = ?",
-                (new_id, old_rel['id'])
+                (new_id, old_rel["id"]),
             )
-            
         conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
@@ -452,8 +503,11 @@ def get_entity_id_by_name(name: str) -> Optional[int]:
     ensure_schema()
     conn = _connect()
     try:
-        row = conn.execute("SELECT id FROM entities WHERE name = ?", (name,)).fetchone()
-        return row['id'] if row else None
+        row = conn.execute(
+            "SELECT id FROM entities WHERE name = ? COLLATE NOCASE",
+            (name,),
+        ).fetchone()
+        return row["id"] if row else None
     finally:
         conn.close()
 
@@ -464,12 +518,14 @@ def get_entity_ids_by_names(names: List[str]) -> Dict[str, int]:
     ensure_schema()
     conn = _connect()
     try:
-        placeholders = ','.join('?' for _ in names)
+        placeholders = ",".join("?" for _ in names)
+        lower_names = [str(n).lower() for n in names]
         cur = conn.execute(
-            f"SELECT id, name FROM entities WHERE name IN ({placeholders})",
-            list(names)
+            f"SELECT id, name FROM entities WHERE lower(name) IN ({placeholders})",
+            lower_names,
         )
-        return {row['name']: row['id'] for row in cur.fetchall()}
+        by_lower = {str(row["name"]).lower(): int(row["id"]) for row in cur.fetchall()}
+        return {n: by_lower[str(n).lower()] for n in names if str(n).lower() in by_lower}
     finally:
         conn.close()
 

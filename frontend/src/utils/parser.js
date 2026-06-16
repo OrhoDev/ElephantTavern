@@ -2,6 +2,7 @@ import {
     findLastMentionedCharacter,
     inferSpeakerFromAfterQuote,
     inferSpeakerFromAttribution,
+    normalizeDialogueText,
     parseSpeakerPrefix,
     sanitizeSpeakerName,
 } from './speakerNames';
@@ -87,7 +88,7 @@ export function parseNarration(raw, { characters = [] } = {}) {
                 }
                 out.push(panel);
             } else if (/^["“«][^"”»]+["”»]$/.test(tok)) {
-                const txt = tok.slice(1, -1).trim();
+                const txt = normalizeDialogueText(tok.slice(1, -1));
                 let speaker = null;
                 if (speakerPrefix && !speakerUsed && item.idx === 0) {
                     speaker = speakerPrefix;
@@ -151,7 +152,7 @@ export function parseNarration(raw, { characters = [] } = {}) {
 
         const dm = t.match(/^([A-Za-z][A-Za-zÀ-ÿ\s-]{1,30}):\s*["“«''](.+?)["”»'']$/i);
         if (dm) {
-            const txt = dm[2].trim();
+            const txt = normalizeDialogueText(dm[2]);
             const spk = sanitizeSpeakerName(dm[1].trim(), characters);
             const panel = { type: 'dialogue', text: txt, shout: txt.endsWith('!') };
             if (spk) {
@@ -164,7 +165,7 @@ export function parseNarration(raw, { characters = [] } = {}) {
 
         const soloDialogue = t.match(/^["“«''](.+?)["”»'']$/);
         if (soloDialogue) {
-            const txt = soloDialogue[1].trim();
+            const txt = normalizeDialogueText(soloDialogue[1]);
             panels.push({ type: 'dialogue', text: txt, shout: txt.endsWith('!') });
             return;
         }

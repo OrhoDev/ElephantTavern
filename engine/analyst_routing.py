@@ -1,22 +1,18 @@
-"""Shared analyst/classifier LLM routing helpers."""
+"""Shared analyst LLM routing helpers."""
 
 from __future__ import annotations
 
-from typing import Any, Callable, Optional
+from typing import Any, Callable
 
 
-def make_analyst_ask_fns(routing_cfg: Any) -> tuple[Callable, Callable]:
+def make_analyst_ask_fns(routing_cfg: Any) -> Callable:
     from engine.llm_router import ask_sync as _llm_ask_sync
 
     def analyst_fn(prompt, system="", **kw):
         content, _, _, _ = _llm_ask_sync("analyst", prompt, system, routing_config=routing_cfg, **kw)
         return content, 0, 0, ""
 
-    def classifier_fn(prompt, system="", **kw):
-        content, _, _, _ = _llm_ask_sync("classifier", prompt, system, routing_config=routing_cfg, **kw)
-        return content, 0, 0, ""
-
-    return analyst_fn, classifier_fn
+    return analyst_fn
 
 
 def apply_classification_to_diagnostics(diagnostics: dict, analyst_out: dict) -> None:

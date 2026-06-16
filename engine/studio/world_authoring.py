@@ -1,4 +1,5 @@
 import json
+import logging
 import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -9,6 +10,8 @@ from engine.studio.media_manager import (
     load_music_metadata_file,
     world_cover_api_url,
 )
+
+logger = logging.getLogger(__name__)
 STANDALONE_SLUG = "standalone"
 
 
@@ -81,6 +84,18 @@ def mark_studio_dirty_if_active(game_session: Dict[str, Any], world_id: str) -> 
         return
     if str(getattr(sm, "world_name", "")).strip().lower() == str(world_id).strip().lower():
         game_session["studio_dirty"] = True
+
+
+def safe_mark_studio_dirty_if_active(game_session: Dict[str, Any], world_id: str) -> None:
+    """Mark studio dirty without failing the caller if sync signaling breaks."""
+    try:
+        mark_studio_dirty_if_active(game_session, world_id)
+    except Exception as ex:
+        logger.debug(
+            "Studio dirty signal failed for world %r: %s",
+            world_id,
+            ex,
+        )
 
 def reload_game_session_state_from_disk(game_session: Dict[str, Any]) -> None:
     ctx = game_session.get("context")

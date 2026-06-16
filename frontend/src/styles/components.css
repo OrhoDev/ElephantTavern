@@ -552,6 +552,42 @@
       border: 1px solid var(--border);
   }
 
+  /* Stage background: frosted glass on play chrome */
+  .app-shell--play[data-play-bg='true'] {
+      --play-glass-bg: rgba(20, 20, 22, 0.58);
+      --play-glass-border: rgba(255, 255, 255, 0.14);
+      --play-glass-blur: blur(10px) saturate(115%);
+      --play-glass-bg-soft: rgba(20, 20, 22, 0.42);
+  }
+
+  .app-shell--play[data-play-bg='true'] .glass:not(.play-tab-strip),
+  .app-shell--play[data-play-bg='true'] .hud,
+  .app-shell--play[data-play-bg='true'] .right-panel {
+      background: var(--play-glass-bg);
+      border-color: var(--play-glass-border);
+      backdrop-filter: var(--play-glass-blur);
+      -webkit-backdrop-filter: var(--play-glass-blur);
+  }
+
+  .app-shell--play[data-play-bg='true'] .play-drawer .char-card,
+  .app-shell--play[data-play-bg='true'] .play-drawer .wing-lore-detail,
+  .app-shell--play[data-play-bg='true'] .play-drawer .wing-chrono-cell,
+  .app-shell--play[data-play-bg='true'] .play-drawer .wing-lore-list--atlas,
+  .app-shell--play[data-play-bg='true'] .play-drawer .wing-search,
+  .app-shell--play[data-play-bg='true'] .play-drawer .wing-inv-chip,
+  .app-shell--play[data-play-bg='true'] .play-drawer .et-row,
+  .app-shell--play[data-play-bg='true'] .play-drawer .wing-triple-feed {
+      background: var(--play-glass-bg-soft);
+      border-color: var(--play-glass-border);
+      backdrop-filter: var(--play-glass-blur);
+      -webkit-backdrop-filter: var(--play-glass-blur);
+  }
+
+  .app-shell--play[data-play-bg='true'] .play-drawer .wing-lore-item:hover,
+  .app-shell--play[data-play-bg='true'] .play-drawer .wing-lore-item.active {
+      background: rgba(255, 255, 255, 0.08);
+  }
+
   .app-shell--play .specular-edge {
       border-top: 1px solid var(--border);
       border-left: 1px solid var(--border);
@@ -2547,11 +2583,15 @@
       color: var(--term-fg, var(--text));
   }
 
-  .et-ms-assign-hint {
-      margin: 0 0 0.25rem;
+  .et-ms-task-guide {
+      margin: 0 0 0.65rem;
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+      line-height: 1.55;
+  }
+
+  .et-ms-select option {
       font-size: 0.82rem;
-      color: var(--text-muted);
-      line-height: 1.45;
   }
 
   .et-ms-table-header {
@@ -2641,6 +2681,32 @@
       flex-direction: column;
       gap: 0.3rem;
       min-width: 0;
+  }
+
+  .et-ms-provider-select,
+  .et-ms-model-select {
+      min-width: 0;
+      width: 100%;
+  }
+
+  .et-ms-provider-select .et-studio-input,
+  .et-ms-model-select .et-studio-input {
+      padding: 0.45rem 0.55rem;
+      font-size: 0.88rem;
+      min-height: unset;
+  }
+
+  .et-ms-model-select .et-combobox__value {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+  }
+
+  .et-ms-model-caption {
+      margin: 0;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      line-height: 1.35;
+      padding: 0 0.1rem;
   }
 
   .et-ms-select--model {

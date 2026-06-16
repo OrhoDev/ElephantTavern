@@ -1,192 +1,85 @@
-﻿# ElephantTavern - World & Character Authoring Guide
+# ElephantTavern — Authoring Guide
 
-Practical guide for shipping high-quality worlds and characters. Extends `DATA_GUIDE.md` with discipline and examples.
-
-**New world from zero?** Start with [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md) (step-by-step layout, linking, deploy).
+This guide covers how to create characters, worlds, techniques, and configure the NCE (Narrative Context Engine) to run your own custom scenarios.
 
 ---
 
-## 1. Design philosophy
+## 1. Character Authoring
 
-**Data is law; the LLM is the camera.**
+Characters are defined in `worlds/<world_id>/characters.json` (or standalone in `worlds/standalone/characters.json`).
 
-Write for two readers:
-1. **Engine** - IDs, links, typed fields, retrievable technique text.
-2. **Model** - short, concrete, testable sentences.
+### Standard Fields
+* **`name`**: Display name.
+* **`appearance`**: Physical description.
+* **`personality` / `psychology_and_rp`**: Internal motivations and mental state.
+* **`speech_style`**: Instructions on how the character speaks (e.g., "Terse, uses slang, rarely uses contractions").
+* **`goals`**: List of current objectives.
+* **`enemies`**: List of character names they are hostile toward.
+* **`inventory`**: List of items. *Crucial for the "Gear Lock" rule — the narrator will only use items listed here.*
 
-### Token discipline (summary)
+### Dialogue Examples
+Use `mes_example`, `example_dialogue`, or `dialogue_templates` to provide speaking samples. The narrator prompt builds a `<voice_reference>` block using these examples. 
+* **Important:** These are style guides, not scripts. The LLM is instructed *never* to copy these lines verbatim into the simulation.
+* **Placeholders:** You can use `{user}` and `{character}` (or `{{user}}`/`{{char}}`) in your templates. These are automatically expanded at prompt-build time.
 
-| Field type | Relative cost | Trim order (Aggressive economy) |
-|------------|---------------|--------------------------------|
-| Lore / NCE chunks | High | NCE budget cap first |
-| Character psychology | Medium | Prune to bullets |
-| Technique descriptions | Medium | BM25 needs keywords - don't over-trim |
-| Inventory / appearance | Low-Med | Gear lock - keep accurate |
-| Relationships | Low | Stance one-liners |
-
----
-
-## 2. Characters - complete guide
-
-### Core fields
-| Field | Purpose | Authoring tip |
-|-------|---------|---------------|
-| `name` | Identity | Match roster slug style |
-| `appearance` | Gear lock | List visible carried gear only |
-| `psychology_and_rp` | Intent/narrator | Motives, not plot summary (`personality` is the short form) |
-| `speech_style` | Dialogue | Diction, length, verbal tics |
-| `combat_behavior` | NPC intent pass | When they escalate, retreat |
-| `base_techniques` | Lane M permissions | Library technique IDs |
-| `inventory` | Runtime + prompts | Library item IDs |
-| `relationships` | Social map | `name`, `stance`, `detail` |
-
-### PC vs NPC
-- **Personas** (`type: "persona"`): player shell in library; mind fields only on standalone save. Per-world mechanics in `worlds/<w>/characters/<persona_id>.json` patch. One persona slot per world.
-- **NPCs / cast characters**: link library cards into worlds; world context saves mechanical deltas as `_patch` (or full override).
-- PCs at play: persona id + optional borrow mechanics from a cast shell.
-
-### Worked example - combat NPC
+### State & Mechanics
+The `state` object controls dynamic mechanics:
 ```json
-{
-  "name": "Maki Zenin",
-  "speech_style": "Blunt, minimal words. No pleasantries.",
-  "combat_behavior": "Closes distance immediately; prioritizes disarm.",
-  "base_techniques": ["cursed_tool_mastery"],
-  "appearance": "Athletic build; glasses; no cursed energy aura."
+"state": {
+    "stats": {
+        "hp": 100,
+        "max_hp": 100,
+        "energy": 50,
+        "max_energy": 50
+    },
+    "conditions": [],
+    "status_effects": {},
+    "unlocked_techniques": []
 }
 ```
 
-### Worked example - social NPC
-Emphasize `psychology_and_rp` + `speech_style`; leave `combat_behavior` as de-escalation.
-
 ---
 
-## 3. Worlds - complete guide
+## 2. World Authoring
 
-### config.json highlights
-- `system_directive` - simulation contract (what the world is *about*).
-- `narrator_style` - genre voice.
-- `system_math` - `health_stat`, `energy_stat`, tiers, costs.
-- `mechanics` / `lore` - gate techniques vs schema fields.
-- `nce` - compile settings; tune `decay_rate`, `max_token_budget`.
+Worlds are configured inside the `worlds/<world_id>/` directory. A bundle consists of:
 
-### world.json lore
-Use section keys the NCE compiler indexes. Put **keywords** in headings or first lines for activation.
+### `config.json`
+Defines the simulation rules, UI elements, and terminology.
+* `system_directive`: Core instructions (e.g., "You are a dark fantasy simulation...").
+* `narrator_style`: Directives for prose style.
+* `system_math`: Defines the resource labels (e.g., "HP", "Mana") and max values.
+* `nce`: Configures the Narrative Context Engine's token budget and decay rate.
 
-### Hard rules vs lore
-- **Hard rules:** always-on constraints (referee).
-- **Lore:** setting truth (NCE + baseline `[1]` block).
+### `world.json`
+Contains the structural setting rules. The LLM receives this block verbatim under `[1] STATIC WORLD STATE`.
+Keep it concise to preserve context budget.
 
-**Decision tree:** If breaking it should **block** narration → hard rule. If it's background the model should know → lore.
-
-### Linking
+### `techniques.json`
+Defines the allowed abilities within the world.
 ```json
-"techniques": ["id_from_library"],
-"items": ["item_id"],
-"tracks": ["mixkit-driving-ambition-32"]
+{
+  "Fireball": "A tier 2 blast of fire. Costs 10 Mana. Cooldown: 1 turn."
+}
 ```
+* **Enforcement:** If a player tries to use a technique not listed here or not in their unlocked list, the action is blocked by the engine ("ACCESS DENIED").
 
 ---
 
-## 4. Techniques - complete guide
+## 3. Character DM Sandbox
 
-Structure: **ROOT** + mechanism + limitation.
-
-- IDs: **kebab-case** (`blood-manipulation`), stable forever.
-- Description: include words players will type ("domain expansion", "cursed energy").
-- Costs/cooldowns in world `system_math` or technique patch.
-
-**Anti-patterns:** vague "powerful attack"; essay-length desc; wrong ID in character grant.
+When opening a character in "DM Chat" from the Studio, ElephantTavern creates a throwaway world called `dm_<id>`.
+* **Forking:** The character's lore fields are copied, but `base_techniques`, `unlocked_techniques`, `cooldowns`, and `status_effects` are stripped.
+* **Lore Accumulation:** The Analyst runs on DM chats, but facts are written to the sandbox's `world.json` (as `t1_lore_0`, etc.), *not* the global database.
+* **No Combat:** Hard rules and combat mechanics are disabled in DM mode.
 
 ---
 
-## 5. Items
+## 4. Prompt Engineering for the Engine
 
-- `description` - one sentence for AI hint.
-- `prompt_blurb` - even shorter trigger phrase (runtime field; `ai_hint` accepted as alias on import only).
-- Stackable vs unique affects inventory commands.
+ElephantTavern uses a highly structured prompt to prevent LLM hallucinations. When writing character or world definitions, keep these Engine Rules in mind:
 
----
-
-## 6. Hard rules
-
-Keep each rule one enforceable sentence. Example (good): "Characters cannot fly without a technique that explicitly grants flight."
-
-Example (bad): "The world is realistic." (not enforceable)
-
----
-
-## 7. Token discipline deep dive
-
-**Default play** uses relaxed engine budgets (`TokenBudgetConfig` + NCE defaults). Dollar cost per turn on Sonnet/Groq paid tiers is usually cents or less — tight caps exist mainly for **free-tier rate limits** (Groq ~6k TPM).
-
-Use Deploy **Token budget preset** when needed:
-
-| Preset | When |
-|--------|------|
-| **Off** | Normal play on paid or local models (default) |
-| **Moderate** | Lighter prompts; good for hobby API keys |
-| **Aggressive** | Groq free tier — minimizes calls and context per turn |
-
-**Structured lore beats prose dumps.** Sections in `world.json`, `world_lore.json` keys, and Architect output retrieve reliably; a 40k-word wiki in one `setting` field does not.
-
-Test prompt size: play one turn → Diagnostics → prompt block char counts.
-
-Optimization checklist (only if prompts are too large or lore is missing):
-1. Structure lore into topical sections + entity triggers (Architect helps).
-2. Remove duplicate lore in character cards.
-3. Enable **Moderate** or **Aggressive** preset if you hit Groq TPM/RPM limits.
-4. Lower NCE `max_token_budget` only as a last resort when prompts bloat.
-5. Prune unused techniques from world link list.
-
----
-
-## 8. Testing and playtesting
-
-### First-turn checklist
-- [ ] Scene loads with correct roster
-- [ ] Techniques appear when mentioned (Lane M)
-- [ ] HP/inventory match JSON
-- [ ] NCE injects expected lore keyword
-
-### Common failures
-| Symptom | Fix |
-|---------|-----|
-| NPC uses wrong gear | Add to appearance/inventory |
-| Technique never cited | Improve description keywords |
-| Lore missing | Recompile NCE; check activation |
-| Referee blocks everything | Rules too broad |
-
----
-
-## 9. Anti-patterns catalog
-
-From DATA_GUIDE:
-- **Wiki character** - full plot in every field.
-- **Duplicate technique text** on character + library.
-- **Wrong link ID** - silent missing technique.
-- **Lore in hard rules** - token waste + false blocks.
-- **Forbidden gear in appearance** - narrator gear-lock confusion.
-
----
-
-## 10. Reference tables
-
-### Field → prompt injection
-| Field | When `lore: true` | When mechanics on |
-|-------|-------------------|-------------------|
-| `world_fields` / schema | Narrator block | - |
-| Techniques | Lane M | Permission gated |
-| NCE chunks | `[1]` / immediate | - |
-| Relationships | Social map | - |
-
-### Slash command × world feature
-| Command | Needs library item | Needs character in scene |
-|---------|-------------------|--------------------------|
-| `/give` | Yes | Yes (target) |
-| `/damage` | No | Yes |
-| `/spawn` | No | Roster entry |
-
----
-
-*Storage layout and migration: see `DATA_GUIDE.md` §2. Engine behavior: `TECHNICAL_GUIDE.md`.*
+1. **Gear Lock**: Do not write character descriptions holding items unless they are in the `inventory` array. The LLM is strictly told to only use allowed items.
+2. **Defeated State**: If an NPC reaches `hp: 0`, they are marked "Incapacitated". The LLM is instructed: "DOWN - must NOT speak or take voluntary actions."
+3. **Kinetic Prose**: ElephantTavern's default style constraint explicitly forbids comic-book sound effects (like `*CRASH*`) and SI units. Write physical descriptions sensually rather than statistically.
+4. **Social Map**: Hostile NPC relations are injected. Small-talk will not work on enemies. Write `enemies` lists carefully.

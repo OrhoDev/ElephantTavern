@@ -35,6 +35,7 @@ import Studio from './studio/Studio';
 import GhostButton from './components/ui/GhostButton';
 import PrimaryButton from './components/ui/PrimaryButton';
 import { Icons } from './components/ui/Icons';
+import { findCharacterByName } from './components/CharacterHoverTip';
 
 import { API_BASE } from './utils/apiBase';
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
@@ -1289,6 +1290,7 @@ export default function App() {
             data-ambient={shellAmbient}
             data-rp-open={rightWingOpen ? 'true' : 'false'}
             data-view-mode={viewMode}
+            data-play-bg={playBackgroundDataUrl ? 'true' : 'false'}
         >
             {/* Ambient image only on chat; Studio/Settings use their own surfaces */}
             {playBackgroundDataUrl &&

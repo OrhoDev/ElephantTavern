@@ -1,7 +1,6 @@
 ﻿import json
 import re
 import uuid
-from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 import yaml
@@ -164,11 +163,20 @@ def resolve_token_economy(config: dict, init_preset: Optional[str] = None) -> di
     return merged
 
 
-@lru_cache(maxsize=1)
+_PROMPT_LIBRARY_CACHE: tuple[Optional[dict], float] = (None, 0.0)
+
+
 def _load_prompt_library():
+    global _PROMPT_LIBRARY_CACHE
     lib_path = Path(__file__).parent.parent / "prompts" / "library.yaml"
+    mtime = lib_path.stat().st_mtime
+    cached, cached_mtime = _PROMPT_LIBRARY_CACHE
+    if cached is not None and cached_mtime == mtime:
+        return cached
     with open(lib_path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        data = yaml.safe_load(f)
+    _PROMPT_LIBRARY_CACHE = (data, mtime)
+    return data
 
 
 def _output_contract_narration() -> str:
@@ -323,6 +331,7 @@ def create_context(
     token_economy_preset: Optional[str] = None,
     rp_style: str = "balanced",
     use_inventory: Optional[bool] = None,
+    memory_isolated: bool = False,
 ):
     system = SYSTEM_PROMPTS.get(mode, SYSTEM_PROMPTS.get("api"))
     
@@ -376,6 +385,7 @@ def create_context(
         "rp_style": rp_style,
         "use_inventory": bool(use_inventory),
         "global_inventory": list(global_inv_seed),
+        "memory_isolated": bool(memory_isolated),
         "chrono": {
             "enabled": bool(chrono_cfg.get("enabled", True)),
             "minutes_per_turn": int(chrono_cfg.get("minutes_per_turn", 5)),
@@ -1339,9 +1349,9 @@ def _build_turn_retrieval_plan(context: dict, user_input: str, npc_decisions: st
     }
 
 
-# Categories suppressed from the deterministic state block because they are
+# Attribute categories suppressed from the deterministic state block because they are
 # already rendered elsewhere (character profile block) or are noisy shim data.
-_SUPPRESSED_ATTR_PREFIXES = frozenset({"profile", "legacy", "world", "procedural_rule"})
+_SUPPRESSED_ATTR_CATEGORIES = frozenset({"profile", "legacy", "world", "procedural_rule"})
 
 
 def _build_deterministic_state_block(context) -> str:
@@ -1376,7 +1386,7 @@ def _build_deterministic_state_block(context) -> str:
         categories: dict[str, dict[str, object]] = {}
         for key, val in attrs.items():
             prefix = key.split(".", 1)[0] if "." in key else "misc"
-            if prefix in _SUPPRESSED_ATTR_PREFIXES:
+            if prefix in _SUPPRESSED_ATTR_CATEGORIES:
                 continue
             short_key = key.split(".", 1)[1] if "." in key else key
             categories.setdefault(prefix, {})[short_key] = val
@@ -1467,6 +1477,18 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             )
             if waterfall.technique_budget > 0:
                 tech_cap_i = min(tech_cap_i or waterfall.technique_budget, waterfall.technique_budget)
+                wf_rag = int(waterfall.technique_budget)
+                existing_rag = te.get("rag_max_chars")
+                if existing_rag is None or int(existing_rag) > wf_rag:
+                    te["rag_max_chars"] = wf_rag
+            if waterfall.memory_budget > 0:
+                wf_mem = int(waterfall.memory_budget)
+                te["memory_context_max_chars"] = wf_mem
+                wf_tok = max(1, wf_mem // 4)
+                existing_tok = te.get("memory_context_max_tokens")
+                if existing_tok is None or int(existing_tok) > wf_tok:
+                    te["memory_context_max_tokens"] = wf_tok
+            context["token_economy"] = te
         except Exception as ex:
             waterfall = None
             context["_waterfall_error"] = str(ex)
@@ -1688,6 +1710,10 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         memory_block = "<memory_context>\n[EPISODIC]\n" + "\n".join(_epi_lines) + "\n</memory_context>\n"
     else:
         memory_block = ""
+
+    _mem_char_cap = te.get("memory_context_max_chars")
+    if _mem_char_cap is not None and (memory_block or "").strip():
+        memory_block = _clamp_plain_text(memory_block, int(_mem_char_cap))
 
     mech_proc_extra = ""
     mem_dbg = {"mode": "bm25", "session_id": _mem_session, "bm25_hits": len(_mem_hits)}

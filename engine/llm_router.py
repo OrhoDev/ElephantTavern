@@ -312,6 +312,17 @@ async def _call_provider_stream(assignment, prompt, system, **kwargs):
     if provider == "gemini":
         from engine.engine_gemini import ask_stream as _ask_stream
         return _ask_stream(prompt, system, **call_kwargs)
+    if provider == "openai":
+        try:
+            from engine.engine_openai import ask_stream as _ask_stream
+            return _ask_stream(prompt, system, **call_kwargs)
+        except (ImportError, AttributeError):
+            async def _openai_sync_stream():
+                from engine.engine_openai import ask as _ask_sync
+                content, _, _, _ = _ask_sync(prompt, system, **call_kwargs)
+                if content:
+                    yield content
+            return _openai_sync_stream()
 
     # Fallback to sync wrapper
     async def _fallback_stream():

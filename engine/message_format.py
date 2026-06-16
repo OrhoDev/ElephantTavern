@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from engine.user_input_segments import (
+    _escape_xml_text,
     format_segments_for_prompt,
     parse_user_input_segments,
     segments_have_markup,
@@ -31,4 +32,4 @@ def format_user_action_for_prompt(speaker: str, raw: str) -> str:
     segments = parse_user_input_segments(body)
     if segments_have_markup(segments, body):
         return format_segments_for_prompt(who, segments)
-    return f"{who}: {body}"
+    return f"{who}: {_escape_xml_text(body)}"

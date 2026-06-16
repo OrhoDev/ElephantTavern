@@ -1,6 +1,14 @@
 ﻿import { useCallback, useEffect, useState } from 'react';
+import CustomSelect from './ui/CustomSelect';
 import GhostButton from './ui/GhostButton';
 import PrimaryButton from './ui/PrimaryButton';
+import {
+    TASK_GUIDE,
+    modelOptionHint,
+    modelOptionTitle,
+    providerOptions,
+    taskGuide,
+} from '../utils/modelGuide';
 
 const PRICE_PER_1K = {
     'anthropic:claude-sonnet-4-6':           [0.003,  0.015],
@@ -34,16 +42,9 @@ const TASK_TOKENS = {
     embedder:   { input: 0,    output: 0   },
 };
 
-const TASK_LABELS = {
-    narrator:   'Narrator',
-    intent:     'Intent (NPC)',
-    referee:    'Referee',
-    classifier: 'Classifier',
-    analyst:    'Analyst',
-    summarizer: 'Summarizer',
-    architect:  'Architect',
-    embedder:   'Embedder',
-};
+const TASK_LABELS = Object.fromEntries(
+    Object.entries(TASK_GUIDE).map(([k, v]) => [k, v.label]),
+);
 
 const ALLOWED_PROVIDERS = ['ollama', 'groq', 'anthropic', 'openai', 'gemini'];
 const CUSTOM_MODEL_VALUE = '__custom__';
@@ -154,52 +155,66 @@ function fmt$(n) {
     return `$${n.toFixed(3)}`;
 }
 
+function TaskGuidePanel({ task }) {
+    const g = taskGuide(task);
+    if (!g) return null;
+    return (
+        <p className="et-ms-task-guide">{g.user}</p>
+    );
+}
+
 function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
     const provider = String(a.provider || 'ollama');
     const presets = PROVIDER_MODELS[provider] || [];
     const model = String(a.model || '');
     const isCustomModel = model !== '' && !presets.includes(model);
     const modelSelectValue = isCustomModel ? CUSTOM_MODEL_VALUE : (model || defaultModelForProvider(provider));
+    const modelOptions = [
+        ...presets.map((m) => ({
+            value: m,
+            label: m,
+            hint: modelOptionHint(m),
+        })),
+        { value: CUSTOM_MODEL_VALUE, label: 'Custom model…', hint: 'Exact id from provider docs' },
+    ];
+    const selectedModelHint = model && model !== CUSTOM_MODEL_VALUE && !isCustomModel
+        ? modelOptionHint(model)
+        : '';
 
     return (
         <div className="et-ms-assign-row">
             <span className="et-ms-assign-rank">{idx === 0 ? 'Primary' : `Fallback ${idx}`}</span>
-            <select
-                className="et-ms-select"
+            <CustomSelect
+                className="et-ms-provider-select"
                 value={provider}
-                onChange={(e) => {
-                    const nextProvider = e.target.value;
+                onChange={(nextProvider) => {
                     onChange({
                         ...a,
                         provider: nextProvider,
                         model: defaultModelForProvider(nextProvider),
                     });
                 }}
-            >
-                <option value="ollama">Ollama (local)</option>
-                <option value="groq">Groq</option>
-                <option value="anthropic">Anthropic</option>
-                <option value="openai">OpenAI</option>
-                <option value="gemini">Google AI Studio</option>
-            </select>
+                options={providerOptions()}
+            />
             <div className="et-ms-model-cell">
-                <select
-                    className="et-ms-select et-ms-select--model"
+                <CustomSelect
+                    className="et-ms-model-select"
                     value={modelSelectValue}
-                    onChange={(e) => {
-                        const next = e.target.value;
+                    upwards
+                    onChange={(next) => {
                         if (next === CUSTOM_MODEL_VALUE) {
                             onChange({ ...a, model: '' });
                             return;
                         }
                         onChange({ ...a, model: next });
                     }}
-                >
-                    {presets.map((m) => (
-                        <option key={m} value={m}>{m}</option>
-                    ))}
-                    <option value={CUSTOM_MODEL_VALUE}>Custom model…</option>
-                </select>
+                    options={modelOptions}
+                />
+                {selectedModelHint ? (
+                    <p className="et-ms-model-caption" title={modelOptionTitle(model)}>
+                        {selectedModelHint}
+                    </p>
+                ) : null}
                 {(modelSelectValue === CUSTOM_MODEL_VALUE || !model) ? (
                     <input
                         className="et-ms-input et-ms-input--model"
@@ -591,7 +606,9 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) 
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
             >
-                <span className="et-ms-task-label">{TASK_LABELS[task] || task}</span>
+                <span className="et-ms-task-label" title={taskGuide(task)?.user || undefined}>
+                    {TASK_LABELS[task] || task}
+                </span>
                 <span className="et-ms-task-model">
                     {primary.model || '-'}
                     <span
@@ -615,6 +632,7 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) 
 
             {expanded && (
                 <div className="et-ms-task-editor">
+                    <TaskGuidePanel task={task} />
                     {assignments.map((a, i) => (
                         <AssignmentRow
                             key={i}

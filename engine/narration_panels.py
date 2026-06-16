@@ -13,8 +13,21 @@ from typing import Any, Dict, List, Optional
 _ATTR_VERB = (
     r"(?:says|said|shouts|shouted|barks|barked|murmurs|murmured|whispers|whispered|"
     r"calls|called|asks|asked|replies|replied|snaps|snapped|growls|growled|"
-    r"demands|demanded|mutters|muttered|breathes|breathed)"
+    r"demands|demanded|mutters|muttered|breathes|breathed|commands|commanded|"
+    r"adds|added|continues|continued|offers|offered|warns|warned|notes|noted|"
+    r"tells|told|states|stated)"
 )
+
+
+def _normalize_dialogue_text(text: str) -> str:
+    t = str(text or "").strip()
+    if not t:
+        return t
+    if t.endswith(","):
+        t = t[:-1].rstrip()
+    if t and not re.search(r"[.!?…]$", t):
+        t = f"{t}."
+    return t
 _MULTI_NAME_ATTR_RE = re.compile(
     rf"([A-Z][a-zA-ZÀ-ÿ'-]+(?:\s+[A-Z][a-zA-ZÀ-ÿ'-]+)+)\s+{_ATTR_VERB}\b[^\"']*$",
     re.IGNORECASE,
@@ -189,7 +202,7 @@ def _parse_mixed_line(
                 last_mentioned = speaker
             out.append(panel)
         elif re.fullmatch(r'["“«][^"”»]+["”»]', tok):
-            txt = tok[1:-1].strip()
+            txt = _normalize_dialogue_text(tok[1:-1])
             speaker = None
             if speaker_prefix and not speaker_used and item.start() == 0:
                 speaker = speaker_prefix
@@ -238,7 +251,7 @@ def narration_to_panels(raw: str) -> List[Dict[str, Any]]:
         dm = _LINE_DIALOGUE_RE.match(t)
         if dm:
             spk = _sanitize_speaker(dm.group(1).strip())
-            panel = {"type": "dialogue", "text": dm.group(2).strip()}
+            panel = {"type": "dialogue", "text": _normalize_dialogue_text(dm.group(2))}
             if spk:
                 panel["speaker"] = spk
                 last_mentioned = spk
@@ -247,7 +260,7 @@ def narration_to_panels(raw: str) -> List[Dict[str, Any]]:
 
         solo = _SOLO_DIALOGUE_RE.match(t)
         if solo:
-            panels.append({"type": "dialogue", "text": solo.group(1).strip()})
+            panels.append({"type": "dialogue", "text": _normalize_dialogue_text(solo.group(1))})
             continue
 
         for chunk in _sentence_chunks(t):

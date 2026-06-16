@@ -1,7 +1,6 @@
 import json
 import re
 from typing import Any, Callable, Dict, List, Tuple, Union, Literal, Optional
-from concurrent.futures import ThreadPoolExecutor
 from pydantic import BaseModel, Field, ValidationError
 from engine.analyst_attributes import (
     MAX_ATTRIBUTE_CHANGES_PER_TURN,
@@ -338,7 +337,7 @@ def run_extractor(
             keys = list(attrs.keys())
             if keys:
                 schema_info += f"- {ent} existing keys: {', '.join(keys)}\n"
-    except:
+    except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
         schema_info = "No existing schema keys provided."
 
     roster_line = ""
@@ -409,46 +408,65 @@ Return JSON object with a single key "changes":
     return parsed
 
 def run_validator(extraction: Dict[str, Any], current_db_state: Dict[str, Any], ask_fn: Callable) -> str:
-    """Returns 'clean', 'contradiction', or 'ambiguous'"""
-    ext_type = extraction.get("type", "attribute")
-    if ext_type == "relation":
-        if not extraction.get("subject") or not extraction.get("predicate") or not extraction.get("object"):
-            return 'ambiguous'
-        return 'clean'  # Relations are generally clean if properly formatted
-        
-    entity = extraction.get("entity")
-    attribute = extraction.get("attribute")
-    new_val = extraction.get("new_value")
-    
-    if not entity or not attribute:
-        return 'ambiguous'
-        
-    system = "You are a transition logic validator. Your job is to distinguish between a LOGICAL UPDATE and a FACTUAL CONTRADICTION."
-    prompt = f"""Evaluate if this extraction represents a valid transition from the current state.
+    """Validate a single extraction. Prefer run_bulk_validator when validating multiple items."""
+    results = run_bulk_validator([(0, extraction)], current_db_state, ask_fn)
+    return results.get(0, "ambiguous")
 
-Extraction: {json.dumps(extraction)}
-Current Ground Truth: {json.dumps(current_db_state)}
 
-Rules for CLEAN (Valid Transition):
-1. Narrative Flow: The message describes an action that causes the change (e.g., "picks up key", "walks to room", "is hit by blade").
-2. State Evolution: Changing a value from NULL/False to True (acquisition) or True to False (loss) is a normal transition, NOT a contradiction, as long as the action is described.
-3. Logical Consequence: "Taking damage" naturally reduces HP.
-4. Redundancy: If the extraction matches the ground truth, it is CLEAN.
+def run_bulk_validator(
+    indexed_extractions: List[tuple[int, Dict[str, Any]]],
+    current_db_state: Dict[str, Any],
+    ask_fn: Callable,
+) -> Dict[int, str]:
+    """Validate many extractions in one LLM call. Returns {index: status}."""
+    if not indexed_extractions:
+        return {}
 
-Rules for CONTRADICTION (Impossible State):
-1. Physical Impossibility: A character is in two places at once.
-2. Missing Requirement: A character uses a specific unique item they definitely do not have and didn't just acquire in this message.
-3. Hard Fact Denial: The message flatly denies a hard DB fact without any narrative reason (e.g., saying someone is dead when the DB says they are healthy and no attack occurred).
-4. No Hallucinations: Do not 'invent' missing steps to force a match. If a door is locked in DB and the message says it's open without anyone unlocking it, that is a CONTRADICTION.
+    payload = [{"id": idx, "extraction": ext} for idx, ext in indexed_extractions]
+    system = "You are a transition logic validator. Return ONLY valid JSON."
+    prompt = f"""Evaluate each extraction against the narrative and ground truth.
 
-Return JSON ONLY: {{"status": "clean|contradiction|ambiguous", "reason": "brief explanation"}}"""
+Ground Truth: {json.dumps(current_db_state)}
 
-    response, _, _, _ = ask_fn(prompt, system, temperature=0.1, max_tokens=100)
+Extractions (use each object's "id" as the index in your response):
+{json.dumps(payload, indent=2)}
+
+Rules for CLEAN (valid transition):
+1. Narrative describes an action that causes the change (pick up, move, damage, social shift).
+2. NULL/False → True (acquisition) or True → False (loss) when the message supports it.
+3. Redundant match with ground truth is CLEAN.
+
+Rules for CONTRADICTION:
+1. Physical impossibility (two places at once).
+2. Uses a unique item not possessed and not acquired this turn.
+3. Denies a hard DB fact without narrative cause.
+
+Rules for RELATION extractions: subject, predicate, and object must be supported by the message.
+
+Return JSON ONLY:
+{{"validations": [{{"id": 0, "status": "clean|contradiction|ambiguous", "reason": "brief"}}]}}
+"""
+
+    max_tokens = min(768, 96 + 48 * len(indexed_extractions))
+    response, _, _, _ = ask_fn(prompt, system, temperature=0.1, max_tokens=max_tokens)
     try:
         data = json.loads(_clean_json(response))
-        return data.get("status", "ambiguous").lower()
-    except json.JSONDecodeError:
-        return "ambiguous"
+        raw_list = data.get("validations") or data.get("results") or []
+        out: Dict[int, str] = {}
+        for item in raw_list:
+            if not isinstance(item, dict):
+                continue
+            idx = item.get("id")
+            if idx is None:
+                continue
+            status = str(item.get("status") or "ambiguous").strip().lower()
+            if status not in {"clean", "contradiction", "ambiguous"}:
+                status = "ambiguous"
+            out[int(idx)] = status
+        return out
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return {idx: "ambiguous" for idx, _ in indexed_extractions}
+
 
 def _build_dm_firewall(context: Dict[str, Any]) -> Optional[set]:
     """
@@ -516,8 +534,10 @@ def execute_analyst_pipeline(
     intent_plan: str = "",
     turn_events: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """Run classifier → extract → validate → commit. persist_changes=False skips DB writes."""
+    """Run extract → validate → commit. persist_changes=False skips DB writes."""
     from engine.memory_store import resolve_memory_event_id
+
+    _ = classifier_ask_fn  # deprecated; extractor-only path
 
     session_id = resolve_memory_event_id(context)
     turn_number = context.get("turn_count", 0)
@@ -525,33 +545,22 @@ def execute_analyst_pipeline(
 
     scene = context.get("scene", "")
     chars = [c["name"] for c in context.get("characters", [])]
-    brief_ctx = f"Scene: {scene}. Present: {', '.join(chars)}"
-
-    import concurrent.futures
 
     db_state = {}
     char_entities = {}
     for c in chars:
         eid = get_entity_id_by_name(c)
-        if eid: char_entities[eid] = c
+        if eid:
+            char_entities[eid] = c
     if scene and dm_firewall is None:
         sid = get_entity_id_by_name(scene)
-        if sid: char_entities[sid] = scene
-        
+        if sid:
+            char_entities[sid] = scene
+
     if char_entities:
         bulk_attrs = get_active_attributes_bulk(list(char_entities.keys()))
         for eid, name in char_entities.items():
             db_state[name] = bulk_attrs.get(eid, {})
-            
-    clf_fn = classifier_ask_fn or ask_fn
-    classification = run_classifier(message, brief_ctx, clf_fn)
-    skip_conf = 0.70 if dm_firewall is not None else 0.85
-    if not classification.get("state_relevant", False) and classification.get("confidence", 0.0) >= skip_conf:
-        return {
-            "status": "skipped",
-            "reason": "Classifier determined no state change.",
-            "classification": classification,
-        }
 
     extractions = run_extractor(
         message,
@@ -560,18 +569,46 @@ def execute_analyst_pipeline(
         roster=chars,
         intent_plan=intent_plan,
     )
-        
+
+    classification = {
+        "state_relevant": bool(extractions),
+        "confidence": 1.0 if extractions else 0.95,
+        "categories": [],
+        "source": "extractor",
+    }
+
     if not extractions:
-        return {"status": "no_extractions", "classification": classification}
-        
+        return {
+            "status": "skipped",
+            "reason": "Extractor returned no durable changes.",
+            "classification": classification,
+        }
+
     from engine.context import get_active_character
 
     results = []
     attr_changes = []
     rel_changes = []
     vitals_applied: Dict[str, set] = {}
-    
-    def validate_extraction(ext):
+
+    validation_targets: List[tuple[int, Dict[str, Any]]] = []
+    for idx, ext in enumerate(extractions):
+        ext_type = ext.get("type", "attribute")
+        if ext_type in {"milestone", "vitals_delta"}:
+            continue
+        if _skip_validator_llm(ext, dm_firewall):
+            continue
+        validation_targets.append((idx, ext))
+
+    validation_map = run_bulk_validator(validation_targets, db_state, ask_fn)
+    default_validation = "ambiguous"
+
+    def validation_status_for(idx: int, ext: Dict[str, Any]) -> str:
+        if _skip_validator_llm(ext, dm_firewall):
+            return "clean"
+        return validation_map.get(idx, default_validation)
+
+    def validate_extraction(ext, idx: int):
         ext_type = ext.get("type", "attribute")
         confidence = ext.get("confidence", 1.0)
         
@@ -630,11 +667,8 @@ def execute_analyst_pipeline(
 
             if not subj_id or not obj_id:
                 return None
-                
-            if _skip_validator_llm(ext, dm_firewall):
-                validation_status = "clean"
-            else:
-                validation_status = run_validator(ext, db_state, ask_fn)
+
+            validation_status = validation_status_for(idx, ext)
             ext["validation_status"] = validation_status
 
             if validation_status == 'contradiction':
@@ -744,11 +778,8 @@ def execute_analyst_pipeline(
                     results.append({"type": "system", "text": f"DYNAMICS: Auto-registered entity: {entity_name}"})
                 else:
                     return None
-                    
-            if _skip_validator_llm(ext, dm_firewall):
-                validation_status = "clean"
-            else:
-                validation_status = run_validator(ext, db_state, ask_fn)
+
+            validation_status = validation_status_for(idx, ext)
             ext["validation_status"] = validation_status
 
             if validation_status == 'contradiction':
@@ -790,9 +821,8 @@ def execute_analyst_pipeline(
                 
             results.append(ext)
 
-    # Run validators in parallel
-    with ThreadPoolExecutor(max_workers=5) as executor:
-        executor.map(validate_extraction, extractions)
+    for idx, ext in enumerate(extractions):
+        validate_extraction(ext, idx)
         
     if persist_changes and attr_changes:
         bulk_set_attributes(attr_changes)

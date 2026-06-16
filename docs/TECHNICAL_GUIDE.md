@@ -1,267 +1,97 @@
-﻿# ElephantTavern - Technical Systems Guide
+# ElephantTavern — Technical Guide
 
-Deep reference for debugging and extending ElephantTavern. **Code is truth.**
-
----
-
-## 1. Architecture overview
-
-### Design principles
-- **Narration from LLM; simulation truth from SQLite + JSON.**
-- Single-player local: one `GAME_SESSION` dict in `api/__init__.py`.
-- Turn orchestration in `engine/pipeline/__init__.py` (`TurnPipeline`).
-- Prompt assembly in `engine/context/__init__.py` (`build_prompt`, `compile_system_prompt`).
-
-### Component map
-```
-Browser (React, :5173)
-    ↕ REST
-FastAPI (api/__init__.py, :8000)
-    ↕
-TurnPipeline → llm_router → providers (anthropic/openai/groq/gemini/ollama)
-    ↕
-StateManager → memory_store + session_store + NCE + retrieval lanes
-```
-
-### Data flow (one turn)
-```
-POST /api/turn { user_input, stream? }
-  → TurnPipeline.run()
-  → preflight (/ commands) | combat math | referee | intent | sync_math
-  → build_prompt() → narrator LLM
-  → post_turn: parse, analyst, log_event, panels
-  → sync_complete JSON to UI
-```
+This guide covers debugging, extending the engine, LLM routing, the Analyst pipeline, and the pipeline architecture.
 
 ---
 
-## 2. Turn pipeline - complete reference
+## 1. Engine Core & Turn Pipeline
 
-### Stage order
-| # | Stage | Skippable | Notes |
-|---|-------|-----------|-------|
-| 0 | Preflight slash commands | - | Early exit panels |
-| 1 | Combat math | - | Technique costs |
-| 2 | Referee (`hard_rules`) | `systems.rules_validation` off or no rules | INVALID_RULE blocks |
-| 3 | Intent (NPC JSON) | No NPCs or `npc_intent` off | |
-| 4 | Sync math | - | `push_state_to_db` before narration |
-| 5 | Narrator | Never | Main LLM call |
-| 6 | Post-turn sync | Analyst skippable | Extract, commit, agendas |
+The core logic for a single simulation turn lives in `engine/pipeline/__init__.py`. 
+ElephantTavern uses a 7-stage sequential pipeline (`TurnPipeline`) orchestrated by `execute_turn()`:
 
-### Skip predicates (representative)
-- **Referee:** no active rules → skip
-- **Intent:** `_should_skip_intent` - no scene NPCs
-- **Analyst:** classifier confidence, `systems.analyst` off, fast-path dialogue
+1. **`_stage_parse_command`**: Intercepts `/` commands (e.g., `/damage`, `/spawn`, `/save`) for immediate execution, bypassing LLM stages.
+2. **`_stage_llm_referee`**: (If `systems.hard_rules` is enabled) The Referee LLM evaluates if the player's action violates the world's physical/magical constraints (`hard_rules.py`). Output is a pass/fail/counter decision.
+3. **`_stage_llm_decision`**: (If NPCs are present) The Intent LLM determines the physical and rhetorical actions of all NPCs in the scene using `build_decision_prompt` in `context.runtime`.
+4. **`_stage_sync_math`**: Applies deterministic rules such as checking cooldowns, deducting resource costs (HP/Energy), and setting conditions like "Incapacitated" (`sync_incapacitation_from_hp`).
+5. **`_stage_llm_narration`**: The Narrator LLM generates the final prose. It combines static world state, dynamic DB state, NCE context, retrieval (RAG/Memory), NPC intent, and user action into one large prompt (`build_prompt`).
+6. **`_stage_post_turn_sync`**: Advances the world clock, executes post-narration proximity checks, logs the event to the DB, and commits the updated session context.
+7. **`_stage_analyst_dispatch`**: Dispatches the Analyst pipeline asynchronously (via `execute_analyst_pipeline` on a background thread) to extract long-term memory facts from the new narration.
 
-### Diagnostic keys (per stage)
-`diagnostics.llm_stages`, `referee_skip`, `intent_skip`, `analyst_pipeline`, `classifier`, `fast_path`, `systems`, `prompt_blocks`, `referenced_entities`, `agenda_tick`
+**Debugging the Pipeline:**
+Check the `diagnostics` object returned by `execute_turn()`. It contains token usage, duration, and LLM output strings for each pipeline stage.
 
 ---
 
-## 3. Prompt system
+## 2. The Analyst Pipeline
 
-### System prompt (`compile_system_prompt`)
-Kernel laws, message format, protocols from `engine/prompts/library.yaml`.
+The Analyst (`engine/analyst.py`) maintains the simulation's "truth" by extracting facts from the narration and injecting them into the SQLite database (`engine/memory_store.py`).
 
-### User prompt injection order (`build_prompt`)
-Manifest → `[1] STATIC WORLD STATE` → `[2] DYNAMIC ENTITY STATE` → `[3] ACTIVE RELATIONS` → `<active_entities>` → Lane R → `<logic_constraints>` (techniques) → `<memory_context>` → `<recall_context>` → `<immediate_lore>` → `<session_snapshot>` → atmosphere → chrono → inventory → feedback → `<history>` → `<turn_frame>` → dialogue examples → directives.
+1. **Extraction**: An LLM parses the narrator's prose into JSON objects representing attributes, relations, milestones, and status effects.
+2. **Validation**: The extracted facts are validated against the current database state by a Validator LLM (checking for contradictions). Note: By default, the `relation` type bypasses the validator to save time.
+3. **Commit**: Validated extractions are committed to `attributes`, `relations`, and `events` tables in SQLite.
 
-### Character blocks
-`_char_to_narrator_block` - full vs pruned by `token_economy.always_pruned_character_profiles`.
-
-### Token economy presets
-Applied via `apply_token_budget` before assembly - trims history, RAG, dialogue, character fields.
-
-### Waterfall budgeting
-`prompt_budget.allocate()` **is called** in `build_prompt` when budget loads; failures set `waterfall=None` silently.
-
-> **Note:** `reallocate_unused()` is not invoked after lane consumption.
+**Threading & Concurrency:**
+The Analyst runs via `ThreadPoolExecutor` (5 workers max).
+*Warning*: `validate_extraction` appends to list structures inside this pool. While thread-safe due to the GIL, output ordering in logs may be non-deterministic.
 
 ---
 
-## 4. Retrieval lanes
+## 3. LLM Routing & Adapters
 
-| Lane | Module | Prompt tag | Gating |
-|------|--------|------------|--------|
-| A - NCE | `engine/nce/` | `[1]` + `<immediate_lore>` | `nce.enabled`, activation keywords |
-| M - Techniques | `technique_retrieval.py` | `<logic_constraints>` | PC allowed techniques |
-| B - Memory | `memory_retrieval.py` | `<memory_context>` | session id, embeddings |
-| R - Referenced entities | `referenced_entities.py` | `<referenced_entities>` | deploy toggles |
-| Dialogue | `dialogue_bank.py` | `<ensemble_examples>` | participants, tier |
+All LLM calls funnel through `engine/llm_router.py`. The router uses a task-based `ModelAssignment` configuration (`model_config.py`).
 
-**Recall:** `<recall_context>` filled from `search_session_turns` when hits exist.
+**Supported Providers:**
+* `openai`
+* `anthropic`
+* `gemini`
+* `groq`
+* `ollama` (Local)
 
----
+**Adding a new provider:**
+1. Create `engine/engine_newprovider.py`.
+2. Implement `ask(prompt, system, ...)` and `ask_stream(prompt, system, ...)`.
+3. Add a branch in `llm_router.py`'s `_call_provider` and `_call_provider_stream` functions.
 
-## 5. LLM routing
-
-- Config: `engine/model_config.py` - defaults + SQLite overrides (`model_config` table).
-- Router: `engine/llm_router.py` - `ask_sync`, fallback chain, provider probe.
-- Tasks: classifier, analyst, referee, intent, narrator, architect, summarizer, embedder.
-- **Classifier/summarizer Settings rows:** classifier runs inside analyst; summarizer unused.
-- **Ollama:** `engine_local.py` uses the routed `model` from Settings (fallback `llama3.1:8b`).
-
-### Embeddings (`engine/embedding.py`)
-Global Settings + per-world `rag.*`. Providers: auto, openai, gemini, ollama.
+**Streaming Note:** OpenAI streaming is currently implemented via a sync wrapper fallback in `_call_provider_stream`. For true async SSE, an async implementation must be written in `engine/engine_openai.py` and mapped directly.
 
 ---
 
-## 6. Memory and state databases
+## 4. State & Memory (The Database)
 
-### memory_store.py
-Entities, attributes, relations, events, rules, vectors (`sqlite-vec`). Append/supersede for mutable facts.
+State is authoritative and lives in `engine/memory_store.py` (SQLite). 
+Important tables:
+* `entities`: Everything in the world. (Note: Missing UNIQUE constraint on name currently can cause duplicates. Addressed in remediation plan).
+* `attributes`: Tier 1 hard facts.
+* `relations`: Knowledge graph connections.
+* `events`: Append-only event log.
 
-### session_store.py
-`save_sessions`, FTS5 `turns_fts`, WAL mode, branch metadata.
-
-### Analyst pipeline (`engine/analyst.py`)
-Classifier → extractor → validator → commit. Revert via `/api/memory/analyst/revert`.
-
-Episodic rows use stable integer `memory_event_id` (CRC32 of `memory_session_id` when slug/UUID) via `resolve_memory_event_id()`.
-
----
-
-## 7. Narration tiers and protocols
-
-Tier heuristic in `build_prompt` - combat vs downtime affects dialogue bank state and examples.
+**Memory Isolated Mode:**
+Character DM mode uses a private sandbox (`dm_<id>`). Ensure `memory_isolated: True` is set in the context during initialization so Analyst writes don't bleed into the shared world database.
 
 ---
 
-## 8. Character DM mode
+## 5. Token Economy
 
-- `engine/dm_sandbox.py` provisions `worlds/dm_<hash>/`.
-- API sets `memory_isolated=True` on init.
-- Default `systems`: inventory, techniques, rules_validation **on** (deploy can disable).
-- Analyst **sandbox-only** mode for lore promotion (runs; does not write to shared world memory).
-- `{{user}}`/`{{char}}` expanded at bootstrap (`authoring.py`), not each turn.
+`engine/context/runtime.py` handles the Token Economy preset (`off`, `moderate`, `aggressive`), which controls token budgeting. 
+
+A waterfall allocation system (`engine/prompt_budget.py`) calculates budgets for NCE, RAG, and memory lanes. RAG and memory are constrained by `rag_max_chars` and `memory_context_max_tokens` respectively.
 
 ---
 
-## 9. Persona world instances
+## 6. Hot-Reloading
 
-- **Provision:** `POST /api/studio/persona/provision` → `worlds/<w>/characters/<persona_id>.json` with `_link` + `_patch`.
-- **List:** `GET /api/studio/world/{world_id}/persona-instances`.
-- **Save (split):** `POST /api/studio/character/save` with world context + `type: persona` → mind → library, mechanics → patch (`library_manager.save_studio_character`).
-- **One persona per world** enforced at provision.
-- **Studio UI:** World → **Your persona in this world** → CharacterEditor with **EditingContextSelect** (no separate instance editor).
-- **Legacy:** `POST /api/studio/world/player-template` writes `config.player_template` but provisioning no longer reads it.
+Changes to `engine/prompts/library.yaml` are cached with an **mtime-aware** reload in `engine/context/runtime.py` (`_load_prompt_library`). Edits to the YAML file are picked up on the next prompt compile after the file is saved — no server restart required unless you change other cached modules.
 
 ---
 
-## 10. NCE
+## 7. Resolved audit items (June 2026)
 
-- Source: `world.json` sections.
-- Compile: Studio → `nce_index.json`.
-- Runtime: `NceEngine.run_turn` - activation, decay, graph expansion.
-- **`nce_active`:** updated in context each turn; persisted in `context_json` on save/load. Rewind/branch restore from per-turn `_runtime` snapshots (also persisted in `turn_log_json`).
+The following issues from `docs/BUG_REPORT.md` / `docs/REMEDIATION_PLAN.md` are addressed in code:
 
----
+* **Entity name uniqueness** — `entities.name` has a case-insensitive unique index; `create_entity()` is idempotent.
+* **Atomic attribute/relation writes** — `set_attribute` / `set_relation` use `BEGIN IMMEDIATE` transactions.
+* **OpenAI streaming** — `llm_router._call_provider_stream` includes an OpenAI branch (sync fallback when native stream is absent).
+* **Event loop blocking** — `push_state_to_db` and `advance_world_time` run via `asyncio.to_thread` in post-turn pipeline stages.
+* **Case-insensitive entity lookup** — `get_entity_id_by_name` / bulk lookup use `COLLATE NOCASE` / `lower(name)`.
 
-## 11. Hard rules and referee
-
-`engine/hard_rules.py` - compose prompt, parse VALID / INVALID_RULE / CAUTION.
-
----
-
-## 12. Token economy and budgeting
-
-Presets: Off / Moderate / Aggressive. `apply_token_budget()` trims fields. Waterfall caps technique/NCE/memory/dialogue shares when `allocate()` succeeds.
-
----
-
-## 13. Session initialization
-
-### World play
-`POST /api/init` → StateManager bootstrap → context dict → optional bootstrap turn.
-
-### Character DM
-Sandbox world + target character fork + `memory_isolated`.
-
-### systems toggles (defaults)
-
-**World play:** `inventory`, `techniques`, `npc_intent`, `rules_validation`, `analyst`, `memory`, `referenced_entities` on.
-
-**Character DM:** same mechanics defaults **on**; `referenced_entities` off; `memory_isolated` true; analyst runs sandbox-only.
-
----
-
-## 14. Configuration layers
-
-| Layer | Location |
-|-------|----------|
-| API keys | `.env` - see `.env.example` |
-| Model routing | SQLite `model_config` |
-| Token budget | SQLite `model_config` task=`budget` |
-| Embeddings | SQLite task=`embedding` + world `rag` |
-| World | `worlds/<id>/config.json` |
-| Session overrides | `context.inference`, `groq_api_key_override` |
-
-### .env variables
-`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `OLLAMA_BASE_URL`
-
----
-
-## 15. Diagnostics and observability
-
-**UI:** Play → Diagnostics drawer (`AnalystLogs.jsx`).
-
-**Debugging a bad turn:**
-1. Check `llm_stages` - which LLM calls ran?
-2. Check `prompt_blocks` sizes - what was injected?
-3. Check `systems` - toggles match Deploy?
-4. Check API terminal for provider errors.
-5. Check `referenced_entities` / `memory_context` empty reasons.
-
----
-
-## 16. Studio API reference
-
-Prefix: `/api/studio/`. Key endpoints:
-- `GET /world/{id}` - full world bundle
-- `POST /world/save`, `/world/config`, `/world/schema`
-- `POST /character/save`, `/character/link`, `/character/unlink`, `/character/promote`
-- `POST /persona/provision` - ensure persona world instance (one per world)
-- `GET /world/{id}/persona-instances` - list persona in world
-- `POST /portrait`, `GET /portrait`
-- `POST /world/player-template` - **legacy** (writes config only; not used by provisioning)
-
-Errors: 400 validation, 404 missing world/character.
-
----
-
-## 17. Data file formats
-
-See `docs/AUTHORING_GUIDE.md` §10 and `DATA_GUIDE.md` for field-level detail.
-
-| File | Role |
-|------|------|
-| `library/characters/<id>.json` | Canonical character |
-| `worlds/<id>/config.json` | World config + links |
-| `worlds/<id>/world.json` | Lore source |
-| `worlds/<id>/nce_index.json` | Compiled NCE |
-| `library/techniques.json` | Technique defs |
-| `dialogue_exchanges.jsonl` | Few-shot dialogue |
-
----
-
-## 18. Extending ElephantTavern
-
-### New LLM provider
-1. Add engine module (`engine/engine_<name>.py`).
-2. Register in `llm_router.py` provider map.
-3. Add to `model_config.DEFAULT_ROUTING` and Settings UI `ALLOWED_PROVIDERS`.
-4. Add key to `engine/keys.py` MANAGED_KEYS + provider test.
-
-### New slash command
-1. `handle_command` in `engine/chat.py`.
-2. `slashCommands` array in `App.jsx`.
-3. Document in USER_GUIDE §7.
-
-### New prompt block
-1. Build block in `build_prompt`.
-2. Add to `PROMPT_BLOCK_LABELS` in `AnalystLogs.jsx`.
-3. Test with diagnostics.
-
----
-
-*For open issues, check `tests/` and diagnostics on a live turn before changing engine code.*
+For full architectural diagrams and philosophies, consult `SYSTEM_ARCHITECTURE.md`.

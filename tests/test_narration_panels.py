@@ -49,3 +49,19 @@ def test_multiline_speaker_lines():
     assert len(panels) == 2
     assert panels[0]["speaker"] == "Kesh"
     assert panels[1]["speaker"] == "Mira"
+
+
+def test_strips_attribution_comma_from_dialogue():
+    raw = '"State your business or clear the hall," Kesh commands, his voice flat.'
+    panels = narration_to_panels(raw)
+    dlg = next(p for p in panels if p["type"] == "dialogue")
+    assert dlg["text"] == "State your business or clear the hall."
+    assert dlg.get("speaker") == "Kesh"
+
+
+def test_post_quote_commands_resolves_speaker():
+    raw = '"Hall\'s only empty if you aren\'t buying," Ren adds, his words tumbling out.'
+    panels = narration_to_panels(raw)
+    dlg = next(p for p in panels if p["type"] == "dialogue")
+    assert dlg["text"] == "Hall's only empty if you aren't buying."
+    assert dlg.get("speaker") == "Ren"

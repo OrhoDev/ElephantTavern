@@ -28,6 +28,12 @@ from engine.authoring import WORLDS_DIR
 
 TRACK_AUDIO_EXT = {".mp3", ".wav", ".ogg", ".flac"}
 
+_SAFE_ITEM_ID_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
+
+
+def _is_safe_item_id(item_id: str) -> bool:
+    return bool(_SAFE_ITEM_ID_RE.match(str(item_id or "").strip()))
+
 
 # ── helpers ────────────────────────────────────────────────────────────────
 
@@ -364,6 +370,8 @@ def _save_all_items(data: dict) -> None:
 
 
 def item_icon_dir(item_id: str) -> Path:
+    if not _is_safe_item_id(item_id):
+        raise ValueError(f"invalid item id: {item_id!r}")
     return ITEMS_MEDIA_DIR / item_id
 
 
@@ -654,12 +662,26 @@ def save_item_icon(item_id: str, data: bytes, filename: str) -> str:
 
 
 def find_item_icon_path(item_id: str) -> Optional[Path]:
+    if not _is_safe_item_id(item_id):
+        return None
     icon_dir = item_icon_dir(item_id)
+    try:
+        resolved_dir = icon_dir.resolve()
+        resolved_base = ITEMS_MEDIA_DIR.resolve()
+        if resolved_dir != resolved_base and resolved_base not in resolved_dir.parents:
+            return None
+    except OSError:
+        return None
     if not icon_dir.is_dir():
         return None
     for ext in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
         p = icon_dir / f"icon{ext}"
         if p.is_file():
+            try:
+                if ITEMS_MEDIA_DIR.resolve() not in p.resolve().parents:
+                    return None
+            except OSError:
+                return None
             return p
     return None
 

@@ -13,7 +13,7 @@ const ROLE_SPEAKERS = new Set([
 ]);
 
 const ATTR_VERBS =
-    'says|said|shouts|shouted|barks|barked|murmurs|murmured|whispers|whispered|calls|called|asks|asked|replies|replied|snaps|snapped|growls|growled|demands|demanded|mutters|muttered|breathes|breathed';
+    'says|said|shouts|shouted|barks|barked|murmurs|murmured|whispers|whispered|calls|called|asks|asked|replies|replied|snaps|snapped|growls|growled|demands|demanded|mutters|muttered|breathes|breathed|commands|commanded|adds|added|continues|continued|offers|offered|warns|warned|notes|noted|tells|told|states|stated';
 
 function rosterNames(characters) {
     return (characters || []).map((c) => String(c?.name || '').trim()).filter(Boolean);
@@ -152,4 +152,17 @@ export function inferSpeakerFromAttributionBefore(before, characters = [], lastM
         || sanitizeSpeakerName(lastMentioned, characters)
         || null
     );
+}
+
+/** Strip prose-fiction attribution commas; ensure terminal . ? or ! for speech bubbles. */
+export function normalizeDialogueText(text) {
+    let t = String(text || '').trim();
+    if (!t) return t;
+    if (t.endsWith(',')) {
+        t = t.slice(0, -1).trimEnd();
+    }
+    if (t && !/[.!?…]$/.test(t)) {
+        t = `${t}.`;
+    }
+    return t;
 }

@@ -1699,6 +1699,15 @@
       border: 1px solid var(--border);
   }
 
+  /* Stage background: let art show through message bubbles */
+  .app-shell--play[data-play-bg='true'] .rt-play-msg__bubble--user,
+  .app-shell--play[data-play-bg='true'] .rt-play-msg__bubble--ai {
+      background: var(--play-glass-bg);
+      border-color: var(--play-glass-border);
+      backdrop-filter: var(--play-glass-blur);
+      -webkit-backdrop-filter: var(--play-glass-blur);
+  }
+
   .rt-play-user-body--flow {
       color: rgba(236, 236, 240, 0.92);
       font-style: normal;

@@ -852,14 +852,9 @@ Studio **Library Rules** UI writes these scopes.
 
 ### Stages
 
-1. **Classifier** (`run_classifier`) - `state_relevant` boolean + confidence  
-   - Uses `ask_fn` → routed as **`analyst`** task (not `classifier` task)
-2. **Extractor** (`run_extractor`) - JSON `changes[]`: `vitals_delta` | `attribute` | `relation` | `milestone`  
-   - Dual-input: user action + intent plan + narrator prose  
-   - `vitals_delta` uses `impact_severity` tiers → Python `apply_vitals_delta()` (in-memory stats)
-3. **Validator** (`run_validator`) - per-item confidence check (skipped in DM firewall / high conf / vitals)
-4. **Commit** - `apply_vitals_delta`, `bulk_set_attributes`, `bulk_set_relations`, `log_event`  
-   - Post-turn: analyst vitals run before ghost `[SYS_COMMAND]` fallback (`vitals_applied` dedup)
+1. **Extractor** (`run_extractor`) — single LLM call; returns `changes[]` or `[]` (no separate classifier).  
+2. **Bulk validator** (`run_bulk_validator`) — one LLM call for all items needing validation (high-confidence / DM firewall items skip).  
+3. **Commit** — `apply_vitals_delta`, `bulk_set_attributes`, `bulk_set_relations`, `log_event`
 
 ### Confidence tiers (`get_confidence_tier`)
 
@@ -1075,8 +1070,9 @@ Honest status as of June 2026:
 | NCE `immediate_block` | Complete | **Wired** → `<immediate_lore>` |
 | NCE `world_block` | Complete | **Wired** into static world section when present |
 | NCE `nce_active` decay | Complete | **Persisted** in session context + turn runtime |
-| Waterfall `allocate()` | Complete | **Called** in `build_prompt` |
+| Waterfall `allocate()` | Complete | **Called** in `build_prompt`; technique + memory budgets applied to `rag_max_chars` / `memory_context_max_chars` |
 | `<recall_context>` | Complete | **Filled** when session FTS recall hits |
+| `_session_atmosphere_block` / `_narration_length_hint` | Complete | **Called** in `build_prompt`; empty when `session_prefs` use defaults (UI does not set weather/verbosity yet) |
 | `classifier` / `summarizer` tasks | Config only | Analyst uses `analyst` route; classifier inside analyst |
 | Character DM lore promotion | Complete | **Wired** via sandbox-only analyst |
 | Ollama routed model | Complete | Uses `kwargs["model"]` from router (default `llama3.1:8b`) |
@@ -1087,6 +1083,20 @@ Honest status as of June 2026:
 ### Remaining gaps
 
 - Saves created before June 2026 may lack `_runtime` in turn log → rewind cannot restore per-turn lore activation on those sessions
+- **Agenda tick** — `tick_agendas` issues one LLM call per active agenda row (cost multiplier; not capped)
+- **Settings `classifier` task** — UI slot exists; analyst pipeline routes classifier calls through the `analyst` task label
+
+### Remediated (June 2026 audit)
+
+| Issue | Fix |
+|-------|-----|
+| Duplicate `entities.name` rows | Case-insensitive unique index + idempotent `create_entity()` |
+| `set_attribute` / `set_relation` races | `BEGIN IMMEDIATE` transactions |
+| OpenAI streaming gap | `openai` branch in `_call_provider_stream` |
+| Event loop blocked by SQLite in pipeline | `asyncio.to_thread` for `push_state_to_db` / `advance_world_time` |
+| Case-sensitive entity lookup | `COLLATE NOCASE` / `lower(name)` bulk lookup |
+| Waterfall memory/RAG caps ignored | `technique_budget` → `rag_max_chars`; `memory_budget` → memory block caps |
+| Relation validator bypass | `run_validator` invokes LLM for `relation` extractions |
 
 Narrator slim-down (`world_update` removal, analyst vitals as primary path) is described in §5 (turn pipeline) and §20 (analyst pipeline).
 

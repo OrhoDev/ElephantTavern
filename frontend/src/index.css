@@ -327,6 +327,41 @@ select {
   justify-content: flex-start;
 }
 
+.et-combobox__item:has(.et-combobox__item-stack) {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 0.5rem 0.85rem;
+}
+
+.et-combobox__item-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  min-width: 0;
+  width: 100%;
+}
+
+.et-combobox__item-label {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.25;
+  color: inherit;
+}
+
+.et-combobox__item-hint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  line-height: 1.35;
+}
+
+.et-combobox__item:hover .et-combobox__item-hint,
+.et-combobox__item.active .et-combobox__item-hint {
+  color: rgba(255, 255, 255, 0.62);
+}
+
 .et-combobox__item:hover,
 .et-combobox__item.active {
   background: rgba(255, 255, 255, 0.12) !important;

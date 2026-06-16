@@ -1,6 +1,7 @@
 ﻿import json
 import re
 import asyncio
+import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 from datetime import datetime
@@ -38,6 +39,8 @@ from engine.state_manager import StateManager
 from engine.model_config import get_routing_config
 from engine.llm_router import ask as llm_ask, ask_stream as llm_ask_stream
 from engine import llm_debug
+
+logger = logging.getLogger(__name__)
 
 from engine.chat import (clean_json_output, extract_json_object, _extract_tag_block,
                         is_combat_move, is_technique_allowed, calculate_tech_cost,
@@ -79,18 +82,27 @@ def _should_skip_analyst(
     *,
     tier: str = "",
     is_combat: bool = False,
+    music_mood: str = "downtime",
 ) -> tuple[bool, str]:
     if is_combat:
         return False, "combat_move"
-    if str(tier or "").strip().lower() == "tier1":
-        return False, "tier1_bypass"
+    if str(tier or "").strip().lower() in {"tier1", "tier2"}:
+        return False, "action_tier"
+
+    fast = diagnostics.get("fast_path") or {}
+    intent_skip = (diagnostics.get("intent_skip") or {}).get("skipped", True)
+    mood = str(music_mood or "downtime").strip().lower()
+    if (
+        fast.get("eligible")
+        and intent_skip
+        and mood in {"downtime", "social", "calm", ""}
+        and str(tier or "").strip().lower() == "tier3"
+    ):
+        return True, "downtime_fast_path_solo"
+
     clf = diagnostics.get("classifier")
-    if clf and clf.get("skipped"):
-        return False, "user_fast_path_only"
     if clf and clf.get("state_relevant") is False and clf.get("confidence", 0) >= 0.85:
-        return True, f"classifier_skip (confidence={clf['confidence']:.2f})"
-    if not clf:
-        return False, "no_classifier_result"
+        return True, f"heuristic_skip (confidence={clf['confidence']:.2f})"
     return False, "state_relevant"
 
 
@@ -550,9 +562,17 @@ class TurnPipeline:
                         npc_is_combat, npc_tech = is_combat_move(decision["action"], tc.context)
                         if npc_is_combat and npc_tech:
                             cost, cd = calculate_tech_cost(npc_tech, npc_char, tc.state.config)
-                            npc_char["state"]["stats"]["energy"] -= cost
-                            if cd > 0:
-                                npc_char["state"]["cooldowns"][npc_tech] = cd
+                            npc_stats = npc_char.get("state", {}).get("stats")
+                            if npc_stats is not None and "energy" in npc_stats:
+                                npc_stats["energy"] = max(0, npc_stats["energy"] - cost)
+                                if cd > 0:
+                                    npc_char["state"].setdefault("cooldowns", {})[npc_tech] = cd
+                            else:
+                                logger.warning(
+                                    "[pipeline] NPC %r has no stats.energy — not deducting for %r",
+                                    npc_name,
+                                    npc_tech,
+                                )
             except Exception:
                 tc.turn_events.append({"type": "system", "text": "SYSTEM WARNING: Decision Engine malformed. Defaulting to passive."})
                 tc.npc_decisions = "NPCs hold their positions and observe."
@@ -569,7 +589,12 @@ class TurnPipeline:
         for char in tc.context["characters"]:
             sync_incapacitation_from_hp(char)
             if push_state_to_db and not mem_isolated:
-                push_state_to_db(char, session_id=_mem_sid, turn_number=turn_num)
+                await asyncio.to_thread(
+                    push_state_to_db,
+                    char,
+                    session_id=_mem_sid,
+                    turn_number=turn_num,
+                )
 
     def _apply_narration_safety_filters(self):
         tc = self.tc
@@ -798,6 +823,7 @@ class TurnPipeline:
             tc.context,
             tier=tc.tier,
             is_combat=tc.is_combat,
+            music_mood=tc.music_mood,
         )
         if systems.get("analyst") is False:
             skip_analyst, analyst_reason = True, "systems_analyst_off"
@@ -854,14 +880,13 @@ class TurnPipeline:
                 combined_message = f"User: {tc.user_input}\nIntent: {intent_block}\nNarrator: {tc.final_output}"
             from engine.llm_router import ask_sync as _llm_ask_sync
             _routing_cfg = tc.routing_config
-            _routed_ask_fn, _routed_classifier_ask_fn = make_analyst_ask_fns(_routing_cfg)
+            _routed_ask_fn = make_analyst_ask_fns(_routing_cfg)
             vitals_applied: Dict[str, set] = {}
             try:
                 analyst_out = execute_analyst_pipeline(
                     combined_message,
                     tc.context,
                     _routed_ask_fn,
-                    classifier_ask_fn=_routed_classifier_ask_fn,
                     persist_changes=not run_sandbox_only_analyst,
                     intent_plan=intent_block,
                     turn_events=tc.turn_events,
@@ -950,9 +975,15 @@ class TurnPipeline:
                 if statuses[effect] <= 0: del statuses[effect]
             
             if push_state_to_db and not mem_isolated:
-                push_state_to_db(char, session_id=_mem_sid, turn_number=tc.context.get("turn_count"))
+                await asyncio.to_thread(
+                    push_state_to_db,
+                    char,
+                    session_id=_mem_sid,
+                    turn_number=tc.context.get("turn_count"),
+                )
 
-        if advance_world_time: advance_world_time(1)
+        if advance_world_time:
+            await asyncio.to_thread(advance_world_time, 1)
 
         tc.context["_feedback_snapshot"] = {"user_input": tc.user_input, "narration_text": tc.final_output}
 

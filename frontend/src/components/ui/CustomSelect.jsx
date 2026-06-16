@@ -55,7 +55,14 @@ export default function CustomSelect({
                                     setOpen(false);
                                 }}
                             >
-                                {o.label}
+                                {o.hint ? (
+                                    <span className="et-combobox__item-stack">
+                                        <span className="et-combobox__item-label">{o.label}</span>
+                                        <span className="et-combobox__item-hint">{o.hint}</span>
+                                    </span>
+                                ) : (
+                                    o.label
+                                )}
                             </GhostButton>
                         </li>
                     ))}
