@@ -53,8 +53,9 @@ function inventoryPreview(c) {
 
 export default function CharacterHoverTip({ character, children, className = '', rootClassName = '' }) {
     const [open, setOpen] = useState(false);
-    const [pos, setPos] = useState({ top: 0, left: 0 });
+    const [pos, setPos] = useState({ left: 0, top: 0, transform: 'translateY(-100%)' });
     const wrapRef = useRef(null);
+    const popoverRef = useRef(null);
     const closeTimerRef = useRef(null);
 
     const clearCloseTimer = useCallback(() => {
@@ -74,14 +75,39 @@ export default function CharacterHoverTip({ character, children, className = '',
 
     useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
 
+    const reposition = useCallback(() => {
+        const anchor = wrapRef.current;
+        const pop = popoverRef.current;
+        if (!anchor) return;
+        const r = anchor.getBoundingClientRect();
+        const w = pop?.offsetWidth ?? 260;
+        const h = pop?.offsetHeight ?? 120;
+        const pad = 8;
+        let left = r.left + r.width / 2 - w / 2;
+        left = Math.min(window.innerWidth - w - pad, Math.max(pad, left));
+        const spaceBelow = window.innerHeight - r.bottom;
+        const spaceAbove = r.top;
+        const placeBelow = spaceBelow >= h + 6 || spaceBelow >= spaceAbove;
+        const top = placeBelow ? r.bottom + 6 : r.top - 6;
+        const transform = placeBelow ? 'none' : 'translateY(-100%)';
+        setPos({ left, top, transform });
+    }, []);
+
     useLayoutEffect(() => {
-        if (!open || !wrapRef.current) return;
-        const r = wrapRef.current.getBoundingClientRect();
-        setPos({
-            left: Math.min(window.innerWidth - 268, Math.max(6, r.left + r.width / 2 - 130)),
-            top: Math.max(6, r.top - 8),
-        });
-    }, [open]);
+        if (!open) return;
+        reposition();
+    }, [open, reposition]);
+
+    useEffect(() => {
+        if (!open) return undefined;
+        const onReflow = () => reposition();
+        window.addEventListener('scroll', onReflow, true);
+        window.addEventListener('resize', onReflow);
+        return () => {
+            window.removeEventListener('scroll', onReflow, true);
+            window.removeEventListener('resize', onReflow);
+        };
+    }, [open, reposition]);
 
     if (!character) {
         return <span className={className}>{children}</span>;
@@ -94,12 +120,13 @@ export default function CharacterHoverTip({ character, children, className = '',
         open &&
         createPortal(
             <div
+                ref={popoverRef}
                 className="grounding-popover grounding-popover--play"
                 style={{
                     position: 'fixed',
                     left: pos.left,
                     top: pos.top,
-                    transform: 'translateY(-100%)',
+                    transform: pos.transform,
                     zIndex: 20000,
                 }}
                 role="tooltip"
@@ -124,7 +151,6 @@ export default function CharacterHoverTip({ character, children, className = '',
                     <span className="gp-v">{conds}</span>
                 </div>
                 <div className="gp-inv">{inventoryPreview(character)}</div>
-                <div className="gp-hint">Session state</div>
             </div>,
             document.body,
         );

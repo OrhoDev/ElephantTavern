@@ -719,54 +719,6 @@
       opacity: 0.65;
   }
 
-  /* ══ RESOURCE BAR ════════════════════════════════════ */
-  .res-bar-wrap {
-      display: flex;
-      flex-direction: column;
-      gap: .15rem;
-  }
-
-  .res-bar-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-  }
-
-  .res-bar-label {
-      font-family: var(--font-heading-manga);
-      font-size: .62rem;
-      color: #aaa /* TODO: token */;
-      letter-spacing: .18em;
-      text-transform: none;
-  }
-
-  .res-bar-val {
-      font-family: var(--font-body-manga);
-      font-size: .6rem;
-      color: #888 /* TODO: token */;
-      font-weight: 700;
-  }
-
-  .res-bar-track {
-      width: 100%;
-      height: 6px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      overflow: hidden;
-  }
-
-  .res-bar-fill {
-      height: 100%;
-      transition: width .4s ease-out, background .3s, opacity .3s;
-      opacity: 1;
-  }
-
-  .res-bar-low {
-      opacity: 1;
-      animation: barPulse 1.4s ease-in-out infinite;
-  }
-
-
   /* ══ COOLDOWN & STATUS ════════════════════════════════ */
   .cc-section {
       margin-bottom: .45rem;
@@ -1366,16 +1318,6 @@
       min-width: 3rem;
   }
 
-  .app-shell--play .analyst-pulse--center {
-      margin: 0;
-      padding: 0.65rem 1rem;
-      justify-content: center;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      color: var(--play-fg-dim);
-      font-size: 0.8rem;
-  }
-
   /* ══ Analyst pipeline (Memory tab) - tokens aligned with play / wing UI ══ */
   .app-shell--play .analyst-logs {
       display: flex;
@@ -1898,32 +1840,6 @@
       font-weight: 600;
   }
 
-  .hud-mood-row {
-      display: flex;
-      gap: 4px;
-      margin-bottom: 0.45rem;
-  }
-
-  .hud-mood-btn.et-btn--ghost {
-      flex: 1;
-      padding: 0.38rem 0.25rem;
-      font-size: 0.68rem;
-      border: 1px solid var(--border);
-      color: var(--text-muted);
-  }
-
-  .hud-mood-btn.et-btn--ghost:hover:not(:disabled) {
-      border-color: var(--border-active);
-      color: var(--text);
-  }
-
-  .hud-mood-btn.et-btn--ghost.active {
-      background: var(--state-selected-bg);
-      border-color: var(--border-active);
-      color: var(--text);
-      box-shadow: var(--ring-subtle);
-  }
-
   .hud-look-row {
       display: flex;
       gap: 4px;
@@ -2095,7 +2011,7 @@
       padding: 0;
       display: flex;
       flex-direction: column;
-      gap: 0.35rem;
+      gap: 0.1rem;
   }
 
   .wing-routing-row {
@@ -2104,17 +2020,122 @@
       align-items: baseline;
       gap: 0.5rem;
       font-size: 0.68rem;
+      padding: 0.28rem 0.3rem;
+      margin: 0 -0.15rem;
+      border-radius: var(--radius);
+      transition: background 0.12s ease;
+  }
+
+  .wing-routing-row:hover {
+      background: var(--state-hover-bg);
   }
 
   .wing-routing-task {
       color: var(--text-muted);
       flex-shrink: 0;
+      font-weight: 500;
+      letter-spacing: 0.02em;
   }
 
   .wing-routing-model {
       color: var(--text-secondary);
       text-align: right;
       word-break: break-word;
+      font-size: 0.65rem;
+  }
+
+  /* Embedded history search — align with drawer typography */
+  .app-shell--play .drawer-history-embed .rp-header {
+      display: none;
+  }
+
+  .app-shell--play .drawer-history-embed .hp-search-wrap {
+      padding: 0 0 0.5rem;
+      border-bottom: none;
+  }
+
+  .app-shell--play .drawer-history-embed .hp-search {
+      background: var(--input-bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      color: var(--text);
+      font-family: var(--font-ui);
+      font-size: 0.78rem;
+      font-weight: 500;
+      padding: 0.45rem 0.55rem;
+  }
+
+  .app-shell--play .drawer-history-embed .hp-results {
+      padding: 0.15rem 0;
+  }
+
+  .app-shell--play .drawer-history-embed .hp-empty {
+      font-family: var(--font-ui);
+      font-size: 0.72rem;
+      letter-spacing: 0.02em;
+      color: var(--text-muted);
+      padding: 1.25rem 0.5rem;
+  }
+
+  .app-shell--play .drawer-history-embed .hp-result {
+      padding: 0.45rem 0.35rem;
+      margin: 0 -0.1rem;
+      border-bottom: none;
+      border-radius: var(--radius);
+      transition: background 0.12s ease;
+  }
+
+  .app-shell--play .drawer-history-embed .hp-result:hover {
+      background: var(--state-hover-bg);
+  }
+
+  .app-shell--play .drawer-history-embed .hp-turn-num {
+      font-family: var(--font-ui);
+      font-size: 0.68rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+  }
+
+  .app-shell--play .drawer-history-embed .hp-scene {
+      font-family: var(--font-ui);
+      font-size: 0.62rem;
+      letter-spacing: 0.02em;
+      color: var(--text-muted);
+      text-transform: none;
+      max-width: 55%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+  }
+
+  .app-shell--play .drawer-history-embed .hp-action span {
+      font-family: var(--font-ui);
+      font-size: 0.78rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      line-height: 1.4;
+  }
+
+  .app-shell--play .drawer-history-embed .hp-action-label {
+      color: var(--text-muted);
+      opacity: 0.7;
+  }
+
+  .app-shell--play .drawer-history-embed .hp-snippet-speaker {
+      font-family: var(--font-ui);
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      letter-spacing: 0.02em;
+  }
+
+  .app-shell--play .drawer-history-embed .hp-snippet-text {
+      font-family: var(--font-ui);
+      font-size: 0.74rem;
+      font-style: italic;
+      color: var(--text-secondary);
   }
 
   .app-shell--play .tt-label {
@@ -2334,52 +2355,26 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      min-width: 0;
+      justify-content: center;
+      width: 100%;
+      min-width: 2.1rem;
       cursor: default;
   }
 
-  .app-shell--play .cc-inv-tooltip {
-      position: absolute;
-      z-index: 30;
-      left: 50%;
-      top: calc(100% + 0.3rem);
-      transform: translateX(-50%) translateY(-4px);
-      width: max-content;
-      max-width: 10.5rem;
-      padding: 0.35rem 0.55rem;
-      font-family: var(--font-ui);
-      font-size: 0.65rem;
-      font-weight: 500;
-      line-height: 1.4;
-      letter-spacing: 0.01em;
-      text-align: left;
-      white-space: normal;
-      overflow-wrap: anywhere;
-      word-break: normal;
-      hyphens: auto;
-      color: var(--text);
-      background: var(--surface);
-      border: 1px solid var(--border-active);
-      border-radius: var(--radius);
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
-      opacity: 0;
-      visibility: hidden;
-      pointer-events: none;
-      transition:
-          opacity 0.12s ease,
-          transform 0.12s ease,
-          visibility 0.12s ease;
-  }
-
-  .app-shell--play .cc-inv-tooltip--wide {
-      max-width: 14rem;
-  }
-
-  .app-shell--play .cc-inv-slot:hover .cc-inv-tooltip,
-  .app-shell--play .cc-inv-slot:focus-visible .cc-inv-tooltip {
-      opacity: 1;
-      visibility: visible;
-      transform: translateX(-50%) translateY(0);
+  .app-shell--play .cc-inv-slot-tile {
+      position: relative;
+      flex: 0 0 auto;
+      width: 2.1rem;
+      height: 2.1rem;
+      aspect-ratio: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--btn-bg);
+      border: 1px solid var(--border);
+      border-radius: calc(var(--radius) - 1px);
+      box-sizing: border-box;
+      overflow: hidden;
   }
 
   .app-shell--play .cc-inv-slot:focus-visible {
@@ -2389,21 +2384,6 @@
   .app-shell--play .cc-inv-slot:focus-visible .cc-inv-slot-tile {
       outline: 2px solid var(--border-active);
       outline-offset: 2px;
-  }
-
-  .app-shell--play .cc-inv-slot-tile {
-      position: relative;
-      width: 100%;
-      aspect-ratio: 1;
-      max-width: 2.1rem;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: var(--btn-bg);
-      border: 1px solid var(--border);
-      border-radius: calc(var(--radius) - 1px);
-      box-sizing: border-box;
-      overflow: hidden;
   }
 
   .app-shell--play .cc-inv-slot-tile--more {

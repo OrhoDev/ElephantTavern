@@ -26,6 +26,9 @@ def install() -> None:
     from engine import _dm_sandbox as dm_sandbox
     sys.modules.setdefault("engine.dm_sandbox", dm_sandbox)
 
+    from engine import _provider_tests as provider_tests
+    sys.modules.setdefault("engine.provider_tests", provider_tests)
+
     import engine.context.runtime as ctx
     sys.modules["engine.context"] = ctx
     sys.modules["engine.context.runtime"] = ctx

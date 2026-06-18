@@ -78,7 +78,7 @@ def merge_catalog_into_item(inst: Dict[str, Any], lib: Dict[str, Any]) -> Dict[s
         out["id"] = lib_id
     if lib.get("name"):
         out["name"] = lib["name"]
-    for k in ("tags", "slot", "effects", "image"):
+    for k in ("tags", "slot", "effects", "image", "description"):
         if lib.get(k) is not None and k not in out:
             out[k] = lib[k]
     notes = (lib.get("effects") or lib.get("description") or "").strip()

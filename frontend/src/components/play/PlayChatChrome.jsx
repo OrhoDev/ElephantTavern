@@ -25,7 +25,6 @@ import InteractiveItem from '../ui/InteractiveItem';
 import { Icons } from '../ui/Icons';
 import { SPRING_SNAPPY } from '../../springs';
 import { characterMatchesUserToken, isPlayerCharacter } from '../../utils/userDisplayName';
-import { joinMeta } from '../../utils/inlineText';
 import { isCharacterDmSession } from '../../utils/streamNarration';
 
 import { API_BASE } from '../../utils/apiBase';
@@ -94,7 +93,6 @@ const CHRONO_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top' }) {
     const ch = chronoState || {};
-    const enabled = !!ch.enabled;
     const day = Number(ch.day) || 1;
     const minutes = Math.max(0, Math.min(24 * 60 - 1, Number(ch.minutes) || 0));
     const h24 = Math.floor(minutes / 60);
@@ -104,7 +102,6 @@ function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top' }
     const hh = String(h12).padStart(2, '0');
     const mmStr = String(mm).padStart(2, '0');
     const clock = `${hh}:${mmStr}`;
-    const tick = Number(ch.minutes_per_turn) || 5;
     const startWeekday = Math.max(0, Math.min(6, Number(ch.start_weekday) || 0));
     const dowIndex = (startWeekday + Math.max(1, day) - 1) % 7;
     return (
@@ -148,9 +145,6 @@ function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top' }
                     </span>
                 </div>
             </div>
-            <p className="wing-chrono-meta">
-                {joinMeta([`+${tick}m per turn`, enabled ? 'tracker on' : 'tracker off'])}
-            </p>
             <div className="wing-chrono-location">
                 <span className="wing-chrono-location-lbl">Location</span>
                 <span className="wing-chrono-location-val">{scene?.trim() ? scene : '-'}</span>
@@ -253,6 +247,8 @@ export default function PlayChatChrome({
     const uiCfg = worldConfig?.ui_config || {};
     const resourceConfig = uiCfg.resources || [];
     const showCooldowns = uiCfg.show_cooldowns !== false;
+    const showStatusEffects = uiCfg.show_status_effects !== false;
+    const showTurnCounter = uiCfg.show_turn_counter !== false;
     const hpColor = sessionPrefs?.hp_color || 'var(--resource-hp)';
     const energyColor = sessionPrefs?.energy_color || 'var(--resource-energy)';
     const fallbackResources =
@@ -515,9 +511,11 @@ export default function PlayChatChrome({
                                     <div className="wing-scene-strip">
                                         <span className="wing-scene-lbl">Scene</span>
                                         <span className="wing-scene-val">{scene || '-'}</span>
-                                        <span className="wing-turn-pill" title="Total turns this session">
-                                            T{turnCount}
-                                        </span>
+                                        {showTurnCounter ? (
+                                            <span className="wing-turn-pill" title="Total turns this session">
+                                                T{turnCount}
+                                            </span>
+                                        ) : null}
                                         {isDemoMode && <span className="hud-demo-pill">demo</span>}
                                     </div>
                                     <div className="wing-char-stack">
@@ -531,7 +529,7 @@ export default function PlayChatChrome({
                                                 worldName={worldName}
                                                 resourceConfig={fallbackResources}
                                                 showCooldowns={showCooldowns}
-                                                showStatusEffects={false}
+                                                showStatusEffects={showStatusEffects}
                                                 showInventory
                                                 showPreview={false}
                                                 index={i}
@@ -826,26 +824,33 @@ export default function PlayChatChrome({
                                                 ? `branch @ T${s.branch_point_turn}`
                                                 : '';
                                         const title = s.label || s.scene || s.session_id;
+                                        const worldLabel = s.world || worldName;
                                         return (
                                             <li
                                                 key={s.session_id}
                                                 className={`wing-session-row${isActive ? ' wing-session-row--active' : ''}`}
                                             >
-                                                <GhostButton
-                                                    type="button"
-                                                    className="wing-session-load"
-                                                    onClick={() => loadSession(s.session_id)}
-                                                    title={title}
-                                                >
-                                                    {title}
-                                                </GhostButton>
-                                                <span className="wing-session-meta">
-                                                    {joinMeta([
-                                                        s.world || worldName,
-                                                        `${turns} turns`,
-                                                        branchNote,
-                                                    ])}
-                                                </span>
+                                                <div className="wing-session-main">
+                                                    <GhostButton
+                                                        type="button"
+                                                        className="wing-session-load"
+                                                        onClick={() => loadSession(s.session_id)}
+                                                        title={title}
+                                                    >
+                                                        {title}
+                                                    </GhostButton>
+                                                    <div className="wing-session-meta">
+                                                        {worldLabel ? (
+                                                            <span className="wing-meta-chip">{worldLabel}</span>
+                                                        ) : null}
+                                                        <span className="wing-meta-chip">{turns} turns</span>
+                                                        {branchNote ? (
+                                                            <span className="wing-meta-chip wing-meta-chip--branch">
+                                                                {branchNote}
+                                                            </span>
+                                                        ) : null}
+                                                    </div>
+                                                </div>
                                                 {!s._unsaved ? (
                                                     <GhostButton
                                                         type="button"
@@ -919,7 +924,7 @@ export default function PlayChatChrome({
                                                 worldName={worldName}
                                                 resourceConfig={fallbackResources}
                                                 showCooldowns={showCooldowns}
-                                                showStatusEffects={false}
+                                                showStatusEffects={showStatusEffects}
                                                 showInventory
                                                 showEmptyInventory
                                                 inventoryMaxVisible={8}
@@ -933,12 +938,16 @@ export default function PlayChatChrome({
                                             />
                                         </>
                                     )}
-                                    <div className="wing-subhead wing-subhead--sp">Chapter & time</div>
-                                    <TurnTracker
-                                        turnCount={turnCount}
-                                        chapterTurns={chapterTurns}
-                                        chapterNames={sessionPrefs?.chapter_names}
-                                    />
+                                    {showTurnCounter ? (
+                                        <>
+                                            <div className="wing-subhead wing-subhead--sp">Chapter & time</div>
+                                            <TurnTracker
+                                                turnCount={turnCount}
+                                                chapterTurns={chapterTurns}
+                                                chapterNames={sessionPrefs?.chapter_names}
+                                            />
+                                        </>
+                                    ) : null}
                                     <ChronoLiveBlock
                                         chronoState={chronoState}
                                         scene={scene}
@@ -989,6 +998,7 @@ export default function PlayChatChrome({
                                         <p className="wing-muted">Loading routes…</p>
                                     )}
 
+                                    <section className="wing-custom-section">
                                     <div className="wing-subhead wing-subhead--sp">Sampling</div>
 
                                     <label className="wing-set-label">
@@ -1047,13 +1057,14 @@ export default function PlayChatChrome({
                                     <div className="wing-custom-row">
                                         <GhostButton
                                             type="button"
-                                            className="wing-custom-apply"
+                                            className="wing-custom-apply et-btn--sm"
                                             onClick={applySamplingPrefs}
                                             disabled={!samplingDirty}
                                         >
                                             Apply sampling
                                         </GhostButton>
                                     </div>
+                                    </section>
 
                                 </>
                             )}

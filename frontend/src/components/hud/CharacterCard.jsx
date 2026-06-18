@@ -1,4 +1,5 @@
 import { useRef, useEffect, useState, useMemo } from 'react';
+import ItemHoverTip from './ItemHoverTip';
 import InteractiveItem from '../ui/InteractiveItem';
 import GhostButton from '../ui/GhostButton';
 import {
@@ -110,10 +111,6 @@ function InventoryStrip({ items, maxVisible = 6 }) {
     const visible = items.slice(0, maxVisible);
     const hidden = items.slice(maxVisible);
     const extra = hidden.length;
-    const moreTip =
-        extra > 0
-            ? hidden.map((it) => inventoryItemTooltip(it)).join('; ')
-            : '';
     return (
         <div className="cc-inv-block">
             <span className="cc-inv-title">Items</span>
@@ -124,12 +121,11 @@ function InventoryStrip({ items, maxVisible = 6 }) {
                     const key = it?.id || `${tip}-${q}`;
                     const img = inventoryItemImageUrl(it);
                     return (
-                        <div
+                        <ItemHoverTip
                             key={key}
+                            item={it}
+                            ariaLabel={tip}
                             className="cc-inv-slot"
-                            role="listitem"
-                            tabIndex={0}
-                            aria-label={tip}
                         >
                             <div className="cc-inv-slot-tile">
                                 {img ? (
@@ -152,28 +148,17 @@ function InventoryStrip({ items, maxVisible = 6 }) {
                                     </span>
                                 ) : null}
                             </div>
-                            <span className="cc-inv-tooltip" role="tooltip">
-                                {tip}
-                            </span>
-                        </div>
+                        </ItemHoverTip>
                     );
                 })}
                 {extra > 0 ? (
-                    <div
-                        className="cc-inv-slot cc-inv-slot--more"
-                        role="listitem"
-                        tabIndex={0}
-                        aria-label={`${extra} more item${extra === 1 ? '' : 's'}`}
-                    >
+                    <ItemHoverTip items={hidden} className="cc-inv-slot cc-inv-slot--more">
                         <div className="cc-inv-slot-tile cc-inv-slot-tile--more">
                             <span className="cc-inv-slot-initial" aria-hidden>
                                 +{extra}
                             </span>
                         </div>
-                        <span className="cc-inv-tooltip cc-inv-tooltip--wide" role="tooltip">
-                            {moreTip}
-                        </span>
-                    </div>
+                    </ItemHoverTip>
                 ) : null}
             </div>
         </div>
@@ -209,7 +194,6 @@ export default function CharacterCard({
     personaId = '',
     /** Compact roster / player card: name, portrait, bars, cooldowns, inventory */
     compact = false,
-    sceneDrawer = false,
     worldName = '',
     showInventory = false,
     showEmptyInventory = false,
@@ -223,7 +207,7 @@ export default function CharacterCard({
     const cdEntries = Object.entries(cooldowns);
     const seEntries = Object.entries(statusEffects);
 
-    const isCompact = compact || sceneDrawer;
+    const isCompact = compact;
     const isUser = isPlayerCharacter(character, {
         userToken: userCharacterName,
         personaId,

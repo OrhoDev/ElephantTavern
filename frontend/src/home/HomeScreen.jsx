@@ -230,7 +230,6 @@ export default function HomeScreen({
     savedSessions,
     loadSession,
     launchFromHome,
-    setSetupRoute: _setSetupRoute,
     setWorldName: _setWorldName,
     setRosterNonce: _setRosterNonce,
     isDemoMode,

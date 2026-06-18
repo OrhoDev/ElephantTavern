@@ -109,6 +109,7 @@ def test_run_character_analyst_passes_json_schema(monkeypatch):
         captured.update(kw)
         return json.dumps({
             "name": "Mira",
+            "appearance": "Tall guard in gray cloak.",
             "personality": "Calm",
             "speaking_style": "Direct",
             "background": "A guard.",
@@ -116,10 +117,6 @@ def test_run_character_analyst_passes_json_schema(monkeypatch):
             "example_dialogue": "",
             "world_fields": {},
             "suggested_relationships": [],
-            "goals": [],
-            "enemies": [],
-            "suggested_techniques": [],
-            "suggested_items": [],
         })
 
     monkeypatch.setattr("engine.studio_analyst._ask_architect", fake_ask)
@@ -128,7 +125,8 @@ def test_run_character_analyst_passes_json_schema(monkeypatch):
     run_character_analyst("Mira is a guard.", None, schema_fields=[])
     assert captured.get("json_schema_name") == "character_analyst_response"
     assert captured.get("json_schema_strict") is False
-    assert "suggested_techniques" in captured["json_schema"]["properties"]
+    assert "appearance" in captured["json_schema"]["properties"]
+    assert "suggested_techniques" not in captured["json_schema"]["properties"]
 
 
 def test_run_world_analyst_passes_json_schema(monkeypatch):

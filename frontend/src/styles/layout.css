@@ -1429,27 +1429,6 @@
       display: none;
   }
 
-  .analyst-pulse {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      padding: 0.35rem 0.75rem;
-      margin: 0 0.5rem 0.35rem;
-      font-size: 0.72rem;
-      letter-spacing: 0.04em;
-      color: var(--text-secondary);
-      font-family: var(--font-technical);
-  }
-
-  .analyst-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: var(--radius);
-      background: var(--text-muted);
-      animation: analyst-pulse-anim 1s ease-in-out infinite;
-  }
-
-
   .grounded-entity {
       border-bottom: 1px dashed rgba(99, 102, 241, 0.65) /* TODO: token */;
       cursor: help;
@@ -1491,6 +1470,30 @@
       letter-spacing: 0.04em;
       text-transform: none;
       font-size: 0.62rem;
+  }
+
+  .gp-desc {
+      font-size: 0.66rem;
+      line-height: 1.4;
+      color: #9ca3af /* TODO: token */;
+  }
+
+  .grounding-popover.grounding-popover--play .gp-desc {
+      color: var(--play-fg-dim, #b4afb6) /* TODO: token */;
+  }
+
+  .grounding-popover--item .gp-title {
+      margin-bottom: 0.15rem;
+  }
+
+  .grounding-popover--item .gp-item-block {
+      margin-top: 0.45rem;
+      padding-top: 0.45rem;
+      border-top: 1px solid rgba(255, 255, 255, 0.1) /* TODO: token */;
+  }
+
+  .grounding-popover--item .gp-item-block .gp-title {
+      margin-bottom: 0.15rem;
   }
 
   .gp-row {

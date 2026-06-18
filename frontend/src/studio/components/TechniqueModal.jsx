@@ -3,6 +3,7 @@ import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
 import EditingContextSelect from './EditingContextSelect';
 import StudioBanner from './StudioBanner';
+import NarrativeSeed from './NarrativeSeed';
 
 function libraryTechniqueFields(existing) {
     return {
@@ -52,6 +53,10 @@ export default function TechniqueModal({
     const [tags, setTags] = useState((existing?.tags || []).join(', '));
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const [seed, setSeed] = useState('');
+    const [architectBusy, setArchitectBusy] = useState(false);
+    const [architectErr, setArchitectErr] = useState('');
+    const [architectBanner, setArchitectBanner] = useState('');
     const overlayRef = useRef(null);
 
     const applyFormFields = useCallback((fields) => {
@@ -101,6 +106,54 @@ export default function TechniqueModal({
 
     const handleContextChange = (ctx) => {
         setEditingContext(ctx);
+    };
+
+    const mergeArchitect = (data) => {
+        if (!data || typeof data !== 'object') return;
+        if (!isWorldContext && data.name?.trim()) setName(String(data.name).trim());
+        if (data.description?.trim()) setDescription(String(data.description).trim());
+        if (data.cost?.trim()) setCost(String(data.cost).trim());
+        if (data.requirements?.trim()) setRequirements(String(data.requirements).trim());
+        if (Array.isArray(data.tags) && data.tags.length) {
+            setTags(data.tags.map((t) => String(t).trim()).filter(Boolean).join(', '));
+        }
+    };
+
+    const runArchitect = async () => {
+        const prose = seed.trim() || description.trim();
+        if (!prose) {
+            setArchitectErr('Paste technique prose in the seed box or fill Description first.');
+            return;
+        }
+        setArchitectErr('');
+        setArchitectBanner('');
+        setArchitectBusy(true);
+        try {
+            const res = await fetch(`${base}/api/studio/analyst/technique`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ description: prose }),
+            });
+            if (!res.ok) {
+                setArchitectErr((await res.text()) || 'Architect failed');
+                return;
+            }
+            const data = await res.json();
+            mergeArchitect(data);
+            const filled = ['name', 'description', 'cost', 'requirements'].filter(
+                (k) => data?.[k] && String(data[k]).trim(),
+            );
+            setArchitectBanner(
+                filled.length
+                    ? `Architect filled ${filled.join(', ')}. Review below and save.`
+                    : 'Architect returned no fields. Try a longer description or check your API key.',
+            );
+            setTimeout(() => setArchitectBanner(''), 5000);
+        } catch (e) {
+            setArchitectErr(String(e));
+        } finally {
+            setArchitectBusy(false);
+        }
     };
 
     const submit = async () => {
@@ -205,6 +258,21 @@ export default function TechniqueModal({
                         </div>
                     ) : null}
                     {error && <div className="et-studio-banner et-studio-banner--err">{error}</div>}
+
+                    <NarrativeSeed
+                        label="Technique prose"
+                        value={seed}
+                        onChange={setSeed}
+                        onRunArchitect={runArchitect}
+                        architectBusy={architectBusy}
+                        canRunArchitect={Boolean(seed.trim() || description.trim())}
+                        placeholder="Paste ability lore, combat notes, or a wiki excerpt…"
+                        hint="Paste a description of the technique, run Architect, then review the fields below and save."
+                        blockedHint="Enter prose in the seed box or fill Description, then run Architect."
+                    >
+                        {architectBanner ? <StudioBanner variant="ok">{architectBanner}</StudioBanner> : null}
+                        {architectErr ? <StudioBanner variant="err">{architectErr}</StudioBanner> : null}
+                    </NarrativeSeed>
 
                     <div className="et-modal-grid">
                         <label className="et-modal-field">

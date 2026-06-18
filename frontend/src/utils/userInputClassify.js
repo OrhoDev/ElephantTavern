@@ -31,11 +31,3 @@ export function classifyUserPlayInput(raw) {
     }
     return 'narration';
 }
-
-/** @deprecated use narration / mixed */
-export function classifyUserPlayInputLegacy(raw) {
-    const kind = classifyUserPlayInput(raw);
-    if (kind === 'mixed') return 'description';
-    if (kind === 'narration') return 'description';
-    return kind;
-}

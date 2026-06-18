@@ -20,23 +20,25 @@ Background: Former city guard turned wandering fixer.
     assert '"' in fm
     assert out["example_dialogue"] == ""
     assert out["suggested_relationships"] == []
-    assert out["suggested_techniques"] == []
-    assert out["suggested_items"] == []
+    assert "suggested_techniques" not in out
+    assert "inventory" not in out
 
 
 def test_relationships_and_dialogue_require_explicit_seed(monkeypatch):
     monkeypatch.setattr(studio_analyst, "resolve_studio_tier", lambda *_args, **_kwargs: "B")
     payload = {
         "name": "Mira",
+        "appearance": "Tall, scarred jaw.",
         "personality": "Calm",
+        "speaking_style": "Direct",
         "background": "A veteran.",
         "first_message": "",
         "example_dialogue": "<START>\n{{user}}: hi\n{{char}}: hello",
+        "world_fields": {},
         "suggested_relationships": [{"predicate": "ally", "object": "Rin"}],
     }
     monkeypatch.setattr(studio_analyst, "_ask_architect", lambda *_args, **_kwargs: json.dumps(payload))
 
-    # No explicit relationship or dialogue cues in the seed -> cleared.
     out_plain = studio_analyst.run_character_analyst(
         "Mira is a veteran mercenary who keeps to herself.",
         world_id=None,
@@ -45,7 +47,6 @@ def test_relationships_and_dialogue_require_explicit_seed(monkeypatch):
     assert out_plain["suggested_relationships"] == []
     assert out_plain["example_dialogue"] == ""
 
-    # Explicit relationship + dialogue cues with mentioned object -> allowed.
     seeded = """
 Name: Mira
 Relationship: ally with Rin.
@@ -58,72 +59,29 @@ Rin: Right behind you.
     assert out_explicit["example_dialogue"]
 
 
-def test_character_analyst_normalizes_labels_and_splits_compound_lists(monkeypatch):
+def test_character_analyst_normalizes_appearance_and_ignores_mechanics(monkeypatch):
     monkeypatch.setattr(studio_analyst, "resolve_studio_tier", lambda *_args, **_kwargs: "B")
     payload = {
         "name": "mira kade",
+        "appearance": "lean build, ash-stained coat, short black hair.",
         "personality": "quiet but loyal",
+        "speaking_style": "clipped",
         "background": "former guard from the lower ring.",
         "first_message": "",
-        "example_dialogue": "<START>\n{{char}}: yes\n{{user}}: ok",
-        "suggested_relationships": [{"predicate": "has a begrudging girlfriend relationship with", "object": "rin"}],
-        "inventory": ["rope, lantern and medkit"],
-        "base_techniques": ["shadow step; iron stance"],
-    }
-    monkeypatch.setattr(studio_analyst, "_ask_architect", lambda *_args, **_kwargs: json.dumps(payload))
-    seed = """
-Name: Mira Kade
-Relationship: Mira and Rin are dating but it is tense.
-Example dialogue:
-Mira: Move.
-Rin: Fine.
-"""
-    out = studio_analyst.run_character_analyst(seed, world_id=None, schema_fields=[])
-    assert out["name"] == "Mira Kade"
-    assert out["personality"].startswith("Quiet")
-    assert out["background"].startswith("Former")
-    assert out["suggested_relationships"] == [{"predicate": "Begrudging Girlfriend", "object": "Rin"}]
-    assert out["inventory"] == ["Rope", "Lantern", "Medkit"]
-    assert out["base_techniques"] == ["Shadow Step", "Iron Stance"]
-
-
-def test_character_analyst_returns_structured_asset_suggestions(monkeypatch):
-    monkeypatch.setattr(studio_analyst, "resolve_studio_tier", lambda *_args, **_kwargs: "B")
-    payload = {
-        "name": "Mira",
-        "personality": "Calm",
-        "speaking_style": "Direct",
-        "background": "A guard.",
-        "first_message": "Hi.",
         "example_dialogue": "",
         "world_fields": {},
         "suggested_relationships": [],
-        "goals": [],
-        "enemies": [],
-        "suggested_techniques": [{
-            "name": "Shadow Step",
-            "root_concept": "Blink.",
-            "mechanism": "CE fold.",
-            "output": "3m teleport.",
-            "limitation": "10 Energy.",
-            "cost": "10 Energy",
-            "requirements": "LOS",
-            "tags": ["mobility"],
-        }],
-        "suggested_items": [{
-            "name": "Rope",
-            "slot": "gear",
-            "prompt_blurb": "Coiled hemp rope.",
-            "description": "Climbing rope.",
-            "effects": "Climb",
-            "tags": [],
-            "stackable": False,
-            "default_qty": 1,
-        }],
+        "suggested_techniques": [{"name": "Shadow Step", "mechanism": "blink"}],
+        "suggested_items": [{"name": "Rope"}],
+        "inventory": ["rope"],
+        "base_techniques": ["shadow step"],
+        "goals": ["survive"],
+        "enemies": ["Guild"],
     }
     monkeypatch.setattr(studio_analyst, "_ask_architect", lambda *_args, **_kwargs: json.dumps(payload))
-    out = studio_analyst.run_character_analyst("Mira carries rope and uses shadow step.", None, schema_fields=[])
-    assert len(out["suggested_techniques"]) == 1
-    assert out["suggested_techniques"][0]["mechanism"] == "CE fold."
-    assert out["suggested_items"][0]["prompt_blurb"] == "Coiled hemp rope."
-    assert out["base_techniques"] == []
+    out = studio_analyst.run_character_analyst("Mira carries rope.", None, schema_fields=[])
+    assert out["name"] == "Mira Kade"
+    assert "ash-stained coat" in out["appearance"].lower()
+    assert "suggested_techniques" not in out
+    assert "inventory" not in out
+    assert "goals" not in out

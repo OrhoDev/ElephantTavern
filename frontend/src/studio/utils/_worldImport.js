@@ -502,23 +502,6 @@ export async function postWorldJsonLayer(base, layer, worldId, data) {
     return res.json();
 }
 
-export async function postWorldBundleImport(base, worldId, bundle) {
-    const res = await fetch(`${base.replace(/\/$/, '')}/api/studio/world/bundle-import`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ world_id: worldId, bundle }),
-    });
-    if (!res.ok) {
-        let detail = await res.text();
-        try {
-            const j = JSON.parse(detail);
-            detail = typeof j.detail === 'string' ? j.detail : detail;
-        } catch { /* */ }
-        throw new Error(detail || `Import failed (${res.status})`);
-    }
-    return res.json();
-}
-
 /** Starter JSON shown as textarea placeholders when there is no saved data yet. */
 export const WORLD_JSON_EXAMPLES = {
     config: `{

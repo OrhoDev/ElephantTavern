@@ -238,7 +238,7 @@ export default function SessionCustomization({
                         <div className="wing-custom-row">
                             <GhostButton
                                 type="button"
-                                className="wing-custom-apply"
+                                className="wing-custom-apply et-btn--sm"
                                 onClick={applyCustomMinutes}
                                 disabled={!customMinutesDirty}
                             >
@@ -267,7 +267,7 @@ export default function SessionCustomization({
                 <div className="wing-custom-row">
                     <GhostButton
                         type="button"
-                        className="wing-custom-apply"
+                        className="wing-custom-apply et-btn--sm"
                         onClick={applyChapterName}
                         disabled={!chapterNameDirty}
                     >
@@ -298,7 +298,7 @@ export default function SessionCustomization({
                 <div className="wing-custom-row">
                     <GhostButton
                         type="button"
-                        className="wing-custom-apply"
+                        className="wing-custom-apply et-btn--sm"
                         onClick={applyChapterPacing}
                         disabled={!chapterDirty}
                     >
@@ -340,7 +340,7 @@ export default function SessionCustomization({
                 <div className="wing-custom-row">
                     <GhostButton
                         type="button"
-                        className="wing-custom-apply"
+                        className="wing-custom-apply et-btn--sm"
                         onClick={applyAtmosphere}
                         disabled={!atmosphereDirty}
                     >

@@ -4,6 +4,7 @@ import PrimaryButton from '../../components/ui/PrimaryButton';
 import { Icons } from '../../components/ui/Icons';
 import EditingContextSelect from './EditingContextSelect';
 import StudioBanner from './StudioBanner';
+import NarrativeSeed from './NarrativeSeed';
 
 function attrsFromObject(obj) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
@@ -95,6 +96,10 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
     const [iconError, setIconError] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const [seed, setSeed] = useState('');
+    const [architectBusy, setArchitectBusy] = useState(false);
+    const [architectErr, setArchitectErr] = useState('');
+    const [architectBanner, setArchitectBanner] = useState('');
     const overlayRef = useRef(null);
     const pendingIconRef = useRef(null);
     const blobUrlRef = useRef(null);
@@ -215,6 +220,59 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
             setIconError(String(err.message || err));
         }
         setIconBusy(false);
+    };
+
+    const handleContextChange = (ctx) => {
+        setEditingContext(ctx);
+    };
+
+    const mergeArchitect = (data) => {
+        if (!data || typeof data !== 'object') return;
+        if (!isWorldContext && data.name?.trim()) setName(String(data.name).trim());
+        if (data.description?.trim()) setDescription(String(data.description).trim());
+        if (data.prompt_blurb?.trim()) setPromptBlurb(String(data.prompt_blurb).trim());
+        if (data.slot?.trim()) setSlot(String(data.slot).trim());
+        if (data.effects?.trim()) setEffects(String(data.effects).trim());
+        if (Array.isArray(data.tags) && data.tags.length) {
+            setTags(data.tags.map((t) => String(t).trim()).filter(Boolean).join(', '));
+        }
+    };
+
+    const runArchitect = async () => {
+        const prose = seed.trim() || description.trim();
+        if (!prose) {
+            setArchitectErr('Paste item prose in the seed box or fill Description first.');
+            return;
+        }
+        setArchitectErr('');
+        setArchitectBanner('');
+        setArchitectBusy(true);
+        try {
+            const res = await fetch(`${base}/api/studio/analyst/item`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ description: prose }),
+            });
+            if (!res.ok) {
+                setArchitectErr((await res.text()) || 'Architect failed');
+                return;
+            }
+            const data = await res.json();
+            mergeArchitect(data);
+            const filled = ['name', 'description', 'prompt_blurb', 'slot', 'effects'].filter(
+                (k) => data?.[k] && String(data[k]).trim(),
+            );
+            setArchitectBanner(
+                filled.length
+                    ? `Architect filled ${filled.join(', ')}. Review below and save.`
+                    : 'Architect returned no fields. Try a longer description or check your API key.',
+            );
+            setTimeout(() => setArchitectBanner(''), 5000);
+        } catch (e) {
+            setArchitectErr(String(e));
+        } finally {
+            setArchitectBusy(false);
+        }
     };
 
     const submit = async () => {
@@ -348,6 +406,21 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
                         </div>
                     ) : null}
                     {error && <div className="et-studio-banner et-studio-banner--err">{error}</div>}
+
+                    <NarrativeSeed
+                        label="Item prose"
+                        value={seed}
+                        onChange={setSeed}
+                        onRunArchitect={runArchitect}
+                        architectBusy={architectBusy}
+                        canRunArchitect={Boolean(seed.trim() || description.trim())}
+                        placeholder="Paste item lore, gear notes, or a wiki excerpt…"
+                        hint="Paste a description of the item, run Architect, then review the fields below and save."
+                        blockedHint="Enter prose in the seed box or fill Description, then run Architect."
+                    >
+                        {architectBanner ? <StudioBanner variant="ok">{architectBanner}</StudioBanner> : null}
+                        {architectErr ? <StudioBanner variant="err">{architectErr}</StudioBanner> : null}
+                    </NarrativeSeed>
 
                     <div className="et-modal-grid">
                         <label className="et-modal-field">

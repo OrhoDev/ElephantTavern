@@ -20,14 +20,8 @@ import {
 } from './utils/characterPayload';
 import { emptyStartingScenarioRow } from './utils/startingScenarios';
 import StudioPanelGroup from './components/StudioPanelGroup';
-import ArchitectPendingPanel from './components/ArchitectPendingPanel';
 import EditingContextSelect, { formatWorldLabel } from './components/EditingContextSelect';
 import { STUDIO_TOOLBAR_BTN_CLASS } from './utils/studioToolbarButton';
-import {
-    compileTechniqueDescription,
-    normalizeItemSuggestion,
-    normalizeTechniqueSuggestion,
-} from './utils/_worldImport';
 import { useNotifications } from '../context/NotificationContext';
 
 function slugify(name) {
@@ -36,56 +30,6 @@ function slugify(name) {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '_')
         .replace(/^_|_$/g, '') || 'character';
-}
-
-function titleCase(value) {
-    return String(value || '')
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean)
-        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-        .join(' ');
-}
-
-function splitSuggestionValues(value) {
-    if (value == null) return [];
-    const raw = String(value).trim();
-    if (!raw) return [];
-    return raw
-        .split(/[\n,;|•]+|\s(?:and|&)\s/i)
-        .map((x) => titleCase(x))
-        .filter(Boolean);
-}
-
-function normalizeTechniqueSuggestions(items) {
-    if (!Array.isArray(items)) return [];
-    const out = [];
-    const seen = new Set();
-    for (const it of items) {
-        for (const val of splitSuggestionValues(it)) {
-            const key = val.toLowerCase();
-            if (seen.has(key)) continue;
-            seen.add(key);
-            out.push(val);
-        }
-    }
-    return out;
-}
-
-function normalizeInventorySuggestions(items) {
-    if (!Array.isArray(items)) return [];
-    const out = [];
-    const seen = new Set();
-    for (const it of items) {
-        const base = typeof it === 'object' && it !== null ? (it.name || it.id || '') : it;
-        for (const val of splitSuggestionValues(base)) {
-            const key = val.toLowerCase();
-            if (seen.has(key)) continue;
-            seen.add(key);
-            out.push(val);
-        }
-    }
-    return out;
 }
 
 function stripPersistChar(c) {
@@ -163,11 +107,6 @@ export default function CharacterEditor({
     const [architectErr, setArchitectErr] = useState('');
     const [saveState, setSaveState] = useState('');
     const [relSuggestions, setRelSuggestions] = useState([]);
-    const [techSuggestions, setTechSuggestions] = useState([]);
-    const [inventorySuggestions, setInventorySuggestions] = useState([]);
-    const [techniqueSuggest, setTechniqueSuggest] = useState([]);
-    const [itemSuggest, setItemSuggest] = useState([]);
-    const [applyArchitectBusy, setApplyArchitectBusy] = useState(false);
     const [charLintIssues, setCharLintIssues] = useState([]);
     const [baselineSnap, setBaselineSnap] = useState(null);
     const [hydrating, setHydrating] = useState(false);
@@ -222,8 +161,6 @@ export default function CharacterEditor({
             setLinkedWorlds([]);
             setSeed('');
             setRelSuggestions([]);
-            setTechSuggestions([]);
-            setInventorySuggestions([]);
             setBaselineSnap(JSON.stringify({ seed: '', editingContext: ec, char: stripPersistChar(empty) }));
             return;
         }
@@ -285,8 +222,6 @@ export default function CharacterEditor({
         setChar(next);
             setEditingContext(ec);
         setRelSuggestions([]);
-        setTechSuggestions([]);
-        setInventorySuggestions([]);
             setBaselineSnap(JSON.stringify({ seed: '', editingContext: ec, char: stripPersistChar(next) }));
         } finally {
         setHydrating(false);
@@ -332,6 +267,7 @@ export default function CharacterEditor({
                 next[targetKey] = typeof v === 'string' ? v : String(v);
             };
             assign('name');
+            assign('appearance');
             assign('personality');
             assign('speech_style', 'speaking_style');
             assign('background');
@@ -340,16 +276,6 @@ export default function CharacterEditor({
                     typeof data.first_message === 'string' ? data.first_message : String(data.first_message);
             }
             assign('mes_example', 'example_dialogue');
-
-            const assignList = (targetKey, srcKey = targetKey) => {
-                const raw = data?.[srcKey];
-                if (!Array.isArray(raw)) return;
-                next[targetKey] = raw
-                    .map((x) => (typeof x === 'string' ? x.trim() : String(x || '').trim()))
-                    .filter(Boolean);
-            };
-            assignList('goals');
-            assignList('enemies');
 
             const wf = data.world_fields;
             if (wf && typeof wf === 'object' && !Array.isArray(wf)) {
@@ -364,236 +290,6 @@ export default function CharacterEditor({
                 ? rel.map((r) => ({ predicate: r.predicate || '', object: r.object || '' }))
                 : [],
         );
-        const structuredTech = (data.suggested_techniques || [])
-            .map(normalizeTechniqueSuggestion)
-            .filter(Boolean);
-        const structuredItems = (data.suggested_items || [])
-            .map(normalizeItemSuggestion)
-            .filter(Boolean);
-        if (structuredTech.length) {
-            setTechniqueSuggest(structuredTech);
-            setTechSuggestions([]);
-        } else {
-            setTechniqueSuggest([]);
-        setTechSuggestions(normalizeTechniqueSuggestions(data?.base_techniques));
-        }
-        if (structuredItems.length) {
-            setItemSuggest(structuredItems);
-            setInventorySuggestions([]);
-        } else {
-            setItemSuggest([]);
-        setInventorySuggestions(normalizeInventorySuggestions(data?.inventory));
-        }
-    };
-
-    const addTechniqueToChar = (techId) => {
-        if (!techId) return;
-        setChar((c) => {
-            const exists = (c.base_techniques || []).some(
-                (x) => String(x).toLowerCase() === String(techId).toLowerCase(),
-            );
-            if (exists) return c;
-            return { ...c, base_techniques: [...(c.base_techniques || []), techId] };
-        });
-        onDirtyChange?.(true);
-    };
-
-    const addItemToChar = (itemRow) => {
-        const id = itemRow?.id || itemRow?.name;
-        if (!id) return;
-        setChar((c) => {
-            const inv = c.inventory || [];
-            const exists = inv.some((x) => {
-                const label = typeof x === 'string' ? x : (x?.id || x?.name || '');
-                return String(label).toLowerCase() === String(id).toLowerCase();
-            });
-            if (exists) return c;
-            return {
-                ...c,
-                inventory: [...inv, {
-                    id: itemRow.id || id,
-                    name: itemRow.name || id,
-                    qty: itemRow.default_qty || 1,
-                }],
-            };
-        });
-        onDirtyChange?.(true);
-    };
-
-    const createLibraryTechnique = async (suggestion) => {
-        const row = normalizeTechniqueSuggestion(suggestion);
-        if (!row) return null;
-        const res = await fetch(`${base}/api/library/techniques`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                name: row.name,
-                description: compileTechniqueDescription(row),
-                cost: row.cost || '',
-                requirements: row.requirements || '',
-                tags: row.tags || [],
-            }),
-        });
-        if (!res.ok) return null;
-        try {
-            return await res.json();
-        } catch {
-            return null;
-        }
-    };
-
-    const createLibraryItem = async (suggestion) => {
-        const row = normalizeItemSuggestion(suggestion);
-        if (!row) return null;
-        const res = await fetch(`${base}/api/library/items`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                name: row.name,
-                description: row.description || '',
-                prompt_blurb: row.prompt_blurb || row.name,
-                slot: row.slot || '',
-                effects: row.effects || '',
-                tags: row.tags || [],
-                stackable: row.stackable !== false,
-                default_qty: row.default_qty || 1,
-            }),
-        });
-        if (!res.ok) return null;
-        try {
-            return await res.json();
-        } catch {
-            return null;
-        }
-    };
-
-    const provisionCharacterAssets = async ({ techniques = [], items = [], silent = false } = {}) => {
-        const techRows = techniques.map(normalizeTechniqueSuggestion).filter(Boolean);
-        const itemRows = items.map(normalizeItemSuggestion).filter(Boolean);
-        if (!techRows.length && !itemRows.length) return { ok: false, createdTech: [], createdItems: [] };
-
-        const createdTech = [];
-        const createdItems = [];
-
-        if (editingContext !== 'standalone') {
-            const res = await fetch(`${base}/api/studio/provision_assets`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    world_id: editingContext,
-                    techniques: techRows,
-                    items: itemRows,
-                    enrich: false,
-                }),
-            });
-            let data = {};
-            try {
-                data = await res.json();
-            } catch {
-                data = {};
-            }
-            if (!res.ok) {
-                if (!silent) notify(data.detail || data.error || 'Could not provision assets', 'error');
-                return { ok: false, createdTech, createdItems };
-            }
-            for (const t of data.created_techniques || []) {
-                createdTech.push(t);
-                addTechniqueToChar(t.id);
-            }
-            for (const it of data.created_items || []) {
-                createdItems.push(it);
-                addItemToChar(it);
-            }
-            if (!silent) {
-                notify(
-                    `Provisioned ${createdTech.length} technique(s) and ${createdItems.length} item(s).`,
-                    'success',
-                );
-            }
-            return { ok: true, createdTech, createdItems };
-        }
-
-        for (const row of techRows) {
-            const created = await createLibraryTechnique(row);
-            if (created?.id) {
-                createdTech.push(created);
-                addTechniqueToChar(created.id);
-            }
-        }
-        for (const row of itemRows) {
-            const created = await createLibraryItem(row);
-            if (created?.id) {
-                createdItems.push(created);
-                addItemToChar(created);
-            }
-        }
-        if (!silent && (createdTech.length || createdItems.length)) {
-            notify(
-                `Added ${createdTech.length} technique(s) and ${createdItems.length} item(s) to library.`,
-                'success',
-            );
-        }
-        return { ok: createdTech.length > 0 || createdItems.length > 0, createdTech, createdItems };
-    };
-
-    const acceptArchitectTechnique = async (suggestion, index) => {
-        setApplyArchitectBusy(true);
-        try {
-            const { ok } = await provisionCharacterAssets({ techniques: [suggestion], silent: true });
-            if (ok) {
-                setTechniqueSuggest((rows) => rows.filter((_, i) => i !== index));
-                notify?.('Technique provisioned and linked to character.', 'success');
-            } else {
-                notify?.('Could not provision technique.', 'error');
-            }
-        } finally {
-            setApplyArchitectBusy(false);
-        }
-    };
-
-    const acceptAllArchitectTechniques = async () => {
-        if (!techniqueSuggest.length) return;
-        setApplyArchitectBusy(true);
-        try {
-            const { ok, createdTech } = await provisionCharacterAssets({ techniques: techniqueSuggest, silent: true });
-            if (ok) {
-                const createdNames = new Set((createdTech || []).map((t) => String(t.name || '').toLowerCase()));
-                setTechniqueSuggest((rows) => rows.filter((t) => !createdNames.has(String(t.name || '').toLowerCase())));
-                notify?.(`Provisioned ${createdTech.length} technique(s).`, 'success');
-            }
-        } finally {
-            setApplyArchitectBusy(false);
-        }
-    };
-
-    const acceptArchitectItem = async (suggestion, index) => {
-        setApplyArchitectBusy(true);
-        try {
-            const { ok } = await provisionCharacterAssets({ items: [suggestion], silent: true });
-            if (ok) {
-                setItemSuggest((rows) => rows.filter((_, i) => i !== index));
-                notify?.('Item provisioned and added to inventory.', 'success');
-            } else {
-                notify?.('Could not provision item.', 'error');
-            }
-        } finally {
-            setApplyArchitectBusy(false);
-        }
-    };
-
-    const acceptAllArchitectItems = async () => {
-        if (!itemSuggest.length) return;
-        setApplyArchitectBusy(true);
-        try {
-            const { ok, createdItems } = await provisionCharacterAssets({ items: itemSuggest, silent: true });
-            if (ok) {
-                const createdNames = new Set((createdItems || []).map((t) => String(t.name || '').toLowerCase()));
-                setItemSuggest((rows) => rows.filter((t) => !createdNames.has(String(t.name || '').toLowerCase())));
-                notify?.(`Provisioned ${createdItems.length} item(s).`, 'success');
-            }
-        } finally {
-            setApplyArchitectBusy(false);
-        }
     };
 
     const runCharLint = useCallback(async () => {
@@ -638,17 +334,7 @@ export default function CharacterEditor({
             }
             const data = await res.json();
             mergeArchitect(data);
-            const hasAssetSuggestions = Boolean(
-                (data.suggested_techniques || []).length
-                || (data.suggested_items || []).length
-                || (data.base_techniques || []).length
-                || (data.inventory || []).length,
-            );
-            setArchitectBanner(
-                hasAssetSuggestions
-                    ? 'Architect complete. Review asset suggestions below, then save.'
-                    : 'Architect complete. Review and save.',
-            );
+            setArchitectBanner('Architect complete. Review the fields on the right, then save.');
             setTimeout(() => setArchitectBanner(''), 5000);
         } catch (e) {
             setArchitectErr(String(e));
@@ -1066,26 +752,12 @@ export default function CharacterEditor({
                     onChange={setSeed}
                     onRunArchitect={runArchitect}
                     architectBusy={architectBusy}
-                />
-                {!isGlobalContext && (techniqueSuggest.length > 0 || itemSuggest.length > 0) ? (
-                    <ArchitectPendingPanel
-                        techniqueSuggest={techniqueSuggest}
-                        itemSuggest={itemSuggest}
-                        formFilled
-                        provisionHint="Creates library entries and adds them to this character"
-                        acceptBusy={applyArchitectBusy}
-                        onAcceptTechnique={acceptArchitectTechnique}
-                        onAcceptAllTechniques={acceptAllArchitectTechniques}
-                        onDismissTechnique={(i) => setTechniqueSuggest((x) => x.filter((_, j) => j !== i))}
-                        onAcceptItem={acceptArchitectItem}
-                        onAcceptAllItems={acceptAllArchitectItems}
-                        onDismissItem={(i) => setItemSuggest((x) => x.filter((_, j) => j !== i))}
-                        onDismissAll={() => {
-                            setTechniqueSuggest([]);
-                            setItemSuggest([]);
-                        }}
-                    />
-                ) : null}
+                    placeholder="Paste character notes, dialogue samples, or a wiki entry…"
+                    hint="Paste character prose. Architect fills appearance, voice, background, dialogue, and relationships — not inventory or techniques."
+                >
+                    {architectBanner ? <StudioBanner variant="ok">{architectBanner}</StudioBanner> : null}
+                    {architectErr ? <StudioBanner variant="err">{architectErr}</StudioBanner> : null}
+                </NarrativeSeed>
                 <RelationshipList
                     subjectName={char.name}
                     triples={char.relationship_triples}
@@ -1130,42 +802,6 @@ export default function CharacterEditor({
                         </section>
                         <section className="et-studio-section">
                             <h3 className="et-studio-h3">Techniques</h3>
-                            {techSuggestions.length ? (
-                                <div className="et-studio-chips">
-                                    {techSuggestions.map((tid, i) => (
-                                        <div key={`${tid}-${i}`} className="et-studio-chip">
-                                            <span>{tid}</span>
-                                            <GhostButton
-                                                type="button"
-                                                className="et-studio-chip__btn et-btn--icon"
-                                                onClick={() => {
-                                                    setChar((c) => {
-                                                        const exists = (c.base_techniques || []).some(
-                                                            (x) => String(x).toLowerCase() === String(tid).toLowerCase(),
-                                                        );
-                                                        if (exists) return c;
-                                                        return { ...c, base_techniques: [...(c.base_techniques || []), tid] };
-                                                    });
-                                                    setTechSuggestions((prev) => prev.filter((x) => x !== tid));
-                                                }}
-                                                title="Add technique"
-                                                aria-label="Add technique"
-                                            >
-                                                <Icons.Plus className="et-studio-chip__icon" aria-hidden />
-                                            </GhostButton>
-                                            <GhostButton
-                                                type="button"
-                                                className="et-studio-chip__x et-btn--icon"
-                                                onClick={() => setTechSuggestions((prev) => prev.filter((x) => x !== tid))}
-                                                title="Dismiss"
-                                                aria-label="Dismiss suggestion"
-                                            >
-                                                <Icons.X className="et-studio-chip__icon" aria-hidden />
-                                            </GhostButton>
-                                        </div>
-                                    ))}
-                                </div>
-                            ) : null}
                             <EntityCombobox
                                 apiBase={apiBase}
                                 endpoint="/api/library/techniques"
@@ -1209,46 +845,6 @@ export default function CharacterEditor({
 
                         <section className="et-studio-section">
                             <h3 className="et-studio-h3">Starting inventory</h3>
-                            {inventorySuggestions.length ? (
-                                <div className="et-studio-chips">
-                                    {inventorySuggestions.map((item, i) => (
-                                        <div key={`${item}-${i}`} className="et-studio-chip">
-                                            <span>{item}</span>
-                                            <GhostButton
-                                                type="button"
-                                                className="et-studio-chip__btn et-btn--icon"
-                                                onClick={() => {
-                                                    setChar((c) => {
-                                                        const inv = c.inventory || [];
-                                                        const exists = inv.some((x) => {
-                                                            const label = typeof x === 'string'
-                                                                ? x
-                                                                : (x?.name || x?.id || '');
-                                                            return String(label).toLowerCase() === String(item).toLowerCase();
-                                                        });
-                                                        if (exists) return c;
-                                                        return { ...c, inventory: [...inv, item] };
-                                                    });
-                                                    setInventorySuggestions((prev) => prev.filter((x) => x !== item));
-                                                }}
-                                                title="Add item"
-                                                aria-label="Add item"
-                                            >
-                                                <Icons.Plus className="et-studio-chip__icon" aria-hidden />
-                                            </GhostButton>
-                                            <GhostButton
-                                                type="button"
-                                                className="et-studio-chip__x et-btn--icon"
-                                                onClick={() => setInventorySuggestions((prev) => prev.filter((x) => x !== item))}
-                                                title="Dismiss"
-                                                aria-label="Dismiss suggestion"
-                                            >
-                                                <Icons.X className="et-studio-chip__icon" aria-hidden />
-                                            </GhostButton>
-                                        </div>
-                                    ))}
-                                </div>
-                            ) : null}
                             <EntityCombobox
                                 apiBase={apiBase}
                                 endpoint="/api/library/items"
@@ -1465,8 +1061,6 @@ export default function CharacterEditor({
                         </GhostButton>
                     </div>
                 ) : null}
-                {architectBanner ? <StudioBanner variant="ok">{architectBanner}</StudioBanner> : null}
-                {architectErr ? <StudioBanner variant="err">{architectErr}</StudioBanner> : null}
                 {charLintIssues.filter((i) => i.severity === 'error').length > 0 ? (
                     <StudioBanner variant="integrity">
                         {charLintIssues.filter((i) => i.severity === 'error').length}
@@ -1531,6 +1125,19 @@ export default function CharacterEditor({
                                     { label: 'character', value: 'character' },
                                     { label: 'persona', value: 'persona' },
                                 ]}
+                            />
+                        </label>
+                </StudioPanelGroup>
+
+                <StudioPanelGroup title="Appearance" defaultOpen={false}>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">Physical appearance</span>
+                            <textarea
+                                className="et-studio-textarea"
+                                rows={4}
+                                value={char.appearance}
+                                onChange={(e) => setChar((c) => ({ ...c, appearance: e.target.value }))}
+                                placeholder="Build, clothing, hair, scars, visible gear…"
                             />
                         </label>
                 </StudioPanelGroup>

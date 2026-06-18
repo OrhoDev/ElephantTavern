@@ -620,6 +620,11 @@ class LoreSectionInput(BaseModel):
     text: str = ""
 
 
+class StudioWorldJsonLayerBody(BaseModel):
+    world_id: str
+    data: Any = {}
+
+
 class StudioWorldSaveBody(BaseModel):
     world_id: str
     lore_chunks: List[Any] = []
@@ -4138,6 +4143,36 @@ def studio_world_save(body: StudioWorldSaveBody):
         cfg = load_config(w)
         cfg["world_name"] = str(body.name).strip()
         save_config(w, cfg)
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "saved"}
+
+
+@app.post("/api/studio/world/world-lore")
+def studio_world_save_lore(body: StudioWorldJsonLayerBody):
+    from engine.studio.world_authoring import mark_studio_dirty_if_active, save_world_lore_bundle, world_exists
+
+    w = body.world_id.strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    try:
+        save_world_lore_bundle(w, body.data)
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex)) from ex
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "saved"}
+
+
+@app.post("/api/studio/world/examples")
+def studio_world_save_examples(body: StudioWorldJsonLayerBody):
+    from engine.studio.world_authoring import mark_studio_dirty_if_active, save_examples, world_exists
+
+    w = body.world_id.strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    try:
+        save_examples(w, body.data)
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex)) from ex
     mark_studio_dirty_if_active(GAME_SESSION, w)
     return {"status": "saved"}
 

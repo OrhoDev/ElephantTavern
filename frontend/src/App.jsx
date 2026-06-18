@@ -7,12 +7,7 @@ import { aiBlocksFromTurn } from './utils/turnEditing.js';
 import { resolveUserDisplayName } from './utils/userDisplayName';
 import RegularTurn from './components/RegularTurn';
 import { getChapterName, chapterNumberFromTurn } from './utils/chapterNames';
-import SetupHub from './setup/SetupHub';
 import HomeScreen from './home/HomeScreen';
-import SetupNewRun from './setup/SetupNewRun';
-import SetupSessionsScreen from './setup/SetupSessionsScreen';
-import SetupWorldBuilderScreen from './setup/SetupWorldBuilderScreen';
-import FirstRunChooser from './setup/FirstRunChooser';
 import PlayChatSpinner from './components/play/PlayChatSpinner';
 import AdvancedPanel, { loadDirectStatPref } from './components/play/AdvancedPanel';
 import { resolvePortraitUrl } from './utils/portraitUrl';
@@ -164,7 +159,6 @@ export default function App() {
     const [proseSize, setProseSize] = useState(() => loadProseSize());
     const [viewMode, setViewMode] = useState('reader');
     const [rosterNonce, setRosterNonce] = useState(0);
-    const [setupRoute, setSetupRoute] = useState('home');
     const [setupScene, setSetupScene] = useState('Shibuya Ruins');
     const [playMode, setPlayMode] = useState('api');
     const [tokenEconomyPreset, setTokenEconomyPreset] = useState(() => {
@@ -190,7 +184,6 @@ export default function App() {
     const [bootstrapDone, setBootstrapDone] = useState(false);
     const [initError, setInitError] = useState('');
     const [degradedHealthDismissed, setDegradedHealthDismissed] = useState(false);
-    const [rosterFetchFailed, setRosterFetchFailed] = useState(false);
 
 
     const [navActiveView, setNavActiveView] = useState('HOME');
@@ -290,24 +283,6 @@ export default function App() {
             cancelled = true;
         };
     }, [bootstrapDone, serverUnreachable, health?.has_any_backend, worldName, notify]);
-
-    useEffect(() => {
-        if (!sessionsLoaded || !bootstrapDone || !health?.has_any_backend || serverUnreachable) return;
-        setSetupRoute((r) => (r === 'sessions' ? 'sessions' : 'home'));
-    }, [sessionsLoaded, bootstrapDone, health, serverUnreachable]);
-
-    useEffect(() => {
-        if (!sessionsLoaded) return;
-        if (savedSessions.length > 0) {
-            setSetupRoute((r) => (r === 'first-run' ? 'home' : r));
-        }
-    }, [savedSessions.length, sessionsLoaded]);
-
-    useEffect(() => {
-        if (['first-run', 'new-run', 'worlds', 'hub'].includes(setupRoute)) {
-            setSetupRoute('home');
-        }
-    }, [setupRoute]);
 
     useEffect(() => {
         try {
@@ -723,7 +698,6 @@ export default function App() {
             const w = worldName.trim().toLowerCase();
             if (!w) {
                 setRoster([]);
-                setRosterFetchFailed(false);
                         setIsDemoMode(false);
                 if (!isSetup) setUserChar('');
                 return;
@@ -750,41 +724,16 @@ export default function App() {
                 const data = await res.json().catch(() => ({}));
                 const names = Array.isArray(data.roster) ? data.roster : [];
                 if (names.length > 0) {
-                    setRosterFetchFailed(false);
                     applyRoster(names, false);
                     return;
                 }
-                setRosterFetchFailed(Boolean(data.warning) || !res.ok);
                 applyRoster([], false);
             } catch {
-                setRosterFetchFailed(true);
                 applyRoster([], false);
             }
         };
         fetchRoster();
     }, [worldName, rosterNonce, isSetup]);
-
-    const handleAuthoringSaved = (newWorld) => {
-        if (newWorld) setWorldName(newWorld);
-        setRosterNonce((n) => n + 1);
-    };
-
-    const handleUserChange = (e) => {
-        const val = e.target.value;
-        setUserChar(val);
-        setNpcList(prev => prev.filter(n => n !== val));
-    };
-
-    const toggleNpc = (char) => {
-        const low = char.toLowerCase();
-        setNpcList(prev => {
-            if (prev.includes(low)) {
-                return prev.filter(n => n !== low);
-            } else {
-                return [...prev, low];
-            }
-        });
-    };
 
     useEffect(() => {
         if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -810,7 +759,7 @@ export default function App() {
     }, [isSetup, loading]);
 
     const _uiSettersForInit = {
-        setIsSetup, setSetupRoute, setNavActiveView, setMusicPlaybackActive,
+        setIsSetup, setNavActiveView, setMusicPlaybackActive,
         setWorldName, setUserChar, setUserCharLabel, setPersonaId, setSessionLabel, setWorldConfig, setInitError,
         setSessionSystems, setUseInventory,
     };
@@ -823,10 +772,6 @@ export default function App() {
         setRightWingTab('vitals');
         setRightWingOpen(true);
     };
-
-    const startEngine = (e) => performInit(e, {
-        ...(String(startChapter || '').trim() ? { start_chapter_name: String(startChapter).trim() } : {}),
-    });
 
     const handleFirstRunImportComplete = async (payload) => {
         const { world, char_id, character, player_name: playerName } = payload;
@@ -942,7 +887,7 @@ export default function App() {
 
     const parkPlaySession = useCallback(async (targetView = 'HOME') => {
         const result = await _hookParkPlaySession({
-            setIsSetup, setSetupRoute, setNavActiveView, setMusicPlaybackActive, setInitError,
+            setIsSetup, setNavActiveView, setMusicPlaybackActive, setInitError,
         }, targetView);
         if (!result?.ok) {
             notify('Could not save before leaving.', 'error');
@@ -954,7 +899,7 @@ export default function App() {
 
     const newSimulation = useCallback(async (targetView = 'HOME') => {
         await _hookNewSimulation({
-            setIsSetup, setSetupRoute, setNavActiveView, setMusicPlaybackActive, setInitError,
+            setIsSetup, setNavActiveView, setMusicPlaybackActive, setInitError,
         }, targetView);
         setSessionLabel('');
     }, [_hookNewSimulation]);
@@ -990,7 +935,6 @@ export default function App() {
             if (isSetup) {
                 await parkPlaySession('HOME');
             } else {
-                setSetupRoute('home');
                 setNavActiveView('HOME');
             }
             return;
@@ -1065,140 +1009,51 @@ export default function App() {
                                         </div>
             );
         }
-        let setupInner = null;
-        if (setupRoute === 'first-run') {
-            setupInner = (
-                <FirstRunChooser
-                    apiBase={API_BASE}
-                    onBrowseWorlds={() => {
-                        try {
-                            localStorage.setItem(LS_ET_WORLD_SELECTED, '1');
-                        } catch {
-                            /* ignore */
-                        }
-                        setSetupRoute('home');
-                    }}
-                    onImportComplete={handleFirstRunImportComplete}
-                    loading={loading}
-                />
-            );
-        } else if (setupRoute === 'new-run') {
-            setupInner = (
-                <SetupNewRun
-                    apiBase={API_BASE}
-                    onBack={() => setSetupRoute('home')}
-                    onStart={startEngine}
-                    loading={loading}
-                    isDemoMode={isDemoMode}
-                    worldName={worldName}
-                    setWorldName={setWorldName}
-                    roster={roster}
-                    userChar={userChar}
-                    handleUserChange={handleUserChange}
-                    npcList={npcList}
-                    toggleNpc={toggleNpc}
-                    sessionLabel={sessionLabel}
-                    setSessionLabel={setSessionLabel}
-                    startChapter={startChapter}
-                    setStartChapter={setStartChapter}
-                    setupScene={setupScene}
-                    setSetupScene={setSetupScene}
-                    playMode={playMode}
-                    setPlayMode={setPlayMode}
-                    fontMode={fontMode}
-                    setFontMode={setFontMode}
-                    tokenEconomyPreset={tokenEconomyPreset}
-                    setTokenEconomyPreset={setTokenEconomyPreset}
-                    useInventory={useInventory}
-                    setUseInventory={setUseInventory}
-                    sessionSystems={sessionSystems}
-                    setSessionSystems={setSessionSystems}
-                    initError={initError}
-                    onDismissInitError={() => setInitError('')}
-                    rosterFetchFailed={rosterFetchFailed}
-                />
-            );
-        } else if (setupRoute === 'sessions') {
-            setupInner = (
-                <SetupSessionsScreen
-                    onBack={() => setSetupRoute('home')}
-                    savedSessions={savedSessions}
-                    loadSession={loadSession}
-                    deleteSession={deleteSession}
-                    exportSession={exportSession}
-                    importSession={importSession}
-                    loading={loading}
-                />
-            );
-        } else if (setupRoute === 'worlds') {
-            setupInner = (
-                <SetupWorldBuilderScreen
-                    onBack={() => setSetupRoute('home')}
-                    apiBase={API_BASE}
-                    worldName={worldName}
-                    setWorldName={setWorldName}
-                    onRosterRefresh={handleAuthoringSaved}
-                />
-            );
-        } else if (setupRoute === 'hub') {
-            setupInner = (
-                <SetupHub
-                    onNewRun={() => setSetupRoute('new-run')}
-                    onSessions={() => setSetupRoute('sessions')}
-                    onWorldBuilder={() => openStudioFromHome({ type: 'section', section: 'worlds' })}
-                    isDemoMode={isDemoMode}
-                    degradedHealthMessage={
-                        health?.status === 'degraded' && !degradedHealthDismissed ? health.message : null
-                    }
-                    onDismissDegradedHealth={() => setDegradedHealthDismissed(true)}
-                />
-            );
-        } else {
-            setupInner = (
-                <HomeScreen
-                    apiBase={API_BASE}
-                    savedSessions={savedSessions}
-                    loadSession={loadSession}
-                    launchFromHome={(overrides) => performInit(null, overrides)}
-                    setSetupRoute={setSetupRoute}
-                    setWorldName={setWorldName}
-                    setRosterNonce={setRosterNonce}
-                    isDemoMode={isDemoMode}
-                    degradedHealthMessage={
-                        (health?.status === 'degraded' || health?.status === 'no_backend') && !degradedHealthDismissed ? health.message : null
-                    }
-                    onDismissDegradedHealth={() => setDegradedHealthDismissed(true)}
-                    onConfigureKeys={() => {
-                        setSettingsTab('models');
-                        navigateView('SETTINGS');
-                    }}
-                    initError={initError}
-                    onDismissInitError={() => setInitError('')}
-                    loading={loading}
-                    deleteSession={deleteSession}
-                    exportSession={exportSession}
-                    renameSession={renameSession}
-                    onStudioOpenWorld={(worldId) => openStudioFromHome({ type: 'world', worldId })}
-                    onStudioOpenCharacter={(worldId, charId) =>
-                        openStudioFromHome({ type: 'character', worldId, charId })
-                    }
-                    onStudioOpenPersonaInstance={(worldId, charId) =>
-                        openStudioFromHome({ type: 'persona_instance', worldId, charId })
-                    }
-                    onStudioOpenSection={(section) => openStudioFromHome({ type: 'section', section })}
-                    onStudioForgeWorld={() => forgePick('world')}
-                    onStudioForgeCharacter={() => forgePick('character')}
-                    onStudioForgePersona={() => forgePick('persona')}
-                    onStudioImportCharacter={(worldId) =>
-                        openStudioFromHome({ type: 'import_character', worldId })
-                    }
-                    onQuickStartComplete={handleFirstRunImportComplete}
-                    initialCatalog={cachedCatalog}
-                    initialHydrated={catalogHydrated}
-                    onCatalogLoaded={onCatalogLoaded}
-                />
-            );
-        }
+        const homeScreen = (
+            <HomeScreen
+                apiBase={API_BASE}
+                savedSessions={savedSessions}
+                loadSession={loadSession}
+                launchFromHome={(overrides) => performInit(null, overrides)}
+                setWorldName={setWorldName}
+                setRosterNonce={setRosterNonce}
+                isDemoMode={isDemoMode}
+                degradedHealthMessage={
+                    (health?.status === 'degraded' || health?.status === 'no_backend') && !degradedHealthDismissed
+                        ? health.message
+                        : null
+                }
+                onDismissDegradedHealth={() => setDegradedHealthDismissed(true)}
+                onConfigureKeys={() => {
+                    setSettingsTab('models');
+                    navigateView('SETTINGS');
+                }}
+                initError={initError}
+                onDismissInitError={() => setInitError('')}
+                loading={loading}
+                deleteSession={deleteSession}
+                exportSession={exportSession}
+                renameSession={renameSession}
+                onStudioOpenWorld={(worldId) => openStudioFromHome({ type: 'world', worldId })}
+                onStudioOpenCharacter={(worldId, charId) =>
+                    openStudioFromHome({ type: 'character', worldId, charId })
+                }
+                onStudioOpenPersonaInstance={(worldId, charId) =>
+                    openStudioFromHome({ type: 'persona_instance', worldId, charId })
+                }
+                onStudioOpenSection={(section) => openStudioFromHome({ type: 'section', section })}
+                onStudioForgeWorld={() => forgePick('world')}
+                onStudioForgeCharacter={() => forgePick('character')}
+                onStudioForgePersona={() => forgePick('persona')}
+                onStudioImportCharacter={(worldId) =>
+                    openStudioFromHome({ type: 'import_character', worldId })
+                }
+                onQuickStartComplete={handleFirstRunImportComplete}
+                initialCatalog={cachedCatalog}
+                initialHydrated={catalogHydrated}
+                onCatalogLoaded={onCatalogLoaded}
+            />
+        );
 
         const setupBody =
             navActiveView === 'CHAT' ? (
@@ -1224,16 +1079,6 @@ export default function App() {
             ) : navActiveView === 'SETTINGS' ? (
                 <SettingsView
                     apiBase={API_BASE}
-                    diagnostics={lastDiagnostics}
-                    turns={turns}
-                    eventLog={eventLog}
-                    loading={loading}
-                    scene={scene}
-                    apiStatus={apiStatus}
-                    sessionId={sessionId}
-                    onExport={() => exportSession()}
-                    onSyncProgression={syncProgression}
-                    onNewSimulation={newSimulation}
                     tokenEconomyPreset={tokenEconomyPreset}
                     setTokenEconomyPreset={setTokenEconomyPreset}
                     smartBgm={smartBgm}
@@ -1246,18 +1091,13 @@ export default function App() {
                     setCustomFont={setCustomFont}
                     proseSize={proseSize}
                     setProseSize={setProseSize}
-                    sessionActive={Boolean(sessionId && isSetup)}
-                    playMode={playMode}
                     directStatEdit={directStatEdit}
                     setDirectStatEdit={setDirectStatEdit}
-                    worldName={worldName}
-                    chronoState={chronoState}
-                    globalInventory={globalInventory}
                     activeTab={settingsTab}
                     onTabChange={setSettingsTab}
                 />
             ) : (
-                setupInner
+                homeScreen
             );
 
         return (

@@ -30,12 +30,47 @@ export function normalizeInventoryList(character) {
     return Array.isArray(raw) ? raw : [];
 }
 
-/** Full label for hover tooltips (quantity + optional notes). */
-export function inventoryItemTooltip(it) {
-    const label = inventoryItemLabel(it);
+function normalizeHoverText(value) {
+    return String(value || '').trim();
+}
+
+function slugish(text) {
+    return normalizeHoverText(text).toLowerCase().replace(/[-_]/g, ' ');
+}
+
+/** Skip AI prompt blurbs / ids that only repeat the display name. */
+function isRedundantBlurb(text, it) {
+    const t = slugish(text);
+    if (!t) return true;
+    const name = slugish(inventoryItemLabel(it));
+    const id = slugish(it?.id || it?.library_id || '');
+    if (t === name || t === id) return true;
+    if (name && (name.includes(t) || t.includes(name)) && t.length < name.length + 6) return true;
+    return false;
+}
+
+/** Structured hover copy: display title + optional short description. */
+export function inventoryItemHoverContent(it) {
+    const name = inventoryItemLabel(it);
     const q = Number(it?.qty || 1);
-    const parts = [q > 1 ? `${label} ×${q}` : label];
-    const notes = typeof it?.notes === 'string' ? it.notes.trim() : '';
-    if (notes) parts.push(notes);
-    return joinMeta(parts);
+    const title = q > 1 ? `${name} ×${q}` : name;
+
+    const candidates = [it?.description, it?.effects, it?.notes, it?.prompt_blurb]
+        .map(normalizeHoverText)
+        .filter(Boolean);
+
+    let description = '';
+    for (const candidate of candidates) {
+        if (isRedundantBlurb(candidate, it)) continue;
+        description = candidate.length > 140 ? `${candidate.slice(0, 137)}…` : candidate;
+        break;
+    }
+
+    return { title, description };
+}
+
+/** Flat string for aria labels and legacy callers. */
+export function inventoryItemTooltip(it) {
+    const { title, description } = inventoryItemHoverContent(it);
+    return description ? joinMeta([title, description]) : title;
 }

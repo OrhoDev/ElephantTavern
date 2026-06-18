@@ -410,7 +410,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
     const performInit = useCallback(async (e, overrides = {}, {
         worldName, userChar, setupScene, npcList, playMode,
         sessionLabel, tokenEconomyPreset, rpStyle, useInventory, sessionSystems, roster,
-        setIsSetup, setSetupRoute, setNavActiveView, setMusicPlaybackActive,
+        setIsSetup, setNavActiveView, setMusicPlaybackActive,
         setWorldName, setUserChar, setUserCharLabel, setPersonaId, setSessionLabel, setWorldConfig, setInitError,
         setSessionSystems, setUseInventory,
     } = {}) => {
@@ -596,7 +596,6 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                 try { localStorage.setItem('et_world_selected', '1'); } catch { /* ignore */ }
                 setScene(finalScene);
                 setIsSetup?.(true);
-                setSetupRoute?.('home');
                 setEventLog([]);
                 setMusicPlaybackActive?.(false);
             }
@@ -605,7 +604,6 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
 
     const clearPlayUiState = useCallback(({
         setIsSetup,
-        setSetupRoute,
         setNavActiveView,
         setMusicPlaybackActive,
         setInitError,
@@ -622,7 +620,6 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
         setTargetCharacterId('');
         setTurnCount(0);
         setInitError?.('');
-        setSetupRoute?.('home');
         setNavActiveView?.(targetView);
     }, []);
 

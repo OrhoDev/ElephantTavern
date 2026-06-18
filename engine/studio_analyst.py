@@ -366,6 +366,7 @@ def run_character_analyst(
     tier = resolve_studio_tier(api_key_override)
     empty = {
         "name": "",
+        "appearance": "",
         "personality": "",
         "speaking_style": "",
         "background": "",
@@ -373,12 +374,6 @@ def run_character_analyst(
         "example_dialogue": "",
         "world_fields": {},
         "suggested_relationships": [],
-        "goals": [],
-        "enemies": [],
-        "inventory": [],
-        "base_techniques": [],
-        "suggested_techniques": [],
-        "suggested_items": [],
     }
 
     schema_fmt = ", ".join(schema_fields) if schema_fields else "(none)"
@@ -388,42 +383,17 @@ Return JSON only, no markdown fences, no commentary."""
     user_a = f'''Given this character description:
 "{(seed or "")[:14000]}"
 
-Extract a character definition. Return JSON only:
+Extract a character definition (identity, voice, appearance, relationships only — no inventory, techniques, goals, or enemies). Return JSON only:
 {{
   "name": "...",
+  "appearance": "Physical look: build, clothing, hair, scars, gear visible on the body.",
   "personality": "...",
   "speaking_style": "...",
   "background": "...",
   "first_message": "opening message the character sends",
   "example_dialogue": "<START>\\n{{{{user}}}}: hi\\n{{{{char}}}}: [response]",
   "world_fields": {{ }},
-  "suggested_relationships": [{{ "predicate": "...", "object": "..." }}],
-  "goals": ["..."],
-  "enemies": ["..."],
-  "suggested_techniques": [
-    {{
-      "name": "Shadow Step",
-      "root_concept": "Short-range reposition.",
-      "mechanism": "Bends light through CE.",
-      "output": "Instant 3m blink.",
-      "limitation": "10 Energy; needs line of sight.",
-      "cost": "10 Energy",
-      "requirements": "Unobstructed path",
-      "tags": ["mobility"]
-    }}
-  ],
-  "suggested_items": [
-    {{
-      "name": "Rope coil",
-      "slot": "gear",
-      "prompt_blurb": "Worn hemp rope on the belt.",
-      "description": "Standard climbing rope.",
-      "effects": "Utility climbing",
-      "tags": ["utility"],
-      "stackable": false,
-      "default_qty": 1
-    }}
-  ]
+  "suggested_relationships": [{{ "predicate": "...", "object": "..." }}]
 }}
 
 World schema fields to extract (only if clearly present in the description; omit unknown keys in world_fields):
@@ -432,12 +402,12 @@ World schema fields to extract (only if clearly present in the description; omit
 Grounding rules:
 - Fill as many fields as possible from the seed text.
 - Do not invent facts not present in the seed.
+- Do not extract inventory, items, techniques, abilities, goals, or enemies — those are authored separately.
 - Use concise, concrete relationship labels for suggested_relationships (examples: "Begrudging Girlfriend", "Older Brother", "Sworn Rival"), not sentence fragments.
 - Only include suggested_relationships when relationships are explicitly stated in the seed.
 - Only include example_dialogue when sample dialogue is explicitly present in the seed.
 - If first_message is not explicit, infer an in-character opener with brief action prose + speech from provided traits only.
-- For first_message: mixed plain prose and quoted spoken lines only (no *asterisk* action wrappers). Never wrap the entire first_message in outer quotation marks.
-- suggested_techniques / suggested_items: structured library-ready objects (not bare name strings). Backend compiles technique ROOT/MECHANISM fields on provision - do not bake flat description strings.'''
+- For first_message: mixed plain prose and quoted spoken lines only (no *asterisk* action wrappers). Never wrap the entire first_message in outer quotation marks.'''
 
     system_b = "Extract character fields as JSON only. Be concise."
     user_b = user_a[:8000]
@@ -463,6 +433,7 @@ Grounding rules:
     out = dict(empty)
     for k in (
         "name",
+        "appearance",
         "personality",
         "speaking_style",
         "background",
@@ -510,31 +481,12 @@ Grounding rules:
         seed_clean,
     )
 
-    out["goals"] = _sanitize_string_list((parsed or {}).get("goals")) or _extract_seed_list(seed_clean, ["goals", "goal"])
-    out["enemies"] = _sanitize_string_list((parsed or {}).get("enemies")) or _extract_seed_list(seed_clean, ["enemies", "enemy"])
-    out["suggested_techniques"] = _coerce_suggested_techniques_list((parsed or {}).get("suggested_techniques"))
-    out["suggested_items"] = _coerce_suggested_items_list((parsed or {}).get("suggested_items"))
-
-    legacy_inv = _sanitize_string_list((parsed or {}).get("inventory"))
-    legacy_tech = _sanitize_string_list((parsed or {}).get("base_techniques"))
-    if not out["suggested_items"]:
-        out["inventory"] = legacy_inv or _extract_seed_list(seed_clean, ["inventory", "items", "gear"])
-    else:
-        out["inventory"] = legacy_inv
-    if not out["suggested_techniques"]:
-        out["base_techniques"] = legacy_tech or _extract_seed_list(seed_clean, ["techniques", "abilities", "powers"])
-    else:
-        out["base_techniques"] = legacy_tech
-
     out["name"] = _title_case_words(out["name"], max_len=120)
+    out["appearance"] = _sentence_case(out["appearance"], max_len=2000)
     out["personality"] = _sentence_case(out["personality"], max_len=1200)
     out["speaking_style"] = _sentence_case(out["speaking_style"], max_len=800)
     out["background"] = _sentence_case(out["background"], max_len=3000)
     out["first_message"] = normalize_opening_message(out["first_message"], max_len=420)
-    out["goals"] = [_sentence_case(x, max_len=180) for x in out["goals"]]
-    out["enemies"] = [_title_case_words(x, max_len=120) for x in out["enemies"]]
-    out["inventory"] = [_title_case_words(x, max_len=120) for x in out["inventory"]]
-    out["base_techniques"] = [_title_case_words(x, max_len=120) for x in out["base_techniques"]]
 
     return out
 

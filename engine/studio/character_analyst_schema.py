@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from engine.studio.world_analyst_schema import ITEM_SUGGESTION_SCHEMA, TECHNIQUE_SUGGESTION_SCHEMA
-
 CHARACTER_ANALYST_RESPONSE_SCHEMA: Dict[str, Any] = {
     "type": "object",
     "properties": {
         "name": {"type": "string"},
+        "appearance": {"type": "string"},
         "personality": {"type": "string"},
         "speaking_style": {"type": "string"},
         "background": {"type": "string"},
@@ -31,19 +30,10 @@ CHARACTER_ANALYST_RESPONSE_SCHEMA: Dict[str, Any] = {
                 "additionalProperties": False,
             },
         },
-        "goals": {"type": "array", "items": {"type": "string"}},
-        "enemies": {"type": "array", "items": {"type": "string"}},
-        "suggested_techniques": {
-            "type": "array",
-            "items": TECHNIQUE_SUGGESTION_SCHEMA,
-        },
-        "suggested_items": {
-            "type": "array",
-            "items": ITEM_SUGGESTION_SCHEMA,
-        },
     },
     "required": [
         "name",
+        "appearance",
         "personality",
         "speaking_style",
         "background",
@@ -51,10 +41,6 @@ CHARACTER_ANALYST_RESPONSE_SCHEMA: Dict[str, Any] = {
         "example_dialogue",
         "world_fields",
         "suggested_relationships",
-        "goals",
-        "enemies",
-        "suggested_techniques",
-        "suggested_items",
     ],
     "additionalProperties": False,
 }
