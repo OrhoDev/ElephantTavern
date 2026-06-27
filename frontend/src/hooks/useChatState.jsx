@@ -1,7 +1,10 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { userInputFromTurnLog } from '../utils/turnEditing';
 import { scoreMusicMood } from '../utils/playPreferences';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
+import { extractStreamingNarration } from '../utils/streamNarration';
+import { getStreamNarrationEnabled } from '../utils/playStreaming';
+import { buildPlayTurnStatusLines } from '../components/play/PlayTurnStatus';
 
 import { API_BASE } from '../utils/apiBase';
 
@@ -82,6 +85,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
     const [turnLog, setTurnLog] = useState([]);
     const [eventLog, setEventLog] = useState([]);
     const [lastDiagnostics, setLastDiagnostics] = useState(null);
+    const [playTurnStatusLines, setPlayTurnStatusLines] = useState([]);
     const [chronoState, setChronoState] = useState(null);
     const [sessionPrefs, setSessionPrefs] = useState({ chapter_turns: 20, chapter_names: {} });
     const [globalInventory, setGlobalInventory] = useState([]);
@@ -95,6 +99,68 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
     const [draftBusyTurnIdx, setDraftBusyTurnIdx] = useState(null);
     const latestUserPromptOverrideRef = useRef(null);
     const initAbortRef = useRef(null);
+    const analystPollRef = useRef(null);
+
+    const clearAnalystPoll = useCallback(() => {
+        if (analystPollRef.current) {
+            clearTimeout(analystPollRef.current);
+            analystPollRef.current = null;
+        }
+    }, []);
+
+    const pollSessionLiveAfterAnalyst = useCallback((diagnostics) => {
+        const ap = diagnostics?.analyst_pipeline;
+        const deferred = Boolean(ap?.deferred || ap?.reason === 'queued_background');
+        if (!deferred) return;
+
+        clearAnalystPoll();
+        let attempts = 0;
+        const maxAttempts = 15;
+
+        const poll = async () => {
+            attempts += 1;
+            try {
+                const res = await fetch(`${API_BASE}/api/session/live`, {
+                    signal: AbortSignal.timeout(8000),
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                if (Array.isArray(data.characters) && data.characters.length) {
+                    setCharacters(data.characters);
+                }
+                if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
+                if (data.chrono) setChronoState(data.chrono);
+
+                const pending = Boolean(data.pending_analyst);
+                const merged = Boolean(data.analyst?.deferred_state_merged);
+                const summary = Array.isArray(data.analyst?.summary_lines)
+                    ? data.analyst.summary_lines.filter(Boolean)
+                    : [];
+
+                if (!pending && (merged || summary.length)) {
+                    if (summary.length) {
+                        onNotify?.(summary.join(' · '), 'info', 6000);
+                    }
+                    setPlayTurnStatusLines((prev) => {
+                        const base = prev.filter((l) => l !== 'World state updated');
+                        return [...base, 'World state updated'];
+                    });
+                }
+
+                if (pending && attempts < maxAttempts) {
+                    analystPollRef.current = setTimeout(poll, 2000);
+                }
+            } catch {
+                if (attempts < maxAttempts) {
+                    analystPollRef.current = setTimeout(poll, 2000);
+                }
+            }
+        };
+
+        analystPollRef.current = setTimeout(poll, 2000);
+    }, [clearAnalystPoll, onNotify]);
+
+    useEffect(() => () => clearAnalystPoll(), [clearAnalystPoll]);
 
     const patchTurnByTurnNumber = useCallback((updatedTurn) => {
         const normalized = normalizeTurn(updatedTurn);
@@ -235,7 +301,11 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
             delete normalizedTurn._pending;
             delete normalizedTurn._isStreaming;
             replaceOrAppendTurn(normalizedTurn);
-            if (data.diagnostics) setLastDiagnostics(data.diagnostics);
+            if (data.diagnostics) {
+                setLastDiagnostics(data.diagnostics);
+                setPlayTurnStatusLines(buildPlayTurnStatusLines(data.diagnostics));
+                pollSessionLiveAfterAnalyst(data.diagnostics);
+            }
             if (data.characters) setCharacters(data.characters);
             if (data.scene) setScene(data.scene);
             if (data.turn_count !== undefined) setTurnCount(data.turn_count);
@@ -289,7 +359,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
             const reader = res.body.getReader();
             const decoder = new TextDecoder();
             let buffer = '';
-            let streamText = '';
+            let rawStreamText = '';
             while (true) {
                 const { done, value } = await reader.read();
                 if (done) break;
@@ -306,13 +376,17 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                         continue;
                     }
                     if (evt.type === 'chunk' && evt.text) {
-                        streamText += evt.text;
+                        rawStreamText += evt.text;
+                        const visible =
+                            extractStreamingNarration(rawStreamText) || rawStreamText.trim();
                         replaceOrAppendTurn({
                             user_input: cur,
                             turn: Number.isFinite(turnCount) ? turnCount + 1 : undefined,
                             _pending: true,
                             _isStreaming: true,
-                            panels: [{ type: 'narration', text: streamText }],
+                            panels: visible
+                                ? [{ type: 'narration', text: visible }]
+                                : [],
                         });
                     } else if (evt.type === 'sync_complete' || evt.type === 'error') {
                         applyCompletedTurn(evt);
@@ -321,10 +395,15 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
             }
         };
 
+        const wantStream = getStreamNarrationEnabled();
         try {
-            try {
-                await runTurnRequest(true);
-            } catch (_streamErr) {
+            if (wantStream) {
+                try {
+                    await runTurnRequest(true);
+                } catch (_streamErr) {
+                    await runTurnRequest(false);
+                }
+            } else {
                 await runTurnRequest(false);
             }
         } catch (_err) {
@@ -409,7 +488,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
 
     const performInit = useCallback(async (e, overrides = {}, {
         worldName, userChar, setupScene, npcList, playMode,
-        sessionLabel, tokenEconomyPreset, rpStyle, useInventory, sessionSystems, roster,
+        sessionLabel, tokenEconomyPreset, rpStyle, useInventory, sessionSystems, roster, playProfile,
         setIsSetup, setNavActiveView, setMusicPlaybackActive,
         setWorldName, setUserChar, setUserCharLabel, setPersonaId, setSessionLabel, setWorldConfig, setInitError,
         setSessionSystems, setUseInventory,
@@ -464,6 +543,9 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                     rp_style: rpStyle,
                     use_inventory: useInventory,
                     ...(Object.keys(systemsPayload).length ? { systems: systemsPayload } : {}),
+                    ...((overrides.play_profile || playProfile)
+                        ? { play_profile: overrides.play_profile || playProfile }
+                        : {}),
                     ...(overrides.persona_only ? { persona_only: true } : {}),
                     ...(overrides.persona_id ? { persona_id: overrides.persona_id } : {}),
                     ...(overrides.user_character_label
@@ -566,6 +648,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                     setTurns([]);
                     setTurnLog([]);
                 }
+                setPlayTurnStatusLines([]);
                 entered = true;
             } else {
                 const t = await res.text();
@@ -615,6 +698,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
         setScene('');
         setTurnLog([]);
         setEventLog([]);
+        setPlayTurnStatusLines([]);
         setSessionId(null);
         setChatMode('');
         setTargetCharacterId('');
@@ -1175,6 +1259,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
         turnLog,
         eventLog,
         lastDiagnostics,
+        playTurnStatusLines,
         chronoState,
         sessionPrefs,
         globalInventory,

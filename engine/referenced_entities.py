@@ -4,16 +4,24 @@ Lane R - off-scene entity blurbs on mention (lexical/FTS primary, optional seman
 
 from __future__ import annotations
 
+import logging
 import re
+import threading
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from engine.inventory import item_prompt_blurb
-from engine.embedding import embed_text
+from engine.embedding import embed_text, probe_embedder
 from engine.memory_embedding import cosine_similarity
+
+logger = logging.getLogger(__name__)
 
 SEMANTIC_THRESHOLD = 0.72
 SEMANTIC_MAX_HITS = 2
 MIN_TOKEN_LEN = 3
+MIN_SEMANTIC_SCAN_CHARS = 12
+
+_warm_lock = threading.Lock()
+_warm_started: Set[str] = set()
 
 _LOCATION_SKIP_KEYS = frozenset({"intro_message", "sections", "setting"})
 _LOCATION_SKIP_PREFIXES = ("lorebook:",)
@@ -162,13 +170,66 @@ class ReferencedEntityIndex:
                 blurb=_location_blurb(sk, value),
             )
 
-    def _entry_embedding(self, ent: dict, config: Optional[dict]) -> Optional[List[float]]:
+    def _entry_embedding(
+        self,
+        ent: dict,
+        config: Optional[dict],
+        *,
+        allow_fetch: bool = True,
+    ) -> Optional[List[float]]:
         key = f"{ent.get('kind')}::{ent.get('id')}"
         if key in self._emb_cache:
             return self._emb_cache[key]
+        if not allow_fetch:
+            return None
         text = f"{ent['kind']} {ent['names'][0]}: {ent['blurb']}"
         self._emb_cache[key] = embed_text(text, config)
         return self._emb_cache[key]
+
+    def cached_embedding_count(self) -> int:
+        return sum(1 for v in self._emb_cache.values() if v)
+
+    def warm_embeddings_sync(self, config: Optional[dict]) -> int:
+        """Precompute entity embeddings (background or startup). Returns count warmed."""
+        warmed = 0
+        for ent in self.entries:
+            key = f"{ent.get('kind')}::{ent.get('id')}"
+            if key in self._emb_cache and self._emb_cache[key] is not None:
+                continue
+            vec = self._entry_embedding(ent, config, allow_fetch=True)
+            if vec:
+                warmed += 1
+        return warmed
+
+
+def schedule_referenced_entity_embedding_warm(state) -> None:
+    """Background-fill embedding cache so semantic Lane R never blocks turns."""
+    if not probe_embedder(getattr(state, "config", None)):
+        return
+    index = getattr(state, "_referenced_entity_index", None)
+    if index is None or not index.entries:
+        return
+    world_key = str(getattr(state, "world_path", "") or getattr(state, "world_name", "") or "default")
+    with _warm_lock:
+        if world_key in _warm_started:
+            return
+        _warm_started.add(world_key)
+
+    config = getattr(state, "config", None)
+
+    def _run() -> None:
+        try:
+            n = index.warm_embeddings_sync(config)
+            if n:
+                logger.info("[referenced_entities] warmed %s embeddings for %s", n, world_key)
+        except Exception as ex:
+            logger.warning("[referenced_entities] embedding warm failed: %s", ex)
+
+    threading.Thread(
+        target=_run,
+        daemon=True,
+        name=f"ref-entity-embed-{world_key[:24]}",
+    ).start()
 
 
 def _whole_word_match(name: str, text: str) -> bool:
@@ -304,6 +365,11 @@ def _semantic_hits(
     max_hits: int,
     config: Optional[dict],
 ) -> List[Dict[str, Any]]:
+    if len((scan or "").strip()) < MIN_SEMANTIC_SCAN_CHARS:
+        return []
+    if index.cached_embedding_count() == 0:
+        return []
+
     query_emb = embed_text(scan, config)
     if query_emb is None:
         return []
@@ -314,7 +380,7 @@ def _semantic_hits(
             continue
         if ent.get("kind") == "character" and _in_active_scene(ent, scene_chars):
             continue
-        emb = index._entry_embedding(ent, config)
+        emb = index._entry_embedding(ent, config, allow_fetch=False)
         if not emb or len(emb) != len(query_emb):
             continue
         score = cosine_similarity(query_emb, emb)
@@ -403,16 +469,27 @@ def build_referenced_entities_block(context: dict, scan_buffer: str) -> Tuple[st
         merged.append(h)
 
     semantic_used = False
+    semantic_skipped_reason = ""
     embed_config = getattr(state, "config", None) if state is not None else None
-    if not merged and systems.get("referenced_entities_semantic", True) is not False:
-        semantic = _semantic_hits(index, scan, scene_chars, seen, SEMANTIC_MAX_HITS, embed_config)
-        if semantic:
-            semantic_used = True
-            for h in semantic:
-                key = f"{h['kind']}::{h['id']}"
-                if key not in seen:
-                    seen.add(key)
-                    merged.append(h)
+    fast_path = bool((context.get("_fast_path") or {}).get("eligible"))
+    semantic_enabled = systems.get("referenced_entities_semantic", True) is not False
+    if not merged and semantic_enabled and not fast_path:
+        if len(scan) < MIN_SEMANTIC_SCAN_CHARS:
+            semantic_skipped_reason = "scan_too_short"
+        elif index.cached_embedding_count() == 0:
+            semantic_skipped_reason = "embeddings_not_warmed"
+            schedule_referenced_entity_embedding_warm(state)
+        else:
+            semantic = _semantic_hits(index, scan, scene_chars, seen, SEMANTIC_MAX_HITS, embed_config)
+            if semantic:
+                semantic_used = True
+                for h in semantic:
+                    key = f"{h['kind']}::{h['id']}"
+                    if key not in seen:
+                        seen.add(key)
+                        merged.append(h)
+    elif not merged and fast_path:
+        semantic_skipped_reason = "fast_path"
 
     selected, dropped = _apply_budget(merged, max_hits, max_chars)
     lines = [h["line"] for h in selected]
@@ -433,6 +510,8 @@ def build_referenced_entities_block(context: dict, scan_buffer: str) -> Tuple[st
         "lexical_count": len(lexical),
         "fts_count": len(fts),
         "semantic_used": semantic_used,
+        "semantic_skipped_reason": semantic_skipped_reason or None,
+        "embedding_cache_hits": index.cached_embedding_count(),
         "selected_count": len(selected),
         "chars_used": sum(len(h.get("line") or "") + 1 for h in selected),
         "max_hits": max_hits,

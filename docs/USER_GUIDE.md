@@ -25,18 +25,24 @@
 
 1. **Install and run** (see `README.md`). The backend starts on `http://localhost:8000`; the frontend on `http://localhost:5173`.
 2. Open the browser to the frontend URL.
-3. On the **Home** screen, pick a world from the catalog.
-4. Choose a character to play as, set a scene, and click **Start Session**.
+3. **Casual (default):** On Home, **paste a SillyTavern PNG/JSON card** or describe a character — one click to chat. Memory, NCE lore, and state tracking run in the background; you do not configure them.
+4. **World play:** Pick a world from the shelf, deploy with **Casual** profile (default), choose persona and scene, and **Start session**.
 5. Type your action in the input box and press **Enter**.
 
-The engine runs up to five LLM tasks per turn (referee → NPC intent → narrator → analyst) and returns narration, updated stats, and a panel-based display.
+Casual is the flagship experience: streamed narration, parallel referee/intent when needed, and analyst state updates after each turn (HP, inventory, relationships sync within seconds — no extra message required). **Simulation** in the Deployment panel is for authors who want the full systems grid and optional semantic referenced entities.
 
 ---
 
 ## 2. Modes of Play
 
-### World Play (default)
-Full-featured: combat math, technique gating, hard rules enforcement, the Analyst writing to the shared knowledge graph, NPC intent planning, and session memory.
+### Casual (default — flagship)
+Fast, low-friction play with full depth: episodic memory recall, NCE lore (including intent prefetch), lexical referenced-entity blurbs, inventory/techniques, and background analyst. Semantic Lane R stays off on the hot path for speed. A one-line status strip above the input shows recalls and lore loads; vitals update after the analyst finishes.
+
+### Simulation (author lab)
+Same engine, but Deployment exposes every systems toggle plus optional **semantic referenced entities** (warm the cache first — cold cache can add many seconds to prompt build). Use token economy presets in the Sampling wing when tuning cost.
+
+### World Play
+Full-featured world sessions: combat math, technique gating, hard rules enforcement, the Analyst writing to the shared knowledge graph, NPC intent planning, and session memory.
 
 ### Character DM Mode
 One-on-one conversation with a single character in an isolated sandbox. Mechanics are off; lore accumulates per-chat. Select a character card from the Studio and open it in DM mode.
@@ -56,9 +62,15 @@ No world loaded. Scene, characters, and rules are provided entirely by the sessi
 | **Vitals bar** | HP, energy (CE), and conditions for all characters in the scene |
 | **Turn counter** | Turns elapsed this session |
 | **Music mood** | The tag the narrator set in `<music_mood>` — `downtime`, `combat`, `social`, etc. |
+| **Turn status strip** | Lightweight line above input: memories recalled, NCE lore loaded, world state updated |
 | **Diagnostics panel** | All LLM calls, token counts, extraction results (click to expand) |
 | **Analyst log** | What the Analyst wrote to the database this turn |
 | **Event log** | Raw event timeline (technique uses, combat impacts, scene shifts) |
+| **Sampling wing** (wrench icon) | Temperature sliders, **stream narration** toggle, active model routes |
+
+**Streaming:** Open the right **Sampling** drawer and enable **Stream narration as it generates** to see prose during the narrator call (**default: on**). If streaming fails for your provider, the turn still completes normally.
+
+**Response time:** Before narration, only **referee** (when rules exist) and **intent** (when NPCs are in scene) may run — **in parallel** when both apply. The **analyst** (state extraction) runs in the **background** after narration is shown. Open the **Diagnostics** wing (lightbulb) and check `stage_timing_ms` — **prompt build** breaks down RAG/NCE vs referenced-entities vs memory. If **prompt assembly** is slow, check whether **semantic referenced entities** is on (Deployment panel); it can trigger hundreds of embedding API calls on cold cache.
 
 ---
 
@@ -183,7 +195,7 @@ Feedback is per-world and accumulates across sessions.
 | "No narration block returned." | Model returned malformed XML | Try again; if persistent, switch model |
 | Session memory seems to forget past events | FTS index may be inconsistent | Stop server, run `python -m engine.memory_store rebuild_fts`, restart |
 | Analyst extractions show `firewalled` | DM firewall blocked an entity name | Expected behavior in Character DM mode |
-| Model returns garbage in streaming mode | OpenAI streaming not fully wired | Switch to Groq or Anthropic as primary narrator |
+| Model returns garbage in streaming mode | Provider streaming misconfiguration | Try again; switch narrator provider or disable stream fallback in dev tools |
 
 ---
 

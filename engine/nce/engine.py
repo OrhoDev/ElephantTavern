@@ -106,6 +106,9 @@ class NceEngine:
         extras: Iterable[str] | None = None,
         active_state: List[Dict[str, Any]] | None = None,
         max_token_budget: int | None = None,
+        forced_entry_ids: Iterable[str] | None = None,
+        muted_entry_ids: Iterable[str] | None = None,
+        intent_boost_multiplier: float = 1.25,
     ) -> NceInjectionResult:
         if not self.config.enabled:
             return NceInjectionResult.empty(reason="nce_disabled")
@@ -118,15 +121,26 @@ class NceEngine:
         budget_cap = int(max_token_budget) if max_token_budget is not None else int(cfg.max_token_budget)
         if budget_cap <= 0:
             return NceInjectionResult.empty(reason="zero_budget")
+
+        muted_set = {str(x).strip() for x in (muted_entry_ids or []) if str(x).strip()}
+        forced_set = {
+            str(x).strip()
+            for x in (forced_entry_ids or [])
+            if str(x).strip() and str(x).strip() not in muted_set
+        }
+        eligible_entries = [e for e in self.entries if e.id not in muted_set]
+
         scan = build_scan_buffer(history or [], cfg.scan_depth, scene=scene, extras=extras)
 
         # 1. ST activation gate - constants always; others need primary key hit.
-        constants, keyword_hits = activate(self.entries, scan, whole_word=cfg.match_whole_words)
+        constants, keyword_hits = activate(eligible_entries, scan, whole_word=cfg.match_whole_words)
         gated = resolve_inclusion_groups(constants + keyword_hits)
         gated_ids = {e.id for e in gated}
-        if not gated:
-            # Still tick / decay any prior actives so they age out cleanly.
-            survivors = self._tick_prior(active_state or [])
+        intent_forced = sorted(forced_set - gated_ids)
+        gated_ids |= forced_set
+
+        if not gated_ids:
+            survivors = self._tick_prior(active_state or [], muted_set)
             return self._assemble(
                 immediate=[],
                 context=[],
@@ -137,6 +151,8 @@ class NceEngine:
                     "scan_buffer_chars": len(scan),
                     "constants": [e.id for e in constants],
                     "keyword_hits": [],
+                    "intent_forced": intent_forced,
+                    "muted_entries": sorted(muted_set),
                     "groups_resolved_to": [],
                     "direct_hits": [],
                     "graph_hits": [],
@@ -154,9 +170,11 @@ class NceEngine:
 
         # 2. Direct hits via BM25 (restricted to gated entries)
         direct_hits = self._direct_hits(query, gated_ids, cfg)
+        for fid in intent_forced:
+            direct_hits.setdefault(fid, cfg.direct_base_score * float(intent_boost_multiplier or 1.0))
 
         # 3. Graph expansion - pull 1-hop neighbours of direct hits
-        graph_hit_ids = self._graph_expand(direct_hits.keys(), exclude=set(direct_hits.keys()))
+        graph_hit_ids = self._graph_expand(direct_hits.keys(), exclude=set(direct_hits.keys()), muted=muted_set)
 
         # 4. Constants - always seeded as direct-hit baseline so authors get
         #    predictable canon even when nothing keyword-fires.
@@ -168,10 +186,12 @@ class NceEngine:
             graph_ids=graph_hit_ids,
             query=query,
             cfg=cfg,
+            intent_forced=intent_forced,
+            intent_boost_multiplier=float(intent_boost_multiplier or 1.0),
         )
 
         # 6. Merge with prior session actives (decay ticked, salience refreshed)
-        merged = self._merge_with_prior(new_actives, active_state or [], cfg)
+        merged = self._merge_with_prior(new_actives, active_state or [], cfg, muted_set)
 
         # 7. Budget pack - sort by salience desc, fill until token cap
         budgeted, dropped = self._apply_budget(merged, budget_cap)
@@ -185,6 +205,8 @@ class NceEngine:
             "scan_buffer_chars": len(scan),
             "constants": [e.id for e in constants],
             "keyword_hits": [e.id for e in keyword_hits],
+            "intent_forced": intent_forced,
+            "muted_entries": sorted(muted_set),
             "groups_resolved_to": sorted(gated_ids),
             "direct_hits": list(direct_hits.keys()),
             "graph_hits": sorted(graph_hit_ids),
@@ -226,16 +248,21 @@ class NceEngine:
                 out[eid] = score
         return out
 
-    def _graph_expand(self, seed_ids: Iterable[str], exclude: set) -> set:
+    def _graph_expand(self, seed_ids: Iterable[str], exclude: set, muted: set | None = None) -> set:
         if self.config.max_graph_depth <= 0:
             return set()
+        muted = muted or set()
         out: set = set()
         for sid in seed_ids:
+            if sid in muted:
+                continue
             node = self.graph.get(sid)
             if not node:
                 continue
             for edge in node.edges:
                 if edge.target_id in exclude:
+                    continue
+                if edge.target_id in muted:
                     continue
                 if edge.target_id not in self._entries_by_id:
                     continue
@@ -251,11 +278,14 @@ class NceEngine:
         graph_ids: set,
         query: str,
         cfg: NceConfig,
+        intent_forced: Iterable[str] | None = None,
+        intent_boost_multiplier: float = 1.25,
     ) -> List[ActiveChunk]:
         active: List[ActiveChunk] = []
         all_ids = list(direct_ids | graph_ids)
         if not all_ids:
             return active
+        forced_set = {str(x) for x in (intent_forced or []) if str(x).strip()}
 
         ranked_chunks = self.fts.query_chunks_in_entries(
             query, all_ids, per_entry_limit=max(1, cfg.max_chunks_per_entry)
@@ -267,8 +297,11 @@ class NceEngine:
         for eid in all_ids:
             base = cfg.direct_base_score if eid in direct_ids else cfg.graph_base_score
             hit_type = "direct" if eid in direct_ids else "graph"
+            if eid in forced_set:
+                base = max(base, cfg.direct_base_score * float(intent_boost_multiplier or 1.0))
+                hit_type = "intent"
             entry = self._entries_by_id.get(eid)
-            if entry and entry.constant and eid in direct_ids:
+            if entry and entry.constant and eid in direct_ids and eid not in forced_set:
                 hit_type = "constant"
 
             picked = chunks_by_entry.get(eid) or []
@@ -308,13 +341,16 @@ class NceEngine:
                 ))
         return active
 
-    def _tick_prior(self, prior: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _tick_prior(self, prior: List[Dict[str, Any]], muted: set | None = None) -> List[Dict[str, Any]]:
         cfg = self.config
+        muted = muted or set()
         survivors: List[Dict[str, Any]] = []
         for raw in prior:
             try:
                 ac = ActiveChunk(**raw)
             except TypeError:
+                continue
+            if ac.parent_entry_id in muted:
                 continue
             if ac.parent_entry_id not in self._entries_by_id:
                 continue
@@ -329,14 +365,20 @@ class NceEngine:
         new_actives: List[ActiveChunk],
         prior: List[Dict[str, Any]],
         cfg: NceConfig,
+        muted: set | None = None,
     ) -> List[ActiveChunk]:
+        muted = muted or set()
         merged: Dict[str, ActiveChunk] = {}
         for ac in new_actives:
+            if ac.parent_entry_id in muted:
+                continue
             merged[ac.chunk_id] = ac
         for raw in prior:
             try:
                 pac = ActiveChunk(**raw)
             except TypeError:
+                continue
+            if pac.parent_entry_id in muted:
                 continue
             if pac.parent_entry_id not in self._entries_by_id:
                 continue

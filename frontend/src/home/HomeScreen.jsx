@@ -9,6 +9,7 @@ import GhostButton from '../components/ui/GhostButton';
 import HomeCardButton from '../components/ui/HomeCardButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import WelcomeStart from './WelcomeStart';
+import CharacterBrowseModal from './CharacterBrowseModal';
 import { joinList } from '../utils/inlineText';
 import { resolvePortraitUrl } from '../utils/portraitUrl';
 
@@ -263,6 +264,7 @@ export default function HomeScreen({
     const [catalogHydrated, setCatalogHydrated] = useState(initialHydrated || false);
     const [deploy, setDeploy] = useState(null);
     const [charSetupWorld, setCharSetupWorld] = useState(null);
+    const [browseOpen, setBrowseOpen] = useState(false);
     const [activePersonaWorld, setActivePersonaWorld] = useState('all');
     const [catalogRefreshing, setCatalogRefreshing] = useState(false);
 
@@ -415,6 +417,19 @@ export default function HomeScreen({
     const openPersonaDeploy = (p) => {
         bumpMru(LS_MRU_PERSONAS, `${p.world_id}::${p.char_key}`);
         setDeploy({ mode: 'persona', persona: p });
+    };
+
+    const handleBrowseCharacters = () => {
+        if (!sortedPersonas.length) {
+            onStudioImportCharacter?.('standalone');
+            return;
+        }
+        setBrowseOpen(true);
+    };
+
+    const handleBrowsePick = (p) => {
+        setBrowseOpen(false);
+        openPersonaDeploy(p);
     };
 
     const onEditWorldInStudio = (worldId) => {
@@ -584,8 +599,8 @@ export default function HomeScreen({
             variant="persona"
             icon="…"
             label="Browse"
-            disabled
-            title="Coming soon"
+            onClick={handleBrowseCharacters}
+            title="Browse library characters"
         />
     );
 
@@ -719,7 +734,7 @@ export default function HomeScreen({
                         >
                             Welcome to ElephantTavern
                         </h1>
-                        <p className="et-home-deck__subtitle">Import or describe a character.</p>
+                        <p className="et-home-deck__subtitle">Paste a SillyTavern card or pick a world — depth runs automatically.</p>
                     </header>
                 ) : (
                     <header className="et-home-deck" style={{ background: 'none', border: 'none', minHeight: 'auto', maxHeight: 'none', height: 'auto', alignItems: 'center', textAlign: 'center', padding: '1.5rem 0 0.5rem 0' }}>
@@ -874,6 +889,16 @@ export default function HomeScreen({
                             Characters
                         </h2>
                         {sortedPersonas.length > 0 ? (
+                            <GhostButton
+                                type="button"
+                                className="et-home-shelf__refresh"
+                                onClick={handleBrowseCharacters}
+                                title="Browse all characters"
+                            >
+                                Browse all
+                            </GhostButton>
+                        ) : null}
+                        {sortedPersonas.length > 0 ? (
                             <div
                                 className="et-home-shelf__filter-wrap"
                                 role="group"
@@ -993,6 +1018,15 @@ export default function HomeScreen({
                         </section>
                     </div>
                 </div>
+            ) : null}
+            {browseOpen ? (
+                <CharacterBrowseModal
+                    personas={sortedPersonas}
+                    worlds={catalog.worlds}
+                    apiBase={apiBase}
+                    onClose={() => setBrowseOpen(false)}
+                    onPick={handleBrowsePick}
+                />
             ) : null}
             {deploy?.mode === 'world' ? (
                 <DeploymentPanel

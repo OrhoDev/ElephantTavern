@@ -3,6 +3,7 @@ import { useChatState } from './hooks/useChatState';
 import { useNotifications } from './context/NotificationContext';
 import MangaPage from './components/MangaPage';
 import PlayChatChrome from './components/play/PlayChatChrome';
+import PlayTurnStatus from './components/play/PlayTurnStatus';
 import { aiBlocksFromTurn } from './utils/turnEditing.js';
 import { resolveUserDisplayName } from './utils/userDisplayName';
 import RegularTurn from './components/RegularTurn';
@@ -31,8 +32,16 @@ import GhostButton from './components/ui/GhostButton';
 import PrimaryButton from './components/ui/PrimaryButton';
 import { Icons } from './components/ui/Icons';
 import { findCharacterByName } from './components/CharacterHoverTip';
+import SimpleModeApp from './simple/SimpleModeApp';
 
 import { API_BASE } from './utils/apiBase';
+import {
+    CASUAL_SYSTEMS,
+    DM_SYSTEMS,
+    PROFILE_CASUAL,
+    loadPlayProfile,
+    savePlayProfile,
+} from './utils/playProfile';
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
 const LS_ET_WORLD_SELECTED = 'ET_WORLD_SELECTED';
 
@@ -92,6 +101,7 @@ export default function App() {
         turnLog,
         eventLog,
         lastDiagnostics,
+        playTurnStatusLines,
         chronoState, setChronoState,
         sessionPrefs, setSessionPrefs,
         globalInventory,
@@ -124,6 +134,19 @@ export default function App() {
     } = useChatState({ onNotify: notify });
 
     const [isSetup, setIsSetup] = useState(false);
+    const [isSimpleMode, setIsSimpleMode] = useState(() => {
+        return localStorage.getItem('ET_IS_SIMPLE_MODE') === 'true';
+    });
+
+    const enterSimpleMode = () => {
+        setIsSimpleMode(true);
+        localStorage.setItem('ET_IS_SIMPLE_MODE', 'true');
+    };
+
+    const exitSimpleMode = () => {
+        setIsSimpleMode(false);
+        localStorage.setItem('ET_IS_SIMPLE_MODE', 'false');
+    };
     const [isDemoMode, setIsDemoMode] = useState(false);
     const [smartBgm, setSmartBgm] = useState(() => loadSmartBgm());
     const [smartBgmAutoplay, setSmartBgmAutoplay] = useState(() => loadSmartBgmAutoplay());
@@ -169,14 +192,8 @@ export default function App() {
         }
     });
     const [useInventory, setUseInventory] = useState(true);
-    const [sessionSystems, setSessionSystems] = useState({
-        inventory: true,
-        techniques: true,
-        npc_intent: true,
-        rules_validation: true,
-        analyst: true,
-        memory: true,
-    });
+    const [playProfile, setPlayProfile] = useState(() => loadPlayProfile());
+    const [sessionSystems, setSessionSystems] = useState(() => ({ ...CASUAL_SYSTEMS }));
     const [playBackgroundDataUrl, setPlayBackgroundDataUrl] = useState(() => loadPlayBackground());
 
     const [health, setHealth] = useState(null);
@@ -231,9 +248,22 @@ export default function App() {
         if (!initialHealthDoneRef.current) {
             setBootstrapDone(false);
         }
+        const pingWithRetry = async (tries = 3) => {
+            for (let i = 0; i < tries; i += 1) {
+                try {
+                    const ping = await fetch(`${API_BASE}/api/ping`, { signal: AbortSignal.timeout(4000) });
+                    if (ping.ok) return true;
+                } catch {
+                    /* retry */
+                }
+                if (i < tries - 1) {
+                    await new Promise((resolve) => setTimeout(resolve, 500));
+                }
+            }
+            return false;
+        };
         try {
-            const ping = await fetch(`${API_BASE}/api/ping`, { signal: AbortSignal.timeout(4000) });
-            if (!ping.ok) throw new Error('ping failed');
+            if (!(await pingWithRetry())) throw new Error('ping failed');
             const r = await fetch(`${API_BASE}/api/health`, { signal: AbortSignal.timeout(12000) });
             if (!r.ok) throw new Error('bad status');
             setHealth(await r.json());
@@ -764,9 +794,14 @@ export default function App() {
         setSessionSystems, setUseInventory,
     };
     const performInit = async (e, overrides = {}) => {
+        if (overrides.play_profile) {
+            setPlayProfile(overrides.play_profile);
+            savePlayProfile(overrides.play_profile);
+        }
         await _hookPerformInit(e, overrides, {
             worldName, userChar, setupScene, npcList, playMode,
             sessionLabel, tokenEconomyPreset, useInventory, sessionSystems, roster,
+            playProfile: overrides.play_profile || playProfile,
             ..._uiSettersForInit,
         });
         setRightWingTab('vitals');
@@ -796,6 +831,8 @@ export default function App() {
             target_character_id: targetKey,
             target_world_id: sourceWorld,
             skipRosterCheck: true,
+            play_profile: PROFILE_CASUAL,
+            systems: { ...DM_SYSTEMS },
         }, {
             worldName: sourceWorld,
             userChar: 'you',
@@ -805,8 +842,9 @@ export default function App() {
             sessionLabel,
             tokenEconomyPreset,
             useInventory,
-            sessionSystems,
+            sessionSystems: { ...DM_SYSTEMS },
             roster,
+            playProfile: PROFILE_CASUAL,
             ..._uiSettersForInit,
         });
     };
@@ -984,6 +1022,10 @@ export default function App() {
     const shellAmbient =
         navActiveView === 'STUDIO' ? 'studio' : navActiveView === 'SETTINGS' ? 'settings' : 'home';
 
+    if (isSimpleMode) {
+        return <SimpleModeApp onExitSimpleMode={exitSimpleMode} />;
+    }
+
     if (!isSetup) {
         if (!bootstrapDone && !serverUnreachable) {
                                 return (
@@ -1005,6 +1047,9 @@ export default function App() {
                         <PrimaryButton type="button" className="setup-btn" onClick={() => loadHealth()}>
                             Retry
                         </PrimaryButton>
+                        <GhostButton type="button" className="setup-btn" style={{marginTop: '1rem', backgroundColor: '#334155', color: '#cbd5e1'}} onClick={enterSimpleMode}>
+                            Play in Simple Mode (Serverless)
+                        </GhostButton>
                     </div>
                                         </div>
             );
@@ -1418,6 +1463,7 @@ export default function App() {
                                               })}
                 </div>
                 <div className="input-zone">
+                                        <PlayTurnStatus lines={playTurnStatusLines} />
                                         {showSlashCommandMenu && (
                                             <div ref={commandMenuRef} className="et-slash-menu">
                                                 <ul className="et-combobox__list et-combobox__list--up" role="listbox" aria-label="Slash commands">

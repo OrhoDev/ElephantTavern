@@ -161,7 +161,7 @@ export default function WelcomeStart({
     return (
         <section className="et-home-welcome" aria-labelledby="et-home-welcome-title">
             <p id="et-home-welcome-title" className="et-home-welcome__lead">
-                Import or describe a character.
+                Paste a SillyTavern card — or describe someone new. Depth runs automatically.
             </p>
 
             <label className="et-home-deploy-scene-label" htmlFor="et-welcome-player-name">
@@ -180,7 +180,7 @@ export default function WelcomeStart({
 
             <div className="et-first-run-grid et-home-welcome__grid">
                 <section className="et-first-run-panel">
-                    <h2 className="et-first-run-panel__title">Import a character card</h2>
+                    <h2 className="et-first-run-panel__title">Import a SillyTavern card</h2>
                     <input
                         ref={fileRef}
                         type="file"
@@ -253,7 +253,7 @@ export default function WelcomeStart({
                     </GhostButton>
                     {advancedOpen ? (
                         <p className="et-home-welcome__advanced-copy">
-                            World play lives on the shelf.
+                            For full world simulation, pick a world from the shelf below.
                         </p>
                     ) : null}
                 </div>

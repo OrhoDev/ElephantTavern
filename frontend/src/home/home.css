@@ -884,6 +884,35 @@
       max-width: 760px;
   }
 
+  .et-home-deploy-panel--browse {
+      max-width: 920px;
+      max-height: min(85vh, 720px);
+      display: flex;
+      flex-direction: column;
+  }
+
+  .et-home-browse-search {
+      width: 100%;
+      margin-bottom: 0.75rem;
+      padding: 0.55rem 0.65rem;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font: inherit;
+  }
+
+  .et-home-browse-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+      gap: 0.65rem;
+      overflow: auto;
+      padding-bottom: 0.25rem;
+  }
+
+  .et-home-card--browse {
+      min-height: 11rem;
+  }
+
   .et-home-deploy-head {
       display: flex;
       align-items: flex-start;
@@ -1012,6 +1041,25 @@
       color: rgba(255, 255, 255, 0.5) /* TODO: token */;
       margin: 0 0 0.6rem;
       line-height: 1.45;
+  }
+
+  .et-home-deploy-profile {
+      margin-bottom: 0.75rem;
+  }
+
+  .et-home-deploy-profile-toggle {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem 1.25rem;
+      margin: 0.35rem 0 0.5rem;
+      font-size: 0.85rem;
+  }
+
+  .et-home-deploy-profile-toggle label {
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
   }
 
   .et-home-deploy-list {

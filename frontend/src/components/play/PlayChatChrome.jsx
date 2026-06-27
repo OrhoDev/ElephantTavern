@@ -19,6 +19,7 @@ import AnalystLogs from './AnalystLogs';
 import EngineActiveRules from './EngineActiveRules';
 import PlaySessionRulesScroll from './PlaySessionRulesScroll';
 import SessionCustomization from './SessionCustomization';
+import SceneSocialWeb from './SceneSocialWeb';
 import GhostButton from '../ui/GhostButton';
 import CustomSelect from '../ui/CustomSelect';
 import InteractiveItem from '../ui/InteractiveItem';
@@ -26,6 +27,7 @@ import { Icons } from '../ui/Icons';
 import { SPRING_SNAPPY } from '../../springs';
 import { characterMatchesUserToken, isPlayerCharacter } from '../../utils/userDisplayName';
 import { isCharacterDmSession } from '../../utils/streamNarration';
+import { loadStreamNarrationPref, saveStreamNarrationPref } from '../../utils/playStreaming';
 
 import { API_BASE } from '../../utils/apiBase';
 
@@ -149,6 +151,12 @@ function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top' }
                 <span className="wing-chrono-location-lbl">Location</span>
                 <span className="wing-chrono-location-val">{scene?.trim() ? scene : '-'}</span>
             </div>
+            {sessionPrefs?.narration_verbosity && sessionPrefs.narration_verbosity !== 'normal' ? (
+                <div className="wing-chrono-verbosity">
+                    <span className="wing-chrono-lbl">Narration</span>
+                    <span className="wing-chrono-val">{sessionPrefs.narration_verbosity}</span>
+                </div>
+            ) : null}
         </div>
     );
 }
@@ -370,6 +378,7 @@ export default function PlayChatChrome({
     const [prefsDraft, setPrefsDraft] = useState(SAMPLING_DEFAULTS);
     const [prefsSaved, setPrefsSaved] = useState(SAMPLING_DEFAULTS);
     const [routingSummary, setRoutingSummary] = useState(null);
+    const [streamNarration, setStreamNarration] = useState(() => loadStreamNarrationPref());
 
     const samplingPayload = useCallback((src) => {
         const out = {};
@@ -400,6 +409,10 @@ export default function PlayChatChrome({
                     const merged = mergeSamplingPrefs(SAMPLING_DEFAULTS, d.inference);
                     setPrefsDraft(merged);
                     setPrefsSaved(merged);
+                    if (typeof d.inference.stream_narration === 'boolean') {
+                        setStreamNarration(d.inference.stream_narration);
+                        saveStreamNarrationPref(d.inference.stream_narration);
+                    }
                 }
             })
             .catch(() => {});
@@ -435,6 +448,17 @@ export default function PlayChatChrome({
         pushPrefs(prefsDraft);
         setPrefsSaved({ ...prefsDraft });
     }, [prefsDraft, pushPrefs]);
+
+    const setStreamNarrationEnabled = useCallback((enabled) => {
+        const on = Boolean(enabled);
+        setStreamNarration(on);
+        saveStreamNarrationPref(on);
+        fetch(`${API_BASE}/api/session_ui_prefs`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ inference: { stream_narration: on } }),
+        }).catch(() => {});
+    }, []);
 
     const toggleView = () => {
         setViewMode(viewMode === 'panels' ? 'reader' : 'panels');
@@ -542,6 +566,22 @@ export default function PlayChatChrome({
                                             />
                                         ))}
                                     </div>
+                                    <section className="wing-social-web-section" aria-labelledby="wing-social-web-title">
+                                        <div className="wing-social-web-head">
+                                            <h3 id="wing-social-web-title" className="wing-atlas-pane-title">
+                                                Relationships
+                                            </h3>
+                                            <GhostButton
+                                                type="button"
+                                                className="hud-look-btn et-btn--sm"
+                                                onClick={() => selectLeft('ambiance')}
+                                                title="Weather, temperature, and narration length"
+                                            >
+                                                Atmosphere →
+                                            </GhostButton>
+                                        </div>
+                                        <SceneSocialWeb refreshKey={turnCount} />
+                                    </section>
                                 </>
                             )}
                             {leftWingTab === 'atlas' && (
@@ -997,6 +1037,22 @@ export default function PlayChatChrome({
                                     ) : (
                                         <p className="wing-muted">Loading routes…</p>
                                     )}
+
+                                    <section className="wing-custom-section">
+                                    <div className="wing-subhead wing-subhead--sp">Narration delivery</div>
+                                    <label className="wing-set-toggle">
+                                        <input
+                                            type="checkbox"
+                                            checked={streamNarration}
+                                            onChange={(e) => setStreamNarrationEnabled(e.target.checked)}
+                                        />
+                                        <span>Stream narration as it generates</span>
+                                    </label>
+                                    <p className="wing-custom-hint">
+                                        Off by default. When on, tokens appear during the narrator call only — referee
+                                        and NPC intent still finish first. Falls back to a normal turn if streaming fails.
+                                    </p>
+                                    </section>
 
                                     <section className="wing-custom-section">
                                     <div className="wing-subhead wing-subhead--sp">Sampling</div>

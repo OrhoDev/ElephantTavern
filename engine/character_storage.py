@@ -13,6 +13,39 @@ import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
+
+def sync_character_relationship_fields(char: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Keep ``relationship_triples`` and ``state.relationships`` aligned.
+    Triples win when both are present; otherwise derive one from the other.
+    """
+    if not isinstance(char, dict):
+        return char
+    state = char.setdefault("state", {})
+    if not isinstance(state, dict):
+        state = {}
+        char["state"] = state
+    triples = char.get("relationship_triples")
+    rels = state.get("relationships")
+    if isinstance(triples, list) and triples:
+        rel_map: Dict[str, str] = {}
+        for t in triples:
+            if not isinstance(t, dict):
+                continue
+            obj = str(t.get("object") or "").strip()
+            pred = str(t.get("predicate") or "").strip()
+            if obj and pred:
+                rel_map[obj] = pred
+        if rel_map:
+            state["relationships"] = rel_map
+    elif isinstance(rels, dict) and rels:
+        char["relationship_triples"] = [
+            {"object": str(k).strip(), "predicate": str(v).strip()}
+            for k, v in rels.items()
+            if str(k).strip() and str(v).strip()
+        ]
+    return char
+
 from engine.authoring import WORLDS_DIR, list_world_ids
 
 STANDALONE_SLUG = "standalone"
@@ -189,7 +222,7 @@ def apply_character_patch(base: Dict[str, Any], patch_body: Dict[str, Any]) -> D
             merged["state"] = st
             continue
         merged[key] = val
-    return merged
+    return sync_character_relationship_fields(merged)
 
 
 def compute_character_patch(base: Dict[str, Any], desired: Dict[str, Any]) -> Dict[str, Any]:
@@ -292,9 +325,11 @@ def load_library_character(char_id: str) -> Optional[Dict[str, Any]]:
         return None
     per_file = _read_json(library_characters_dir() / _safe_char_filename(cid))
     if isinstance(per_file, dict) and per_file:
-        return per_file
+        return sync_character_relationship_fields(per_file)
     legacy = _load_legacy_library_map().get(cid)
-    return legacy if isinstance(legacy, dict) else None
+    if isinstance(legacy, dict):
+        return sync_character_relationship_fields(legacy)
+    return None
 
 
 def save_library_character(char_id: str, character: Dict[str, Any]) -> None:
@@ -307,6 +342,7 @@ def save_library_character(char_id: str, character: Dict[str, Any]) -> None:
     ns = character.get("state") if isinstance(character.get("state"), dict) else {}
     if ps or ns:
         merged["state"] = {**ps, **ns}
+    merged = sync_character_relationship_fields(merged)
     _write_json(library_characters_dir() / _safe_char_filename(cid), merged)
 
 
@@ -317,9 +353,11 @@ def load_world_entry(world_id: str, char_id: str) -> Optional[Dict[str, Any]]:
         return None
     per_file = _read_json(world_characters_dir(wid) / _safe_char_filename(cid))
     if isinstance(per_file, dict):
-        return per_file
+        return sync_character_relationship_fields(per_file)
     legacy = _load_legacy_world_map(wid).get(cid)
-    return legacy if isinstance(legacy, dict) else None
+    if isinstance(legacy, dict):
+        return sync_character_relationship_fields(legacy)
+    return None
 
 
 def save_world_override(world_id: str, char_id: str, character: Dict[str, Any]) -> None:
@@ -332,6 +370,7 @@ def save_world_override(world_id: str, char_id: str, character: Dict[str, Any]) 
     ns = character.get("state") if isinstance(character.get("state"), dict) else {}
     if ps or ns:
         merged["state"] = {**ps, **ns}
+    merged = sync_character_relationship_fields(merged)
     _write_json(world_characters_dir(wid) / _safe_char_filename(cid), merged)
 
 

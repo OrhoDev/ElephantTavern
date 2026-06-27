@@ -38,12 +38,12 @@ export const TASK_GUIDE = {
         when: 'When rules validation is on and the action might break constraints.',
     },
     classifier: {
-        label: 'Classifier',
+        label: 'Classifier (Analyst validation)',
         user:
-            'Quick yes/no: did this turn change HP, location, inventory, or relationships?',
+            'Validates analyst extractions — checks whether HP, inventory, and relationship changes match the narration.',
         technical:
-            'Lightweight gate before the full analyst. Skips extraction on pure banter turns.',
-        when: 'Inside the analyst pipeline on state-relevant turns.',
+            'Bulk validator inside the analyst pipeline (post-extraction). Uses the classifier model slot, not a separate pre-pass.',
+        when: 'When the analyst extracts state changes that need validation.',
     },
     analyst: {
         label: 'Analyst',

@@ -8,6 +8,14 @@ import { Icons } from '../components/ui/Icons';
 import LibraryRulesSection from '../components/library/LibraryRulesSection';
 import { resolvePortraitUrl } from '../utils/portraitUrl';
 import { normalizeStartingScenarios } from '../studio/utils/startingScenarios';
+import {
+    PROFILE_CASUAL,
+    PROFILE_SIMULATION,
+    loadPlayProfile,
+    savePlayProfile,
+    systemsForProfile,
+    isSimulationProfile,
+} from '../utils/playProfile';
 
 function scoreCharacterMru(savedSessions, worldId, charKey, charName) {
     const targetWorld = String(worldId || '').toLowerCase();
@@ -70,16 +78,8 @@ export default function DeploymentPanel({
     const [selectedScenarioKey, setSelectedScenarioKey] = useState('custom');
     const [characterScenarios, setCharacterScenarios] = useState([]);
     const [scenariosLoading, setScenariosLoading] = useState(false);
-    const [systems, setSystems] = useState({
-        inventory: true,
-        techniques: true,
-        npc_intent: true,
-        rules_validation: true,
-        analyst: true,
-        memory: true,
-        referenced_entities: true,
-        referenced_entities_semantic: true,
-    });
+    const [playProfile, setPlayProfile] = useState(() => loadPlayProfile());
+    const [systems, setSystems] = useState(() => systemsForProfile(loadPlayProfile()));
 
     useEffect(() => {
         const onKey = (e) => {
@@ -105,29 +105,9 @@ export default function DeploymentPanel({
         setDmName(mode === 'persona' ? charLabel(persona) : '');
         setSelectedScenarioKey('custom');
         setCharacterScenarios([]);
-        setSystems(
-            mode === 'persona'
-                ? {
-                    inventory: true,
-                    techniques: true,
-                    npc_intent: true,
-                    rules_validation: true,
-                    analyst: true,
-                    memory: true,
-                    referenced_entities: false,
-                    referenced_entities_semantic: false,
-                }
-                : {
-                    inventory: true,
-                    techniques: true,
-                    npc_intent: true,
-                    rules_validation: true,
-                    analyst: true,
-                    memory: true,
-                    referenced_entities: true,
-                    referenced_entities_semantic: true,
-                },
-        );
+        const profile = loadPlayProfile();
+        setPlayProfile(profile);
+        setSystems(systemsForProfile(profile, { characterDm: mode === 'persona' }));
     }, [mode, world?.id, persona?.char_key, persona?.world_id]);
 
     useEffect(() => {
@@ -308,6 +288,7 @@ export default function DeploymentPanel({
             ...(chapterName.trim() ? { start_chapter_name: chapterName.trim() } : {}),
             use_inventory: Boolean(systems.inventory),
             systems,
+            play_profile: playProfile,
             skipRosterCheck: true,
         });
         onClose();
@@ -340,13 +321,27 @@ export default function DeploymentPanel({
             session_label: label,
             use_inventory: Boolean(systems.inventory),
             systems,
+            play_profile: playProfile,
             skipRosterCheck: true,
         });
         onClose();
     };
 
     const toggleSystem = (key) => {
-        setSystems((prev) => ({ ...prev, [key]: !prev[key] }));
+        setSystems((prev) => {
+            const next = { ...prev, [key]: !prev[key] };
+            if (key === 'referenced_entities' && !next.referenced_entities) {
+                next.referenced_entities_semantic = false;
+            }
+            return next;
+        });
+    };
+
+    const onProfileChange = (nextProfile) => {
+        const profile = nextProfile === PROFILE_SIMULATION ? PROFILE_SIMULATION : PROFILE_CASUAL;
+        setPlayProfile(profile);
+        savePlayProfile(profile);
+        setSystems(systemsForProfile(profile, { characterDm: mode === 'persona' }));
     };
 
     const renderPersonaScenarioFields = (fieldId = 'et-deploy-starting-scenario') => (
@@ -445,6 +440,36 @@ export default function DeploymentPanel({
 
     const renderSystemsAndRules = (scope, scopeKey) => (
         <>
+            <div className="et-home-deploy-profile">
+                <h4 className="et-home-deploy-subhead">Play profile</h4>
+                <div className="et-home-deploy-profile-toggle">
+                    <label>
+                        <input
+                            type="radio"
+                            name={`et-deploy-profile-${scope}`}
+                            checked={playProfile === PROFILE_CASUAL}
+                            onChange={() => onProfileChange(PROFILE_CASUAL)}
+                        />
+                        {' '}
+                        Casual
+                    </label>
+                    <label>
+                        <input
+                            type="radio"
+                            name={`et-deploy-profile-${scope}`}
+                            checked={playProfile === PROFILE_SIMULATION}
+                            onChange={() => onProfileChange(PROFILE_SIMULATION)}
+                        />
+                        {' '}
+                        Simulation
+                    </label>
+                </div>
+                <p className="et-home-deploy-hint">
+                    {playProfile === PROFILE_CASUAL
+                        ? 'Default flagship — fast turns with memory, NCE lore, and background state updates.'
+                        : 'Author lab — full deployment grid; semantic referenced entities available (warm cache first).'}
+                </p>
+            </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem', marginTop: '0.4rem' }}>
                 <label><input type="checkbox" checked={!!systems.inventory} onChange={() => toggleSystem('inventory')} /> Inventory</label>
                 <label><input type="checkbox" checked={!!systems.techniques} onChange={() => toggleSystem('techniques')} /> Techniques</label>
@@ -452,8 +477,21 @@ export default function DeploymentPanel({
                 <label><input type="checkbox" checked={!!systems.rules_validation} onChange={() => toggleSystem('rules_validation')} /> Rules validation</label>
                 <label><input type="checkbox" checked={!!systems.analyst} onChange={() => toggleSystem('analyst')} /> Analyst</label>
                 <label><input type="checkbox" checked={!!systems.memory} onChange={() => toggleSystem('memory')} /> Memory</label>
-                <label><input type="checkbox" checked={!!systems.referenced_entities} onChange={() => toggleSystem('referenced_entities')} /> Referenced entities</label>
-                <label><input type="checkbox" checked={!!systems.referenced_entities_semantic} onChange={() => toggleSystem('referenced_entities_semantic')} disabled={!systems.referenced_entities} /> Semantic refs</label>
+                {scope === 'world' ? (
+                    <label><input type="checkbox" checked={!!systems.referenced_entities} onChange={() => toggleSystem('referenced_entities')} /> Referenced entities</label>
+                ) : null}
+                {scope === 'world' && isSimulationProfile(playProfile) ? (
+                    <label>
+                        <input
+                            type="checkbox"
+                            checked={!!systems.referenced_entities_semantic}
+                            onChange={() => toggleSystem('referenced_entities_semantic')}
+                            disabled={!systems.referenced_entities}
+                        />
+                        {' '}
+                        Semantic refs
+                    </label>
+                ) : null}
             </div>
             <div className="et-home-deploy-rules">
                 <LibraryRulesSection

@@ -1,5 +1,6 @@
 ﻿import json
 import re
+import time
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -407,6 +408,7 @@ def create_context(
         "style_sample": "",
         "memory_embeddings_enabled": False,
         "nce_active": [],
+        "nce_muted_entries": {},
     }
     from engine.memory_store import ensure_memory_event_id
 
@@ -1321,7 +1323,7 @@ def _dialogue_bank_active_ids(scene_npcs, roster_chars):
     return list(ids)
 
 
-def _build_turn_retrieval_plan(context: dict, user_input: str, npc_decisions: str, active_sorted: list) -> dict:
+def _build_turn_retrieval_plan(context: dict, user_input: str, npc_decisions: str, active_sorted: list, parsed_intent=None) -> dict:
     """
     Build one normalized retrieval plan shared by all retrieval lanes.
 
@@ -1337,15 +1339,21 @@ def _build_turn_retrieval_plan(context: dict, user_input: str, npc_decisions: st
     roster_names = " ".join(
         str(c.get("name") or "").strip() for c in (active_sorted or []) if isinstance(c, dict) and c.get("name")
     )
-    primary_query = " ".join(part for part in [user_text, scene_text, npc_text] if part).strip()
+    intent_extras: list[str] = []
+    if parsed_intent:
+        from engine.nce.intent_prefetch import extract_intent_retrieval_tokens
+
+        intent_extras = extract_intent_retrieval_tokens(parsed_intent)
+    primary_query = " ".join(part for part in [user_text, scene_text, npc_text, *intent_extras] if part).strip()
     recall_query = " ".join(part for part in [primary_query, roster_names] if part).strip()
     memory_query = " ".join(part for part in [recall_query, history_tail] if part).strip()
-    nce_extras = [t for t in [user_text, npc_text, roster_names] if t]
+    nce_extras = [t for t in [user_text, npc_text, roster_names, *intent_extras] if t]
     return {
         "primary_query": primary_query,
         "recall_query": recall_query or primary_query,
         "memory_query": memory_query or primary_query,
         "nce_extras": nce_extras,
+        "intent_extras": intent_extras,
     }
 
 
@@ -1447,6 +1455,16 @@ def _build_active_relations_block(context) -> str:
 
 def build_prompt(context, user_input, npc_decisions="", tier=None):
     apply_token_budget(context)
+    _pb_t0 = time.monotonic()
+    _pb_last = _pb_t0
+    _pb_ms: dict = {}
+
+    def _pb_tick(label: str) -> None:
+        nonlocal _pb_last
+        now = time.monotonic()
+        _pb_ms[label] = int((now - _pb_last) * 1000)
+        _pb_last = now
+
     state = context["state_manager"]
     active = context["characters"]
     active_sorted = _sort_scene_characters(active)
@@ -1514,7 +1532,28 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             for c in active_sorted
         ]
     )
-    retrieval_plan = _build_turn_retrieval_plan(context, user_input, npc_decisions, active_sorted)
+    _pb_tick("profiles_ms")
+    parsed_intent = context.get("_parsed_intent")
+    retrieval_plan = _build_turn_retrieval_plan(
+        context, user_input, npc_decisions, active_sorted, parsed_intent=parsed_intent
+    )
+
+    forced_nce_ids: list = []
+    intent_prefetch_debug: dict = {}
+    nce_engine = getattr(state, "nce", None)
+    if parsed_intent and nce_engine is not None:
+        from engine.nce.intent_prefetch import resolve_forced_nce_entry_ids
+
+        forced_nce_ids, intent_prefetch_debug = resolve_forced_nce_entry_ids(
+            nce_engine,
+            retrieval_plan.get("intent_extras") or [],
+            techniques=getattr(state, "techniques", None) or {},
+        )
+    from engine.nce.session_overrides import muted_entry_ids as _nce_muted_ids
+
+    muted_nce_ids = sorted(_nce_muted_ids(context))
+    context["_last_intent_prefetch_debug"] = intent_prefetch_debug
+    context["_nce_forced_entry_ids"] = forced_nce_ids
 
     mechanics_block = ""
 
@@ -1564,6 +1603,8 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
                 extras=retrieval_plan["nce_extras"],
                 active_state=context.get("nce_active") or [],
                 nce_budget_chars=nce_budget_chars,
+                forced_entry_ids=forced_nce_ids or None,
+                muted_entry_ids=muted_nce_ids or None,
             )
         except Exception as ex:
             retrieval_bundle = {
@@ -1589,6 +1630,8 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
                 extras=retrieval_plan["nce_extras"],
                 active_state=context.get("nce_active") or [],
                 max_token_budget=nce_budget_chars,
+                forced_entry_ids=forced_nce_ids or None,
+                muted_entry_ids=muted_nce_ids or None,
             ),
             "exchanges": state.select_dialogue_exchanges(
                 active_ids=active_npc_ids,
@@ -1672,6 +1715,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     elif "_last_nce_debug" not in context:
         context["_last_nce_debug"] = {"path": "nce", "reason": "engine_unavailable"}
 
+    _pb_tick("retrieval_ms")
     standalone_world_text = (context.get("standalone_world_context") or "").strip()
     if standalone_world_text:
         world_text = standalone_world_text
@@ -1744,6 +1788,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         if recall_lines:
             recall_block = "<recall_context>\n[SESSION_RECALL]\n" + "\n".join(recall_lines) + "\n</recall_context>\n"
 
+    _pb_tick("memory_ms")
     # --- Tier 2: ensemble dialogue examples (chemistry bank) -----------------
     context["_last_dialogue_bank_debug"] = dialogue_debug
 
@@ -1879,6 +1924,7 @@ user_character={user_cn}
         context, retrieval_plan.get("primary_query") or ""
     )
     context["_last_referenced_entities_debug"] = referenced_debug
+    _pb_tick("referenced_entities_ms")
 
     context["_last_injected_state"] = {
         "deterministic_state": deterministic_state,
@@ -1893,6 +1939,10 @@ user_character={user_cn}
         opening_guidance_rule = (
             "0. Honor <starting_scenario> for opening tone and stakes; establish CURRENT LOCATION in prose.\n"
         )
+
+    _pb_ms["assembly_ms"] = int((time.monotonic() - _pb_last) * 1000)
+    _pb_ms["total_ms"] = int((time.monotonic() - _pb_t0) * 1000)
+    context["_prompt_build_ms"] = _pb_ms
 
     return f"""{manifest}[1] STATIC WORLD STATE (KV-cached)
 {world_text}

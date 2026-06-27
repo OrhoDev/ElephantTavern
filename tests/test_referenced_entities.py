@@ -104,23 +104,43 @@ def test_char_cap_drops_extras():
 
 @patch("engine.referenced_entities.embed_text")
 def test_semantic_fallback_mocked(mock_embed):
-    mock_embed.side_effect = [
-        [1.0, 0.0, 0.0],
-        [0.95, 0.1, 0.0],
-    ]
+    mock_embed.return_value = [1.0, 0.0, 0.0]
     state = _mock_state(
         characters={"gojo": {"name": "Gojo Satoru", "appearance": "The strongest sorcerer."}},
     )
+    idx = state.referenced_entity_index
+    idx._emb_cache["character::gojo"] = [0.95, 0.1, 0.0]
     context = {
         "state_manager": state,
         "characters": [{"name": "Yuji Itadori"}],
         "systems": {"referenced_entities": True, "referenced_entities_semantic": True},
         "token_economy": {},
     }
-    block, debug = build_referenced_entities_block(context, "xyz obscure alias mention")
+    block, debug = build_referenced_entities_block(context, "xyz obscure alias mention long enough")
     assert debug.get("semantic_used") is True
     assert debug["selected_count"] >= 1
     assert debug["hits"][0]["source"] == "semantic"
+    assert mock_embed.call_count == 1
+
+
+@patch("engine.referenced_entities.embed_text")
+def test_semantic_skips_uncached_entries(mock_embed):
+    state = _mock_state(
+        characters={
+            "gojo": {"name": "Gojo Satoru", "appearance": "The strongest sorcerer."},
+            "yuji": {"name": "Yuji Itadori", "appearance": "Pink hair."},
+        },
+    )
+    context = {
+        "state_manager": state,
+        "characters": [{"name": "Megumi Fushiguro"}],
+        "systems": {"referenced_entities": True, "referenced_entities_semantic": True},
+        "token_economy": {},
+    }
+    block, debug = build_referenced_entities_block(context, "xyz obscure alias mention long enough")
+    assert debug.get("semantic_used") is not True
+    assert debug.get("semantic_skipped_reason") == "embeddings_not_warmed"
+    mock_embed.assert_not_called()
 
 
 def test_disabled_when_system_off():

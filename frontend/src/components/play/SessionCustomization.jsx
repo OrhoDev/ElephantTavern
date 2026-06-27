@@ -309,6 +309,10 @@ export default function SessionCustomization({
 
             <section className="wing-custom-section">
                 <div className="hud-audio-label">Atmosphere</div>
+                <p className="wing-custom-hint">
+                    Weather and temperature are injected into the narrator prompt each turn. Narration length steers
+                    how verbose scenes are written.
+                </p>
                 <div className="wing-custom-row wing-custom-row--stack">
                     <input
                         className="wing-search wing-custom-input"

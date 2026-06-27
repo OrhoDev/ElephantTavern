@@ -75,6 +75,10 @@ _TYPE_ALIASES = {
     "hard milestone": "milestone",
     "hard_milestone": "milestone",
     "event": "milestone",
+    "lore_invalidate": "lore_invalidate",
+    "lore invalidate": "lore_invalidate",
+    "lore_mute": "lore_invalidate",
+    "lore mute": "lore_invalidate",
     "vitals_delta": "vitals_delta",
     "vitals": "vitals_delta",
     "vitals delta": "vitals_delta",
@@ -129,6 +133,26 @@ def _normalize_change_item(item: Any) -> Optional[dict]:
             or norm.get("text")
             or norm.get("milestone")
         )
+    elif canonical == "lore_invalidate":
+        mentions = norm.get("mentions")
+        if isinstance(mentions, str):
+            norm["mentions"] = [mentions]
+        elif mentions is None:
+            norm["mentions"] = []
+        entry_ids = norm.get("entry_ids")
+        if isinstance(entry_ids, str):
+            norm["entry_ids"] = [entry_ids]
+        elif entry_ids is None:
+            norm["entry_ids"] = []
+        if not norm.get("mentions") and not norm.get("entry_ids"):
+            content = (
+                norm.get("content")
+                or norm.get("description")
+                or norm.get("text")
+                or norm.get("reason")
+            )
+            if content:
+                norm["mentions"] = [str(content)]
     elif canonical == "vitals_delta":
         norm["entity"] = norm.get("entity") or norm.get("entity_name") or norm.get("name")
         if norm.get("impact_severity") is None:
@@ -173,6 +197,14 @@ class MilestoneChange(BaseModel):
     confidence: float
 
 
+class LoreInvalidateChange(BaseModel):
+    type: Literal['lore_invalidate']
+    mentions: List[str] = Field(default_factory=list)
+    entry_ids: List[str] = Field(default_factory=list)
+    reason: Optional[str] = None
+    confidence: float
+
+
 class VitalsDeltaChange(BaseModel):
     type: Literal['vitals_delta']
     entity: str
@@ -183,7 +215,7 @@ class VitalsDeltaChange(BaseModel):
     confidence: float
 
 
-ExtractionChange = Union[AttributeChange, RelationChange, MilestoneChange, VitalsDeltaChange]
+ExtractionChange = Union[AttributeChange, RelationChange, MilestoneChange, LoreInvalidateChange, VitalsDeltaChange]
 
 class AnalystExtraction(BaseModel):
     changes: List[ExtractionChange] = Field(default_factory=list)
@@ -358,6 +390,7 @@ TYPE FIELD (critical): every change object MUST set "type" to exactly one of the
 - "attribute" - only allowlisted entity fields (see below)
 - "relation" - relationship edges between entities present in the scene
 - "milestone" - irreversible story beats worth logging
+- "lore_invalidate" - permanent world changes that retire outdated lore (destroyed locations, dead factions, ruined landmarks). Provide "mentions" (names/titles as spoken) and/or "entry_ids" (NCE ids when known).
 
 VITALS_DELTA (max 2 per turn, combat only when HP/CE/conditions clearly changed):
 - "vitals_delta" — entity name + impact_severity, ce_delta (integer; negative = loss)
@@ -394,7 +427,8 @@ Return JSON object with a single key "changes":
     {{"type": "vitals_delta", "entity": "Ren Carver", "impact_severity": "medium", "ce_delta": -15, "condition_applied": "none", "condition_removed": "none", "confidence": 0.9}},
     {{"type": "attribute", "entity": "Ren Carver", "attribute": "status.mood", "old_value": "calm", "new_value": "hostile", "confidence": 0.9}},
     {{"type": "relation", "subject": "Ren Carver", "predicate": "hostile_toward", "object": "Jordan Reed", "strength": 0.8, "valence": "negative", "confidence": 0.85}},
-    {{"type": "milestone", "content": "Ren Carver swore an oath to Jordan Reed at the gate", "confidence": 0.9}}
+    {{"type": "milestone", "content": "Ren Carver swore an oath to Jordan Reed at the gate", "confidence": 0.9}},
+    {{"type": "lore_invalidate", "mentions": ["Crossing Gate", "gate patrols"], "reason": "Crossing Gate destroyed", "confidence": 0.9}}
   ]
 }}"""
 
@@ -537,7 +571,7 @@ def execute_analyst_pipeline(
     """Run extract → validate → commit. persist_changes=False skips DB writes."""
     from engine.memory_store import resolve_memory_event_id
 
-    _ = classifier_ask_fn  # deprecated; extractor-only path
+    validator_fn = classifier_ask_fn if classifier_ask_fn is not None else ask_fn
 
     session_id = resolve_memory_event_id(context)
     turn_number = context.get("turn_count", 0)
@@ -594,13 +628,13 @@ def execute_analyst_pipeline(
     validation_targets: List[tuple[int, Dict[str, Any]]] = []
     for idx, ext in enumerate(extractions):
         ext_type = ext.get("type", "attribute")
-        if ext_type in {"milestone", "vitals_delta"}:
+        if ext_type in {"milestone", "vitals_delta", "lore_invalidate"}:
             continue
         if _skip_validator_llm(ext, dm_firewall):
             continue
         validation_targets.append((idx, ext))
 
-    validation_map = run_bulk_validator(validation_targets, db_state, ask_fn)
+    validation_map = run_bulk_validator(validation_targets, db_state, validator_fn)
     default_validation = "ambiguous"
 
     def validation_status_for(idx: int, ext: Dict[str, Any]) -> str:
@@ -633,6 +667,53 @@ def execute_analyst_pipeline(
                 if not persist_changes:
                     ext["flag"] = "sandbox_only"
                 results.append(ext)
+            return None
+
+        if ext_type == "lore_invalidate":
+            if confidence < 0.65:
+                ext["committed"] = False
+                ext["flag"] = "uncertain"
+                results.append(ext)
+                return None
+            mentions = ext.get("mentions") or []
+            entry_ids = [str(x).strip() for x in (ext.get("entry_ids") or []) if str(x).strip()]
+            sm = context.get("state_manager")
+            nce = getattr(sm, "nce", None) if sm is not None else None
+            if not entry_ids and nce is not None:
+                from engine.nce.session_overrides import apply_lore_mutes, resolve_lore_mentions
+
+                entry_ids = resolve_lore_mentions(nce, mentions)
+            reason = str(ext.get("reason") or ext.get("content") or "").strip()
+            if not reason and mentions:
+                reason = "; ".join(str(m) for m in mentions if str(m).strip())
+            if entry_ids and persist_changes:
+                from engine.nce.session_overrides import apply_lore_mutes
+
+                applied = apply_lore_mutes(
+                    context,
+                    entry_ids,
+                    int(turn_number or 0),
+                    reason=reason or "lore_invalidate",
+                    source="analyst",
+                )
+                ext["muted_entry_ids"] = applied
+                ext["committed"] = True
+                if session_id:
+                    log_event(
+                        session_id=session_id,
+                        turn_number=turn_number,
+                        event_type="lore_invalidate",
+                        content=reason or f"Muted NCE entries: {', '.join(applied)}",
+                        is_milestone=True,
+                    )
+            elif entry_ids:
+                ext["muted_entry_ids"] = entry_ids
+                ext["committed"] = False
+                ext["flag"] = "sandbox_only"
+            else:
+                ext["committed"] = False
+                ext["flag"] = "no_matching_lore"
+            results.append(ext)
             return None
 
         if ext_type == "relation":

@@ -136,7 +136,9 @@ def sanitize_characters_for_client(
             ensure_character_stats(row, system_math)
         ck = str(row.get("character_id") or row.get("char_key") or "").strip()
         row["portrait"] = resolve_play_portrait_url(row.get("portrait"), wid, ck) or ""
-        out.append(row)
+        from engine.character_storage import sync_character_relationship_fields
+
+        out.append(sync_character_relationship_fields(row))
     return out
 
 

@@ -2,6 +2,7 @@
 import re
 import asyncio
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 from datetime import datetime
@@ -22,7 +23,7 @@ from engine.inventory import add_item, remove_item, ensure_state_inventory, form
 from engine.narration_checks import run_post_narration_checks
 from engine.combat_state import suppress_defeated_dialogue, sync_incapacitation_from_hp, is_defeated
 from engine.analyst import execute_analyst_pipeline
-from engine.analyst_routing import apply_classification_to_diagnostics, make_analyst_ask_fns
+from engine.analyst_routing import apply_classification_to_diagnostics, make_analyst_ask_fns, make_classifier_ask_fns
 from engine.memory_store import (
     advance_world_time,
     get_entity_id_by_name,
@@ -416,21 +417,20 @@ class TurnPipeline:
             if cd > 0:
                 cooldowns[tech_name] = cd
 
-    async def _stage_llm_validation(self):
+    async def _prep_validation_context(self) -> tuple[bool, str]:
+        """Sync prep for referee/intent (no LLM). Returns (skip_referee, reason)."""
         tc = self.tc
         tc.context.setdefault("total_prompt_tokens", 0)
         tc.context.setdefault("total_completion_tokens", 0)
 
         user_char_val = get_active_character(tc.context, tc.context['user_character'])
         if user_char_val:
-            user_techs = user_char_val.get("base_techniques",[]) + user_char_val.get("state", {}).get("unlocked_techniques",[])
+            user_techs = user_char_val.get("base_techniques", []) + user_char_val.get("state", {}).get("unlocked_techniques", [])
             tc.user_tech_summary = ", ".join(user_techs) if user_techs else "Basic Melee"
         else:
             tc.user_tech_summary = "None"
-            
-        world_rules_str = _build_referee_world_context(tc.state, tc.context["scene"], tc.user_input)
-        te = tc.context.get("token_economy") or {}
 
+        te = tc.context.get("token_economy") or {}
         world_eid = _rules_world_entity_id(tc)
         char_entity_ids = _rules_character_entity_ids(tc)
         hard_rules_block = _build_referee_rules_block(world_eid, char_entity_ids)
@@ -439,35 +439,15 @@ class TurnPipeline:
         tc.diagnostics["referee_skip"] = {"skipped": skip_ref, "reason": ref_reason}
 
         if skip_ref:
-            llm_debug.record_stage_skip("referee", ref_reason)
             tc.verdict = "VALID"
             tc.rule_violation = None
-            v_p, v_c = 0, 0
-            val_prompt = ""
             raw_verdict = "VALID"
+            val_prompt = ""
+            v_p, v_c = 0, 0
         else:
-            val_prompt = compose_validate_prompt(
-                tc.user_input,
-                world_rules_str,
-                tc.context["scene"],
-                tc.user_tech_summary,
-                tc.context.get("user_character") or "",
-                hard_rules_block,
-            )
-            raw_verdict, v_p, v_c, _ = await llm_ask(
-                "referee",
-                val_prompt,
-                system=REF_VALIDATE_SYSTEM,
-                routing_config=tc.routing_config,
-                temperature=0.0,
-                max_tokens=192,
-            )
-            stor, rv = parse_referee_verdict(raw_verdict)
-            tc.verdict = stor
-            tc.rule_violation = rv
-
-        tc.turn_p_tokens += v_p
-        tc.turn_c_tokens += v_c
+            raw_verdict = ""
+            val_prompt = ""
+            v_p, v_c = 0, 0
 
         tc.tier = _detect_tier(tc.user_input, tc.context)
         tc.context["system"] = prepend_style_reference(
@@ -475,14 +455,15 @@ class TurnPipeline:
             tc.context.get("style_sample") or "",
         )
 
+        world_rules_str = _build_referee_world_context(tc.state, tc.context["scene"], tc.user_input)
         tc.diagnostics.update({
             "command_mode": False,
             "user_input": tc.user_input,
             "tier": tc.tier,
-            "validation_verdict": tc.verdict,
-            "validation_prompt": val_prompt if not skip_ref else "",
+            "validation_verdict": tc.verdict if skip_ref else "",
+            "validation_prompt": "",
             "referee_hard_rules_block": hard_rules_block if hard_rules_block else None,
-            "validation_raw_response": raw_verdict if not skip_ref else "VALID",
+            "validation_raw_response": raw_verdict if skip_ref else "",
             "validation_tokens": {"prompt": v_p, "completion": v_c},
             "user_tech_summary": tc.user_tech_summary,
             "turn_count_before": tc.context.get("turn_count", 0),
@@ -493,15 +474,76 @@ class TurnPipeline:
                 "skip_validation_llm": bool(te.get("skip_validation_llm")),
                 "compact_narration_system": bool(te.get("compact_narration_system")),
             },
+            "_referee_world_rules_str": world_rules_str,
+            "_referee_hard_rules_block": hard_rules_block,
         })
         if tc.sampling:
             tc.diagnostics["sampling"] = dict(tc.sampling)
+        return skip_ref, ref_reason
+
+    async def _referee_llm_only(self) -> None:
+        """Referee LLM call only (after _prep_validation_context)."""
+        tc = self.tc
+        t0 = time.monotonic()
+        world_rules_str = tc.diagnostics.get("_referee_world_rules_str") or ""
+        hard_rules_block = tc.diagnostics.get("_referee_hard_rules_block") or ""
+        val_prompt = compose_validate_prompt(
+            tc.user_input,
+            world_rules_str,
+            tc.context["scene"],
+            tc.user_tech_summary,
+            tc.context.get("user_character") or "",
+            hard_rules_block,
+        )
+        raw_verdict, v_p, v_c, _ = await llm_ask(
+            "referee",
+            val_prompt,
+            system=REF_VALIDATE_SYSTEM,
+            routing_config=tc.routing_config,
+            temperature=0.0,
+            max_tokens=192,
+        )
+        tc.diagnostics["referee_llm_ms"] = int((time.monotonic() - t0) * 1000)
+        stor, rv = parse_referee_verdict(raw_verdict)
+        tc.verdict = stor
+        tc.rule_violation = rv
+        tc.turn_p_tokens += v_p
+        tc.turn_c_tokens += v_c
+        tc.diagnostics["validation_verdict"] = tc.verdict
+        tc.diagnostics["validation_prompt"] = val_prompt
+        tc.diagnostics["validation_raw_response"] = raw_verdict
+        tc.diagnostics["validation_tokens"] = {"prompt": v_p, "completion": v_c}
+
+    async def _stage_parallel_referee_intent(self) -> None:
+        """Run referee and intent LLM calls in parallel when both are needed."""
+        tc = self.tc
+        skip_ref = bool((tc.diagnostics.get("referee_skip") or {}).get("skipped"))
+        skip_intent, intent_reason = _should_skip_intent(tc)
+        tc.diagnostics["intent_skip"] = {"skipped": skip_intent, "reason": intent_reason}
+
+        tasks: list = []
+        if not skip_ref:
+            tasks.append(self._referee_llm_only())
+        else:
+            llm_debug.record_stage_skip("referee", (tc.diagnostics.get("referee_skip") or {}).get("reason", "skipped"))
+        if not skip_intent:
+            tasks.append(self._stage_llm_decision())
+        elif skip_intent:
+            llm_debug.record_stage_skip("intent", intent_reason)
+
+        if tasks:
+            await asyncio.gather(*tasks)
+
+        if not skip_ref and "INVALID" in (tc.verdict or "").upper():
+            tc.npc_decisions = ""
+            tc.parsed_decisions = {}
+            tc.npc_decisions_raw = ""
+            tc.diagnostics["npc_decisions_raw"] = ""
+            tc.diagnostics["npc_decisions_parsed"] = {}
 
     async def _stage_llm_decision(self):
         tc = self.tc
-        if "INVALID" in tc.verdict.upper():
-            return
-            
+        t0 = time.monotonic()
         te = tc.context.get("token_economy") or {}
         inf = tc.context.get("inference") or {}
         api_key_ov = tc.context.get("groq_api_key_override")
@@ -580,6 +622,7 @@ class TurnPipeline:
         
         tc.diagnostics["npc_decisions_raw"] = tc.npc_decisions_raw
         tc.diagnostics["npc_decisions_parsed"] = tc.parsed_decisions
+        tc.diagnostics["intent_llm_ms"] = int((time.monotonic() - t0) * 1000)
 
     async def _stage_sync_math(self):
         tc = self.tc
@@ -628,14 +671,23 @@ class TurnPipeline:
             return kw
 
         if "INVALID" in tc.verdict.upper():
-            failure_prompt = build_prompt(tc.context, tc.user_input, tier=tc.tier) + f"\n[INSTRUCTION]: The user's action is mechanically impossible. Narrate the attempt and failure only. Technical reason: {tc.verdict}"
+            t_prompt = time.monotonic()
+            failure_prompt = await asyncio.to_thread(
+                build_prompt, tc.context, tc.user_input, tier=tc.tier
+            ) + f"\n[INSTRUCTION]: The user's action is mechanically impossible. Narrate the attempt and failure only. Technical reason: {tc.verdict}"
+            tc.diagnostics["narration_prompt_assembly_ms"] = int((time.monotonic() - t_prompt) * 1000)
+            tc.diagnostics["prompt_build_ms"] = dict(tc.context.get("_prompt_build_ms") or {})
+            tc.diagnostics["nce_intent_prefetch"] = dict(tc.context.get("_last_intent_prefetch_debug") or {})
+            tc.diagnostics["nce_muted_entries"] = dict(tc.context.get("nce_muted_entries") or {})
             fail_temp = float(tc.sampling.get("failure_temperature") if tc.sampling and tc.sampling.get("failure_temperature") is not None else inf.get("failure_temperature", 0.25))
-            
+
+            t_llm = time.monotonic()
             tc.response, tc.status = await self._narrator_llm_call(
                 failure_prompt,
                 tc.context["system"],
                 _nar_router_kw(fail_temp),
             )
+            tc.diagnostics["narrator_llm_ms"] = int((time.monotonic() - t_llm) * 1000)
             tc.narration_prompt = failure_prompt
         else:
             few_shot = None
@@ -643,18 +695,31 @@ class TurnPipeline:
                 few_shot = tc.state.examples.get(tc.tier)
                 if not few_shot and tc.tier == "tier3":
                     few_shot = tc.state.examples.get("downtime")
-            tc.narration_prompt = build_prompt(tc.context, tc.user_input, npc_decisions=tc.npc_decisions, tier=tc.tier)
+            t_prompt = time.monotonic()
+            tc.narration_prompt = await asyncio.to_thread(
+                build_prompt,
+                tc.context,
+                tc.user_input,
+                npc_decisions=tc.npc_decisions,
+                tier=tc.tier,
+            )
+            tc.diagnostics["narration_prompt_assembly_ms"] = int((time.monotonic() - t_prompt) * 1000)
             tc.diagnostics["injected_state"] = tc.context.get("_last_injected_state", {})
-            
+            tc.diagnostics["prompt_build_ms"] = dict(tc.context.get("_prompt_build_ms") or {})
+            tc.diagnostics["nce_intent_prefetch"] = dict(tc.context.get("_last_intent_prefetch_debug") or {})
+            tc.diagnostics["nce_muted_entries"] = dict(tc.context.get("nce_muted_entries") or {})
+
             nar_temp = float(tc.sampling.get("narration_temperature") if tc.sampling and tc.sampling.get("narration_temperature") is not None else inf.get("narration_temperature", 0.35))
             nar_kw = _nar_router_kw(nar_temp)
             if few_shot is not None:
                 nar_kw["few_shot"] = few_shot
+            t_llm = time.monotonic()
             tc.response, tc.status = await self._narrator_llm_call(
                 tc.narration_prompt,
                 tc.context["system"],
                 nar_kw,
             )
+            tc.diagnostics["narrator_llm_ms"] = int((time.monotonic() - t_llm) * 1000)
 
         tc.diagnostics["narration_prompt"] = tc.narration_prompt
         tc.diagnostics["raw_response"] = tc.response
@@ -766,6 +831,9 @@ class TurnPipeline:
 
     async def _stage_post_turn_sync(self):
         tc = self.tc
+        t_sync = time.monotonic()
+        await self._stage_sync_math()
+        tc.diagnostics["sync_math_ms"] = int((time.monotonic() - t_sync) * 1000)
         rtc_checks = tc.state.config.get("system_runtime", {}).get("post_narration_checks", {})
         truth = run_post_narration_checks(tc.final_output, tc.context["characters"], rtc_checks)
         tc.diagnostics["truth_checks"] = truth
@@ -881,12 +949,14 @@ class TurnPipeline:
             from engine.llm_router import ask_sync as _llm_ask_sync
             _routing_cfg = tc.routing_config
             _routed_ask_fn = make_analyst_ask_fns(_routing_cfg)
+            _classifier_ask_fn = make_classifier_ask_fns(_routing_cfg)
             vitals_applied: Dict[str, set] = {}
             try:
                 analyst_out = execute_analyst_pipeline(
                     combined_message,
                     tc.context,
                     _routed_ask_fn,
+                    classifier_ask_fn=_classifier_ask_fn,
                     persist_changes=not run_sandbox_only_analyst,
                     intent_plan=intent_block,
                     turn_events=tc.turn_events,
@@ -1018,9 +1088,14 @@ class TurnPipeline:
         self.tc.diagnostics["systems"] = dict(self.tc.context.get("systems") or {})
         if self.tc.context.get("chat_mode"):
             self.tc.diagnostics["chat_mode"] = self.tc.context.get("chat_mode")
+        stage_timing_ms: Dict[str, int] = {}
+        t_pipeline = time.monotonic()
         try:
+            t0 = time.monotonic()
             await self._stage_preflight_commands()
+            stage_timing_ms["preflight_ms"] = int((time.monotonic() - t0) * 1000)
             if self.tc.early_exit:
+                self.tc.diagnostics["stage_timing_ms"] = stage_timing_ms
                 return self.tc.result
 
             fast_path, fast_reason = _is_fast_path_eligible(self.tc.user_input)
@@ -1034,36 +1109,51 @@ class TurnPipeline:
                     "skipped": True,
                     "reason": fast_reason,
                 }
+                self.tc.context["_fast_path"] = {"eligible": True, "reason": fast_reason}
 
+            t0 = time.monotonic()
             await self._stage_combat_math()
+            stage_timing_ms["combat_math_ms"] = int((time.monotonic() - t0) * 1000)
             if self.tc.early_exit:
+                self.tc.diagnostics["stage_timing_ms"] = stage_timing_ms
                 return self.tc.result
 
-            await self._stage_llm_validation()
+            t0 = time.monotonic()
+            await self._prep_validation_context()
+            stage_timing_ms["validation_prep_ms"] = int((time.monotonic() - t0) * 1000)
             if self.tc.early_exit:
+                self.tc.diagnostics["stage_timing_ms"] = stage_timing_ms
+                return self.tc.result
+
+            t0 = time.monotonic()
+            await self._stage_parallel_referee_intent()
+            stage_timing_ms["pre_narration_llm_ms"] = int((time.monotonic() - t0) * 1000)
+            stage_timing_ms["referee_ms"] = int(self.tc.diagnostics.get("referee_llm_ms") or 0)
+            stage_timing_ms["intent_ms"] = int(self.tc.diagnostics.get("intent_llm_ms") or 0)
+            if self.tc.early_exit:
+                self.tc.diagnostics["stage_timing_ms"] = stage_timing_ms
                 return self.tc.result
             if self.tc.rule_violation:
                 self.tc.result = self._build_rule_blocked_turn()
+                self.tc.diagnostics["stage_timing_ms"] = stage_timing_ms
                 return self.tc.result
 
-            skip_intent, intent_reason = _should_skip_intent(self.tc)
-            self.tc.diagnostics["intent_skip"] = {"skipped": skip_intent, "reason": intent_reason}
-            if skip_intent:
-                llm_debug.record_stage_skip("intent", intent_reason)
-            else:
-                await self._stage_llm_decision()
-                if self.tc.early_exit:
-                    return self.tc.result
-
-            await self._stage_sync_math()
-            if self.tc.early_exit:
-                return self.tc.result
-
+            t0 = time.monotonic()
+            tc.context["_parsed_intent"] = tc.parsed_decisions
             await self._stage_llm_narration()
+            stage_timing_ms["narration_ms"] = int((time.monotonic() - t0) * 1000)
+            stage_timing_ms["prompt_assembly_ms"] = int(self.tc.diagnostics.get("narration_prompt_assembly_ms") or 0)
+            stage_timing_ms["narrator_llm_ms"] = int(self.tc.diagnostics.get("narrator_llm_ms") or 0)
             if self.tc.early_exit:
+                self.tc.diagnostics["stage_timing_ms"] = stage_timing_ms
                 return self.tc.result
 
+            t0 = time.monotonic()
             await self._stage_post_turn_sync()
+            stage_timing_ms["post_turn_ms"] = int((time.monotonic() - t0) * 1000)
+            stage_timing_ms["sync_math_ms"] = int(self.tc.diagnostics.get("sync_math_ms") or 0)
+            stage_timing_ms["total_ms"] = int((time.monotonic() - t_pipeline) * 1000)
+            self.tc.diagnostics["stage_timing_ms"] = stage_timing_ms
             return self.tc.result
 
         except Exception as e:

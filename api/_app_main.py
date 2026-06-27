@@ -32,6 +32,11 @@ from engine.keys import load_keys, get_key, get_ollama_base_url
 
 load_keys()
 
+from engine.play_profile import (
+    apply_play_profile_to_context,
+    default_token_economy_preset,
+    merge_systems,
+)
 from engine.state_manager import StateManager
 from engine.session_store import coerce_session_world_slug
 from engine.context import (
@@ -246,6 +251,91 @@ def api_ping() -> Dict[str, str]:
     return {"ok": "true"}
 
 
+def _analyst_live_summary(analyst_pipeline: Any) -> Dict[str, Any]:
+    if not isinstance(analyst_pipeline, dict):
+        return {"status": "none", "deferred": False, "summary_lines": [], "pending": False}
+    status = str(analyst_pipeline.get("status") or "").strip()
+    deferred = bool(
+        analyst_pipeline.get("deferred")
+        or analyst_pipeline.get("reason") == "queued_background"
+    )
+    if deferred and status not in ("success", "skipped"):
+        status = status or "pending"
+    lines: List[str] = []
+    for ext in analyst_pipeline.get("extractions") or []:
+        if not isinstance(ext, dict) or not ext.get("committed"):
+            continue
+        et = str(ext.get("type") or "")
+        if et == "vitals_delta":
+            ent = ext.get("entity") or "?"
+            kinds = ext.get("applied_kinds") or []
+            if kinds:
+                lines.append(f"{ent}: {', '.join(str(k) for k in kinds)}")
+        elif et == "attribute":
+            lines.append(f"{ext.get('entity', '?')}: {ext.get('attribute', 'state')}")
+        elif et == "relation":
+            lines.append(f"{ext.get('subject', '?')} → {ext.get('object', '?')}")
+        elif et == "milestone":
+            content = str(ext.get("content") or "").strip()
+            if content:
+                lines.append(content[:120])
+        elif et == "lore_invalidate":
+            muted = ext.get("muted_entry_ids") or []
+            if muted:
+                lines.append(f"Lore retired ({len(muted)} entries)")
+    return {
+        "status": status or "none",
+        "deferred": deferred,
+        "summary_lines": lines[:8],
+        "deferred_state_merged": bool(analyst_pipeline.get("deferred_state_merged")),
+        "pending": deferred and status not in ("success", "skipped"),
+    }
+
+
+@app.get("/api/session/live")
+def session_live() -> Dict[str, Any]:
+    """Live session slice for UI sync after deferred analyst completes."""
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+    ctx = GAME_SESSION["context"]
+    turn_log = GAME_SESSION.get("turn_log") or []
+    analyst_pipeline: Dict[str, Any] = {}
+    turn_diagnostics: Dict[str, Any] = {}
+    if turn_log:
+        latest = turn_log[-1]
+        drafts = latest.get("drafts")
+        idx = int(latest.get("active_draft_index") or 0)
+        if isinstance(drafts, list) and drafts and 0 <= idx < len(drafts):
+            turn_diagnostics = dict((drafts[idx] or {}).get("diagnostics") or {})
+        else:
+            turn_diagnostics = dict(latest.get("diagnostics") or {})
+        analyst_pipeline = dict(turn_diagnostics.get("analyst_pipeline") or {})
+    analyst_info = _analyst_live_summary(analyst_pipeline)
+    play_world = _play_world_id(ctx)
+    client_chars = sanitize_characters_for_client(
+        ctx.get("characters") or [],
+        play_world,
+        user_character=str(ctx.get("user_character") or ""),
+        persona_id=str(ctx.get("persona_id") or ""),
+    )
+    return {
+        "characters": client_chars,
+        "global_inventory": ctx.get("global_inventory") or [],
+        "chrono": ctx.get("chrono") or {},
+        "world_state": ctx.get("world_state") or "",
+        "turn_count": int(ctx.get("turn_count") or 0),
+        "session_id": GAME_SESSION.get("session_id"),
+        "play_profile": ctx.get("play_profile") or "casual",
+        "analyst": analyst_info,
+        "turn_diagnostics": {
+            "memory_retrieval": turn_diagnostics.get("memory_retrieval"),
+            "nce": turn_diagnostics.get("nce"),
+            "nce_intent_prefetch": turn_diagnostics.get("nce_intent_prefetch"),
+        },
+        "pending_analyst": bool(analyst_info.get("pending")),
+    }
+
+
 @app.get("/api/health")
 def api_health() -> Dict[str, Any]:
     """
@@ -389,6 +479,7 @@ class InitRequest(BaseModel):
     rp_style: Optional[str] = "balanced"
     use_inventory: Optional[bool] = None
     systems: Optional[Dict[str, bool]] = None
+    play_profile: Optional[str] = None  # casual | simulation
     persona_only: Optional[bool] = None
     persona_id: Optional[str] = None
     user_character_label: Optional[str] = None
@@ -451,6 +542,7 @@ class InferencePrefsBody(BaseModel):
     failure_temperature: Optional[float] = None
     top_p: Optional[float] = None
     model: Optional[str] = None
+    stream_narration: Optional[bool] = None
 
 
 class SessionUIPrefsBody(BaseModel):
@@ -1194,25 +1286,15 @@ def init_game(req: InitRequest):
             },
         )
 
-    systems = dict(req.systems or {})
-    if is_character_dm:
-        systems.setdefault("inventory", True)
-        systems.setdefault("techniques", True)
-        systems.setdefault("npc_intent", True)
-        systems.setdefault("rules_validation", True)
-        systems.setdefault("analyst", True)
-        systems.setdefault("memory", True)
-        systems.setdefault("referenced_entities", False)
-        systems.setdefault("referenced_entities_semantic", False)
-    else:
-        systems.setdefault("inventory", bool(req.use_inventory) if req.use_inventory is not None else True)
-        systems.setdefault("techniques", True)
-        systems.setdefault("npc_intent", True)
-        systems.setdefault("rules_validation", True)
-        systems.setdefault("analyst", True)
-        systems.setdefault("memory", True)
-        systems.setdefault("referenced_entities", True)
-        systems.setdefault("referenced_entities_semantic", True)
+    systems = merge_systems(
+        req.play_profile,
+        req.systems,
+        character_dm=is_character_dm,
+        use_inventory=req.use_inventory if not is_character_dm else None,
+    )
+    effective_preset = req.token_economy_preset
+    if effective_preset is None or not str(effective_preset).strip():
+        effective_preset = default_token_economy_preset(req.play_profile)
 
     rp_style = _normalize_rp_style(req.rp_style)
     persona_for_roster = str(req.persona_id or "").strip()
@@ -1235,11 +1317,16 @@ def init_game(req: InitRequest):
         scene=req.scene,
         starting_scenario=str(req.starting_scenario or "").strip(),
         mode=req.mode,
-        token_economy_preset=req.token_economy_preset,
+        token_economy_preset=effective_preset,
         rp_style=rp_style,
         use_inventory=bool(systems.get("inventory", True)),
     )
     GAME_SESSION["context"]["systems"] = systems
+    apply_play_profile_to_context(
+        GAME_SESSION["context"],
+        req.play_profile,
+        character_dm=is_character_dm,
+    )
     sp = GAME_SESSION["context"].setdefault("session_prefs", _default_session_prefs())
     if not isinstance(sp, dict):
         sp = _default_session_prefs()
@@ -1422,6 +1509,7 @@ def init_game(req: InitRequest):
         "session_prefs": GAME_SESSION["context"].get("session_prefs") or _default_session_prefs(),
         "global_inventory": GAME_SESSION["context"].get("global_inventory") or [],
         "systems": GAME_SESSION["context"].get("systems") or {},
+        "play_profile": GAME_SESSION["context"].get("play_profile") or "casual",
         "metadata": {
             "world": str(getattr(state, "world_name", "") or target_world or "").strip().lower() or target_world,
             "standalone": bool(standalone_mode),
@@ -2376,7 +2464,7 @@ def _launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot:
         try:
             from engine.analyst import execute_analyst_pipeline
             from engine.agenda_manager import tick_agendas
-            from engine.llm_router import ask_sync as _llm_ask_sync
+            from engine.analyst_routing import make_analyst_ask_fns, make_classifier_ask_fns
             from engine.memory_store import push_state_to_db
 
             routing_cfg = deferred_payload.get("routing_config")
@@ -2385,14 +2473,14 @@ def _launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot:
             run_sandbox_only = bool(deferred_payload.get("run_sandbox_only"))
             is_character_dm = bool(deferred_payload.get("is_character_dm"))
 
-            def _routed_ask_fn(prompt, system="", **kw):
-                content, _, _, _ = _llm_ask_sync("analyst", prompt, system, routing_config=routing_cfg, **kw)
-                return content, 0, 0, ""
+            _routed_ask_fn = make_analyst_ask_fns(routing_cfg)
+            _classifier_ask_fn = make_classifier_ask_fns(routing_cfg)
 
             analyst_out = execute_analyst_pipeline(
                 message,
                 context_snapshot,
                 _routed_ask_fn,
+                classifier_ask_fn=_classifier_ask_fn,
                 persist_changes=not run_sandbox_only,
                 intent_plan=str(deferred_payload.get("intent_plan") or ""),
             )
@@ -2423,6 +2511,13 @@ def _launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot:
                     context_snapshot,
                     turn_no=int(turn_no),
                 )
+                snap_mutes = context_snapshot.get("nce_muted_entries")
+                if isinstance(snap_mutes, dict) and snap_mutes:
+                    from engine.nce.session_overrides import merge_mute_maps
+
+                    live_ctx["nce_muted_entries"] = merge_mute_maps(
+                        live_ctx.get("nce_muted_entries"), snap_mutes
+                    )
                 if state_merged and not run_sandbox_only:
                     mem_isolated = bool(live_ctx.get("memory_isolated"))
                     if not mem_isolated:
@@ -2482,12 +2577,17 @@ async def play_turn(req: TurnRequest):
     from engine.pipeline import TurnPipeline
 
     if not req.stream:
-        pipeline = TurnPipeline(req.user_input, GAME_SESSION["context"], defer_analyst=False)
+        pipeline = TurnPipeline(req.user_input, GAME_SESSION["context"], defer_analyst=True)
         turn_data = await pipeline.run()
         return _persist_turn_from_data(req.user_input, turn_data, pre_turn_context)
 
     queue: asyncio.Queue = asyncio.Queue()
-    pipeline = TurnPipeline(req.user_input, GAME_SESSION["context"], stream_events=queue, defer_analyst=False)
+    pipeline = TurnPipeline(
+        req.user_input,
+        GAME_SESSION["context"],
+        stream_events=queue,
+        defer_analyst=True,
+    )
 
     async def _run_pipeline():
         try:
@@ -2989,6 +3089,8 @@ def load_game(req: LoadRequest):
         context["memory_event_id"] = ctx_data.get("memory_event_id")
     if isinstance((ctx_data or {}).get("nce_active"), list):
         context["nce_active"] = list(ctx_data.get("nce_active") or [])
+    if isinstance((ctx_data or {}).get("nce_muted_entries"), dict):
+        context["nce_muted_entries"] = dict(ctx_data.get("nce_muted_entries") or {})
     from engine.memory_store import ensure_memory_event_id
 
     ensure_memory_event_id(context)
@@ -3103,6 +3205,7 @@ def _merge_snapshot_into_context(live: Dict[str, Any], snap: Optional[Dict[str, 
         "memory_router_tier",
         "memory_embeddings_enabled",
         "nce_active",
+        "nce_muted_entries",
         "session_prefs",
         "rp_style",
         "use_inventory",
@@ -3204,7 +3307,8 @@ def branch_session(body: TimelineTurnBody):
         raise HTTPException(status_code=400, detail=f"Turn {max_turn} not found.")
     snap = post_turn_snapshot_from_entry(anchor)
     if not snap:
-        raise HTTPException(status_code=400, detail="No checkpoint for that turn.")
+        # Legacy saves without per-turn checkpoints — history-only fork (degraded NCE rewind).
+        snap = None
     truncated = truncate_turn_log(raw_log, max_turn)
     live = GAME_SESSION["context"]
     parent_sid = str(GAME_SESSION.get("session_id") or "").strip()

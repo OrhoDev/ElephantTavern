@@ -266,6 +266,8 @@ class StateManager:
         extras=None,
         active_state=None,
         max_token_budget=None,
+        forced_entry_ids=None,
+        muted_entry_ids=None,
     ) -> "NceInjectionResult | None":
         """
         Lane A canon retrieval. Returns None when NCE is disabled or unavailable
@@ -279,6 +281,8 @@ class StateManager:
             extras=extras,
             active_state=active_state or [],
             max_token_budget=max_token_budget,
+            forced_entry_ids=forced_entry_ids,
+            muted_entry_ids=muted_entry_ids,
         )
 
     def run_retrieval_bundle(
@@ -297,6 +301,8 @@ class StateManager:
         extras=None,
         active_state=None,
         nce_budget_chars=None,
+        forced_entry_ids=None,
+        muted_entry_ids=None,
     ):
         """
         Unified retrieval fan-out for one turn.
@@ -318,6 +324,8 @@ class StateManager:
             extras=extras or [],
             active_state=active_state or [],
             max_token_budget=nce_budget_chars,
+            forced_entry_ids=forced_entry_ids,
+            muted_entry_ids=muted_entry_ids,
         )
 
         exchanges = self.select_dialogue_exchanges(
@@ -340,9 +348,10 @@ class StateManager:
     @property
     def referenced_entity_index(self):
         if self._referenced_entity_index is None:
-            from engine.referenced_entities import ReferencedEntityIndex
+            from engine.referenced_entities import ReferencedEntityIndex, schedule_referenced_entity_embedding_warm
 
             self._referenced_entity_index = ReferencedEntityIndex.build(self)
+            schedule_referenced_entity_embedding_warm(self)
         return self._referenced_entity_index
 
     def invalidate_referenced_entity_index(self) -> None:

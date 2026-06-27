@@ -32,6 +32,45 @@ function formatSystemsSummary(diagnostics) {
     return joinList(rows);
 }
 
+function formatPromptBuildTiming(diagnostics) {
+    const pb = diagnostics?.prompt_build_ms;
+    if (!pb || typeof pb !== 'object') return null;
+    const order = [
+        ['profiles_ms', 'Profiles'],
+        ['retrieval_ms', 'RAG/NCE/dialogue'],
+        ['memory_ms', 'Memory/recall'],
+        ['referenced_entities_ms', 'Referenced entities'],
+        ['assembly_ms', 'String assembly'],
+    ];
+    const parts = order
+        .filter(([k]) => pb[k] != null)
+        .map(([k, label]) => `${label}: ${pb[k]}ms`);
+    return parts.length ? parts.join(' · ') : null;
+}
+
+function formatStageTiming(diagnostics) {
+    const t = diagnostics?.stage_timing_ms;
+    if (!t || typeof t !== 'object') return null;
+    const order = [
+        ['pre_narration_llm_ms', 'Pre-narration LLM (wall)'],
+        ['referee_ms', 'Referee'],
+        ['intent_ms', 'Intent'],
+        ['prompt_assembly_ms', 'Prompt assembly'],
+        ['narrator_llm_ms', 'Narrator LLM'],
+        ['narration_ms', 'Narrator (total)'],
+        ['sync_math_ms', 'State sync'],
+        ['post_turn_ms', 'Post-turn'],
+        ['total_ms', 'Total (blocking)'],
+    ];
+    const parts = order
+        .filter(([k]) => t[k] != null)
+        .map(([k, label]) => `${label}: ${t[k]}ms`);
+    if (!parts.length) return null;
+    const deferred = diagnostics?.analyst_pipeline?.deferred;
+    if (deferred) parts.push('Analyst: deferred (background)');
+    return parts.join(' · ');
+}
+
 function formatStageSummary(diagnostics) {
     const stages = diagnostics?.llm_stages;
     if (!stages || typeof stages !== 'object') return null;
@@ -86,6 +125,33 @@ function formatReferencedEntitiesSummary(debug) {
     return `Lane R: ${parts.join(', ') || 'no hits'}${suffix}`;
 }
 
+function formatNceLaneSummary(diagnostics) {
+    const nce = diagnostics?.nce;
+    const prefetch = diagnostics?.nce_intent_prefetch;
+    const mutes = diagnostics?.nce_muted_entries;
+    const parts = [];
+    if (nce && typeof nce === 'object') {
+        const forced = Array.isArray(nce.intent_forced) ? nce.intent_forced : [];
+        const selected = Array.isArray(nce.selected) ? nce.selected : [];
+        const hitTypes = selected.map((s) => String(s.hit_type || '')).filter(Boolean);
+        const intentHits = hitTypes.filter((t) => t === 'intent').length;
+        if (forced.length) parts.push(`intent-boost: ${forced.join(', ')}`);
+        else if (intentHits) parts.push(`intent hits: ${intentHits}`);
+        const muted = Array.isArray(nce.muted_entries) ? nce.muted_entries : [];
+        if (muted.length) parts.push(`muted this turn: ${muted.length}`);
+        if (nce.reason && nce.reason !== 'ok') parts.push(String(nce.reason));
+        else if (selected.length) parts.push(`${selected.length} chunk(s)`);
+    }
+    if (prefetch?.matched?.length) {
+        const names = prefetch.matched.map((m) => String(m.title || m.entry_id || '?')).slice(0, 4);
+        parts.push(`prefetch → ${names.join(', ')}`);
+    }
+    if (mutes && typeof mutes === 'object' && Object.keys(mutes).length) {
+        parts.push(`session mutes: ${Object.keys(mutes).length}`);
+    }
+    return parts.length ? `NCE: ${parts.join(' · ')}` : null;
+}
+
 import { API_BASE } from '../../utils/apiBase';
 
 export default function AnalystLogs({ diagnostics }) {
@@ -99,7 +165,10 @@ export default function AnalystLogs({ diagnostics }) {
     const fullRawDump = collectRawModelOutput(diagnostics);
     const systemsSummary = formatSystemsSummary(diagnostics);
     const stageSummary = formatStageSummary(diagnostics);
+    const stageTiming = formatStageTiming(diagnostics);
+    const promptBuildTiming = formatPromptBuildTiming(diagnostics);
     const referencedSummary = formatReferencedEntitiesSummary(diagnostics.referenced_entities);
+    const nceSummary = formatNceLaneSummary(diagnostics);
     const waterfallError = diagnostics.waterfall_error ? String(diagnostics.waterfall_error).trim() : '';
     const promptBlocks = diagnostics.prompt_blocks && typeof diagnostics.prompt_blocks === 'object'
         ? Object.entries(diagnostics.prompt_blocks).filter(([, v]) => v != null && String(v).trim())
@@ -182,7 +251,7 @@ export default function AnalystLogs({ diagnostics }) {
 
     return (
         <div className="analyst-logs">
-            {systemsSummary || stageSummary || referencedSummary || waterfallError ? (
+            {systemsSummary || stageSummary || stageTiming || nceSummary || referencedSummary || waterfallError ? (
                 <section className="analyst-section">
                     <header className="analyst-header">
                         <span className="analyst-title">Pipeline</span>
@@ -198,6 +267,21 @@ export default function AnalystLogs({ diagnostics }) {
                     {stageSummary ? (
                         <div className="analyst-muted" style={{ marginTop: systemsSummary ? '0.35rem' : 0 }}>
                             {stageSummary}
+                        </div>
+                    ) : null}
+                    {stageTiming ? (
+                        <div className="analyst-muted" style={{ marginTop: '0.35rem' }}>
+                            Timing: {stageTiming}
+                        </div>
+                    ) : null}
+                    {promptBuildTiming ? (
+                        <div className="analyst-muted" style={{ marginTop: '0.35rem' }}>
+                            Prompt build: {promptBuildTiming}
+                        </div>
+                    ) : null}
+                    {nceSummary ? (
+                        <div className="analyst-muted" style={{ marginTop: '0.35rem' }}>
+                            {nceSummary}
                         </div>
                     ) : null}
                     {referencedSummary ? (

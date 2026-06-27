@@ -881,6 +881,29 @@
 
 
   /* ══ INPUT ═══════════════════════════════════════════ */
+  .play-turn-status {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem 0.65rem;
+      margin-bottom: 0.45rem;
+      padding: 0 0.1rem;
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: rgba(255, 255, 255, 0.72);
+  }
+
+  .play-turn-status__line::before {
+      content: '·';
+      margin-right: 0.45rem;
+      opacity: 0.55;
+  }
+
+  .play-turn-status__line:first-child::before {
+      content: none;
+      margin-right: 0;
+  }
+
   .input-zone {
       position: absolute;
       bottom: 0;

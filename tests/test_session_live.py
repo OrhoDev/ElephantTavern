@@ -1,0 +1,105 @@
+"""GET /api/session/live — roster + deferred analyst sync for play UI."""
+
+import pytest
+
+import api._app_main as api_mod
+from api._app_main import GAME_SESSION, _analyst_live_summary, session_live
+
+
+@pytest.fixture(autouse=True)
+def clear_session():
+    GAME_SESSION.clear()
+    yield
+    GAME_SESSION.clear()
+
+
+def test_analyst_live_summary_pending():
+    info = _analyst_live_summary({"deferred": True, "reason": "queued_background"})
+    assert info["pending"] is True
+    assert info["status"] == "pending"
+
+
+def test_analyst_live_summary_success_with_vitals():
+    info = _analyst_live_summary({
+        "status": "success",
+        "deferred_state_merged": True,
+        "extractions": [
+            {"type": "vitals_delta", "entity": "hero", "applied_kinds": ["hp"], "committed": True},
+        ],
+    })
+    assert info["pending"] is False
+    assert info["summary_lines"] == ["hero: hp"]
+
+
+def test_session_live_requires_init():
+    with pytest.raises(Exception) as exc:
+        session_live()
+    assert getattr(exc.value, "status_code", None) == 400
+
+
+def test_session_live_pending_analyst_and_diagnostics():
+    GAME_SESSION["context"] = {
+        "scene": "Test",
+        "turn_count": 1,
+        "user_character": "hero",
+        "characters": [{"name": "Hero", "char_key": "hero", "hp": 80, "max_hp": 100}],
+        "global_inventory": [],
+        "chrono": {"day": 1, "minutes": 480},
+        "play_profile": "casual",
+        "_rehydrate_world": "standalone",
+        "standalone": True,
+    }
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 1,
+            "diagnostics": {
+                "analyst_pipeline": {"deferred": True, "reason": "queued_background"},
+                "memory_retrieval": {"bm25_hits": 2, "mode": "bm25"},
+                "nce": {"intent_forced": ["ash_veil"]},
+            },
+        },
+    ]
+    GAME_SESSION["session_id"] = "test-session"
+
+    body = session_live()
+    assert body["pending_analyst"] is True
+    assert body["play_profile"] == "casual"
+    assert len(body["characters"]) == 1
+    assert body["turn_diagnostics"]["memory_retrieval"]["bm25_hits"] == 2
+    assert body["analyst"]["status"] == "pending"
+
+
+def test_session_live_analyst_complete():
+    GAME_SESSION["context"] = {
+        "scene": "Test",
+        "turn_count": 1,
+        "user_character": "hero",
+        "characters": [],
+        "play_profile": "casual",
+        "_rehydrate_world": "standalone",
+        "standalone": True,
+    }
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 1,
+            "diagnostics": {
+                "analyst_pipeline": {
+                    "status": "success",
+                    "deferred_state_merged": True,
+                    "extractions": [
+                        {
+                            "type": "vitals_delta",
+                            "entity": "hero",
+                            "applied_kinds": ["hp"],
+                            "committed": True,
+                        },
+                    ],
+                },
+            },
+        },
+    ]
+
+    body = session_live()
+    assert body["pending_analyst"] is False
+    assert body["analyst"]["deferred_state_merged"] is True
+    assert body["analyst"]["summary_lines"] == ["hero: hp"]
