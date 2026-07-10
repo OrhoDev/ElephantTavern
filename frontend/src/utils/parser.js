@@ -7,12 +7,18 @@ import {
     sanitizeSpeakerName,
 } from './speakerNames';
 
-export function parseNarration(raw, { characters = [] } = {}) {
+function isPlayerName(name, userCharacterName) {
+    const raw = String(name || '').trim().toLowerCase();
+    const user = String(userCharacterName || '').trim().toLowerCase();
+    return Boolean(raw && user && raw === user);
+}
+
+export function parseNarration(raw, { characters = [], userCharacterName = '' } = {}) {
     const panels = [];
     let lastMentioned = null;
 
     const noteMentions = (text) => {
-        const who = findLastMentionedCharacter(text, characters);
+        const who = findLastMentionedCharacter(text, characters, userCharacterName);
         if (who) lastMentioned = who;
     };
 
@@ -95,12 +101,13 @@ export function parseNarration(raw, { characters = [] } = {}) {
                     speakerUsed = true;
                 } else {
                     speaker =
-                        inferSpeakerFromAttribution(before, characters)
+                        inferSpeakerFromAttribution(before, characters, userCharacterName)
                         || inferSpeakerFromAfterQuote(between, characters, lastMentioned)
-                        || findLastMentionedCharacter(before, characters)
+                        || findLastMentionedCharacter(before, characters, userCharacterName)
                         || lastMentioned;
                 }
                 speaker = sanitizeSpeakerName(speaker, characters);
+                if (isPlayerName(speaker, userCharacterName)) speaker = '';
                 const panel = { type: 'dialogue', text: txt, shout: txt.endsWith('!') };
                 if (speaker) {
                     panel.speaker = speaker;

@@ -16,7 +16,7 @@ export default function TurnTimelineActions({
                 type="button"
                 className="et-draft-btn et-draft-btn--icon et-turn-timeline-actions__btn"
                 disabled={disabled}
-                title={`Rewind to turn ${n}`}
+                title={`Rewind to turn ${n} (restore your message here)`}
                 aria-label={`Rewind to turn ${n}`}
                 onClick={() => onRewind?.(n)}
             >

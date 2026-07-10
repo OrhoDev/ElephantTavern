@@ -19,6 +19,12 @@ function rosterNames(characters) {
     return (characters || []).map((c) => String(c?.name || '').trim()).filter(Boolean);
 }
 
+function isPlayerName(name, userCharacterName) {
+    const raw = String(name || '').trim().toLowerCase();
+    const user = String(userCharacterName || '').trim().toLowerCase();
+    return Boolean(raw && user && raw === user);
+}
+
 function matchesRoster(name, roster) {
     const low = String(name || '').trim().toLowerCase();
     if (!low) return false;
@@ -72,11 +78,12 @@ export function parseSpeakerPrefix(line, characters = []) {
     return { speaker: candidate, rest: String(line).slice(m[0].length).trim() };
 }
 
-export function findLastMentionedCharacter(text, characters = []) {
+export function findLastMentionedCharacter(text, characters = [], userCharacterName = '') {
     const roster = rosterNames(characters).sort((a, b) => b.length - a.length);
     let best = null;
     let bestIdx = -1;
     for (const rn of roster) {
+        if (isPlayerName(rn, userCharacterName)) continue;
         const idx = String(text || '').lastIndexOf(rn);
         if (idx > bestIdx) {
             bestIdx = idx;
@@ -86,18 +93,19 @@ export function findLastMentionedCharacter(text, characters = []) {
     return best;
 }
 
-export function inferSpeakerFromAttribution(before, characters = []) {
+export function inferSpeakerFromAttribution(before, characters = [], userCharacterName = '') {
     const text = String(before || '').trim().replace(/[,:;]\s*$/, '');
     if (!text) return null;
 
     const roster = rosterNames(characters);
     for (const rn of roster.sort((a, b) => b.length - a.length)) {
+        if (isPlayerName(rn, userCharacterName)) continue;
         const esc = rn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const re = new RegExp(`${esc}\\s+(?:${ATTR_VERBS})\\b[^"']*$`, 'i');
         if (re.test(text)) return rn;
     }
 
-    const fromMention = findLastMentionedCharacter(text, characters);
+    const fromMention = findLastMentionedCharacter(text, characters, userCharacterName);
     if (fromMention) return fromMention;
 
     const multi = text.match(
@@ -108,7 +116,7 @@ export function inferSpeakerFromAttribution(before, characters = []) {
     );
     if (multi) {
         const name = multi[1].trim();
-        if (!isInvalidSpeakerName(name, characters)) return name;
+        if (!isInvalidSpeakerName(name, characters) && !isPlayerName(name, userCharacterName)) return name;
     }
 
     const single = text.match(
@@ -116,7 +124,7 @@ export function inferSpeakerFromAttribution(before, characters = []) {
     );
     if (single) {
         const name = single[1].trim();
-        if (!isInvalidSpeakerName(name, characters)) return name;
+        if (!isInvalidSpeakerName(name, characters) && !isPlayerName(name, userCharacterName)) return name;
     }
 
     return null;

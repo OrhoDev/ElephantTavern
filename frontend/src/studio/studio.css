@@ -2164,3 +2164,36 @@
   .et-studio-import-hint-dismiss.et-btn--ghost:hover {
       opacity: 1;
   }
+
+  .et-studio-ready-strip {
+      margin: 0.65rem 0 1rem;
+      padding: 0.65rem 0.85rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: rgba(255, 255, 255, 0.03);
+  }
+
+  .et-studio-ready-strip__head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-bottom: 0.45rem;
+  }
+
+  .et-studio-ready-strip__list {
+      margin: 0;
+      padding-left: 1.1rem;
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+  }
+
+  .et-studio-ready-strip__list li.is-ok {
+      color: var(--text);
+  }
+
+  .et-studio-lint-fix-btn {
+      margin-left: 0.35rem;
+      font-size: 0.72rem;
+  }

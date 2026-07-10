@@ -96,10 +96,16 @@ def _parse_speaker_prefix(line: str) -> tuple[Optional[str], str]:
     return candidate, line[m.end() :].strip()
 
 
-def _find_last_mentioned(text: str) -> Optional[str]:
-    # Caller may pass roster later; keep simple proper-noun scan for now.
+def _find_last_mentioned(text: str, player_name: Optional[str] = None) -> Optional[str]:
     names = re.findall(r"\b([A-Z][a-zA-ZÀ-ÿ]+(?:\s+[A-Z][a-zA-ZÀ-ÿ'-]+)+)\b", text or "")
-    return names[-1].strip() if names else None
+    player_low = str(player_name or "").strip().lower()
+    for name in reversed(names):
+        candidate = name.strip()
+        if player_low and candidate.lower() == player_low:
+            continue
+        if not _is_invalid_speaker(candidate):
+            return candidate
+    return None
 
 
 def _infer_speaker_from_after_quote(after: str, last_mentioned: Optional[str]) -> Optional[str]:
@@ -118,20 +124,27 @@ def _infer_speaker_from_after_quote(after: str, last_mentioned: Optional[str]) -
     return None
 
 
-def _infer_speaker_from_attribution(before: str, last_mentioned: Optional[str]) -> Optional[str]:
+def _infer_speaker_from_attribution(before: str, last_mentioned: Optional[str], player_name: Optional[str] = None) -> Optional[str]:
     text = re.sub(r"[,;:]\s*$", "", (before or "").strip())
     if not text:
         return None
+    player_low = str(player_name or "").strip().lower()
     m = _MULTI_NAME_ATTR_RE.search(text)
     if m:
         name = m.group(1).strip()
+        if player_low and name.lower() == player_low:
+            return None
         if not _is_invalid_speaker(name):
             return name
     m = _SINGLE_NAME_ATTR_RE.search(text)
     if m:
         name = m.group(1).strip()
+        if player_low and name.lower() == player_low:
+            return None
         if not _is_invalid_speaker(name):
             return name
+    if last_mentioned and player_low and str(last_mentioned).strip().lower() == player_low:
+        return None
     return None
 
 
@@ -156,7 +169,9 @@ def _sentence_chunks(text: str) -> List[str]:
 
 
 def _parse_mixed_line(
-    line: str, last_mentioned: Optional[str] = None
+    line: str,
+    last_mentioned: Optional[str] = None,
+    player_name: Optional[str] = None,
 ) -> tuple[Optional[List[Dict[str, Any]]], Optional[str]]:
     working = (line or "").strip()
     if not working:
@@ -176,7 +191,7 @@ def _parse_mixed_line(
         nonlocal last_mentioned
         for chunk in _sentence_chunks(plain):
             out.append({"type": "narration", "text": chunk})
-            who = _find_last_mentioned(chunk)
+            who = _find_last_mentioned(chunk, player_name)
             if who and not _is_invalid_speaker(who):
                 last_mentioned = who
 
@@ -209,13 +224,16 @@ def _parse_mixed_line(
                 speaker_used = True
             else:
                 speaker = (
-                    _infer_speaker_from_attribution(before, last_mentioned)
+                    _infer_speaker_from_attribution(before, last_mentioned, player_name)
                     or _infer_speaker_from_after_quote(between, last_mentioned)
-                    or _find_last_mentioned(before)
+                    or _find_last_mentioned(before, player_name)
                     or last_mentioned
                 )
             panel = {"type": "dialogue", "text": txt}
             speaker = _sanitize_speaker(speaker)
+            player_low = str(player_name or "").strip().lower()
+            if speaker and player_low and speaker.lower() == player_low:
+                speaker = None
             if speaker:
                 panel["speaker"] = speaker
                 last_mentioned = speaker
@@ -228,7 +246,7 @@ def _parse_mixed_line(
     return (out or None), last_mentioned
 
 
-def narration_to_panels(raw: str) -> List[Dict[str, Any]]:
+def narration_to_panels(raw: str, *, player_name: Optional[str] = None) -> List[Dict[str, Any]]:
     """Convert narrator prose into dialogue/narration panels for turn_log."""
     panels: List[Dict[str, Any]] = []
     last_mentioned: Optional[str] = None
@@ -238,7 +256,7 @@ def narration_to_panels(raw: str) -> List[Dict[str, Any]]:
             continue
         t = re.sub(r"^BEAT\s*\d+:\s*", "", t, flags=re.IGNORECASE)
 
-        mixed, last_mentioned = _parse_mixed_line(t, last_mentioned)
+        mixed, last_mentioned = _parse_mixed_line(t, last_mentioned, player_name)
         structured = mixed and any(p.get("type") in ("dialogue", "thought", "impact") for p in mixed)
         if mixed and (len(mixed) > 1 or structured):
             panels.extend(mixed)
@@ -265,7 +283,7 @@ def narration_to_panels(raw: str) -> List[Dict[str, Any]]:
 
         for chunk in _sentence_chunks(t):
             panels.append({"type": "narration", "text": chunk})
-            who = _find_last_mentioned(chunk)
+            who = _find_last_mentioned(chunk, player_name)
             if who and not _is_invalid_speaker(who):
                 last_mentioned = who
 

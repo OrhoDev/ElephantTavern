@@ -4,10 +4,10 @@ from engine.analyst import execute_analyst_pipeline, run_bulk_validator
 from engine.pipeline import _should_skip_analyst
 
 
-def test_should_skip_analyst_on_downtime_fast_path_solo():
+def test_analyst_not_skipped_on_social_dpr_path():
     diagnostics = {
         "fast_path": {"eligible": True, "reason": "fast_path_eligible"},
-        "intent_skip": {"skipped": True, "reason": "no_active_npcs"},
+        "intent_skip": {"skipped": True, "reason": "dpr_social_mode"},
         "classifier": {"state_relevant": False, "confidence": 1.0, "skipped": True},
     }
     skip, reason = _should_skip_analyst(
@@ -17,8 +17,8 @@ def test_should_skip_analyst_on_downtime_fast_path_solo():
         is_combat=False,
         music_mood="downtime",
     )
-    assert skip is True
-    assert "downtime" in reason
+    assert skip is False
+    assert reason == "dpr_analyst_enabled"
 
 
 def test_should_not_skip_analyst_on_combat():

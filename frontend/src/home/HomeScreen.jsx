@@ -12,6 +12,8 @@ import WelcomeStart from './WelcomeStart';
 import CharacterBrowseModal from './CharacterBrowseModal';
 import { joinList } from '../utils/inlineText';
 import { resolvePortraitUrl } from '../utils/portraitUrl';
+import { buildQuickDeployOverrides, persistQuickDeployPrefs } from '../utils/quickDeployWorld';
+import { deployPlayerLabel, loadDeployPrefs, sessionsForWorld } from '../utils/deployPrefs';
 
 const LS_MRU_WORLDS = 'et_home_mru_worlds';
 const LS_MRU_PERSONAS = 'et_home_mru_personas';
@@ -255,6 +257,8 @@ export default function HomeScreen({
     initialHydrated,
     onCatalogLoaded,
     onConfigureKeys,
+    pendingWorldDeployId = null,
+    onPendingWorldDeployHandled,
 }) {
     const { notify, confirm: modalConfirm, prompt: modalPrompt } = useNotifications();
     const [catalog, setCatalog] = useState(
@@ -283,6 +287,7 @@ export default function HomeScreen({
             const newCat = {
                 worlds: Array.isArray(d.worlds) ? d.worlds : [],
                 personas: Array.isArray(d.personas) ? d.personas : [],
+                library_personas: Array.isArray(d.library_personas) ? d.library_personas : [],
                 resume: d.resume || null,
             };
             setCatalog(newCat);
@@ -315,10 +320,12 @@ export default function HomeScreen({
     const mruW = readMru(LS_MRU_WORLDS);
     const mruP = readMru(LS_MRU_PERSONAS);
 
-    const sortedWorlds = useMemo(
-        () => sortWorldsByMru(catalog.worlds, mruW),
-        [catalog.worlds, mruW],
-    );
+    const sortedWorlds = useMemo(() => {
+        const mruSorted = sortWorldsByMru(catalog.worlds, mruW);
+        const featured = mruSorted.filter((w) => w.featured);
+        const rest = mruSorted.filter((w) => !w.featured);
+        return [...featured, ...rest];
+    }, [catalog.worlds, mruW]);
     const sortedPersonas = useMemo(
         () => sortPersonasByMru(catalog.personas, mruP),
         [catalog.personas, mruP],
@@ -413,6 +420,37 @@ export default function HomeScreen({
         bumpMru(LS_MRU_WORLDS, w.id);
         setDeploy({ mode: 'world', world: w });
     };
+
+    useEffect(() => {
+        const wid = String(pendingWorldDeployId || '').trim().toLowerCase();
+        if (!wid || !catalogHydrated) return;
+        const w = (catalog?.worlds || []).find((x) => String(x.id || '').toLowerCase() === wid);
+        if (w) {
+            openWorldDeploy(w);
+            onPendingWorldDeployHandled?.();
+        }
+    }, [pendingWorldDeployId, catalogHydrated, catalog?.worlds, onPendingWorldDeployHandled]);
+
+    const quickPlayWorld = useCallback((w) => {
+        bumpMru(LS_MRU_WORLDS, w.id);
+        const overrides = buildQuickDeployOverrides({
+            world: w,
+            catalog,
+            savedSessions,
+        });
+        if (!overrides) {
+            setDeploy({ mode: 'world', world: w });
+            return;
+        }
+        persistQuickDeployPrefs(w, overrides);
+        launchFromHome(overrides);
+    }, [catalog, savedSessions, launchFromHome]);
+
+    const continueWorldSession = useCallback((w) => {
+        const rows = sessionsForWorld(savedSessions, w?.id);
+        const sid = String(rows[0]?.session_id || '').trim();
+        if (sid) loadSession(sid);
+    }, [savedSessions, loadSession]);
 
     const openPersonaDeploy = (p) => {
         bumpMru(LS_MRU_PERSONAS, `${p.world_id}::${p.char_key}`);
@@ -820,12 +858,16 @@ export default function HomeScreen({
                                     const monogram = w.display_name?.substring(0, 1).toUpperCase() || '?';
                                     const techCount = w.technique_count ?? 0;
                                     const loreCount = w.lore_entry_count ?? 0;
+                                    const prefs = loadDeployPrefs(w.id);
+                                    const lastPlayer = deployPlayerLabel(catalog, w.id, prefs);
+                                    const worldSessions = sessionsForWorld(savedSessions, w.id);
+                                    const hasContinue = worldSessions.length > 0;
                                     return (
                                         <div key={w.id} className="et-home-world-card-slot">
                                             <HomeCardButton
                                                 type="button"
-                                                className="et-home-card et-home-card--world"
-                                                onClick={() => openWorldDeploy(w)}
+                                                className={`et-home-card et-home-card--world${w.featured ? ' et-home-card--featured' : ''}`}
+                                                onClick={() => quickPlayWorld(w)}
                                             >
                                                 <div className="et-home-card__body">
                                                     {cover ? (
@@ -833,21 +875,54 @@ export default function HomeScreen({
                                                     ) : (
                                                         <div className="et-home-card__monogram">{monogram}</div>
                                                     )}
+                                                    {w.featured ? (
+                                                        <span className="et-home-card__badge">Try demo</span>
+                                                    ) : null}
                                                 </div>
                                                 <div className="et-home-card__info">
                                                     <span className="et-home-card__title">{w.display_name}</span>
                                                     <span className="et-home-card__meta">
                                                         {worldCardCharacterLabel(w.entity_count)}
                                                     </span>
-                                                    <span className="et-home-card__sub">
-                                                        {joinList([
-                                                            `${techCount} techniques`,
-                                                            `${loreCount} lore entries`,
-                                                        ])}
-                                                    </span>
+                                                    {lastPlayer ? (
+                                                        <span className="et-home-card__sub">
+                                                            Last as {lastPlayer}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="et-home-card__sub">
+                                                            {joinList([
+                                                                `${techCount} techniques`,
+                                                                `${loreCount} lore entries`,
+                                                            ])}
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </HomeCardButton>
                                             <div className="et-home-world-card-actions">
+                                                {hasContinue ? (
+                                                    <GhostButton
+                                                        type="button"
+                                                        className="et-home-world-play"
+                                                        onClick={() => continueWorldSession(w)}
+                                                        title={`Continue ${w.display_name}`}
+                                                    >
+                                                        Continue
+                                                    </GhostButton>
+                                                ) : null}
+                                                <GhostButton
+                                                    type="button"
+                                                    className="et-home-world-play"
+                                                    onClick={() => quickPlayWorld(w)}
+                                                >
+                                                    Play
+                                                </GhostButton>
+                                                <GhostButton
+                                                    type="button"
+                                                    className="et-home-world-customize"
+                                                    onClick={() => openWorldDeploy(w)}
+                                                >
+                                                    Customize
+                                                </GhostButton>
                                                 {typeof onStudioOpenPersonaInstance === 'function' ? (
                                                     <GhostButton
                                                         type="button"

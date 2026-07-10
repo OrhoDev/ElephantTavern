@@ -10,14 +10,16 @@ Step-by-step guide for building a playable ElephantTavern world: lore, character
 
 ## Quick path (Studio, ~30 min)
 
-1. **Studio → Worlds → New** - slug + display name → Save.
+1. **Studio → Worlds → New** - slug + display name → Save (mechanics + lore on by default; empty technique/item allow-lists ready).
 2. **Lore** - paste setting into world sections (or Analyst on a prose dump) → Save lore.
-3. **Techniques / Items** - create in library tabs; add ids to world `config.json` allow-lists.
+3. **Techniques / Items** - create in library tabs; saving a character with grants **auto-adds** missing ids to the world allow-list (or use lint **Add to world** one-click fixes).
 4. **Characters → Standalone → New** (or Import card) - appearance, speech, combat, grants → portrait → Save.
 5. **World → Link library character…** for each cast member.
-6. **Home → Deploy** - persona, scene, roster → Launch → one turn → **Diagnostics**.
+6. **Ready to play?** strip at top of World editor → **Play this world** (Quick Play from Home) or **Home → Play** on the world card.
 
 Hand-editing JSON is optional; Studio and disk use the same files (see § [Studio vs JSON files](#studio-vs-json-files)).
+
+**First-time players:** use Home **Try demo** on **Ashfall Crossing** (Jordan Reed persona) before authoring your own world.
 
 ---
 
@@ -135,7 +137,7 @@ worlds/<w>/config.json      →  "techniques": ["ember-lance"]   (world allows i
 library/characters/x.json   →  "base_techniques": ["ember-lance"]   (character may use it)
 ```
 
-If the character lists an ID but `config.techniques` does not, retrieval and permissions silently fail. Same pattern for `items`.
+If the character lists an ID but `config.techniques` does not, retrieval and permissions silently fail. Same pattern for `items`. **Studio auto-links** grants on character save when the id exists in the global library; lint also offers one-click **Add to world** for allow-list gaps.
 
 **Character file id = filename stem:** `ren_kade.json` → id `ren_kade`. Renaming the file without updating links breaks deploy and `/give`.
 
@@ -460,7 +462,7 @@ Used for **ensemble chemistry** when those characters share a scene - not the sa
 | **Deploy roster** | NPCs you tick in the deploy wizard - who can appear in this run |
 | **Opening scene** | Who starts **in scene** at turn 0 (subset of roster) |
 | **Persona instance** | Your library persona (mind) + per-world mechanics patch (`worlds/<id>/characters/<persona_id>.json`) |
-| **Borrow mechanics** | Optional deploy toggle: persona mind on a world cast character's technique shell (conjoin) |
+| **World character PC** | Deploy → **World character** — play a cast member directly; they are excluded from the NPC list |
 
 `/spawn "Name"` only works for names on the **roster**. Gear and HP live in session state after launch, not in the JSON files alone.
 
@@ -473,7 +475,7 @@ Used for **ensemble chemistry** when those characters share a scene - not the sa
 ### After Studio saves
 
 1. **Home** → world appears on the shelf (needs valid `config.json` in `worlds/<slug>/`).
-2. **Deploy** → pick **persona** (required), NPCs in scene, optional borrow world character mechanics, systems toggles → **Launch**.
+2. **Deploy** → **Your persona** or **World character** (play as a cast NPC — they are excluded from the NPC list), optional scene NPCs, systems toggles → **Launch**.
 
 ### After hand-editing JSON
 

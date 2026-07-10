@@ -26,10 +26,13 @@
 1. **Install and run** (see `README.md`). The backend starts on `http://localhost:8000`; the frontend on `http://localhost:5173`.
 2. Open the browser to the frontend URL.
 3. **Casual (default):** On Home, **paste a SillyTavern PNG/JSON card** or describe a character — one click to chat. Memory, NCE lore, and state tracking run in the background; you do not configure them.
-4. **World play:** Pick a world from the shelf, deploy with **Casual** profile (default), choose persona and scene, and **Start session**.
-5. Type your action in the input box and press **Enter**.
+4. **Try demo:** Fresh installs show **Ashfall Crossing** with a **Try demo** badge. Click the world card (or **Play**) to launch instantly as **Jordan Reed** — no Studio persona required first.
+5. **World play:** Pick any world from the shelf. **Play** launches Casual mode in one click (last persona, sole library persona, or demo default). **Customize** opens the deploy panel — choose **Your persona** or **World character** to play as a cast NPC (they are removed from the NPC list). **Continue** resumes a saved session for that world.
+6. Type your action in the input box and press **Enter**.
 
 Casual is the flagship experience: streamed narration, parallel referee/intent when needed, and analyst state updates after each turn (HP, inventory, relationships sync within seconds — no extra message required). **Simulation** in the Deployment panel is for authors who want the full systems grid and optional semantic referenced entities.
+
+**Deployment shortcuts (Casual):** World cards use **Quick Play** by default. The Customize wizard skips the mechanics step (systems are on). **Play now** on step 1 and **Talk now** in Character DM skip straight to chat. If you have no library persona yet, you can create one inline on the deploy screen.
 
 ---
 

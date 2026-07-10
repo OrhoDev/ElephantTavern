@@ -91,7 +91,12 @@ def filter_attributes_for_prompt(attrs: Optional[Dict[str, Any]]) -> Dict[str, A
 
 
 def cap_extractions(changes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Limit per-turn analyst commits; prefer milestones, then vitals, relations, attributes."""
+    """Limit per-turn analyst commits; prefer combat_state, milestones, vitals, relations, attributes."""
+    combat_states = sorted(
+        [c for c in changes if c.get("type") == "combat_state"],
+        key=lambda x: float(x.get("confidence") or 0),
+        reverse=True,
+    )
     milestones = [c for c in changes if c.get("type") == "milestone"]
     vitals = sorted(
         [c for c in changes if c.get("type") == "vitals_delta"],
@@ -110,6 +115,7 @@ def cap_extractions(changes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     )
 
     out: List[Dict[str, Any]] = []
+    out.extend(combat_states[:1])
     out.extend(milestones[:MAX_MILESTONE_CHANGES_PER_TURN])
     out.extend(vitals[:MAX_VITALS_DELTAS_PER_TURN])
     out.extend(relations[:MAX_RELATION_CHANGES_PER_TURN])

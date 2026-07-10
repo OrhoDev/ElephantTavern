@@ -1746,6 +1746,141 @@
       background: var(--surface);
   }
 
+  .wing-rel-pair {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+  }
+
+  .wing-rel-pair + .wing-rel-pair {
+      margin-top: 0.65rem;
+      padding-top: 0.65rem;
+      border-top: 1px solid var(--border);
+  }
+
+  .wing-rel-edge {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+  }
+
+  .wing-rel-edge + .wing-rel-edge {
+      margin-top: 0.45rem;
+  }
+
+  .wing-rel-edge__main {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: nowrap;
+      gap: 0.15rem;
+      min-width: 0;
+      font-size: 0.76rem;
+      line-height: 1.25;
+      color: var(--text-primary);
+  }
+
+  .wing-rel-edge--dense .wing-rel-edge__main {
+      font-size: 0.68rem;
+      line-height: 1.2;
+      gap: 0.1rem;
+  }
+
+  .wing-rel-target {
+      flex: 0 1 auto;
+      min-width: 0;
+      max-width: 42%;
+      font-weight: 600;
+      color: var(--text-primary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+  }
+
+  .wing-rel-bridge {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: baseline;
+      gap: 0;
+      color: var(--text-muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.62rem;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+  }
+
+  .wing-rel-edge--dense .wing-rel-bridge {
+      font-size: 0.58rem;
+  }
+
+  .wing-rel-role {
+      max-width: 7.5rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--text-secondary);
+      font-family: var(--font-ui);
+      font-size: 0.64rem;
+      font-weight: 500;
+  }
+
+  .wing-rel-edge--dense .wing-rel-role {
+      max-width: 5.5rem;
+      font-size: 0.6rem;
+  }
+
+  .wing-rel-stance {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--text-secondary);
+      font-size: 0.72rem;
+  }
+
+  .wing-rel-edge--dense .wing-rel-stance {
+      font-size: 0.64rem;
+  }
+
+  .wing-rel-reciprocal {
+      display: flex;
+      flex-direction: column;
+      gap: 0.1rem;
+      padding-left: 0.35rem;
+      border-left: 2px solid var(--border);
+  }
+
+  .wing-rel-reciprocal-label {
+      font-size: 0.6rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+  }
+
+  .wing-rel-edge__main--reciprocal {
+      opacity: 0.88;
+  }
+
+  .wing-rel-scene-row {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+  }
+
+  .wing-rel-scene-row + .wing-rel-scene-row {
+      margin-top: 0.5rem;
+      padding-top: 0.5rem;
+      border-top: 1px solid var(--border);
+  }
+
+  .wing-rel-scene-from {
+      font-size: 0.62rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+  }
+
   .wing-social-web-target {
       font-weight: 600;
       color: var(--text);
@@ -2429,6 +2564,59 @@
       flex-shrink: 0;
       font-size: 0.82rem;
       color: var(--text-muted);
+  }
+
+  .et-rel-hint {
+      margin: 0 0 0.65rem;
+      font-size: 0.74rem;
+      line-height: 1.45;
+  }
+
+  .et-rel-row {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      width: 100%;
+      min-width: 0;
+  }
+
+  .et-rel-row__main {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      min-width: 0;
+  }
+
+  .et-rel-field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+      min-width: 0;
+  }
+
+  .et-rel-field--grow {
+      flex: 1 1 0;
+  }
+
+  .et-rel-field__label {
+      font-size: 0.62rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+  }
+
+  .et-rel-backstory {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+  }
+
+  .et-rel-backstory__input {
+      min-height: 2.75rem;
+      resize: vertical;
+      font-size: 0.78rem;
+      line-height: 1.4;
   }
 
   .et-btn--danger,

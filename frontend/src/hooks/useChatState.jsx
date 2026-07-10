@@ -128,6 +128,9 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                 if (Array.isArray(data.characters) && data.characters.length) {
                     setCharacters(data.characters);
                 }
+                if (typeof data.scene === 'string' && data.scene.trim()) {
+                    setScene(data.scene);
+                }
                 if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
                 if (data.chrono) setChronoState(data.chrono);
 
@@ -145,6 +148,14 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                         const base = prev.filter((l) => l !== 'World state updated');
                         return [...base, 'World state updated'];
                     });
+                    const td = data.turn_diagnostics;
+                    if (td?.analyst_pipeline) {
+                        setLastDiagnostics((prev) => ({
+                            ...(prev && typeof prev === 'object' ? prev : {}),
+                            analyst_pipeline: td.analyst_pipeline,
+                            agenda_tick: td.agenda_tick ?? prev?.agenda_tick,
+                        }));
+                    }
                 }
 
                 if (pending && attempts < maxAttempts) {
@@ -158,7 +169,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
         };
 
         analystPollRef.current = setTimeout(poll, 2000);
-    }, [clearAnalystPoll, onNotify]);
+    }, [clearAnalystPoll, onNotify, setLastDiagnostics]);
 
     useEffect(() => () => clearAnalystPoll(), [clearAnalystPoll]);
 
@@ -518,6 +529,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
 
         setLoading(true);
         let entered = false;
+        let resolvedScene = finalScene;
         const systemsPayload = {
             ...(sessionSystems && typeof sessionSystems === 'object' ? sessionSystems : {}),
             ...(overrides.systems && typeof overrides.systems === 'object' ? overrides.systems : {}),
@@ -639,7 +651,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                             turn: 0,
                             user_input: null,
                             panels: bt.panels,
-                            scene: bt.scene || finalScene,
+                            scene: bt.scene || resolvedScene,
                             timestamp: new Date().toISOString(),
                             bootstrap: true,
                         },
@@ -647,6 +659,9 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                 } else {
                     setTurns([]);
                     setTurnLog([]);
+                }
+                if (typeof d.scene === 'string' && d.scene.trim()) {
+                    resolvedScene = d.scene.trim();
                 }
                 setPlayTurnStatusLines([]);
                 entered = true;
@@ -677,7 +692,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
             if (stillActive) setLoading(false);
             if (entered) {
                 try { localStorage.setItem('et_world_selected', '1'); } catch { /* ignore */ }
-                setScene(finalScene);
+                setScene(resolvedScene);
                 setIsSetup?.(true);
                 setEventLog([]);
                 setMusicPlaybackActive?.(false);

@@ -30,6 +30,7 @@ export default function Studio({
     savedSessions = [],
     onLaunchInit,
     onCreatePersona,
+    onPlayWorld,
 }) {
     const { notify, confirm: modalConfirm } = useNotifications();
     const base = apiBase.replace(/\/$/, '');
@@ -198,6 +199,12 @@ export default function Studio({
         }
         onClearOpenTarget?.();
     }, [openTarget, onClearOpenTarget]);
+
+    useEffect(() => {
+        if (worldPick && Array.isArray(worlds) && worlds.includes(worldPick)) {
+            setCharacterImportWorld(worldPick);
+        }
+    }, [worldPick, worlds]);
 
     const guard = async (fn) => {
         if (dirty) {
@@ -391,6 +398,7 @@ export default function Studio({
                     setWorldPick(null);
                     setSelectedKey(null);
                 }}
+                onPlayWorld={onPlayWorld}
             />
         );
     } else if (section === 'techniques') {

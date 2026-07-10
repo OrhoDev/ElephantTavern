@@ -400,7 +400,7 @@ When a persona enters a campaign world, the engine provisions `worlds/<world>/ch
 - **One persona per world** — a campaign has a single player slot. Add via Studio → World → **Your persona in this world**; remove before swapping to another library persona.
 - **Studio save (split-save):** editing a persona in **world context** writes mind → library, mechanics → world patch. **Global Template** context edits the library card only (mechanics stripped on save).
 - Edit mechanics in **CharacterEditor** (pencil on the persona row) with **Editing context** set to that world, or Home → **Set up character** before deploy.
-- At play init, `user_character` and `persona_id` both set to the persona id = persona-first mode. Optional **borrow world character mechanics** overlays persona mind onto a cast NPC shell (conjoin).
+- At play init, **persona play:** `user_character` and `persona_id` both set to the library persona id — mind from library, mechanics from the world patch. **World character play:** `user_character` is a cast id; no `persona_id` — you play that NPC as-is (stats, techniques, inventory). Personas and cast PCs are separate; there is no mind/body overlay.
 - **API:** `POST /api/studio/persona/provision`, `GET /api/studio/world/{world_id}/persona-instances`.
 
 ---

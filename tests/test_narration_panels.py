@@ -65,3 +65,14 @@ def test_post_quote_commands_resolves_speaker():
     dlg = next(p for p in panels if p["type"] == "dialogue")
     assert dlg["text"] == "Hall's only empty if you aren't buying."
     assert dlg.get("speaker") == "Ren"
+
+
+def test_officer_dialogue_not_attributed_to_pc():
+    raw = (
+        'A gray-sashed officer eyes Jordan Reed with suspicion, their hand resting on the hilt of their sword. '
+        '"Can I help you, traveler?" they ask, their voice firm but not unfriendly.'
+    )
+    panels = narration_to_panels(raw, player_name="Jordan Reed")
+    dlg = next(p for p in panels if p["type"] == "dialogue")
+    assert dlg["text"] == "Can I help you, traveler?"
+    assert dlg.get("speaker") is None

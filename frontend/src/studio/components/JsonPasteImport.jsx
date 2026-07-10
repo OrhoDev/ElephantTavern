@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import { STUDIO_TOOLBAR_BTN_CLASS } from '../utils/studioToolbarButton';
 import StudioBanner from './StudioBanner';
+import { useDebouncedEffect } from '../utils/useDebouncedEffect';
 
 /** JSON / Form toggle — matches character editor head. */
 export function JsonToggleButton({ active, onClick, title = 'Edit as JSON' }) {
@@ -50,33 +51,35 @@ export function ArchitectJsonImportBar({ items, rows = 12 }) {
     const [text, setText] = useState('');
     const [err, setErr] = useState('');
 
+    const itemsRef = useRef(items);
+    itemsRef.current = items;
     const active = items.find((it) => it.label === openLabel);
+
+    useDebouncedEffect(() => {
+        if (!openLabel || !text.trim()) return;
+        const item = itemsRef.current.find((it) => it.label === openLabel);
+        if (!item?.onApply) return;
+        try {
+            const parsed = JSON.parse(text);
+            void (async () => {
+                const applyErr = await item.onApply(parsed);
+                if (typeof applyErr === 'string' && applyErr) {
+                    setErr(applyErr);
+                } else {
+                    setErr('');
+                }
+            })();
+        } catch (e) {
+            setErr(e?.message || 'Invalid JSON');
+        }
+    }, [openLabel, text], 700);
 
     const toggle = async (label) => {
         if (openLabel === label) {
-            if (!text.trim()) {
-                setOpenLabel(null);
-                setErr('');
-                return;
-            }
-            const item = items.find((it) => it.label === label);
-            try {
-                const parsed = JSON.parse(text);
-                const applyErr = await item?.onApply?.(parsed);
-                if (typeof applyErr === 'string' && applyErr) {
-                    setErr(applyErr);
-                    return;
-                }
-                setText('');
-                setErr('');
-                setOpenLabel(null);
-            } catch (e) {
-                setErr(e?.message || 'Invalid JSON');
-            }
+            setOpenLabel(null);
             return;
         }
         setOpenLabel(label);
-        setText('');
         setErr('');
     };
 

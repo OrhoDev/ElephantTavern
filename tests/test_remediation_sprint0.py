@@ -24,6 +24,57 @@ def test_resolve_memory_event_id_from_digit_string():
     assert resolve_memory_event_id(ctx) == 42
 
 
+def test_pipeline_sets_parsed_intent_before_narration():
+    """Regression: run() must use self.tc when staging narration (not bare tc)."""
+    from engine.pipeline import TurnPipeline
+
+    state = MagicMock()
+    state.config = {"system_math": {}}
+    char = {
+        "name": "Jordan Reed",
+        "state": {"hp": 100, "max_hp": 100, "energy": 50, "max_energy": 50, "cooldowns": {}},
+    }
+    ctx = {
+        "state_manager": state,
+        "characters": [char],
+        "user_character": "Jordan Reed",
+        "scene": "Ashfall Crossing",
+        "world_state": "",
+        "history": [],
+        "turn_count": 0,
+        "systems": {},
+        "chrono": {},
+        "session_prefs": {},
+        "use_inventory": True,
+    }
+    pipeline = TurnPipeline("Hello there.", ctx)
+
+    async def fake_referee_intent():
+        pipeline.tc.parsed_decisions = {"npcs": []}
+        pipeline.tc.rule_violation = None
+
+    async def fake_narration():
+        pipeline.tc.final_output = "The ash settles."
+        pipeline.tc.response = "The ash settles."
+        pipeline.tc.status = "ACTIVE"
+        pipeline.tc.early_exit = False
+
+    async def fake_post_turn():
+        pipeline.tc.result = {"narration_text": pipeline.tc.final_output}
+
+    with patch.object(pipeline, "_stage_parallel_referee_intent", fake_referee_intent), patch.object(
+        pipeline, "_stage_llm_narration", fake_narration
+    ), patch.object(pipeline, "_stage_post_turn_sync", fake_post_turn), patch.object(
+        pipeline, "_stage_combat_math", return_value=None
+    ), patch.object(
+        pipeline, "_prep_validation_context", return_value=None
+    ):
+        result = asyncio.run(pipeline.run())
+
+    assert pipeline.tc.context.get("_parsed_intent") == {"npcs": []}
+    assert "error" not in (result or {})
+
+
 def test_slash_command_preflight_no_name_error():
     from engine.pipeline import TurnPipeline
 

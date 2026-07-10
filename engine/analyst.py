@@ -82,6 +82,9 @@ _TYPE_ALIASES = {
     "vitals_delta": "vitals_delta",
     "vitals": "vitals_delta",
     "vitals delta": "vitals_delta",
+    "combat_state": "combat_state",
+    "combat state": "combat_state",
+    "session_flag": "combat_state",
 }
 
 
@@ -95,6 +98,8 @@ def _infer_change_type(item: dict) -> Optional[str]:
         return "relation"
     if item.get("impact_severity") is not None or item.get("hp_delta") is not None:
         return "vitals_delta"
+    if item.get("combat_active") is not None:
+        return "combat_state"
     if item.get("entity") or item.get("entity_name") or item.get("attribute") or item.get("key"):
         return "attribute"
     return None
@@ -161,6 +166,14 @@ def _normalize_change_item(item: Any) -> Optional[dict]:
             norm["ce_delta"] = int(norm.get("ce_delta") or 0)
         except (TypeError, ValueError):
             norm["ce_delta"] = 0
+    elif canonical == "combat_state":
+        raw_active = norm.get("combat_active")
+        if isinstance(raw_active, bool):
+            norm["combat_active"] = raw_active
+        elif isinstance(raw_active, str):
+            norm["combat_active"] = raw_active.strip().lower() in {"true", "1", "yes", "active", "combat"}
+        else:
+            norm["combat_active"] = bool(raw_active)
 
     if norm.get("confidence") is None:
         norm["confidence"] = 1.0
@@ -215,7 +228,21 @@ class VitalsDeltaChange(BaseModel):
     confidence: float
 
 
-ExtractionChange = Union[AttributeChange, RelationChange, MilestoneChange, LoreInvalidateChange, VitalsDeltaChange]
+class CombatStateChange(BaseModel):
+    type: Literal['combat_state']
+    combat_active: bool
+    evidence: Optional[str] = None
+    confidence: float
+
+
+ExtractionChange = Union[
+    AttributeChange,
+    RelationChange,
+    MilestoneChange,
+    LoreInvalidateChange,
+    VitalsDeltaChange,
+    CombatStateChange,
+]
 
 class AnalystExtraction(BaseModel):
     changes: List[ExtractionChange] = Field(default_factory=list)
@@ -231,6 +258,10 @@ def _validate_change_item(norm: dict) -> Optional[ExtractionChange]:
             return MilestoneChange.model_validate(norm)
         if norm.get("type") == "vitals_delta":
             return VitalsDeltaChange.model_validate(norm)
+        if norm.get("type") == "combat_state":
+            return CombatStateChange.model_validate(norm)
+        if norm.get("type") == "lore_invalidate":
+            return LoreInvalidateChange.model_validate(norm)
     except ValidationError:
         return None
     return None
@@ -353,7 +384,9 @@ def run_extractor(
     ask_fn: Callable,
     *,
     roster: Optional[List[str]] = None,
+    witnesses: Optional[List[str]] = None,
     intent_plan: str = "",
+    extraction_mode: str = "combat",
 ) -> List[Dict[str, Any]]:
     system = (
         "You are a state extraction analyst. Return ONLY a valid JSON object matching the requested schema.\n"
@@ -379,26 +412,70 @@ def run_extractor(
             "Do NOT copy names from this prompt template. Do NOT invent characters not in the message.\n"
         )
 
+    witness_line = ""
+    if witnesses:
+        witness_line = (
+            f"\n<active_witnesses>{', '.join(witnesses)}</active_witnesses>\n"
+            "You may only extract attribute, knowledge, vitals_delta, and relation changes for entities "
+            "listed in active_witnesses.\n"
+            "Do not update off-screen characters' internal state.\n"
+            "Relations may reference off-screen objects only when the subject is a witness.\n"
+        )
+
     intent_block = ""
     if (intent_plan or "").strip():
         intent_block = f"\nIntent plan (causal blueprint — validate prose against this):\n{intent_plan.strip()}\n"
 
+    mode = str(extraction_mode or "combat").strip().lower()
+    social_turn = mode == "social"
+
+    combat_state_section = """COMBAT_STATE (max 1 per turn — session flag, not per-character):
+- "combat_state" — set "combat_active" true when a physical fight is actively underway (blows land, weapons clash, techniques resolve with contact).
+- Set "combat_active" false when combat clearly ended (stand-down, all threats gone, scene de-escalated to talk).
+- Do NOT set true for: talking about fighting, threats, flashbacks, hypothetical brawls, or playful banter without contact.
+- evidence: short quote from narrator prose justifying the flag.
+"""
+
+    if social_turn:
+        vitals_section = """VITALS_DELTA: Only if the narrator describes actual contact/damage this turn (rare on social-routed turns).
+If blows landed, extract vitals_delta AND combat_state combat_active:true.
+Otherwise omit vitals_delta entirely.
+"""
+        example_changes = """[
+    {{"type": "combat_state", "combat_active": false, "evidence": "They only argued about past fights.", "confidence": 0.9}},
+    {{"type": "attribute", "entity": "Ren Carver", "attribute": "status.mood", "old_value": "calm", "new_value": "annoyed", "confidence": 0.9}},
+    {{"type": "relation", "subject": "Ren Carver", "predicate": "hostile_toward", "object": "Jordan Reed", "strength": 0.8, "valence": "negative", "confidence": 0.85}}
+  ]"""
+    else:
+        vitals_section = """VITALS_DELTA (max 2 per turn — only when HP/CE/conditions clearly changed in prose):
+- "vitals_delta" — entity name + impact_severity, ce_delta (integer; negative = loss)
+- condition_applied / condition_removed — string or "none"
+- impact_severity: "minor", "medium", "major", "fatal", "none"
+- Do NOT extract from vague threats or misses.
+"""
+        example_changes = """[
+    {{"type": "combat_state", "combat_active": true, "evidence": "Kim's drumstick caught him in the ribs.", "confidence": 0.9}},
+    {{"type": "vitals_delta", "entity": "Ren Carver", "impact_severity": "medium", "ce_delta": -15, "condition_applied": "none", "condition_removed": "none", "confidence": 0.9}},
+    {{"type": "attribute", "entity": "Ren Carver", "attribute": "status.mood", "old_value": "calm", "new_value": "hostile", "confidence": 0.9}}
+  ]"""
+
+    type_literals = (
+        "- \"combat_state\" — session combat flag (see below)\n"
+        "- \"attribute\" - only allowlisted entity fields (see below)\n"
+        "- \"relation\" - relationship edges between entities present in the scene\n"
+        "- \"milestone\" - irreversible story beats worth logging\n"
+        "- \"lore_invalidate\" - permanent world changes that retire outdated lore"
+    )
+    if not social_turn:
+        type_literals = "- \"vitals_delta\" - combat HP/CE/condition changes (see below)\n" + type_literals
+
     prompt = f"""Extract durable world-state deltas from this message.
 
 TYPE FIELD (critical): every change object MUST set "type" to exactly one of these lowercase literals:
-- "vitals_delta" - combat HP/CE/condition changes (see below)
-- "attribute" - only allowlisted entity fields (see below)
-- "relation" - relationship edges between entities present in the scene
-- "milestone" - irreversible story beats worth logging
-- "lore_invalidate" - permanent world changes that retire outdated lore (destroyed locations, dead factions, ruined landmarks). Provide "mentions" (names/titles as spoken) and/or "entry_ids" (NCE ids when known).
+{type_literals}
 
-VITALS_DELTA (max 2 per turn, combat only when HP/CE/conditions clearly changed):
-- "vitals_delta" — entity name + impact_severity, ce_delta (integer; negative = loss)
-- condition_applied / condition_removed — string or "none"
-- impact_severity: "minor" (grazes, scrapes), "medium" (solid hits), "major" (critical/technique hits), "fatal" (finishers/KO), "none"
-- Do NOT extract from vague threats or misses. Prefer "none" on banter turns.
-- Use intent plan + narrator prose together; extract only when outcome is clear.
-
+{combat_state_section}
+{vitals_section}
 ALLOWLISTED ATTRIBUTE KEYS ONLY (max {MAX_ATTRIBUTE_CHANGES_PER_TURN} attribute changes total):
 - status.mood OR status.emotional_state - coarse mood label (e.g. "hostile", "calm", "enraged")
 - status.condition - combat/physical condition (e.g. "unconscious", "bleeding")
@@ -415,7 +492,7 @@ Your output MUST use real names from the scene roster and message — never copy
 If nothing durable changed, return {{"changes": []}}.
 
 Prefer 0-2 attribute changes on banter turns. Use relations for social shifts when appropriate.
-{roster_line}
+{roster_line}{witness_line}
 Known Schema:
 {schema_info}
 {intent_block}
@@ -423,13 +500,7 @@ Message: {message}
 
 Return JSON object with a single key "changes":
 {{
-  "changes": [
-    {{"type": "vitals_delta", "entity": "Ren Carver", "impact_severity": "medium", "ce_delta": -15, "condition_applied": "none", "condition_removed": "none", "confidence": 0.9}},
-    {{"type": "attribute", "entity": "Ren Carver", "attribute": "status.mood", "old_value": "calm", "new_value": "hostile", "confidence": 0.9}},
-    {{"type": "relation", "subject": "Ren Carver", "predicate": "hostile_toward", "object": "Jordan Reed", "strength": 0.8, "valence": "negative", "confidence": 0.85}},
-    {{"type": "milestone", "content": "Ren Carver swore an oath to Jordan Reed at the gate", "confidence": 0.9}},
-    {{"type": "lore_invalidate", "mentions": ["Crossing Gate", "gate patrols"], "reason": "Crossing Gate destroyed", "confidence": 0.9}}
-  ]
+  "changes": {example_changes}
 }}"""
 
     response, _, _, _ = ask_fn(prompt, system, temperature=0.2, max_tokens=512)
@@ -570,6 +641,7 @@ def execute_analyst_pipeline(
 ) -> Dict[str, Any]:
     """Run extract → validate → commit. persist_changes=False skips DB writes."""
     from engine.memory_store import resolve_memory_event_id
+    from engine.witness_utils import filter_extractions_by_witnesses, witnesses_from_context
 
     validator_fn = classifier_ask_fn if classifier_ask_fn is not None else ask_fn
 
@@ -579,6 +651,8 @@ def execute_analyst_pipeline(
 
     scene = context.get("scene", "")
     chars = [c["name"] for c in context.get("characters", [])]
+    turn_witnesses = witnesses_from_context(context)
+    context["_turn_witnesses"] = turn_witnesses
 
     db_state = {}
     char_entities = {}
@@ -601,8 +675,19 @@ def execute_analyst_pipeline(
         json.dumps(db_state),
         ask_fn,
         roster=chars,
+        witnesses=turn_witnesses,
         intent_plan=intent_plan,
+        extraction_mode=str(context.get("_dpr_mode") or "combat").strip().lower(),
     )
+    extractions = filter_extractions_by_witnesses(extractions, turn_witnesses)
+
+    # Keep at most one combat_state; prefer highest confidence.
+    combat_states = [e for e in extractions if e.get("type") == "combat_state"]
+    if len(combat_states) > 1:
+        combat_states.sort(key=lambda x: float(x.get("confidence") or 0), reverse=True)
+        keep = combat_states[0]
+        extractions = [e for e in extractions if e.get("type") != "combat_state"]
+        extractions.insert(0, keep)
 
     classification = {
         "state_relevant": bool(extractions),
@@ -628,7 +713,7 @@ def execute_analyst_pipeline(
     validation_targets: List[tuple[int, Dict[str, Any]]] = []
     for idx, ext in enumerate(extractions):
         ext_type = ext.get("type", "attribute")
-        if ext_type in {"milestone", "vitals_delta", "lore_invalidate"}:
+        if ext_type in {"milestone", "vitals_delta", "lore_invalidate", "combat_state"}:
             continue
         if _skip_validator_llm(ext, dm_firewall):
             continue
@@ -645,6 +730,34 @@ def execute_analyst_pipeline(
     def validate_extraction(ext, idx: int):
         ext_type = ext.get("type", "attribute")
         confidence = ext.get("confidence", 1.0)
+
+        if ext.get("flag") == "witness_blocked":
+            ext["committed"] = False
+            results.append(ext)
+            return None
+
+        if ext_type == "combat_state":
+            if confidence < 0.60:
+                ext["committed"] = False
+                ext["flag"] = "uncertain"
+                results.append(ext)
+                return None
+            new_active = bool(ext.get("combat_active"))
+            prev_active = bool(context.get("combat_active"))
+            context["combat_active"] = new_active
+            ext["committed"] = True
+            ext["previous_combat_active"] = prev_active
+            if persist_changes and session_id:
+                evidence = str(ext.get("evidence") or "").strip()
+                log_event(
+                    session_id=session_id,
+                    turn_number=turn_number,
+                    event_type="combat_state",
+                    content=f"combat_active={new_active}" + (f" — {evidence}" if evidence else ""),
+                    witnesses=turn_witnesses,
+                )
+            results.append(ext)
+            return None
         
         if ext_type == "milestone":
             content = ext.get("content")
@@ -661,7 +774,8 @@ def execute_analyst_pipeline(
                         turn_number=turn_number,
                         event_type="milestone",
                         content=content,
-                        is_milestone=True
+                        is_milestone=True,
+                        witnesses=turn_witnesses,
                     )
                 ext["committed"] = bool(persist_changes)
                 if not persist_changes:
@@ -705,6 +819,7 @@ def execute_analyst_pipeline(
                         event_type="lore_invalidate",
                         content=reason or f"Muted NCE entries: {', '.join(applied)}",
                         is_milestone=True,
+                        witnesses=turn_witnesses,
                     )
             elif entry_ids:
                 ext["muted_entry_ids"] = entry_ids
@@ -916,7 +1031,8 @@ def execute_analyst_pipeline(
             turn_number=turn_number,
             event_type="analyst_extraction",
             content=f"Extracted {len(attr_changes)} attributes and {len(rel_changes)} relations.",
-            extractions={"extractions": extractions, "results": results}
+            extractions={"extractions": extractions, "results": results},
+            witnesses=turn_witnesses,
         )
     
     return {

@@ -36,4 +36,16 @@ describe('annotateDialogueHeaders', () => {
         expect(out[0].hideDialogueHeader).toBeFalsy();
         expect(out[2].hideDialogueHeader).toBe(true);
     });
+
+    it('hides all dialogue headers in a 1:1 scene', () => {
+        const oneToOne = [{ name: 'Kim Pine' }];
+        const blocks = [
+            { kind: 'dialogue', speaker: 'Kim Pine', text: 'Coffee line.' },
+            { kind: 'narration', text: 'She taps her drumsticks.' },
+            { kind: 'dialogue', speaker: 'Kim Pine', text: 'Hotdog line.' },
+        ];
+        const out = annotateDialogueHeaders(blocks, oneToOne, { soleNpcName: 'Kim Pine' });
+        expect(out[0].hideDialogueHeader).toBe(true);
+        expect(out[2].hideDialogueHeader).toBe(true);
+    });
 });

@@ -1,5 +1,7 @@
 # ElephantTavern - Full System Architecture
 
+> **Backend-only reference:** [BACKEND_ARCHITECTURE.md](./BACKEND_ARCHITECTURE.md) is the consolidated engine document (LLM pipeline, SQLite, API, retrieval, combat math) without UI sections. Prefer it for backend work.
+
 This document is the authoritative technical reference for how ElephantTavern turns a player message into narration, state updates, and persisted session data. It covers prompt injection, retrieval lanes (NCE, RAG, memory), the turn pipeline, model routing, budgeting, Character DM mode, and what is **fully wired today** versus **implemented but not yet connected**.
 
 For a shorter debugging-oriented map see [TECHNICAL_GUIDE.md](./TECHNICAL_GUIDE.md).
@@ -139,8 +141,8 @@ Created on `/api/init`. Key fields:
 1. Load `StateManager(world_name=...)`.
 2. Optional `persona_id` → `provision_persona_world_instance` (empty mechanics patch + vitals from `system_math`) + hydrate roster.
 3. Resolve player + NPC tokens from `characters[]` into `active_chars`.
-4. **Persona-first** (`user_character == persona_id`): merged library mind + world patch mechanics; no conjoin.
-5. **Legacy conjoin** (`user_character` = world cast id, `persona_id` different): overlay persona mind onto NPC shell via `conjoin_persona_and_character`.
+4. **Persona play** (`user_character == persona_id`): merged library mind + world patch mechanics.
+5. **World character play** (`user_character` = cast id, no `persona_id`): full NPC sheet as PC. Deploy UI uses one or the other — not both. (Legacy API conjoin for old saves may still load; new sessions do not use it.)
 6. `create_context(...)` with full `systems` defaults (mechanics on); persona semantic bootstrap into memory when `persona_id` set.
 7. Optional `world.json` `intro_message` → bootstrap turn 0 panel.
 
@@ -724,22 +726,29 @@ Clamped by `world_rules_max_chars`.
 
 ### Write path (post-turn)
 
-1. `log_event(session_id, turn_number, "turn", content)` - FTS-indexed row in `events`
-2. Background thread: `_embed_and_store_event()` - Ollama `nomic-embed-text` → `event_vec` (sqlite-vec, dim 768)
+1. `log_event(session_id, turn_number, "turn", content, witnesses=[...])` - FTS-indexed row in `events`
+2. `witnesses_json` stores scene roster display names who attended the turn (v1: all `context.characters` names)
+3. Background thread: `_embed_and_store_event()` - Ollama `nomic-embed-text` → `event_vec` (sqlite-vec, dim 768)
 
 Also written by **analyst** (`log_event` type `analyst_extraction`, milestones).
 
 **Skipped when:** `memory_isolated=True` or `systems.memory=False`.
 
+**Legacy saves:** events with `witnesses_json` NULL or `[]` remain visible to all witnesses (backward compatible).
+
 ### Read path (pre-narration)
 
-`retrieve_memory_context()` in `engine/memory_retrieval.py`:
+`retrieve_memory_context()` in `engine/memory_retrieval.py` (**narrator — omniscient**):
 
 | Layer | Function |
 |-------|----------|
 | Semantic | `search_events_semantic()` - cosine on `event_vec` |
 | BM25 | `search_events_bm25()` - `events_fts` |
-| Graph | `query_relations_graph()` for up to 2 active entity names |
+| Graph | `query_relations_recursive()` for up to 2 active entity names (depth ≤ 3) |
+
+**NPC intent (actors — epistemic isolation):** `build_decision_prompt()` calls `retrieve_witnessed_episodic()` per NPC using `search_events_bm25_witnessed()` + `search_events_semantic_witnessed()` (same witness filter).
+
+**Analyst gating:** `execute_analyst_pipeline()` passes `<active_witnesses>` to the extractor and `filter_extractions_by_witnesses()` at commit time so off-screen characters cannot receive attribute/knowledge updates from scenes they did not attend.
 
 **Query in `build_prompt`:** `user_input` only (not scene + NPC decisions).
 

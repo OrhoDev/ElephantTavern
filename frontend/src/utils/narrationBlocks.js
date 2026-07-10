@@ -47,13 +47,13 @@ export function panelToPlayBlock(panel, characters = []) {
 }
 
 /** Split mixed narrator prose into play blocks (dialogue strips + narration). */
-export function parsedNarrationToPlayBlocks(raw, { characters = [] } = {}) {
+export function parsedNarrationToPlayBlocks(raw, { characters = [], userCharacterName = '' } = {}) {
     const src = String(raw || '').trim();
     if (!src) return [];
     if (!narrationNeedsClientParse(src)) {
         return [{ kind: 'narration', text: src }];
     }
-    return parseNarration(src, { characters })
+    return parseNarration(src, { characters, userCharacterName })
         .map((p) => panelToPlayBlock(p, characters))
         .filter(Boolean);
 }

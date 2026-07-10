@@ -108,6 +108,79 @@ def search_events_bm25(
         conn.close()
 
 
+_WITNESS_FILTER_SQL = """
+    AND (
+        e.witnesses_json IS NULL
+        OR e.witnesses_json = '[]'
+        OR EXISTS (
+            SELECT 1 FROM json_each(e.witnesses_json) w
+            WHERE lower(trim(w.value)) = lower(trim(?))
+        )
+    )
+"""
+
+
+def search_events_bm25_witnessed(
+    query: str,
+    session_id: int | None,
+    witness_name: str,
+    limit: int = 5,
+) -> list[dict]:
+    """BM25 episodic search scoped to events the witness attended."""
+    sanitized = _sanitize_fts_query(query)
+    witness = str(witness_name or "").strip()
+    if not sanitized or not witness:
+        return []
+
+    conn = get_db_connection()
+    try:
+        if session_id is not None:
+            rows = conn.execute(
+                f"""
+                SELECT
+                    e.id,
+                    e.turn_number,
+                    e.type,
+                    e.content,
+                    e.session_id,
+                    rank
+                FROM events_fts
+                JOIN events e ON events_fts.rowid = e.id
+                WHERE events_fts MATCH ?
+                  AND e.session_id = ?
+                  {_WITNESS_FILTER_SQL}
+                ORDER BY rank
+                LIMIT ?
+                """,
+                (sanitized, session_id, witness, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                f"""
+                SELECT
+                    e.id,
+                    e.turn_number,
+                    e.type,
+                    e.content,
+                    e.session_id,
+                    rank
+                FROM events_fts
+                JOIN events e ON events_fts.rowid = e.id
+                WHERE events_fts MATCH ?
+                  {_WITNESS_FILTER_SQL}
+                ORDER BY rank
+                LIMIT ?
+                """,
+                (sanitized, witness, limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        logger.warning(f"Witnessed BM25 search failed: {e}")
+        return []
+    finally:
+        conn.close()
+
+
 def get_embedding(text: str, config: dict | None = None) -> list[float] | None:
     """Generate embedding via configured provider (Ollama / OpenAI / Gemini / auto)."""
     return embed_text(text, config)
@@ -227,6 +300,109 @@ def search_events_semantic(
         conn.close()
 
 
+def search_events_semantic_witnessed(
+    query: str,
+    session_id: int | None,
+    witness_name: str,
+    limit: int = 5,
+    config: dict | None = None,
+) -> list[dict]:
+    """Semantic episodic search scoped to events the witness attended."""
+    if not _SQLITE_VEC_AVAILABLE or _sqlite_vec is None:
+        return []
+
+    witness = str(witness_name or "").strip()
+    query_embedding = get_embedding(query, config)
+    if query_embedding is None or len(query_embedding) != EMBEDDING_DIM or not witness:
+        return []
+
+    query_vec = _sqlite_vec.serialize_float32(query_embedding)
+    conn = get_db_connection()
+    try:
+        if session_id is not None:
+            rows = conn.execute(
+                f"""
+                SELECT
+                    e.id,
+                    e.turn_number,
+                    e.type,
+                    e.content,
+                    e.session_id,
+                    v.distance
+                FROM event_vec v
+                JOIN events e ON v.rowid = e.id
+                WHERE v.embedding MATCH ?
+                  AND k = ?
+                  AND e.session_id = ?
+                  {_WITNESS_FILTER_SQL}
+                ORDER BY v.distance
+                """,
+                (query_vec, limit, session_id, witness),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                f"""
+                SELECT
+                    e.id,
+                    e.turn_number,
+                    e.type,
+                    e.content,
+                    e.session_id,
+                    v.distance
+                FROM event_vec v
+                JOIN events e ON v.rowid = e.id
+                WHERE v.embedding MATCH ?
+                  AND k = ?
+                  {_WITNESS_FILTER_SQL}
+                ORDER BY v.distance
+                """,
+                (query_vec, limit, witness),
+            ).fetchall()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        logger.warning(f"Witnessed semantic search failed: {e}")
+        return []
+    finally:
+        conn.close()
+
+
+def retrieve_witnessed_episodic(
+    query: str,
+    session_id: int | None,
+    witness_name: str,
+    *,
+    limit: int = 3,
+    config: dict | None = None,
+) -> list[dict]:
+    """Hybrid witnessed episodic hits for NPC intent (BM25 + semantic, deduped)."""
+    seen: set[int] = set()
+    out: list[dict] = []
+    sources: list[tuple[str, list[dict]]] = []
+    try:
+        sources.append((
+            "semantic",
+            search_events_semantic_witnessed(query, session_id, witness_name, limit=limit, config=config),
+        ))
+    except Exception as exc:
+        logger.warning(f"Witnessed semantic retrieval skipped: {exc}")
+    sources.append((
+        "bm25",
+        search_events_bm25_witnessed(query, session_id, witness_name, limit=limit),
+    ))
+    for src, rows in sources:
+        for row in rows:
+            eid = row.get("id")
+            if eid in seen:
+                continue
+            seen.add(eid)
+            tagged = dict(row)
+            tagged["source"] = src
+            out.append(tagged)
+            if len(out) >= limit:
+                return out
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Graph traversal (relations table)
 # ---------------------------------------------------------------------------
@@ -297,17 +473,99 @@ def query_relations_graph(
         conn.close()
 
 
+def query_relations_recursive(
+    start_entity: str,
+    limit_depth: int = 3,
+    max_rows: int = 8,
+) -> list[dict]:
+    """
+    N-hop relation traversal via WITH RECURSIVE.
+    Returns human-readable chains with compounded strength (product, capped at 1.0).
+    """
+    start = str(start_entity or "").strip()
+    if not start:
+        return []
+    depth = max(1, min(int(limit_depth or 3), 5))
+    cap = max(1, int(max_rows or 8))
+
+    conn = get_db_connection()
+    try:
+        rows = conn.execute(
+            """
+            WITH RECURSIVE chain AS (
+                SELECT
+                    s.name AS start_name,
+                    o.name AS end_name,
+                    r.predicate AS predicate,
+                    r.valence AS valence,
+                    1 AS depth,
+                    s.name || ' --' || r.predicate || '--> ' || o.name AS chain,
+                    r.strength AS compounded_strength
+                FROM relations r
+                JOIN entities s ON r.subject_id = s.id
+                JOIN entities o ON r.object_id = o.id
+                WHERE s.name = ?
+                  AND r.superseded_by IS NULL
+                UNION ALL
+                SELECT
+                    c.start_name,
+                    o.name,
+                    r.predicate,
+                    r.valence,
+                    c.depth + 1,
+                    c.chain || ' --' || r.predicate || '--> ' || o.name,
+                    CASE
+                        WHEN (c.compounded_strength * r.strength) > 1.0 THEN 1.0
+                        ELSE c.compounded_strength * r.strength
+                    END
+                FROM chain c
+                JOIN entities mid ON mid.name = c.end_name
+                JOIN relations r ON r.subject_id = mid.id AND r.superseded_by IS NULL
+                JOIN entities o ON r.object_id = o.id
+                WHERE c.depth < ?
+            )
+            SELECT start_name, end_name, predicate, valence, depth, chain, compounded_strength
+            FROM chain
+            WHERE depth > 0
+            ORDER BY compounded_strength DESC, depth ASC
+            LIMIT ?
+            """,
+            (start, depth, cap),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        logger.warning(f"Recursive graph query failed: {e}")
+        return []
+    finally:
+        conn.close()
+
+
 def query_relations_two_hop(
     start_entity: str,
     first_predicate: str,
     second_predicate: str,
     limit: int = 10,
 ) -> list[dict]:
-    """
-    Two-hop graph traversal.
-    Example: start="player", first="allied_with", second="hostile_to"
-    Returns entities that the player's allies are hostile to.
-    """
+    """Deprecated: fixed two-hop join. Prefer query_relations_recursive()."""
+    chains = query_relations_recursive(start_entity, limit_depth=2, max_rows=limit)
+    out = []
+    for row in chains:
+        if row.get("depth") != 2:
+            continue
+        parts = str(row.get("chain") or "").split(" --")
+        if len(parts) < 3:
+            continue
+        out.append({
+            "start": row.get("start_name"),
+            "intermediate": parts[1].split("--> ")[-1] if len(parts) > 1 else "",
+            "end": row.get("end_name"),
+            "first_strength": row.get("compounded_strength"),
+            "second_strength": row.get("compounded_strength"),
+        })
+        if len(out) >= limit:
+            break
+    if out:
+        return out
     conn = get_db_connection()
     try:
         rows = conn.execute(
@@ -381,25 +639,28 @@ def retrieve_memory_context(
             results.append(r)
             seen_ids.add(r['id'])
 
-    # Graph relations for active entities
-    # (graph results use string IDs, not integer rowids, so no collision with seen_ids)
+    # Graph relations for active entities (recursive N-hop chains)
     if include_graph and active_entity_names:
         for entity_name in active_entity_names[:2]:
-            graph = query_relations_graph(subject_name=entity_name, limit=2)
-            for r in graph:
-                pseudo_id = f"graph_{r['subject']}_{r['predicate']}_{r['object']}"
-                if pseudo_id not in seen_ids:
-                    results.append({
-                        'id': pseudo_id,
-                        'content': (
-                            f"{r['subject']} {r['predicate']} {r['object']} "
-                            f"(strength: {r['strength']:.2f}, {r['valence']})"
-                        ),
-                        'source': 'graph',
-                        'turn_number': None,
-                        'type': 'relation',
-                    })
-                    seen_ids.add(pseudo_id)
+            chains = query_relations_recursive(entity_name, limit_depth=3, max_rows=4)
+            for r in chains:
+                pseudo_id = (
+                    f"graph_{r.get('start_name')}_{r.get('end_name')}_"
+                    f"{r.get('depth')}_{r.get('predicate')}"
+                )
+                if pseudo_id in seen_ids:
+                    continue
+                strength = float(r.get("compounded_strength") or 0)
+                results.append({
+                    'id': pseudo_id,
+                    'content': (
+                        f"{r.get('chain')} (strength: {strength:.2f}, {r.get('valence', 'neutral')})"
+                    ),
+                    'source': 'graph',
+                    'turn_number': None,
+                    'type': 'relation',
+                })
+                seen_ids.add(pseudo_id)
 
     return results[:total_limit]
 

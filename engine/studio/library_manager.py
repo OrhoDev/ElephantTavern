@@ -1,4 +1,4 @@
-﻿import copy
+import copy
 import re
 import shutil
 from pathlib import Path
@@ -274,25 +274,68 @@ def save_studio_character(world_id: str, char_key: str, character: Dict[str, Any
 
     if is_override or mode == "override":
         cs.save_world_override(wid, ck, character)
+        _auto_link_character_grants(wid, ck, character)
         return
 
     link_target = cs.resolve_link_target(entry or {}, ck) if entry is not None else ""
     if not link_target:
         if mode == "legacy":
             cs.save_world_override(wid, ck, character)
+            _auto_link_character_grants(wid, ck, character)
             return
         cs.save_library_character(ck, character)
         if entry is None:
             cs.link_world_stub(wid, ck)
+        _auto_link_character_grants(wid, ck, character)
         return
 
     base = cs.load_library_character(link_target)
     if not isinstance(base, dict):
         cs.save_world_override(wid, ck, character)
+        _auto_link_character_grants(wid, ck, character)
         return
 
     patch_body = cs.compute_character_patch(base, character)
     cs.save_world_patch(wid, ck, link_target, patch_body)
+    _auto_link_character_grants(wid, ck, character)
+
+
+def _auto_link_character_grants(world_id: str, char_key: str, character: Dict[str, Any]) -> None:
+    """Add technique/item ids from character grants to world allow-lists when missing."""
+    from engine.character_storage import _inventory_item_key
+    from engine.library_ops import link_item, link_technique
+    from engine.studio.world_authoring import load_config, world_exists
+
+    wid = (world_id or "").strip().lower()
+    if not wid or wid == STANDALONE_SLUG or not world_exists(wid):
+        return
+    if str(character.get("type") or "").strip().lower() == "persona":
+        return
+
+    cfg = load_config(wid)
+    allowed_tech = {str(x).strip() for x in (cfg.get("techniques") or []) if str(x).strip()}
+    allowed_items = {str(x).strip() for x in (cfg.get("items") or []) if str(x).strip()}
+
+    for tid in character.get("base_techniques") or []:
+        tid_s = str(tid).strip()
+        if tid_s and tid_s not in allowed_tech:
+            try:
+                link_technique(tid_s, world_id=wid)
+                allowed_tech.add(tid_s)
+            except KeyError:
+                pass
+
+    for item in character.get("inventory") or []:
+        iid = _inventory_item_key(item)
+        if not iid:
+            continue
+        lib_key = str(item.get("id") if isinstance(item, dict) and item.get("id") else iid).strip()
+        if lib_key and lib_key not in allowed_items:
+            try:
+                link_item(lib_key, world_id=wid)
+                allowed_items.add(lib_key)
+            except KeyError:
+                pass
 
 
 def link_character_to_world(world_id: str, char_id: str) -> Dict[str, Any]:

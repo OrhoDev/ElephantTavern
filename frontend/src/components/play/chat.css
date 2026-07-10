@@ -1609,9 +1609,140 @@
 
   .app-shell--play .analyst-muted,
   .app-shell--play .analyst-logs-empty {
-      padding: 0.45rem 0;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      padding: 0.5rem 0;
+  }
+
+  .app-shell--play .analyst-logs--simple .diag-summary {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      padding: 0.65rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--state-hover-bg);
+  }
+
+  .app-shell--play .diag-summary__mode {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-primary);
+  }
+
+  .app-shell--play .diag-summary__stages {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+  }
+
+  .app-shell--play .diag-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      padding: 0.15rem 0.45rem;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+      font-size: 0.65rem;
+  }
+
+  .app-shell--play .diag-chip--on {
+      color: var(--text-primary);
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+
+  .app-shell--play .diag-chip--off {
+      color: var(--text-muted);
+      opacity: 0.85;
+  }
+
+  .app-shell--play .diag-chip__sub {
+      font-size: 0.58rem;
+      opacity: 0.8;
+  }
+
+  .app-shell--play .diag-summary__meta,
+  .app-shell--play .diag-summary__warn {
+      font-size: 0.65rem;
+      color: var(--text-muted);
+  }
+
+  .app-shell--play .diag-extraction-list,
+  .app-shell--play .diag-agenda-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+  }
+
+  .app-shell--play .diag-extraction-row,
+  .app-shell--play .diag-agenda-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.35rem 0.5rem;
+      padding: 0.35rem 0.5rem;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+      background: var(--surface-elevated, var(--state-hover-bg));
+  }
+
+  .app-shell--play .diag-extraction-type {
+      font-size: 0.58rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      flex-shrink: 0;
+  }
+
+  .app-shell--play .diag-extraction-text {
+      flex: 1;
+      min-width: 0;
+      color: var(--text-secondary);
+  }
+
+  .app-shell--play .diag-extraction-flag {
+      font-size: 0.58rem;
+      color: var(--text-muted);
+  }
+
+  .app-shell--play .diag-agenda-row strong {
+      color: var(--text-primary);
+  }
+
+  .app-shell--play .diag-agenda-pct {
+      margin-left: auto;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+  }
+
+  .app-shell--play .diag-details {
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 0.35rem 0.5rem;
+  }
+
+  .app-shell--play .diag-details > summary {
+      cursor: pointer;
       font-size: 0.68rem;
-      font-style: italic;
+      font-weight: 600;
+      color: var(--text-muted);
+      user-select: none;
+  }
+
+  .app-shell--play .diag-prompt-blocks {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      margin-top: 0.5rem;
+  }
+
+  .app-shell--play .diag-prompt-block > summary {
+      cursor: pointer;
+      font-size: 0.65rem;
       color: var(--text-muted);
   }
 
@@ -2244,6 +2375,247 @@
       border-radius: var(--radius-lg);
       padding: 0.55rem 0.6rem 0.5rem;
       overflow: visible;
+  }
+
+  .app-shell--play .char-card.char-card--selectable {
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+  }
+
+  .app-shell--play .char-card.char-card--selectable:hover {
+      border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+      background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  }
+
+  .app-shell--play .char-card.char-card--selectable:focus-visible {
+      outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+      outline-offset: 2px;
+  }
+
+  .wing-char-hint {
+      margin: 0.35rem 0 0.5rem;
+      font-size: 0.68rem;
+      line-height: 1.35;
+  }
+
+  .wing-char-detail__head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-bottom: 0.35rem;
+  }
+
+  .wing-char-detail__head-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+      margin-left: auto;
+  }
+
+  .wing-char-detail__back {
+      font-size: 0.72rem;
+  }
+
+  .wing-char-detail__expand {
+      opacity: 0.85;
+  }
+
+  .wing-char-detail__content {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+  }
+
+  .wing-char-detail__identity {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      padding: 0.35rem 0 0.75rem;
+      border-bottom: 1px solid var(--border);
+  }
+
+  .wing-char-detail__identity-text {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.4rem;
+      min-width: 0;
+  }
+
+  .wing-char-detail__name {
+      font-family: var(--font-ui);
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      line-height: 1.2;
+  }
+
+  .wing-char-detail__portrait {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--btn-bg);
+      color: var(--text-muted);
+      font-family: var(--font-ui);
+      font-weight: 600;
+      overflow: hidden;
+  }
+
+  .wing-char-detail__portrait--md {
+      width: 2.5rem;
+      height: 2.5rem;
+      font-size: 0.75rem;
+  }
+
+  .wing-char-detail__portrait--lg {
+      width: 3.25rem;
+      height: 3.25rem;
+      font-size: 0.9rem;
+  }
+
+  .wing-char-detail__portrait .cc-portrait-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+  }
+
+  .wing-char-detail__vitals {
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+  }
+
+  .wing-char-detail__muted {
+      margin: 0;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      font-style: italic;
+  }
+
+  .wing-char-detail__list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+  }
+
+  .wing-char-detail__list li {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.5rem;
+      font-size: 0.76rem;
+      color: var(--text-primary);
+  }
+
+  .wing-char-detail__meta {
+      color: var(--text-muted);
+      font-size: 0.7rem;
+      white-space: nowrap;
+  }
+
+  .wing-char-detail__tags {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+  }
+
+  .wing-char-detail__tags li {
+      font-size: 0.68rem;
+      padding: 0.15rem 0.45rem;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      color: var(--text-secondary);
+  }
+
+  .wing-char-detail__inv {
+      margin-top: 0.15rem;
+  }
+
+  .wing-char-modal-overlay {
+      z-index: calc(var(--z-overlay) + 5);
+  }
+
+  .wing-char-modal {
+      max-width: 560px;
+  }
+
+  .wing-char-modal__header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding-bottom: 0.75rem;
+  }
+
+  .wing-char-modal__body {
+      overflow: auto;
+      max-height: min(72vh, 640px);
+      padding-top: 0;
+  }
+
+  .wing-char-modal__close {
+      flex-shrink: 0;
+  }
+
+  .wing-char-detail__badge {
+      font-size: 0.62rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      padding: 0.12rem 0.4rem;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+  }
+
+  .wing-char-detail__section {
+      margin-top: 0;
+      padding: 0.75rem 0;
+      border-top: 1px solid var(--border);
+  }
+
+  .wing-char-detail__section:first-of-type {
+      border-top: none;
+      padding-top: 0.25rem;
+  }
+
+  .wing-char-detail__title {
+      margin: 0 0 0.35rem;
+      font-family: var(--font-ui);
+      font-size: 0.68rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+  }
+
+  .wing-char-detail__body {
+      margin: 0;
+      font-size: 0.78rem;
+      line-height: 1.45;
+      color: var(--text-primary);
+      white-space: pre-wrap;
+  }
+
+  .wing-char-detail .wing-rel-edge__main {
+      font-size: 0.66rem;
+  }
+
+  .wing-char-detail .wing-rel-role {
+      max-width: 4.75rem;
+  }
+
+  .wing-char-detail .wing-rel-target {
+      max-width: 38%;
   }
 
   .app-shell--play .char-card.char-card--compact .cc-name {

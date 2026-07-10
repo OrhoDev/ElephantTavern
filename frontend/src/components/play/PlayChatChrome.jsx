@@ -19,7 +19,8 @@ import AnalystLogs from './AnalystLogs';
 import EngineActiveRules from './EngineActiveRules';
 import PlaySessionRulesScroll from './PlaySessionRulesScroll';
 import SessionCustomization from './SessionCustomization';
-import SceneSocialWeb from './SceneSocialWeb';
+import CharacterDetailPanel from './CharacterDetailPanel';
+import CharacterDetailModal from './CharacterDetailModal';
 import GhostButton from '../ui/GhostButton';
 import CustomSelect from '../ui/CustomSelect';
 import InteractiveItem from '../ui/InteractiveItem';
@@ -379,6 +380,77 @@ export default function PlayChatChrome({
     const [prefsSaved, setPrefsSaved] = useState(SAMPLING_DEFAULTS);
     const [routingSummary, setRoutingSummary] = useState(null);
     const [streamNarration, setStreamNarration] = useState(() => loadStreamNarrationPref());
+    const [sceneCharDetailName, setSceneCharDetailName] = useState(null);
+    const [charDetailHost, setCharDetailHost] = useState(null);
+    const [charModalOpen, setCharModalOpen] = useState(false);
+
+    const sceneRoster = useMemo(() => {
+        const npcs = rosterWithoutPlayer || [];
+        if (isCharacterDm) return npcs;
+        if (player) return [player, ...npcs];
+        return npcs;
+    }, [isCharacterDm, player, rosterWithoutPlayer]);
+
+    const charDetail = useMemo(() => {
+        const name = String(sceneCharDetailName || '').trim();
+        if (!name) return null;
+        return (characters || []).find((c) => String(c?.name || '').trim() === name) || null;
+    }, [sceneCharDetailName, characters]);
+
+    const openCharacterDetail = useCallback(
+        (character, host) => {
+            const name = String(character?.name || '').trim();
+            if (!name) return;
+            setSceneCharDetailName(name);
+            setCharDetailHost(host);
+            if (host === 'left') {
+                setLeftWingTab('social');
+                setLeftWingOpen(true);
+            } else if (host === 'right') {
+                setRightWingTab('vitals');
+                setRightWingOpen(true);
+            }
+        },
+        [setLeftWingOpen, setLeftWingTab, setRightWingOpen, setRightWingTab],
+    );
+
+    const closeCharacterDetail = useCallback(() => {
+        setSceneCharDetailName(null);
+        setCharDetailHost(null);
+        setCharModalOpen(false);
+    }, []);
+
+    const charDetailProps = useMemo(
+        () => ({
+            character: charDetail,
+            isPlayer: charDetail ? isPlayerCharacter(charDetail, playerOpts) : false,
+            worldName,
+            resourceConfig: fallbackResources,
+            showCooldowns,
+            showStatusEffects,
+            patchCharacter,
+            directStatEdit,
+            userChar,
+            personaId,
+            systemMath: worldConfig?.system_math,
+            refreshKey: turnCount,
+            onExpand: charDetail ? () => setCharModalOpen(true) : undefined,
+        }),
+        [
+            charDetail,
+            playerOpts,
+            worldName,
+            fallbackResources,
+            showCooldowns,
+            showStatusEffects,
+            patchCharacter,
+            directStatEdit,
+            userChar,
+            personaId,
+            worldConfig?.system_math,
+            turnCount,
+        ],
+    );
 
     const samplingPayload = useCallback((src) => {
         const out = {};
@@ -531,6 +603,13 @@ export default function PlayChatChrome({
                         </header>
                         <div className="play-drawer-body">
                             {leftWingTab === 'social' && (
+                                charDetail && charDetailHost === 'left' ? (
+                                    <CharacterDetailPanel
+                                        {...charDetailProps}
+                                        onBack={closeCharacterDetail}
+                                        backLabel="← Scene"
+                                    />
+                                ) : (
                                 <>
                                     <div className="wing-scene-strip">
                                         <span className="wing-scene-lbl">Scene</span>
@@ -542,20 +621,23 @@ export default function PlayChatChrome({
                                         ) : null}
                                         {isDemoMode && <span className="hud-demo-pill">demo</span>}
                                     </div>
+                                    <p className="wing-muted wing-char-hint">Tap a character for stats, items, and relationships.</p>
                                     <div className="wing-char-stack">
-                                        {rosterWithoutPlayer.length === 0 && (
-                                            <p className="hud-no-chars">No one else in scene.</p>
+                                        {sceneRoster.length === 0 && (
+                                            <p className="hud-no-chars">No one in scene.</p>
                                         )}
-                                        {rosterWithoutPlayer.map((c, i) => (
+                                        {sceneRoster.map((c, i) => (
                                             <CharacterCard
                                                 key={`${c.name}-${i}`}
                                                 character={c}
                                                 worldName={worldName}
                                                 resourceConfig={fallbackResources}
                                                 showCooldowns={showCooldowns}
-                                                showStatusEffects={showStatusEffects}
-                                                showInventory
+                                                showStatusEffects={false}
+                                                showInventory={false}
                                                 showPreview={false}
+                                                showLocation
+                                                sceneLocation={scene}
                                                 index={i}
                                                 onPatch={directStatEdit ? patchCharacter : undefined}
                                                 godMode={!!directStatEdit && !!patchCharacter}
@@ -563,26 +645,12 @@ export default function PlayChatChrome({
                                                 personaId={personaId}
                                                 systemMath={worldConfig?.system_math}
                                                 compact
+                                                onSelect={(c) => openCharacterDetail(c, 'left')}
                                             />
                                         ))}
                                     </div>
-                                    <section className="wing-social-web-section" aria-labelledby="wing-social-web-title">
-                                        <div className="wing-social-web-head">
-                                            <h3 id="wing-social-web-title" className="wing-atlas-pane-title">
-                                                Relationships
-                                            </h3>
-                                            <GhostButton
-                                                type="button"
-                                                className="hud-look-btn et-btn--sm"
-                                                onClick={() => selectLeft('ambiance')}
-                                                title="Weather, temperature, and narration length"
-                                            >
-                                                Atmosphere →
-                                            </GhostButton>
-                                        </div>
-                                        <SceneSocialWeb refreshKey={turnCount} />
-                                    </section>
                                 </>
+                                )
                             )}
                             {leftWingTab === 'atlas' && (
                                 <div className="wing-atlas-duo">
@@ -955,18 +1023,28 @@ export default function PlayChatChrome({
                                 })()}
 
                             {rightWingTab === 'vitals' && (
+                                charDetail && charDetailHost === 'right' ? (
+                                    <CharacterDetailPanel
+                                        {...charDetailProps}
+                                        onBack={closeCharacterDetail}
+                                        backLabel="← Character"
+                                    />
+                                ) : (
                                 <>
                                     {!player && <p className="wing-muted">No player character in scene.</p>}
                                     {player && (
                                         <>
+                                            <p className="wing-muted wing-char-hint">Tap your card for stats, items, and relationships.</p>
                                             <CharacterCard
                                                 character={player}
                                                 worldName={worldName}
                                                 resourceConfig={fallbackResources}
                                                 showCooldowns={showCooldowns}
-                                                showStatusEffects={showStatusEffects}
-                                                showInventory
-                                                showEmptyInventory
+                                                showStatusEffects={false}
+                                                showInventory={false}
+                                                showPreview={false}
+                                                showLocation
+                                                sceneLocation={scene}
                                                 inventoryMaxVisible={8}
                                                 index={0}
                                                 onPatch={directStatEdit ? patchCharacter : undefined}
@@ -975,6 +1053,7 @@ export default function PlayChatChrome({
                                                 personaId={personaId}
                                                 systemMath={worldConfig?.system_math}
                                                 compact
+                                                onSelect={(c) => openCharacterDetail(c, 'right')}
                                             />
                                         </>
                                     )}
@@ -995,6 +1074,7 @@ export default function PlayChatChrome({
                                         placement="footer"
                                     />
                                 </>
+                                )
                             )}
                             {rightWingTab === 'memory' && (
                                 <AnalystLogs diagnostics={diagnostics} />
@@ -1135,6 +1215,20 @@ export default function PlayChatChrome({
                         />
                     </div>
             </animated.aside>
+            <CharacterDetailModal
+                open={charModalOpen && !!charDetail}
+                onClose={() => setCharModalOpen(false)}
+                character={charDetail}
+                isPlayer={charDetail ? isPlayerCharacter(charDetail, playerOpts) : false}
+                worldName={worldName}
+                resourceConfig={fallbackResources}
+                showCooldowns={showCooldowns}
+                showStatusEffects={showStatusEffects}
+                patchCharacter={patchCharacter}
+                directStatEdit={directStatEdit}
+                systemMath={worldConfig?.system_math}
+                refreshKey={turnCount}
+            />
         </div>
     );
 }

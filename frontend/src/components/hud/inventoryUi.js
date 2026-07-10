@@ -2,8 +2,27 @@
 
 import { joinMeta } from '../../utils/inlineText';
 
+function humanizeSlug(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    return s
+        .replace(/[_-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function looksLikeSlug(text) {
+    const s = String(text || '').trim();
+    return /^[a-z][a-z0-9_]*$/i.test(s) && (s.includes('_') || s === s.toLowerCase());
+}
+
 export function inventoryItemLabel(it) {
-    return String(it?.name || it?.id || '?').trim() || '?';
+    const rawName = String(it?.name || it?.label || it?.title || '').trim();
+    const id = String(it?.library_id || it?.id || '').trim();
+    if (rawName && rawName !== id && !looksLikeSlug(rawName)) return rawName;
+    if (rawName && !looksLikeSlug(rawName)) return rawName;
+    return humanizeSlug(rawName || id) || '?';
 }
 
 export function inventoryItemInitial(it) {

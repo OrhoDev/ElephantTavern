@@ -442,6 +442,10 @@ def create_world_bundle(
                 "weapon_proximity_chars": 160,
             },
         },
+        "mechanics": True,
+        "lore": True,
+        "techniques": [],
+        "items": [],
         "nce": {
             "enabled": True,
             "scan_depth": 6,

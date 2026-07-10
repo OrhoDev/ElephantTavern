@@ -52,6 +52,9 @@ def merge_character_roster_from_snapshot(
     if isinstance(snap_world, str) and snap_world != live_ctx.get("world_state"):
         live_ctx["world_state"] = snap_world
         changed = True
+    if "combat_active" in snapshot_ctx and snapshot_ctx.get("combat_active") != live_ctx.get("combat_active"):
+        live_ctx["combat_active"] = bool(snapshot_ctx.get("combat_active"))
+        changed = True
     return changed
 
 

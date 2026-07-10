@@ -2,20 +2,37 @@ import { sanitizeStartingScenariosForSave } from './startingScenarios';
 
 /** Relationship map ↔ editor triples. */
 export function relationshipTriplesFromJson(parsed) {
+    const mapTriple = (t) => ({
+        predicate: String(t?.predicate || ''),
+        object: String(t?.object || ''),
+        context: String(t?.context || t?.memo || '').trim(),
+    });
     if (Array.isArray(parsed?.relationship_triples) && parsed.relationship_triples.length) {
-        return parsed.relationship_triples.map((t) => ({
-            predicate: String(t?.predicate || ''),
-            object: String(t?.object || ''),
-        }));
+        return parsed.relationship_triples.map(mapTriple);
     }
     const rels = parsed?.state?.relationships;
     if (rels && typeof rels === 'object' && !Array.isArray(rels)) {
         return Object.entries(rels).map(([object, predicate]) => ({
             predicate: String(predicate || ''),
             object: String(object || ''),
+            context: '',
         }));
     }
     return [];
+}
+
+export function serializeRelationshipTriples(triples) {
+    return (triples || [])
+        .filter((t) => t?.predicate && t?.object)
+        .map((t) => {
+            const row = {
+                object: String(t.object).trim(),
+                predicate: String(t.predicate).trim(),
+            };
+            const context = String(t.context || '').trim();
+            if (context) row.context = context;
+            return row;
+        });
 }
 
 /** Apply a DATA_GUIDE-shaped character object onto editor form state. */
@@ -107,7 +124,7 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
             c.world_fields && Object.keys(c.world_fields).length
                 ? c.world_fields
                 : base.world_fields,
-        relationship_triples: (c.relationship_triples || []).filter((t) => t?.predicate && t?.object),
+        relationship_triples: serializeRelationshipTriples(c.relationship_triples),
         state: {
             ...baseState,
             ...charState,

@@ -1,0 +1,109 @@
+"""Relationship backstory resolution for co-presence prompts and Lane R."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List
+
+
+def names_match_fuzzy(a: str, b: str) -> bool:
+    x = str(a or "").strip().lower()
+    y = str(b or "").strip().lower()
+    if not x or not y:
+        return False
+    if x == y:
+        return True
+    return x in y or y in x
+
+
+def condense_backstory(text: str, max_len: int = 220) -> str:
+    t = " ".join(str(text or "").split())
+    if not t:
+        return ""
+    if len(t) <= max_len:
+        return t
+    return t[: max_len - 1].rstrip() + "…"
+
+
+def backstory_from_triples(character: dict, target_name: str) -> str:
+    triples = character.get("relationship_triples")
+    if not isinstance(triples, list):
+        return ""
+    for triple in triples:
+        if not isinstance(triple, dict):
+            continue
+        obj = str(triple.get("object") or "").strip()
+        if not obj or not names_match_fuzzy(obj, target_name):
+            continue
+        ctx = str(triple.get("context") or triple.get("memo") or "").strip()
+        if ctx:
+            return ctx
+    return ""
+
+
+def backstory_from_db(subject_name: str, target_name: str) -> str:
+    try:
+        from engine.memory_store import get_relationship_memo_text
+
+        return str(get_relationship_memo_text(subject_name, target_name) or "").strip()
+    except Exception:
+        return ""
+
+
+def resolve_relationship_backstory(subject: dict, target_name: str, *, use_db: bool = True) -> str:
+    ctx = backstory_from_triples(subject, target_name)
+    if ctx:
+        return ctx
+    if not use_db:
+        return ""
+    subject_name = str(subject.get("name") or "").strip()
+    if not subject_name:
+        return ""
+    return backstory_from_db(subject_name, target_name)
+
+
+def format_edge_with_backstory(
+    target: str,
+    rel_label: str,
+    backstory: str,
+    *,
+    max_backstory: int = 220,
+) -> str:
+    edge = f"{target} ({rel_label})"
+    excerpt = condense_backstory(backstory, max_backstory)
+    if not excerpt:
+        return edge
+    return f"{edge} — {excerpt}"
+
+
+def relationship_bridge_suffix(
+    target_name: str,
+    scene_chars: List[dict],
+    *,
+    max_backstory: int = 160,
+) -> str:
+    """
+    Lane R: when an off-scene character is mentioned, append in-scene stance or backstory.
+    Prefers authored backstory over flat relationship labels.
+    """
+    fallback_speaker = ""
+    fallback_rel = ""
+    for char in scene_chars:
+        if not isinstance(char, dict):
+            continue
+        speaker = str(char.get("name") or "").strip() or "?"
+        rels = (char.get("state") or {}).get("relationships") or {}
+        if not isinstance(rels, dict):
+            continue
+        for rel_target, rel_label in rels.items():
+            if not names_match_fuzzy(rel_target, target_name):
+                continue
+            backstory = resolve_relationship_backstory(char, target_name)
+            if backstory:
+                excerpt = condense_backstory(backstory, max_backstory)
+                return f" ({speaker} carries: {excerpt})"
+            if not fallback_rel:
+                fallback_speaker = speaker
+                fallback_rel = str(rel_label or "").strip()
+    if fallback_rel:
+        return f" ({fallback_speaker}'s view: {fallback_rel})"
+    return ""

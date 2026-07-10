@@ -94,4 +94,4 @@ The following issues from `docs/BUG_REPORT.md` / `docs/REMEDIATION_PLAN.md` are 
 * **Event loop blocking** — `push_state_to_db` and `advance_world_time` run via `asyncio.to_thread` in post-turn pipeline stages.
 * **Case-insensitive entity lookup** — `get_entity_id_by_name` / bulk lookup use `COLLATE NOCASE` / `lower(name)`.
 
-For full architectural diagrams and philosophies, consult `SYSTEM_ARCHITECTURE.md`.
+For full architectural diagrams and philosophies, consult [BACKEND_ARCHITECTURE.md](./BACKEND_ARCHITECTURE.md) (backend) or [SYSTEM_ARCHITECTURE.md](./SYSTEM_ARCHITECTURE.md) (extended).

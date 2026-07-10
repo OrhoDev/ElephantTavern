@@ -77,6 +77,7 @@ from api.init_runtime import (
     _world_label_for_session,
     finalize_character_dm_roster,
     sanitize_characters_for_client,
+    sanitize_session_scene,
     tag_session_roster,
     sanitize_turn_log_for_client,
 )
@@ -283,6 +284,9 @@ def _analyst_live_summary(analyst_pipeline: Any) -> Dict[str, Any]:
             muted = ext.get("muted_entry_ids") or []
             if muted:
                 lines.append(f"Lore retired ({len(muted)} entries)")
+        elif et == "combat_state":
+            on = "on" if ext.get("combat_active") else "off"
+            lines.append(f"Combat {on}")
     return {
         "status": status or "none",
         "deferred": deferred,
@@ -317,9 +321,11 @@ def session_live() -> Dict[str, Any]:
         play_world,
         user_character=str(ctx.get("user_character") or ""),
         persona_id=str(ctx.get("persona_id") or ""),
+        memory_isolated=bool(ctx.get("memory_isolated")),
     )
     return {
         "characters": client_chars,
+        "scene": str(ctx.get("scene") or ""),
         "global_inventory": ctx.get("global_inventory") or [],
         "chrono": ctx.get("chrono") or {},
         "world_state": ctx.get("world_state") or "",
@@ -331,6 +337,8 @@ def session_live() -> Dict[str, Any]:
             "memory_retrieval": turn_diagnostics.get("memory_retrieval"),
             "nce": turn_diagnostics.get("nce"),
             "nce_intent_prefetch": turn_diagnostics.get("nce_intent_prefetch"),
+            "analyst_pipeline": analyst_pipeline,
+            "agenda_tick": turn_diagnostics.get("agenda_tick"),
         },
         "pending_analyst": bool(analyst_info.get("pending")),
     }
@@ -717,6 +725,11 @@ class StudioWorldJsonLayerBody(BaseModel):
     data: Any = {}
 
 
+class StudioWorldLocationsBody(BaseModel):
+    world_id: str
+    locations: List[Dict[str, Any]] = []
+
+
 class StudioWorldSaveBody(BaseModel):
     world_id: str
     lore_chunks: List[Any] = []
@@ -728,6 +741,7 @@ class StudioWorldSaveBody(BaseModel):
 # Resolve nested models under `from __future__ import annotations` (uvicorn reload).
 LoreSectionInput.model_rebuild()
 StudioWorldSaveBody.model_rebuild()
+StudioWorldLocationsBody.model_rebuild()
 
 
 class StudioWorldTrackMetaBody(BaseModel):
@@ -1310,11 +1324,12 @@ def init_game(req: InitRequest):
             persona_id=persona_for_roster,
             target_char_id=target_char_id,
         )
+    init_scene = sanitize_session_scene(req.scene, state)
     GAME_SESSION["context"] = create_context(
         state_manager=state,
         characters=active_chars,
         user_character=req.user_character,
-        scene=req.scene,
+        scene=init_scene,
         starting_scenario=str(req.starting_scenario or "").strip(),
         mode=req.mode,
         token_economy_preset=effective_preset,
@@ -1475,7 +1490,7 @@ def init_game(req: InitRequest):
             "turn": 0,
             "user_input": None,
             "panels": bootstrap_panels,
-            "scene": req.scene,
+            "scene": init_scene,
             "timestamp": datetime.now().isoformat(),
             "bootstrap": True,
         }
@@ -1495,6 +1510,7 @@ def init_game(req: InitRequest):
         play_world,
         user_character=str(req.user_character or ""),
         persona_id=str(req.persona_id or ctx_after_init.get("persona_id") or ""),
+        memory_isolated=bool(ctx_after_init.get("memory_isolated")),
     )
     client_chars = GAME_SESSION["context"]["characters"]
 
@@ -1533,7 +1549,7 @@ def init_game(req: InitRequest):
                 "turn": 0,
                 "user_input": "",
                 "panels": bootstrap_panels,
-                "scene": req.scene,
+                "scene": init_scene,
                 "turn_count": 0,
                 "characters": client_chars,
                 "bootstrap": True,
@@ -1546,6 +1562,7 @@ def init_game(req: InitRequest):
     if sid:
         init_payload["session_id"] = sid
     init_payload["session_label"] = GAME_SESSION.get("session_label") or ""
+    init_payload["scene"] = init_scene
     return init_payload
 
 
@@ -2327,6 +2344,7 @@ def patch_character_state(body: CharacterPatchBody):
             _play_world_id(ctx),
             user_character=str(ctx.get("user_character") or ""),
             persona_id=str(ctx.get("persona_id") or ""),
+            memory_isolated=bool(ctx.get("memory_isolated")),
         ),
         "world_state": ctx.get("world_state") or "",
     }
@@ -2395,6 +2413,7 @@ def _enrich_turn_payload(payload: Dict[str, Any], sid: Optional[str] = None) -> 
             _play_world_id(ctx),
             user_character=str(ctx.get("user_character") or ""),
             persona_id=str(ctx.get("persona_id") or ""),
+            memory_isolated=bool(ctx.get("memory_isolated")),
         )
     if sid:
         payload["session_id"] = sid
@@ -2572,6 +2591,9 @@ async def play_turn(req: TurnRequest):
             print(f"[studio] reload after disk edit failed: {ex}")
 
     _sync_ui_prefs_into_context()
+    from engine.context.runtime import commit_pending_turn_to_history
+
+    commit_pending_turn_to_history(GAME_SESSION["context"])
     pre_turn_context = _context_for_runtime_snapshot(GAME_SESSION["context"])
 
     from engine.pipeline import TurnPipeline
@@ -2686,6 +2708,8 @@ async def regenerate_turn(req: TurnRegenerateRequest):
         top_p_f = None
 
     regen_seed = random.randint(1, 2_147_483_647)
+    regen_attempt = int(runtime.get("regen_attempt") or 0) + 1
+    runtime["regen_attempt"] = regen_attempt
     nar_temp = min(1.08, max(0.72, base_nar + random.uniform(0.08, 0.18)))
     dec_temp = min(0.55, max(0.22, base_dec + random.uniform(0.04, 0.12)))
     fail_temp = min(0.85, max(0.35, base_fail + random.uniform(0.05, 0.14)))
@@ -2694,9 +2718,18 @@ async def regenerate_turn(req: TurnRegenerateRequest):
     else:
         top_p_adj = random.uniform(0.88, 0.97)
 
+    inf_out = base_ctx.setdefault("inference", {})
+    inf_out["seed"] = regen_seed
+    inf_out["narration_temperature"] = nar_temp
+    inf_out["decision_temperature"] = dec_temp
+    inf_out["failure_temperature"] = fail_temp
+    inf_out["top_p"] = top_p_adj
+    base_ctx["_regen_nonce"] = f"{regen_seed}-{regen_attempt}"
+
     sampling = {
         "regenerate": True,
         "seed": regen_seed,
+        "regen_attempt": regen_attempt,
         "narration_temperature": nar_temp,
         "decision_temperature": dec_temp,
         "failure_temperature": fail_temp,
@@ -2723,6 +2756,7 @@ async def regenerate_turn(req: TurnRegenerateRequest):
     draft_contexts = runtime.setdefault("draft_contexts", [])
     draft_contexts.append(_context_for_runtime_snapshot(base_ctx))
     runtime["degraded"] = False
+    runtime["regen_attempt"] = regen_attempt
     latest_entry["_runtime"] = _clone_runtime_dict(runtime)
     GAME_SESSION["latest_turn_runtime"] = runtime
     GAME_SESSION["context"] = _deepcopy_context(draft_contexts[latest_entry["active_draft_index"]])
@@ -3136,6 +3170,7 @@ def load_game(req: LoadRequest):
         play_world,
         user_character=str(context.get("user_character") or ""),
         persona_id=str(context.get("persona_id") or ""),
+        memory_isolated=bool(context.get("memory_isolated")),
     )
 
     GAME_SESSION["context"] = context
@@ -3562,11 +3597,19 @@ def _persist_studio_relationship_semantics(character: Dict[str, Any]) -> None:
     if not isinstance(triples, list):
         return
     try:
-        from engine.memory_store import insert_semantic
+        from engine.memory_store import insert_semantic, upsert_relationship_memo
     except ImportError:
-        from memory_store import insert_semantic  # type: ignore
+        from memory_store import insert_semantic, upsert_relationship_memo  # type: ignore
 
     tn = int(ctx.get("turn_count", 0) or 0)
+    mem_sid: Optional[int] = None
+    try:
+        from engine.memory_store import ensure_memory_event_id
+
+        mem_sid = ensure_memory_event_id(ctx) if isinstance(ctx, dict) else None
+    except Exception:
+        mem_sid = None
+
     for t in triples:
         if not isinstance(t, dict):
             continue
@@ -3577,6 +3620,11 @@ def _persist_studio_relationship_semantics(character: Dict[str, Any]) -> None:
                 insert_semantic(sid, name, pred, obj, tn, keywords="source:studio")
             except Exception as ex:
                 print(f"[studio] semantic triple: {ex}")
+        backstory = str(t.get("context") or t.get("memo") or "").strip()
+        try:
+            upsert_relationship_memo(name, obj, backstory, session_id=mem_sid)
+        except Exception as ex:
+            print(f"[studio] relationship backstory: {ex}")
 
 
 
@@ -4220,6 +4268,18 @@ def studio_world_catalog_verify(world_id: str, body: StudioCatalogVerifyBody):
     )
 
 
+@app.post("/api/studio/world/locations")
+def studio_world_save_locations(body: StudioWorldLocationsBody):
+    from engine.studio.world_authoring import mark_studio_dirty_if_active, save_locations, world_exists
+
+    w = body.world_id.strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    rows = save_locations(w, list(body.locations or []))
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "saved", "locations": rows}
+
+
 @app.post("/api/studio/world/save")
 def studio_world_save(body: StudioWorldSaveBody):
     from engine.studio.world_authoring import (
@@ -4435,6 +4495,7 @@ async def studio_import_world(
 # ══ GLOBAL LIBRARY ENDPOINTS ══════════════════════════════════════════════
 
 class LibraryTechniqueBody(BaseModel):
+    id: Optional[str] = None
     name: str
     description: str = ""
     cost: str = ""
@@ -4650,6 +4711,7 @@ def library_import_techniques(body: LibraryBulkImportBody):
 
 
 class LibraryItemBody(BaseModel):
+    id: Optional[str] = None
     name: str
     description: str = ""
     prompt_blurb: str = ""

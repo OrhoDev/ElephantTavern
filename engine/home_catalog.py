@@ -235,6 +235,18 @@ def build_home_catalog() -> Dict[str, Any]:
         lore_n = _count_lore_entries(wdir)
 
         cover_url = world_cover_api_url(wid)
+        featured = bool(cfg.get("featured")) or wid == "ashfall_crossing"
+        demo_persona_id = str(cfg.get("demo_persona_id") or "").strip().lower() or (
+            "jordan_reed" if wid == "ashfall_crossing" else ""
+        )
+        intro_message = ""
+        default_scene = ""
+        wjson = _load_json(wdir / "world.json") or {}
+        if isinstance(wjson, dict):
+            intro_message = str(wjson.get("intro_message") or "").strip()
+        default_scene = str(cfg.get("default_scene") or wjson.get("default_scene") or "").strip()
+        if not default_scene and wid == "ashfall_crossing":
+            default_scene = "Crossing Gate"
 
         worlds_out.append(
             {
@@ -244,6 +256,10 @@ def build_home_catalog() -> Dict[str, Any]:
                 "lore_entry_count": lore_n,
                 "entity_count": char_n,
                 "cover_image": cover_url,
+                "featured": featured,
+                "demo_persona_id": demo_persona_id or None,
+                "intro_message": intro_message or None,
+                "default_scene": default_scene or None,
             }
         )
 

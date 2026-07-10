@@ -16,7 +16,8 @@ from engine.context import (add_to_pinned, add_to_history,
                          _detect_tier, _update_seen_techniques, compile_system_prompt,
                          sanitize_kinetic_narration,
                          record_narration_feedback, advance_chrono, should_surface_time,
-                         prepend_style_reference, user_character_label_for_prompt)
+                         prepend_style_reference, user_character_label_for_prompt,
+                         set_pending_turn, commit_pending_turn_to_history)
 from engine import engine_groq, engine_local
 from engine.universe_manager import mark_character_dead
 from engine.inventory import add_item, remove_item, ensure_state_inventory, format_inventory_for_prompt
@@ -42,6 +43,60 @@ from engine.llm_router import ask as llm_ask, ask_stream as llm_ask_stream
 from engine import llm_debug
 
 logger = logging.getLogger(__name__)
+
+_NARRATION_BLOCK_RE = re.compile(
+    r"<\s*narration\b[^>]*>(.*?)</\s*narration\s*>",
+    re.DOTALL | re.IGNORECASE,
+)
+_NARRATION_OPEN_RE = re.compile(
+    r"<\s*narration\b[^>]*>(.*)",
+    re.DOTALL | re.IGNORECASE,
+)
+_STREAM_ERROR_RE = re.compile(r"\[Stream Error:[^\]]*\]", re.IGNORECASE)
+_AUX_NARRATOR_TAG_NAMES = ("music_mood", "scene_update", "world_update", "analysis")
+
+
+def _strip_auxiliary_narrator_tags(text: str) -> str:
+    """Remove legacy side-channel tags so plain-prose extraction stays clean."""
+    out = str(text or "")
+    for tag in _AUX_NARRATOR_TAG_NAMES:
+        out = re.sub(
+            rf"<\s*{tag}\b[^>]*>.*?</\s*{tag}\s*>",
+            "",
+            out,
+            flags=re.DOTALL | re.IGNORECASE,
+        )
+    return out.strip()
+
+
+def wrap_narration_prose(prose: str) -> str:
+    """Wrap narrator prose in <narration> tags (pipeline-owned; model writes prose only)."""
+    body = str(prose or "").strip()
+    if not body:
+        return "<narration>\n</narration>"
+    return f"<narration>\n{body}\n</narration>"
+
+
+def _extract_narration_from_response(response: str) -> tuple[str, dict]:
+    """Parse narrator LLM output; accept tagged or plain prose."""
+    cleaned = _STREAM_ERROR_RE.sub("", str(response or "")).strip()
+    parse_diag: dict = {}
+    narration_match = _NARRATION_BLOCK_RE.search(cleaned)
+    if narration_match:
+        return narration_match.group(1).strip(), parse_diag
+    narration_open = _NARRATION_OPEN_RE.search(cleaned)
+    if narration_open:
+        parse_diag = {"partial": True, "reason": "missing_closing_narration_tag"}
+        return narration_open.group(1).strip(), parse_diag
+    if re.search(r"rate\s*limit", cleaned, re.I) or cleaned.startswith("ERROR:") or cleaned.startswith("API Error"):
+        parse_diag = {"error": "provider_error", "raw": cleaned[:500]}
+        return cleaned, parse_diag
+    prose = _strip_auxiliary_narrator_tags(cleaned)
+    if prose:
+        parse_diag = {"source": "plain_prose"}
+        return prose, parse_diag
+    parse_diag = {"error": "empty_narration"}
+    return "(No narration block returned.)", parse_diag
 
 from engine.chat import (clean_json_output, extract_json_object, _extract_tag_block,
                         is_combat_move, is_technique_allowed, calculate_tech_cost,
@@ -75,6 +130,42 @@ def _is_fast_path_eligible(message: str) -> tuple[bool, str]:
     return True, "fast_path_eligible"
 
 
+# --- Dynamic Pipeline Routing (DPR) ---
+
+def _active_npc_roster(context: Dict[str, Any]) -> List[Dict[str, Any]]:
+    from engine.context import is_session_player
+
+    return [
+        c for c in (context.get("characters") or [])
+        if isinstance(c, dict) and not is_session_player(c, context)
+    ]
+
+
+def resolve_dpr(tc: "TurnContextState") -> Dict[str, Any]:
+    """
+    Social mode: no active combat session flag and no named technique this turn.
+    Combat mode: context.combat_active (analyst-set) OR named technique (is_combat_move).
+    """
+    npc_count = len(_active_npc_roster(tc.context))
+    combat_active = bool(tc.context.get("combat_active"))
+    is_named_technique = bool(tc.is_combat)
+    mode = "combat" if (combat_active or is_named_technique) else "social"
+    return {
+        "mode": mode,
+        "tier": "tier2" if mode == "combat" else "tier3",
+        "npc_count": npc_count,
+        "is_combat_move": is_named_technique,
+        "combat_active": combat_active,
+    }
+
+
+def _apply_dpr_to_context(tc: "TurnContextState") -> Dict[str, Any]:
+    dpr = resolve_dpr(tc)
+    tc.diagnostics["dpr"] = dpr
+    tc.context["_dpr_mode"] = dpr["mode"]
+    return dpr
+
+
 # --- Stage skip predicates ---
 
 def _should_skip_analyst(
@@ -85,26 +176,9 @@ def _should_skip_analyst(
     is_combat: bool = False,
     music_mood: str = "downtime",
 ) -> tuple[bool, str]:
-    if is_combat:
-        return False, "combat_move"
-    if str(tier or "").strip().lower() in {"tier1", "tier2"}:
-        return False, "action_tier"
-
-    fast = diagnostics.get("fast_path") or {}
-    intent_skip = (diagnostics.get("intent_skip") or {}).get("skipped", True)
-    mood = str(music_mood or "downtime").strip().lower()
-    if (
-        fast.get("eligible")
-        and intent_skip
-        and mood in {"downtime", "social", "calm", ""}
-        and str(tier or "").strip().lower() == "tier3"
-    ):
-        return True, "downtime_fast_path_solo"
-
-    clf = diagnostics.get("classifier")
-    if clf and clf.get("state_relevant") is False and clf.get("confidence", 0) >= 0.85:
-        return True, f"heuristic_skip (confidence={clf['confidence']:.2f})"
-    return False, "state_relevant"
+    """Analyst runs async on every turn unless systems.analyst is off (handled in post-turn)."""
+    _ = (diagnostics, context, tier, is_combat, music_mood)
+    return False, "dpr_analyst_enabled"
 
 
 def _should_skip_referee(
@@ -117,33 +191,45 @@ def _should_skip_referee(
         return True, "systems_rules_validation_off"
     if te.get("skip_validation_llm"):
         return True, "token_economy_skip"
+
+    dpr = tc.diagnostics.get("dpr") or {}
+    if dpr.get("mode") == "social":
+        return True, "dpr_social_mode"
+
     if not (hard_rules_block or "").strip():
         world_rules_str = _build_referee_world_context(tc.state, tc.context["scene"], tc.user_input)
         if not (world_rules_str or "").strip() or world_rules_str.strip() == "{}":
             return True, "no_rules_defined"
-    clf = tc.diagnostics.get("classifier") or {}
-    if clf.get("state_relevant") is False and clf.get("confidence", 0) >= 0.80:
-        return True, "classifier_skip (pure_dialogue)"
     return False, "rules_present"
 
 
 def _should_skip_intent(tc: "TurnContextState") -> tuple[bool, str]:
     """
-    Skip NPC intent stage when:
-    - No NPCs are present in the scene, OR
-    - The RP style is social/slice-of-life (tactical decisions add little value)
+    DPR intent gate:
+    - Social mode: always skip (narrator owns dialogue)
+    - Combat mode: run only when 2+ active NPCs need coordination
     """
     from engine.context import is_session_player
+
     systems = tc.context.get("systems") or {}
     if systems.get("npc_intent") is False:
         return True, "systems_npc_intent_off"
-    npcs = [
-        c for c in (tc.context.get("characters") or [])
-        if not is_session_player(c, tc.context)
-    ]
-    if not npcs:
+
+    dpr = tc.diagnostics.get("dpr") or {}
+    if dpr.get("mode") == "social":
+        return True, "dpr_social_mode"
+
+    npc_count = int(dpr.get("npc_count") or 0)
+    if npc_count <= 0:
+        npc_count = len([
+            c for c in (tc.context.get("characters") or [])
+            if not is_session_player(c, tc.context)
+        ])
+    if npc_count <= 0:
         return True, "no_active_npcs"
-    return False, f"{len(npcs)}_active_npcs"
+    if npc_count < 2:
+        return True, "single_npc_no_coordination"
+    return False, f"{npc_count}_active_npcs"
 
 @dataclass
 class TurnContextState:
@@ -304,7 +390,7 @@ class TurnPipeline:
                 text = str(piece or "")
                 if not text:
                     continue
-                if text.startswith("[All providers failed") or text.startswith("API Error:"):
+                if text.startswith("[All providers failed") or text.startswith("API Error:") or text.startswith("[Stream Error:"):
                     stream_broken = True
                     break
                 chunks.append(text)
@@ -435,6 +521,10 @@ class TurnPipeline:
         char_entity_ids = _rules_character_entity_ids(tc)
         hard_rules_block = _build_referee_rules_block(world_eid, char_entity_ids)
 
+        tc.tier = _apply_dpr_to_context(tc)["tier"]
+        if tc.is_combat:
+            tc.context["_combat_technique_turn"] = True
+
         skip_ref, ref_reason = _should_skip_referee(tc, hard_rules_block)
         tc.diagnostics["referee_skip"] = {"skipped": skip_ref, "reason": ref_reason}
 
@@ -448,8 +538,6 @@ class TurnPipeline:
             raw_verdict = ""
             val_prompt = ""
             v_p, v_c = 0, 0
-
-        tc.tier = _detect_tier(tc.user_input, tc.context)
         tc.context["system"] = prepend_style_reference(
             compile_system_prompt(tc.tier, user_character_label_for_prompt(tc.context), tc.context, te),
             tc.context.get("style_sample") or "",
@@ -662,8 +750,13 @@ class TurnPipeline:
 
         def _nar_router_kw(temp: float) -> dict:
             kw: dict = {"temperature": temp, "max_tokens": nar_max_i, **ask_kw}
-            if top_p_f is not None:
-                kw["top_p"] = top_p_f
+            top_p_val = None
+            if tc.sampling and tc.sampling.get("top_p") is not None:
+                top_p_val = float(tc.sampling["top_p"])
+            elif top_p_f is not None:
+                top_p_val = top_p_f
+            if top_p_val is not None:
+                kw["top_p"] = top_p_val
             if model_s:
                 kw["model"] = model_s
             if api_key_ov:
@@ -766,18 +859,9 @@ class TurnPipeline:
             except Exception:
                 pass
 
-        narration_match = re.search(
-            r"<\s*narration\b[^>]*>(.*?)</\s*narration\s*>",
-            tc.response,
-            re.DOTALL | re.IGNORECASE,
-        )
-        narration_open_match = None
-        if not narration_match:
-            narration_open_match = re.search(
-                r"<\s*narration\b[^>]*>(.*)",
-                tc.response,
-                re.DOTALL | re.IGNORECASE,
-            )
+        tc.final_output, narration_parse = _extract_narration_from_response(tc.response)
+        if narration_parse:
+            tc.diagnostics["narration_parse"] = narration_parse
         scene_update_match = re.search(
             r"<\s*scene_update\b[^>]*>(.*?)</\s*scene_update\s*>",
             tc.response,
@@ -813,13 +897,6 @@ class TurnPipeline:
                 pending.append(clean_cmd)
         tc.pending_ghost_commands = pending
 
-        if narration_match:
-            tc.final_output = narration_match.group(1).strip()
-        elif narration_open_match:
-            tc.final_output = narration_open_match.group(1).strip()
-            tc.diagnostics["narration_parse"] = {"partial": True, "reason": "missing_closing_narration_tag"}
-        else:
-            tc.final_output = "(No narration block returned.)"
         tc.final_output = re.sub(r"\[SYS_COMMAND:\s*.*?\]", "", tc.final_output)
         tc.final_output = re.sub(r"/(?:damage|heal|spawn|condition|dead)\s+[^\n<\[]+", "", tc.final_output).strip()
         tc.final_output = sanitize_kinetic_narration(tc.final_output)
@@ -835,14 +912,21 @@ class TurnPipeline:
         await self._stage_sync_math()
         tc.diagnostics["sync_math_ms"] = int((time.monotonic() - t_sync) * 1000)
         rtc_checks = tc.state.config.get("system_runtime", {}).get("post_narration_checks", {})
-        truth = run_post_narration_checks(tc.final_output, tc.context["characters"], rtc_checks)
+        from engine.context.runtime import is_session_player
+
+        npc_chars = [
+            c for c in (tc.context.get("characters") or [])
+            if not is_session_player(c, tc.context)
+        ]
+        truth = run_post_narration_checks(tc.final_output, npc_chars, rtc_checks)
         tc.diagnostics["truth_checks"] = truth
 
-        tc.panels = [{"type": "user_action", "text": f"{user_character_label_for_prompt(tc.context)}: {tc.user_input}"}]
+        player_label = user_character_label_for_prompt(tc.context)
+        tc.panels = [{"type": "user_action", "text": f"{player_label}: {tc.user_input}"}]
 
         from engine.narration_panels import narration_to_panels
 
-        for panel in narration_to_panels(tc.final_output):
+        for panel in narration_to_panels(tc.final_output, player_name=player_label):
             tc.panels.append(panel)
 
         for evt in tc.turn_events:
@@ -854,8 +938,7 @@ class TurnPipeline:
             tc.panels.append({"type": "system", "text": "⚠ GROUNDING CHECK: " + " | ".join(bits)})
 
         _update_seen_techniques(tc.user_input, tc.context)
-        add_to_history(tc.context, tc.user_input)
-        add_to_history(tc.context, tc.final_output)
+        set_pending_turn(tc.context, tc.user_input, tc.final_output)
 
         event_log = tc.context.setdefault("event_log", [])
         turn_num = tc.context["turn_count"]
@@ -878,6 +961,11 @@ class TurnPipeline:
                 event_log.append({"turn": turn_num, "type": "truth_violation", "detail": f"{v.get('type', 'check')} — {v.get('character', '?')}: {v.get('match', '')}", "timestamp": ts})
 
         tc.context["event_log"] = event_log[-500:]
+
+        from engine.witness_utils import witnesses_from_context
+
+        turn_witnesses = witnesses_from_context(tc.context)
+        tc.context["_turn_witnesses"] = turn_witnesses
 
         _mem_sid = (tc.context.get("memory_session_id") or "").strip()
         mem_isolated = bool(tc.context.get("memory_isolated"))
@@ -1017,6 +1105,7 @@ class TurnPipeline:
                         tc.context.get("turn_count", 0),
                         "turn",
                         _turn_content,
+                        witnesses=turn_witnesses,
                     )
                     if _event_id:
                         import threading as _threading
@@ -1139,7 +1228,7 @@ class TurnPipeline:
                 return self.tc.result
 
             t0 = time.monotonic()
-            tc.context["_parsed_intent"] = tc.parsed_decisions
+            self.tc.context["_parsed_intent"] = self.tc.parsed_decisions
             await self._stage_llm_narration()
             stage_timing_ms["narration_ms"] = int((time.monotonic() - t0) * 1000)
             stage_timing_ms["prompt_assembly_ms"] = int(self.tc.diagnostics.get("narration_prompt_assembly_ms") or 0)

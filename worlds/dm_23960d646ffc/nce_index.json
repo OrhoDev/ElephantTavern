@@ -1,0 +1,244 @@
+{
+  "format_version": 1,
+  "source_mtime": 1783628975.2214625,
+  "entries": [
+    {
+      "id": "world:section:t1_lore_0::f10ff30c09",
+      "title": "T1 Lore 0",
+      "keys": [],
+      "content": "t1: Kim Pine teasingly jabs at Jack Doyle",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 190,
+      "group": "",
+      "source": "world:section:t1_lore_0"
+    },
+    {
+      "id": "world:section:t2_lore_1::49e360b99a",
+      "title": "T2 Lore 1",
+      "keys": [],
+      "content": "t2: Kim Pine uncooperative toward Jack Doyle",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 190,
+      "group": "",
+      "source": "world:section:t2_lore_1"
+    },
+    {
+      "id": "world:section:t3_lore_2::34d53a3481",
+      "title": "T3 Lore 2",
+      "keys": [],
+      "content": "t3: Kim Pine teasing Jack Doyle",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 190,
+      "group": "",
+      "source": "world:section:t3_lore_2"
+    },
+    {
+      "id": "world:section:t4_lore_3::3f9ecae7cd",
+      "title": "T4 Lore 3",
+      "keys": [],
+      "content": "t4: Kim Pine requests from Jack Doyle",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 190,
+      "group": "",
+      "source": "world:section:t4_lore_3"
+    },
+    {
+      "id": "world:section:t5_lore_4::01bb02a093",
+      "title": "T5 Lore 4",
+      "keys": [],
+      "content": "t5: Kim Pine teasing Jack Doyle",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 190,
+      "group": "",
+      "source": "world:section:t5_lore_4"
+    },
+    {
+      "id": "world:section:t6_lore_5::64b702c15b",
+      "title": "T6 Lore 5",
+      "keys": [],
+      "content": "t6: Kim Pine approving of Jack Doyle",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 190,
+      "group": "",
+      "source": "world:section:t6_lore_5"
+    },
+    {
+      "id": "world:section:t6_lore_6::0605b1bd11",
+      "title": "T6 Lore 6",
+      "keys": [],
+      "content": "t6: Kim Pine teasing Jack Doyle",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 190,
+      "group": "",
+      "source": "world:section:t6_lore_6"
+    },
+    {
+      "id": "world:section:t7_lore_7::004b3d04e6",
+      "title": "T7 Lore 7",
+      "keys": [],
+      "content": "t7: Kim Pine teasing Jack Doyle",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 190,
+      "group": "",
+      "source": "world:section:t7_lore_7"
+    },
+    {
+      "id": "world:section:t7_lore_8::004b3d04e6",
+      "title": "T7 Lore 8",
+      "keys": [],
+      "content": "t7: Kim Pine teasing Jack Doyle",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 190,
+      "group": "",
+      "source": "world:section:t7_lore_8"
+    },
+    {
+      "id": "world:section:t7_lore_9::e114f53f22",
+      "title": "T7 Lore 9",
+      "keys": [],
+      "content": "t7: Kim Pine disapproving of Jack Doyle",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 190,
+      "group": "",
+      "source": "world:section:t7_lore_9"
+    },
+    {
+      "id": "world:section:t7_lore_10::004b3d04e6",
+      "title": "T7 Lore 10",
+      "keys": [],
+      "content": "t7: Kim Pine teasing Jack Doyle",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 190,
+      "group": "",
+      "source": "world:section:t7_lore_10"
+    },
+    {
+      "id": "world:section:t9_lore_11::cba02a4525",
+      "title": "T9 Lore 11",
+      "keys": [],
+      "content": "t9: Kim Pine teasing Jack Doyle",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 190,
+      "group": "",
+      "source": "world:section:t9_lore_11"
+    },
+    {
+      "id": "world:section:t10_lore_12::67e488f26b",
+      "title": "T10 Lore 12",
+      "keys": [],
+      "content": "t10: Kim Pine teasing Jack Doyle",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 190,
+      "group": "",
+      "source": "world:section:t10_lore_12"
+    }
+  ],
+  "chunks": [
+    {
+      "chunk_id": "world:section:t1_lore_0::f10ff30c09#0",
+      "parent_entry_id": "world:section:t1_lore_0::f10ff30c09",
+      "text": "t1: Kim Pine teasingly jabs at Jack Doyle",
+      "token_count": 10
+    },
+    {
+      "chunk_id": "world:section:t2_lore_1::49e360b99a#0",
+      "parent_entry_id": "world:section:t2_lore_1::49e360b99a",
+      "text": "t2: Kim Pine uncooperative toward Jack Doyle",
+      "token_count": 11
+    },
+    {
+      "chunk_id": "world:section:t3_lore_2::34d53a3481#0",
+      "parent_entry_id": "world:section:t3_lore_2::34d53a3481",
+      "text": "t3: Kim Pine teasing Jack Doyle",
+      "token_count": 7
+    },
+    {
+      "chunk_id": "world:section:t4_lore_3::3f9ecae7cd#0",
+      "parent_entry_id": "world:section:t4_lore_3::3f9ecae7cd",
+      "text": "t4: Kim Pine requests from Jack Doyle",
+      "token_count": 9
+    },
+    {
+      "chunk_id": "world:section:t5_lore_4::01bb02a093#0",
+      "parent_entry_id": "world:section:t5_lore_4::01bb02a093",
+      "text": "t5: Kim Pine teasing Jack Doyle",
+      "token_count": 7
+    },
+    {
+      "chunk_id": "world:section:t6_lore_5::64b702c15b#0",
+      "parent_entry_id": "world:section:t6_lore_5::64b702c15b",
+      "text": "t6: Kim Pine approving of Jack Doyle",
+      "token_count": 9
+    },
+    {
+      "chunk_id": "world:section:t6_lore_6::0605b1bd11#0",
+      "parent_entry_id": "world:section:t6_lore_6::0605b1bd11",
+      "text": "t6: Kim Pine teasing Jack Doyle",
+      "token_count": 7
+    },
+    {
+      "chunk_id": "world:section:t7_lore_7::004b3d04e6#0",
+      "parent_entry_id": "world:section:t7_lore_7::004b3d04e6",
+      "text": "t7: Kim Pine teasing Jack Doyle",
+      "token_count": 7
+    },
+    {
+      "chunk_id": "world:section:t7_lore_8::004b3d04e6#0",
+      "parent_entry_id": "world:section:t7_lore_8::004b3d04e6",
+      "text": "t7: Kim Pine teasing Jack Doyle",
+      "token_count": 7
+    },
+    {
+      "chunk_id": "world:section:t7_lore_9::e114f53f22#0",
+      "parent_entry_id": "world:section:t7_lore_9::e114f53f22",
+      "text": "t7: Kim Pine disapproving of Jack Doyle",
+      "token_count": 9
+    },
+    {
+      "chunk_id": "world:section:t7_lore_10::004b3d04e6#0",
+      "parent_entry_id": "world:section:t7_lore_10::004b3d04e6",
+      "text": "t7: Kim Pine teasing Jack Doyle",
+      "token_count": 7
+    },
+    {
+      "chunk_id": "world:section:t9_lore_11::cba02a4525#0",
+      "parent_entry_id": "world:section:t9_lore_11::cba02a4525",
+      "text": "t9: Kim Pine teasing Jack Doyle",
+      "token_count": 7
+    },
+    {
+      "chunk_id": "world:section:t10_lore_12::67e488f26b#0",
+      "parent_entry_id": "world:section:t10_lore_12::67e488f26b",
+      "text": "t10: Kim Pine teasing Jack Doyle",
+      "token_count": 8
+    }
+  ],
+  "adjacency": {
+    "world:section:t1_lore_0::f10ff30c09": [],
+    "world:section:t2_lore_1::49e360b99a": [],
+    "world:section:t3_lore_2::34d53a3481": [],
+    "world:section:t4_lore_3::3f9ecae7cd": [],
+    "world:section:t5_lore_4::01bb02a093": [],
+    "world:section:t6_lore_5::64b702c15b": [],
+    "world:section:t6_lore_6::0605b1bd11": [],
+    "world:section:t7_lore_7::004b3d04e6": [],
+    "world:section:t7_lore_8::004b3d04e6": [],
+    "world:section:t7_lore_9::e114f53f22": [],
+    "world:section:t7_lore_10::004b3d04e6": [],
+    "world:section:t9_lore_11::cba02a4525": [],
+    "world:section:t10_lore_12::67e488f26b": []
+  }
+}

@@ -112,9 +112,12 @@ def sanitize_characters_for_client(
     *,
     user_character: str = "",
     persona_id: str = "",
+    memory_isolated: bool = False,
 ) -> List[Dict[str, Any]]:
     """Resolve portraits for play UI; tag player vs NPC rows."""
     from engine.character_vitals import ensure_character_stats
+    from engine.location_context import location_from_attrs
+    from engine.memory_store import get_active_attributes_bulk, get_entity_ids_by_names
     from engine.studio.media_manager import resolve_play_portrait_url
     from engine.studio.world_authoring import load_config, world_exists
 
@@ -127,6 +130,14 @@ def sanitize_characters_for_client(
     has_vitals = bool(system_math.get("health_stat") or system_math.get("energy_stat"))
 
     tagged = tag_session_roster(characters, user_character, persona_id)
+    name_to_eid: Dict[str, int] = {}
+    location_by_eid: Dict[int, Dict[str, Any]] = {}
+    if not memory_isolated and tagged:
+        names = [str(r.get("name") or "").strip() for r in tagged if isinstance(r, dict) and r.get("name")]
+        name_to_eid = get_entity_ids_by_names(names) if names else {}
+        if name_to_eid:
+            location_by_eid = get_active_attributes_bulk(list(name_to_eid.values()))
+
     out: List[Dict[str, Any]] = []
     for raw in tagged:
         if not isinstance(raw, dict):
@@ -136,6 +147,12 @@ def sanitize_characters_for_client(
             ensure_character_stats(row, system_math)
         ck = str(row.get("character_id") or row.get("char_key") or "").strip()
         row["portrait"] = resolve_play_portrait_url(row.get("portrait"), wid, ck) or ""
+        if not memory_isolated:
+            eid = name_to_eid.get(str(row.get("name") or "").strip()) if name_to_eid else None
+            if eid:
+                loc = location_from_attrs(location_by_eid.get(eid))
+                if loc:
+                    row["current_location"] = loc
         from engine.character_storage import sync_character_relationship_fields
 
         out.append(sync_character_relationship_fields(row))
@@ -528,6 +545,39 @@ def _character_display_name(active_chars: list, token: str) -> str:
         if nm and nm.lower() == t:
             return nm
     return t.replace("_", " ").title()
+
+
+def sanitize_session_scene(scene: str, state: Any) -> str:
+    """Location labels must be short place names — not world intro prose."""
+    label = str(scene or "").strip()
+    cfg = getattr(state, "config", None) or {}
+    if not isinstance(cfg, dict):
+        cfg = {}
+    wr = getattr(state, "world_rules", None) or {}
+    if not isinstance(wr, dict):
+        wr = {}
+    intro = str(wr.get("intro_message") or "").strip()
+    default = str(cfg.get("default_scene") or "").strip()
+    world_name = str(cfg.get("world_name") or "").strip()
+
+    def _looks_like_prose(value: str) -> bool:
+        if not value:
+            return True
+        if len(value) > 80:
+            return True
+        if ". " in value:
+            return True
+        if intro and (value == intro or intro in value or value in intro):
+            return True
+        return False
+
+    if not _looks_like_prose(label):
+        return label or "Open scene"
+    if default:
+        return default
+    if world_name:
+        return world_name
+    return "Open scene"
 
 
 def _compose_session_label(name: str, scene: str) -> str:

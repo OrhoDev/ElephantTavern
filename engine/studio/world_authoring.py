@@ -172,8 +172,12 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
 
     from engine.catalog_patches import read_item_patches, read_technique_patches
 
+    nce_path = wdir / "nce_index.json"
+    has_nce_index = nce_path.is_file() and nce_path.stat().st_size > 2
+
     return {
         "world_id": world_id,
+        "has_nce_index": has_nce_index,
         "config": cfg,
         "techniques": tech if isinstance(tech, dict) else {},
         "technique_ids": list(technique_ids) if isinstance(technique_ids, list) else [],
@@ -187,6 +191,7 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
         "examples": load_examples(world_id),
         "dialogue_exchanges": load_dialogue_exchanges(world_id),
         "universe": load_universe_file(world_id),
+        "locations": load_locations(world_id),
         "characters": char_keys,
         "tracks": track_files,
         "music_metadata": music_meta if isinstance(music_meta, dict) else {},
@@ -679,6 +684,10 @@ def import_world_json_bundle(world_id: str, bundle: Dict[str, Any]) -> Dict[str,
         save_universe_file(world_id, bundle["universe"])
         applied.append("universe")
 
+    if bundle.get("locations") is not None:
+        save_locations(world_id, normalize_locations_list(bundle.get("locations")))
+        applied.append("locations")
+
     if isinstance(bundle.get("technique_patches"), dict):
         from engine.catalog_patches import merge_technique_patches
 
@@ -722,6 +731,94 @@ def import_world_json_bundle(world_id: str, bundle: Dict[str, Any]) -> Dict[str,
             applied.append("world")
 
     return {"status": "ok", "applied": applied}
+
+
+def _slug_location_id(name: str) -> str:
+    import re
+
+    s = re.sub(r"[^a-z0-9]+", "_", str(name or "").strip().lower())
+    return s.strip("_") or "location"
+
+
+def normalize_location_entry(raw: Any) -> Optional[Dict[str, str]]:
+    if not isinstance(raw, dict):
+        return None
+    name = str(raw.get("name") or raw.get("id") or "").strip()
+    if not name:
+        return None
+    loc_id = str(raw.get("id") or "").strip() or _slug_location_id(name)
+    parent = str(raw.get("parent") or "").strip()
+    description = str(raw.get("description") or raw.get("desc") or "").strip()
+    return {
+        "id": loc_id,
+        "name": name,
+        "parent": parent,
+        "description": description,
+    }
+
+
+def normalize_locations_list(raw: Any) -> List[Dict[str, str]]:
+    if not isinstance(raw, list):
+        return []
+    out: List[Dict[str, str]] = []
+    seen: set[str] = set()
+    for item in raw:
+        row = normalize_location_entry(item)
+        if not row:
+            continue
+        key = row["name"].lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(row)
+    return out
+
+
+def load_locations(world_id: str) -> List[Dict[str, str]]:
+    path = WORLDS_DIR / world_id / "locations.json"
+    if not path.is_file():
+        return []
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return []
+    if isinstance(data, dict) and isinstance(data.get("locations"), list):
+        return normalize_locations_list(data["locations"])
+    if isinstance(data, list):
+        return normalize_locations_list(data)
+    return []
+
+
+def sync_world_locations_to_db(locations: List[Dict[str, str]]) -> int:
+    """Upsert location entities + parent/description attributes for narrator spatial context."""
+    from engine.memory_store import create_entity, ensure_schema, set_attribute
+
+    ensure_schema()
+    synced = 0
+    for loc in locations or []:
+        name = str(loc.get("name") or "").strip()
+        if not name:
+            continue
+        eid = create_entity(name, "location")
+        parent = str(loc.get("parent") or "").strip()
+        if parent:
+            set_attribute(eid, "location.parent", parent, "text", source="studio")
+        description = str(loc.get("description") or "").strip()
+        if description:
+            set_attribute(eid, "profile.description", description, "text", source="studio")
+        synced += 1
+    return synced
+
+
+def save_locations(world_id: str, locations: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+    rows = normalize_locations_list(locations)
+    path = WORLDS_DIR / world_id / "locations.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"locations": rows}, f, indent=2, ensure_ascii=False)
+    sync_world_locations_to_db(rows)
+    return rows
 
 
 def is_lore_bundle_shape(obj: Dict[str, Any]) -> bool:

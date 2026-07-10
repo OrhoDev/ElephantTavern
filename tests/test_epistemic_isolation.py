@@ -1,0 +1,179 @@
+"""Epistemic memory isolation — witnesses_json, witnessed retrieval, analyst gating."""
+
+from __future__ import annotations
+
+import json
+
+import engine.memory_store as ms
+from engine.memory_retrieval import (
+    query_relations_recursive,
+    retrieve_memory_context,
+    retrieve_witnessed_episodic,
+    search_events_bm25_witnessed,
+)
+from engine.memory_store import create_entity, log_event, set_relation
+from engine.witness_utils import filter_extractions_by_witnesses, witnesses_from_context
+
+
+def test_log_event_persists_witnesses_json():
+    event_id = log_event(
+        42,
+        1,
+        "turn",
+        "Kim and Scott argued in the garage.",
+        witnesses=["Kim Pine", "Scott Pilgrim"],
+    )
+    conn = ms._connect()
+    try:
+        row = conn.execute(
+            "SELECT witnesses_json FROM events WHERE id = ?",
+            (event_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row is not None
+    stored = json.loads(row["witnesses_json"])
+    assert stored == ["Kim Pine", "Scott Pilgrim"]
+
+
+def test_witnesses_from_context():
+    ctx = {
+        "characters": [
+            {"name": "Kim Pine"},
+            {"name": "Scott Pilgrim"},
+        ],
+    }
+    assert witnesses_from_context(ctx) == ["Kim Pine", "Scott Pilgrim"]
+
+
+def test_witnessed_bm25_hides_events_from_non_witnesses():
+    log_event(
+        7,
+        1,
+        "turn",
+        "Kim secret kitchen betrayal argument",
+        witnesses=["Kim Pine"],
+    )
+    kim_hits = search_events_bm25_witnessed(
+        "kitchen betrayal kim secret",
+        7,
+        "Kim Pine",
+        limit=5,
+    )
+    maki_hits = search_events_bm25_witnessed(
+        "kitchen betrayal kim secret",
+        7,
+        "Maki Zenin",
+        limit=5,
+    )
+    assert len(kim_hits) >= 1
+    assert len(maki_hits) == 0
+
+
+def test_legacy_null_witnesses_visible_to_all():
+    conn = ms._connect()
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO events (session_id, turn_number, type, content, witnesses_json, created_at)
+            VALUES (7, 2, 'turn', 'legacy open kitchen secret meeting', NULL, 0)
+            """
+        )
+        row_id = cur.lastrowid
+        conn.execute(
+            "INSERT INTO events_fts(rowid, content) VALUES (?, ?)",
+            (row_id, "legacy open kitchen secret meeting"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    hits = search_events_bm25_witnessed(
+        "legacy kitchen secret meeting",
+        7,
+        "Maki Zenin",
+        limit=5,
+    )
+    assert len(hits) >= 1
+
+
+def test_filter_extractions_blocks_off_witness_attribute():
+    extractions = [
+        {
+            "type": "attribute",
+            "entity": "Maki Zenin",
+            "attribute": "status.mood",
+            "new_value": "angry",
+        },
+    ]
+    out = filter_extractions_by_witnesses(extractions, ["Kim Pine"])
+    assert out[0].get("flag") == "witness_blocked"
+    assert out[0].get("committed") is False
+
+
+def test_filter_extractions_allows_relation_from_witness():
+    extractions = [
+        {
+            "type": "relation",
+            "subject": "Kim Pine",
+            "predicate": "hostile_toward",
+            "object": "Maki Zenin",
+        },
+    ]
+    out = filter_extractions_by_witnesses(extractions, ["Kim Pine"])
+    assert out[0].get("flag") != "witness_blocked"
+
+
+def test_retrieve_witnessed_episodic_per_npc():
+    log_event(
+        9,
+        3,
+        "turn",
+        "Scott Pilgrim bass rehearsal noise",
+        witnesses=["Scott Pilgrim"],
+    )
+    scott = retrieve_witnessed_episodic(
+        "bass rehearsal scott",
+        9,
+        "Scott Pilgrim",
+        limit=3,
+    )
+    kim = retrieve_witnessed_episodic(
+        "bass rehearsal scott",
+        9,
+        "Kim Pine",
+        limit=3,
+    )
+    assert len(scott) >= 1
+    assert len(kim) == 0
+
+
+def test_build_decision_prompt_includes_witnessed_memory():
+    from engine.context import build_decision_prompt
+
+    log_event(
+        11,
+        4,
+        "turn",
+        "Kim Pine sarcastic drumstick practice rehearsal garage",
+        witnesses=["Kim Pine"],
+    )
+    ctx = {
+        "scene": "Garage",
+        "user_character": "scott",
+        "characters": [
+            {"name": "Scott Pilgrim", "character_id": "scott", "state": {}},
+            {
+                "name": "Kim Pine",
+                "goals": [],
+                "state": {},
+                "psychology_and_rp": "Sarcastic drummer.",
+            },
+        ],
+        "history": [],
+        "memory_session_id": "11",
+        "state_manager": type("SM", (), {"world_name": "test", "config": {}})(),
+    }
+    prompt = build_decision_prompt(ctx, "Kim drumstick practice rehearsal in the garage?")
+    assert "Kim Pine" in prompt
+    assert "Witnessed memory" in prompt or "drumstick" in prompt.lower()

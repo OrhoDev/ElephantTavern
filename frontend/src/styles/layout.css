@@ -2398,6 +2398,31 @@
       max-width: 100%;
   }
 
+  .cc-location {
+      margin-top: 0.08rem;
+      font-family: var(--font-ui);
+      font-size: 0.62rem;
+      line-height: 1.2;
+      color: var(--text-muted);
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+  }
+
+  .char-card--compact .cc-location {
+      font-size: 0.6rem;
+      margin-top: 0.06rem;
+  }
+
+  .wing-char-detail__location {
+      margin-top: 0.15rem;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      letter-spacing: 0.02em;
+  }
+
   .char-card--compact .cc-preview {
       font-family: var(--font-ui);
       font-size: 0.65rem;

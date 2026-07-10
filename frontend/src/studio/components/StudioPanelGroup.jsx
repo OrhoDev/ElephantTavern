@@ -61,11 +61,13 @@ export default function StudioPanelGroup({
                     </div>
                 ) : null}
             </div>
-            {open ? (
-                <div className="et-studio-panel-group__body">
-                    {children}
-                </div>
-            ) : null}
+            <div
+                className="et-studio-panel-group__body"
+                hidden={!open}
+                aria-hidden={!open}
+            >
+                {children}
+            </div>
         </Tag>
     );
 }

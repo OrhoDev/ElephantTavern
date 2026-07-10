@@ -30,9 +30,18 @@ from engine.session_store import (
 )
 from engine.memory_store import (
     get_entity_id_by_name, get_entity_ids_by_names, get_active_attributes,
-    get_active_attributes_bulk, get_world_time, get_active_relations, get_entity_voice, get_entity_memos
+    get_active_attributes_bulk, get_world_time, get_active_relations, get_entity_voice,
+    get_location_parent_map,
+)
+from engine.location_context import (
+    build_session_snapshot_text,
+    collect_scene_character_locations,
 )
 
+from engine.relationship_context import (
+    format_edge_with_backstory,
+    resolve_relationship_backstory,
+)
 from engine.inventory import (
     ensure_state_inventory,
     format_carried_items_detail,
@@ -182,10 +191,9 @@ def _load_prompt_library():
 
 def _output_contract_narration() -> str:
     return """<output_contract>
-<narration>
-Scene results and NPC reactions per active protocol. Props match <active_entities> Inventory
-and Appearance — <history> does not override them.
-</narration>
+Write scene results and NPC reactions per active protocol as plain story prose.
+Props match <active_entities> Inventory and Appearance — <history> does not override them.
+Do not wrap output in XML tags.
 </output_contract>"""
 
 
@@ -200,9 +208,11 @@ def _use_dramatic_protocol(context: Optional[dict]) -> bool:
 
 
 def _protocol_key_for_turn(tier: str, context: Optional[dict]) -> str:
-    if tier == "tier3":
+    ctx = context or {}
+    dpr_mode = str(ctx.get("_dpr_mode") or "").strip().lower()
+    if dpr_mode == "social" or (not dpr_mode and tier == "tier3"):
         return "social"
-    if _use_dramatic_protocol(context):
+    if _use_dramatic_protocol(ctx):
         return "dramatic"
     return "combat"
 
@@ -409,6 +419,7 @@ def create_context(
         "memory_embeddings_enabled": False,
         "nce_active": [],
         "nce_muted_entries": {},
+        "combat_active": False,
     }
     from engine.memory_store import ensure_memory_event_id
 
@@ -431,6 +442,31 @@ def add_to_history(context, message):
     context["history"].append(message)
     if len(context["history"]) > context["max_his_size"]:
         context["history"].pop(0)
+
+
+def set_pending_turn(context, user_input: str, narration: str) -> None:
+    """Hold the latest turn until the player submits the next input (regen-safe)."""
+    user = str(user_input or "").strip()
+    narr = str(narration or "").strip()
+    if not user and not narr:
+        context.pop("_pending_turn", None)
+        return
+    context["_pending_turn"] = {"user_input": user, "narration": narr}
+
+
+def commit_pending_turn_to_history(context) -> bool:
+    """Commit a provisional turn when the player advances to the next input."""
+    pending = context.get("_pending_turn")
+    if not isinstance(pending, dict):
+        return False
+    user = str(pending.get("user_input") or "").strip()
+    narr = str(pending.get("narration") or "").strip()
+    if user:
+        add_to_history(context, user)
+    if narr:
+        add_to_history(context, narr)
+    context.pop("_pending_turn", None)
+    return bool(user or narr)
 
 def add_to_pinned(context, message):
     context["important"].append(message)
@@ -911,7 +947,8 @@ def _build_scene_social_map(context: dict) -> str:
             if not t:
                 continue
             if _character_present_in_scene(t, scene_chars):
-                bits.append(f"{t} ({rel})")
+                backstory = resolve_relationship_backstory(char, t)
+                bits.append(format_edge_with_backstory(t, str(rel or "").strip(), backstory))
 
         for enemy in char.get("enemies") or []:
             en = str(enemy or "").strip()
@@ -930,7 +967,11 @@ def _build_scene_social_map(context: dict) -> str:
                     bits.append(f"toward {pc_name}: enemy (player declared)")
             for target, rel in (pc.get("state") or {}).get("relationships", {}).items():
                 if _names_match_fuzzy(target, cname):
-                    bits.append(f"toward {pc_name}: {rel}")
+                    backstory = resolve_relationship_backstory(pc, cname)
+                    bits.append(
+                        "toward "
+                        + format_edge_with_backstory(pc_name, str(rel or "").strip(), backstory)
+                    )
 
         if bits:
             deduped = list(dict.fromkeys(bits))
@@ -1069,6 +1110,56 @@ def _build_decision_history_block(
     return f"<recent_history>\n{body}\n</recent_history>\n\n"
 
 
+def _witnessed_memory_lines_for_npc(
+    context: dict,
+    npc_name: str,
+    user_input: str,
+    *,
+    limit: int = 3,
+) -> str:
+    """Episodic hits this NPC personally witnessed (intent stage only)."""
+    if bool(context.get("memory_isolated")):
+        return ""
+    name = str(npc_name or "").strip()
+    if not name:
+        return ""
+    try:
+        from engine.memory_retrieval import retrieve_witnessed_episodic
+        from engine.memory_store import resolve_memory_event_id
+
+        session_id = resolve_memory_event_id(context)
+        if not session_id:
+            return ""
+        scene = str(context.get("scene") or "").strip()
+        query = str(user_input or "").strip()
+        if scene and query:
+            query = f"{query} {scene}"
+        elif scene:
+            query = scene
+        if not query:
+            return ""
+        sm_cfg = getattr(context.get("state_manager"), "config", None)
+        hits = retrieve_witnessed_episodic(
+            query,
+            session_id,
+            name,
+            limit=limit,
+            config=sm_cfg,
+        )
+    except Exception:
+        return ""
+
+    lines: list[str] = []
+    for row in hits:
+        content = str(row.get("content") or "").strip().replace("\n", " ")[:220]
+        if not content:
+            continue
+        lines.append(f"- Turn {row.get('turn_number', 0)}: {content}")
+    if not lines:
+        return ""
+    return "**Witnessed memory:**\n" + "\n".join(lines)
+
+
 def build_decision_prompt(context, user_input):
     npcs = []
     for c in context["characters"]:
@@ -1127,6 +1218,9 @@ def build_decision_prompt(context, user_input):
         )
         if voice_cues:
             lines.append(f"**Voice cues (planning):** {voice_cues}")
+        witnessed = _witnessed_memory_lines_for_npc(context, npc_name, user_input)
+        if witnessed:
+            lines.append(witnessed)
         npc_blocks.append("\n".join(lines))
 
     npc_text = "\n\n".join(npc_blocks)
@@ -1422,11 +1516,6 @@ def _build_deterministic_state_block(context) -> str:
                 if voice.get('avoids'): voice_str += f" Avoids: {voice.get('avoids')}."
                 attr_str += f"\n  - {voice_str}"
 
-        if get_entity_memos:
-            memos = get_entity_memos(eid)
-            for m in memos:
-                attr_str += f"\n  - Memo regarding {m.get('object_name')}: {m.get('memo')}"
-
         if attr_str:
             lines.append(f"{name}: {attr_str}")
 
@@ -1520,6 +1609,14 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     name_to_eid = get_entity_ids_by_names(char_names) if char_names else {}
     eid_list = list(name_to_eid.values())
     char_attrs_by_eid = get_active_attributes_bulk(eid_list) if eid_list else {}
+    char_locations = collect_scene_character_locations(active_sorted, name_to_eid, char_attrs_by_eid)
+    parent_map = {} if bool(context.get("memory_isolated")) else get_location_parent_map()
+    session_snapshot_text = build_session_snapshot_text(
+        context.get("scene", ""),
+        active_sorted,
+        char_locations,
+        parent_map,
+    )
     char_text = "\n\n".join(
         [
             _char_to_narrator_block(
@@ -1572,8 +1669,11 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             continue
         scene_npcs.append(c)
     active_npc_ids = _dialogue_bank_active_ids(scene_npcs, getattr(state, "characters", None))
-    inferred_state = "combat" if tier in {"tier1", "tier2"} else "downtime"
-    selected_tier = tier or _detect_tier(user_input, context)
+    dpr_mode = str(context.get("_dpr_mode") or "").strip().lower()
+    if not dpr_mode:
+        dpr_mode = "combat" if context.get("combat_active") or context.get("_combat_technique_turn") else "social"
+    inferred_state = "combat" if dpr_mode == "combat" else "downtime"
+    selected_tier = "tier2" if dpr_mode == "combat" else "tier3"
 
     _dialogue_economy = dict(te or {})
     _existing_dlg_cap = _dialogue_economy.get("dialogue_bank_max_chars")
@@ -1820,6 +1920,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     npc_names = [c["name"] for c in eligible if c.get("name")]
     npc_names.sort(key=str.lower)
     npc_string = ", ".join(npc_names) if npc_names else "None"
+    solo_scene = not eligible
     defeated_block = ""
     if defeated:
         dnames = ", ".join(str(c.get("name") or "?") for c in defeated)
@@ -1835,8 +1936,16 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         else ""
     )
     intent_follow_rule = (
-        "2. Execute <resolved_npc_actions> in <narration>: DO (blocking), BEAT (what to communicate and why — no quoted lines), AT (target). "
+        "2. Execute <resolved_npc_actions> in your narration: DO (blocking), BEAT (what to communicate and why — no quoted lines), AT (target). "
         "Follow BEAT for rhetorical intent; write the actual spoken lines yourself using <voice_reference>."
+    )
+    npc_dialogue_rule = (
+        "1. SOLO SCENE: no quoted dialogue; third-person narration only. Do not invent speaking NPCs.\n"
+        if solo_scene
+        else (
+            "1. NPC lines must respond to the player's actual words in <user_action>, <scene_social_map>, and each NPC's psychology/goals - not generic interchangeable banter. Enemies stay in character (hostile, guarded, or lethal as appropriate).\n"
+            "1b. When <voice_reference> is present, match each NPC's cadence and attitude from those samples — but write NEW lines for this turn; card examples are voice guides, not a teleprompter.\n"
+        )
     )
 
     resolved_block = f"""<resolved_npc_actions>\n{npc_decisions}\n</resolved_npc_actions>""" if npc_decisions else ""
@@ -1849,6 +1958,18 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
 
     world_name = getattr(state, "world_name", "") or ""
     user_cn = user_character_label_for_prompt(context)
+
+    solo_scene_block = ""
+    if solo_scene:
+        solo_scene_block = (
+            f"<solo_scene>\n"
+            f"NO NPCs are in the scene roster. You are the narrator only.\n"
+            f"- Write third-person prose only; do NOT use quotation marks for any speech.\n"
+            f"- Do NOT invent speaking NPCs or put words in {user_cn}'s mouth.\n"
+            f"- Advance via environment, memory, sensation, distant unquoted sounds, or consequences of the player's action.\n"
+            f"- If someone must appear, describe them without quoted dialogue until they are added to the roster.\n"
+            f"</solo_scene>\n\n"
+        )
 
     from engine.authoring import build_npc_voice_reference_block
 
@@ -1914,6 +2035,19 @@ user_character={user_cn}
             "1c. Vary physical blocking every turn — do NOT copy sighs, posture, sweater, drumstick, "
             "or counter-lean beats verbatim from <history>. Match voice from <voice_reference> with fresh stage business.\n"
         )
+    elif str(context.get("_dpr_mode") or "").strip().lower() != "combat":
+        prose_variety_rule = (
+            "1c. PROGRESSION: Do not repeat physical descriptions, room layouts, weather, or clothing from <history>. "
+            "Each turn needs fresh blocking or a new beat. NPCs speak at most two sentences unless interrupted.\n"
+        )
+
+    regen_directive = ""
+    regen_nonce = context.get("_regen_nonce")
+    if regen_nonce is not None and str(regen_nonce).strip():
+        regen_directive = (
+            f"0b. REGENERATION nonce={regen_nonce}: Produce a materially different narration — new blocking, "
+            "new sentence openings, different emphasis. Do not paraphrase a prior draft of this same turn.\n"
+        )
 
     deterministic_state = _build_deterministic_state_block(context)
     active_relations = _build_active_relations_block(context)
@@ -1967,8 +2101,7 @@ user_character={user_cn}
 {mechanics_block}
 </logic_constraints>
 {memory_block}{recall_block}{(f"<immediate_lore>{chr(10)}{immediate_lore_text}{chr(10)}</immediate_lore>{chr(10)}" if immediate_lore_text else "")}{starting_scenario_block}<session_snapshot>
-# CURRENT LOCATION
-{context['scene']}
+{session_snapshot_text}
 </session_snapshot>
 {atmosphere_block}{chrono_block}{global_inv_block}{carried_items_detail}
 {feedback_block}{pinned_text}
@@ -1985,18 +2118,16 @@ rp_style={rp_style}
 
 {voice_reference_block}{resolved_block}{ensemble_block}
 
-[DIRECTIVE: RESOLVE STATE]
+{solo_scene_block}[DIRECTIVE: RESOLVE STATE]
 ALLOWED TO ACT/SPEAK: {npc_string}
 FORBIDDEN TO ACT/SPEAK: {user_cn}
 
-{critical_directive}{opening_guidance_rule}1. NPC lines must respond to the player's actual words in <user_action>, <scene_social_map>, and each NPC's psychology/goals - not generic interchangeable banter. Enemies stay in character (hostile, guarded, or lethal as appropriate).
-1b. When <voice_reference> is present, match each NPC's cadence and attitude from those samples — but write NEW lines for this turn; card examples are voice guides, not a teleprompter.
-{prose_variety_rule}{intent_follow_rule}
+{critical_directive}{opening_guidance_rule}{regen_directive}{npc_dialogue_rule}{prose_variety_rule}{intent_follow_rule if (npc_decisions and not solo_scene) else ''}
 3. **Gear lock:** Use only props listed in each NPC's **Inventory** and **Appearance** (and innate techniques). Do not invent carried items; do not copy mistaken props from <history> if they contradict Inventory or Appearance.
-4. Follow <style_constraints> — physical evidence over abstract clichés (LAW_5 markup applies).
+4. Follow <style_constraints> — physical evidence over abstract clichés (LAW_5 prose rules apply).
 5. Style intent: {style_hint}
 6. {length_hint}
 {kinetic_directive}
-Start immediately with <narration>.
+Start immediately with story prose — no XML tags.
 </turn_frame>
 """

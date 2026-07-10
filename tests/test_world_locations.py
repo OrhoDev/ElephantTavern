@@ -1,0 +1,77 @@
+"""World location authoring + client exposure."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from api.init_runtime import sanitize_characters_for_client
+from engine.memory_store import (
+    create_entity,
+    ensure_schema,
+    get_location_parent_map,
+    set_attribute,
+)
+from engine.studio.world_authoring import (
+    load_locations,
+    normalize_locations_list,
+    save_locations,
+    sync_world_locations_to_db,
+)
+
+
+def test_normalize_locations_list_dedupes_names():
+    rows = normalize_locations_list([
+        {"name": "Kitchen", "parent": "Apartment"},
+        {"name": "kitchen", "parent": "Other"},
+    ])
+    assert len(rows) == 1
+    assert rows[0]["name"] == "Kitchen"
+
+
+def test_save_and_load_locations(tmp_path, monkeypatch):
+    world_id = "locworld"
+    world_dir = tmp_path / "worlds" / world_id
+    world_dir.mkdir(parents=True)
+    (world_dir / "config.json").write_text(json.dumps({"world_name": "Loc World"}), encoding="utf-8")
+
+    monkeypatch.setattr("engine.studio.world_authoring.WORLDS_DIR", tmp_path / "worlds")
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+
+    saved = save_locations(world_id, [
+        {"name": "Kitchen", "parent": "Jack and Kim's Apartment", "description": "Galley kitchen."},
+        {"name": "Living Room", "parent": "Jack and Kim's Apartment"},
+    ])
+    assert len(saved) == 2
+    loaded = load_locations(world_id)
+    assert loaded[0]["parent"] == "Jack and Kim's Apartment"
+    assert (world_dir / "locations.json").is_file()
+
+    parent_map = get_location_parent_map()
+    assert parent_map.get("kitchen") == "Jack and Kim's Apartment"
+
+
+def test_sanitize_characters_attaches_current_location(tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ensure_schema()
+    eid = create_entity("Kim Pine", "character")
+    set_attribute(eid, "location.current", "Living Room", "text", source="analyst")
+
+    out = sanitize_characters_for_client(
+        [{"name": "Kim Pine", "state": {}}],
+        "jjk",
+        memory_isolated=False,
+    )
+    assert out[0].get("current_location") == "Living Room"
+
+
+def test_sanitize_skips_location_when_memory_isolated():
+    out = sanitize_characters_for_client(
+        [{"name": "Kim Pine", "state": {}}],
+        "jjk",
+        memory_isolated=True,
+    )
+    assert "current_location" not in out[0]

@@ -1,9 +1,10 @@
-﻿import { useState } from 'react';
+﻿import { useState, useRef } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import { Icons } from '../../components/ui/Icons';
 import CustomSelect from '../../components/ui/CustomSelect';
 import StudioPanelGroup from './StudioPanelGroup';
 import { JsonToggleButton, JsonEditorPane } from './JsonPasteImport';
+import { useDebouncedEffect } from '../utils/useDebouncedEffect';
 import { loreSectionsFromJson, mergeLoreSectionRows, sanitizeLoreSections, jsonEditorValue, WORLD_JSON_EXAMPLES, validateLoreImport } from '../utils/_worldImport';
 
 const SECTION_PRESETS = [
@@ -46,11 +47,23 @@ function loreObjectFromSections(rows) {
     return obj;
 }
 
-export default function LoreSectionsEditor({ sections, onChange }) {
+export default function LoreSectionsEditor({
+    sections,
+    onChange,
+    onJsonPersist,
+    onJsonModeChange,
+}) {
     const [openIndex, setOpenIndex] = useState(null);
     const [jsonMode, setJsonMode] = useState(false);
     const [jsonText, setJsonText] = useState('');
     const [jsonErr, setJsonErr] = useState('');
+    const sectionsRef = useRef(sections);
+    sectionsRef.current = sections;
+
+    const setJsonModeTracked = (next) => {
+        setJsonMode(next);
+        onJsonModeChange?.(next);
+    };
 
     const update = (i, patch) => onChange(sections.map((row, j) => (j === i ? { ...row, ...patch } : row)));
 
@@ -70,17 +83,42 @@ export default function LoreSectionsEditor({ sections, onChange }) {
         setOpenIndex(next.length - 1);
     };
 
+    const applyJsonToForm = (parsed) => {
+        const incoming = sanitizeLoreSections(loreSectionsFromJson(parsed));
+        onChange(mergeLoreSectionRows(sectionsRef.current, incoming));
+    };
+
     const enterJsonMode = () => {
         setJsonText(jsonEditorValue(loreObjectFromSections(sections)));
         setJsonErr('');
-        setJsonMode(true);
+        setJsonModeTracked(true);
     };
 
     const exitJsonMode = () => {
-        if (!jsonText.trim()) {
-            setJsonMode(false);
-            return;
+        if (jsonText.trim()) {
+            try {
+                const parsed = JSON.parse(jsonText);
+                const err = validateLoreImport(parsed);
+                if (err) {
+                    setJsonErr(err);
+                } else if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                    applyJsonToForm(parsed);
+                    setJsonErr('');
+                }
+            } catch (e) {
+                setJsonErr(e?.message || 'Invalid JSON');
+            }
         }
+        setJsonModeTracked(false);
+    };
+
+    const toggleJson = () => {
+        if (jsonMode) exitJsonMode();
+        else enterJsonMode();
+    };
+
+    useDebouncedEffect(() => {
+        if (!jsonMode || !jsonText.trim()) return;
         try {
             const parsed = JSON.parse(jsonText);
             const err = validateLoreImport(parsed);
@@ -89,22 +127,22 @@ export default function LoreSectionsEditor({ sections, onChange }) {
                 return;
             }
             if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Object.keys(parsed).length) {
-                setJsonMode(false);
                 return;
             }
-            const incoming = sanitizeLoreSections(loreSectionsFromJson(parsed));
-            onChange(mergeLoreSectionRows(sections, incoming));
-            setJsonMode(false);
-            setJsonErr('');
+            if (typeof onJsonPersist === 'function') {
+                void (async () => {
+                    const persistErr = await onJsonPersist(parsed);
+                    if (typeof persistErr === 'string' && persistErr) setJsonErr(persistErr);
+                    else setJsonErr('');
+                })();
+            } else {
+                applyJsonToForm(parsed);
+                setJsonErr('');
+            }
         } catch (e) {
             setJsonErr(e?.message || 'Invalid JSON');
         }
-    };
-
-    const toggleJson = () => {
-        if (jsonMode) exitJsonMode();
-        else enterJsonMode();
-    };
+    }, [jsonMode, jsonText, onJsonPersist], 700);
 
     return (
         <StudioPanelGroup

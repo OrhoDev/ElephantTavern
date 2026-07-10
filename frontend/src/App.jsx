@@ -35,6 +35,7 @@ import { findCharacterByName } from './components/CharacterHoverTip';
 import SimpleModeApp from './simple/SimpleModeApp';
 
 import { API_BASE } from './utils/apiBase';
+import { buildQuickDeployOverrides, persistQuickDeployPrefs } from './utils/quickDeployWorld';
 import {
     CASUAL_SYSTEMS,
     DM_SYSTEMS,
@@ -208,8 +209,9 @@ export default function App() {
     const [isForgeMenuOpen, setIsForgeMenuOpen] = useState(false);
     const [studioCreationType, setStudioCreationType] = useState(null);
     const [studioOpenTarget, setStudioOpenTarget] = useState(null);
+    const [pendingWorldDeployId, setPendingWorldDeployId] = useState(null);
 
-    const [cachedCatalog, setCachedCatalog] = useState({ worlds: [], personas: [], resume: null });
+    const [cachedCatalog, setCachedCatalog] = useState({ worlds: [], personas: [], library_personas: [], resume: null });
     const [catalogHydrated, setCatalogHydrated] = useState(false);
 
     const onCatalogLoaded = useCallback((newCat) => {
@@ -1011,6 +1013,27 @@ export default function App() {
         setNavActiveView('STUDIO');
     }, []);
 
+    const playWorldFromStudio = useCallback(async (worldId) => {
+        setNavActiveView('HOME');
+        const wid = String(worldId || '').trim().toLowerCase();
+        const w = (cachedCatalog.worlds || []).find((x) => String(x.id || '').toLowerCase() === wid);
+        if (!w) {
+            notify('World not found on shelf.', 'error');
+            return;
+        }
+        const overrides = buildQuickDeployOverrides({
+            world: w,
+            catalog: cachedCatalog,
+            savedSessions,
+        });
+        if (!overrides) {
+            setPendingWorldDeployId(wid);
+            return;
+        }
+        persistQuickDeployPrefs(w, overrides);
+        await performInit(null, overrides);
+    }, [cachedCatalog, savedSessions, notify, performInit]);
+
     const toggleForgeMenu = (forced) => {
         if (typeof forced === 'boolean') {
             setIsForgeMenuOpen(forced);
@@ -1097,6 +1120,8 @@ export default function App() {
                 initialCatalog={cachedCatalog}
                 initialHydrated={catalogHydrated}
                 onCatalogLoaded={onCatalogLoaded}
+                pendingWorldDeployId={pendingWorldDeployId}
+                onPendingWorldDeployHandled={() => setPendingWorldDeployId(null)}
             />
         );
 
@@ -1120,6 +1145,7 @@ export default function App() {
                     savedSessions={savedSessions}
                     onLaunchInit={(overrides) => performInit(null, overrides)}
                     onCreatePersona={() => forgePick('persona')}
+                    onPlayWorld={playWorldFromStudio}
                 />
             ) : navActiveView === 'SETTINGS' ? (
                 <SettingsView
@@ -1217,6 +1243,7 @@ export default function App() {
                         savedSessions={savedSessions}
                         onLaunchInit={(overrides) => performInit(null, overrides)}
                         onCreatePersona={() => forgePick('persona')}
+                        onPlayWorld={playWorldFromStudio}
                     />
                 </div>
             ) : navActiveView === 'SETTINGS' ? (

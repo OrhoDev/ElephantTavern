@@ -1,0 +1,41 @@
+from engine.pipeline import _extract_narration_from_response, wrap_narration_prose
+
+
+def test_extract_narration_strips_trailing_stream_error():
+    raw = (
+        "<narration>\nKim stands in the kitchen.\n</narration>\n"
+        "[Stream Error: list index out of range]"
+    )
+    text, diag = _extract_narration_from_response(raw)
+    assert text == "Kim stands in the kitchen."
+    assert diag == {}
+
+
+def test_extract_narration_surfaces_rate_limit_error():
+    raw = "ERROR: Rate Limit. Resets in 46.83s."
+    text, diag = _extract_narration_from_response(raw)
+    assert "Rate Limit" in text
+    assert diag.get("error") == "provider_error"
+
+
+def test_extract_narration_plain_prose():
+    text, diag = _extract_narration_from_response("Kim stands in the kitchen.")
+    assert text == "Kim stands in the kitchen."
+    assert diag.get("source") == "plain_prose"
+
+
+def test_extract_narration_plain_prose_strips_auxiliary_tags():
+    raw = 'Jack nods.\n<music_mood>combat</music_mood>'
+    text, diag = _extract_narration_from_response(raw)
+    assert text == "Jack nods."
+    assert diag.get("source") == "plain_prose"
+
+
+def test_extract_narration_empty_response():
+    text, diag = _extract_narration_from_response("   ")
+    assert text == "(No narration block returned.)"
+    assert diag.get("error") == "empty_narration"
+
+
+def test_wrap_narration_prose():
+    assert wrap_narration_prose("Hello.") == "<narration>\nHello.\n</narration>"

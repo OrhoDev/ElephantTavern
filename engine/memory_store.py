@@ -309,6 +309,12 @@ def ensure_schema() -> None:
         except sqlite3.OperationalError:
             pass  # column likely exists already
 
+        try:
+            conn.execute("ALTER TABLE events ADD COLUMN witnesses_json TEXT DEFAULT '[]'")
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass  # column likely exists already
+
         _ensure_entities_name_unique(conn)
 
         _schema_ready = True
@@ -540,6 +546,30 @@ def get_entity_name(entity_id: int) -> Optional[str]:
         conn.close()
 
 
+def get_location_parent_map() -> Dict[str, str]:
+    """Child location name (lower) -> parent location display name from location entities."""
+    ensure_schema()
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            """
+            SELECT e.name AS child_name, a.value AS parent_name
+            FROM entities e
+            JOIN attributes a ON a.entity_id = e.id AND a.superseded_by IS NULL
+            WHERE e.type = 'location' AND a.key = 'location.parent'
+            """
+        ).fetchall()
+        out: Dict[str, str] = {}
+        for row in rows:
+            child = str(row["child_name"] or "").strip()
+            parent = str(row["parent_name"] or "").strip()
+            if child and parent:
+                out[child.lower()] = parent
+        return out
+    finally:
+        conn.close()
+
+
 def get_active_rules(scope: str, scope_id: int) -> List[Dict[str, Any]]:
     """Get all active rules for a given scope (world or character)."""
     ensure_schema()
@@ -634,23 +664,107 @@ def get_entity_memos(entity_id: int) -> List[Dict[str, Any]]:
     finally:
         conn.close()
 
-def log_event(session_id: int, turn_number: int, event_type: str, content: str, extractions: Optional[Dict] = None, injected_state: Optional[Dict] = None, is_milestone: bool = False):
+
+def get_relationship_memo_text(subject_name: str, object_name: str) -> Optional[str]:
+    subject = str(subject_name or "").strip()
+    obj = str(object_name or "").strip()
+    if not subject or not obj:
+        return None
+    sub_id = get_entity_id_by_name(subject)
+    obj_id = get_entity_id_by_name(obj)
+    if not sub_id or not obj_id:
+        return None
     ensure_schema()
+    conn = _connect()
+    try:
+        row = conn.execute(
+            "SELECT memo FROM relationship_memos WHERE subject_id = ? AND object_id = ?",
+            (sub_id, obj_id),
+        ).fetchone()
+        if not row:
+            return None
+        text = str(row["memo"] or "").strip()
+        return text or None
+    finally:
+        conn.close()
+
+
+def upsert_relationship_memo(
+    subject_name: str,
+    object_name: str,
+    memo: str,
+    session_id: Optional[int] = None,
+) -> None:
+    """Authoring/runtime: store prose backstory for a directed character pair."""
+    subject = str(subject_name or "").strip()
+    obj = str(object_name or "").strip()
+    text = str(memo or "").strip()
+    if not subject or not obj:
+        return
+    sub_id = create_entity(subject, "character")
+    obj_id = create_entity(obj, "character")
+    conn = _connect()
+    try:
+        if not text:
+            conn.execute(
+                "DELETE FROM relationship_memos WHERE subject_id = ? AND object_id = ?",
+                (sub_id, obj_id),
+            )
+            conn.commit()
+            return
+        now = int(datetime.now().timestamp())
+        conn.execute(
+            """
+            INSERT INTO relationship_memos (subject_id, object_id, memo, session_id, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(subject_id, object_id) DO UPDATE SET
+                memo = excluded.memo,
+                session_id = excluded.session_id,
+                created_at = excluded.created_at
+            """,
+            (sub_id, obj_id, text, session_id, now),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+def log_event(
+    session_id: int,
+    turn_number: int,
+    event_type: str,
+    content: str,
+    extractions: Optional[Dict] = None,
+    injected_state: Optional[Dict] = None,
+    is_milestone: bool = False,
+    witnesses: Optional[List[str]] = None,
+):
+    from engine.witness_utils import normalize_witness_names
+
+    ensure_schema()
+    witness_names = normalize_witness_names(witnesses)
+    witnesses_json = json.dumps(witness_names)
+    if event_type == "turn" and not witness_names:
+        logger.warning(
+            "log_event turn %s session %s logged with empty witnesses_json",
+            turn_number,
+            session_id,
+        )
     conn = _connect()
     try:
         ticks, _ = get_world_time()
         now = int(datetime.now().timestamp())
         cur = conn.execute(
             """INSERT INTO events 
-               (session_id, turn_number, world_clock, type, content, extractions_json, injected_state_json, is_milestone, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               (session_id, turn_number, world_clock, type, content, extractions_json, injected_state_json, is_milestone, witnesses_json, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 session_id, turn_number, ticks, event_type, content,
                 json.dumps(extractions) if extractions else None,
                 json.dumps(injected_state) if injected_state else None,
                 int(is_milestone),
-                now
-            )
+                witnesses_json,
+                now,
+            ),
         )
         event_id = cur.lastrowid
         

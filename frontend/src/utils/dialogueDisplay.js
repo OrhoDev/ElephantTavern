@@ -36,13 +36,18 @@ export function canonicalSpeakerName(speaker, characters = []) {
 /**
  * Hide repeat dialogue strip headers when the same character speaks again
  * with only narration between — keeps all text, removes duplicate chrome.
+ * In 1:1 scenes (soleNpcName), hide all NPC dialogue headers — the cast is obvious.
  */
-export function annotateDialogueHeaders(blocks, characters = []) {
+export function annotateDialogueHeaders(blocks, characters = [], { soleNpcName = '' } = {}) {
+    const soleKey = soleNpcName
+        ? resolveSpeakerKey(soleNpcName, characters) || String(soleNpcName).trim().toLowerCase()
+        : '';
     let lastDialogueKey = '';
     return (blocks || []).map((b) => {
         if (b.kind !== 'dialogue') return b;
         const key = resolveSpeakerKey(b.speaker, characters);
-        const hideDialogueHeader = Boolean(key && key === lastDialogueKey);
+        const hideForOneToOne = Boolean(soleKey && key && key === soleKey);
+        const hideDialogueHeader = hideForOneToOne || Boolean(key && key === lastDialogueKey);
         if (key) lastDialogueKey = key;
         const speaker = canonicalSpeakerName(b.speaker, characters) || b.speaker;
         return { ...b, speaker, hideDialogueHeader };

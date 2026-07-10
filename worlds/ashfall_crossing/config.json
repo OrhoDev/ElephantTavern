@@ -4,6 +4,9 @@
   "narrator_style": "Grounded, sensory prose. Ash taste, metal smell, cracked stone. Under threat: short clauses. In downtime: one concrete detail per beat. No purple magic clichés.",
   "mechanics": true,
   "lore": true,
+  "featured": true,
+  "demo_persona_id": "jordan_reed",
+  "default_scene": "Crossing Gate",
   "forbidden_words": [
     "the air shimmers",
     "a chill runs down",

@@ -43,7 +43,9 @@ Where conventional chat frontends dump everything into one large context window 
 For full guides on playing, configuring, and extending ElephantTavern:
 * **[User Guide](docs/USER_GUIDE.md)**: How to play, use commands, and understand the interface.
 * **[Authoring Guide](docs/AUTHORING_GUIDE.md)**: How to write character cards, worlds, and techniques.
-* **[Technical Guide](docs/TECHNICAL_GUIDE.md)**: Architecture details, LLM routing, the Analyst pipeline, and database schema.
+* **[Backend Architecture](docs/BACKEND_ARCHITECTURE.md)**: Full engine reference — turn pipeline, LLM routing, SQLite memory graph, retrieval lanes, combat math, API (no UI).
+* **[System Architecture](docs/SYSTEM_ARCHITECTURE.md)**: Extended reference including prompt injection detail and wiring status.
+* **[Technical Guide](docs/TECHNICAL_GUIDE.md)**: Shorter debugging map for the pipeline and analyst.
 * **[Audit Report](AUDIT_REPORT.md)**: Recent security and architecture audit details.
 
 ## Recent Audits

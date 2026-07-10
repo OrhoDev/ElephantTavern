@@ -3,6 +3,7 @@ import GhostButton from '../../components/ui/GhostButton';
 import { Icons } from '../../components/ui/Icons';
 import CustomSelect from '../../components/ui/CustomSelect';
 import { JsonToggleButton, JsonEditorPane } from './JsonPasteImport';
+import { useDebouncedEffect } from '../utils/useDebouncedEffect';
 import { normalizeCharacterSchemaRows, jsonEditorValue, WORLD_JSON_EXAMPLES } from '../utils/_worldImport';
 
 const SCHEMA_EXAMPLE_ROWS = [
@@ -10,7 +11,7 @@ const SCHEMA_EXAMPLE_ROWS = [
     { name: 'clan', type: 'text', values: [] },
 ];
 
-export default function SchemaEditor({ rows, onChange }) {
+export default function SchemaEditor({ rows, onChange, onJsonModeChange }) {
     const [jsonMode, setJsonMode] = useState(false);
     const [jsonText, setJsonText] = useState('');
     const [jsonErr, setJsonErr] = useState('');
@@ -22,23 +23,25 @@ export default function SchemaEditor({ rows, onChange }) {
 
     const toggleJson = () => {
         if (jsonMode) {
-            if (!jsonText.trim()) {
-                setJsonMode(false);
-                return;
-            }
-            try {
-                onChange(normalizeCharacterSchemaRows(JSON.parse(jsonText)));
-                setJsonMode(false);
-                setJsonErr('');
-            } catch (e) {
-                setJsonErr(e?.message || 'Invalid JSON');
-            }
+            setJsonMode(false);
+            onJsonModeChange?.(false);
             return;
         }
         setJsonText(jsonEditorValue(rows));
         setJsonErr('');
         setJsonMode(true);
+        onJsonModeChange?.(true);
     };
+
+    useDebouncedEffect(() => {
+        if (!jsonMode || !jsonText.trim()) return;
+        try {
+            onChange(normalizeCharacterSchemaRows(JSON.parse(jsonText)));
+            setJsonErr('');
+        } catch (e) {
+            setJsonErr(e?.message || 'Invalid JSON');
+        }
+    }, [jsonMode, jsonText, onChange], 700);
 
     return (
         <section className="et-studio-section">

@@ -1,0 +1,30 @@
+{
+  "format_version": 1,
+  "source_mtime": 1783681855.240281,
+  "entries": [
+    {
+      "id": "world:setting::ac02029845",
+      "title": "Setting",
+      "keys": [
+        "setting"
+      ],
+      "content": "General setting for poop.\n- Establish tone and constraints here.",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 200,
+      "group": "",
+      "source": "world:setting"
+    }
+  ],
+  "chunks": [
+    {
+      "chunk_id": "world:setting::ac02029845#0",
+      "parent_entry_id": "world:setting::ac02029845",
+      "text": "General setting for poop.\n- Establish tone and constraints here.",
+      "token_count": 16
+    }
+  ],
+  "adjacency": {
+    "world:setting::ac02029845": []
+  }
+}

@@ -212,7 +212,11 @@ export default function CharacterEditor({
             type: c.type || 'character',
             relationship_triples:
                 Array.isArray(c.relationship_triples) && c.relationship_triples.length
-                    ? c.relationship_triples.map((t) => ({ predicate: t.predicate || '', object: t.object || '' }))
+                    ? c.relationship_triples.map((t) => ({
+                        predicate: t.predicate || '',
+                        object: t.object || '',
+                        context: t.context || t.memo || '',
+                    }))
                     : triplesFromRels,
             import_source: c.import_source || c.imported_from || c.meta_import_source || '',
             import_review_recommended: c.import_review_recommended === true,
@@ -766,7 +770,10 @@ export default function CharacterEditor({
                     onAddSuggestion={(s) => {
                         setChar((c) => ({
                             ...c,
-                            relationship_triples: [...c.relationship_triples, { predicate: s.predicate, object: s.object }],
+                            relationship_triples: [
+                                ...c.relationship_triples,
+                                { predicate: s.predicate, object: s.object, context: '' },
+                            ],
                         }));
                         setRelSuggestions((prev) => prev.filter((x) => x !== s));
                     }}

@@ -12,6 +12,12 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from engine.inventory import item_prompt_blurb
 from engine.embedding import embed_text, probe_embedder
 from engine.memory_embedding import cosine_similarity
+from engine.relationship_context import relationship_bridge_suffix
+from engine.location_context import (
+    build_roster_location_map,
+    lookup_roster_location,
+    off_scene_location_clause,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +76,7 @@ class ReferencedEntityIndex:
         idx._index_characters(getattr(state, "characters", None) or {})
         idx._index_techniques(getattr(state, "techniques", None) or {})
         idx._index_items(getattr(state, "items_catalog", None) or {})
+        idx._index_structured_locations(getattr(state, "locations", None) or [])
         idx._index_locations(getattr(state, "world_rules", None) or {})
         return idx
 
@@ -152,6 +159,29 @@ class ReferencedEntityIndex:
                 if isinstance(tag, str):
                     names.append(tag)
             self._add(kind="item", entity_id=str(iid), names=names, blurb=_trim(blurb, 120))
+
+    def _index_structured_locations(self, locations: list) -> None:
+        for raw in locations or []:
+            if not isinstance(raw, dict):
+                continue
+            name = str(raw.get("name") or "").strip()
+            if not name:
+                continue
+            desc = str(raw.get("description") or "").strip()
+            parent = str(raw.get("parent") or "").strip()
+            if desc:
+                blurb = _trim(desc, 220)
+            elif parent:
+                blurb = _trim(f"{name} — part of {parent}", 220)
+            else:
+                blurb = name
+            loc_id = str(raw.get("id") or name).strip() or name
+            self._add(
+                kind="location",
+                entity_id=loc_id,
+                names=[name, loc_id],
+                blurb=blurb,
+            )
 
     def _index_locations(self, world_rules: dict) -> None:
         for key, value in (world_rules or {}).items():
@@ -274,17 +304,26 @@ def _in_active_scene(entry: dict, scene_chars: list) -> bool:
 
 
 def _relationship_bridge(target_name: str, scene_chars: list) -> str:
-    for char in scene_chars:
-        if not isinstance(char, dict):
-            continue
-        speaker = str(char.get("name") or "").strip() or "?"
-        for t, rel in (char.get("state") or {}).get("relationships", {}).items():
-            if _names_match_fuzzy(t, target_name):
-                return f" ({speaker}'s view: {rel})"
-    return ""
+    return relationship_bridge_suffix(target_name, scene_chars)
 
 
-def _lexical_match(scan: str, index: ReferencedEntityIndex, scene_chars: list) -> List[Dict[str, Any]]:
+def _off_scene_character_line(
+    ent: dict,
+    scene_chars: list,
+    roster_locations: Optional[Dict[str, str]] = None,
+) -> str:
+    name = ent["names"][0]
+    loc = lookup_roster_location(name, roster_locations or {})
+    line = f"{name} - {ent['blurb']}{off_scene_location_clause(loc)}"
+    return line + _relationship_bridge(name, scene_chars)
+
+
+def _lexical_match(
+    scan: str,
+    index: ReferencedEntityIndex,
+    scene_chars: list,
+    roster_locations: Optional[Dict[str, str]] = None,
+) -> List[Dict[str, Any]]:
     hits: List[Dict[str, Any]] = []
     seen: Set[str] = set()
     lower = scan.lower()
@@ -312,8 +351,7 @@ def _lexical_match(scan: str, index: ReferencedEntityIndex, scene_chars: list) -
         seen.add(key)
         line = ent["blurb"]
         if ent["kind"] == "character":
-            line = f"{ent['names'][0]} - {line} (not in scene; reference only)"
-            line += _relationship_bridge(ent["names"][0], scene_chars)
+            line = _off_scene_character_line(ent, scene_chars, roster_locations)
         hits.append(
             {
                 "kind": ent["kind"],
@@ -364,6 +402,7 @@ def _semantic_hits(
     existing_ids: Set[str],
     max_hits: int,
     config: Optional[dict],
+    roster_locations: Optional[Dict[str, str]] = None,
 ) -> List[Dict[str, Any]]:
     if len((scan or "").strip()) < MIN_SEMANTIC_SCAN_CHARS:
         return []
@@ -391,8 +430,7 @@ def _semantic_hits(
     for score, ent in ranked[:max_hits]:
         line = ent["blurb"]
         if ent["kind"] == "character":
-            line = f"{ent['names'][0]} - {line} (not in scene; reference only)"
-            line += _relationship_bridge(ent["names"][0], scene_chars)
+            line = _off_scene_character_line(ent, scene_chars, roster_locations)
         hits.append(
             {
                 "kind": ent["kind"],
@@ -449,6 +487,9 @@ def build_referenced_entities_block(context: dict, scan_buffer: str) -> Tuple[st
     max_chars = int(te.get("referenced_entities_max_chars") or 900)
 
     scene_chars = [c for c in (context.get("characters") or []) if isinstance(c, dict)]
+    roster_locations: Dict[str, str] = {}
+    if not bool(context.get("memory_isolated")):
+        roster_locations = build_roster_location_map(state)
     scene_techniques: Set[str] = set()
     for c in scene_chars:
         for t in c.get("base_techniques") or []:
@@ -456,7 +497,7 @@ def build_referenced_entities_block(context: dict, scan_buffer: str) -> Tuple[st
         for t in (c.get("state") or {}).get("unlocked_techniques") or []:
             scene_techniques.add(str(t))
 
-    lexical = _lexical_match(scan, index, scene_chars)
+    lexical = _lexical_match(scan, index, scene_chars, roster_locations)
     fts = _fts_technique_hits(state, scan, scene_techniques, top_k=3)
 
     merged: List[Dict[str, Any]] = []
@@ -480,7 +521,9 @@ def build_referenced_entities_block(context: dict, scan_buffer: str) -> Tuple[st
             semantic_skipped_reason = "embeddings_not_warmed"
             schedule_referenced_entity_embedding_warm(state)
         else:
-            semantic = _semantic_hits(index, scan, scene_chars, seen, SEMANTIC_MAX_HITS, embed_config)
+            semantic = _semantic_hits(
+                index, scan, scene_chars, seen, SEMANTIC_MAX_HITS, embed_config, roster_locations
+            )
             if semantic:
                 semantic_used = True
                 for h in semantic:

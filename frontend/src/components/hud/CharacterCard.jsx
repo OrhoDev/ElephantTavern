@@ -1,15 +1,13 @@
 import { useRef, useEffect, useState, useMemo } from 'react';
-import ItemHoverTip from './ItemHoverTip';
-import InteractiveItem from '../ui/InteractiveItem';
 import GhostButton from '../ui/GhostButton';
-import {
-    inventoryItemImageUrl,
-    inventoryItemInitial,
-    inventoryItemTooltip,
-    normalizeInventoryList,
-} from './inventoryUi';
+import { normalizeInventoryList } from './inventoryUi';
 import { resolvePortraitUrl } from '../../utils/portraitUrl';
 import { isPlayerCharacter } from '../../utils/userDisplayName';
+import {
+    InventoryGrid,
+    SegmentedMeter,
+    statsForDisplay,
+} from './characterSheetUi';
 
 import { API_BASE } from '../../utils/apiBase';
 
@@ -22,164 +20,14 @@ function compactPreviewLine(character) {
     return one.length > 80 ? `${one.slice(0, 77)}…` : one;
 }
 
-function SegmentedMeter({ label, current, max, color, segments = 10, statKey, onCommit, godMode, dense }) {
-    const safeMax = Math.max(1, Number(max || 1));
-    const now = Math.max(0, Math.min(safeMax, Number(current || 0)));
-    const [displayValue, setDisplayValue] = useState(now);
-    const [phantomValue, setPhantomValue] = useState(now);
-    const [editing, setEditing] = useState(false);
-    const [draft, setDraft] = useState(String(now));
-    const nSeg = dense ? 8 : segments;
-
-    useEffect(() => {
-        if (now < displayValue) {
-            const previous = displayValue;
-            setDisplayValue(now);
-            setPhantomValue(previous);
-            const timer = setTimeout(() => setPhantomValue(now), 500);
-            return () => clearTimeout(timer);
-        }
-        setDisplayValue(now);
-        setPhantomValue(now);
-    }, [now]);
-
-    useEffect(() => {
-        setDraft(String(displayValue));
-    }, [displayValue, editing]);
-
-    const submitDraft = () => {
-        const n = parseInt(draft, 10);
-        if (Number.isNaN(n) || !onCommit || !statKey) {
-            setEditing(false);
-            return;
-        }
-        onCommit(statKey, Math.max(0, Math.min(safeMax, n)));
-        setEditing(false);
-    };
-
-    return (
-        <div className={`seg-wrap ${dense ? 'seg-wrap--dense' : ''}`}>
-            <div className="seg-head">
-                <span className="seg-label">{label}</span>
-                {editing && godMode ? (
-                    <input
-                        className="seg-input"
-                        value={draft}
-                        onChange={(e) => setDraft(e.target.value)}
-                        onBlur={submitDraft}
-                        onKeyDown={(e) => {
-                            if (e.key === 'Enter') submitDraft();
-                            if (e.key === 'Escape') setEditing(false);
-                        }}
-                        autoFocus
-                        aria-label={`Edit ${label}`}
-                    />
-                ) : godMode && onCommit && statKey ? (
-                    <InteractiveItem
-                        className="seg-val seg-val--editable"
-                        onClick={() => setEditing(true)}
-                        title="Click to edit"
-                    >
-                        {displayValue}/{safeMax}
-                    </InteractiveItem>
-                ) : (
-                    <span className="seg-val" aria-label={`${label} ${displayValue} of ${safeMax}`}>
-                        {displayValue}/{safeMax}
-                    </span>
-                )}
-            </div>
-            <div className={`seg-track ${dense ? `seg-track--${nSeg}` : ''}`}>
-                {Array.from({ length: nSeg }).map((_, idx) => {
-                    const threshold = ((idx + 1) / nSeg) * safeMax;
-                    const filled = displayValue >= threshold;
-                    const phantom = !filled && phantomValue >= threshold;
-                    return (
-                        <span
-                            key={`${label}-${idx}`}
-                            className={`seg-cell ${filled ? 'is-on' : ''} ${phantom ? 'is-phantom' : ''}`}
-                            style={filled ? { backgroundColor: color } : undefined}
-                        />
-                    );
-                })}
-            </div>
-        </div>
-    );
-}
-
 function InventoryStrip({ items, maxVisible = 6 }) {
     if (!items?.length) return null;
-    const visible = items.slice(0, maxVisible);
-    const hidden = items.slice(maxVisible);
-    const extra = hidden.length;
     return (
         <div className="cc-inv-block">
             <span className="cc-inv-title">Items</span>
-            <div className="cc-inv-grid" role="list" aria-label="Inventory">
-                {visible.map((it) => {
-                    const q = Number(it?.qty || 1);
-                    const tip = inventoryItemTooltip(it);
-                    const key = it?.id || `${tip}-${q}`;
-                    const img = inventoryItemImageUrl(it);
-                    return (
-                        <ItemHoverTip
-                            key={key}
-                            item={it}
-                            ariaLabel={tip}
-                            className="cc-inv-slot"
-                        >
-                            <div className="cc-inv-slot-tile">
-                                {img ? (
-                                    <img
-                                        src={img}
-                                        alt=""
-                                        className="cc-inv-slot-img"
-                                        onError={(e) => {
-                                            e.currentTarget.style.display = 'none';
-                                        }}
-                                    />
-                                ) : (
-                                    <span className="cc-inv-slot-initial" aria-hidden>
-                                        {inventoryItemInitial(it)}
-                                    </span>
-                                )}
-                                {q > 1 ? (
-                                    <span className="cc-inv-slot-badge" aria-hidden>
-                                        {q}
-                                    </span>
-                                ) : null}
-                            </div>
-                        </ItemHoverTip>
-                    );
-                })}
-                {extra > 0 ? (
-                    <ItemHoverTip items={hidden} className="cc-inv-slot cc-inv-slot--more">
-                        <div className="cc-inv-slot-tile cc-inv-slot-tile--more">
-                            <span className="cc-inv-slot-initial" aria-hidden>
-                                +{extra}
-                            </span>
-                        </div>
-                    </ItemHoverTip>
-                ) : null}
-            </div>
+            <InventoryGrid items={items} maxVisible={maxVisible} emptyLabel="" />
         </div>
     );
-}
-
-function statsForDisplay(character, systemMath) {
-    const raw = character?.state?.stats;
-    const stats = raw && typeof raw === 'object' ? { ...raw } : {};
-    const math = systemMath && typeof systemMath === 'object' ? systemMath : {};
-    const hasVitals = Boolean(math.health_stat || math.energy_stat);
-    if (!hasVitals) return stats;
-    const maxHp = Number(stats.max_hp ?? math.base_max_health ?? 100);
-    const maxEnergy = Number(stats.max_energy ?? math.base_max_energy ?? 100);
-    return {
-        ...stats,
-        hp: stats.hp ?? maxHp,
-        max_hp: maxHp,
-        energy: stats.energy ?? maxEnergy,
-        max_energy: maxEnergy,
-    };
 }
 
 export default function CharacterCard({
@@ -198,8 +46,12 @@ export default function CharacterCard({
     showInventory = false,
     showEmptyInventory = false,
     showPreview = true,
+    showLocation = true,
+    sceneLocation = '',
     inventoryMaxVisible = 5,
     systemMath = null,
+    onSelect = null,
+    isSelected = false,
 }) {
     const stats = statsForDisplay(character, systemMath);
     const cooldowns = character.state?.cooldowns || {};
@@ -214,6 +66,13 @@ export default function CharacterCard({
     });
     const previewLine = useMemo(() => compactPreviewLine(character), [character]);
     const invList = useMemo(() => normalizeInventoryList(character), [character]);
+    const currentLocation = String(character?.current_location || '').trim();
+    const sceneLoc = String(sceneLocation || '').trim();
+    const showLocationLine = Boolean(
+        showLocation
+        && currentLocation
+        && (!isUser || (sceneLoc && currentLocation.toLowerCase() !== sceneLoc.toLowerCase())),
+    );
 
     const prevHpRef = useRef(stats.hp);
     const [damaged, setDamaged] = useState(false);
@@ -255,8 +114,30 @@ export default function CharacterCard({
 
     return (
         <div
-            className={`char-card asl ${damaged ? 'char-card-hit' : ''} ${isCompact ? 'char-card--compact' : ''}`}
+            className={`char-card asl ${damaged ? 'char-card-hit' : ''} ${isCompact ? 'char-card--compact' : ''}${onSelect ? ' char-card--selectable' : ''}${isSelected ? ' char-card--selected' : ''}`}
             style={isCompact ? undefined : { animationDelay: `${index * 0.06}s` }}
+            role={onSelect ? 'button' : undefined}
+            tabIndex={onSelect ? 0 : undefined}
+            onClick={
+                onSelect
+                    ? (e) => {
+                          if (e.target.closest('button, input, textarea, a, .seg-val--editable')) return;
+                          onSelect(character);
+                      }
+                    : undefined
+            }
+            onKeyDown={
+                onSelect
+                    ? (e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              onSelect(character);
+                          }
+                      }
+                    : undefined
+            }
+            aria-pressed={onSelect ? isSelected : undefined}
+            title={onSelect ? `View ${character.name}` : undefined}
         >
             <div className={`cc-name-row ${isCompact ? 'cc-name-row--compact' : ''}`}>
                 <div className={`cc-portrait ${damaged ? 'cc-portrait-hit' : ''} ${isCompact ? 'cc-portrait--compact' : ''}`}>
@@ -273,6 +154,11 @@ export default function CharacterCard({
                 </div>
                 <div className="cc-name-wrap">
                     <div className={`cc-name ${isCompact ? 'cc-name--compact' : ''}`}>{character.name}</div>
+                    {showLocationLine ? (
+                        <div className="cc-location" title={currentLocation}>
+                            {currentLocation}
+                        </div>
+                    ) : null}
                     {showPreview && previewLine ? (
                         <div className="cc-preview" title={previewLine}>
                             {previewLine}

@@ -21,9 +21,9 @@ def narration_length_hint(context) -> str:
     if pref not in {"brief", "normal", "vivid"}:
         pref = {"short": "brief", "medium": "normal", "long": "vivid"}.get(rl, "normal")
     return {
-        "brief": "Narration length: brief — at least 2–4 tight sentences in <narration>; still resolve the beat fully.",
-        "normal": "Narration length: standard — one full paragraph (roughly 4–8 sentences); complete the beat before closing </narration>.",
-        "vivid": "Narration length: vivid — a rich paragraph with sensory detail and emotional texture; still close </narration> promptly.",
+        "brief": "Narration length: brief — at least 2–4 tight sentences; still resolve the beat fully.",
+        "normal": "Narration length: standard — one full paragraph (roughly 4–8 sentences); complete the beat before stopping.",
+        "vivid": "Narration length: vivid — a rich paragraph with sensory detail and emotional texture; end promptly once the beat lands.",
     }.get(pref, "Narration length: standard — one full paragraph (roughly 4–8 sentences).")
 
 

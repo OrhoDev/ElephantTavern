@@ -30,7 +30,7 @@ export default function RelationshipList({
         lastCount.current = triples.length;
     }, [triples.length]);
 
-    const addRow = () => onChange([...triples, { predicate: '', object: '' }]);
+    const addRow = () => onChange([...triples, { predicate: '', object: '', context: '' }]);
     const update = (i, field, v) => {
         const next = triples.map((r, j) => (j === i ? { ...r, [field]: v } : r));
         onChange(next);
@@ -40,7 +40,12 @@ export default function RelationshipList({
     return (
         <section className="et-studio-section">
             <h3 className="et-studio-h3">Relationships</h3>
-            <p className="et-studio-muted et-studio-muted--tight">Subject: {subjectName || '-'}</p>
+            <p className="et-studio-muted et-studio-muted--tight">
+                Subject: {subjectName || '-'}
+            </p>
+            <p className="et-studio-muted et-rel-hint">
+                Role &amp; stance compile to play edges. Backstory is optional prose — injected in play only when both characters share a scene.
+            </p>
 
             {suggestionChips?.length ? (
                 <div className="et-studio-chips">
@@ -90,25 +95,45 @@ export default function RelationshipList({
                                     </GhostButton>
                                 )}
                             >
-                                <span className="et-row__subject-label">{subjectName || '…'}</span>
-                                <div className="et-row__relation-line">
-                                    <input
-                                        type="text"
-                                        className="et-studio-input et-studio-input--sm"
-                                        value={row.object}
-                                        onChange={(e) => update(i, 'object', e.target.value)}
-                                        list="studio-entity-names"
-                                        placeholder="Name"
-                                    />
-                                    <span className="et-row__relation-arrow" aria-hidden>→</span>
-                                    <input
-                                        type="text"
-                                        className="et-studio-input et-studio-input--sm"
-                                        value={row.predicate}
-                                        onChange={(e) => update(i, 'predicate', e.target.value)}
-                                        list="studio-predicates"
-                                        placeholder="e.g. friend"
-                                    />
+                                <div className="et-rel-row">
+                                    <div className="et-rel-row__main">
+                                        <span className="et-row__subject-label">{subjectName || '…'}</span>
+                                        <div className="et-row__relation-line">
+                                            <label className="et-rel-field">
+                                                <span className="et-rel-field__label">Toward</span>
+                                                <input
+                                                    type="text"
+                                                    className="et-studio-input et-studio-input--sm"
+                                                    value={row.object}
+                                                    onChange={(e) => update(i, 'object', e.target.value)}
+                                                    list="studio-entity-names"
+                                                    placeholder="Character name"
+                                                />
+                                            </label>
+                                            <span className="et-row__relation-arrow" aria-hidden>→</span>
+                                            <label className="et-rel-field et-rel-field--grow">
+                                                <span className="et-rel-field__label">Role &amp; stance</span>
+                                                <input
+                                                    type="text"
+                                                    className="et-studio-input et-studio-input--sm"
+                                                    value={row.predicate}
+                                                    onChange={(e) => update(i, 'predicate', e.target.value)}
+                                                    list="studio-predicates"
+                                                    placeholder="Bandmate (Sardonic solidarity)"
+                                                />
+                                            </label>
+                                        </div>
+                                    </div>
+                                    <label className="et-rel-backstory">
+                                        <span className="et-rel-field__label">Backstory (optional)</span>
+                                        <textarea
+                                            className="et-studio-input et-rel-backstory__input"
+                                            rows={2}
+                                            value={row.context || ''}
+                                            onChange={(e) => update(i, 'context', e.target.value)}
+                                            placeholder="Why they feel this way — e.g. Scott left for Toronto without telling her, and Kim masks hurt with sarcasm."
+                                        />
+                                    </label>
                                 </div>
                             </EtRow>
                         </EtRowItem>

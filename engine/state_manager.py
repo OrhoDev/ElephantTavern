@@ -95,6 +95,14 @@ class StateManager:
 
         # State Layer Bootstrap
         ensure_schema()
+        from engine.studio.world_authoring import load_locations, sync_world_locations_to_db
+
+        self.locations = load_locations(world_name)
+        if self.locations:
+            try:
+                sync_world_locations_to_db(self.locations)
+            except Exception as exc:
+                print(f"[state] location sync failed for '{world_name}': {exc}")
         if not get_entity_id_by_name(world_name):
             print(f"[state] Bootstrapping deterministic state for world '{world_name}'...")
             bootstrap_world_to_db(world_name, wr, self.characters)

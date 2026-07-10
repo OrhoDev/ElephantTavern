@@ -49,7 +49,7 @@ function isIntroPanel(panel, turn) {
     return false;
 }
 
-function toBlocks(turn, { userLabel = '', worldName = '', characters = [] } = {}) {
+function toBlocks(turn, { userLabel = '', worldName = '', characters = [], soleNpcName = '' } = {}) {
     const blocks = [];
     if (!turn) return blocks;
 
@@ -65,7 +65,10 @@ function toBlocks(turn, { userLabel = '', worldName = '', characters = [] } = {}
         for (const p of panels) {
             if (p.type === 'user_action') continue;
             if (p.type === 'dialogue') {
-                const speaker = sanitizeSpeakerName(p.speaker, characters);
+                let speaker = sanitizeSpeakerName(p.speaker, characters);
+                if (speaker && userLabel && speaker.toLowerCase() === userLabel.toLowerCase()) {
+                    speaker = '';
+                }
                 const text = isIntroPanel(p, turn) ? expandText(p.text, speaker) : p.text || '';
                 if (isIntroPanel(p, turn)) {
                     blocks.push({ kind: 'narration', text });
@@ -103,20 +106,21 @@ function toBlocks(turn, { userLabel = '', worldName = '', characters = [] } = {}
                 });
             }
             else if (p.type === 'narration' || p.type === 'explanation') {
-                const sub = parsedNarrationToPlayBlocks(p.text || '', { characters });
+                const sub = parsedNarrationToPlayBlocks(p.text || '', { characters, userCharacterName: userLabel });
                 if (sub.length) blocks.push(...sub);
                 else blocks.push({ kind: 'narration', text: p.text || '' });
             }
         }
-        return annotateDialogueHeaders(blocks, characters);
+        return annotateDialogueHeaders(blocks, characters, { soleNpcName });
     }
 
     if (turn.narration_text) {
-        for (const block of parsedNarrationToPlayBlocks(turn.narration_text, { characters })) {
+        for (const block of parsedNarrationToPlayBlocks(turn.narration_text, { characters, userCharacterName: userLabel })) {
             blocks.push(block);
         }
+        return annotateDialogueHeaders(blocks, characters, { soleNpcName });
     }
-    return annotateDialogueHeaders(blocks, characters);
+    return annotateDialogueHeaders(blocks, characters, { soleNpcName });
 }
 
 function Portrait({ speaker, portraitMap, portraitUrlForSpeaker }) {
@@ -268,11 +272,6 @@ export default function RegularTurn({
     timelineDisabled = false,
 }) {
     const userCharName = resolveUserDisplayName(userChar, characters, userCharLabel);
-    const blocks = useMemo(
-        () => toBlocks(turn, { userLabel: userCharName, worldName, characters }),
-        [turn, userCharName, worldName, characters],
-    );
-    const userInput = turn?.user_input || '';
     const isCharacterDm = isCharacterDmSession(chatMode, worldName);
     const isOmniscientWorldPlay =
         !isCharacterDm && String(worldName || '').trim().toLowerCase() !== 'standalone';
@@ -282,7 +281,12 @@ export default function RegularTurn({
         );
         if (roster.length !== 1) return '';
         return String(roster[0]?.name || '').trim();
-    }, [characters, userChar]);
+    }, [characters, userChar, personaId]);
+    const blocks = useMemo(
+        () => toBlocks(turn, { userLabel: userCharName, worldName, characters, soleNpcName }),
+        [turn, userCharName, worldName, characters, soleNpcName],
+    );
+    const userInput = turn?.user_input || '';
 
     const userPlayBody = useMemo(
         () => userBodyForPlay(userInput, userCharName),
@@ -494,9 +498,12 @@ export default function RegularTurn({
         const userNameRow = (label) => (
             <div className="rt-play-msg__head">
                 <div className="rt-play-msg__name">{label}</div>
-                {showBubbleActions ? (
-                    <MessageBubbleActions {...bubbleActionProps('user')} />
-                ) : null}
+                <div className="rt-play-msg__head-actions">
+                    {showBubbleActions ? (
+                        <MessageBubbleActions {...bubbleActionProps('user')} />
+                    ) : null}
+                    {timelineControls}
+                </div>
             </div>
         );
         const aiNameRow = (label) => (
@@ -778,7 +785,8 @@ export default function RegularTurn({
                         }
                         if (b.kind === 'dialogue') {
                             const ch = findCharacterByName(characters, b.speaker);
-                            const ident = isOmniscientWorldPlay ? (
+                            const showHeader = isOmniscientWorldPlay && b.speaker && !b.hideDialogueHeader;
+                            const ident = showHeader ? (
                                 <div className="rt-dialogue-strip-header">
                                     <Portrait
                                         speaker={b.speaker}

@@ -195,14 +195,17 @@ async def ask_stream(
             
         response = await asyncio.to_thread(_get_stream)
         
+        if response.status_code == 429:
+            reset_tokens = response.headers.get("x-ratelimit-reset-tokens", "unknown")
+            print(f"\n[GROQ] [WARN] RATE LIMIT REACHED. Reset in {reset_tokens}")
+            yield f"API Error: Rate Limit. Resets in {reset_tokens}."
+            return
+
         if response.status_code != 200:
             try: err = response.json()
             except Exception: err = response.text
             yield f"API Error: {err}"
             return
-            
-        def _iter_lines():
-            return response.iter_lines()
             
         from engine.llm_router import set_last_stream_usage
 
@@ -220,7 +223,11 @@ async def ask_stream(
                         if usage:
                             last_p = int(usage.get("prompt_tokens") or last_p)
                             last_c = int(usage.get("completion_tokens") or last_c)
-                        chunk = data["choices"][0]["delta"].get("content", "")
+                        choices = data.get("choices") or []
+                        if not choices:
+                            continue
+                        delta = choices[0].get("delta") or {}
+                        chunk = delta.get("content") or ""
                         if chunk:
                             yield chunk
                     except json.JSONDecodeError:

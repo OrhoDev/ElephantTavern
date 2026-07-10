@@ -33,15 +33,15 @@ describe('parseNarration', () => {
         expect(panels.some((p) => p.type === 'explanation')).toBe(true);
     });
 
-    it('maps parsed panels to play blocks', () => {
-        const blocks = parsedNarrationToPlayBlocks('Mira: "We move at dawn."');
-        expect(blocks).toEqual([
-            {
-                kind: 'dialogue',
-                speaker: 'Mira',
-                text: 'We move at dawn.',
-                framed: true,
-            },
-        ]);
+    it('does not attribute NPC dialogue to the player character', () => {
+        const raw =
+            'A gray-sashed officer eyes Jordan Reed with suspicion. "Can I help you, traveler?" they ask.';
+        const panels = parseNarration(raw, {
+            characters: [{ name: 'Jordan Reed' }],
+            userCharacterName: 'Jordan Reed',
+        });
+        const dialogue = panels.filter((p) => p.type === 'dialogue');
+        expect(dialogue.length).toBe(1);
+        expect(dialogue[0].speaker).toBeFalsy();
     });
 });
