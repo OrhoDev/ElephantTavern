@@ -7,8 +7,6 @@ import DeploymentPanel from './DeploymentPanel';
 import CustomSelect from '../components/ui/CustomSelect';
 import GhostButton from '../components/ui/GhostButton';
 import HomeCardButton from '../components/ui/HomeCardButton';
-import PrimaryButton from '../components/ui/PrimaryButton';
-import WelcomeStart from './WelcomeStart';
 import CharacterBrowseModal from './CharacterBrowseModal';
 import { joinList } from '../utils/inlineText';
 import { resolvePortraitUrl } from '../utils/portraitUrl';
@@ -235,8 +233,6 @@ function HomeScreen({
     setWorldName: _setWorldName,
     setRosterNonce: _setRosterNonce,
     isDemoMode,
-    degradedHealthMessage = null,
-    onDismissDegradedHealth = () => {},
     initError = '',
     onDismissInitError = () => {},
     loading,
@@ -251,11 +247,9 @@ function HomeScreen({
     onStudioForgeCharacter,
     onStudioForgePersona,
     onStudioImportCharacter,
-    onQuickStartComplete,
     initialCatalog,
     initialHydrated,
     onCatalogLoaded,
-    onConfigureKeys,
     pendingWorldDeployId = null,
     onPendingWorldDeployHandled,
 }) {
@@ -567,10 +561,6 @@ function HomeScreen({
         [sortedWorlds],
     );
 
-    const isLibraryEmpty = catalogHydrated && userWorlds.length === 0 && sortedPersonas.length === 0;
-    const showWelcomePanel =
-        catalogHydrated && recentChats.length === 0 && !resumeSnapshot && typeof onQuickStartComplete === 'function';
-
     const emptyWorldNew = (
         <EmptyGhostCard
             variant="world"
@@ -637,35 +627,6 @@ function HomeScreen({
     return (
         <div className="setup-wrap et-home-wrap">
             <div className="et-home-root">
-                {degradedHealthMessage ? (
-                    <div className="setup-health-banner" role="status">
-                        <span className="setup-health-banner__text">{degradedHealthMessage}</span>
-                        {onConfigureKeys && (
-                            <GhostButton
-                                type="button"
-                                className="setup-health-banner__configure"
-                                onClick={onConfigureKeys}
-                                style={{
-                                    marginLeft: '12px',
-                                    textDecoration: 'underline',
-                                    fontSize: '13px',
-                                    fontWeight: '500',
-                                    opacity: 0.9,
-                                }}
-                            >
-                                Configure keys
-                            </GhostButton>
-                        )}
-                        <GhostButton
-                            type="button"
-                            className="setup-health-banner__dismiss"
-                            onClick={onDismissDegradedHealth}
-                        >
-                            ×
-                        </GhostButton>
-                    </div>
-                ) : null}
-
                 {isDemoMode && (
                     <div className="setup-demo-banner">
                         API offline.
@@ -684,8 +645,21 @@ function HomeScreen({
                 ) : null}
 
                 {!catalogHydrated ? (
-                    <header className="et-home-deck et-home-deck--placeholder" aria-busy="true" aria-label="Loading library" />
-                ) : resumeSnapshot ? (
+                    <p className="et-home-loading" aria-busy="true">
+                        Loading library…
+                    </p>
+                ) : null}
+
+                {catalogHydrated && !resumeSnapshot ? (
+                    <header className="et-home-hero">
+                        <h1 className="et-home-hero__title">ElephantTavern</h1>
+                        <p className="et-home-hero__lead">
+                            Local AI roleplay with state that sticks.
+                        </p>
+                    </header>
+                ) : null}
+
+                {catalogHydrated && resumeSnapshot ? (
                     <section className="et-home-shelf" aria-labelledby="et-shelf-latest">
                         <div className="et-home-shelf__head">
                             <h2 id="et-shelf-latest" className="et-home-shelf__title">
@@ -730,46 +704,6 @@ function HomeScreen({
                             </HomeSessionCardShell>
                         </div>
                     </section>
-                ) : showWelcomePanel ? (
-                    <header
-                        className="et-home-deck et-home-deck--welcome"
-                        style={{
-                            background: 'none',
-                            border: 'none',
-                            minHeight: 'auto',
-                            maxHeight: 'none',
-                            height: 'auto',
-                            alignItems: 'center',
-                            textAlign: 'center',
-                            padding: '1.5rem 0 0.25rem 0',
-                        }}
-                    >
-                        <h1
-                            className="et-home-deck__title et-home-deck__title--sm"
-                            style={{
-                                margin: 0,
-                                fontSize: '2.25rem',
-                                fontWeight: 800,
-                                letterSpacing: '-0.025em',
-                                color: 'var(--foreground)',
-                            }}
-                        >
-                            Welcome to ElephantTavern
-                        </h1>
-                        <p className="et-home-deck__subtitle">Paste a SillyTavern card or pick a world — depth runs automatically.</p>
-                    </header>
-                ) : (
-                    <header className="et-home-deck" style={{ background: 'none', border: 'none', minHeight: 'auto', maxHeight: 'none', height: 'auto', alignItems: 'center', textAlign: 'center', padding: '1.5rem 0 0.5rem 0' }}>
-                        <h1 className="et-home-deck__title et-home-deck__title--sm" style={{ margin: 0, fontSize: '2.25rem', fontWeight: 800, letterSpacing: '-0.025em', color: 'var(--foreground)' }}>Welcome back</h1>
-                    </header>
-                )}
-
-                {showWelcomePanel ? (
-                    <WelcomeStart
-                        apiBase={apiBase}
-                        onImportComplete={onQuickStartComplete}
-                        loading={loading}
-                    />
                 ) : null}
 
                 {recentChats.length ? (
@@ -816,13 +750,12 @@ function HomeScreen({
                     </section>
                 ) : null}
 
-                <section className="et-home-shelf et-home-shelf--worlds" aria-labelledby="et-shelf-worlds">
+                {catalogHydrated ? (
+                <>
+                <section className="et-home-shelf et-home-shelf--worlds" aria-labelledby="et-shelf-worlds" data-et-tour="home-worlds">
                     <div className="et-home-shelf__head">
                         <h2 id="et-shelf-worlds" className="et-home-shelf__title">
                             Worlds
-                            {showWelcomePanel ? (
-                                <span className="et-home-shelf__badge">Advanced</span>
-                            ) : null}
                         </h2>
                         <GhostButton
                             type="button"
@@ -893,7 +826,11 @@ function HomeScreen({
                     </HomeShelfRail>
                 </section>
 
-                <section className="et-home-shelf" aria-labelledby="et-shelf-personas">
+                <section
+                    className="et-home-shelf"
+                    aria-labelledby="et-shelf-personas"
+                    data-et-tour="home-characters"
+                >
                     <div className="et-home-shelf__head">
                         <h2 id="et-shelf-personas" className="et-home-shelf__title">
                             Characters
@@ -976,6 +913,8 @@ function HomeScreen({
                         </HomeShelfRail>
                     )}
                 </section>
+                </>
+                ) : null}
             </div>
 
             {charSetupWorld ? (

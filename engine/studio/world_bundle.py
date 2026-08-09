@@ -13,9 +13,10 @@ from typing import Any, Dict, List, Optional
 from engine import character_storage as cs
 from engine.authoring import WORLDS_DIR
 from engine.library_ops import ITEMS_FILE, TECHNIQUES_FILE, _read_json, ensure_library
+from engine.paths import data_root
 from engine.studio.world_authoring import load_config, world_exists
 
-TRACKS_META_FILE = Path(__file__).resolve().parent.parent.parent / "library" / "tracks" / "metadata.json"
+TRACKS_META_FILE = data_root() / "library" / "tracks" / "metadata.json"
 ETW_VERSION = 1
 
 

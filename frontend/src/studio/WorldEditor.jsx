@@ -79,7 +79,6 @@ export default function WorldEditor({
     onSchemaSaved,
     focusTechniquesToken = 0,
     focusTracksToken = 0,
-    onPlayWorld,
 }) {
     const { confirm: modalConfirm } = useNotifications();
     const base = apiBase.replace(/\/$/, '');
@@ -962,6 +961,28 @@ export default function WorldEditor({
             setSaveState('');
             return;
         }
+
+        const missing = [];
+        const loreOn = draft.lore ?? lore;
+        const sections = draft.loreSections ?? loreSections;
+        if (!loreOn) missing.push('lore');
+        if (loreOn && !hasNceIndex && !(Array.isArray(sections) && sections.length)) {
+            missing.push('lore sections (for NCE)');
+        }
+        if (!inWorldChars.length) missing.push('cast (at least one character)');
+        if (missing.length) {
+            const okIncomplete = await modalConfirm({
+                title: 'World not ready to play',
+                message: `Missing: ${missing.join('; ')}. Save anyway, or cancel and finish those pieces first.`,
+                confirmText: 'Save anyway',
+                cancelText: 'Cancel',
+            });
+            if (!okIncomplete) {
+                setSaveState('');
+                return;
+            }
+        }
+
         const ok = await persistWorldForm({ silent: false, draft });
         if (ok) {
             if (draft.loreSections) setLoreSections(draft.loreSections);
@@ -1274,11 +1295,6 @@ export default function WorldEditor({
         const found = (allCharacters || []).find((c) => c.char_id === cid);
         return found || { char_id: cid, name: cid };
     });
-    const hasLibraryPersonas = (allCharacters || []).some(
-        (c) => String(c.type || '').toLowerCase() === 'persona',
-    );
-    const playerReady = inWorldChars.length > 0 || hasLibraryPersonas;
-    const canPlayWorld = inWorldChars.length > 0;
     const lintFixCodes = new Set(['technique_not_allowed', 'item_not_allowed', 'missing_technique', 'missing_item']);
     const lintFixLabel = (issue) => {
         if (issue.code === 'missing_technique' || issue.code === 'missing_item') {
@@ -1979,9 +1995,17 @@ export default function WorldEditor({
                         {lintIssues.filter((i) => i.severity === 'error').length}
                         {' '}
                         integrity issue(s)
-                        {lintIssues
-                            .filter((i) => lintFixCodes.has(i.code))
-                            .slice(0, 8)
+                        {Array.from(
+                            new Map(
+                                lintIssues
+                                    .filter((i) => lintFixCodes.has(i.code))
+                                    .map((issue) => [
+                                        `${issue.code}:${issue.technique_id || issue.item_id || ''}`,
+                                        issue,
+                                    ]),
+                            ).values(),
+                        )
+                            .slice(0, 6)
                             .map((issue, idx) => (
                                 <GhostButton
                                     key={`${issue.code}-${issue.technique_id || issue.item_id}-${idx}`}
@@ -1993,44 +2017,6 @@ export default function WorldEditor({
                                 </GhostButton>
                             ))}
                     </StudioBanner>
-                ) : null}
-                {!isNewWorld && worldId ? (
-                    <div className="et-studio-ready-strip">
-                        <div className="et-studio-ready-strip__head">
-                            <strong>Ready to play?</strong>
-                            {typeof onPlayWorld === 'function' ? (
-                                <PrimaryButton
-                                    type="button"
-                                    className="et-studio-btn et-studio-btn--primary et-studio-ready-strip__play"
-                                    disabled={!canPlayWorld}
-                                    onClick={() => onPlayWorld(worldId)}
-                                >
-                                    Play this world
-                                </PrimaryButton>
-                            ) : null}
-                        </div>
-                        <ul className="et-studio-ready-strip__list">
-                            <li className={lore ? 'is-ok' : ''}>{lore ? '✓' : '○'} Lore layer on</li>
-                            <li className={!lore || hasNceIndex ? (lore && !hasNceIndex ? '' : 'is-ok') : ''}>
-                                {lore ? (hasNceIndex ? '✓' : '○') : '—'}
-                                {' '}
-                                NCE index
-                                {lore && !hasNceIndex ? ' (add lore sections to build)' : ''}
-                            </li>
-                            <li className={inWorldChars.length ? 'is-ok' : ''}>
-                                {inWorldChars.length ? '✓' : '○'}
-                                {' '}
-                                Cast linked (
-                                {inWorldChars.length}
-                                )
-                            </li>
-                            <li className={playerReady ? 'is-ok' : ''}>
-                                {playerReady ? '✓' : '○'}
-                                {' '}
-                                Persona or cast PC available
-                            </li>
-                        </ul>
-                    </div>
                 ) : null}
                 {jsonMode && !isNewWorld ? (
                     <div className="et-studio-json-editor">

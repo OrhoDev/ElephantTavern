@@ -8,8 +8,10 @@ import sys
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.append(str(_PROJECT_ROOT / "engine"))
 
+from engine.paths import ensure_data_layout
 from engine.keys import load_keys
 
+ensure_data_layout()
 load_keys()
 
 from api.app import create_app

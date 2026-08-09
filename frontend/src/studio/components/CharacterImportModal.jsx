@@ -155,7 +155,7 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
                         ×
                     </GhostButton>
                 </div>
-                <label className="et-studio-import-world">
+                <div className="et-studio-import-world">
                     <span className="et-studio-import-lbl">Target world</span>
                     <CustomSelect
                         value={worldId}
@@ -165,7 +165,7 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
                         sortOptions
                         searchPlaceholder="Search worlds…"
                     />
-                </label>
+                </div>
                 <div className="et-studio-import-tabs">
                     <GhostButton type="button" className={`et-studio-import-tab ${tab === 'card' ? 'active' : ''}`} onClick={() => setTab('card')}>
                         Upload card

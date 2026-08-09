@@ -11,9 +11,10 @@ from fastapi.responses import FileResponse
 from api.validators import default_world_slug as _default_world_slug
 from api.validators import validate_world_slug as _validate_world_slug
 from engine import authoring as world_authoring
+from engine.paths import data_root
 from engine.state_manager import StateManager
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_PROJECT_ROOT = data_root()
 
 router = APIRouter(tags=["catalog"])
 

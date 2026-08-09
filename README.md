@@ -10,6 +10,8 @@ Where conventional chat frontends dump everything into one context window and ho
 
 **Prerequisites:** Python 3.10+, Node.js 18+, and at least one of: a Groq/OpenAI/Anthropic/Gemini key, or a local [Ollama](https://ollama.com) instance.
 
+**Prefer an installer?** Windows and macOS self-contained builds are documented in [docs/INSTALLER.md](docs/INSTALLER.md). Local Windows: `dist/installer/ElephantTavern-Setup-x64.exe`. macOS DMGs are produced by GitHub Actions (`Release desktop`). Dev workflow below remains the primary path for contributors.
+
 ```bash
 # 1. Clone
 git clone https://github.com/OrhoDev/OrhoRPEngine.git
@@ -54,6 +56,7 @@ Open **http://localhost:5173**. API listens on **http://127.0.0.1:8000**.
 **Players and authors**
 
 * [User Guide](docs/USER_GUIDE.md) — play, deploy, slash commands, continuation, timeline
+* [Installer (Windows / macOS)](docs/INSTALLER.md) — self-contained desktop builds
 * [Create World Guide](docs/CREATE_WORLD_GUIDE.md) — first world walkthrough
 * [Data Authoring Guide](docs/DATA_GUIDE.md) — fields, locations, scenarios, relationships
 * [Perfect World Exemplar](docs/PERFECT_WORLD_GUIDE.md) — Ashfall Crossing fully wired

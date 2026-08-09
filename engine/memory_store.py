@@ -14,7 +14,9 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-ROOT = Path(__file__).resolve().parent.parent
+from engine.paths import data_root
+
+ROOT = data_root()
 DB_PATH = ROOT / "saves" / "engine.db"
 
 _schema_ready = False

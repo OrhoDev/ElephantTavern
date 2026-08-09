@@ -29,7 +29,7 @@ export default function WorldFields({ schemaDefs, values, onChange }) {
                 if (t === 'enum') {
                     const opts = Array.isArray(def.values) ? def.values : [];
                     return (
-                        <label key={n} className="et-studio-field">
+                        <div key={n} className="et-studio-field">
                             <span className="et-studio-field__l">{n}</span>
                             <CustomSelect
                                 value={String(val)}
@@ -39,7 +39,7 @@ export default function WorldFields({ schemaDefs, values, onChange }) {
                                     ...opts.map((o) => ({ label: o, value: o })),
                                 ]}
                             />
-                        </label>
+                        </div>
                     );
                 }
                 if (t === 'list') {

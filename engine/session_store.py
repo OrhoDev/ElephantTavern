@@ -14,7 +14,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-ROOT = Path(__file__).resolve().parent.parent
+from engine.paths import data_root
+
+ROOT = data_root()
 DB_PATH = ROOT / "saves" / "engine.db"
 LEGACY_JSON_DIR = ROOT / "saves"
 

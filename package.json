@@ -7,7 +7,11 @@
     "api": "uvicorn api._app_main:app --port 8000 --reload",
     "ui": "npm run dev --prefix frontend",
     "start": "concurrently \"npm run api\" \"npm run ui\"",
-    "setup": "npm install && npm install --prefix frontend"
+    "setup": "npm install && npm install --prefix frontend",
+    "desktop": "python desktop/run_desktop.py",
+    "desktop:build:win": "python desktop/build_desktop.py --platform win",
+    "desktop:build:mac": "python desktop/build_desktop.py --platform mac",
+    "desktop:installer:win": "python desktop/build_desktop.py --platform win --installer-only"
   },
   "repository": {
     "type": "git",

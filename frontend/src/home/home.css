@@ -44,6 +44,35 @@
       opacity: 0.75;
   }
 
+  .et-home-loading {
+      margin: 0.75rem 0 1rem;
+      font-size: 0.9rem;
+      color: var(--muted, #999);
+  }
+
+  .et-home-hero {
+      margin: 0.35rem 0 1rem;
+      padding: 0.15rem 0 0.25rem;
+      text-align: left;
+  }
+
+  .et-home-hero__title {
+      margin: 0;
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--foreground, var(--text));
+      line-height: 1.2;
+  }
+
+  .et-home-hero__lead {
+      margin: 0.3rem 0 0;
+      font-size: 0.88rem;
+      line-height: 1.4;
+      color: var(--muted, #999);
+      max-width: 36rem;
+  }
+
   .et-home-deck__subtitle {
       margin: 0.35rem 0 0;
       font-size: 0.95rem;
@@ -89,6 +118,97 @@
       margin: 0.5rem auto 0;
       max-width: 36rem;
       font-size: 0.85rem;
+      color: var(--muted);
+      line-height: 1.45;
+  }
+
+  /* Guided first-run: one column, no card grid */
+  .et-guided {
+      max-width: 28rem;
+      margin: 2rem auto 2.5rem;
+      padding: 0 1rem;
+      text-align: center;
+  }
+
+  .et-guided__title {
+      margin: 0;
+      font-size: clamp(2rem, 5vw, 2.75rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: var(--foreground);
+      line-height: 1.15;
+  }
+
+  .et-guided__title--sm {
+      font-size: clamp(1.45rem, 3.5vw, 1.85rem);
+  }
+
+  .et-guided__lead {
+      margin: 0.85rem auto 0;
+      max-width: 24rem;
+      font-size: 0.98rem;
+      line-height: 1.5;
+      color: var(--muted);
+  }
+
+  .et-guided__actions {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.65rem;
+      margin-top: 1.5rem;
+  }
+
+  .et-guided__primary {
+      width: 100%;
+  }
+
+  .et-guided__secondary {
+      margin-top: 0.25rem;
+      font-size: 0.9rem;
+      color: var(--muted);
+  }
+
+  .et-guided__back {
+      margin-top: 1.25rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+  }
+
+  .et-guided__error {
+      margin: 0.75rem 0 0;
+      color: var(--danger, #e07070);
+      font-size: 0.9rem;
+  }
+
+  .et-guided__textarea {
+      width: 100%;
+      margin-top: 1rem;
+      padding: 0.75rem 0.85rem;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--foreground);
+      font: inherit;
+      resize: vertical;
+      min-height: 6rem;
+  }
+
+  .et-guided__preview {
+      margin-top: 1.25rem;
+      text-align: left;
+  }
+
+  .et-guided__preview-name {
+      margin: 0 0 0.75rem;
+      font-size: 1.1rem;
+      font-weight: 700;
+      text-align: center;
+  }
+
+  .et-guided__preview-body {
+      margin: 0 0 1rem;
+      font-size: 0.9rem;
       color: var(--muted);
       line-height: 1.45;
   }

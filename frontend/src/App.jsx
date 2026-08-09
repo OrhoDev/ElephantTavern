@@ -24,6 +24,14 @@ import {
     persistSmartBgmAutoplay,
 } from './utils/playPreferences';
 import GlobalNavbar from './components/nav/GlobalNavbar';
+import ProductTour from './onboarding/ProductTour';
+import {
+    MODELS_GUIDE_STEPS,
+    STUDIO_GUIDE_STEPS,
+    TOUR_STEPS,
+    clearTourDone,
+    isTourDone,
+} from './onboarding/tourSteps';
 import { ChatGateView, SettingsView } from './views/NavViews';
 import Studio from './studio/Studio';
 import GhostButton from './components/ui/GhostButton';
@@ -56,12 +64,12 @@ function AppContent() {
         userChar, setUserChar,
         userCharLabel, setUserCharLabel,
         personaId, setPersonaId,
-        npcList, setNpcList,
+        npcList,
         startChapter,
         sessionLabel, setSessionLabel,
         rosterNonce, setRosterNonce,
-        setupScene, setSetupScene,
-        playMode, setPlayMode,
+        setupScene,
+        playMode,
         tokenEconomyPreset, setTokenEconomyPreset,
         useInventory, setUseInventory,
         playProfile, setPlayProfile,
@@ -100,7 +108,7 @@ function AppContent() {
         playTurnStatusLines,
         chronoState, setChronoState,
         sessionPrefs, setSessionPrefs,
-        globalInventory,
+        globalInventory: _globalInventory,
         sessionId,
         chatMode,
         targetCharacterId,
@@ -124,7 +132,7 @@ function AppContent() {
         renameSession: _hookRenameSession,
         deleteSession,
         exportSession,
-        syncProgression,
+        syncProgression: _syncProgression,
         rewindToTurn: _hookRewindToTurn,
         deleteTurn: _hookDeleteTurn,
         branchFromTurn: _hookBranchFromTurn,
@@ -149,7 +157,7 @@ function AppContent() {
         serverUnreachable,
         bootstrapDone,
         loadHealth,
-        apiStatus,
+        apiStatus: _apiStatus,
         setApiStatus,
     } = useBootstrap();
     const navigate = useNavigate();
@@ -163,9 +171,9 @@ function AppContent() {
         }
     }, [userChar, characters, userCharLabel, setUserCharLabel]);
 
-    const [degradedHealthDismissed, setDegradedHealthDismissed] = useState(false);
     const [navActiveView, setNavActiveView] = useState('HOME');
-    const [settingsTab, setSettingsTab] = useState('advanced');
+    /** @type {[{ steps: object[], persist: boolean } | null, function]} */
+    const [tourPack, setTourPack] = useState(null);
     const [isForgeMenuOpen, setIsForgeMenuOpen] = useState(false);
     const [studioCreationType, setStudioCreationType] = useState(null);
     const [studioOpenTarget, setStudioOpenTarget] = useState(null);
@@ -178,6 +186,12 @@ function AppContent() {
         setCachedCatalog(newCat);
         setCatalogHydrated(true);
     }, []);
+
+    useEffect(() => {
+        if (!catalogHydrated || isTourDone() || tourPack) return;
+        setTourPack({ steps: TOUR_STEPS, persist: true });
+    }, [catalogHydrated, tourPack]);
+
     const [studioCharacters, setStudioCharacters] = useState([]);
     const [studioWorlds, setStudioWorlds] = useState([]);
 
@@ -608,47 +622,6 @@ function AppContent() {
         setRightWingOpen(true);
     };
 
-    const handleFirstRunImportComplete = async (payload) => {
-        const { world, char_id, character, player_name: playerName } = payload;
-        const playerLabel = String(playerName || '').trim();
-        if (!playerLabel) return;
-        const scn = (character?.scenario && String(character.scenario).trim()) || 'Open scene';
-        const sourceWorld = String(world || 'imported').trim().toLowerCase();
-        const targetKey = String(char_id || character?.name || 'character').trim().toLowerCase();
-        setWorldName(sourceWorld);
-        setUserChar('you');
-        setSetupScene(scn);
-        setNpcList([]);
-        setPlayMode('api');
-        setRosterNonce((n) => n + 1);
-        await _hookPerformInit(null, {
-            world: sourceWorld,
-            user_character: 'you',
-            user_character_label: playerLabel,
-            scene: scn,
-            characters: [],
-            chat_mode: 'character_dm',
-            target_character_id: targetKey,
-            target_world_id: sourceWorld,
-            skipRosterCheck: true,
-            play_profile: PROFILE_CASUAL,
-            systems: { ...DM_SYSTEMS },
-        }, {
-            worldName: sourceWorld,
-            userChar: 'you',
-            setupScene: scn,
-            npcList: [],
-            playMode: 'api',
-            sessionLabel,
-            tokenEconomyPreset,
-            useInventory,
-            sessionSystems: { ...DM_SYSTEMS },
-            roster,
-            playProfile: PROFILE_CASUAL,
-            ..._uiSettersForInit,
-        });
-    };
-
     const submitTurn = useCallback(async (e) => {
         await _hookSubmitTurn(e, {
             smartBgm,
@@ -772,12 +745,6 @@ function AppContent() {
             newSimulation();
         }
     };
-
-    useEffect(() => {
-        if (health?.status !== 'degraded') {
-            setDegradedHealthDismissed(false);
-        }
-    }, [health?.status]);
 
     const showGlobalNav = bootstrapDone && !serverUnreachable;
     const hasResumableChat = savedSessions.some((s) => Boolean(s?.session_id));
@@ -927,6 +894,35 @@ function AppContent() {
         }
     };
 
+    const startProductTour = () => {
+        clearTourDone();
+        setTourPack({ steps: TOUR_STEPS, persist: true });
+        void navigateView('HOME');
+    };
+
+    const startStudioGuide = () => {
+        setTourPack({ steps: STUDIO_GUIDE_STEPS, persist: false });
+        void navigateView('STUDIO');
+    };
+
+    const startModelsGuide = () => {
+        setTourPack({ steps: MODELS_GUIDE_STEPS, persist: false });
+        void navigateView('SETTINGS');
+    };
+
+    const endTour = () => {
+        setTourPack(null);
+    };
+
+    const screenHelp =
+        navActiveView === 'STUDIO'
+            ? { onHelp: startStudioGuide, helpLabel: 'Studio guide' }
+            : navActiveView === 'SETTINGS'
+              ? { onHelp: startModelsGuide, helpLabel: 'Models guide' }
+              : navActiveView === 'HOME'
+                ? { onHelp: startProductTour, helpLabel: 'App tour' }
+                : { onHelp: null, helpLabel: 'Help' };
+
     const forgePick = (creationType) => {
         setIsForgeMenuOpen(false);
         setStudioOpenTarget(null);
@@ -1021,16 +1017,6 @@ function AppContent() {
                 setWorldName={setWorldName}
                 setRosterNonce={setRosterNonce}
                 isDemoMode={isDemoMode}
-                degradedHealthMessage={
-                    (health?.status === 'degraded' || health?.status === 'no_backend') && !degradedHealthDismissed
-                        ? health.message
-                        : null
-                }
-                onDismissDegradedHealth={() => setDegradedHealthDismissed(true)}
-                onConfigureKeys={() => {
-                    setSettingsTab('models');
-                    navigateView('SETTINGS');
-                }}
                 initError={initError}
                 onDismissInitError={() => setInitError('')}
                 loading={loading}
@@ -1051,7 +1037,6 @@ function AppContent() {
                 onStudioImportCharacter={(worldId) =>
                     openStudioFromHome({ type: 'import_character', worldId })
                 }
-                onQuickStartComplete={handleFirstRunImportComplete}
                 initialCatalog={cachedCatalog}
                 initialHydrated={catalogHydrated}
                 onCatalogLoaded={onCatalogLoaded}
@@ -1062,7 +1047,13 @@ function AppContent() {
 
         const setupBody =
             navActiveView === 'CHAT' ? (
-                <ChatGateView onGoHome={() => navigateView('HOME')} />
+                loading || hasResumableChat ? (
+                    <div className="et-bootstrap-loading" aria-busy="true">
+                        Opening chat…
+                    </div>
+                ) : (
+                    <ChatGateView onGoHome={() => navigateView('HOME')} />
+                )
             ) : navActiveView === 'STUDIO' ? (
                 <Studio
                     apiBase={API_BASE}
@@ -1087,20 +1078,6 @@ function AppContent() {
                     apiBase={API_BASE}
                     tokenEconomyPreset={tokenEconomyPreset}
                     setTokenEconomyPreset={setTokenEconomyPreset}
-                    smartBgm={smartBgm}
-                    setSmartBgm={setSmartBgm}
-                    smartBgmAutoplay={smartBgmAutoplay}
-                    setSmartBgmAutoplay={setSmartBgmAutoplay}
-                    fontMode={fontMode}
-                    setFontMode={setFontMode}
-                    customFont={customFont}
-                    setCustomFont={setCustomFont}
-                    proseSize={proseSize}
-                    setProseSize={setProseSize}
-                    directStatEdit={directStatEdit}
-                    setDirectStatEdit={setDirectStatEdit}
-                    activeTab={settingsTab}
-                    onTabChange={setSettingsTab}
                 />
             ) : (
                 homeScreen
@@ -1119,6 +1096,8 @@ function AppContent() {
                         onForgeMenuToggle={toggleForgeMenu}
                         onForgePick={forgePick}
                         canOpenChat={canOpenChat}
+                        onHelp={screenHelp.onHelp}
+                        helpLabel={screenHelp.helpLabel}
                     />
                 ) : null}
                 <div
@@ -1126,6 +1105,15 @@ function AppContent() {
                 >
                     {setupBody}
                 </div>
+                {tourPack ? (
+                    <ProductTour
+                        active
+                        steps={tourPack.steps}
+                        persistDone={tourPack.persist}
+                        onNavigate={navigateView}
+                        onComplete={endTour}
+                    />
+                ) : null}
         </div>
     );
     }
@@ -1156,6 +1144,8 @@ function AppContent() {
                     onForgeMenuToggle={toggleForgeMenu}
                     onForgePick={forgePick}
                     canOpenChat={canOpenChat}
+                    onHelp={screenHelp.onHelp}
+                    helpLabel={screenHelp.helpLabel}
                 />
             ) : null}
             <audio ref={audioRef} loop />
@@ -1185,37 +1175,8 @@ function AppContent() {
                 <div key="play-settings" className="et-play-nav-fill et-nav-screen screen-enter">
                     <SettingsView
                         apiBase={API_BASE}
-                        diagnostics={lastDiagnostics}
-                        turns={turns}
-                        eventLog={eventLog}
-                        loading={loading}
-                        scene={scene}
-                        apiStatus={apiStatus}
-                        sessionId={sessionId}
-                        onExport={() => exportSession()}
-                        onSyncProgression={syncProgression}
-                        onNewSimulation={newSimulation}
                         tokenEconomyPreset={tokenEconomyPreset}
                         setTokenEconomyPreset={setTokenEconomyPreset}
-                        smartBgm={smartBgm}
-                        setSmartBgm={setSmartBgm}
-                        smartBgmAutoplay={smartBgmAutoplay}
-                        setSmartBgmAutoplay={setSmartBgmAutoplay}
-                        fontMode={fontMode}
-                        setFontMode={setFontMode}
-                        customFont={customFont}
-                        setCustomFont={setCustomFont}
-                        proseSize={proseSize}
-                        setProseSize={setProseSize}
-                        sessionActive={Boolean(sessionId && isSetup)}
-                        playMode={playMode}
-                        directStatEdit={directStatEdit}
-                        setDirectStatEdit={setDirectStatEdit}
-                        worldName={worldName}
-                        chronoState={chronoState}
-                        globalInventory={globalInventory}
-                        activeTab={settingsTab}
-                        onTabChange={setSettingsTab}
                     />
                 </div>
             ) : (
@@ -1244,8 +1205,13 @@ function AppContent() {
                             turnCount={turnCount}
                             patchCharacter={patchCharacter}
                             directStatEdit={directStatEdit}
+                            setDirectStatEdit={setDirectStatEdit}
                             fontMode={fontMode}
                             setFontMode={setFontMode}
+                            proseSize={proseSize}
+                            setProseSize={setProseSize}
+                            smartBgm={smartBgm}
+                            setSmartBgm={setSmartBgm}
                             viewMode={viewMode}
                             setViewMode={setViewMode}
                 isMuted={isMuted}
@@ -1286,7 +1252,6 @@ function AppContent() {
                             setRightWingTab={setRightWingTab}
                             onNewChat={requestNewChat}
                             onOpenModelSettings={() => {
-                                setSettingsTab('models');
                                 setNavActiveView('SETTINGS');
                             }}
                             playBackgroundDataUrl={playBackgroundDataUrl}
@@ -1379,6 +1344,15 @@ function AppContent() {
                 </div>
             </div>
             )}
+            {tourPack ? (
+                <ProductTour
+                    active
+                    steps={tourPack.steps}
+                    persistDone={tourPack.persist}
+                    onNavigate={navigateView}
+                    onComplete={endTour}
+                />
+            ) : null}
         </div>
     );
 }

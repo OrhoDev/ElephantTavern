@@ -3002,6 +3002,14 @@
       color: var(--term-fg, var(--text));
   }
 
+  .et-ms-guide-bar {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      margin-bottom: 0.25rem;
+  }
+
   .et-ms-panel {
       display: flex;
       flex-direction: column;

@@ -81,4 +81,5 @@ def api_health() -> Dict[str, Any]:
         },
         "has_any_backend": has_any,
         "message": message,
+        "desktop": (os.environ.get("ELEPHANTTAVERN_DESKTOP") or "").strip() in ("1", "true", "yes"),
     }

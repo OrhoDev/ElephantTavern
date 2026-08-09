@@ -11,8 +11,30 @@ from pathlib import Path
 
 from dotenv import dotenv_values, load_dotenv
 
-# Resolve .env path relative to project root
-ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+from engine.paths import env_path
+
+
+class _EnvPathProxy:
+    """Path-like proxy so ENV_PATH always resolves to the current data dir."""
+
+    def _path(self) -> Path:
+        return env_path()
+
+    def __fspath__(self) -> str:
+        return str(self._path())
+
+    def __str__(self) -> str:
+        return str(self._path())
+
+    def __repr__(self) -> str:
+        return f"ENV_PATH({self._path()!r})"
+
+    def __getattr__(self, name: str):
+        return getattr(self._path(), name)
+
+
+# Writable .env (AppData when packaged; repo root in dev). Always re-resolves.
+ENV_PATH = _EnvPathProxy()
 
 # The canonical set of keys ElephantTavern manages
 MANAGED_KEYS: dict[str, dict[str, str]] = {
@@ -36,8 +58,9 @@ DEFAULT_VALUES = {
 
 def load_keys() -> None:
     """Load .env into environment. Call once at startup."""
-    if ENV_PATH.exists():
-        load_dotenv(ENV_PATH, override=True)
+    path = env_path()
+    if path.exists():
+        load_dotenv(path, override=True)
 
 
 def get_key(key_name: str) -> str | None:
@@ -94,10 +117,11 @@ def set_key(key_name: str, value: str) -> None:
         raise ValueError(f"Unknown key: {key_name}")
 
     value = value.strip()
+    path = env_path()
 
     existing: dict = {}
-    if ENV_PATH.exists():
-        existing = {k: v for k, v in dotenv_values(ENV_PATH).items() if v is not None}
+    if path.exists():
+        existing = {k: v for k, v in dotenv_values(path).items() if v is not None}
 
     existing[key_name] = value
     _write_env_file(existing)
@@ -109,9 +133,10 @@ def clear_key(key_name: str) -> None:
     if key_name not in MANAGED_KEYS:
         raise ValueError(f"Unknown key: {key_name}")
 
+    path = env_path()
     existing: dict = {}
-    if ENV_PATH.exists():
-        existing = {k: v for k, v in dotenv_values(ENV_PATH).items() if v is not None}
+    if path.exists():
+        existing = {k: v for k, v in dotenv_values(path).items() if v is not None}
 
     existing.pop(key_name, None)
     _write_env_file(existing)
@@ -120,12 +145,13 @@ def clear_key(key_name: str) -> None:
 
 def _write_env_file(data: dict) -> None:
     """Write a dict of key=value pairs to the .env file."""
-    ENV_PATH.parent.mkdir(parents=True, exist_ok=True)
+    path = env_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
     lines = []
     for key, value in data.items():
         safe_value = str(value).replace('"', '\\"')
         lines.append(f'{key}="{safe_value}"')
-    ENV_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def _mask_key(value: str) -> str:

@@ -4,7 +4,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from api.routers import (
@@ -21,8 +22,7 @@ from api.routers import (
     universe,
 )
 from engine.keys import get_key, get_ollama_base_url, load_keys
-
-load_keys()
+from engine.paths import ensure_data_layout, frontend_dist_dir
 
 
 def _check_key_configuration() -> None:
@@ -43,6 +43,8 @@ def _check_key_configuration() -> None:
 
 def _run_startup() -> None:
     """Disk migrations + key probe — runs once when the API process starts."""
+    ensure_data_layout()
+    load_keys()
     try:
         from engine.db_migration import run_migration
 
@@ -120,6 +122,47 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
+_SPA_SKIP_PREFIXES = (
+    "api/",
+    "docs",
+    "redoc",
+    "openapi.json",
+)
+
+
+def _mount_frontend(app: FastAPI) -> None:
+    """Serve production UI from frontend/dist when present (packaged / single-origin)."""
+    dist = frontend_dist_dir()
+    if not dist.is_dir() or not (dist / "index.html").is_file():
+        return
+
+    dist_resolved = dist.resolve()
+    assets = dist / "assets"
+    if assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets)), name="frontend-assets")
+
+    @app.get("/")
+    async def spa_index():
+        return FileResponse(dist / "index.html")
+
+    @app.get("/{full_path:path}")
+    async def spa_fallback(full_path: str):
+        # API / docs routes are registered earlier; this is a safety net for leftovers.
+        lowered = full_path.lower()
+        if full_path == "api" or any(
+            lowered == p.rstrip("/") or lowered.startswith(p) for p in _SPA_SKIP_PREFIXES
+        ):
+            return Response(status_code=404)
+        candidate = (dist / full_path).resolve()
+        try:
+            candidate.relative_to(dist_resolved)
+        except ValueError:
+            return FileResponse(dist / "index.html")
+        if candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(dist / "index.html")
+
+
 def create_app() -> FastAPI:
     app = FastAPI(lifespan=lifespan)
 
@@ -133,6 +176,8 @@ def create_app() -> FastAPI:
             "http://127.0.0.1:5173",
             "http://127.0.0.1:5174",
             "http://localhost:8080",
+            "http://127.0.0.1:8000",
+            "http://localhost:8000",
         ],
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
@@ -150,5 +195,7 @@ def create_app() -> FastAPI:
     app.include_router(library.router, prefix="/api")
     app.include_router(settings.router, prefix="/api")
     app.include_router(studio.router, prefix="/api/studio")
+
+    _mount_frontend(app)
 
     return app

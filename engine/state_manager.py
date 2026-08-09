@@ -1,4 +1,4 @@
-﻿"""
+"""
 Engine core: authoritative world/character state for ElephantTavern.
 
 Design wedge (vs. prose-only chat UIs): HP, CE, techniques, cooldowns, and world
@@ -22,7 +22,9 @@ from engine.memory_store import ensure_schema, bootstrap_world_to_db, get_entity
 from engine.nce import NceEngine, NceInjectionResult
 
 
-ROOT_DIR = Path(__file__).parent.parent
+from engine.paths import data_root
+
+ROOT_DIR = data_root()
 
 
 def _normalize_techniques_dict(raw: dict) -> dict:

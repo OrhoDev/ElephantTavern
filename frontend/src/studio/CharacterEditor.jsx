@@ -996,8 +996,8 @@ export default function CharacterEditor({
                 <div className="et-studio-editor__head">
                     <h2 className="et-studio-h2">Character</h2>
                     <div className="et-studio-editor__head-actions">
-                                                    <GhostButton
-                                                        type="button"
+                        <GhostButton
+                            type="button"
                             className={STUDIO_TOOLBAR_BTN_CLASS}
                             onClick={jsonMode ? exitJsonMode : enterJsonMode}
                             title={jsonMode ? 'Switch to form view' : 'Edit as raw JSON'}
@@ -1096,45 +1096,45 @@ export default function CharacterEditor({
                 ) : (
                 <>
                 <StudioPanelGroup title="Identity" flush>
-                        <PortraitUpload
-                            apiBase={apiBase}
+                <PortraitUpload
+                    apiBase={apiBase}
                             worldId={isPersona ? 'standalone' : editingContext}
-                            charId={charKeyForPortrait}
-                            portraitUrl={char.portrait}
-                            name={char.name}
-                            isCardPortrait={isCardPortrait}
-                            onPortraitSaved={(url) => setChar((c) => ({ ...c, portrait: url }))}
-                        />
-                        {isNew && typeof onRequestImport === 'function' ? (
-                            <GhostButton
-                                type="button"
-                                className="et-studio-btn et-studio-char-import-follow"
+                    charId={charKeyForPortrait}
+                    portraitUrl={char.portrait}
+                    name={char.name}
+                    isCardPortrait={isCardPortrait}
+                    onPortraitSaved={(url) => setChar((c) => ({ ...c, portrait: url }))}
+                />
+                {isNew && typeof onRequestImport === 'function' ? (
+                    <GhostButton
+                        type="button"
+                        className="et-studio-btn et-studio-char-import-follow"
                                 onClick={() => onRequestImport(editingContext)}
-                            >
-                                Import character
-                            </GhostButton>
-                        ) : null}
+                    >
+                        Import character
+                    </GhostButton>
+                ) : null}
 
-                        <label className="et-studio-field">
-                            <span className="et-studio-field__l">Name</span>
-                            <input
-                                type="text"
-                                className="et-studio-input"
-                                value={char.name}
-                                onChange={(e) => setChar((c) => ({ ...c, name: e.target.value }))}
-                            />
-                        </label>
-                        <label className="et-studio-field">
-                            <span className="et-studio-field__l">Type</span>
-                            <CustomSelect
-                                value={char.type || 'character'}
-                                onChange={(v) => setChar((c) => ({ ...c, type: v }))}
-                                options={[
-                                    { label: 'character', value: 'character' },
-                                    { label: 'persona', value: 'persona' },
-                                ]}
-                            />
-                        </label>
+                <label className="et-studio-field">
+                    <span className="et-studio-field__l">Name</span>
+                    <input
+                        type="text"
+                        className="et-studio-input"
+                        value={char.name}
+                        onChange={(e) => setChar((c) => ({ ...c, name: e.target.value }))}
+                    />
+                </label>
+                <div className="et-studio-field">
+                    <span className="et-studio-field__l">Type</span>
+                    <CustomSelect
+                        value={char.type || 'character'}
+                        onChange={(v) => setChar((c) => ({ ...c, type: v }))}
+                        options={[
+                            { label: 'character', value: 'character' },
+                            { label: 'persona', value: 'persona' },
+                        ]}
+                    />
+                </div>
                         {isPersona && editingContext === 'standalone' ? (
                             <label className="et-studio-field et-studio-field--checkbox">
                                 <input
@@ -1169,48 +1169,48 @@ export default function CharacterEditor({
                 </StudioPanelGroup>
 
                 <StudioPanelGroup title="Voice" defaultOpen={false}>
-                        <label className="et-studio-field">
-                            <span className="et-studio-field__l">Personality</span>
-                            <textarea
-                                className="et-studio-textarea"
-                                rows={3}
-                                value={char.personality}
-                                onChange={(e) => setChar((c) => ({ ...c, personality: e.target.value }))}
-                            />
-                        </label>
-                        <label className="et-studio-field">
-                            <span className="et-studio-field__l">Speaking style</span>
-                            <textarea
-                                className="et-studio-textarea"
-                                rows={2}
-                                value={char.speech_style}
-                                onChange={(e) => setChar((c) => ({ ...c, speech_style: e.target.value }))}
-                            />
-                        </label>
+                <label className="et-studio-field">
+                    <span className="et-studio-field__l">Personality</span>
+                    <textarea
+                        className="et-studio-textarea"
+                        rows={3}
+                        value={char.personality}
+                        onChange={(e) => setChar((c) => ({ ...c, personality: e.target.value }))}
+                    />
+                </label>
+                <label className="et-studio-field">
+                    <span className="et-studio-field__l">Speaking style</span>
+                    <textarea
+                        className="et-studio-textarea"
+                        rows={2}
+                        value={char.speech_style}
+                        onChange={(e) => setChar((c) => ({ ...c, speech_style: e.target.value }))}
+                    />
+                </label>
                 </StudioPanelGroup>
 
                 <StudioPanelGroup title="Background & history" defaultOpen={false}>
-                        <label className="et-studio-field">
-                            <span className="et-studio-field__l">Background</span>
-                            <textarea
-                                className="et-studio-textarea"
-                                rows={3}
-                                value={char.background}
-                                onChange={(e) => setChar((c) => ({ ...c, background: e.target.value }))}
-                            />
-                        </label>
+                <label className="et-studio-field">
+                    <span className="et-studio-field__l">Background</span>
+                    <textarea
+                        className="et-studio-textarea"
+                        rows={3}
+                        value={char.background}
+                        onChange={(e) => setChar((c) => ({ ...c, background: e.target.value }))}
+                    />
+                </label>
                 </StudioPanelGroup>
 
                 <StudioPanelGroup title="Dialogue" defaultOpen={false}>
-                        <label className="et-studio-field">
-                            <span className="et-studio-field__l">First message</span>
-                            <textarea
-                                className="et-studio-textarea"
-                                rows={3}
-                                value={char.first_message}
-                                onChange={(e) => setChar((c) => ({ ...c, first_message: e.target.value }))}
-                            />
-                        </label>
+                <label className="et-studio-field">
+                    <span className="et-studio-field__l">First message</span>
+                    <textarea
+                        className="et-studio-textarea"
+                        rows={3}
+                        value={char.first_message}
+                        onChange={(e) => setChar((c) => ({ ...c, first_message: e.target.value }))}
+                    />
+                </label>
                         <div className="et-studio-field">
                             <span className="et-studio-field__l">Starting scenarios</span>
                             {(char.starting_scenarios || []).map((row, i) => (
@@ -1226,8 +1226,8 @@ export default function CharacterEditor({
                                             return { ...c, starting_scenarios: next };
                                         })}
                                     />
-                                    <textarea
-                                        className="et-studio-textarea"
+                    <textarea
+                        className="et-studio-textarea"
                                         rows={2}
                                         placeholder="Opening guidance — tone, stakes, how to approach the start"
                                         value={row?.scenario || row?.scene || ''}
@@ -1237,31 +1237,31 @@ export default function CharacterEditor({
                                             return { ...c, starting_scenarios: next };
                                         })}
                                     />
-                                    <GhostButton
-                                        type="button"
+                                            <GhostButton
+                                                type="button"
                                         className="et-icon-action et-icon-action--remove"
                                         title="Remove scenario"
                                         aria-label={`Remove scenario ${i + 1}`}
+                                                    onClick={() => setChar((c) => ({
+                                                        ...c,
+                                            starting_scenarios: (c.starting_scenarios || []).filter((_, j) => j !== i),
+                                                    }))}
+                                                >
+                                        <Icons.Trash aria-hidden />
+                                                </GhostButton>
+                                            </div>
+                            ))}
+                                <GhostButton
+                                    type="button"
+                                    className="et-studio-btn et-studio-btn--sm"
                                                         onClick={() => setChar((c) => ({
                                                             ...c,
-                                            starting_scenarios: (c.starting_scenarios || []).filter((_, j) => j !== i),
+                                    starting_scenarios: [...(c.starting_scenarios || []), ...emptyStartingScenarioRow()],
                                                         }))}
                                                     >
-                                        <Icons.Trash aria-hidden />
+                                Add scenario
                                                     </GhostButton>
                                                 </div>
-                            ))}
-                            <GhostButton
-                                type="button"
-                                className="et-studio-btn et-studio-btn--sm"
-                                onClick={() => setChar((c) => ({
-                                    ...c,
-                                    starting_scenarios: [...(c.starting_scenarios || []), ...emptyStartingScenarioRow()],
-                                }))}
-                            >
-                                Add scenario
-                            </GhostButton>
-                            </div>
                         <label className="et-studio-field">
                             <span className="et-studio-field__l">Example dialogue</span>
                             <textarea

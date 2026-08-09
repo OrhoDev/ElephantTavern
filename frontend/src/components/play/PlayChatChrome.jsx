@@ -29,7 +29,8 @@ import { SPRING_SNAPPY } from '../../springs';
 import { characterMatchesUserToken, isPlayerCharacter } from '../../utils/userDisplayName';
 import { isCharacterDmSession } from '../../utils/streamNarration';
 import { loadStreamNarrationPref, saveStreamNarrationPref } from '../../utils/playStreaming';
-import { loadChronoClockFormat, persistChronoClockFormat } from '../../utils/playPreferences';
+import { loadChronoClockFormat, persistChronoClockFormat, PROSE_SIZES } from '../../utils/playPreferences';
+import { persistDirectStatPref } from './AdvancedPanel';
 
 import { API_BASE } from '../../utils/apiBase';
 
@@ -208,7 +209,7 @@ function PlayChatChrome({
     characters,
     scene,
     userChar,
-    userCharLabel = '',
+    userCharLabel: _userCharLabel = '',
     personaId = '',
     chatMode = '',
     targetCharacterId = '',
@@ -217,6 +218,11 @@ function PlayChatChrome({
     directStatEdit,
     fontMode,
     setFontMode,
+    proseSize,
+    setProseSize,
+    smartBgm,
+    setSmartBgm,
+    setDirectStatEdit,
     viewMode,
     setViewMode,
     isMuted,
@@ -826,7 +832,55 @@ function PlayChatChrome({
                                             >
                                                 {fontMode === 'jjk' ? 'Themed type' : 'Clean type'}
                                             </GhostButton>
+                                            {typeof setProseSize === 'function' ? (
+                                                <GhostButton
+                                                    type="button"
+                                                    className="hud-look-btn et-btn--sm"
+                                                    onClick={() => {
+                                                        const vals = (PROSE_SIZES || []).map((o) => o.value);
+                                                        const i = Math.max(0, vals.indexOf(proseSize));
+                                                        setProseSize(vals[(i + 1) % Math.max(vals.length, 1)] || 'md');
+                                                    }}
+                                                    title="Prose size"
+                                                >
+                                                    Prose: {proseSize || 'md'}
+                                                </GhostButton>
+                                            ) : null}
                                         </div>
+                                    </div>
+                                    <div className="hud-look" style={{ marginTop: '0.75rem' }}>
+                                        <div className="hud-look-label">Play prefs</div>
+                                        <div className="hud-look-row">
+                                            {typeof setSmartBgm === 'function' ? (
+                                                <GhostButton
+                                                    type="button"
+                                                    className="hud-look-btn et-btn--sm"
+                                                    onClick={() => setSmartBgm(!smartBgm)}
+                                                    aria-pressed={!!smartBgm}
+                                                    title="Match BGM to scene tags"
+                                                >
+                                                    Smart BGM: {smartBgm ? 'On' : 'Off'}
+                                                </GhostButton>
+                                            ) : null}
+                                            {typeof setDirectStatEdit === 'function' ? (
+                                                <GhostButton
+                                                    type="button"
+                                                    className="hud-look-btn et-btn--sm"
+                                                    onClick={() => {
+                                                        const next = !directStatEdit;
+                                                        setDirectStatEdit(next);
+                                                        persistDirectStatPref(next);
+                                                    }}
+                                                    aria-pressed={!!directStatEdit}
+                                                    title="Edit stats on character cards"
+                                                >
+                                                    God mode: {directStatEdit ? 'On' : 'Off'}
+                                                </GhostButton>
+                                            ) : null}
+                                        </div>
+                                        <p className="wing-muted" style={{ marginTop: '0.5rem' }}>
+                                            More options in Advanced (play tab).
+                                        </p>
                                     </div>
                                     <div className="hud-audio">
                                         <div className="hud-audio-label">Sound</div>

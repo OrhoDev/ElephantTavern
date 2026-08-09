@@ -11,7 +11,9 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-ROOT_DIR = Path(__file__).parent.parent
+from engine.paths import data_root
+
+ROOT_DIR = data_root()
 LIBRARY_DIR = ROOT_DIR / "library"
 TECHNIQUES_FILE = LIBRARY_DIR / "techniques.json"
 ITEMS_FILE = LIBRARY_DIR / "items.json"

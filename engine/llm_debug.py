@@ -14,10 +14,11 @@ from __future__ import annotations
 import os
 from contextvars import ContextVar
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Optional
 
-_LOG_DIR = Path(__file__).resolve().parent.parent / "logs"
+from engine.paths import data_root
+
+_LOG_DIR = data_root() / "logs"
 _LOG_FILE = _LOG_DIR / "llm_responses.log"
 
 _turn_buffer: ContextVar[Optional[list[dict[str, Any]]]] = ContextVar(

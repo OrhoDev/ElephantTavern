@@ -12,6 +12,7 @@ import ItemModal from './components/ItemModal';
 import TrackModal from './components/TrackModal';
 import CharacterImportModal from './components/CharacterImportModal';
 import DeploymentPanel from '../home/DeploymentPanel';
+import { loadStudioLast, saveStudioLast } from './studioLast';
 
 let _lastFetchTime = 0;
 
@@ -44,8 +45,8 @@ function Studio({
     const [characters, setCharacters] = useState(initialCharacters || []);
     const [worlds, setWorlds] = useState(initialWorlds || []);
     const [dirty, setDirty] = useState(false);
-    const [focusTechniquesToken, setFocusTechniquesToken] = useState(0);
-    const [focusTracksToken, setFocusTracksToken] = useState(0);
+    const [focusTechniquesToken, _setFocusTechniquesToken] = useState(0);
+    const [focusTracksToken, _setFocusTracksToken] = useState(0);
     const [modalTarget, setModalTarget] = useState(null);
     const [refreshToken, setRefreshToken] = useState(0);
     const [characterImportOpen, setCharacterImportOpen] = useState(false);
@@ -53,6 +54,11 @@ function Studio({
     const [characterDeploy, setCharacterDeploy] = useState(null);
     const [charEditorGeneration, setCharEditorGeneration] = useState(0);
     const [worldEditorGeneration, setWorldEditorGeneration] = useState(0);
+    const [listsReady, setListsReady] = useState(
+        Boolean((initialCharacters && initialCharacters.length) || (initialWorlds && initialWorlds.length)),
+    );
+    const restoredRef = useRef(false);
+    const skipPersistRef = useRef(false);
 
     const onListsLoadedRef = useRef(onListsLoaded);
     onListsLoadedRef.current = onListsLoaded;
@@ -71,10 +77,12 @@ function Studio({
             if (!wl.includes('standalone')) wl.unshift('standalone');
             setCharacters(newChars);
             setWorlds(wl);
+            setListsReady(true);
             onListsLoadedRef.current?.(newChars, wl);
         } catch {
             setCharacters([]);
             setWorlds([]);
+            setListsReady(true);
         }
     }, [base]);
 
@@ -201,6 +209,119 @@ function Studio({
         }
         onClearOpenTarget?.();
     }, [openTarget, onClearOpenTarget]);
+
+    // Restore last edited entry when opening Studio cold (no forge / deep-link).
+    // If nothing saved (or stale), open the first character, else the first world.
+    useEffect(() => {
+        if (restoredRef.current) return;
+        if (forgeIntent || openTarget) {
+            restoredRef.current = true;
+            return;
+        }
+        if (!listsReady) return;
+
+        const openFirstCatalogEntry = () => {
+            const firstChar = (characters || [])[0];
+            if (firstChar?.char_id) {
+                const wid = String(firstChar.world_id || 'standalone').trim().toLowerCase();
+                const cid = String(firstChar.char_id);
+                setSection('characters');
+                setCharPick({
+                    worldId: wid,
+                    charId: cid,
+                    initialEditingWorld: wid !== 'standalone' ? wid : null,
+                    lockEditingContext: false,
+                });
+                setIsNewChar(false);
+                setSelectedKey(`c:${wid}:${cid}`);
+                setWorldPick(null);
+                setDefaultType('character');
+                setCharacterScope('all');
+                return;
+            }
+            const firstWorld = (worlds || []).find((w) => w && w !== 'standalone');
+            if (firstWorld) {
+                setSection('worlds');
+                setWorldPick(firstWorld);
+                setSelectedKey(`w:${firstWorld}`);
+                setCharPick(null);
+                setIsNewChar(false);
+            }
+        };
+
+        restoredRef.current = true;
+        skipPersistRef.current = true;
+        const last = loadStudioLast();
+
+        if (!last) {
+            openFirstCatalogEntry();
+            queueMicrotask(() => {
+                skipPersistRef.current = false;
+            });
+            return;
+        }
+
+        const sec = last.section || 'characters';
+        setSection(sec);
+        if (sec === 'characters' && last.charPick?.charId) {
+            const wid = String(last.charPick.worldId || 'standalone').trim().toLowerCase();
+            const stillThere = (characters || []).some(
+                (c) =>
+                    String(c.world_id || '').toLowerCase() === wid &&
+                    String(c.char_id || '') === String(last.charPick.charId),
+            );
+            if (!stillThere) {
+                openFirstCatalogEntry();
+            } else {
+                setCharPick({
+                    worldId: wid,
+                    charId: last.charPick.charId,
+                    initialEditingWorld: last.charPick.initialEditingWorld || null,
+                    lockEditingContext: Boolean(last.charPick.lockEditingContext),
+                });
+                setIsNewChar(false);
+                setSelectedKey(last.selectedKey || `c:${wid}:${last.charPick.charId}`);
+                setWorldPick(null);
+                setDefaultType(last.defaultType || 'character');
+                setCharacterScope(last.characterScope || 'all');
+            }
+        } else if (sec === 'worlds' && last.worldPick) {
+            const wid = String(last.worldPick);
+            if (worlds.length && !worlds.includes(wid) && wid !== 'standalone') {
+                openFirstCatalogEntry();
+            } else {
+                setWorldPick(wid);
+                setSelectedKey(last.selectedKey || `w:${wid}`);
+                setCharPick(null);
+                setIsNewChar(false);
+            }
+        } else if (sec === 'techniques' || sec === 'items' || sec === 'tracks') {
+            setSelectedKey(null);
+            setWorldPick(null);
+            setCharPick(null);
+            setIsNewChar(false);
+        } else {
+            openFirstCatalogEntry();
+        }
+        queueMicrotask(() => {
+            skipPersistRef.current = false;
+        });
+    }, [forgeIntent, openTarget, listsReady, worlds, characters]);
+
+    // Persist last non-draft selection.
+    useEffect(() => {
+        if (skipPersistRef.current) return;
+        if (!restoredRef.current && !selectedKey && section === 'characters') return;
+        saveStudioLast({
+            section,
+            selectedKey,
+            charPick,
+            worldPick,
+            isNewChar,
+            defaultType,
+            characterScope,
+        });
+    }, [section, selectedKey, charPick, worldPick, isNewChar, defaultType, characterScope]);
 
     useEffect(() => {
         if (worldPick && Array.isArray(worlds) && worlds.includes(worldPick)) {
@@ -346,6 +467,9 @@ function Studio({
     let main = (
         <div className="et-studio-empty">
             <p>Select a character or world to edit.</p>
+            <p className="et-hint" style={{ marginTop: '0.5rem' }}>
+                Press ? in the top-right for the Studio guide.
+            </p>
         </div>
     );
 
@@ -436,7 +560,7 @@ function Studio({
     }
 
     return (
-        <div className="et-studio">
+        <div className="et-studio" data-et-tour="studio-shell">
             <StudioSidebar
                 section={section}
                 onSection={(s) =>
@@ -459,7 +583,7 @@ function Studio({
                 onNewItem={onNewItem}
                 onNewTrack={onNewTrack}
             />
-            <main className="et-studio-main">{main}</main>
+            <main className="et-studio-main" data-et-tour="studio-main">{main}</main>
 
             <CharacterImportModal
                 apiBase={apiBase}

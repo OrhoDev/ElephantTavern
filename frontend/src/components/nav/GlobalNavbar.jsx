@@ -1,9 +1,10 @@
 import { useRef } from 'react';
-import { Chat, House, PenNib, GearSix } from '@phosphor-icons/react';
+import { Chat, House, PenNib, GearSix, Question } from '@phosphor-icons/react';
 import ForgeMenu from './ForgeMenu';
 import GhostButton from '../ui/GhostButton';
 
 const NAV_TAB_ICON = 24;
+const HELP_ICON = 24;
 
 export default function GlobalNavbar({
     activeView,
@@ -12,8 +13,11 @@ export default function GlobalNavbar({
     onForgeMenuToggle,
     onForgePick,
     canOpenChat = true,
+    onHelp = null,
+    helpLabel = 'Help',
 }) {
     const forgeAnchorRef = useRef(null);
+    const showHelp = typeof onHelp === 'function';
 
     return (
         <header className="et-global-nav" role="banner">
@@ -24,6 +28,7 @@ export default function GlobalNavbar({
                         className={`et-global-nav__tab ${activeView === 'HOME' ? 'et-global-nav__tab--active' : ''}`}
                         aria-label="Home"
                         aria-current={activeView === 'HOME' ? 'page' : undefined}
+                        data-et-tour="nav-home"
                         onClick={() => onNavigate('HOME')}
                     >
                         <House size={NAV_TAB_ICON} aria-hidden />
@@ -34,12 +39,13 @@ export default function GlobalNavbar({
                         aria-label="Chat"
                         disabled={!canOpenChat}
                         aria-current={activeView === 'CHAT' ? 'page' : undefined}
+                        data-et-tour="nav-chat"
                         onClick={() => canOpenChat && onNavigate('CHAT')}
                     >
                         <Chat size={NAV_TAB_ICON} aria-hidden />
                     </GhostButton>
 
-                    <div className="et-global-nav__forge-wrap">
+                    <div className="et-global-nav__forge-wrap" data-et-tour="nav-forge">
                         <GhostButton
                             ref={forgeAnchorRef}
                             type="button"
@@ -80,6 +86,7 @@ export default function GlobalNavbar({
                         className={`et-global-nav__tab ${activeView === 'STUDIO' ? 'et-global-nav__tab--active' : ''}`}
                         aria-label="Studio"
                         aria-current={activeView === 'STUDIO' ? 'page' : undefined}
+                        data-et-tour="nav-studio"
                         onClick={() => onNavigate('STUDIO')}
                     >
                         <PenNib size={NAV_TAB_ICON} aria-hidden />
@@ -89,12 +96,24 @@ export default function GlobalNavbar({
                         className={`et-global-nav__tab ${activeView === 'SETTINGS' ? 'et-global-nav__tab--active' : ''}`}
                         aria-label="Settings"
                         aria-current={activeView === 'SETTINGS' ? 'page' : undefined}
+                        data-et-tour="nav-settings"
                         onClick={() => onNavigate('SETTINGS')}
                     >
                         <GearSix size={NAV_TAB_ICON} aria-hidden />
                     </GhostButton>
                 </div>
             </nav>
+            {showHelp ? (
+                <GhostButton
+                    type="button"
+                    className="et-global-nav__help"
+                    aria-label={helpLabel}
+                    title={helpLabel}
+                    onClick={onHelp}
+                >
+                    <Question size={HELP_ICON} aria-hidden />
+                </GhostButton>
+            ) : null}
         </header>
     );
 }

@@ -1009,6 +1009,7 @@ function MsCollapsiblePanel({
     actions = null,
     className = '',
     defaultOpen = true,
+    tourKey = null,
     children,
 }) {
     const [open, setOpen] = useState(defaultOpen);
@@ -1016,6 +1017,7 @@ function MsCollapsiblePanel({
     return (
         <section
             className={`et-ms-panel et-ms-panel--collapsible ${open ? 'is-open' : 'is-collapsed'} ${className}`.trim()}
+            {...(tourKey ? { 'data-et-tour': tourKey } : {})}
         >
             <div className="et-ms-panel__head">
                 <button
@@ -1085,7 +1087,7 @@ export default function ModelSettings({ apiBase }) {
 
     return (
         <div className="et-ms-root">
-            <MsCollapsiblePanel title="API keys">
+            <MsCollapsiblePanel title="API keys" tourKey="settings-keys">
                 <ApiKeysSection
                     apiBase={base}
                     onKeysChanged={setKeysSnapshot}
@@ -1096,6 +1098,7 @@ export default function ModelSettings({ apiBase }) {
 
             <MsCollapsiblePanel
                 title="Model assignments"
+                tourKey="settings-assign"
                 actions={(
                     <GhostButton
                         onClick={applyFreeTier}
@@ -1134,7 +1137,7 @@ export default function ModelSettings({ apiBase }) {
                 />
             </MsCollapsiblePanel>
 
-            <MsCollapsiblePanel title="Usage &amp; token budget" className="et-ms-panel--usage">
+            <MsCollapsiblePanel title="Usage &amp; token budget" className="et-ms-panel--usage" tourKey="settings-usage">
                 <p className="et-ms-assign-hint">
                     Rough per-turn cost estimates and prompt budget limits for memory and history.
                 </p>

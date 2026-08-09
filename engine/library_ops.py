@@ -1,4 +1,4 @@
-﻿"""
+"""
 Global Library operations for ElephantTavern.
 
 Techniques and tracks are first-class library entities stored under ``library/``.
@@ -15,7 +15,9 @@ import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-ROOT_DIR = Path(__file__).parent.parent
+from engine.paths import data_root
+
+ROOT_DIR = data_root()
 LIBRARY_DIR = ROOT_DIR / "library"
 TECHNIQUES_FILE = LIBRARY_DIR / "techniques.json"
 TRACKS_DIR = LIBRARY_DIR / "tracks"

@@ -42,6 +42,7 @@ export default function AdvancedPanel({
     directStatEdit,
     setDirectStatEdit,
     variant = 'play',
+    onReplayTour,
 }) {
     const isSettings = variant === 'settings';
     const fontInputRef = useRef(null);
@@ -91,7 +92,7 @@ export default function AdvancedPanel({
                 <div className="adv-layout">
                     <div className="adv-section">
                         <div className="adv-block">
-                            <label className="adv-label">
+                            <div className="adv-label">
                                 Token budget preset
                                 <CustomSelect
                                     value={tokenEconomyPreset}
@@ -102,7 +103,7 @@ export default function AdvancedPanel({
                                         { label: 'Aggressive (Groq TPM)', value: 'aggressive' },
                                     ]}
                                 />
-                            </label>
+                            </div>
 
                             <label className="adv-check">
                                 <input type="checkbox" checked={smartBgm} onChange={(e) => setSmartBgm(e.target.checked)} />
@@ -119,7 +120,7 @@ export default function AdvancedPanel({
                                 </label>
                             ) : null}
 
-                            <label className="adv-label">
+                            <div className="adv-label">
                                 Reading font
                                 <CustomSelect
                                     value={fontMode}
@@ -127,7 +128,7 @@ export default function AdvancedPanel({
                                     upwards
                                     options={FONT_MODES}
                                 />
-                            </label>
+                            </div>
                             {fontMode === 'custom' ? (
                                 <div className="adv-font-import" style={{ marginBottom: '0.85rem' }}>
                                     <input
@@ -159,7 +160,7 @@ export default function AdvancedPanel({
                                 </div>
                             ) : null}
 
-                            <label className="adv-label">
+                            <div className="adv-label">
                                 Prose size
                                 <CustomSelect
                                     value={proseSize}
@@ -167,7 +168,7 @@ export default function AdvancedPanel({
                                     upwards
                                     options={PROSE_SIZES}
                                 />
-                            </label>
+                            </div>
 
                             <label className="adv-check">
                                 <input
@@ -180,6 +181,21 @@ export default function AdvancedPanel({
                                 />
                                 Direct stat editing (god mode)
                             </label>
+
+                            {isSettings && typeof onReplayTour === 'function' ? (
+                                <div className="adv-tour-replay" style={{ marginTop: '1.25rem' }}>
+                                    <GhostButton
+                                        type="button"
+                                        className="et-studio-btn et-studio-btn--sm"
+                                        onClick={onReplayTour}
+                                    >
+                                        Replay product tour
+                                    </GhostButton>
+                                    <p className="et-hint" style={{ marginTop: '0.4rem' }}>
+                                        Spotlight walkthrough of Home, nav, and Settings. Studio and Models use ? in the top-right nav.
+                                    </p>
+                                </div>
+                            ) : null}
                         </div>
                     </div>
                 </div>

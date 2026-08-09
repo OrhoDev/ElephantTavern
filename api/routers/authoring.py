@@ -10,8 +10,9 @@ from pydantic import BaseModel
 from api.state import GAME_SESSION
 from api.validators import validate_world_slug as _validate_world_slug
 from engine import authoring as world_authoring
+from engine.paths import data_root
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_PROJECT_ROOT = data_root()
 
 router = APIRouter(tags=["authoring"])
 

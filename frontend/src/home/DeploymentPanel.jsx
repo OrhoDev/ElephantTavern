@@ -433,22 +433,22 @@ export default function DeploymentPanel({
         };
 
         if (pcSource === 'world_character' && selectedPc) {
-            const pcKey = String(selectedPc.char_key || selectedPc.name || '').toLowerCase();
+        const pcKey = String(selectedPc.char_key || selectedPc.name || '').toLowerCase();
             persistWorldDeployPrefs({
                 pcSource: 'world_character',
                 shellKey: pcKey,
                 personaId: null,
                 ...scenarioPatch,
             });
-            onLaunchInit({
+        onLaunchInit({
                 world: wid,
-                user_character: pcKey,
+            user_character: pcKey,
                 characters: [...new Set([pcKey, ...npcKeys].filter((k) => k !== pcKey))],
                 scene: sceneText,
                 ...(chapterName.trim() ? { start_chapter_name: chapterName.trim() } : {}),
                 ...(scenarioText ? { starting_scenario: scenarioText } : {}),
-                use_inventory: Boolean(systems.inventory),
-                systems,
+            use_inventory: Boolean(systems.inventory),
+            systems,
                 play_profile: playProfile,
                 skipRosterCheck: true,
             });
@@ -566,13 +566,13 @@ export default function DeploymentPanel({
                     user_character: personaKey,
                     characters: [personaKey],
                     persona_id: personaKey,
-                    scene: scene.trim() || 'Open scene',
-                    use_inventory: Boolean(systems.inventory),
+            scene: scene.trim() || 'Open scene',
+            use_inventory: Boolean(systems.inventory),
                     systems: isCasual ? systemsForProfile(PROFILE_CASUAL) : systems,
                     play_profile: playProfile,
-                    skipRosterCheck: true,
-                });
-                onClose();
+            skipRosterCheck: true,
+        });
+        onClose();
             }
             return pid;
         } catch (err) {
@@ -820,7 +820,7 @@ export default function DeploymentPanel({
                 <label><input type="checkbox" checked={!!systems.analyst} onChange={() => toggleSystem('analyst')} /> Analyst</label>
                 <label><input type="checkbox" checked={!!systems.memory} onChange={() => toggleSystem('memory')} /> Memory</label>
                 {scope === 'world' ? (
-                    <label><input type="checkbox" checked={!!systems.referenced_entities} onChange={() => toggleSystem('referenced_entities')} /> Referenced entities</label>
+                <label><input type="checkbox" checked={!!systems.referenced_entities} onChange={() => toggleSystem('referenced_entities')} /> Referenced entities</label>
                 ) : null}
                 {scope === 'world' && isSimulationProfile(playProfile) ? (
                     <label>
@@ -1001,50 +1001,50 @@ export default function DeploymentPanel({
                                         <p className="et-home-deploy-persona-hint">
                                             Pick a cast member as your PC. They won&apos;t appear as an NPC in scene.
                                         </p>
-                                        <input
-                                            type="text"
-                                            className="et-home-deploy-search"
-                                            placeholder="Search characters…"
-                                            value={pcQuery}
-                                            onChange={(e) => setPcQuery(e.target.value)}
-                                        />
-                                        <div className="et-home-deploy-list-scroll et-home-deploy-list-scroll--pc">
-                                            <div className="et-home-deploy-npc-list">
+                                <input
+                                    type="text"
+                                    className="et-home-deploy-search"
+                                    placeholder="Search characters…"
+                                    value={pcQuery}
+                                    onChange={(e) => setPcQuery(e.target.value)}
+                                />
+                                <div className="et-home-deploy-list-scroll et-home-deploy-list-scroll--pc">
+                                    <div className="et-home-deploy-npc-list">
                                                 {filteredPc.length ? filteredPc.map((c) => {
-                                                    const active = selectedPc?.char_key === c.char_key;
-                                                    const avSrc = portraitUrlFor(c, apiBase, world?.id);
+                                            const active = selectedPc?.char_key === c.char_key;
+                                            const avSrc = portraitUrlFor(c, apiBase, world?.id);
                                                     const avInitials = charLabel(c).split(/\s+/).map((x) => x[0]).join('').slice(0, 2).toUpperCase();
-                                                    return (
-                                                        <GhostButton
-                                                            key={`${c.world_id}:${c.char_key}`}
-                                                            type="button"
-                                                            className={`et-home-deploy-npc-row ${active ? 'is-selected' : ''}`}
-                                                            onMouseDown={(e) => e.preventDefault()}
-                                                            onClick={() => {
+                                            return (
+                                                <GhostButton
+                                                    key={`${c.world_id}:${c.char_key}`}
+                                                    type="button"
+                                                    className={`et-home-deploy-npc-row ${active ? 'is-selected' : ''}`}
+                                                    onMouseDown={(e) => e.preventDefault()}
+                                                    onClick={() => {
                                                                 setPcSource('world_character');
-                                                                setSelectedPc(c);
+                                                        setSelectedPc(c);
                                                                 setSelectedPersonaId(null);
-                                                                setSelectedNpcs((prev) => prev.filter((n) => n.char_key !== c.char_key));
-                                                            }}
-                                                        >
-                                                            <span className="et-home-deploy-avatar-wrap">
-                                                                {avSrc ? (
-                                                                    <img src={avSrc} alt="" className="et-home-deploy-avatar" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
-                                                                ) : (
-                                                                    <span className="et-home-deploy-avatar et-home-deploy-avatar--mono" aria-hidden>{avInitials}</span>
-                                                                )}
-                                                            </span>
-                                                            <span className="et-home-deploy-npc-name">{c.name}</span>
-                                                            <span className={`et-home-deploy-check ${active ? 'is-on' : ''}`} />
-                                                        </GhostButton>
-                                                    );
+                                                        setSelectedNpcs((prev) => prev.filter((n) => n.char_key !== c.char_key));
+                                                    }}
+                                                >
+                                                    <span className="et-home-deploy-avatar-wrap">
+                                                        {avSrc ? (
+                                                            <img src={avSrc} alt="" className="et-home-deploy-avatar" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                                                        ) : (
+                                                            <span className="et-home-deploy-avatar et-home-deploy-avatar--mono" aria-hidden>{avInitials}</span>
+                                                        )}
+                                                    </span>
+                                                    <span className="et-home-deploy-npc-name">{c.name}</span>
+                                                    <span className={`et-home-deploy-check ${active ? 'is-on' : ''}`} />
+                                                </GhostButton>
+                                            );
                                                 }) : (
                                                     <p className="et-home-deploy-persona-hint">
                                                         No characters linked to this world yet. Add cast in Studio.
                                                     </p>
                                                 )}
-                                            </div>
-                                        </div>
+                                    </div>
+                                </div>
                                     </>
                                 )}
                                 <h4 className="et-home-deploy-subhead et-home-deploy-subhead--npcs">Choose NPCs in scene</h4>
@@ -1232,7 +1232,7 @@ export default function DeploymentPanel({
                                                                 )}
                                                             </div>
                                                             <div className="et-home-card__info">
-                                                                <span className="et-home-card__title">{p.name}</span>
+                                                            <span className="et-home-card__title">{p.name}</span>
                                                             </div>
                                                         </HomeCardButton>
                                                     );

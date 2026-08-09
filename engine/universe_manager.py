@@ -1,4 +1,4 @@
-﻿"""
+"""
 Universe Manager - persistent cross-session world state.
 
 Stores global facts that survive individual session boundaries:
@@ -14,7 +14,9 @@ import json
 from pathlib import Path
 from datetime import datetime
 
-ROOT_DIR = Path(__file__).parent.parent
+from engine.paths import data_root
+
+ROOT_DIR = data_root()
 
 
 def _universe_path(world_name: str) -> Path:

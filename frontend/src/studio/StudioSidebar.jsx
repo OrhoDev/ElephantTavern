@@ -98,8 +98,8 @@ export default function StudioSidebar({
     }, [showGroupedCharacters, characters, characterScope, characterSearch]);
 
     return (
-        <aside className="et-studio-sidebar">
-            <div className="et-studio-sidebar__actions">
+        <aside className="et-studio-sidebar" data-et-tour="studio-sidebar">
+            <div className="et-studio-sidebar__actions" data-et-tour="studio-actions">
                 <div className="et-studio-sidebar__group">
                     <span className="et-studio-sidebar__group-label">Cast</span>
                     <div className="et-studio-sidebar__group-btns et-studio-sidebar__group-btns--pair">

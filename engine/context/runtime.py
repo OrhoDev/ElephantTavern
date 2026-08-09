@@ -65,7 +65,9 @@ from engine.context.session_blocks import (
 )
 
 
-BASE = Path(__file__).parent.parent.parent
+from engine.paths import data_root, resource_root
+
+BASE = data_root()
 
 # Bumped when user-message layout changes (diagnostics / cache behavior).
 ENGINE_USER_PROMPT_FORMAT = "2026.08"
@@ -349,7 +351,9 @@ def _clamp_plain_text(text: str, max_chars: Optional[int]) -> str:
 
 
 def load_system_prompts():
-    with open(BASE / "system_prompts.json", "r", encoding="utf-8") as f:
+    # Bundled with the app (resource_root), not the writable data dir.
+    path = resource_root() / "system_prompts.json"
+    with open(path, "r", encoding="utf-8") as f:
         return json.load(f)
 
 SYSTEM_PROMPTS = load_system_prompts()
@@ -619,7 +623,7 @@ def unpin(context, message):
 
 
 SAVES_DIR = BASE / "saves"
-SAVES_DIR.mkdir(exist_ok=True)
+SAVES_DIR.mkdir(parents=True, exist_ok=True)
 
 def _generate_session_id(world, scene, label=None):
     from datetime import datetime

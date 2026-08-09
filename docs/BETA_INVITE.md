@@ -1,4 +1,4 @@
-﻿# ElephantTavern - beta invite kit
+# ElephantTavern - beta invite kit
 
 Use these templates for closed beta outreach. Tweak tone for your audience; keep the ask consistent.
 
@@ -22,7 +22,7 @@ Stack: local-first, FastAPI + React, Groq or Ollama. Windows / macOS / Linux.
 2. Your LLM setup (Groq key, local Ollama, both)
 3. One thing you'd want this to do better than SillyTavern
 
-Known gaps: no one-click installer yet, setup is terminal + `npm start`, extensions/plugins not supported pre-launch. MIT licensed.
+Known gaps: Windows/macOS installers are available on GitHub Releases (see `docs/INSTALLER.md`); unsigned builds may need SmartScreen/Gatekeeper bypass. Extensions/plugins not supported pre-launch. MIT licensed.
 
 Docs: see `docs/USER_GUIDE.md` in the repo.
 ```
@@ -48,16 +48,16 @@ I'm building **ElephantTavern**, a narration engine where simulation state is au
 - Inspectable prompts via the Systems / diagnostics drawer
 
 **Quick start**
-1. Clone repo, `pip install -r requirements.txt`, `npm run setup`
-2. Copy `.env.example` → `.env`, add `GROQ_API_KEY` (or use local only)
-3. `npm start` → browser → import a card or describe a character
+1. Prefer **GitHub Releases** installer (Windows Setup.exe / macOS .dmg) — see `docs/INSTALLER.md`
+2. Or clone: `pip install -r requirements.txt`, `npm run setup`, `.env`, `npm start`
+3. Browser → import a card or describe a character
 
 **Looking for ~10 beta testers** who will:
 - Try the card-import path first (happy path)
 - Report one bug or UX friction with steps to reproduce
 - Optionally try a world deploy and note what felt confusing
 
-**Not in scope for beta:** plugin API, marketplace, mobile app, one-click installer.
+**Not in scope for beta:** plugin API, marketplace, mobile app.
 
 Reply or DM if you want access. Happy to walk through setup on Discord.
 ```
@@ -86,7 +86,7 @@ Reply or DM if you want access. Happy to walk through setup on Discord.
 
 ## Known limitations (be upfront)
 
-- **Setup:** developer-style install (`python`, `npm`, `.env`); no graphical installer yet.
+- **Setup:** Windows/macOS installers on GitHub Releases (`docs/INSTALLER.md`); unsigned builds may trip SmartScreen/Gatekeeper. Contributors can still use `python` + `npm start`.
 - **Name / repo:** product is **ElephantTavern**; GitHub repo may still be `OrhoRPEngine`.
 - **Extensions:** no plugin system before public launch; extensibility is world packs + card import.
 - **Bundled content:** sample worlds ship with the repo; quality varies - testers should try import path first.

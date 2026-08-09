@@ -15,6 +15,33 @@
       font-family: var(--font-ui);
   }
 
+  .et-global-nav__help {
+      position: absolute;
+      right: 0.85rem;
+      top: 50%;
+      transform: translateY(-50%);
+      padding: 0;
+      min-width: unset;
+      width: 2.75rem;
+      height: 2.75rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      border-radius: var(--radius);
+  }
+
+  .et-global-nav__help:hover {
+      color: var(--text);
+      opacity: 1;
+  }
+
+  .et-global-nav__help.et-btn--ghost {
+      min-width: unset;
+  }
+
   .et-global-nav__inner {
       width: 100%;
       display: flex;
@@ -247,7 +274,7 @@
       text-transform: lowercase;
   }
 
-  /* Settings (global nav): AdvancedPanel + ModelSettings - constrained height + inner scroll */
+  /* Settings (global nav): preferences + models on one scrollable page */
   .app-shell--setup .et-settings-advanced,
   .app-shell--play .et-settings-advanced {
       flex: 1;
@@ -256,38 +283,55 @@
       flex-direction: column;
       width: 100%;
       max-height: calc(100vh - var(--nav-height));
-      overflow: hidden;
-      /* Let shell `::before` ambient show through (was opaque --bg). */
+      overflow-x: hidden;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
       background: transparent;
   }
 
-  /* Override generic .et-nav-view min-height so flex child can shrink and scroll */
   .et-settings-advanced.et-nav-view {
       min-height: 0;
   }
 
-  .app-shell--setup .et-settings-advanced .et-settings-tabs,
-  .app-shell--play .et-settings-advanced .et-settings-tabs {
-      flex-shrink: 0;
-  }
-
   .app-shell--setup .et-settings-advanced .adv-screen,
   .app-shell--play .et-settings-advanced .adv-screen {
-      flex: 1;
+      flex: 0 0 auto;
       min-height: 0;
       background: transparent;
       border-top: none;
-      overflow: hidden;
+      overflow: visible;
   }
 
-  /* Models & Cost tab - same scroll pattern as .adv-body */
   .app-shell--setup .et-settings-advanced .et-ms-root,
   .app-shell--play .et-settings-advanced .et-ms-root {
-      flex: 1;
+      flex: 0 0 auto;
       min-height: 0;
-      overflow-x: hidden;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
+      overflow: visible;
       padding-bottom: 2.5rem;
+  }
+
+  .et-settings-pref-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 0.85rem 1.25rem;
+      padding: 1rem 1.5rem 0.35rem;
+      max-width: 56rem;
+      width: 100%;
+      margin: 0 auto;
+  }
+
+  .et-settings-pref-strip__label {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+      min-width: 12rem;
+  }
+
+  .et-settings-pref-strip__hint {
+      flex-basis: 100%;
+      margin: 0;
   }
 

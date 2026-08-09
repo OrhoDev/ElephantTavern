@@ -3,7 +3,9 @@ import os
 import re
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from engine.paths import data_root
+
+ROOT = data_root()
 DB_DIR = ROOT / "saves"
 OLD_SESSIONS_DB = DB_DIR / "sessions.db"
 OLD_ELEPHANT_DB = DB_DIR / "elephantavern.db"

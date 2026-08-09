@@ -290,6 +290,27 @@ select {
   transform-origin: bottom;
 }
 
+/* Portaled menus use fixed geometry from JS — neutralize absolute anchors.
+   No scaleY animation: it reads as an empty flash and fights fixed positioning. */
+.et-combobox__list--portal {
+  position: fixed;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  left: auto;
+  border: 1px solid var(--border-active);
+  border-radius: var(--radius);
+  z-index: 7500;
+  overflow-y: auto;
+  animation: none;
+  transform: none;
+}
+
+.et-combobox__list--portal.et-combobox__list--up {
+  transform-origin: bottom;
+  animation: none;
+}
+
 .et-studio-input--open {
   border-bottom-left-radius: 0 !important;
   border-bottom-right-radius: 0 !important;
@@ -312,17 +333,34 @@ select {
   to { opacity: 1; transform: scaleY(1); }
 }
 
-.et-combobox__item.et-btn--ghost {
-            display: flex;
+.et-combobox__item {
+  display: flex;
   align-items: center;
-            width: 100%;
+  width: 100%;
   padding: 0.65rem 0.85rem;
-            background: transparent;
-            border: none;
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 0.85rem;
+  font-family: inherit;
+  border-radius: var(--radius);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s, color 0.15s;
+  justify-content: flex-start;
+}
+
+.et-combobox__item.et-btn--ghost {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0.65rem 0.85rem;
+  background: transparent;
+  border: none;
   color: rgba(255, 255, 255, 0.7);
   font-size: 0.85rem;
   border-radius: var(--radius);
-            cursor: pointer;
+  cursor: pointer;
   text-align: left;
   transition: all 0.15s;
   justify-content: flex-start;

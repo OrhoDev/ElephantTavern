@@ -11,7 +11,9 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-ROOT_DIR = Path(__file__).parent.parent
+from engine.paths import data_root
+
+ROOT_DIR = data_root()
 WORLDS_DIR = ROOT_DIR / "worlds"
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
