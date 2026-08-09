@@ -27,6 +27,59 @@ def test_merge_rejects_stale_snapshot_turn():
     assert live["characters"][0]["state"]["stats"]["hp"] == 50
 
 
+def test_merge_adds_spawned_npc():
+    live = {
+        "turn_count": 2,
+        "user_character": "kim_pine",
+        "characters": [{"name": "Kim Pine", "character_id": "kim_pine", "state": {}}],
+    }
+    snap = {
+        "turn_count": 2,
+        "characters": [
+            {"name": "Kim Pine", "character_id": "kim_pine", "state": {}},
+            {"name": "Scott Pilgrim", "character_id": "scott_pilgrim", "state": {}},
+        ],
+    }
+    assert merge_character_roster_from_snapshot(live, snap, turn_no=2) is True
+    names = {c["name"] for c in live["characters"]}
+    assert names == {"Kim Pine", "Scott Pilgrim"}
+
+
+def test_merge_removes_despawned_npc():
+    live = {
+        "turn_count": 3,
+        "user_character": "kim_pine",
+        "characters": [
+            {"name": "Kim Pine", "character_id": "kim_pine", "state": {}},
+            {"name": "Scott Pilgrim", "character_id": "scott_pilgrim", "state": {}},
+        ],
+    }
+    snap = {
+        "turn_count": 3,
+        "characters": [{"name": "Kim Pine", "character_id": "kim_pine", "state": {}}],
+    }
+    assert merge_character_roster_from_snapshot(live, snap, turn_no=3) is True
+    assert [c["name"] for c in live["characters"]] == ["Kim Pine"]
+
+
+def test_merge_keeps_player_when_missing_from_snapshot():
+    live = {
+        "turn_count": 3,
+        "user_character": "scott_pilgrim",
+        "characters": [
+            {"name": "Scott Pilgrim", "character_id": "scott_pilgrim", "state": {}},
+            {"name": "Ramona Flowers", "character_id": "ramona_flowers", "state": {}},
+        ],
+    }
+    snap = {
+        "turn_count": 3,
+        "characters": [{"name": "Ramona Flowers", "character_id": "ramona_flowers", "state": {}}],
+    }
+    assert merge_character_roster_from_snapshot(live, snap, turn_no=3) in (True, False)
+    names = {c["name"] for c in live["characters"]}
+    assert names == {"Scott Pilgrim", "Ramona Flowers"}
+
+
 def test_apply_vitals_delta_major_hit():
     char = {"name": "Jordan Reed", "state": {"stats": {"hp": 100, "max_hp": 100}}}
     changed, kinds = apply_vitals_delta(

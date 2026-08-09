@@ -22,8 +22,10 @@ def merge_character_roster_from_snapshot(
     turn_no: Optional[int] = None,
 ) -> bool:
     """
-    Copy stats/conditions/cooldowns from snapshot roster into live context.
-    Returns True when any character state changed.
+    Sync live roster membership and stats from an analyst snapshot.
+    Adds spawned NPCs, removes despawned NPCs, merges vitals/state for overlap.
+    The session player is never dropped even if missing from the snapshot.
+    Returns True when roster membership or any character state changed.
     """
     if not isinstance(live_ctx, dict) or not isinstance(snapshot_ctx, dict):
         return False
@@ -32,21 +34,61 @@ def merge_character_roster_from_snapshot(
         if live_turn > int(turn_no):
             return False
 
-    live_chars: List[dict] = live_ctx.get("characters") or []
+    live_chars: List[dict] = list(live_ctx.get("characters") or [])
     snap_chars: List[dict] = snapshot_ctx.get("characters") or []
-    if not live_chars or not snap_chars:
+    if not snap_chars:
         return False
 
-    by_key = {_roster_key(c): c for c in live_chars if isinstance(c, dict) and _roster_key(c)}
-    changed = False
+    from engine.context import is_session_player
+
+    snap_by_key: Dict[str, dict] = {}
     for sc in snap_chars:
         if not isinstance(sc, dict):
             continue
         key = _roster_key(sc)
-        if not key or key not in by_key:
+        if key:
+            snap_by_key[key] = sc
+
+    live_by_key: Dict[str, dict] = {}
+    for lc in live_chars:
+        if not isinstance(lc, dict):
             continue
-        if _merge_character_state(by_key[key], sc):
+        key = _roster_key(lc)
+        if key:
+            live_by_key[key] = lc
+
+    if not snap_by_key:
+        return False
+
+    changed = False
+    new_roster: List[dict] = []
+    seen_keys: set[str] = set()
+
+    for key, sc in snap_by_key.items():
+        seen_keys.add(key)
+        if key in live_by_key:
+            live_c = live_by_key[key]
+            if _merge_character_state(live_c, sc):
+                changed = True
+            new_roster.append(live_c)
+        else:
+            new_roster.append(copy.deepcopy(sc))
             changed = True
+
+    for key, lc in live_by_key.items():
+        if key in seen_keys:
+            continue
+        if is_session_player(lc, live_ctx):
+            new_roster.append(lc)
+        else:
+            changed = True
+
+    live_keys = {_roster_key(c) for c in live_chars if isinstance(c, dict) and _roster_key(c)}
+    new_keys = {_roster_key(c) for c in new_roster if isinstance(c, dict) and _roster_key(c)}
+    if live_keys != new_keys or len(new_roster) != len(live_chars):
+        changed = True
+
+    live_ctx["characters"] = new_roster
 
     snap_world = snapshot_ctx.get("world_state")
     if isinstance(snap_world, str) and snap_world != live_ctx.get("world_state"):

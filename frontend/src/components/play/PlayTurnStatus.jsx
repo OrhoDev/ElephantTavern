@@ -1,6 +1,6 @@
 /** User-visible turn depth feedback — not Diagnostics. */
 
-export function buildPlayTurnStatusLines(diagnostics, { stateUpdated = false } = {}) {
+export function buildPlayTurnStatusLines(diagnostics) {
     const lines = [];
     const mem = diagnostics?.memory_retrieval;
     const hitCount = Number(mem?.bm25_hits ?? 0);
@@ -25,7 +25,6 @@ export function buildPlayTurnStatusLines(diagnostics, { stateUpdated = false } =
         }
     }
 
-    if (stateUpdated) lines.push('World state updated');
     return lines;
 }
 

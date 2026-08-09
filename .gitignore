@@ -20,6 +20,9 @@ dist/
 saves/
 *.local
 
+# Runtime Character DM sandboxes (created per chat; do not commit)
+worlds/dm_*/
+
 # Development artifacts
 logs/
 scratch/

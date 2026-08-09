@@ -1,5 +1,5 @@
 import './studio.css';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, memo } from 'react';
 import { useNotifications } from '../context/NotificationContext';
 import StudioSidebar from './StudioSidebar';
 import CharacterEditor from './CharacterEditor';
@@ -15,7 +15,7 @@ import DeploymentPanel from '../home/DeploymentPanel';
 
 let _lastFetchTime = 0;
 
-export default function Studio({
+function Studio({
     apiBase,
     forgeIntent,
     onClearForgeIntent,
@@ -51,6 +51,8 @@ export default function Studio({
     const [characterImportOpen, setCharacterImportOpen] = useState(false);
     const [characterImportWorld, setCharacterImportWorld] = useState('standalone');
     const [characterDeploy, setCharacterDeploy] = useState(null);
+    const [charEditorGeneration, setCharEditorGeneration] = useState(0);
+    const [worldEditorGeneration, setWorldEditorGeneration] = useState(0);
 
     const onListsLoadedRef = useRef(onListsLoaded);
     onListsLoadedRef.current = onListsLoaded;
@@ -190,7 +192,7 @@ export default function Studio({
             setWorldPick(null);
             setCharPick(null);
             setIsNewChar(false);
-            if (t.section === 'characters') setCharacterFilter('all');
+            if (t.section === 'characters') setCharacterScope('all');
         } else if (t.type === 'import_character') {
             setSection('characters');
             const wid = typeof t.worldId === 'string' && t.worldId.trim() ? t.worldId.trim().toLowerCase() : 'standalone';
@@ -256,7 +258,18 @@ export default function Studio({
         void guard(select);
     };
 
-    const onNewCharacter = () => onSelectCharacter('standalone', null, true);
+    const onNewCharacter = () => {
+        void guard(() => {
+            setSection('characters');
+            setCharacterScope('all');
+            setCharPick({ worldId: 'standalone', charId: null });
+            setIsNewChar(true);
+            setSelectedKey('new:char');
+            setWorldPick(null);
+            setDefaultType('character');
+            setCharEditorGeneration((n) => n + 1);
+        });
+    };
 
     const onNewPersona = () =>
         void guard(() => {
@@ -267,6 +280,7 @@ export default function Studio({
             setSelectedKey('new:persona');
             setWorldPick(null);
             setDefaultType('persona');
+            setCharEditorGeneration((n) => n + 1);
         });
 
     const onStartNewWorld = () =>
@@ -276,6 +290,7 @@ export default function Studio({
             setCharPick(null);
             setIsNewChar(false);
             setSelectedKey('new:world');
+            setWorldEditorGeneration((n) => n + 1);
         });
 
     const afterWorldCreated = async (wid) => {
@@ -284,21 +299,25 @@ export default function Studio({
     };
 
     const onNewTechnique = () => {
-        const targetWorld = worlds.find((w) => w !== 'standalone') || worlds[0] || null;
-        setSection('techniques');
-        setModalTarget({ type: 'technique', existing: null, linkContext: targetWorld ? { worldId: targetWorld } : null });
-        setSelectedKey(null);
-        setWorldPick(null);
-        setCharPick(null);
+        void guard(() => {
+            const targetWorld = worlds.find((w) => w !== 'standalone') || worlds[0] || null;
+            setSection('techniques');
+            setModalTarget({ type: 'technique', existing: null, linkContext: targetWorld ? { worldId: targetWorld } : null });
+            setSelectedKey(null);
+            setWorldPick(null);
+            setCharPick(null);
+        });
     };
 
     const onNewItem = () => {
-        const targetWorld = worlds.find((w) => w !== 'standalone') || worlds[0] || null;
-        setSection('items');
-        setModalTarget({ type: 'item', existing: null, linkContext: targetWorld ? { worldId: targetWorld } : null });
-        setSelectedKey(null);
-        setWorldPick(null);
-        setCharPick(null);
+        void guard(() => {
+            const targetWorld = worlds.find((w) => w !== 'standalone') || worlds[0] || null;
+            setSection('items');
+            setModalTarget({ type: 'item', existing: null, linkContext: targetWorld ? { worldId: targetWorld } : null });
+            setSelectedKey(null);
+            setWorldPick(null);
+            setCharPick(null);
+        });
     };
 
     const openCharacterDeploy = useCallback(({ worldId, charId, charName, portrait }) => {
@@ -314,12 +333,14 @@ export default function Studio({
     }, []);
 
     const onNewTrack = () => {
-        const targetWorld = worlds.find((w) => w !== 'standalone') || worlds[0] || null;
-        setSection('tracks');
-        setModalTarget({ type: 'track', existing: null, linkContext: targetWorld ? { worldId: targetWorld } : null });
-        setSelectedKey(null);
-        setWorldPick(null);
-        setCharPick(null);
+        void guard(() => {
+            const targetWorld = worlds.find((w) => w !== 'standalone') || worlds[0] || null;
+            setSection('tracks');
+            setModalTarget({ type: 'track', existing: null, linkContext: targetWorld ? { worldId: targetWorld } : null });
+            setSelectedKey(null);
+            setWorldPick(null);
+            setCharPick(null);
+        });
     };
 
     let main = (
@@ -331,7 +352,7 @@ export default function Studio({
     if (section === 'characters' && charPick) {
         main = (
             <CharacterEditor
-                key={`${charPick.worldId}:${charPick.charId ?? 'new'}:${charPick.initialEditingWorld || ''}:${isNewChar}`}
+                key={`${charPick.worldId}:${charPick.charId ?? 'new'}:${charPick.initialEditingWorld || ''}:${isNewChar}:${charEditorGeneration}`}
                 apiBase={apiBase}
                 worldId={charPick.worldId}
                 charId={charPick.charId}
@@ -367,7 +388,7 @@ export default function Studio({
     } else if (section === 'worlds' && (worldPick || selectedKey === 'new:world')) {
         main = (
             <WorldEditor
-                key={selectedKey === 'new:world' ? 'world:new' : worldPick}
+                key={selectedKey === 'new:world' ? `world:new:${worldEditorGeneration}` : worldPick}
                 apiBase={apiBase}
                 worldId={selectedKey === 'new:world' ? null : worldPick}
                 isNewWorld={selectedKey === 'new:world'}
@@ -381,13 +402,6 @@ export default function Studio({
                 }
                 allCharacters={characters}
                 onSelectCharacter={(wid, cid) => onSelectCharacter(wid, cid, false)}
-                onSelectPersonaInstance={(wid, pid) => onSelectCharacter(
-                    'standalone',
-                    pid,
-                    false,
-                    { editingWorld: wid, defaultType: 'persona' },
-                )}
-                libraryPersonas={(characters || []).filter((c) => String(c.type || '').toLowerCase() === 'persona')}
                 onDirtyChange={setDirty}
                 onSchemaSaved={() => refreshLists()}
                 focusTechniquesToken={focusTechniquesToken}
@@ -519,3 +533,5 @@ export default function Studio({
         </div>
     );
 }
+
+export default memo(Studio);

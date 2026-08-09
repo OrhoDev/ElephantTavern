@@ -158,10 +158,48 @@ def list_personas() -> List[Dict[str, Any]]:
                 "world_id": "standalone",
                 "portrait_url": f"/api/studio/portrait?char_id={char_key}",
                 "background": str(cdata.get("background") or "").strip(),
+                "default_persona": cdata.get("default_persona") is True,
+                "is_default": cdata.get("default_persona") is True,
             }
         )
     out.sort(key=lambda r: (r.get("name") or "").lower())
     return out
+
+
+def get_default_persona_id() -> Optional[str]:
+    """Return the globally marked default persona id, if any."""
+    for char_key in cs.list_library_character_ids():
+        cdata = cs.load_library_character(char_key)
+        if not isinstance(cdata, dict):
+            continue
+        if str(cdata.get("type") or "").strip().lower() != "persona":
+            continue
+        if cdata.get("default_persona") is True:
+            return str(char_key).strip()
+    return None
+
+
+def _clear_default_persona_except(keep_char_id: str) -> None:
+    keep = (keep_char_id or "").strip()
+    for char_key in cs.list_library_character_ids():
+        ck = str(char_key).strip()
+        if not ck or ck == keep:
+            continue
+        cdata = cs.load_library_character(ck)
+        if not isinstance(cdata, dict):
+            continue
+        if str(cdata.get("type") or "").strip().lower() != "persona":
+            continue
+        if not cdata.get("default_persona"):
+            continue
+        updated = dict(cdata)
+        updated.pop("default_persona", None)
+        from engine.character_storage import _safe_char_filename, _write_json, library_characters_dir, sync_character_relationship_fields
+
+        _write_json(
+            library_characters_dir() / _safe_char_filename(ck),
+            sync_character_relationship_fields(updated),
+        )
 
 
 def find_persona_by_id(persona_id: str) -> Optional[Dict[str, Any]]:
@@ -238,7 +276,16 @@ def save_studio_character(world_id: str, char_key: str, character: Dict[str, Any
     is_standalone = not wid or wid == STANDALONE_SLUG
 
     if is_standalone:
-        cs.save_library_character(ck, character)
+        cleaned = dict(character)
+        char_type = str(cleaned.get("type") or "").strip().lower()
+        if char_type == "persona":
+            if cleaned.get("default_persona") is True:
+                _clear_default_persona_except(ck)
+            else:
+                cleaned.pop("default_persona", None)
+        else:
+            cleaned.pop("default_persona", None)
+        cs.save_library_character(ck, cleaned)
         if cs.load_world_entry(STANDALONE_SLUG, ck) is None:
             cs.link_world_stub(STANDALONE_SLUG, ck)
         return

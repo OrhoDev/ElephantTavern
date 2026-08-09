@@ -1,4 +1,4 @@
-﻿"""
+"""
 Retrieve typed memory for narrator prompt injection.
 Hybrid retrieval: BM25 (FTS5) + Semantic (sqlite-vec) + Graph (relations).
 """
@@ -33,6 +33,19 @@ EMBEDDING_DIM = SQLITE_VEC_DIM
 OLLAMA_EMBED_MODEL = "nomic-embed-text"
 OLLAMA_EMBED_TIMEOUT = 5.0
 
+DEFAULT_MEMORY_DECAY_RATE = 0.05
+
+
+def _temporal_order_sql(current_turn: Optional[int], decay_rate: float) -> str:
+    if current_turn is None:
+        return "rank"
+    ct = int(current_turn)
+    dr = float(decay_rate)
+    return (
+        f"CASE WHEN COALESCE(e.memory_tier, 'episodic') = 'core' THEN rank "
+        f"ELSE rank / (1.0 + {dr} * MAX(0, {ct} - COALESCE(e.turn_number, 0))) END"
+    )
+
 
 # ---------------------------------------------------------------------------
 # BM25 / FTS5 layer
@@ -50,6 +63,9 @@ def search_events_bm25(
     query: str,
     session_id: int | None = None,
     limit: int = 5,
+    *,
+    current_turn: Optional[int] = None,
+    decay_rate: float = DEFAULT_MEMORY_DECAY_RATE,
 ) -> list[dict]:
     """
     Search the event log using SQLite FTS5 BM25 ranking.
@@ -61,40 +77,43 @@ def search_events_bm25(
         return []
 
     conn = get_db_connection()
+    order_expr = _temporal_order_sql(current_turn, decay_rate)
     try:
         if session_id is not None:
             rows = conn.execute(
-                """
+                f"""
                 SELECT
                     e.id,
                     e.turn_number,
                     e.type,
                     e.content,
                     e.session_id,
+                    e.memory_tier,
                     rank
                 FROM events_fts
                 JOIN events e ON events_fts.rowid = e.id
                 WHERE events_fts MATCH ?
                   AND e.session_id = ?
-                ORDER BY rank
+                ORDER BY {order_expr}
                 LIMIT ?
                 """,
                 (sanitized, session_id, limit),
             ).fetchall()
         else:
             rows = conn.execute(
-                """
+                f"""
                 SELECT
                     e.id,
                     e.turn_number,
                     e.type,
                     e.content,
                     e.session_id,
+                    e.memory_tier,
                     rank
                 FROM events_fts
                 JOIN events e ON events_fts.rowid = e.id
                 WHERE events_fts MATCH ?
-                ORDER BY rank
+                ORDER BY {order_expr}
                 LIMIT ?
                 """,
                 (sanitized, limit),
@@ -125,6 +144,9 @@ def search_events_bm25_witnessed(
     session_id: int | None,
     witness_name: str,
     limit: int = 5,
+    *,
+    current_turn: Optional[int] = None,
+    decay_rate: float = DEFAULT_MEMORY_DECAY_RATE,
 ) -> list[dict]:
     """BM25 episodic search scoped to events the witness attended."""
     sanitized = _sanitize_fts_query(query)
@@ -133,6 +155,7 @@ def search_events_bm25_witnessed(
         return []
 
     conn = get_db_connection()
+    order_expr = _temporal_order_sql(current_turn, decay_rate)
     try:
         if session_id is not None:
             rows = conn.execute(
@@ -143,13 +166,14 @@ def search_events_bm25_witnessed(
                     e.type,
                     e.content,
                     e.session_id,
+                    e.memory_tier,
                     rank
                 FROM events_fts
                 JOIN events e ON events_fts.rowid = e.id
                 WHERE events_fts MATCH ?
                   AND e.session_id = ?
                   {_WITNESS_FILTER_SQL}
-                ORDER BY rank
+                ORDER BY {order_expr}
                 LIMIT ?
                 """,
                 (sanitized, session_id, witness, limit),
@@ -163,12 +187,13 @@ def search_events_bm25_witnessed(
                     e.type,
                     e.content,
                     e.session_id,
+                    e.memory_tier,
                     rank
                 FROM events_fts
                 JOIN events e ON events_fts.rowid = e.id
                 WHERE events_fts MATCH ?
                   {_WITNESS_FILTER_SQL}
-                ORDER BY rank
+                ORDER BY {order_expr}
                 LIMIT ?
                 """,
                 (sanitized, witness, limit),
@@ -611,6 +636,9 @@ def retrieve_memory_context(
     total_limit: int = 5,
     include_graph: bool = True,
     config: dict | None = None,
+    *,
+    current_turn: Optional[int] = None,
+    decay_rate: float = DEFAULT_MEMORY_DECAY_RATE,
 ) -> list[dict]:
     """
     Hybrid retrieval: semantic (if available) + BM25 + graph relations.
@@ -632,7 +660,13 @@ def retrieve_memory_context(
             seen_ids.add(r['id'])
 
     # BM25
-    bm25 = search_events_bm25(query, session_id, limit=limit_per_source)
+    bm25 = search_events_bm25(
+        query,
+        session_id,
+        limit=limit_per_source,
+        current_turn=current_turn,
+        decay_rate=decay_rate,
+    )
     for r in bm25:
         if r['id'] not in seen_ids:
             r['source'] = 'bm25'

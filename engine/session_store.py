@@ -189,7 +189,84 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
             """
         )
     conn.commit()
+    _ensure_lineage_columns(conn)
     _schema_ready = True
+
+
+def _ensure_lineage_columns(conn: sqlite3.Connection) -> None:
+    for col, ddl in (
+        ("parent_session_id", "TEXT"),
+        ("fork_turn_number", "INTEGER"),
+    ):
+        try:
+            conn.execute(f"ALTER TABLE save_sessions ADD COLUMN {col} {ddl}")
+        except sqlite3.OperationalError:
+            pass
+        try:
+            conn.execute(f"ALTER TABLE sessions ADD COLUMN {col} {ddl}")
+        except sqlite3.OperationalError:
+            pass
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_save_sessions_parent ON save_sessions(parent_session_id)"
+    )
+    conn.commit()
+
+
+def resolve_session_lineage(session_id: str) -> List[Dict[str, Any]]:
+    """Walk ancestor chain for copy-on-write event reads (root → leaf order via depth DESC)."""
+    sid = str(session_id or "").strip()
+    if not sid:
+        return []
+    conn = _connect()
+    try:
+        _ensure_schema(conn)
+        _ensure_lineage_columns(conn)
+        rows = conn.execute(
+            """
+            WITH RECURSIVE lineage(session_id, parent_session_id, fork_turn_number, depth) AS (
+                SELECT session_id, parent_session_id, fork_turn_number, 0
+                FROM save_sessions WHERE session_id = ?
+                UNION ALL
+                SELECT s.session_id, s.parent_session_id, s.fork_turn_number, l.depth + 1
+                FROM save_sessions s
+                JOIN lineage l ON s.session_id = l.parent_session_id
+            )
+            SELECT session_id, parent_session_id, fork_turn_number, depth
+            FROM lineage
+            ORDER BY depth DESC
+            """,
+            (sid,),
+        ).fetchall()
+        if rows:
+            return [dict(r) for r in rows]
+    except sqlite3.OperationalError:
+        pass
+    finally:
+        conn.close()
+    data = load_session(sid)
+    if not data:
+        return [{"session_id": sid, "parent_session_id": None, "fork_turn_number": 0, "depth": 0}]
+    meta = data.get("metadata") or {}
+    out = [{"session_id": sid, "parent_session_id": meta.get("parent_session_id"), "fork_turn_number": int(meta.get("branch_point_turn") or meta.get("fork_turn_number") or 0), "depth": 0}]
+    parent = str(meta.get("parent_session_id") or "").strip()
+    depth = 1
+    while parent:
+        pdata = load_session(parent)
+        if not pdata:
+            break
+        pmeta = pdata.get("metadata") or {}
+        out.append(
+            {
+                "session_id": parent,
+                "parent_session_id": pmeta.get("parent_session_id"),
+                "fork_turn_number": int(pmeta.get("branch_point_turn") or pmeta.get("fork_turn_number") or 0),
+                "depth": depth,
+            }
+        )
+        parent = str(pmeta.get("parent_session_id") or "").strip()
+        depth += 1
+    out.sort(key=lambda r: int(r.get("depth") or 0), reverse=True)
+    return out
 
 
 def _extract_narration_from_turn_entry(entry: Dict[str, Any]) -> str:
@@ -247,6 +324,11 @@ def persist_session(session_pkg: Dict[str, Any], *, bump_updated_at: bool = True
         )
         meta["world"] = world
 
+        parent_session_id = meta.get("parent_session_id")
+        fork_turn_number = meta.get("branch_point_turn")
+        if fork_turn_number is None:
+            fork_turn_number = meta.get("fork_turn_number")
+
         cur = conn.execute(
             "SELECT COALESCE(MAX(turn_no), 0) FROM session_turns WHERE session_id = ?",
             (session_id,),
@@ -270,14 +352,19 @@ def persist_session(session_pkg: Dict[str, Any], *, bump_updated_at: bool = True
 
         conn.execute(
             """
-            INSERT INTO save_sessions (session_id, world, context_json, turn_log_json, metadata_json, updated_at, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO save_sessions (
+                session_id, world, context_json, turn_log_json, metadata_json,
+                updated_at, created_at, parent_session_id, fork_turn_number
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(session_id) DO UPDATE SET
                 world = excluded.world,
                 context_json = excluded.context_json,
                 turn_log_json = excluded.turn_log_json,
                 metadata_json = excluded.metadata_json,
-                updated_at = excluded.updated_at
+                updated_at = excluded.updated_at,
+                parent_session_id = excluded.parent_session_id,
+                fork_turn_number = excluded.fork_turn_number
             """,
             (
                 session_id,
@@ -287,18 +374,25 @@ def persist_session(session_pkg: Dict[str, Any], *, bump_updated_at: bool = True
                 json.dumps(meta, default=str),
                 row_updated_at,
                 created_at,
+                parent_session_id,
+                fork_turn_number,
             ),
         )
         conn.execute(
             """
-            INSERT INTO sessions (session_id, world, context_json, turn_log_json, metadata_json, updated_at, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO sessions (
+                session_id, world, context_json, turn_log_json, metadata_json,
+                updated_at, created_at, parent_session_id, fork_turn_number
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(session_id) DO UPDATE SET
                 world = excluded.world,
                 context_json = excluded.context_json,
                 turn_log_json = excluded.turn_log_json,
                 metadata_json = excluded.metadata_json,
-                updated_at = excluded.updated_at
+                updated_at = excluded.updated_at,
+                parent_session_id = excluded.parent_session_id,
+                fork_turn_number = excluded.fork_turn_number
             """,
             (
                 session_id,
@@ -308,6 +402,8 @@ def persist_session(session_pkg: Dict[str, Any], *, bump_updated_at: bool = True
                 json.dumps(meta, default=str),
                 row_updated_at,
                 created_at,
+                parent_session_id,
+                fork_turn_number,
             ),
         )
 

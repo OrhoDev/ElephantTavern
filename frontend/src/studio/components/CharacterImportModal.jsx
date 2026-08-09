@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
 import CustomSelect from '../../components/ui/CustomSelect';
@@ -157,7 +157,14 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
                 </div>
                 <label className="et-studio-import-world">
                     <span className="et-studio-import-lbl">Target world</span>
-                    <CustomSelect value={worldId} onChange={(v) => setWorldId(v || 'standalone')} options={worldOptions} />
+                    <CustomSelect
+                        value={worldId}
+                        onChange={(v) => setWorldId(v || 'standalone')}
+                        options={worldOptions}
+                        searchable={worldOptions.length > 4}
+                        sortOptions
+                        searchPlaceholder="Search worlds…"
+                    />
                 </label>
                 <div className="et-studio-import-tabs">
                     <GhostButton type="button" className={`et-studio-import-tab ${tab === 'card' ? 'active' : ''}`} onClick={() => setTab('card')}>

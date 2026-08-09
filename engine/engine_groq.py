@@ -142,6 +142,7 @@ async def ask_stream(
     seed=None,
     frequency_penalty=None,
     presence_penalty=None,
+    **kwargs,
 ):
     import json
     import asyncio
@@ -155,7 +156,7 @@ async def ask_stream(
 
     temp = TEMPERATURE if temperature is None else float(temperature)
     mt = 1024 if max_tokens is None else int(max_tokens)
-    key = (api_key or "").strip() or get_key("GROQ_API_KEY") or ""
+    key = (api_key or kwargs.get("api_key_override") or "").strip() or get_key("GROQ_API_KEY") or ""
     if not key:
         yield "API Error: No GROQ_API_KEY configured."
         return
@@ -182,6 +183,12 @@ async def ask_stream(
         try: payload["presence_penalty"] = float(presence_penalty)
         except (TypeError, ValueError): pass
 
+    from engine.structured_output import apply_groq_schema, pop_json_schema_kwargs
+
+    schema, schema_name, strict = pop_json_schema_kwargs(kwargs)
+    if schema:
+        apply_groq_schema(payload, schema, schema_name, strict=strict, model_id=model_id)
+
     url = "https://api.groq.com/openai/v1/chat/completions"
     headers = {
         "Authorization": f"Bearer {key}",
@@ -200,6 +207,17 @@ async def ask_stream(
             print(f"\n[GROQ] [WARN] RATE LIMIT REACHED. Reset in {reset_tokens}")
             yield f"API Error: Rate Limit. Resets in {reset_tokens}."
             return
+
+        if response.status_code == 400 and schema:
+            from engine.structured_output import groq_json_schema_retry_payload
+
+            try:
+                err_json = response.json()
+                err_msg = str(err_json).lower()
+            except Exception:
+                err_msg = ""
+            if "json_schema" in err_msg and groq_json_schema_retry_payload(payload):
+                response = await asyncio.to_thread(_get_stream)
 
         if response.status_code != 200:
             try: err = response.json()

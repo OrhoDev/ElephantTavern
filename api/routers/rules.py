@@ -1,0 +1,212 @@
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from api.state import GAME_SESSION
+
+router = APIRouter(tags=["rules"])
+
+class RuleCreatePayload(BaseModel):
+    scope: str
+    scope_id: int
+    rule_text: str
+
+class RuleEditPayload(BaseModel):
+    rule_text: str
+
+@router.get("/rules/session-active")
+def rules_session_active():
+    """All active HARD RULE rows for the current live session (world + roster characters)."""
+    from engine.memory_store import (
+        get_active_rules,
+        get_entity_id_by_name,
+        get_entity_name,
+    )
+
+    ctx = GAME_SESSION.get("context")
+    if not ctx:
+        return {"world_entity_id": None, "rules": []}
+
+    state = ctx.get("state_manager")
+    wn = (getattr(state, "world_name", "") or "").strip().lower()
+    standalone = bool(ctx.get("standalone")) or wn == "standalone" or not wn
+
+    world_eid = None
+    merged: List[Dict[str, Any]] = []
+
+    if not standalone:
+        world_eid = get_entity_id_by_name(wn)
+        if world_eid:
+            for r in get_active_rules("world", world_eid):
+                merged.append(
+                    {
+                        **r,
+                        "scope_label": "world",
+                        "entity_name": get_entity_name(world_eid) or wn,
+                    }
+                )
+
+    for c in ctx.get("characters") or []:
+        nm = c.get("name")
+        if not nm:
+            continue
+        cid = get_entity_id_by_name(nm)
+        if not cid:
+            continue
+        for r in get_active_rules("character", cid):
+            merged.append(
+                {
+                    **r,
+                    "scope_label": "character",
+                    "entity_name": nm,
+                }
+            )
+
+    return {"world_entity_id": world_eid, "rules": merged}
+
+def _resolve_rules_scope_id(scope: str, key: str) -> Optional[int]:
+    """Resolve HARD RULE scope to memory-store entity id; provision from active session when missing."""
+    from engine.memory_store import create_entity, get_entity_id_by_name
+
+    k = str(key or "").strip()
+    if not k:
+        return None
+    eid = get_entity_id_by_name(k)
+    if eid is not None:
+        return eid
+
+    sc = str(scope or "").strip().lower()
+    ctx = GAME_SESSION.get("context") if isinstance(GAME_SESSION.get("context"), dict) else None
+    if sc == "world" and ctx:
+        state = ctx.get("state_manager")
+        world_slug = str(getattr(state, "world_name", "") or "").strip().lower()
+        if world_slug and k.lower() == world_slug:
+            try:
+                return create_entity(k, "world", is_player=False)
+            except Exception:
+                return None
+        return None
+
+    if sc == "character" and ctx:
+        user_token = str(ctx.get("user_character") or "").strip().lower()
+        user_label = str(ctx.get("user_character_label") or "").strip()
+        for c in ctx.get("characters") or []:
+            if not isinstance(c, dict):
+                continue
+            cname = str(c.get("name") or "").strip()
+            cid = str(c.get("character_id") or c.get("char_key") or "").strip().lower()
+            if not cname:
+                continue
+            if cname.lower() != k.lower() and cid != k.lower():
+                continue
+            is_player = bool(
+                (user_token and cid == user_token)
+                or (user_label and cname.lower() == user_label.lower())
+                or c.get("is_player")
+            )
+            try:
+                return create_entity(cname, "character", is_player=is_player)
+            except Exception:
+                return None
+    return None
+
+@router.get("/rules/lookup")
+def rules_lookup(scope: str, slug: Optional[str] = None, name: Optional[str] = None):
+    """Resolve catalog slug / character display name → SQLite entities.id for HARD RULE scopes."""
+    s = str(scope or "").strip().lower()
+    if s == "world":
+        key = (slug or "").strip()
+        if not key:
+            return JSONResponse({"error": "slug required"}, status_code=400)
+        eid = _resolve_rules_scope_id("world", key)
+        return {"scope": "world", "scope_id": eid}
+
+    if s == "character":
+        key = (name or slug or "").strip()
+        if not key:
+            return JSONResponse({"error": "name or slug required"}, status_code=400)
+        eid = _resolve_rules_scope_id("character", key)
+        return {"scope": "character", "scope_id": eid}
+
+    return JSONResponse({"error": "scope must be 'world' or 'character'"}, status_code=400)
+
+@router.get("/rules/{scope}/{scope_id}")
+def get_rules_route(scope: str, scope_id: int):
+    from engine.memory_store import get_active_rules
+
+    sc = scope.strip().lower()
+    if sc not in ("world", "character"):
+        raise HTTPException(status_code=400, detail="invalid scope")
+    return {"rules": get_active_rules(sc, scope_id)}
+
+@router.post("/rules")
+def create_rule_route(payload: RuleCreatePayload):
+    from engine.memory_store import add_rule
+
+    scope = str(payload.scope or "").strip().lower()
+    if scope not in ("world", "character"):
+        return JSONResponse({"error": "scope must be 'world' or 'character'"}, status_code=400)
+    sid = payload.scope_id
+    if sid is None or not isinstance(sid, int):
+        return JSONResponse({"error": "scope_id must be an integer"}, status_code=400)
+    txt = str(payload.rule_text or "").strip()
+    if not txt:
+        return JSONResponse({"error": "rule_text cannot be empty"}, status_code=400)
+    if len(txt) > 300:
+        return JSONResponse({"error": "rule_text must be under 300 characters"}, status_code=400)
+
+    rid = add_rule(scope, sid, txt)
+    return {"id": rid, "status": "created"}
+
+@router.put("/rules/{rule_id}")
+def edit_rule_route(rule_id: int, payload: RuleEditPayload):
+    from engine.memory_store import update_rule
+
+    txt = str(payload.rule_text or "").strip()
+    if not txt:
+        return JSONResponse({"error": "rule_text cannot be empty"}, status_code=400)
+    if len(txt) > 300:
+        return JSONResponse({"error": "rule_text must be under 300 characters"}, status_code=400)
+    update_rule(rule_id, txt)
+    return {"status": "updated"}
+
+@router.delete("/rules/{rule_id}")
+def remove_rule_route(rule_id: int):
+    from engine.memory_store import delete_rule
+
+    delete_rule(rule_id)
+    return {"status": "deleted"}
+
+class AnalystRevertBody(BaseModel):
+    """Revert a single Analyst-committed state change."""
+    entity_name: str
+    attribute: Optional[str] = None  # for attribute reversions
+    # for relation reversions:
+    predicate: Optional[str] = None
+    object_name: Optional[str] = None
+
+@router.post("/memory/analyst/revert")
+def analyst_revert(body: AnalystRevertBody):
+    """God-mode: undo a single Analyst-committed attribute or relation."""
+    from engine.memory_store import get_entity_id_by_name, delete_attribute, delete_relation
+
+    subject_id = get_entity_id_by_name(body.entity_name)
+    if not subject_id:
+        raise HTTPException(status_code=404, detail=f"Entity not found: {body.entity_name!r}")
+
+    if body.attribute:
+        reverted = delete_attribute(subject_id, body.attribute)
+        return {"status": "reverted" if reverted else "not_found", "type": "attribute"}
+
+    if body.predicate and body.object_name:
+        object_id = get_entity_id_by_name(body.object_name)
+        if not object_id:
+            raise HTTPException(status_code=404, detail=f"Object entity not found: {body.object_name!r}")
+        reverted = delete_relation(subject_id, body.predicate, object_id)
+        return {"status": "reverted" if reverted else "not_found", "type": "relation"}
+
+    raise HTTPException(status_code=400, detail="Provide either 'attribute' or 'predicate'+'object_name'")
+

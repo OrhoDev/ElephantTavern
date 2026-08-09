@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { collectRawModelOutput } from '../../utils/dialoguePlaceholders';
 import { API_BASE } from '../../utils/apiBase';
+import PulledContextPanel from './PulledContextPanel';
 
 const STAGE_LABELS = {
     referee: 'Referee',
@@ -77,6 +78,12 @@ function formatExtractionLine(ext) {
     }
     if (t === 'attribute') {
         return `${ext.entity} ${ext.attribute} → ${String(ext.new_value ?? '')}`;
+    }
+    if (t === 'spawn_entity') {
+        return `Spawn ${ext.entity_id || ext.spawned_name || '?'}`;
+    }
+    if (t === 'despawn_entity') {
+        return `Despawn ${ext.entity_id || ext.despawned_name || '?'}`;
     }
     return JSON.stringify(ext);
 }
@@ -200,6 +207,8 @@ export default function AnalystLogs({ diagnostics }) {
                     </ul>
                 )}
             </section>
+
+            <PulledContextPanel diagnostics={diagnostics} />
 
             {agendas.length > 0 ? (
                 <section className="analyst-section">

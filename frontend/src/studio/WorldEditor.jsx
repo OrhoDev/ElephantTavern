@@ -6,19 +6,15 @@ import NarrativeSeed from './components/NarrativeSeed';
 import SchemaEditor from './components/SchemaEditor';
 import LoreSectionsEditor, { loreSectionsFromWorldRules } from './components/LoreSectionsEditor';
 import LocationsEditor from './components/LocationsEditor';
+import ScenariosEditor from './components/ScenariosEditor';
 import WorldSimulationPanel, { WorldLoreLayersPanel, simulationFromConfig, configPatchFromSimulation } from './components/WorldSimulationPanel';
 import ArchitectJsonImportBar, { JsonToggleButton, JsonEditorPane } from './components/JsonPasteImport';
 import { STUDIO_TOOLBAR_BTN_CLASS } from './utils/studioToolbarButton';
-import { useDebouncedEffect } from './utils/useDebouncedEffect';
 import ArchitectPendingPanel from './components/ArchitectPendingPanel';
 import StudioBanner from './components/StudioBanner';
 import StudioPanelGroup from './components/StudioPanelGroup';
 import {
     applyWorldDraftToSimulation,
-    catalogLibraryEntriesFromJson,
-    catalogProvisionListFromJson,
-    isItemPatchPayload,
-    isTechniquePatchPayload,
     loreSectionsFromAnalyst,
     loreSectionsFromJson,
     mergeLoreSectionRows,
@@ -26,6 +22,10 @@ import {
     normalizeItemSuggestion,
     normalizeTechniqueSuggestion,
     postWorldJsonLayer,
+    resolveItemJsonDraft,
+    resolveTechniqueJsonDraft,
+    splitItemJsonImport,
+    splitTechniqueJsonImport,
     validateConfigImport,
     validateLoreImport,
     WORLD_JSON_EXAMPLES,
@@ -39,7 +39,6 @@ import CoverUpload from './components/CoverUpload';
 import CustomSelect from '../components/ui/CustomSelect';
 import { Icons } from '../components/ui/Icons';
 import { EtRow, EtRowItem, EtRowLine, EtRowList } from '../components/ui/EtRow';
-import LibraryRulesSection from '../components/library/LibraryRulesSection';
 import { useNotifications } from '../context/NotificationContext';
 
 function worldSeedFromRules(wr) {
@@ -76,8 +75,6 @@ export default function WorldEditor({
     onWorldDeleted,
     allCharacters,
     onSelectCharacter,
-    onSelectPersonaInstance,
-    libraryPersonas = [],
     onDirtyChange,
     onSchemaSaved,
     focusTechniquesToken = 0,
@@ -118,7 +115,6 @@ export default function WorldEditor({
     const [tracks, setTracks] = useState([]);
     const [trackIds, setTrackIds] = useState([]);
     const [worldCharIds, setWorldCharIds] = useState([]);
-    const [personaInstances, setPersonaInstances] = useState([]);
     const [worldSlugDraft, setWorldSlugDraft] = useState('');
     const [createBusy, setCreateBusy] = useState(false);
     const [jsonMode, setJsonMode] = useState(false);
@@ -127,6 +123,7 @@ export default function WorldEditor({
     const [simulation, setSimulation] = useState(() => simulationFromConfig({}));
     const [loreSections, setLoreSections] = useState([]);
     const [locationRows, setLocationRows] = useState([]);
+    const [scenarioRows, setScenarioRows] = useState([]);
     const [lintIssues, setLintIssues] = useState([]);
     const [lintBusy, setLintBusy] = useState(false);
     const [hasNceIndex, setHasNceIndex] = useState(false);
@@ -149,8 +146,17 @@ export default function WorldEditor({
     const [exportBusy, setExportBusy] = useState(false);
     const [importBusy, setImportBusy] = useState(false);
     const importFileRef = useRef(null);
-    const autosaveReadyRef = useRef(false);
-    const autosavePausedUntilRef = useRef(0);
+    const [saveState, setSaveState] = useState('');
+    const [pendingTechniqueCatalog, setPendingTechniqueCatalog] = useState({});
+    const [pendingTechniqueProvision, setPendingTechniqueProvision] = useState([]);
+    const [pendingItemCatalog, setPendingItemCatalog] = useState({});
+    const [pendingItemProvision, setPendingItemProvision] = useState([]);
+    const baselineCatalogRef = useRef({
+        techniqueIds: [],
+        itemIds: [],
+        trackIds: [],
+        worldCharIds: [],
+    });
     const configJsonModeRef = useRef(false);
     const loreSectionsJsonModeRef = useRef(false);
     const schemaJsonModeRef = useRef(false);
@@ -175,7 +181,6 @@ export default function WorldEditor({
 
     const load = useCallback(async () => {
         if (!worldId) return;
-        autosaveReadyRef.current = false;
         const r = await fetch(`${base}/api/studio/world/${encodeURIComponent(worldId)}`);
         if (!r.ok) return;
         const d = await r.json();
@@ -202,20 +207,25 @@ export default function WorldEditor({
             ...row,
             _clientId: row?._clientId || row?.id || `loc-loaded-${i}`,
         })) : []);
+        setScenarioRows(Array.isArray(d.starting_scenarios) ? d.starting_scenarios.map((row, i) => ({
+            ...row,
+            _clientId: row?._clientId || `scenario-loaded-${i}`,
+        })) : []);
         setWorldLoreData(d.world_lore && typeof d.world_lore === 'object' ? d.world_lore : {});
         setExamplesData(d.examples && typeof d.examples === 'object' ? d.examples : {});
         setTechniquePatches(d.technique_patches && typeof d.technique_patches === 'object' ? d.technique_patches : {});
         setItemPatches(d.item_patches && typeof d.item_patches === 'object' ? d.item_patches : {});
-        try {
-            const piR = await fetch(`${base}/api/studio/world/${encodeURIComponent(worldId)}/persona-instances`);
-            const piData = piR.ok ? await piR.json() : {};
-            setPersonaInstances(Array.isArray(piData.instances) ? piData.instances : []);
-        } catch {
-            setPersonaInstances([]);
-        }
+        setPendingTechniqueCatalog({});
+        setPendingTechniqueProvision([]);
+        setPendingItemCatalog({});
+        setPendingItemProvision([]);
+        baselineCatalogRef.current = {
+            techniqueIds: [...(d.technique_ids || [])],
+            itemIds: [...(d.item_ids || [])],
+            trackIds: [...(d.track_ids || [])],
+            worldCharIds: [...(Array.isArray(d.characters) ? d.characters : [])],
+        };
         onDirtyChange?.(false);
-        autosavePausedUntilRef.current = Date.now() + 800;
-        autosaveReadyRef.current = true;
     }, [base, worldId, onDirtyChange]);
 
     /** Refresh linked techniques/items only — never reload lore, simulation, or other unsaved form state. */
@@ -398,19 +408,172 @@ export default function WorldEditor({
         }
     };
 
-    const pushConfig = useCallback(async (m, l, markDirty = true) => {
-        if (!worldId) return;
-        await fetch(`${base}/api/studio/world/config`, {
+    const applyConfigDraft = useCallback((parsed) => {
+        const err = validateConfigImport(parsed);
+        if (err) return err;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Object.keys(parsed).length) {
+            return null;
+        }
+
+        const nextSim = simulationFromConfig(parsed);
+        const nextMech = typeof parsed.mechanics === 'boolean' ? parsed.mechanics : mechanics;
+        const nextLore = typeof parsed.lore === 'boolean' ? parsed.lore : lore;
+        const nextSchema = parsed.character_schema
+            ? normalizeCharacterSchemaRows(parsed.character_schema)
+            : schemaRows;
+        const nextName = parsed.world_name ? String(parsed.world_name) : displayName;
+
+        setSimulation(nextSim);
+        if (parsed.world_name) setDisplayName(nextName);
+        setMechanics(nextMech);
+        setLore(nextLore);
+        mechanicsRef.current = nextMech;
+        loreRef.current = nextLore;
+        if (parsed.character_schema) setSchemaRows(nextSchema);
+        onDirtyChange?.(true);
+        return null;
+    }, [mechanics, lore, schemaRows, displayName, onDirtyChange]);
+
+    const applyLoreDraft = useCallback((parsed, { syncForm = true } = {}) => {
+        const err = validateLoreImport(parsed);
+        if (err) return err;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Object.keys(parsed).length) {
+            return null;
+        }
+
+        const rows = loreSectionsFromJson(parsed);
+        if (syncForm) {
+            if (typeof parsed.intro_message === 'string') setIntroMessage(parsed.intro_message);
+            if (rows.length) setLoreSections(rows);
+        }
+        if (rows.length && !lore) {
+            setLore(true);
+            loreRef.current = true;
+        }
+        onDirtyChange?.(true);
+        return null;
+    }, [lore, onDirtyChange]);
+
+    const registerLinkedTechnique = useCallback((created) => {
+        if (!created?.id) return;
+        setTechniqueIds((ids) => (ids.includes(created.id) ? ids : [...ids, created.id]));
+        setTechniques((prev) => ({ ...prev, [created.id]: created }));
+    }, []);
+
+    const registerLinkedItem = useCallback((created) => {
+        if (!created?.id) return;
+        setItemIds((ids) => (ids.includes(created.id) ? ids : [...ids, created.id]));
+        setItems((prev) => ({ ...prev, [created.id]: created }));
+    }, []);
+
+    const stageTechniqueIds = useCallback((ids) => {
+        const unique = [...new Set((ids || []).map((id) => String(id || '').trim()).filter(Boolean))];
+        if (!unique.length) return;
+        setTechniqueIds((current) => [...new Set([...current, ...unique])]);
+        setTechniques((prev) => {
+            const next = { ...prev };
+            for (const id of unique) {
+                if (!next[id]) next[id] = { id, name: id };
+            }
+            return next;
+        });
+    }, []);
+
+    const stageItemIds = useCallback((ids) => {
+        const unique = [...new Set((ids || []).map((id) => String(id || '').trim()).filter(Boolean))];
+        if (!unique.length) return;
+        setItemIds((current) => [...new Set([...current, ...unique])]);
+        setItems((prev) => {
+            const next = { ...prev };
+            for (const id of unique) {
+                if (!next[id]) next[id] = { id, name: id };
+            }
+            return next;
+        });
+    }, []);
+
+    const applyTechniqueJsonDraft = useCallback((parsed) => {
+        const next = resolveTechniqueJsonDraft({
+            techniquePatches,
+            pendingTechniqueCatalog,
+            pendingTechniqueProvision,
+            techniqueIds,
+            enableMechanics: mechanicsRef.current,
+        }, parsed);
+        setTechniquePatches(next.techniquePatches);
+        setPendingTechniqueCatalog(next.pendingTechniqueCatalog);
+        setPendingTechniqueProvision(next.pendingTechniqueProvision);
+        stageTechniqueIds(next.techniqueIds.filter((id) => !techniqueIds.includes(id)));
+        if (next.enableMechanics && !mechanicsRef.current) {
+            setMechanics(true);
+            mechanicsRef.current = true;
+        }
+        onDirtyChange?.(true);
+    }, [
+        techniquePatches, pendingTechniqueCatalog, pendingTechniqueProvision, techniqueIds,
+        onDirtyChange, stageTechniqueIds,
+    ]);
+
+    const applyItemJsonDraft = useCallback((parsed) => {
+        const next = resolveItemJsonDraft({
+            itemPatches,
+            pendingItemCatalog,
+            pendingItemProvision,
+            itemIds,
+            enableMechanics: mechanicsRef.current,
+        }, parsed);
+        setItemPatches(next.itemPatches);
+        setPendingItemCatalog(next.pendingItemCatalog);
+        setPendingItemProvision(next.pendingItemProvision);
+        stageItemIds(next.itemIds.filter((id) => !itemIds.includes(id)));
+        if (next.enableMechanics && !mechanicsRef.current) {
+            setMechanics(true);
+            mechanicsRef.current = true;
+        }
+        onDirtyChange?.(true);
+    }, [
+        itemPatches, pendingItemCatalog, pendingItemProvision, itemIds,
+        onDirtyChange, stageItemIds,
+    ]);
+
+    const markConfigLayers = useCallback((m, l) => {
+        setMechanics(m);
+        setLore(l);
+        mechanicsRef.current = m;
+        loreRef.current = l;
+        onDirtyChange?.(true);
+    }, [onDirtyChange]);
+
+    const persistWorldForm = useCallback(async ({ silent = true, draft = {} } = {}) => {
+        if (!worldId) return false;
+
+        const activeMechanics = draft.enableMechanics ?? mechanics;
+        const activeLore = draft.lore ?? lore;
+        const activeTechniquePatches = draft.techniquePatches ?? techniquePatches;
+        const activeItemPatches = draft.itemPatches ?? itemPatches;
+        const activePendingTechniqueCatalog = draft.pendingTechniqueCatalog ?? pendingTechniqueCatalog;
+        const activePendingTechniqueProvision = draft.pendingTechniqueProvision ?? pendingTechniqueProvision;
+        const activePendingItemCatalog = draft.pendingItemCatalog ?? pendingItemCatalog;
+        const activePendingItemProvision = draft.pendingItemProvision ?? pendingItemProvision;
+        const activeTechniqueIds = draft.techniqueIds ?? techniqueIds;
+        const activeItemIds = draft.itemIds ?? itemIds;
+        const activeTrackIds = draft.trackIds ?? trackIds;
+        const activeWorldCharIds = draft.worldCharIds ?? worldCharIds;
+        const activeWorldLoreData = draft.worldLoreData ?? worldLoreData;
+        const activeExamplesData = draft.examplesData ?? examplesData;
+        const activeLoreSections = draft.loreSections ?? loreSections;
+        const activeIntroMessage = draft.introMessage ?? introMessage;
+
+        const configRes = await fetch(`${base}/api/studio/world/config`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ world_id: worldId, mechanics: m, lore: l }),
+            body: JSON.stringify({ world_id: worldId, mechanics: activeMechanics, lore: activeLore }),
         });
-        if (markDirty) onDirtyChange?.(true);
-    }, [base, worldId, onDirtyChange]);
+        if (!configRes.ok) {
+            if (!silent) notify?.(await configRes.text() || 'Could not save world config', 'error');
+            return false;
+        }
 
-    const persistWorldForm = useCallback(async ({ silent = true } = {}) => {
-        if (!worldId) return false;
-        await pushConfig(mechanics, lore, false);
         const patch = configPatchFromSimulation(simulation);
         const settingsRes = await fetch(`${base}/api/studio/world/settings`, {
             method: 'POST',
@@ -430,9 +593,9 @@ export default function WorldEditor({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 world_id: worldId,
-                lore_sections: loreSections.filter((s) => String(s.key || '').trim()),
+                lore_sections: activeLoreSections.filter((s) => String(s.key || '').trim()),
                 name: displayName || undefined,
-                intro_message: introMessage,
+                intro_message: activeIntroMessage,
             }),
         });
         if (!loreRes.ok) {
@@ -451,6 +614,23 @@ export default function WorldEditor({
             if (!silent) notify?.(await locRes.text() || 'Could not save locations', 'error');
             return false;
         }
+        const scenarioRes = await fetch(`${base}/api/studio/world/scenarios`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                world_id: worldId,
+                scenarios: scenarioRows
+                    .filter((row) => String(row.scenario || '').trim())
+                    .map((row) => ({
+                        title: String(row.title || '').trim(),
+                        scenario: String(row.scenario || '').trim(),
+                    })),
+            }),
+        });
+        if (!scenarioRes.ok) {
+            if (!silent) notify?.(await scenarioRes.text() || 'Could not save scenarios', 'error');
+            return false;
+        }
         if (schemaRows.some((r) => String(r.name || '').trim())) {
             const schemaRes = await fetch(`${base}/api/studio/world/schema`, {
                 method: 'POST',
@@ -465,6 +645,246 @@ export default function WorldEditor({
                 return false;
             }
         }
+
+        if (Object.keys(activePendingTechniqueCatalog).length) {
+            try {
+                const importData = await postLibraryImport(base, 'techniques', activePendingTechniqueCatalog);
+                const ids = Object.keys(activePendingTechniqueCatalog);
+                await postBulkLink(base, 'techniques', worldId, ids);
+                if (!silent && importData) {
+                    notify?.(`Techniques: ${importSummary(importData)}`, 'success');
+                }
+            } catch (e) {
+                if (!silent) notify?.(String(e?.message || e), 'error');
+                return false;
+            }
+        }
+        if (activePendingTechniqueProvision.length) {
+            const techRows = activePendingTechniqueProvision.map(normalizeTechniqueSuggestion).filter(Boolean);
+            if (techRows.length) {
+                const res = await fetch(`${base}/api/studio/provision_assets`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        world_id: worldId,
+                        techniques: techRows,
+                        items: [],
+                        enrich: false,
+                    }),
+                });
+                let data = {};
+                try {
+                    data = await res.json();
+                } catch {
+                    data = {};
+                }
+                if (!res.ok) {
+                    if (!silent) notify?.(data.error || data.detail || 'Technique provision failed', 'error');
+                    return false;
+                }
+                for (const created of data.created_techniques || []) {
+                    registerLinkedTechnique(created);
+                }
+            }
+        }
+        if (Object.keys(activePendingItemCatalog).length) {
+            try {
+                const importData = await postLibraryImport(base, 'items', activePendingItemCatalog);
+                const ids = Object.keys(activePendingItemCatalog);
+                await postBulkLink(base, 'items', worldId, ids);
+                if (!silent && importData) {
+                    notify?.(`Items: ${importSummary(importData)}`, 'success');
+                }
+            } catch (e) {
+                if (!silent) notify?.(String(e?.message || e), 'error');
+                return false;
+            }
+        }
+        if (activePendingItemProvision.length) {
+            const itemRows = activePendingItemProvision.map(normalizeItemSuggestion).filter(Boolean);
+            if (itemRows.length) {
+                const res = await fetch(`${base}/api/studio/provision_assets`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        world_id: worldId,
+                        techniques: [],
+                        items: itemRows,
+                        enrich: false,
+                    }),
+                });
+                let data = {};
+                try {
+                    data = await res.json();
+                } catch {
+                    data = {};
+                }
+                if (!res.ok) {
+                    if (!silent) notify?.(data.error || data.detail || 'Item provision failed', 'error');
+                    return false;
+                }
+                for (const created of data.created_items || []) {
+                    registerLinkedItem(created);
+                }
+            }
+        }
+
+        if (Object.keys(activeTechniquePatches).length) {
+            const techPatchRes = await fetch(`${base}/api/studio/world/technique-patches`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ world_id: worldId, patches: activeTechniquePatches }),
+            });
+            if (!techPatchRes.ok) {
+                if (!silent) notify?.(await techPatchRes.text() || 'Could not save technique patches', 'error');
+                return false;
+            }
+        }
+        if (Object.keys(activeItemPatches).length) {
+            const itemPatchRes = await fetch(`${base}/api/studio/world/item-patches`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ world_id: worldId, patches: activeItemPatches }),
+            });
+            if (!itemPatchRes.ok) {
+                if (!silent) notify?.(await itemPatchRes.text() || 'Could not save item patches', 'error');
+                return false;
+            }
+        }
+
+        if (activeWorldLoreData && typeof activeWorldLoreData === 'object' && Object.keys(activeWorldLoreData).length) {
+            try {
+                await postWorldJsonLayer(base, 'world_lore', worldId, activeWorldLoreData);
+            } catch (e) {
+                if (!silent) notify?.(String(e?.message || e), 'error');
+                return false;
+            }
+        }
+        if (activeExamplesData && typeof activeExamplesData === 'object' && Object.keys(activeExamplesData).length) {
+            try {
+                await postWorldJsonLayer(base, 'examples', worldId, activeExamplesData);
+            } catch (e) {
+                if (!silent) notify?.(String(e?.message || e), 'error');
+                return false;
+            }
+        }
+
+        const baseline = baselineCatalogRef.current;
+        for (const tid of baseline.techniqueIds) {
+            if (!activeTechniqueIds.includes(tid)) {
+                const res = await fetch(`${base}/api/library/techniques/${encodeURIComponent(tid)}/unlink`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ world_id: worldId }),
+                });
+                if (!res.ok) {
+                    if (!silent) notify?.(await res.text() || `Could not unlink technique ${tid}`, 'error');
+                    return false;
+                }
+            }
+        }
+        const techToLink = activeTechniqueIds.filter((id) => !baseline.techniqueIds.includes(id));
+        if (techToLink.length) {
+            try {
+                await postBulkLink(base, 'techniques', worldId, techToLink);
+            } catch (e) {
+                if (!silent) notify?.(String(e?.message || e), 'error');
+                return false;
+            }
+        }
+
+        for (const iid of baseline.itemIds) {
+            if (!activeItemIds.includes(iid)) {
+                const res = await fetch(`${base}/api/library/items/${encodeURIComponent(iid)}/unlink`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ world_id: worldId }),
+                });
+                if (!res.ok) {
+                    if (!silent) notify?.(await res.text() || `Could not unlink item ${iid}`, 'error');
+                    return false;
+                }
+            }
+        }
+        const itemsToLink = activeItemIds.filter((id) => !baseline.itemIds.includes(id));
+        if (itemsToLink.length) {
+            try {
+                await postBulkLink(base, 'items', worldId, itemsToLink);
+            } catch (e) {
+                if (!silent) notify?.(String(e?.message || e), 'error');
+                return false;
+            }
+        }
+
+        for (const tid of baseline.trackIds) {
+            if (!activeTrackIds.includes(tid)) {
+                const res = await fetch(`${base}/api/library/tracks/${encodeURIComponent(tid)}/unlink`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ world_id: worldId }),
+                });
+                if (!res.ok) {
+                    if (!silent) notify?.(await res.text() || `Could not unlink track ${tid}`, 'error');
+                    return false;
+                }
+            }
+        }
+        const tracksToLink = activeTrackIds.filter((id) => !baseline.trackIds.includes(id));
+        for (const tid of tracksToLink) {
+            const res = await fetch(`${base}/api/library/tracks/${encodeURIComponent(tid)}/link`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ world_id: worldId }),
+            });
+            if (!res.ok) {
+                if (!silent) notify?.(await res.text() || `Could not link track ${tid}`, 'error');
+                return false;
+            }
+        }
+
+        for (const cid of baseline.worldCharIds) {
+            if (!activeWorldCharIds.includes(cid)) {
+                const res = await fetch(`${base}/api/studio/character/unlink`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ world_id: worldId, char_key: cid }),
+                });
+                if (!res.ok) {
+                    if (!silent) notify?.(await res.text() || `Could not unlink character ${cid}`, 'error');
+                    return false;
+                }
+            }
+        }
+        for (const cid of activeWorldCharIds) {
+            if (!baseline.worldCharIds.includes(cid)) {
+                const res = await fetch(`${base}/api/studio/character/link`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ world_id: worldId, char_key: cid }),
+                });
+                if (!res.ok) {
+                    if (!silent) notify?.(await res.text() || `Could not link character ${cid}`, 'error');
+                    return false;
+                }
+            }
+        }
+
+        baselineCatalogRef.current = {
+            techniqueIds: [...activeTechniqueIds],
+            itemIds: [...activeItemIds],
+            trackIds: [...activeTrackIds],
+            worldCharIds: [...activeWorldCharIds],
+        };
+        setTechniquePatches(activeTechniquePatches);
+        setItemPatches(activeItemPatches);
+        setPendingTechniqueCatalog({});
+        setPendingTechniqueProvision([]);
+        setPendingItemCatalog({});
+        setPendingItemProvision([]);
+        if (draft.enableMechanics) {
+            setMechanics(true);
+            mechanicsRef.current = true;
+        }
         setHasNceIndex(true);
         onDirtyChange?.(false);
         if (!silent) {
@@ -474,243 +894,92 @@ export default function WorldEditor({
                 + itemSuggest.length;
             if (pendingCount > 0) {
                 notify?.(
-                    `World saved, ${pendingCount} Architect suggestion(s) still pending, accept or dismiss each when ready`,
+                    `World saved. ${pendingCount} Architect suggestion(s) still pending — accept or dismiss each when ready.`,
                     'info',
                 );
             } else {
                 notify?.('World saved', 'success');
             }
         }
+        await reloadCatalogFromServer();
         await runLint(true);
+        onSchemaSaved?.();
         return true;
     }, [
         base, worldId, mechanics, lore, simulation, displayName, loreSections, introMessage,
-        locationRows, schemaRows, onDirtyChange, notify, runLint, pendingArchitectSections, schemaSuggest,
-        techniqueSuggest, itemSuggest, pushConfig,
+        locationRows, scenarioRows, schemaRows, techniquePatches, itemPatches, worldLoreData, examplesData,
+        techniqueIds, itemIds, trackIds, worldCharIds, pendingTechniqueCatalog, pendingTechniqueProvision,
+        pendingItemCatalog, pendingItemProvision, onDirtyChange, notify, runLint, pendingArchitectSections,
+        schemaSuggest, techniqueSuggest, itemSuggest, reloadCatalogFromServer, onSchemaSaved,
+        registerLinkedTechnique, registerLinkedItem,
     ]);
 
-    const flushFormAutosave = useCallback(() => {
-        if (!autosaveReadyRef.current || !worldId || isNewWorld) return;
-        void persistWorldForm({ silent: true });
-    }, [worldId, isNewWorld, persistWorldForm]);
-
-    const applyConfigParsed = useCallback(async (parsed) => {
-        const err = validateConfigImport(parsed);
-        if (err) return err;
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Object.keys(parsed).length) {
-            return null;
-        }
-        if (!worldId) return null;
-
-        const nextSim = simulationFromConfig(parsed);
-        const nextMech = typeof parsed.mechanics === 'boolean' ? parsed.mechanics : mechanics;
-        const nextLore = typeof parsed.lore === 'boolean' ? parsed.lore : lore;
-        const nextSchema = parsed.character_schema
-            ? normalizeCharacterSchemaRows(parsed.character_schema)
-            : schemaRows;
-        const nextName = parsed.world_name ? String(parsed.world_name) : displayName;
-
-        setSimulation(nextSim);
-        if (parsed.world_name) setDisplayName(nextName);
-        setMechanics(nextMech);
-        setLore(nextLore);
-        if (parsed.character_schema) setSchemaRows(nextSchema);
-
-        const patch = configPatchFromSimulation(nextSim);
-        const settingsRes = await fetch(`${base}/api/studio/world/settings`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                world_id: worldId,
-                world_name: nextName || undefined,
-                ...patch,
-            }),
-        });
-        if (!settingsRes.ok) {
-            return (await settingsRes.text()) || 'Could not save world settings';
-        }
-        await pushConfig(nextMech, nextLore, false);
-        if (parsed.character_schema && nextSchema.some((r) => String(r.name || '').trim())) {
-            const schemaRes = await fetch(`${base}/api/studio/world/schema`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    world_id: worldId,
-                    character_schema: nextSchema.filter((r) => r.name?.trim()),
-                }),
-            });
-            if (!schemaRes.ok) {
-                return (await schemaRes.text()) || 'Could not save character schema';
+    const saveWorld = async () => {
+        if (!worldId || isNewWorld) return;
+        setSaveState('saving');
+        let draft = {};
+        try {
+            if (jsonMode && jsonText.trim()) {
+                const parsed = JSON.parse(jsonText);
+                const err = applyLoreDraft(parsed, { syncForm: false });
+                if (err) throw new Error(err);
+                draft.introMessage = typeof parsed.intro_message === 'string' ? parsed.intro_message : introMessage;
+                draft.loreSections = loreSectionsFromJson(parsed).length
+                    ? loreSectionsFromJson(parsed)
+                    : loreSections;
+                if (loreSectionsFromJson(parsed).length && !lore) draft.lore = true;
             }
-        }
-        onDirtyChange?.(false);
-        void runLint(true);
-        return null;
-    }, [
-        base, worldId, mechanics, lore, schemaRows, displayName, pushConfig, onDirtyChange, runLint,
-    ]);
-
-    const applyLoreParsed = useCallback(async (parsed, { viaChunks = false, syncForm = true } = {}) => {
-        const err = validateLoreImport(parsed);
-        if (err) return err;
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Object.keys(parsed).length) {
-            return null;
-        }
-        if (!worldId) return null;
-
-        const nextIntro = typeof parsed.intro_message === 'string' ? parsed.intro_message : introMessage;
-        const rows = loreSectionsFromJson(parsed);
-        if (syncForm) {
-            if (typeof parsed.intro_message === 'string') setIntroMessage(parsed.intro_message);
-            if (rows.length) setLoreSections(rows);
-        }
-        if (rows.length && !lore) {
-            setLore(true);
-            await pushConfig(mechanics, true, false);
-        }
-
-        const body = {
-            world_id: worldId,
-            name: displayName || undefined,
-            intro_message: nextIntro,
-        };
-        if (viaChunks) {
-            body.lore_chunks = Object.entries(parsed).map(([key, val]) => ({
-                key,
-                text: String(val || ''),
-            }));
-        } else if (rows.length) {
-            body.lore_sections = rows;
-        } else if (typeof parsed.intro_message !== 'string') {
-            return null;
-        }
-
-        const loreRes = await fetch(`${base}/api/studio/world/save`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-        });
-        if (!loreRes.ok) {
-            return (await loreRes.text()) || 'Could not save lore';
-        }
-        setHasNceIndex(true);
-        onDirtyChange?.(false);
-        return null;
-    }, [base, worldId, introMessage, lore, mechanics, displayName, pushConfig, onDirtyChange]);
-
-    useDebouncedEffect(() => {
-        if (!autosaveReadyRef.current || !worldId || isNewWorld) return;
-        if (Date.now() < autosavePausedUntilRef.current) return;
-        if (
-            jsonMode
-            || entityJsonMode
-            || examplesJsonMode
-            || techJsonMode
-            || itemJsonMode
-            || configJsonModeRef.current
-            || loreSectionsJsonModeRef.current
-            || schemaJsonModeRef.current
-        ) {
+            if (entityJsonMode && entityJsonText.trim()) {
+                draft.worldLoreData = JSON.parse(entityJsonText);
+            }
+            if (examplesJsonMode && examplesJsonText.trim()) {
+                draft.examplesData = JSON.parse(examplesJsonText);
+            }
+            const techState = {
+                techniquePatches: draft.techniquePatches ?? techniquePatches,
+                pendingTechniqueCatalog: draft.pendingTechniqueCatalog ?? pendingTechniqueCatalog,
+                pendingTechniqueProvision: draft.pendingTechniqueProvision ?? pendingTechniqueProvision,
+                techniqueIds: draft.techniqueIds ?? techniqueIds,
+                enableMechanics: draft.enableMechanics ?? mechanicsRef.current,
+            };
+            if (techJsonMode && techJsonText.trim()) {
+                const techDraft = resolveTechniqueJsonDraft(techState, JSON.parse(techJsonText));
+                draft = { ...draft, ...techDraft };
+            }
+            const itemState = {
+                itemPatches: draft.itemPatches ?? itemPatches,
+                pendingItemCatalog: draft.pendingItemCatalog ?? pendingItemCatalog,
+                pendingItemProvision: draft.pendingItemProvision ?? pendingItemProvision,
+                itemIds: draft.itemIds ?? itemIds,
+                enableMechanics: draft.enableMechanics ?? mechanicsRef.current,
+            };
+            if (itemJsonMode && itemJsonText.trim()) {
+                const itemDraft = resolveItemJsonDraft(itemState, JSON.parse(itemJsonText));
+                draft = { ...draft, ...itemDraft };
+            }
+        } catch (e) {
+            notify?.(e?.message || String(e), 'error');
+            setSaveState('');
             return;
         }
-        void persistWorldForm({ silent: true });
-    }, [
-        simulation, displayName, loreSections, introMessage, schemaRows, locationRows, mechanics, lore,
-        jsonMode, entityJsonMode, examplesJsonMode, techJsonMode, itemJsonMode,
-    ], 750);
-
-    useDebouncedEffect(() => {
-        if (!jsonMode || !jsonText.trim() || !autosaveReadyRef.current || !worldId) return;
-        if (Date.now() < autosavePausedUntilRef.current) return;
-        try {
-            const parsed = JSON.parse(jsonText);
-            void (async () => {
-                const err = await applyLoreParsed(parsed, { viaChunks: true, syncForm: false });
-                if (typeof err === 'string' && err) setJsonErr(err);
-                else setJsonErr('');
-            })();
-        } catch (e) {
-            setJsonErr(e?.message || 'Invalid JSON');
+        const ok = await persistWorldForm({ silent: false, draft });
+        if (ok) {
+            if (draft.loreSections) setLoreSections(draft.loreSections);
+            if (draft.introMessage != null) setIntroMessage(draft.introMessage);
+            if (draft.worldLoreData) setWorldLoreData(draft.worldLoreData);
+            if (draft.examplesData) setExamplesData(draft.examplesData);
+            if (draft.techniqueIds) {
+                setTechniqueIds(draft.techniqueIds);
+                stageTechniqueIds(draft.techniqueIds);
+            }
+            if (draft.itemIds) {
+                setItemIds(draft.itemIds);
+                stageItemIds(draft.itemIds);
+            }
         }
-    }, [jsonMode, jsonText, applyLoreParsed, worldId], 700);
-
-    useDebouncedEffect(() => {
-        if (!entityJsonMode || !entityJsonText.trim() || !autosaveReadyRef.current || !worldId) return;
-        if (Date.now() < autosavePausedUntilRef.current) return;
-        try {
-            const parsed = JSON.parse(entityJsonText);
-            void (async () => {
-                try {
-                    await postWorldJsonLayer(base, 'world_lore', worldId, parsed);
-                    setWorldLoreData(parsed);
-                    setEntityJsonErr('');
-                    onDirtyChange?.(false);
-                } catch (e) {
-                    setEntityJsonErr(String(e));
-                }
-            })();
-        } catch (e) {
-            setEntityJsonErr(e?.message || 'Invalid JSON');
-        }
-    }, [entityJsonMode, entityJsonText, base, worldId, onDirtyChange], 700);
-
-    useDebouncedEffect(() => {
-        if (!examplesJsonMode || !examplesJsonText.trim() || !autosaveReadyRef.current || !worldId) return;
-        if (Date.now() < autosavePausedUntilRef.current) return;
-        try {
-            const parsed = JSON.parse(examplesJsonText);
-            void (async () => {
-                try {
-                    await postWorldJsonLayer(base, 'examples', worldId, parsed);
-                    setExamplesData(parsed);
-                    setExamplesJsonErr('');
-                    onDirtyChange?.(false);
-                } catch (e) {
-                    setExamplesJsonErr(String(e));
-                }
-            })();
-        } catch (e) {
-            setExamplesJsonErr(e?.message || 'Invalid JSON');
-        }
-    }, [examplesJsonMode, examplesJsonText, base, worldId, onDirtyChange], 700);
-
-    useDebouncedEffect(() => {
-        if (!techJsonMode || !techJsonText.trim() || !autosaveReadyRef.current || !worldId) return;
-        if (Date.now() < autosavePausedUntilRef.current) return;
-        try {
-            const parsed = JSON.parse(techJsonText);
-            void (async () => {
-                try {
-                    await applyTechniqueJsonImport(parsed);
-                    setTechJsonErr('');
-                    onDirtyChange?.(false);
-                } catch (e) {
-                    setTechJsonErr(e?.message || String(e));
-                }
-            })();
-        } catch (e) {
-            setTechJsonErr(e?.message || 'Invalid JSON');
-        }
-    }, [techJsonMode, techJsonText, worldId], 700);
-
-    useDebouncedEffect(() => {
-        if (!itemJsonMode || !itemJsonText.trim() || !autosaveReadyRef.current || !worldId) return;
-        if (Date.now() < autosavePausedUntilRef.current) return;
-        try {
-            const parsed = JSON.parse(itemJsonText);
-            void (async () => {
-                try {
-                    await applyItemJsonImport(parsed);
-                    setItemJsonErr('');
-                    onDirtyChange?.(false);
-                } catch (e) {
-                    setItemJsonErr(e?.message || String(e));
-                }
-            })();
-        } catch (e) {
-            setItemJsonErr(e?.message || 'Invalid JSON');
-        }
-    }, [itemJsonMode, itemJsonText, worldId], 700);
+        setSaveState(ok ? 'ok' : '');
+        if (ok) setTimeout(() => setSaveState(''), 2000);
+    };
 
     useEffect(() => {
         load();
@@ -723,15 +992,6 @@ export default function WorldEditor({
             setLintIssues([]);
         }
     }, [worldId, isNewWorld, runLint]);
-
-    const saveTechniques = async () => {
-        await fetch(`${base}/api/studio/world/techniques`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ world_id: worldId, techniques }),
-        });
-        onDirtyChange?.(true);
-    };
 
     useEffect(() => {
         if (techniqueIds.length > lastTechCount.current && techScrollRef.current) {
@@ -747,80 +1007,17 @@ export default function WorldEditor({
         lastTrackCount.current = trackIds.length;
     }, [trackIds.length]);
 
-    const handleProvisionPersona = async (personaId) => {
-        const pid = String(personaId || '').trim();
-        if (!pid || !worldId) return;
-        try {
-            const res = await fetch(`${base}/api/studio/persona/provision`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ world_id: worldId, persona_id: pid }),
-            });
-            if (!res.ok) {
-                let detail = await res.text();
-                try {
-                    const parsed = JSON.parse(detail);
-                    detail = parsed?.detail || detail;
-                } catch { /* */ }
-                notify?.(detail || 'Provision failed', 'error');
-                return;
-            }
-            const label = (libraryPersonas || []).find((p) => p.char_id === pid)?.name || pid;
-            notify?.(`Added ${label} to ${displayName || worldId}`, 'success');
-            await load();
-        } catch (e) {
-            notify?.(String(e), 'error');
-        }
-    };
-
-    const handleLinkCharacter = async (charId) => {
+    const handleLinkCharacter = (charId) => {
         const cid = String(charId || '').trim();
-        if (!cid || !worldId) return;
-        try {
-            const res = await fetch(`${base}/api/studio/character/link`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    world_id: worldId,
-                    char_key: cid,
-                }),
-            });
-            if (!res.ok) {
-                const txt = await res.text();
-                notify?.(txt || `Link failed (${res.status})`, 'error');
-                return;
-            }
-            const d = await res.json();
-            const label = (allCharacters || []).find((c) => c.char_id === cid)?.name || cid;
-            notify?.(
-                d.status === 'already_linked'
-                    ? `${label} is already in this world`
-                    : `Linked ${label} to ${displayName || worldId}`,
-                'success',
-            );
-            load();
-            onSchemaSaved?.();
-            onDirtyChange?.(true);
-        } catch (err) {
-            notify?.(String(err?.message || err), 'error');
-        }
+        if (!cid || !worldId || worldCharIds.includes(cid)) return;
+        setWorldCharIds((ids) => [...ids, cid]);
+        onDirtyChange?.(true);
     };
 
-    const handleUnlink = async (cid) => {
+    const handleUnlinkCharacter = (cid) => {
         if (!confirm('Unlink from this world?')) return;
-        try {
-            const res = await fetch(`${base}/api/studio/character/unlink`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ world_id: worldId, char_key: cid }),
-            });
-            if (res.ok) {
-                load();
-                onSchemaSaved?.(); // refresh sidebar
-            }
-        } catch (err) {
-            console.error('Failed to unlink:', err);
-        }
+        setWorldCharIds((ids) => ids.filter((id) => id !== cid));
+        onDirtyChange?.(true);
     };
 
 
@@ -841,9 +1038,7 @@ export default function WorldEditor({
             if (draft.lore !== undefined) setLore(nextLore);
             if (sections.length && !nextLore) {
                 setLore(true);
-                pushConfig(nextMech, true);
-            } else if (draft.mechanics !== undefined || draft.lore !== undefined) {
-                pushConfig(nextMech, sections.length ? true : nextLore);
+                loreRef.current = true;
             }
             setPendingWorldDraft(draft);
             filled.push('simulation settings');
@@ -890,7 +1085,7 @@ export default function WorldEditor({
                 notify?.('Architect returned no extractable content. Try a longer seed or check your API key.', 'warning');
             } else {
                 notify?.(
-                    `Architect: ${filled.join(', ')}. Review suggestions in the right column — changes save automatically.`,
+                    `Architect: ${filled.join(', ')}. Review suggestions, then click Save World when ready.`,
                     'success',
                 );
             }
@@ -941,11 +1136,11 @@ export default function WorldEditor({
         return true;
     };
 
-    const ensureMechanicsEnabled = async () => {
+    const ensureMechanicsEnabled = () => {
         if (mechanicsRef.current) return;
         setMechanics(true);
         mechanicsRef.current = true;
-        await pushConfig(true, loreRef.current);
+        onDirtyChange?.(true);
     };
 
     const acceptArchitectSection = (section) => {
@@ -953,7 +1148,7 @@ export default function WorldEditor({
         setPendingArchitectSections((rows) => rows.filter((s) => s.key !== section.key || s.text !== section.text));
         if (!lore) {
             setLore(true);
-            pushConfig(mechanics, true);
+            loreRef.current = true;
         }
         onDirtyChange?.(true);
         notify?.(`Added lore section "${section.key}"`, 'success');
@@ -965,20 +1160,10 @@ export default function WorldEditor({
         setPendingArchitectSections([]);
         if (!lore) {
             setLore(true);
-            pushConfig(mechanics, true);
+            loreRef.current = true;
         }
         onDirtyChange?.(true);
         notify?.('Added all suggested lore sections', 'success');
-    };
-
-    const registerLinkedTechnique = (created) => {
-        setTechniqueIds((ids) => (ids.includes(created.id) ? ids : [...ids, created.id]));
-        setTechniques((prev) => ({ ...prev, [created.id]: created }));
-    };
-
-    const registerLinkedItem = (created) => {
-        setItemIds((ids) => (ids.includes(created.id) ? ids : [...ids, created.id]));
-        setItems((prev) => ({ ...prev, [created.id]: created }));
     };
 
     const provisionAssets = async ({ techniques = [], items = [], silent = false } = {}) => {
@@ -1031,60 +1216,46 @@ export default function WorldEditor({
         return { ok: techCount + itemCount > 0, data };
     };
 
-    const acceptArchitectTechnique = async (suggestion, index) => {
-        setApplyArchitectBusy(true);
-        try {
-            const { ok } = await provisionAssets({ techniques: [suggestion] });
-            if (ok) {
-                setTechniqueSuggest((rows) => rows.filter((_, j) => j !== index));
-            }
-        } finally {
-            setApplyArchitectBusy(false);
-        }
+    const acceptArchitectTechnique = (suggestion, index) => {
+        const row = normalizeTechniqueSuggestion(suggestion);
+        if (!row) return;
+        setPendingTechniqueProvision((prev) => [...prev, row]);
+        stageTechniqueIds([row.id || row.name]);
+        setTechniqueSuggest((rows) => rows.filter((_, j) => j !== index));
+        ensureMechanicsEnabled();
+        onDirtyChange?.(true);
     };
 
-    const acceptAllArchitectTechniques = async () => {
+    const acceptAllArchitectTechniques = () => {
         if (!techniqueSuggest.length) return;
-        setApplyArchitectBusy(true);
-        try {
-            const { ok, data } = await provisionAssets({ techniques: techniqueSuggest, silent: true });
-            if (ok) {
-                const createdNames = new Set((data?.created_techniques || []).map((t) => String(t.name || '').toLowerCase()));
-                setTechniqueSuggest((rows) => rows.filter((t) => !createdNames.has(String(t.name || '').toLowerCase())));
-                const count = (data?.created_techniques || []).length;
-                if (count) notify?.(`Provisioned ${count} technique(s).`, 'success');
-            }
-        } finally {
-            setApplyArchitectBusy(false);
-        }
+        const rows = techniqueSuggest.map(normalizeTechniqueSuggestion).filter(Boolean);
+        setPendingTechniqueProvision((prev) => [...prev, ...rows]);
+        stageTechniqueIds(rows.map((row) => row.id || row.name));
+        setTechniqueSuggest([]);
+        ensureMechanicsEnabled();
+        onDirtyChange?.(true);
+        notify?.(`Staged ${rows.length} technique(s) — click Save World to commit.`, 'info');
     };
 
-    const acceptArchitectItem = async (suggestion, index) => {
-        setApplyArchitectBusy(true);
-        try {
-            const { ok } = await provisionAssets({ items: [suggestion] });
-            if (ok) {
-                setItemSuggest((rows) => rows.filter((_, j) => j !== index));
-            }
-        } finally {
-            setApplyArchitectBusy(false);
-        }
+    const acceptArchitectItem = (suggestion, index) => {
+        const row = normalizeItemSuggestion(suggestion);
+        if (!row) return;
+        setPendingItemProvision((prev) => [...prev, row]);
+        stageItemIds([row.id || row.name]);
+        setItemSuggest((rows) => rows.filter((_, j) => j !== index));
+        ensureMechanicsEnabled();
+        onDirtyChange?.(true);
     };
 
-    const acceptAllArchitectItems = async () => {
+    const acceptAllArchitectItems = () => {
         if (!itemSuggest.length) return;
-        setApplyArchitectBusy(true);
-        try {
-            const { ok, data } = await provisionAssets({ items: itemSuggest, silent: true });
-            if (ok) {
-                const createdNames = new Set((data?.created_items || []).map((t) => String(t.name || '').toLowerCase()));
-                setItemSuggest((rows) => rows.filter((t) => !createdNames.has(String(t.name || '').toLowerCase())));
-                const count = (data?.created_items || []).length;
-                if (count) notify?.(`Provisioned ${count} item(s).`, 'success');
-            }
-        } finally {
-            setApplyArchitectBusy(false);
-        }
+        const rows = itemSuggest.map(normalizeItemSuggestion).filter(Boolean);
+        setPendingItemProvision((prev) => [...prev, ...rows]);
+        stageItemIds(rows.map((row) => row.id || row.name));
+        setItemSuggest([]);
+        ensureMechanicsEnabled();
+        onDirtyChange?.(true);
+        notify?.(`Staged ${rows.length} item(s) — click Save World to commit.`, 'info');
     };
 
     const addSchemaSuggestion = (s, index) => {
@@ -1099,14 +1270,14 @@ export default function WorldEditor({
         setSchemaSuggest((x) => x.filter((_, j) => j !== index));
     };
 
-    const personaIds = new Set(personaInstances.map((i) => i.char_id));
-    const inWorldChars = worldCharIds
-        .filter((cid) => !personaIds.has(cid))
-        .map((cid) => {
+    const inWorldChars = worldCharIds.map((cid) => {
         const found = (allCharacters || []).find((c) => c.char_id === cid);
         return found || { char_id: cid, name: cid };
     });
-    const playerReady = libraryPersonas.length > 0 || inWorldChars.length > 0;
+    const hasLibraryPersonas = (allCharacters || []).some(
+        (c) => String(c.type || '').toLowerCase() === 'persona',
+    );
+    const playerReady = inWorldChars.length > 0 || hasLibraryPersonas;
     const canPlayWorld = inWorldChars.length > 0;
     const lintFixCodes = new Set(['technique_not_allowed', 'item_not_allowed', 'missing_technique', 'missing_item']);
     const lintFixLabel = (issue) => {
@@ -1116,188 +1287,36 @@ export default function WorldEditor({
         return `Add ${issue.technique_id || issue.item_id} to world`;
     };
 
-    const linkTechnique = async (technique) => {
+    const linkTechnique = (technique) => {
         if (!technique?.id || techniqueIds.includes(technique.id)) return;
-        try {
-            const res = await fetch(`${base}/api/library/techniques/${encodeURIComponent(technique.id)}/link`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ world_id: worldId }),
-            });
-            if (!res.ok) return;
-            registerLinkedTechnique(technique);
-            onDirtyChange?.(true);
-        } catch { /* */ }
+        registerLinkedTechnique(technique);
+        onDirtyChange?.(true);
     };
 
-    const unlinkTechnique = async (tid) => {
-        try {
-            const res = await fetch(`${base}/api/library/techniques/${encodeURIComponent(tid)}/unlink`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ world_id: worldId }),
-            });
-            if (!res.ok) return;
-            setTechniqueIds((ids) => ids.filter((id) => id !== tid));
-            onDirtyChange?.(true);
-        } catch { /* */ }
+    const unlinkTechnique = (tid) => {
+        setTechniqueIds((ids) => ids.filter((id) => id !== tid));
+        onDirtyChange?.(true);
     };
 
-    const linkItem = async (item) => {
+    const linkItem = (item) => {
         if (!item?.id || itemIds.includes(item.id)) return;
-        try {
-            const res = await fetch(`${base}/api/library/items/${encodeURIComponent(item.id)}/link`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ world_id: worldId }),
-            });
-            if (!res.ok) return;
-            registerLinkedItem(item);
-            onDirtyChange?.(true);
-        } catch { /* */ }
+        registerLinkedItem(item);
+        onDirtyChange?.(true);
     };
 
-    const unlinkItem = async (iid) => {
-        try {
-            const res = await fetch(`${base}/api/library/items/${encodeURIComponent(iid)}/unlink`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ world_id: worldId }),
-            });
-            if (!res.ok) return;
-            setItemIds((ids) => ids.filter((id) => id !== iid));
-            onDirtyChange?.(true);
-        } catch { /* */ }
+    const unlinkItem = (iid) => {
+        setItemIds((ids) => ids.filter((id) => id !== iid));
+        onDirtyChange?.(true);
     };
 
-    const linkTrack = async (track) => {
+    const linkTrack = (track) => {
         if (!track?.id || trackIds.includes(track.id)) return;
-        try {
-            const res = await fetch(`${base}/api/library/tracks/${encodeURIComponent(track.id)}/link`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ world_id: worldId }),
-            });
-            if (!res.ok) return;
-            setTrackIds((ids) => [...ids, track.id]);
-            setTracks((prev) => {
-                const list = Array.isArray(prev) ? prev : [];
-                return list.some((t) => t.id === track.id) ? list : [...list, track];
-            });
-            onDirtyChange?.(true);
-        } catch { /* */ }
-    };
-
-    const mergeTechniquePatchesOnServer = async (parsed) => {
-        const res = await fetch(`${base}/api/studio/world/technique-patches`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ world_id: worldId, patches: parsed }),
+        setTrackIds((ids) => [...ids, track.id]);
+        setTracks((prev) => {
+            const list = Array.isArray(prev) ? prev : [];
+            return list.some((t) => t.id === track.id) ? list : [...list, track];
         });
-        if (!res.ok) throw new Error(await res.text() || 'Patch save failed');
-        const data = await res.json();
-        await reloadCatalogFromServer();
-        notify?.(`Technique patches: ${data.merged?.length ?? 0} updated`, 'success');
         onDirtyChange?.(true);
-        return data;
-    };
-
-    const mergeItemPatchesOnServer = async (parsed) => {
-        const res = await fetch(`${base}/api/studio/world/item-patches`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ world_id: worldId, patches: parsed }),
-        });
-        if (!res.ok) throw new Error(await res.text() || 'Patch save failed');
-        const data = await res.json();
-        await reloadCatalogFromServer();
-        notify?.(`Item patches: ${data.merged?.length ?? 0} updated`, 'success');
-        onDirtyChange?.(true);
-        return data;
-    };
-
-    const applyTechniqueJsonImport = async (parsed) => {
-        if (isTechniquePatchPayload(parsed)) {
-            await mergeTechniquePatchesOnServer(parsed);
-            return;
-        }
-
-        if (Array.isArray(parsed)) {
-            const rows = catalogProvisionListFromJson(parsed, 'technique');
-            if (!rows.length) throw new Error('No technique entries found in JSON array');
-            const { ok, data } = await provisionAssets({ techniques: rows, silent: true });
-            if (!ok && !(data?.errors || []).length) {
-                throw new Error('Could not provision techniques from JSON');
-            }
-            if ((data?.errors || []).length && !(data?.created_techniques || []).length) {
-                throw new Error(data.errors[0]?.error || 'Technique provision failed');
-            }
-            await reloadCatalogFromServer();
-            const count = (data?.created_techniques || []).length;
-            notify?.(
-                count
-                    ? `Provisioned ${count} technique(s) and linked to this world`
-                    : `Techniques linked (${importSummary(data) || 'see errors'})`,
-                count ? 'success' : 'warning',
-            );
-            return;
-        }
-
-        const entries = catalogLibraryEntriesFromJson(parsed);
-        const ids = Object.keys(entries);
-        if (!ids.length) throw new Error('No technique entries found — use patches, a catalog object, or an array of definitions');
-
-        await ensureMechanicsEnabled();
-        const importData = await postLibraryImport(base, 'techniques', entries);
-        const linkData = await postBulkLink(base, 'techniques', worldId, ids);
-        await reloadCatalogFromServer();
-        onDirtyChange?.(true);
-        notify?.(
-            `Techniques: ${importSummary(importData)}; linked ${linkData?.linked?.length ?? ids.length}`,
-            'success',
-        );
-    };
-
-    const applyItemJsonImport = async (parsed) => {
-        if (isItemPatchPayload(parsed)) {
-            await mergeItemPatchesOnServer(parsed);
-            return;
-        }
-
-        if (Array.isArray(parsed)) {
-            const rows = catalogProvisionListFromJson(parsed, 'item');
-            if (!rows.length) throw new Error('No item entries found in JSON array');
-            const { ok, data } = await provisionAssets({ items: rows, silent: true });
-            if (!ok && !(data?.errors || []).length) {
-                throw new Error('Could not provision items from JSON');
-            }
-            if ((data?.errors || []).length && !(data?.created_items || []).length) {
-                throw new Error(data.errors[0]?.error || 'Item provision failed');
-            }
-            await reloadCatalogFromServer();
-            const count = (data?.created_items || []).length;
-            notify?.(
-                count
-                    ? `Provisioned ${count} item(s) and linked to this world`
-                    : `Items linked (${importSummary(data) || 'see errors'})`,
-                count ? 'success' : 'warning',
-            );
-            return;
-        }
-
-        const entries = catalogLibraryEntriesFromJson(parsed);
-        const ids = Object.keys(entries);
-        if (!ids.length) throw new Error('No item entries found — use patches, a catalog object, or an array of definitions');
-
-        await ensureMechanicsEnabled();
-        const importData = await postLibraryImport(base, 'items', entries);
-        const linkData = await postBulkLink(base, 'items', worldId, ids);
-        await reloadCatalogFromServer();
-        onDirtyChange?.(true);
-        notify?.(
-            `Items: ${importSummary(importData)}; linked ${linkData?.linked?.length ?? ids.length}`,
-            'success',
-        );
     };
 
     const runCatalogVerify = async () => {
@@ -1331,17 +1350,9 @@ export default function WorldEditor({
         }
     };
 
-    const unlinkTrack = async (tid) => {
-        try {
-            const res = await fetch(`${base}/api/library/tracks/${encodeURIComponent(tid)}/unlink`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ world_id: worldId }),
-            });
-            if (!res.ok) return;
-            setTrackIds((ids) => ids.filter((id) => id !== tid));
-            onDirtyChange?.(true);
-        } catch { /* */ }
+    const unlinkTrack = (tid) => {
+        setTrackIds((ids) => ids.filter((id) => id !== tid));
+        onDirtyChange?.(true);
     };
 
     const createWorldBundle = async () => {
@@ -1425,35 +1436,27 @@ export default function WorldEditor({
         setJsonMode(true);
     };
 
-    const syncLoreFormFromParsed = useCallback((parsed) => {
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
-        if (typeof parsed.intro_message === 'string') setIntroMessage(parsed.intro_message);
-        const rows = loreSectionsFromJson(parsed);
-        if (rows.length) setLoreSections(rows);
-    }, []);
-
     const exitWorldJsonMode = () => {
         if (jsonText.trim()) {
             try {
                 const parsed = JSON.parse(jsonText);
-                const err = validateLoreImport(parsed);
+                const err = applyLoreDraft(parsed, { syncForm: true });
                 if (err) {
                     setJsonErr(err);
-                } else {
-                    syncLoreFormFromParsed(parsed);
-                    setJsonErr('');
+                    return;
                 }
+                setJsonErr('');
             } catch (e) {
                 setJsonErr(e?.message || 'Invalid JSON');
+                return;
             }
         }
         setJsonMode(false);
-        flushFormAutosave();
     };
 
-    const handleImportConfig = useCallback((parsed) => applyConfigParsed(parsed), [applyConfigParsed]);
+    const handleImportConfig = useCallback((parsed) => applyConfigDraft(parsed), [applyConfigDraft]);
 
-    const handleImportLore = useCallback((parsed) => applyLoreParsed(parsed), [applyLoreParsed]);
+    const handleImportLore = useCallback((parsed) => applyLoreDraft(parsed), [applyLoreDraft]);
 
     const architectJsonItems = useMemo(() => ([
         {
@@ -1488,8 +1491,21 @@ export default function WorldEditor({
     };
 
     const toggleEntityJson = () => {
-        if (entityJsonMode) setEntityJsonMode(false);
-        else enterEntityJson();
+        if (entityJsonMode) {
+            if (entityJsonText.trim()) {
+                try {
+                    setWorldLoreData(JSON.parse(entityJsonText));
+                    setEntityJsonErr('');
+                    onDirtyChange?.(true);
+                } catch (e) {
+                    setEntityJsonErr(e?.message || 'Invalid JSON');
+                    return;
+                }
+            }
+            setEntityJsonMode(false);
+        } else {
+            enterEntityJson();
+        }
     };
 
     const enterExamplesJson = () => {
@@ -1499,8 +1515,21 @@ export default function WorldEditor({
     };
 
     const toggleExamplesJson = () => {
-        if (examplesJsonMode) setExamplesJsonMode(false);
-        else enterExamplesJson();
+        if (examplesJsonMode) {
+            if (examplesJsonText.trim()) {
+                try {
+                    setExamplesData(JSON.parse(examplesJsonText));
+                    setExamplesJsonErr('');
+                    onDirtyChange?.(true);
+                } catch (e) {
+                    setExamplesJsonErr(e?.message || 'Invalid JSON');
+                    return;
+                }
+            }
+            setExamplesJsonMode(false);
+        } else {
+            enterExamplesJson();
+        }
     };
 
     const enterTechJson = () => {
@@ -1509,8 +1538,21 @@ export default function WorldEditor({
         setTechJsonMode(true);
     };
 
+    const exitTechJson = () => {
+        if (techJsonText.trim()) {
+            try {
+                applyTechniqueJsonDraft(JSON.parse(techJsonText));
+                setTechJsonErr('');
+            } catch (e) {
+                setTechJsonErr(e?.message || String(e));
+                return;
+            }
+        }
+        setTechJsonMode(false);
+    };
+
     const toggleTechJson = () => {
-        if (techJsonMode) setTechJsonMode(false);
+        if (techJsonMode) exitTechJson();
         else enterTechJson();
     };
 
@@ -1520,8 +1562,21 @@ export default function WorldEditor({
         setItemJsonMode(true);
     };
 
+    const exitItemJson = () => {
+        if (itemJsonText.trim()) {
+            try {
+                applyItemJsonDraft(JSON.parse(itemJsonText));
+                setItemJsonErr('');
+            } catch (e) {
+                setItemJsonErr(e?.message || String(e));
+                return;
+            }
+        }
+        setItemJsonMode(false);
+    };
+
     const toggleItemJson = () => {
-        if (itemJsonMode) setItemJsonMode(false);
+        if (itemJsonMode) exitItemJson();
         else enterItemJson();
     };
 
@@ -1575,65 +1630,14 @@ export default function WorldEditor({
                 ) : null}
                 {worldId ? (
                     <section className="et-studio-section">
-                        <h3 className="et-studio-h3">Your persona in this world</h3>
-                        <p className="et-studio-muted">
-                            The player character for this world. Set up mechanics in the character editor.
-                        </p>
-                        {personaInstances.length === 0 ? (
-                            <CustomSelect
-                                className="mb-3"
-                                value=""
-                                placeholder="Add persona to world…"
-                                options={(libraryPersonas || []).map((p) => ({
-                                    label: p.name || p.char_id,
-                                    value: p.char_id,
-                                }))}
-                                onChange={handleProvisionPersona}
-                            />
-                        ) : null}
-                        <EtRowList>
-                            {personaInstances.length === 0 ? (
-                                <p className="et-studio-muted">No persona in this world yet.</p>
-                            ) : (
-                                personaInstances.map((inst) => (
-                                    <EtRowItem key={inst.char_id}>
-                                        <EtRow
-                                            actions={(
-                                                <>
-                                                    <GhostButton
-                                                        className="et-icon-action"
-                                                        onClick={() => onSelectPersonaInstance?.(worldId, inst.char_id)}
-                                                        title="Edit persona"
-                                                        aria-label="Edit persona"
-                                                    >
-                                                        <Icons.Edit aria-hidden />
-                                                    </GhostButton>
-                                                    <GhostButton
-                                                        className="et-icon-action et-icon-action--remove"
-                                                        onClick={() => handleUnlink(inst.char_id)}
-                                                        title="Remove persona from world"
-                                                        aria-label="Remove persona from world"
-                                                    >
-                                                        <Icons.Trash aria-hidden />
-                                                    </GhostButton>
-                                                </>
-                                            )}
-                                        >
-                                            <span className="et-row__title">{inst.name || inst.char_id}</span>
-                                        </EtRow>
-                                    </EtRowItem>
-                                ))
-                            )}
-                        </EtRowList>
-                    </section>
-                ) : null}
-                {worldId ? (
-                    <section className="et-studio-section">
                         <h3 className="et-studio-h3">Characters in this world</h3>
                         <CustomSelect
                             className="mb-3"
                             value=""
                             placeholder="Link library character..."
+                            searchable
+                            sortOptions
+                            searchPlaceholder="Search characters…"
                             options={(allCharacters || [])
                                 .filter((c) => String(c.type || '').toLowerCase() !== 'persona')
                                 .filter((c) => !worldCharIds.includes(c.char_id))
@@ -1668,7 +1672,7 @@ export default function WorldEditor({
                                                         </GhostButton>
                                                         <GhostButton
                                                             className="et-icon-action et-icon-action--remove"
-                                                            onClick={() => handleUnlink(c.char_id)}
+                                                            onClick={() => handleUnlinkCharacter(c.char_id)}
                                                             title="Remove from world"
                                                             aria-label="Remove from world"
                                                         >
@@ -1884,7 +1888,6 @@ export default function WorldEditor({
                                     onChange={(r) => { setSchemaRows(r); onDirtyChange?.(true); }}
                                     onJsonModeChange={(active) => {
                                         schemaJsonModeRef.current = active;
-                                        if (!active) flushFormAutosave();
                                     }}
                                 />
                             </section>
@@ -1899,6 +1902,14 @@ export default function WorldEditor({
                             <div className="et-studio-editor__head-primary-actions">
                                 {worldId ? (
                                     <>
+                                        <PrimaryButton
+                                            type="button"
+                                            className="et-studio-btn et-studio-btn--primary"
+                                            disabled={saveState === 'saving'}
+                                            onClick={() => void saveWorld()}
+                                        >
+                                            {saveState === 'saving' ? 'Saving…' : saveState === 'ok' ? 'Saved' : 'Save World'}
+                                        </PrimaryButton>
                                         <GhostButton
                                             type="button"
                                             className="et-studio-btn et-studio-btn--sm"
@@ -2100,14 +2111,6 @@ export default function WorldEditor({
                         onDirtyChange?.(true);
                     }}
                 />
-                <StudioPanelGroup title="Hard rules" defaultOpen={false}>
-                    <LibraryRulesSection
-                        apiBase={apiBase}
-                        title="World rules"
-                        scope="world"
-                        scopeKey={worldId}
-                    />
-                </StudioPanelGroup>
                 <WorldSimulationPanel
                     sim={simulation}
                     onChange={(next) => { setSimulation(next); onDirtyChange?.(true); }}
@@ -2119,10 +2122,9 @@ export default function WorldEditor({
                     }}
                     onImportConfig={handleImportConfig}
                     getConfigSnapshot={buildConfigSnapshot}
-                    onConfigJsonPersist={applyConfigParsed}
+                    onConfigJsonApply={applyConfigDraft}
                     onJsonModeChange={(active) => {
                         configJsonModeRef.current = active;
-                        if (!active) flushFormAutosave();
                     }}
                 />
 
@@ -2134,13 +2136,18 @@ export default function WorldEditor({
                 ) : null}
 
                 {lore ? (
+                    <ScenariosEditor
+                        scenarios={scenarioRows}
+                        onChange={(rows) => { setScenarioRows(rows); onDirtyChange?.(true); }}
+                    />
+                ) : null}
+
+                {lore ? (
                     <LoreSectionsEditor
                         sections={loreSections}
                         onChange={(rows) => { setLoreSections(rows); onDirtyChange?.(true); }}
-                        onJsonPersist={(parsed) => applyLoreParsed(parsed, { syncForm: false })}
                         onJsonModeChange={(active) => {
                             loreSectionsJsonModeRef.current = active;
-                            if (!active) flushFormAutosave();
                         }}
                     />
                 ) : null}

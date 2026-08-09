@@ -1,0 +1,512 @@
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+import random
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+
+from api.init_runtime import _play_world_id, sanitize_characters_for_client
+from api.play_runtime import (
+    _active_draft_from_entry,
+    _assistant_plain_from_panels,
+    _autosave_game_session_turn_log,
+    _clone_runtime_dict,
+    _coerce_latest_runtime,
+    _context_for_runtime_snapshot,
+    _draft_payload_from_turn_data,
+    _ensure_turn_entry_drafts,
+    _persist_turn_from_data,
+    _public_turn_payload,
+    _sync_turn_entry_active_fields,
+    _sanitize_turn_log_for_persistence,
+)
+from api.state import GAME_SESSION, sync_ui_prefs_into_context, deepcopy_context
+from engine.context import get_active_character, save_session
+
+router = APIRouter(tags=["play"])
+
+
+class TurnRequest(BaseModel):
+    user_input: str = ""
+    stream: bool = False
+    continuation: bool = False
+
+
+class TurnRegenerateRequest(BaseModel):
+    turn: Optional[int] = None
+    user_input: Optional[str] = None
+
+
+class TurnPatchLatestRequest(BaseModel):
+    user_input: Optional[str] = None
+    panels: Optional[List[Dict[str, Any]]] = None
+    turn: Optional[int] = None
+
+
+class TurnDraftSelectRequest(BaseModel):
+    draft_index: int
+    turn: Optional[int] = None
+
+
+class CharacterPatchBody(BaseModel):
+    name: str
+    hp: Optional[int] = None
+    max_hp: Optional[int] = None
+    energy: Optional[int] = None
+    max_energy: Optional[int] = None
+    present: Optional[bool] = None
+    stats_patch: Optional[Dict[str, int]] = None
+
+
+@router.post("/context/patch_character")
+def patch_character_state(body: CharacterPatchBody):
+    """
+    God-mode: mutate authoritative character stats or scene roster.
+    Single-player session only (GAME_SESSION).
+    """
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+
+    ctx = GAME_SESSION["context"]
+    sm = ctx.get("state_manager")
+    if sm is None:
+        raise HTTPException(status_code=400, detail="Invalid session context")
+
+    key = (body.name or "").strip()
+    if not key:
+        raise HTTPException(status_code=400, detail="Character name required")
+
+    if body.present is False:
+        ctx["characters"] = [c for c in ctx["characters"] if c.get("name", "").lower() != key.lower()]
+    elif body.present is True:
+        if not any(c.get("name", "").lower() == key.lower() for c in ctx["characters"]):
+            ch = sm.get_character(key)
+            if ch:
+                ctx["characters"].append(ch)
+    else:
+        target = get_active_character(ctx, key)
+        if not target:
+            raise HTTPException(status_code=404, detail=f"Character not in scene: {key}")
+        st = target.setdefault("state", {})
+        stats = st.setdefault("stats", {})
+        if body.hp is not None:
+            stats["hp"] = int(body.hp)
+        if body.max_hp is not None:
+            stats["max_hp"] = int(body.max_hp)
+        if body.energy is not None:
+            stats["energy"] = int(body.energy)
+        if body.max_energy is not None:
+            stats["max_energy"] = int(body.max_energy)
+        if body.stats_patch:
+            for raw_k, raw_v in body.stats_patch.items():
+                k = str(raw_k).strip()
+                if not k:
+                    continue
+                try:
+                    stats[k] = int(raw_v)
+                except (TypeError, ValueError):
+                    continue
+        from engine.combat_state import sync_incapacitation_from_hp
+        from engine.memory_store import push_state_to_db
+
+        sync_incapacitation_from_hp(target)
+        try:
+            push_state_to_db(
+                target,
+                session_id=ctx.get("memory_session_id"),
+                turn_number=ctx.get("turn_count"),
+            )
+        except Exception as ex:
+            print(f"[API] patch_character push_state_to_db: {ex}")
+
+    try:
+        prev_mem = ctx.get("memory_session_id")
+        sid = save_session(
+            ctx,
+            session_id=GAME_SESSION.get("session_id"),
+            label=GAME_SESSION.get("session_label"),
+            turn_log=_sanitize_turn_log_for_persistence(GAME_SESSION.get("turn_log", [])),
+        )
+        if not GAME_SESSION.get("session_id"):
+            GAME_SESSION["session_id"] = sid
+    except Exception as ex:
+        print(f"[API] patch_character save warning: {ex}")
+
+    return {
+        "status": "patched",
+        "characters": sanitize_characters_for_client(
+            ctx.get("characters") or [],
+            _play_world_id(ctx),
+            user_character=str(ctx.get("user_character") or ""),
+            persona_id=str(ctx.get("persona_id") or ""),
+            memory_isolated=bool(ctx.get("memory_isolated")),
+            play_context=ctx,
+        ),
+        "world_state": ctx.get("world_state") or "",
+    }
+
+
+@router.post("/turn")
+async def play_turn(req: TurnRequest):
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+
+    if GAME_SESSION.get("studio_dirty"):
+        try:
+            from engine.studio.world_authoring import reload_game_session_state_from_disk
+
+            reload_game_session_state_from_disk(GAME_SESSION)
+        except Exception as ex:
+            print(f"[studio] reload after disk edit failed: {ex}")
+
+    sync_ui_prefs_into_context()
+    from engine.context.runtime import commit_pending_turn_to_history
+    from engine.continuation import begin_continuation_turn, capture_pending_narration
+
+    ctx = GAME_SESSION["context"]
+    continuation = bool(req.continuation)
+    anchor_narration = capture_pending_narration(ctx) if continuation else ""
+    if continuation and not anchor_narration:
+        raise HTTPException(status_code=400, detail="No narration to continue from")
+
+    commit_pending_turn_to_history(ctx)
+    pre_turn_context = _context_for_runtime_snapshot(ctx)
+
+    if continuation:
+        user_input = begin_continuation_turn(ctx, anchor_narration)
+    else:
+        user_input = str(req.user_input or "").strip()
+        if not user_input:
+            raise HTTPException(status_code=400, detail="user_input required")
+
+    from engine.pipeline import TurnPipeline
+
+    if not req.stream:
+        pipeline = TurnPipeline(user_input, ctx, defer_analyst=True)
+        turn_data = await pipeline.run()
+        return _persist_turn_from_data(
+            user_input,
+            turn_data,
+            pre_turn_context,
+            continuation=continuation,
+        )
+
+    queue: asyncio.Queue = asyncio.Queue()
+    pipeline = TurnPipeline(
+        user_input,
+        ctx,
+        stream_events=queue,
+        defer_analyst=True,
+    )
+
+    async def _run_pipeline():
+        try:
+            result = await pipeline.run()
+        except Exception as ex:
+            result = {
+                "error": f"Pipeline error: {type(ex).__name__}",
+                "diagnostics": {"error_type": type(ex).__name__},
+            }
+        await queue.put({"type": "_pipeline_done", "result": result})
+
+    producer = asyncio.create_task(_run_pipeline())
+
+    async def _event_stream():
+        try:
+            while True:
+                item = await queue.get()
+                if item.get("type") == "_pipeline_done":
+                    payload = _persist_turn_from_data(
+                        user_input,
+                        item.get("result") or {},
+                        pre_turn_context,
+                        continuation=continuation,
+                    )
+                    if "error" in payload:
+                        yield json.dumps({"type": "error", **payload}, ensure_ascii=False) + "\n"
+                    else:
+                        yield json.dumps({"type": "sync_complete", **payload}, ensure_ascii=False) + "\n"
+                    break
+                yield json.dumps(item, ensure_ascii=False) + "\n"
+        finally:
+            if not producer.done():
+                await producer
+
+    return StreamingResponse(_event_stream(), media_type="application/x-ndjson")
+
+
+@router.post("/turn/regenerate")
+async def regenerate_turn(req: TurnRegenerateRequest):
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+    turn_log = GAME_SESSION.get("turn_log") or []
+    if not turn_log:
+        raise HTTPException(status_code=400, detail="No turn to regenerate")
+    latest_entry = turn_log[-1]
+    runtime = _coerce_latest_runtime(latest_entry)
+    latest_turn_no = int(latest_entry.get("turn") or 0)
+    if req.turn is not None and int(req.turn) != latest_turn_no:
+        raise HTTPException(status_code=400, detail="Only the latest turn can be regenerated")
+    if not isinstance(latest_entry.get("drafts"), list):
+        raise HTTPException(status_code=400, detail="Latest turn is not regeneratable")
+    if not isinstance(runtime, dict) or int(runtime.get("turn") or -1) != latest_turn_no:
+        raise HTTPException(status_code=400, detail="Draft runtime context unavailable; send a new turn first")
+    seed_context = runtime.get("pre_context")
+    if not isinstance(seed_context, dict):
+        raise HTTPException(status_code=400, detail="Seed context unavailable for regeneration")
+
+    sync_ui_prefs_into_context()
+    base_ctx = deepcopy_context(seed_context)
+    ui_inference = GAME_SESSION.get("inference")
+    if isinstance(ui_inference, dict):
+        merged_inf = dict(base_ctx.get("inference") or {})
+        merged_inf.update(ui_inference)
+        base_ctx["inference"] = merged_inf
+    if "groq_api_key_override" in GAME_SESSION:
+        base_ctx["groq_api_key_override"] = GAME_SESSION.get("groq_api_key_override")
+
+    if req.user_input is not None:
+        user_input = str(req.user_input).strip()
+        if not user_input:
+            raise HTTPException(status_code=400, detail="Edited user message cannot be empty")
+        latest_entry["user_input"] = user_input
+        runtime["user_input"] = user_input
+        latest_entry["_runtime"] = _clone_runtime_dict(runtime)
+        GAME_SESSION["latest_turn_runtime"] = runtime
+    else:
+        user_input = str(runtime.get("user_input") or latest_entry.get("user_input") or "").strip()
+    if not user_input:
+        raise HTTPException(status_code=400, detail="Latest turn has no user input to regenerate")
+
+    inf = dict(base_ctx.get("inference") or {})
+
+    def _f(key, default):
+        v = inf.get(key)
+        try:
+            return float(v) if v is not None else default
+        except (TypeError, ValueError):
+            return default
+
+    base_nar = _f("narration_temperature", 0.35)
+    base_dec = _f("decision_temperature", 0.15)
+    base_fail = _f("failure_temperature", 0.25)
+    base_top_p = inf.get("top_p")
+    try:
+        top_p_f = float(base_top_p) if base_top_p is not None else None
+    except (TypeError, ValueError):
+        top_p_f = None
+
+    regen_seed = random.randint(1, 2_147_483_647)
+    regen_attempt = int(runtime.get("regen_attempt") or 0) + 1
+    runtime["regen_attempt"] = regen_attempt
+    nar_temp = min(1.08, max(0.72, base_nar + random.uniform(0.08, 0.18)))
+    dec_temp = min(0.55, max(0.22, base_dec + random.uniform(0.04, 0.12)))
+    fail_temp = min(0.85, max(0.35, base_fail + random.uniform(0.05, 0.14)))
+    if top_p_f is not None:
+        top_p_adj = min(0.99, max(0.75, top_p_f + random.uniform(0.01, 0.04)))
+    else:
+        top_p_adj = random.uniform(0.88, 0.97)
+
+    inf_out = base_ctx.setdefault("inference", {})
+    inf_out["seed"] = regen_seed
+    inf_out["narration_temperature"] = nar_temp
+    inf_out["decision_temperature"] = dec_temp
+    inf_out["failure_temperature"] = fail_temp
+    inf_out["top_p"] = top_p_adj
+    base_ctx["_regen_nonce"] = f"{regen_seed}-{regen_attempt}"
+
+    sampling = {
+        "regenerate": True,
+        "seed": regen_seed,
+        "regen_attempt": regen_attempt,
+        "narration_temperature": nar_temp,
+        "decision_temperature": dec_temp,
+        "failure_temperature": fail_temp,
+        "top_p": top_p_adj,
+        "frequency_penalty": random.uniform(0.0, 0.12),
+        "presence_penalty": random.uniform(0.05, 0.18),
+    }
+
+    from engine.pipeline import TurnPipeline
+    pipeline = TurnPipeline(user_input, base_ctx, sampling=sampling, defer_analyst=False)
+    turn_data = await pipeline.run()
+    
+    if "error" in turn_data:
+        raise HTTPException(status_code=500, detail=turn_data["error"])
+
+    new_draft = _draft_payload_from_turn_data(turn_data)
+    latest_entry.setdefault("drafts", []).append(new_draft)
+    latest_entry["active_draft_index"] = len(latest_entry["drafts"]) - 1
+    latest_entry["timestamp"] = datetime.now().isoformat()
+    _sync_turn_entry_active_fields(latest_entry)
+    turn_log[-1] = latest_entry
+    GAME_SESSION["turn_log"] = turn_log
+
+    draft_contexts = runtime.setdefault("draft_contexts", [])
+    draft_contexts.append(_context_for_runtime_snapshot(base_ctx))
+    runtime["degraded"] = False
+    runtime["regen_attempt"] = regen_attempt
+    latest_entry["_runtime"] = _clone_runtime_dict(runtime)
+    GAME_SESSION["latest_turn_runtime"] = runtime
+    GAME_SESSION["context"] = deepcopy_context(draft_contexts[latest_entry["active_draft_index"]])
+
+    sid = _autosave_game_session_turn_log()
+    payload = _public_turn_payload(latest_entry)
+    if sid:
+        payload["session_id"] = sid
+    return payload
+
+
+@router.post("/turn/patch_latest")
+def patch_latest_turn(body: TurnPatchLatestRequest):
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+    if body.user_input is None and body.panels is None:
+        raise HTTPException(status_code=400, detail="Provide user_input and/or panels")
+    turn_log = GAME_SESSION.get("turn_log") or []
+    if not turn_log:
+        raise HTTPException(status_code=400, detail="No turn to patch")
+
+    target_entry: Optional[Dict[str, Any]] = None
+    target_idx = -1
+    if body.turn is not None:
+        want = int(body.turn)
+        for i, entry in enumerate(turn_log):
+            if int(entry.get("turn") or 0) == want:
+                target_entry = entry
+                target_idx = i
+                break
+        if target_entry is None:
+            raise HTTPException(status_code=404, detail=f"Turn {want} not found")
+    else:
+        target_entry = turn_log[-1]
+        target_idx = len(turn_log) - 1
+
+    if bool((target_entry.get("diagnostics") or {}).get("command_mode")):
+        raise HTTPException(status_code=400, detail="Cannot patch command-mode turns")
+
+    _ensure_turn_entry_drafts(target_entry)
+    if not isinstance(target_entry.get("drafts"), list) or not target_entry.get("drafts"):
+        raise HTTPException(status_code=400, detail="Turn has no editable draft")
+
+    active_draft, _ = _active_draft_from_entry(target_entry)
+    if not isinstance(active_draft, dict):
+        raise HTTPException(status_code=400, detail="Active draft missing")
+
+    if body.panels is not None:
+        if not isinstance(body.panels, list) or len(body.panels) == 0:
+            raise HTTPException(status_code=400, detail="panels must be a non-empty list")
+
+    if body.user_input is not None:
+        target_entry["user_input"] = str(body.user_input).strip()
+
+    if body.panels is not None:
+        blob = _assistant_plain_from_panels(body.panels)
+        active_draft["panels"] = copy.deepcopy(body.panels)
+        active_draft["narration_text"] = blob or str(active_draft.get("narration_text") or "")
+
+    _sync_turn_entry_active_fields(target_entry)
+
+    is_bootstrap = bool(target_entry.get("bootstrap"))
+    is_latest = target_idx == len(turn_log) - 1
+    if is_latest and not is_bootstrap:
+        runtime = _coerce_latest_runtime(target_entry)
+        if isinstance(runtime, dict):
+            if body.user_input is not None:
+                runtime["user_input"] = str(body.user_input).strip()
+            target_entry["_runtime"] = copy.deepcopy(runtime)
+            GAME_SESSION["latest_turn_runtime"] = runtime
+
+        ctx = GAME_SESSION.get("context")
+        if isinstance(ctx, dict):
+            hist = ctx.get("history")
+            if isinstance(hist, list) and hist:
+                ui_line = str(target_entry.get("user_input") or "").strip()
+                if body.panels is not None:
+                    blob = _assistant_plain_from_panels(body.panels)
+                    if len(hist) >= 2:
+                        if body.user_input is not None:
+                            hist[-2] = ui_line
+                        hist[-1] = blob
+                    elif len(hist) == 1:
+                        hist[-1] = blob
+                elif body.user_input is not None and len(hist) >= 2:
+                    hist[-2] = ui_line
+
+    turn_log[target_idx] = target_entry
+    GAME_SESSION["turn_log"] = turn_log
+
+    sid = _autosave_game_session_turn_log()
+    payload = _public_turn_payload(target_entry)
+    if sid:
+        payload["session_id"] = sid
+    return payload
+
+
+@router.post("/turn/draft/select")
+def select_turn_draft(req: TurnDraftSelectRequest):
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+    turn_log = GAME_SESSION.get("turn_log") or []
+    if not turn_log:
+        raise HTTPException(status_code=400, detail="No turn to select")
+    latest_entry = turn_log[-1]
+    latest_turn_no = int(latest_entry.get("turn") or 0)
+    if req.turn is not None and int(req.turn) != latest_turn_no:
+        raise HTTPException(status_code=400, detail="Only the latest turn can change active draft")
+    drafts = latest_entry.get("drafts")
+    if not isinstance(drafts, list) or not drafts:
+        raise HTTPException(status_code=400, detail="Latest turn has no drafts")
+    idx = int(req.draft_index)
+    if idx < 0 or idx >= len(drafts):
+        raise HTTPException(status_code=400, detail="Invalid draft index")
+
+    runtime = _coerce_latest_runtime(latest_entry)
+    if not isinstance(runtime, dict):
+        raise HTTPException(status_code=400, detail="Draft runtime context unavailable")
+    draft_contexts = runtime.get("draft_contexts")
+    if not isinstance(draft_contexts, list) or idx >= len(draft_contexts):
+        raise HTTPException(status_code=400, detail="Draft runtime context unavailable")
+
+    latest_entry["active_draft_index"] = idx
+    _sync_turn_entry_active_fields(latest_entry)
+    turn_log[-1] = latest_entry
+    GAME_SESSION["turn_log"] = turn_log
+    latest_entry["_runtime"] = _clone_runtime_dict(runtime)
+    GAME_SESSION["context"] = deepcopy_context(draft_contexts[idx])
+
+    sid = _autosave_game_session_turn_log()
+    payload = _public_turn_payload(latest_entry)
+    if sid:
+        payload["session_id"] = sid
+    return payload
+
+
+@router.get("/agendas")
+def get_session_agendas():
+    """Fetch all active NPC goals from the deterministic state layer."""
+    if "context" not in GAME_SESSION:
+        return {"agendas": []}
+    
+    sid = GAME_SESSION.get("session_id")
+    if not sid:
+        # Fallback to the memory session id if session hasn't been saved yet
+        sid = GAME_SESSION["context"].get("memory_session_id")
+        
+    if not sid:
+        return {"agendas": []}
+        
+    try:
+        from engine.agenda_manager import get_active_agendas
+        return {"agendas": get_active_agendas(str(sid))}
+    except Exception as e:
+        print(f"[API] Error fetching agendas: {e}")
+        return {"agendas": [], "error": str(e)}
+
+

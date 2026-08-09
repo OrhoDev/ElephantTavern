@@ -1,12 +1,12 @@
 # ElephantTavern — Authoring Guide
 
-This guide covers how to create characters, worlds, techniques, and configure the NCE (Narrative Context Engine) to run your own custom scenarios.
+Quality tips for writing characters and worlds that work well with the engine. For **step-by-step world creation**, see [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md). For **field reference and file layout**, see [DATA_GUIDE.md](./DATA_GUIDE.md).
 
 ---
 
 ## 1. Character Authoring
 
-Characters are defined in `worlds/<world_id>/characters.json` (or standalone in `worlds/standalone/characters.json`).
+Characters live in the **global library** at `library/characters/<id>.json` (one file per ID). Worlds reference them via stubs in `worlds/<world_id>/characters/<id>.json` (typically `{"_link": "<library_char_id>"}`) or full local overrides. Legacy monolithic `characters.json` files are still read but migrate to per-file layout automatically.
 
 ### Standard Fields
 * **`name`**: Display name.
@@ -42,7 +42,7 @@ The `state` object controls dynamic mechanics:
 
 ## 2. World Authoring
 
-Worlds are configured inside the `worlds/<world_id>/` directory. A bundle consists of:
+Worlds live in `worlds/<world_id>/`. A bundle consists of:
 
 ### `config.json`
 Defines the simulation rules, UI elements, and terminology.
@@ -50,13 +50,14 @@ Defines the simulation rules, UI elements, and terminology.
 * `narrator_style`: Directives for prose style.
 * `system_math`: Defines the resource labels (e.g., "HP", "Mana") and max values.
 * `nce`: Configures the Narrative Context Engine's token budget and decay rate.
+* `techniques` / `items`: ID lists linking library entries into this world.
 
 ### `world.json`
 Contains the structural setting rules. The LLM receives this block verbatim under `[1] STATIC WORLD STATE`.
 Keep it concise to preserve context budget.
 
-### `techniques.json`
-Defines the allowed abilities within the world.
+### Techniques & items
+Global definitions live in `library/techniques.json` and `library/items.json`. Worlds may patch them in `worlds/<id>/techniques.json` and `items.json`, or reference library IDs from `config.json`.
 ```json
 {
   "Fireball": "A tier 2 blast of fire. Costs 10 Mana. Cooldown: 1 turn."
@@ -70,7 +71,7 @@ Defines the allowed abilities within the world.
 
 When opening a character in "DM Chat" from the Studio, ElephantTavern creates a throwaway world called `dm_<id>`.
 * **Forking:** The character's lore fields are copied, but `base_techniques`, `unlocked_techniques`, `cooldowns`, and `status_effects` are stripped.
-* **Lore Accumulation:** The Analyst runs on DM chats, but facts are written to the sandbox's `world.json` (as `t1_lore_0`, etc.), *not* the global database.
+* **Lore Accumulation:** The Analyst runs on DM chats, but facts are written to the sandbox's `world.json` `sections` map (keys like `t12_lore_0`), *not* the global database.
 * **No Combat:** Hard rules and combat mechanics are disabled in DM mode.
 
 ---

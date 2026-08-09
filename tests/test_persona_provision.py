@@ -65,6 +65,53 @@ def test_only_one_persona_per_world(isolated_persona):
         library_manager.provision_persona_world_instance("camp", "player_two")
 
 
+def test_unlink_persona_instance_removes_world_entry(isolated_persona):
+    library_manager.provision_persona_world_instance("camp", "player_one")
+    path = isolated_persona / "worlds" / "camp" / "characters" / "player_one.json"
+    assert path.is_file()
+
+    assert library_manager.unlink_character("camp", "player_one") is True
+    assert not path.is_file()
+
+    from engine.player_instance import list_persona_instances_for_world
+
+    assert list_persona_instances_for_world("camp") == []
+
+
+def test_default_persona_flag_is_exclusive(isolated_persona):
+    cs.save_library_character("player_two", {"type": "persona", "name": "Alt", "personality": "Quiet."})
+    library_manager.save_studio_character(
+        "standalone",
+        "player_one",
+        {"type": "persona", "name": "You", "personality": "Curious.", "default_persona": True},
+    )
+    assert library_manager.get_default_persona_id() == "player_one"
+
+    one = json.loads(
+        (isolated_persona / "library" / "characters" / "player_one.json").read_text(encoding="utf-8"),
+    )
+    two = json.loads(
+        (isolated_persona / "library" / "characters" / "player_two.json").read_text(encoding="utf-8"),
+    )
+    assert one.get("default_persona") is True
+    assert "default_persona" not in two
+
+    library_manager.save_studio_character(
+        "standalone",
+        "player_two",
+        {"type": "persona", "name": "Alt", "personality": "Quiet.", "default_persona": True},
+    )
+    assert library_manager.get_default_persona_id() == "player_two"
+    one = json.loads(
+        (isolated_persona / "library" / "characters" / "player_one.json").read_text(encoding="utf-8"),
+    )
+    two = json.loads(
+        (isolated_persona / "library" / "characters" / "player_two.json").read_text(encoding="utf-8"),
+    )
+    assert "default_persona" not in one
+    assert two.get("default_persona") is True
+
+
 def test_save_persona_world_splits_mind_and_mechanics_patch(isolated_persona):
     library_manager.provision_persona_world_instance("camp", "player_one")
     library_manager.save_studio_character(

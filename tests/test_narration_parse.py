@@ -37,5 +37,12 @@ def test_extract_narration_empty_response():
     assert diag.get("error") == "empty_narration"
 
 
+def test_extract_narration_all_providers_failed_is_provider_error():
+    raw = "[All providers failed for task 'narrator']"
+    text, diag = _extract_narration_from_response(raw)
+    assert "All providers failed" in text
+    assert diag.get("error") == "provider_error"
+
+
 def test_wrap_narration_prose():
     assert wrap_narration_prose("Hello.") == "<narration>\nHello.\n</narration>"

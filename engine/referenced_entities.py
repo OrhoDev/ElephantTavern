@@ -1,4 +1,4 @@
-﻿"""
+"""
 Lane R - off-scene entity blurbs on mention (lexical/FTS primary, optional semantic fallback).
 """
 
@@ -463,6 +463,21 @@ def _apply_budget(hits: List[Dict[str, Any]], max_hits: int, max_chars: int) -> 
     return selected, dropped
 
 
+def _location_is_current_scene(entry: dict, scene: str) -> bool:
+    if str(entry.get("kind") or "") != "location":
+        return False
+    scene_l = str(scene or "").strip().lower()
+    if not scene_l:
+        return False
+    for field in ("id", "matched"):
+        val = str(entry.get(field) or "").strip().lower()
+        if not val:
+            continue
+        if val == scene_l or scene_l in val or val in scene_l:
+            return True
+    return False
+
+
 def build_referenced_entities_block(context: dict, scan_buffer: str) -> Tuple[str, Dict[str, Any]]:
     systems = context.get("systems") or {}
     if systems.get("referenced_entities", True) is False:
@@ -489,7 +504,7 @@ def build_referenced_entities_block(context: dict, scan_buffer: str) -> Tuple[st
     scene_chars = [c for c in (context.get("characters") or []) if isinstance(c, dict)]
     roster_locations: Dict[str, str] = {}
     if not bool(context.get("memory_isolated")):
-        roster_locations = build_roster_location_map(state)
+        roster_locations = build_roster_location_map(state, context)
     scene_techniques: Set[str] = set()
     for c in scene_chars:
         for t in c.get("base_techniques") or []:
@@ -533,6 +548,10 @@ def build_referenced_entities_block(context: dict, scan_buffer: str) -> Tuple[st
                         merged.append(h)
     elif not merged and fast_path:
         semantic_skipped_reason = "fast_path"
+
+    scene_label = str(context.get("scene") or "").strip()
+    if scene_label:
+        merged = [h for h in merged if not _location_is_current_scene(h, scene_label)]
 
     selected, dropped = _apply_budget(merged, max_hits, max_chars)
     lines = [h["line"] for h in selected]

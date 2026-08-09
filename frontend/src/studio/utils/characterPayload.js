@@ -67,6 +67,7 @@ export function mergeParsedIntoCharForm(parsed, prev = {}) {
             ? String(p.mes_example)
             : (p.example_dialogue != null ? String(p.example_dialogue) : (prev.mes_example || '')),
         portrait: p.portrait != null ? p.portrait : prev.portrait,
+        default_persona: p.default_persona === true,
         world_fields: p.world_fields && typeof p.world_fields === 'object'
             ? p.world_fields
             : (prev.world_fields || {}),
@@ -147,6 +148,9 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
         delete body.enemies;
         delete body.inventory;
         delete body.combat_behavior;
+        if (c.default_persona === true) {
+            body.default_persona = true;
+        }
     }
 
     return body;

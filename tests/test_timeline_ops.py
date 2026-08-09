@@ -39,4 +39,7 @@ def test_rebuild_history():
         {"turn": 1, "user_input": "hi", "panels": [{"type": "narration", "text": "Hello"}]},
     ]
     hist = rebuild_history_from_turn_log(log, panels_to_text=_panels_to_text)
-    assert hist == ["hi", "Hello"]
+    assert hist == [
+        {"role": "player", "content": "hi"},
+        {"role": "narrator", "content": "Hello"},
+    ]

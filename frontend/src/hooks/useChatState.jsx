@@ -1,80 +1,17 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
-import { userInputFromTurnLog } from '../utils/turnEditing';
+import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { scoreMusicMood } from '../utils/playPreferences';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
 import { extractStreamingNarration } from '../utils/streamNarration';
 import { getStreamNarrationEnabled } from '../utils/playStreaming';
 import { buildPlayTurnStatusLines } from '../components/play/PlayTurnStatus';
+import { normalizeTurn, withActiveDraftApplied } from '../utils/turnDrafts';
+import { initFetchSignal } from '../utils/initFetchSignal';
+import { useSavedSessionsApi } from './useSavedSessionsApi';
+import { useTimelineOps } from './useTimelineOps';
 
 import { API_BASE } from '../utils/apiBase';
 
-function initFetchSignal(ms, parentSignal) {
-    const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(new DOMException('Init timed out', 'TimeoutError')), ms);
-    const onParentAbort = () => ac.abort(parentSignal.reason);
-    if (parentSignal) {
-        if (parentSignal.aborted) onParentAbort();
-        else parentSignal.addEventListener('abort', onParentAbort, { once: true });
-    }
-    return {
-        signal: ac.signal,
-        cancel: () => {
-            clearTimeout(timer);
-            if (parentSignal) parentSignal.removeEventListener('abort', onParentAbort);
-        },
-    };
-}
-
-const TURN_DRAFT_FIELDS = [
-    'scene',
-    'panels',
-    'narration_text',
-    'characters',
-    'world_state',
-    'music_mood',
-    'api_status',
-    'tokens',
-    'turn_count',
-    'event_log',
-    'diagnostics',
-    'chrono',
-    'global_inventory',
-    'blocked',
-    'reason',
-    'rule',
-    'message',
-];
-
-function withActiveDraftApplied(turn, activeIdx) {
-    const next = { ...(turn || {}) };
-    const drafts = Array.isArray(next.drafts) ? next.drafts : [];
-    if (drafts.length === 0) return next;
-    const idx = Math.max(0, Math.min(drafts.length - 1, Number(activeIdx ?? next.active_draft_index ?? 0) || 0));
-    next.active_draft_index = idx;
-    const active = drafts[idx] || {};
-    TURN_DRAFT_FIELDS.forEach((k) => {
-        if (Object.prototype.hasOwnProperty.call(active, k)) next[k] = active[k];
-    });
-    return next;
-}
-
-function normalizeTurn(turn) {
-    if (!turn || typeof turn !== 'object') return turn;
-    const next = { ...turn };
-    if (!Array.isArray(next.drafts) || next.drafts.length === 0) {
-        const hasBody = Array.isArray(next.panels) || typeof next.narration_text === 'string';
-        if (!hasBody || next.isError) return next;
-        const draft0 = {};
-        TURN_DRAFT_FIELDS.forEach((k) => {
-            if (Object.prototype.hasOwnProperty.call(next, k)) draft0[k] = next[k];
-        });
-        next.drafts = [draft0];
-        next.active_draft_index = 0;
-    }
-    return withActiveDraftApplied(next, next.active_draft_index);
-}
-
-export function useChatState({ musicCallbacks, onNotify } = {}) {
+export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {}) {
     const [turns, setTurns] = useState([]);
     const [characters, setCharacters] = useState([]);
     const [scene, setScene] = useState('');
@@ -125,7 +62,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                 });
                 if (!res.ok) return;
                 const data = await res.json();
-                if (Array.isArray(data.characters) && data.characters.length) {
+                if (Array.isArray(data.characters)) {
                     setCharacters(data.characters);
                 }
                 if (typeof data.scene === 'string' && data.scene.trim()) {
@@ -144,10 +81,6 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                     if (summary.length) {
                         onNotify?.(summary.join(' · '), 'info', 6000);
                     }
-                    setPlayTurnStatusLines((prev) => {
-                        const base = prev.filter((l) => l !== 'World state updated');
-                        return [...base, 'World state updated'];
-                    });
                     const td = data.turn_diagnostics;
                     if (td?.analyst_pipeline) {
                         setLastDiagnostics((prev) => ({
@@ -221,13 +154,15 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
         setFilteredCommands,
         setShowParamSuggestions,
         setParameterSuggestions,
+        continuation = false,
     } = {}) => {
         if (e?.preventDefault) e.preventDefault();
         if (loading) return;
-        if (!input.trim()) return;
-        const cur = input;
+        const isContinuation = Boolean(continuation);
+        if (!isContinuation && !input.trim()) return;
+        const cur = isContinuation ? '' : input;
         const hadSessionId = Boolean(sessionId);
-        setInput('');
+        if (!isContinuation) setInput('');
         setLoading(true);
         let streamTurnIndex = null;
         setTurns((prev) => {
@@ -235,7 +170,8 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
             return [
                 ...prev,
                 {
-                    user_input: cur,
+                    user_input: isContinuation ? '' : cur,
+                    continuation: isContinuation,
                     turn: Number.isFinite(turnCount) ? turnCount + 1 : prev.length + 1,
                     _pending: true,
                 },
@@ -275,20 +211,30 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
         };
 
         const applyCompletedTurn = (data) => {
+            const turnIsContinuation = Boolean(isContinuation || data?.continuation);
             if (data.error) {
-                replaceOrAppendTurn({ isError: true, text: data.error, user_input: cur });
+                replaceOrAppendTurn({
+                    isError: true,
+                    text: data.error,
+                    user_input: turnIsContinuation ? '' : cur,
+                    continuation: turnIsContinuation,
+                });
                 if (data.diagnostics) setLastDiagnostics(data.diagnostics);
                 return;
             }
             if (data.blocked) {
                 const normalizedTurn = normalizeTurn({
                     ...data,
-                    user_input: cur,
+                    user_input: turnIsContinuation ? '' : cur,
+                    continuation: turnIsContinuation,
                     turn: Number.isFinite(Number(data.turn_count)) ? Number(data.turn_count) : turnCount,
                 });
                 if (data.diagnostics) setLastDiagnostics(data.diagnostics);
-                if (data.characters) setCharacters(data.characters);
-                replaceOrAppendTurn(normalizedTurn);
+            if (data.characters) setCharacters(data.characters);
+            if (data.metadata?.target_character_id) {
+                setTargetCharacterId(String(data.metadata.target_character_id).trim().toLowerCase());
+            }
+            replaceOrAppendTurn(normalizedTurn);
                 setTurnLog((prev) => [
                     ...prev,
                     {
@@ -303,12 +249,19 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                 return;
             }
 
-            const normalizedTurn = normalizeTurn(data);
+            const normalizedTurn = normalizeTurn({
+                ...data,
+                continuation: turnIsContinuation || data.continuation,
+            });
             if (data.chrono) setChronoState(data.chrono);
             if (data.session_prefs) setSessionPrefs(data.session_prefs);
             if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
-            const isCommand = cur.startsWith('/');
-            if (!normalizedTurn.user_input && !isCommand) normalizedTurn.user_input = cur;
+            const isCommand = !turnIsContinuation && cur.startsWith('/');
+            if (!normalizedTurn.user_input && !isCommand && !turnIsContinuation) normalizedTurn.user_input = cur;
+            if (turnIsContinuation) {
+                normalizedTurn.user_input = '';
+                normalizedTurn.continuation = true;
+            }
             delete normalizedTurn._pending;
             delete normalizedTurn._isStreaming;
             replaceOrAppendTurn(normalizedTurn);
@@ -317,7 +270,16 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                 setPlayTurnStatusLines(buildPlayTurnStatusLines(data.diagnostics));
                 pollSessionLiveAfterAnalyst(data.diagnostics);
             }
-            if (data.characters) setCharacters(data.characters);
+            const analystDeferred = Boolean(
+                data.diagnostics?.analyst_pipeline?.deferred
+                || data.diagnostics?.analyst_pipeline?.reason === 'queued_background',
+            );
+            if (Array.isArray(data.characters) && !analystDeferred) {
+                setCharacters(data.characters);
+            }
+            if (data.metadata?.target_character_id) {
+                setTargetCharacterId(String(data.metadata.target_character_id).trim().toLowerCase());
+            }
             if (data.scene) setScene(data.scene);
             if (data.turn_count !== undefined) setTurnCount(data.turn_count);
             if (data.session_id) {
@@ -336,7 +298,8 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                 ...prev,
                 {
                     turn: data.turn_count || prev.length,
-                    user_input: isCommand ? null : cur,
+                    user_input: isCommand || turnIsContinuation ? null : cur,
+                    continuation: turnIsContinuation,
                     panels: data.panels || [],
                     scene: data.scene || scene,
                     timestamp: new Date().toISOString(),
@@ -356,7 +319,11 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
             const res = await fetch(`${API_BASE}/api/turn`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ user_input: cur, stream: !!useStream }),
+                body: JSON.stringify({
+                    user_input: cur,
+                    stream: !!useStream,
+                    continuation: isContinuation,
+                }),
                 signal: AbortSignal.timeout(180000),
             });
             if (!res.ok) {
@@ -371,6 +338,32 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
             const decoder = new TextDecoder();
             let buffer = '';
             let rawStreamText = '';
+            let streamPanels = [];
+
+            const applyStreamPanels = () => {
+                replaceOrAppendTurn({
+                    user_input: isContinuation ? '' : cur,
+                    continuation: isContinuation,
+                    turn: Number.isFinite(turnCount) ? turnCount + 1 : undefined,
+                    _pending: true,
+                    _isStreaming: true,
+                    panels: streamPanels.map((p) => ({ ...p })),
+                });
+            };
+
+            const upsertStreamPanel = (panel) => {
+                if (!panel) return;
+                const idx = panel.id
+                    ? streamPanels.findIndex((p) => p.id === panel.id && p.type === panel.type)
+                    : -1;
+                if (idx >= 0) {
+                    streamPanels[idx] = { ...streamPanels[idx], ...panel };
+                } else {
+                    streamPanels = [...streamPanels, { ...panel }];
+                }
+                applyStreamPanels();
+            };
+
             while (true) {
                 const { done, value } = await reader.read();
                 if (done) break;
@@ -386,19 +379,27 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                     } catch {
                         continue;
                     }
-                    if (evt.type === 'chunk' && evt.text) {
+                    if (evt.type === 'narration_delta' && evt.text) {
+                        const last = streamPanels[streamPanels.length - 1];
+                        if (last?.type === 'narration') {
+                            last.text = `${last.text || ''}${evt.text}`;
+                        } else {
+                            streamPanels = [...streamPanels, { type: 'narration', text: evt.text }];
+                        }
+                        applyStreamPanels();
+                    } else if (evt.type === 'marker' && evt.panel) {
+                        upsertStreamPanel(evt.panel);
+                    } else if (evt.type === 'dialogue_fill' && evt.panel) {
+                        upsertStreamPanel(evt.panel);
+                    } else if (evt.type === 'beat' && evt.panel) {
+                        streamPanels = [...streamPanels, evt.panel];
+                        applyStreamPanels();
+                    } else if (evt.type === 'chunk' && evt.text) {
                         rawStreamText += evt.text;
                         const visible =
                             extractStreamingNarration(rawStreamText) || rawStreamText.trim();
-                        replaceOrAppendTurn({
-                            user_input: cur,
-                            turn: Number.isFinite(turnCount) ? turnCount + 1 : undefined,
-                            _pending: true,
-                            _isStreaming: true,
-                            panels: visible
-                                ? [{ type: 'narration', text: visible }]
-                                : [],
-                        });
+                        streamPanels = visible ? [{ type: 'narration', text: visible }] : [];
+                        applyStreamPanels();
                     } else if (evt.type === 'sync_complete' || evt.type === 'error') {
                         applyCompletedTurn(evt);
                     }
@@ -422,7 +423,8 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
                 const errTurn = {
                     isError: true,
                     text: "Couldn't reach the API. Is npm start running?",
-                    user_input: cur,
+                    user_input: isContinuation ? '' : cur,
+                    continuation: isContinuation,
                 };
                 if (streamTurnIndex !== null && streamTurnIndex < prev.length) {
                     const out = [...prev];
@@ -435,6 +437,18 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
             setLoading(false);
         }
     }, [loading, input, sessionId, scene, turnCount]);
+
+    const canContinueScene = useMemo(() => {
+        if (loading) return false;
+        const last = turns[turns.length - 1];
+        if (!last || last._pending || last.isError) return false;
+        const panels = last.panels || [];
+        return panels.length > 0 || Boolean(String(last.narration_text || '').trim());
+    }, [turns, loading]);
+
+    const continueScene = useCallback(async (e, ui = {}) => {
+        await submitTurn(e, { ...ui, continuation: true });
+    }, [submitTurn]);
 
     const loadSession = useCallback(async (sid, {
         setIsSetup, setNavActiveView, setMusicPlaybackActive, setWorldName, setUserChar, setUserCharLabel,
@@ -790,6 +804,18 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
         }
         const nextUserInput = payload.user_input || turns[latestIdx]?.user_input || '';
         const turnSnapshot = turns[latestIdx];
+
+        // Failed turns were never persisted server-side — retry via a fresh /turn.
+        if (turnSnapshot?.isError) {
+            const isCont = Boolean(turnSnapshot.continuation);
+            setTurns((prev) => (prev.length ? prev.slice(0, -1) : prev));
+            await submitTurn(null, {
+                user_input: nextUserInput || '',
+                continuation: isCont,
+            });
+            return;
+        }
+
         setLoading(true);
         setTurns((prev) => {
             const idx = prev.length - 1;
@@ -851,7 +877,7 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
         } finally {
             setLoading(false);
         }
-    }, [loading, turns, patchTurnByTurnNumber]);
+    }, [loading, turns, patchTurnByTurnNumber, submitTurn]);
 
     const patchLatestTurn = useCallback(async (patchBody) => {
         if (loading) return;
@@ -936,114 +962,19 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
     }, []);
 
 
-    const refetchSessions = useCallback(async () => {
-        try {
-            const res = await fetch(`${API_BASE}/api/sessions`);
-            if (!res.ok) return;
-            const data = await res.json();
-            setSavedSessions(data.sessions || []);
-        } catch { /* ignore */ }
-    }, []);
-
-    const fetchSessionsOnMount = useCallback(async () => {
-        try {
-            const res = await fetch(`${API_BASE}/api/sessions`);
-            const data = await res.json();
-            setSavedSessions(data.sessions || []);
-        } catch {
-            onNotify?.('Could not fetch saved sessions.', 'error');
-        } finally { setSessionsLoaded(true); }
-    }, [onNotify]);
-
-    const renameSession = useCallback(async (sid, label) => {
-        const trimmed = String(label ?? '').trim();
-        try {
-            const res = await fetch(`${API_BASE}/api/sessions/${encodeURIComponent(sid)}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ label: trimmed }),
-            });
-            if (!res.ok) return false;
-            await refetchSessions();
-            return true;
-        } catch { return false; }
-    }, [refetchSessions]);
-
-    const deleteSession = useCallback(async (sid) => {
-        const id = String(sid || '').trim();
-        if (!id) return false;
-        try {
-            const res = await fetch(`${API_BASE}/api/sessions/${encodeURIComponent(id)}`, {
-                method: 'DELETE',
-            });
-            if (!res.ok) return false;
-            setSavedSessions((prev) => prev.filter((s) => s.session_id !== id));
-            if (id === sessionId) {
-                localStorage.removeItem('ELEPHANTTAVERN_SESSION_ID');
-            }
-            return true;
-        } catch {
-            return false;
-        }
-    }, [sessionId]);
-
-    const exportSession = useCallback(async (sid) => {
-        const targetSid = sid || sessionId;
-        if (!targetSid) {
-            onNotify?.('No session selected to export.', 'error');
-            return false;
-        }
-        try {
-            const res = await fetch(`${API_BASE}/api/export/${targetSid}`);
-            if (!res.ok) {
-                const err = await res.json().catch(() => ({}));
-                onNotify?.(err.detail || err.error || `Export failed (${res.status})`, 'error');
-                return false;
-            }
-            const data = await res.json();
-            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `${targetSid}.json`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-            onNotify?.('Session exported.', 'success');
-            return true;
-        } catch {
-            onNotify?.('Export failed.', 'error');
-            return false;
-        }
-    }, [sessionId, onNotify]);
-
-    const importSession = useCallback(async (loadSessionFn) => {
-        const fileInput = document.createElement('input');
-        fileInput.type = 'file';
-        fileInput.accept = '.json';
-        fileInput.onchange = async (e) => {
-            const file = e.target.files[0];
-            if (!file) return;
-            try {
-                const text = await file.text();
-                const sessionData = JSON.parse(text);
-                const res = await fetch(`${API_BASE}/api/import`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ session_data: sessionData }),
-                });
-                const result = await res.json();
-                if (result.session_id) {
-                    const listRes = await fetch(`${API_BASE}/api/sessions`);
-                    const listData = await listRes.json();
-                    setSavedSessions(listData.sessions || []);
-                    loadSessionFn?.(result.session_id);
-                }
-            } catch { /* import failed */ }
-        };
-        fileInput.click();
-    }, []);
+    const {
+        refetchSessions,
+        fetchSessionsOnMount,
+        renameSession,
+        deleteSession,
+        exportSession,
+        importSession,
+    } = useSavedSessionsApi({
+        sessionId,
+        onNotify,
+        setSavedSessions,
+        setSessionsLoaded,
+    });
 
     const syncProgression = useCallback(async () => {
         try {
@@ -1052,216 +983,30 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
         } catch { /* progression sync failed */ }
     }, []);
 
-    const applyPlayPayload = useCallback(
-        (data, sid) => {
-            if (!data || typeof data !== 'object') return;
-            const resolvedSid = sid || data.session_id;
-            setCharacters(data.characters || []);
-            setScene(data.scene || '');
-            setTurnCount(data.turn_count ?? data.metadata?.turn_count ?? 0);
-            if (resolvedSid) {
-                setSessionId(resolvedSid);
-                try {
-                    localStorage.setItem('ELEPHANTTAVERN_SESSION_ID', resolvedSid);
-                } catch {
-                    /* ignore */
-                }
-            }
-            setWorldState(typeof data.world_state === 'string' ? data.world_state : '');
-            if (Array.isArray(data.event_log)) setEventLog(data.event_log);
-            if (data.chrono) setChronoState(data.chrono);
-            if (data.session_prefs) setSessionPrefs(data.session_prefs);
-            if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
-            const tl = data.turn_log || [];
-            setTurnLog(tl);
-            setTurns(tl.map((entry) => normalizeTurn({ ...entry, user_input: entry.user_input })));
-            if (data.diagnostics) setLastDiagnostics(data.diagnostics);
-            if (data.metadata?.chat_mode) {
-                setChatMode(String(data.metadata.chat_mode).trim());
-            }
-            if (data.metadata?.target_character_id) {
-                setTargetCharacterId(String(data.metadata.target_character_id).trim().toLowerCase());
-            }
-        },
-        [normalizeTurn],
-    );
-
-    const rewindToTurn = useCallback(
-        async (turnNo, { setNavActiveView, setIsSetup, confirm } = {}) => {
-            if (loading) return { ok: false, error: 'busy' };
-            const n = Number(turnNo);
-            if (!Number.isFinite(n) || n < 1) return { ok: false, error: 'invalid_turn' };
-            const confirmed = confirm
-                ? await confirm({
-                    title: `Rewind to turn ${n}?`,
-                    message: `Delete turns after ${n}.`,
-                    confirmText: 'Rewind',
-                    danger: true,
-                })
-                : window.confirm(`Rewind to turn ${n}? Later turns will be deleted.`);
-            if (!confirmed) {
-                return { ok: false, cancelled: true };
-            }
-            setLoading(true);
-            try {
-                const res = await fetch(`${API_BASE}/api/session/rewind`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ turn: n }),
-                    signal: AbortSignal.timeout(120000),
-                });
-                const data = await res.json().catch(() => ({}));
-                if (!res.ok) {
-                    return {
-                        ok: false,
-                        error: data.detail || data.error || `HTTP ${res.status}`,
-                    };
-                }
-                applyPlayPayload(data, data.session_id);
-                const rewindDraft = userInputFromTurnLog(data.turn_log || [], n);
-                setInput(rewindDraft);
-                if (rewindDraft) {
-                    requestAnimationFrame(() => {
-                        document.querySelector('.input-field')?.focus?.();
-                    });
-                }
-                setIsSetup?.(true);
-                setNavActiveView?.('CHAT');
-                await refetchSessions();
-                return { ok: true, rewindDraft };
-            } catch {
-                return { ok: false, error: 'network' };
-            } finally {
-                setLoading(false);
-            }
-        },
-        [loading, applyPlayPayload, refetchSessions, setInput],
-    );
-
-    const deleteTurn = useCallback(
-        async (turnNo, { setNavActiveView, setIsSetup, confirm } = {}) => {
-            if (loading) return { ok: false, error: 'busy' };
-            const n = Number(turnNo);
-            if (!Number.isFinite(n) || n < 1) return { ok: false, error: 'invalid_turn' };
-            const target = n - 1;
-            const confirmed = confirm
-                ? await confirm({
-                    title: `Delete turn ${n}?`,
-                    message:
-                        target === 0
-                            ? 'Remove this turn and clear the chat.'
-                            : `Remove turn ${n} and everything after it.`,
-                    confirmText: 'Delete',
-                    danger: true,
-                })
-                : window.confirm(
-                    target === 0
-                        ? 'Delete this turn and clear the chat?'
-                        : `Delete turn ${n} and later turns?`,
-                );
-            if (!confirmed) {
-                return { ok: false, cancelled: true };
-            }
-            setLoading(true);
-            try {
-                const res = await fetch(`${API_BASE}/api/session/rewind`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ turn: target }),
-                    signal: AbortSignal.timeout(120000),
-                });
-                const data = await res.json().catch(() => ({}));
-                if (!res.ok) {
-                    return {
-                        ok: false,
-                        error: data.detail || data.error || `HTTP ${res.status}`,
-                    };
-                }
-                applyPlayPayload(data, data.session_id);
-                const rewindDraft = userInputFromTurnLog(data.turn_log || [], target);
-                setInput(rewindDraft);
-                if (rewindDraft) {
-                    requestAnimationFrame(() => {
-                        document.querySelector('.input-field')?.focus?.();
-                    });
-                }
-                setIsSetup?.(true);
-                setNavActiveView?.('CHAT');
-                await refetchSessions();
-                return { ok: true, rewindDraft };
-            } catch {
-                return { ok: false, error: 'network' };
-            } finally {
-                setLoading(false);
-            }
-        },
-        [loading, applyPlayPayload, refetchSessions, setInput],
-    );
-
-    const branchFromTurn = useCallback(
-        async (turnNo, { setNavActiveView, setIsSetup, setSessionLabel, setWorldName, setUserChar, setUserCharLabel, setPersonaId, setWorldConfig, confirm, prompt } = {}) => {
-            if (loading) return { ok: false, error: 'busy' };
-            const n = Number(turnNo);
-            if (!Number.isFinite(n) || n < 1) return { ok: false, error: 'invalid_turn' };
-            const confirmed = confirm
-                ? await confirm({
-                    title: `Branch from turn ${n}?`,
-                    message: 'New session from here. Original save stays.',
-                    confirmText: 'Create Branch',
-                })
-                : window.confirm(`Branch from turn ${n}?`);
-            if (!confirmed) {
-                return { ok: false, cancelled: true };
-            }
-            let branchLabel = '';
-            if (prompt) {
-                const raw = await prompt({
-                    title: 'Branch name',
-                    message: 'Branch label (optional).',
-                    placeholder: `Branch @ turn ${n}`,
-                    initialValue: '',
-                    confirmText: 'Create',
-                });
-                if (raw === null) return { ok: false, cancelled: true };
-                branchLabel = String(raw || '').trim();
-            }
-            setLoading(true);
-            try {
-                const res = await fetch(`${API_BASE}/api/session/branch`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ turn: n, ...(branchLabel ? { label: branchLabel } : {}) }),
-                    signal: AbortSignal.timeout(120000),
-                });
-                const data = await res.json().catch(() => ({}));
-                if (!res.ok) {
-                    return {
-                        ok: false,
-                        error: data.detail || data.error || `HTTP ${res.status}`,
-                    };
-                }
-                applyPlayPayload(data, data.session_id);
-                if (data.config) setWorldConfig?.(data.config);
-                if (data.metadata?.world) setWorldName?.(data.metadata.world);
-                setUserChar?.(data.metadata?.user_character || '');
-                setUserCharLabel?.(
-                    String(data.user_character_label || data.metadata?.user_character_label || '').trim(),
-                );
-                setPersonaId?.(String(data.persona_id || data.metadata?.persona_id || '').trim());
-                setTargetCharacterId(String(data.metadata?.target_character_id || '').trim().toLowerCase());
-                setSessionLabel?.(data.label || data.metadata?.label || '');
-                setIsSetup?.(true);
-                setNavActiveView?.('CHAT');
-                await refetchSessions();
-                return { ok: true, session_id: data.session_id };
-            } catch {
-                return { ok: false, error: 'network' };
-            } finally {
-                setLoading(false);
-            }
-        },
-        [loading, applyPlayPayload, refetchSessions],
-    );
+    const {
+        rewindToTurn,
+        deleteTurn,
+        branchFromTurn,
+    } = useTimelineOps({
+        loading,
+        setLoading,
+        setInput,
+        setCharacters,
+        setScene,
+        setTurnCount,
+        setSessionId,
+        setWorldState,
+        setEventLog,
+        setChronoState,
+        setSessionPrefs,
+        setGlobalInventory,
+        setTurnLog,
+        setTurns,
+        setLastDiagnostics,
+        setChatMode,
+        setTargetCharacterId,
+        refetchSessions,
+    });
 
     return {
         turns,
@@ -1305,6 +1050,8 @@ export function useChatState({ musicCallbacks, onNotify } = {}) {
         setSessionsLoaded,
 
         submitTurn,
+        continueScene,
+        canContinueScene,
         loadSession,
         performInit,
         parkPlaySession,

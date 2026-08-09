@@ -1,4 +1,4 @@
-﻿"""
+"""
 ElephantTavern Deterministic State Layer (SQLite).
 Implementation of the Tier 1 Hard Structured memory system.
 """
@@ -6,6 +6,7 @@ Implementation of the Tier 1 Hard Structured memory system.
 from __future__ import annotations
 import json
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -44,6 +45,24 @@ def _connect() -> sqlite3.Connection:
         except Exception as _e:
             logger.debug(f"sqlite-vec failed to load (non-fatal): {_e}")
     return conn
+
+
+@contextmanager
+def memory_transaction(conn: Optional[sqlite3.Connection] = None):
+    """Single BEGIN/COMMIT wrapper for batch replay and checkpoint writes."""
+    own = conn is None
+    if own:
+        conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        if own:
+            conn.close()
 
 
 def _dedupe_entity_names(conn: sqlite3.Connection) -> None:
@@ -216,18 +235,7 @@ def ensure_schema() -> None:
                 turn_number UNINDEXED
             );
 
-            -- State snapshots (save system)
-            CREATE TABLE IF NOT EXISTS snapshots (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT, -- user-given name, nullable (auto = turn number)
-                session_id INTEGER,
-                turn_number INTEGER,
-                db_dump BLOB, -- full SQLite dump compressed
-                prose_tail TEXT, -- last 20 turns of prose as JSON
-                chronicle TEXT, -- session chronicle up to this point
-                created_at INTEGER,
-                auto BOOLEAN DEFAULT FALSE
-            );
+            -- Legacy snapshots table removed; use checkpoints (JSON state) instead.
 
             -- Sessions
             CREATE TABLE IF NOT EXISTS memory_sessions (
@@ -315,6 +323,50 @@ def ensure_schema() -> None:
         except sqlite3.OperationalError:
             pass  # column likely exists already
 
+        try:
+            conn.execute("ALTER TABLE events ADD COLUMN memory_tier TEXT DEFAULT 'episodic'")
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_events_session_turn ON events(session_id, turn_number)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_events_session_tier_turn "
+            "ON events(session_id, memory_tier, turn_number)"
+        )
+
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS checkpoints (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER NOT NULL,
+                turn_number INTEGER NOT NULL,
+                schema_version INTEGER NOT NULL,
+                state_json TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                UNIQUE(session_id, turn_number)
+            );
+            CREATE INDEX IF NOT EXISTS idx_checkpoints_session_turn
+                ON checkpoints(session_id, turn_number DESC);
+
+            CREATE TABLE IF NOT EXISTS session_memory_stats (
+                session_id INTEGER PRIMARY KEY,
+                load_count INTEGER DEFAULT 0,
+                checkpoint_interval INTEGER DEFAULT 50,
+                last_load_at INTEGER
+            );
+            """
+        )
+        conn.commit()
+
+        try:
+            conn.execute("DROP TABLE IF EXISTS snapshots")
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass
+
         _ensure_entities_name_unique(conn)
 
         _schema_ready = True
@@ -369,15 +421,174 @@ def create_entity(name: str, entity_type: str, is_player: bool = False) -> int:
     finally:
         conn.close()
 
+def _cast_attribute_value(val: Any, value_type: str) -> Any:
+    vt = value_type or "text"
+    if vt == "int":
+        return int(val)
+    if vt == "float":
+        return float(val)
+    if vt == "bool":
+        return str(val).lower() == "true"
+    if vt == "json":
+        import json
+
+        try:
+            return json.loads(val)
+        except Exception:
+            return val
+    return val
+
+
+def _is_session_scoped_attribute(key: str) -> bool:
+    from engine.analyst_attributes import is_session_scoped_attribute
+
+    return is_session_scoped_attribute(key)
+
+
+def _find_attribute_supersede_target(
+    conn: sqlite3.Connection,
+    entity_id: int,
+    key: str,
+    session_id: Optional[int],
+) -> Optional[sqlite3.Row]:
+    """Session-dynamic attrs supersede within the same session only."""
+    if session_id is not None and _is_session_scoped_attribute(key):
+        return conn.execute(
+            """
+            SELECT id FROM attributes
+            WHERE entity_id = ? AND key = ? AND superseded_by IS NULL AND session_id = ?
+            ORDER BY id DESC LIMIT 1
+            """,
+            (entity_id, key, session_id),
+        ).fetchone()
+    return conn.execute(
+        "SELECT id FROM attributes WHERE entity_id = ? AND key = ? AND superseded_by IS NULL",
+        (entity_id, key),
+    ).fetchone()
+
+
+def get_baseline_attributes_bulk(entity_ids: List[int]) -> Dict[int, Dict[str, Any]]:
+    """Architect/bootstrap attrs (``session_id IS NULL``) — shared world defaults."""
+    if not entity_ids:
+        return {}
+    ensure_schema()
+    conn = _connect()
+    try:
+        placeholders = ",".join("?" for _ in entity_ids)
+        cur = conn.execute(
+            f"""
+            SELECT entity_id, key, value, value_type
+            FROM attributes
+            WHERE entity_id IN ({placeholders})
+              AND superseded_by IS NULL
+              AND session_id IS NULL
+            """,
+            entity_ids,
+        )
+        res = {eid: {} for eid in entity_ids}
+        for row in cur.fetchall():
+            res[row["entity_id"]][row["key"]] = _cast_attribute_value(row["value"], row["value_type"])
+        return res
+    finally:
+        conn.close()
+
+
+def get_session_attributes_bulk(
+    entity_ids: List[int],
+    session_event_id: int,
+    max_turn: int = 0,
+) -> Dict[int, Dict[str, Any]]:
+    """Active session-tagged attributes at ``max_turn`` (fork-aware, per-session isolation)."""
+    if not entity_ids or not session_event_id:
+        return {}
+    ensure_schema()
+    max_turn = int(max_turn)
+    conn = _connect()
+    try:
+        placeholders = ",".join("?" for _ in entity_ids)
+        cur = conn.execute(
+            f"""
+            SELECT a.entity_id, a.key, a.value, a.value_type
+            FROM attributes a
+            WHERE a.entity_id IN ({placeholders})
+              AND a.session_id = ?
+              AND COALESCE(a.turn_number, 0) <= ?
+              AND NOT EXISTS (
+                  SELECT 1 FROM attributes s
+                  WHERE s.session_id = a.session_id
+                    AND s.entity_id = a.entity_id
+                    AND s.key = a.key
+                    AND s.id != a.id
+                    AND COALESCE(s.turn_number, 0) <= ?
+                    AND s.id > a.id
+              )
+              AND a.value != ''
+            """,
+            (*entity_ids, session_event_id, max_turn, max_turn),
+        )
+        res = {eid: {} for eid in entity_ids}
+        for row in cur.fetchall():
+            res[row["entity_id"]][row["key"]] = _cast_attribute_value(row["value"], row["value_type"])
+        return res
+    finally:
+        conn.close()
+
+
+def resolve_entity_attributes_bulk(
+    entity_ids: List[int],
+    *,
+    session_event_id: Optional[int] = None,
+    max_turn: int = 0,
+) -> Dict[int, Dict[str, Any]]:
+    """
+    Merge world bootstrap attrs with session-scoped dynamic state.
+    Dynamic keys from other sessions never leak in.
+    """
+    if not entity_ids:
+        return {}
+    if not session_event_id:
+        return get_active_attributes_bulk(entity_ids)
+
+    from engine.analyst_attributes import is_session_scoped_attribute
+
+    baseline = get_baseline_attributes_bulk(entity_ids)
+    session_attrs = get_session_attributes_bulk(entity_ids, session_event_id, max_turn)
+    merged: Dict[int, Dict[str, Any]] = {}
+    for eid in entity_ids:
+        row = dict(baseline.get(eid) or {})
+        for key in list(row.keys()):
+            if is_session_scoped_attribute(key):
+                row.pop(key, None)
+        row.update(session_attrs.get(eid) or {})
+        merged[eid] = row
+    return merged
+
+
+def resolve_entity_attributes_for_context(
+    entity_ids: List[int],
+    context: Optional[dict],
+) -> Dict[int, Dict[str, Any]]:
+    if not entity_ids:
+        return {}
+    if bool((context or {}).get("memory_isolated")):
+        return {}
+    session_event_id = resolve_memory_event_id(context)
+    if not session_event_id:
+        return get_active_attributes_bulk(entity_ids)
+    turn = int((context or {}).get("turn_count") or 0)
+    return resolve_entity_attributes_bulk(
+        entity_ids,
+        session_event_id=session_event_id,
+        max_turn=turn,
+    )
+
+
 def set_attribute(entity_id: int, key: str, value: Any, value_type: str, confidence: float = 1.0, source: str = 'manual', session_id: Optional[int] = None, turn_number: Optional[int] = None):
     ensure_schema()
     conn = _connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
-        old_attr = conn.execute(
-            "SELECT id FROM attributes WHERE entity_id = ? AND key = ? AND superseded_by IS NULL",
-            (entity_id, key),
-        ).fetchone()
+        old_attr = _find_attribute_supersede_target(conn, entity_id, key, session_id)
         cur = conn.execute(
             "INSERT INTO attributes (entity_id, key, value, value_type, confidence, source, session_id, turn_number, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (entity_id, key, str(value), value_type, confidence, source, session_id, turn_number, int(datetime.now().timestamp())),
@@ -395,15 +606,38 @@ def set_attribute(entity_id: int, key: str, value: Any, value_type: str, confide
     finally:
         conn.close()
 
+def _find_relation_supersede_target(
+    conn: sqlite3.Connection,
+    subject_id: int,
+    predicate: str,
+    object_id: int,
+    session_id: Optional[int],
+) -> Optional[sqlite3.Row]:
+    if session_id is not None:
+        return conn.execute(
+            """
+            SELECT id FROM relations
+            WHERE subject_id = ? AND predicate = ? AND object_id = ?
+              AND superseded_by IS NULL AND session_id = ?
+            ORDER BY id DESC LIMIT 1
+            """,
+            (subject_id, predicate, object_id, session_id),
+        ).fetchone()
+    return conn.execute(
+        """
+        SELECT id FROM relations
+        WHERE subject_id = ? AND predicate = ? AND object_id = ? AND superseded_by IS NULL
+        """,
+        (subject_id, predicate, object_id),
+    ).fetchone()
+
+
 def set_relation(subject_id: int, predicate: str, object_id: int, strength: float = 0.5, valence: str = 'neutral', memo: Optional[str] = None, source: str = 'analyst', session_id: Optional[int] = None):
     ensure_schema()
     conn = _connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
-        old_rel = conn.execute(
-            "SELECT id FROM relations WHERE subject_id = ? AND predicate = ? AND object_id = ? AND superseded_by IS NULL",
-            (subject_id, predicate, object_id),
-        ).fetchone()
+        old_rel = _find_relation_supersede_target(conn, subject_id, predicate, object_id, session_id)
         cur = conn.execute(
             "INSERT INTO relations (subject_id, predicate, object_id, strength, valence, memo, source, session_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (subject_id, predicate, object_id, strength, valence, memo, source, session_id, int(datetime.now().timestamp())),
@@ -743,6 +977,9 @@ def log_event(
     ensure_schema()
     witness_names = normalize_witness_names(witnesses)
     witnesses_json = json.dumps(witness_names)
+    memory_tier = _memory_tier_for_event(
+        event_type, is_milestone=bool(is_milestone), extractions=extractions
+    )
     if event_type == "turn" and not witness_names:
         logger.warning(
             "log_event turn %s session %s logged with empty witnesses_json",
@@ -755,14 +992,15 @@ def log_event(
         now = int(datetime.now().timestamp())
         cur = conn.execute(
             """INSERT INTO events 
-               (session_id, turn_number, world_clock, type, content, extractions_json, injected_state_json, is_milestone, witnesses_json, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               (session_id, turn_number, world_clock, type, content, extractions_json, injected_state_json, is_milestone, witnesses_json, memory_tier, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 session_id, turn_number, ticks, event_type, content,
                 json.dumps(extractions) if extractions else None,
                 json.dumps(injected_state) if injected_state else None,
                 int(is_milestone),
                 witnesses_json,
+                memory_tier,
                 now,
             ),
         )
@@ -778,6 +1016,35 @@ def log_event(
         return event_id
     finally:
         conn.close()
+
+
+def replace_turn_episodic_event(
+    session_id: int,
+    turn_number: int,
+    content: str,
+    *,
+    witnesses: Optional[List[str]] = None,
+) -> int:
+    """Replace canonical turn episodic rows for one turn (commit-on-advance / regen-safe)."""
+    ensure_schema()
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            "SELECT id FROM events WHERE session_id = ? AND turn_number = ? AND type = 'turn'",
+            (session_id, int(turn_number)),
+        ).fetchall()
+        for row in rows:
+            eid = int(row["id"])
+            conn.execute("DELETE FROM events_fts WHERE rowid = ?", (eid,))
+            try:
+                conn.execute("DELETE FROM event_embeddings WHERE event_id = ?", (eid,))
+            except Exception:
+                pass
+            conn.execute("DELETE FROM events WHERE id = ?", (eid,))
+        conn.commit()
+    finally:
+        conn.close()
+    return log_event(session_id, int(turn_number), "turn", content, witnesses=witnesses)
 
 # Session id mapping (string session id → integer events.session_id)
 
@@ -821,6 +1088,52 @@ def resolve_memory_event_id(context: Optional[dict]) -> Optional[int]:
         return ensure_memory_event_id(context)
     except Exception:
         return None
+
+
+def normalize_memory_event_id(session_ref: Any, context: Optional[dict] = None) -> int:
+    """Resolve save-session string or context dict to integer events.session_id."""
+    if context is not None and isinstance(context, dict):
+        return ensure_memory_event_id(context)
+    raw = str(session_ref or "").strip()
+    if not raw:
+        return 1
+    if raw.isdigit():
+        n = int(raw)
+        return n if n > 0 else 1
+    return _stable_event_id_from_string(raw)
+
+
+def _memory_tier_for_event(
+    event_type: str,
+    *,
+    is_milestone: bool = False,
+    extractions: Optional[Dict] = None,
+) -> str:
+    et = str(event_type or "").strip().lower()
+    if is_milestone or et in {"milestone", "lore_invalidate"}:
+        return "core"
+    if et == "ese_ledger":
+        ops = []
+        if isinstance(extractions, dict):
+            raw_ops = extractions.get("ese_ops")
+            if isinstance(raw_ops, list):
+                ops = raw_ops
+        core_types = {
+            "attribute",
+            "relation",
+            "milestone",
+            "combat_state",
+            "spawn_entity",
+            "despawn_entity",
+            "vitals_delta",
+            "lore_invalidate",
+        }
+        if any(str(o.get("type") or "") in core_types for o in ops if isinstance(o, dict)):
+            return "core"
+        return "episodic"
+    if et in {"combat_state", "spawn_entity", "despawn_entity"}:
+        return "core"
+    return "episodic"
 
 
 # Legacy episodic API
@@ -975,13 +1288,16 @@ def load_embedding_blob(blob: Any) -> Optional[List[float]]:
     # New engine doesn't currently store binary embeddings directly in sqlite
     return None
 
-def delete_session_memory(session_id: str) -> None:
+def delete_session_memory(session_id: str, context: Optional[dict] = None) -> None:
     ensure_schema()
+    sid = normalize_memory_event_id(session_id, context)
     conn = _connect()
     try:
-        conn.execute("DELETE FROM events WHERE session_id = ?", (session_id,))
-        conn.execute("DELETE FROM attributes WHERE session_id = ?", (session_id,))
-        conn.execute("DELETE FROM relations WHERE session_id = ?", (session_id,))
+        conn.execute("DELETE FROM events WHERE session_id = ?", (sid,))
+        conn.execute("DELETE FROM attributes WHERE session_id = ?", (sid,))
+        conn.execute("DELETE FROM relations WHERE session_id = ?", (sid,))
+        conn.execute("DELETE FROM checkpoints WHERE session_id = ?", (sid,))
+        conn.execute("DELETE FROM session_memory_stats WHERE session_id = ?", (sid,))
         conn.commit()
     finally:
         conn.close()
@@ -1106,7 +1422,7 @@ def pull_state_from_db(character: Dict[str, Any]):
         character["state"]["conditions"] = [c.strip() for c in str(conditions_str).split(",") if c.strip()]
 
 
-def get_active_relations(session_id: Optional[str] = None) -> List[Dict[str, Any]]:
+def get_active_relations(session_id: Optional[Any] = None, context: Optional[dict] = None) -> List[Dict[str, Any]]:
     ensure_schema()
     conn = _connect()
     try:
@@ -1115,29 +1431,47 @@ def get_active_relations(session_id: Optional[str] = None) -> List[Dict[str, Any
                    JOIN entities s ON r.subject_id = s.id 
                    JOIN entities o ON r.object_id = o.id 
                    WHERE r.superseded_by IS NULL"""
-        if session_id:
+        params: tuple = ()
+        if session_id is not None and str(session_id).strip():
+            sid = normalize_memory_event_id(session_id, context)
             query += " AND r.session_id = ?"
-            cur = conn.execute(query, (session_id,))
-        else:
-            cur = conn.execute(query)
+            params = (sid,)
+        cur = conn.execute(query, params) if params else conn.execute(query)
         return [dict(r) for r in cur.fetchall()]
     finally:
         conn.close()
 
-def rollback_session_memory(session_id: str, max_turn: int) -> None:
+def rollback_session_memory(session_id: str, max_turn: int, context: Optional[dict] = None) -> None:
     """
     Drop episodic events and analyst attribute rows recorded after ``max_turn``.
     Repairs attribute heads when the current row for a key was deleted.
     """
-    sid = str(session_id or "").strip()
-    if not sid:
-        return
+    sid = normalize_memory_event_id(session_id, context)
     max_turn = int(max_turn)
     ensure_schema()
     conn = _connect()
     try:
+        cur = conn.execute(
+            "SELECT id FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) > ?",
+            (sid, max_turn),
+        )
+        doomed_event_ids = [int(r["id"]) for r in cur.fetchall()]
         conn.execute(
             "DELETE FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) > ?",
+            (sid, max_turn),
+        )
+        if doomed_event_ids:
+            placeholders = ",".join("?" * len(doomed_event_ids))
+            conn.execute(f"DELETE FROM events_fts WHERE rowid IN ({placeholders})", doomed_event_ids)
+            try:
+                conn.execute(
+                    f"DELETE FROM event_embeddings WHERE event_id IN ({placeholders})",
+                    doomed_event_ids,
+                )
+            except Exception:
+                pass
+        conn.execute(
+            "DELETE FROM checkpoints WHERE session_id = ? AND turn_number > ?",
             (sid, max_turn),
         )
         cur = conn.execute(
@@ -1206,30 +1540,31 @@ def rollback_session_memory(session_id: str, max_turn: int) -> None:
         conn.close()
 
 
-def clone_session_memory_upto(src_sid: str, dst_sid: str, max_turn: int) -> None:
-    """Copy episodic events through ``max_turn`` into a new branch memory session.
-
-    Also copies the active attribute snapshot (head values at or before
-    ``max_turn``) and all active relations for the source session so that the
-    branched timeline inherits the exact simulation state at the fork point.
-    """
-    src = str(src_sid or "").strip()
-    dst = str(dst_sid or "").strip()
+def clone_session_memory_upto(
+    src_sid: str,
+    dst_sid: str,
+    max_turn: int,
+    *,
+    src_context: Optional[dict] = None,
+    dst_context: Optional[dict] = None,
+) -> None:
+    """Copy episodic events through ``max_turn`` into a new branch memory session."""
+    src = normalize_memory_event_id(src_sid, src_context)
+    dst = normalize_memory_event_id(dst_sid, dst_context)
     if not src or not dst or src == dst:
         return
     max_turn = int(max_turn)
     ensure_schema()
     conn = _connect()
     try:
-        # ── 1. Events ─────────────────────────────────────────────────────────
         conn.execute(
             """
             INSERT INTO events (
                 session_id, turn_number, world_clock, type, content,
-                extractions_json, injected_state_json, is_milestone, created_at
+                extractions_json, injected_state_json, is_milestone, witnesses_json, memory_tier, created_at
             )
             SELECT ?, turn_number, world_clock, type, content,
-                   extractions_json, injected_state_json, is_milestone, created_at
+                   extractions_json, injected_state_json, is_milestone, witnesses_json, memory_tier, created_at
             FROM events
             WHERE session_id = ? AND COALESCE(turn_number, 0) <= ?
             """,
@@ -1360,11 +1695,7 @@ def bulk_set_attributes(changes: List[Dict[str, Any]]):
             session_id = row.get('session_id')
             turn_number = row.get('turn_number')
 
-            cur = conn.execute(
-                "SELECT id FROM attributes WHERE entity_id = ? AND key = ? AND superseded_by IS NULL",
-                (entity_id, key)
-            )
-            old_attr = cur.fetchone()
+            old_attr = _find_attribute_supersede_target(conn, entity_id, key, session_id)
 
             cur = conn.execute(
                 "INSERT INTO attributes (entity_id, key, value, value_type, confidence, source, session_id, turn_number, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -1400,11 +1731,9 @@ def bulk_set_relations(changes: List[Dict[str, Any]]):
             source = row.get('source', 'analyst')
             session_id = row.get('session_id')
 
-            cur = conn.execute(
-                "SELECT id FROM relations WHERE subject_id = ? AND predicate = ? AND object_id = ? AND superseded_by IS NULL",
-                (subject_id, predicate, object_id)
+            old_rel = _find_relation_supersede_target(
+                conn, subject_id, predicate, object_id, session_id
             )
-            old_rel = cur.fetchone()
 
             cur = conn.execute(
                 "INSERT INTO relations (subject_id, predicate, object_id, strength, valence, memo, source, session_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",

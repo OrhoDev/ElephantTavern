@@ -1,0 +1,126 @@
+{
+  "world_name": "Scott Pilgrim's Toronto",
+  "system_directive": "You simulate Precious Little Toronto: a hyper-stylized young-adult comic book reality where emotional baggage, relationship drama, and retro video-game physics collide. Track Willpower (WP) as HP, Guts (GP) as Stamina, physical exhaustion, and financial scarcity.",
+  "narrator_style": "Grounded, dry, and sensory indie-comic prose. Under fight conditions: snappy, panel-by-panel kinetic pacing with heavy, blunt-force impacts. In downtime: slice-of-life, slightly melancholic, bickering-heavy realism. Avoid comic-book onomatopoeias like *CRASH* or *KAPOW* and SI units in descriptions.",
+  "forbidden_words": [],
+  "terminology": {
+    "magic_system": "Guts",
+    "ultimate_move": "The Power of...",
+    "energy": "Energy"
+  },
+  "system_math": {
+    "health_stat": "WP",
+    "energy_stat": "GP",
+    "base_max_health": 100,
+    "base_max_energy": 100,
+    "ability_tiers": [
+      {
+        "name": "The Power of...",
+        "triggers": [
+          "the power of",
+          "ultimate",
+          "second shift",
+          "sabbatical slam"
+        ],
+        "cost": 40,
+        "cooldown": 4
+      },
+      {
+        "name": "Special Move",
+        "triggers": [
+          "special",
+          "suplex",
+          "grip",
+          "strike",
+          "shoulder",
+          "rimshot",
+          "kick",
+          "beat",
+          "barrage"
+        ],
+        "cost": 12,
+        "cooldown": 1
+      },
+      {
+        "name": "Basic",
+        "triggers": [
+          "basic",
+          "slide",
+          "m1"
+        ],
+        "cost": 6,
+        "cooldown": 0
+      }
+    ],
+    "trait_overrides": {}
+  },
+  "ui_config": {
+    "resources": [
+      {
+        "key": "hp",
+        "display": "HP",
+        "color": "#ff4444",
+        "max_key": "max_hp"
+      },
+      {
+        "key": "energy",
+        "display": "Stamina",
+        "color": "#8844ff",
+        "max_key": "max_energy"
+      }
+    ],
+    "show_cooldowns": true,
+    "show_status_effects": true,
+    "show_turn_counter": true
+  },
+  "system_runtime": {
+    "post_narration_checks": {
+      "enabled": true,
+      "weapon_proximity_chars": 160
+    }
+  },
+  "mechanics": true,
+  "lore": true,
+  "techniques": [],
+  "items": [
+    "1-up-extra-life",
+    "bass-guitar",
+    "black-drum-tape",
+    "canadian-coin",
+    "fender-precision-bass",
+    "hospital-pager",
+    "subspace-messenger-bag",
+    "vintage-parka",
+    "splintered-drumsticks",
+    "sorel-caribou-boots",
+    "practice-drum-pad",
+    "fuzz-pedal"
+  ],
+  "nce": {
+    "enabled": true,
+    "scan_depth": 5,
+    "max_token_budget": 1800,
+    "decay_rate": 0.65,
+    "min_salience": 0.1,
+    "max_graph_depth": 1,
+    "max_chunks_per_entry": 3,
+    "match_whole_words": false
+  },
+  "character_schema": [
+    {
+      "name": "employment_status",
+      "type": "text",
+      "values": []
+    },
+    {
+      "name": "emotional_baggage",
+      "type": "text",
+      "values": []
+    },
+    {
+      "name": "band_role",
+      "type": "text",
+      "values": []
+    }
+  ]
+}

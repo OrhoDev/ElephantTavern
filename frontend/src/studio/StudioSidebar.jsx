@@ -159,6 +159,9 @@ export default function StudioSidebar({
                                 onChange={onCharacterScope}
                                 options={scopeOptions}
                                 placeholder="Filter by world"
+                                searchable={scopeOptions.length > 4}
+                                sortOptions
+                                searchPlaceholder="Search worlds…"
                             />
                         </div>
                         <div className="et-studio-nav-scroll">

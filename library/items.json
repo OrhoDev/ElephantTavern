@@ -27,7 +27,8 @@
     "stackable": true,
     "default_qty": 1,
     "used_by": [
-      "yuohsaf"
+      "yuohsaf",
+      "spet"
     ]
   },
   "1-up-extra-life": {
@@ -42,7 +43,8 @@
     "stackable": true,
     "default_qty": 1,
     "used_by": [
-      "yuohsaf"
+      "yuohsaf",
+      "spet"
     ]
   },
   "mithril-skateboard": {
@@ -104,7 +106,8 @@
     "stackable": true,
     "default_qty": 1,
     "used_by": [
-      "test_world"
+      "test_world",
+      "spet"
     ]
   },
   "subspace-messenger-bag-3": {
@@ -239,7 +242,9 @@
     "attributes": {},
     "stackable": false,
     "default_qty": 1,
-    "used_by": []
+    "used_by": [
+      "spet"
+    ]
   },
   "subspace-coin": {
     "id": "subspace-coin",
@@ -273,7 +278,8 @@
     "stackable": false,
     "default_qty": 1,
     "used_by": [
-      "scott_pilgrim"
+      "scott_pilgrim",
+      "spet"
     ]
   },
   "ember-salt-vial": {
@@ -326,6 +332,164 @@
     "default_qty": 1,
     "used_by": [
       "ashfall_crossing"
+    ]
+  },
+  "vintage-parka": {
+    "id": "vintage-parka",
+    "name": "Vintage Parka",
+    "description": "An old-fashioned, boxy brown canvas parka with a heavy fur-lined hood. Salt-stained at the hem.",
+    "prompt_blurb": "vintage brown canvas parka (absorbs minor impact; keeps him insulated from cold and elements)",
+    "tags": [
+      "worn",
+      "armor"
+    ],
+    "slot": "chest",
+    "effects": "",
+    "attributes": {},
+    "stackable": false,
+    "default_qty": 1,
+    "used_by": [
+      "spet"
+    ]
+  },
+  "sorel-caribou-boots": {
+    "id": "sorel-caribou-boots",
+    "name": "Sorel Caribou Boots",
+    "description": "Heavy-duty winter boots featuring black rubber bottoms, tan leather uppers, and felt liners.",
+    "prompt_blurb": "heavy Sorel winter boots (prevents slipping on ice; heavy and clunky)",
+    "tags": [
+      "worn",
+      "footwear"
+    ],
+    "slot": "feet",
+    "effects": "",
+    "attributes": {},
+    "stackable": false,
+    "default_qty": 1,
+    "used_by": [
+      "spet"
+    ]
+  },
+  "maglite-flashlight": {
+    "id": "maglite-flashlight",
+    "name": "Maglite Flashlight",
+    "description": "A heavy-duty, black aircraft-aluminum flashlight.",
+    "prompt_blurb": "heavy-duty metal flashlight (used for checking pupils or as a blunt parrying tool)",
+    "tags": [
+      "held",
+      "weapon"
+    ],
+    "slot": "held",
+    "effects": "",
+    "attributes": {},
+    "stackable": false,
+    "default_qty": 1,
+    "used_by": []
+  },
+  "medical-tape-and-gauze": {
+    "id": "medical-tape-and-gauze",
+    "name": "Medical Tape and Gauze",
+    "description": "Standard hospital-grade roll of medical tape and sterile cotton gauze.",
+    "prompt_blurb": "rolls of medical tape and gauze (used to patch scrapes or rapidly bind wrists)",
+    "tags": [
+      "consumable",
+      "utility"
+    ],
+    "slot": "bag",
+    "effects": "",
+    "attributes": {},
+    "stackable": true,
+    "default_qty": 1,
+    "used_by": []
+  },
+  "splintered-drumsticks": {
+    "id": "splintered-drumsticks",
+    "name": "Splintered Drumsticks",
+    "description": "A pair of worn, heavily chipped wooden drumsticks.",
+    "prompt_blurb": "splintered wooden drumsticks (used to drum on surfaces or hurl as projectiles)",
+    "tags": [
+      "held",
+      "weapon"
+    ],
+    "slot": "held",
+    "effects": "",
+    "attributes": {},
+    "stackable": false,
+    "default_qty": 1,
+    "used_by": [
+      "spet"
+    ]
+  },
+  "practice-drum-pad": {
+    "id": "practice-drum-pad",
+    "name": "Practice Drum Pad",
+    "description": "A heavy rubber pad mounted on a wooden base for practice.",
+    "prompt_blurb": "practice drum pad (used for practicing rhythms; heavy enough to throw in an emergency)",
+    "tags": [
+      "held",
+      "utility"
+    ],
+    "slot": "bag",
+    "effects": "",
+    "attributes": {},
+    "stackable": false,
+    "default_qty": 1,
+    "used_by": [
+      "spet"
+    ]
+  },
+  "black-drum-tape": {
+    "id": "black-drum-tape",
+    "name": "Black Drum Tape",
+    "description": "A roll of heavy-duty black adhesive tape used to wrap drumsticks and hands.",
+    "prompt_blurb": "roll of black adhesive tape (used to wrap hands or repair broken gear)",
+    "tags": [
+      "consumable",
+      "utility"
+    ],
+    "slot": "bag",
+    "effects": "",
+    "attributes": {},
+    "stackable": true,
+    "default_qty": 1,
+    "used_by": [
+      "spet"
+    ]
+  },
+  "fender-precision-bass": {
+    "id": "fender-precision-bass",
+    "name": "Fender Precision Bass",
+    "description": "A beaten-up, sunburst-finish electric bass guitar.",
+    "prompt_blurb": "Fender electric bass (used to play music; heavy and solid enough to swing as a weapon)",
+    "tags": [
+      "held",
+      "weapon",
+      "instrument"
+    ],
+    "slot": "held",
+    "effects": "",
+    "attributes": {},
+    "stackable": false,
+    "default_qty": 1,
+    "used_by": [
+      "spet"
+    ]
+  },
+  "fuzz-pedal": {
+    "id": "fuzz-pedal",
+    "name": "Fuzz Pedal",
+    "description": "A small, scratched metal guitar effects pedal.",
+    "prompt_blurb": "distortion effects pedal (used to create a dirty, buzzy music tone)",
+    "tags": [
+      "utility"
+    ],
+    "slot": "bag",
+    "effects": "",
+    "attributes": {},
+    "stackable": false,
+    "default_qty": 1,
+    "used_by": [
+      "spet"
     ]
   }
 }

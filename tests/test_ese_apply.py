@@ -1,0 +1,218 @@
+"""Tests for pragmatic ESE dispatcher and deferred ghost ordering."""
+
+import unittest
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from engine.context import create_context
+from engine.ese_apply import (
+    _derive_combat_active,
+    apply_ese_ops,
+    apply_ghost_commands_after_analyst,
+)
+from engine.state_manager import StateManager
+from engine.vitals_apply import should_skip_ghost_command
+
+
+def _char(name="Maki Zenin", hp=100):
+    return {
+        "name": name,
+        "character_id": "maki",
+        "state": {
+            "stats": {"hp": hp, "max_hp": 100, "ce": 50, "max_energy": 100},
+            "conditions": [],
+            "cooldowns": {},
+        },
+    }
+
+
+class TestApplyEseOps(unittest.TestCase):
+    def setUp(self):
+        self.sm = StateManager(world_name="standalone")
+        self.maki = _char()
+        self.context = create_context(
+            state_manager=self.sm,
+            characters=[self.maki],
+            user_character="maki",
+            scene="Training hall",
+            mode="api",
+        )
+        self.context["turn_count"] = 3
+        self.context["combat_active"] = False
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_vitals_delta_applied_in_memory(self, mock_bulk, mock_log):
+        changes = [
+            {
+                "type": "vitals_delta",
+                "entity": "Maki Zenin",
+                "impact_severity": "medium",
+                "ce_delta": 0,
+                "condition_applied": "none",
+                "condition_removed": "none",
+                "committed": True,
+                "confidence": 0.9,
+            }
+        ]
+        out = apply_ese_ops(
+            changes,
+            self.context,
+            session_id=42,
+            turn_number=3,
+            persist_changes=True,
+            social_mode=False,
+        )
+        self.assertEqual(self.maki["state"]["stats"]["hp"], 85)
+        self.assertIn("hp", out["vitals_applied"].get("maki zenin", []))
+        mock_log.assert_called()
+        ledger_call = [c for c in mock_log.call_args_list if c.kwargs.get("event_type") == "ese_ledger"]
+        self.assertEqual(len(ledger_call), 1)
+        self.assertEqual(len(ledger_call[0].kwargs["extractions"]["ese_ops"]), 1)
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_attribute_routed_to_bulk_set(self, mock_bulk, mock_log):
+        changes = [
+            {
+                "type": "attribute",
+                "entity": "Maki Zenin",
+                "attribute": "status.mood",
+                "new_value": "annoyed",
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 7,
+            }
+        ]
+        apply_ese_ops(
+            changes,
+            self.context,
+            session_id=42,
+            turn_number=3,
+            persist_changes=True,
+        )
+        mock_bulk.assert_called()
+        rows = mock_bulk.call_args[0][0]
+        self.assertEqual(rows[0]["key"], "status.mood")
+        self.assertEqual(rows[0]["value"], "annoyed")
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_relations")
+    def test_relation_routed_to_bulk_set_relations(self, mock_bulk_rel, mock_log):
+        changes = [
+            {
+                "type": "relation",
+                "subject": "Maki Zenin",
+                "predicate": "hostile_toward",
+                "object": "Target",
+                "valence": "negative",
+                "committed": True,
+                "confidence": 0.9,
+                "_subject_id": 1,
+                "_object_id": 2,
+            }
+        ]
+        apply_ese_ops(
+            changes,
+            self.context,
+            session_id=42,
+            turn_number=3,
+            persist_changes=True,
+        )
+        mock_bulk_rel.assert_called_once()
+        row = mock_bulk_rel.call_args[0][0][0]
+        self.assertEqual(row["predicate"], "hostile_toward")
+
+    def test_derive_combat_active_social_banter_off(self):
+        applied = [
+            {
+                "type": "attribute",
+                "entity": "Maki",
+                "attribute": "status.mood",
+                "new_value": "calm",
+                "committed": True,
+            }
+        ]
+        self.assertFalse(_derive_combat_active(applied, self.context, social_mode=True))
+
+    def test_derive_combat_active_vitals_damage_on(self):
+        applied = [
+            {
+                "type": "vitals_delta",
+                "entity": "Maki Zenin",
+                "impact_severity": "minor",
+                "ce_delta": 0,
+                "committed": True,
+            }
+        ]
+        self.assertTrue(_derive_combat_active(applied, self.context, social_mode=False))
+
+
+class TestGhostAfterAnalyst(unittest.TestCase):
+    def test_skip_ghost_when_analyst_applied_hp(self):
+        vitals = {"maki zenin": {"hp"}}
+        self.assertTrue(should_skip_ghost_command("/damage 20 maki", vitals))
+
+    def test_apply_ghost_commands_after_analyst_dedupes(self):
+        sm = StateManager(world_name="standalone")
+        maki = _char()
+        ctx = create_context(
+            state_manager=sm,
+            characters=[maki],
+            user_character="maki",
+            scene="Training grounds",
+            mode="api",
+        )
+        vitals = {"maki zenin": {"hp"}}
+        with patch("engine.chat.handle_command") as mock_cmd:
+            applied, _ = apply_ghost_commands_after_analyst(
+                ["/damage 20 maki", "/stat ce -5 maki"],
+                ctx,
+                vitals,
+            )
+        self.assertEqual(applied, ["/stat ce -5 maki"])
+        mock_cmd.assert_called_once()
+
+
+class TestDeferredGhostOrdering(unittest.TestCase):
+    @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
+    def test_deferred_path_queues_ghost_commands(self, mock_llm):
+        mock_llm.return_value = (
+            "<narration>Hit! [SYS_COMMAND: /damage 20 maki]</narration>",
+            10,
+            10,
+            "ok",
+        )
+        sm = StateManager(world_name="standalone")
+        maki = _char()
+        ctx = create_context(
+            state_manager=sm,
+            characters=[maki],
+            user_character="maki",
+            scene="Training grounds",
+            mode="api",
+        )
+        ctx["systems"] = {
+            "rules_validation": False,
+            "memory": True,
+            "analyst": True,
+            "npc_intent": False,
+        }
+        ctx["memory_session_id"] = "sess_test"
+
+        from engine.pipeline import TurnPipeline
+
+        initial_hp = maki["state"]["stats"]["hp"]
+
+        async def _run():
+            pipeline = TurnPipeline("attack", ctx, defer_analyst=True)
+            return await pipeline.run()
+
+        import asyncio
+
+        result = asyncio.run(_run())
+        diag = (result or {}).get("diagnostics") or {}
+        payload = diag.get("_deferred_analyst_payload") or {}
+        self.assertIn("pending_ghost_commands", payload)
+        self.assertTrue(any("/damage" in c for c in payload["pending_ghost_commands"]))
+        self.assertEqual(initial_hp, maki["state"]["stats"]["hp"])
+        self.assertEqual(diag.get("ghost_fallback_applied"), [])

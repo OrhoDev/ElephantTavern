@@ -15,7 +15,8 @@
   ],
   "terminology": {
     "magic_system": "Ash-rites",
-    "ultimate_move": "Rite of Unbinding"
+    "ultimate_move": "Rite of Unbinding",
+    "energy": "Energy"
   },
   "system_math": {
     "health_stat": "HP",
@@ -52,11 +53,7 @@
         "cooldown": 0
       }
     ],
-    "trait_overrides": {
-      "ash-lung": {
-        "stamina_regen_mult": 0.5
-      }
-    }
+    "trait_overrides": {}
   },
   "ui_config": {
     "resources": [

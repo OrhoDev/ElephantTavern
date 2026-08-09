@@ -1,4 +1,4 @@
-﻿import './chat.css';
+import './chat.css';
 import {
     Books,
     ClockClockwise,
@@ -11,7 +11,7 @@ import {
     Wrench,
 } from '@phosphor-icons/react';
 import { useSpring, animated } from '@react-spring/web';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, memo } from 'react';
 import CharacterCard from '../hud/CharacterCard';
 import TurnTracker from '../hud/TurnTracker';
 import HistoryPanel from '../hud/HistoryPanel';
@@ -29,10 +29,23 @@ import { SPRING_SNAPPY } from '../../springs';
 import { characterMatchesUserToken, isPlayerCharacter } from '../../utils/userDisplayName';
 import { isCharacterDmSession } from '../../utils/streamNarration';
 import { loadStreamNarrationPref, saveStreamNarrationPref } from '../../utils/playStreaming';
+import { loadChronoClockFormat, persistChronoClockFormat } from '../../utils/playPreferences';
 
 import { API_BASE } from '../../utils/apiBase';
 
 const RAIL_ICON = 25;
+const DRAWER_WIDTH = 320;
+const RAIL_WIDTH = 50;
+const MIN_CHAT_WIDTH = 420;
+
+function workspaceNeedsWingCollapse(leftOpen, rightOpen) {
+    if (!leftOpen || !rightOpen) return false;
+    const needed = RAIL_WIDTH * 2
+        + (leftOpen ? DRAWER_WIDTH : 0)
+        + (rightOpen ? DRAWER_WIDTH : 0)
+        + MIN_CHAT_WIDTH;
+    return window.innerWidth < needed;
+}
 
 function playTrackSelectOptions(tracks) {
     return (tracks || [])
@@ -94,7 +107,7 @@ function LoreEntryBody({ text }) {
 
 const CHRONO_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top' }) {
+function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top', clockFormat = '12', onClockFormatChange }) {
     const ch = chronoState || {};
     const day = Number(ch.day) || 1;
     const minutes = Math.max(0, Math.min(24 * 60 - 1, Number(ch.minutes) || 0));
@@ -102,11 +115,20 @@ function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top' }
     const mm = minutes % 60;
     const isPm = h24 >= 12;
     const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-    const hh = String(h12).padStart(2, '0');
+    const use24 = clockFormat === '24';
+    const hh = use24 ? String(h24).padStart(2, '0') : String(h12).padStart(2, '0');
     const mmStr = String(mm).padStart(2, '0');
     const clock = `${hh}:${mmStr}`;
     const startWeekday = Math.max(0, Math.min(6, Number(ch.start_weekday) || 0));
     const dowIndex = (startWeekday + Math.max(1, day) - 1) % 7;
+    const weather = sessionPrefs?.weather?.trim() || '';
+    const temp = sessionPrefs?.temp?.trim() || '';
+    const showWeatherGrid = Boolean(weather || temp);
+    const toggleClockFormat = () => {
+        const next = use24 ? '12' : '24';
+        persistChronoClockFormat(next);
+        onClockFormatChange?.(next);
+    };
     return (
         <div className={`wing-chrono-block ${placement === 'footer' ? 'wing-chrono-block--footer' : ''}`}>
             <div className="wing-chrono-dow" aria-hidden>
@@ -117,10 +139,16 @@ function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top' }
                 ))}
             </div>
             <div className="wing-chrono-digital-main">
-                <div className="wing-chrono-ampm" aria-hidden>
-                    <span className={!isPm ? 'is-active' : 'is-dim'}>AM</span>
-                    <span className={isPm ? 'is-active' : 'is-dim'}>PM</span>
-                </div>
+                {!use24 ? (
+                    <div className="wing-chrono-ampm" aria-hidden>
+                        <span className={!isPm ? 'is-active' : 'is-dim'}>AM</span>
+                        <span className={isPm ? 'is-active' : 'is-dim'}>PM</span>
+                    </div>
+                ) : (
+                    <div className="wing-chrono-ampm wing-chrono-ampm--24" aria-hidden>
+                        <span className="is-active">24h</span>
+                    </div>
+                )}
                 <div className="wing-chrono-digital-face" role="timer" aria-label={`In-world time ${clock}`}>
                     <span className="wing-chrono-digital-digits">{hh}</span>
                     <span className="wing-chrono-digital-colon" aria-hidden>
@@ -129,25 +157,36 @@ function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top' }
                     </span>
                     <span className="wing-chrono-digital-digits">{mmStr}</span>
                 </div>
+                <GhostButton
+                    type="button"
+                    className="wing-chrono-format-toggle"
+                    onClick={toggleClockFormat}
+                    title={use24 ? 'Switch to 12-hour clock' : 'Switch to 24-hour clock'}
+                    aria-label={use24 ? 'Switch to 12-hour clock' : 'Switch to 24-hour clock'}
+                >
+                    {use24 ? '12h' : '24h'}
+                </GhostButton>
                 <div className="wing-chrono-day-badge" title="In-world day count">
                     <span className="wing-chrono-day-badge-lbl">Day</span>
                     <span className="wing-chrono-day-badge-num">{day}</span>
                 </div>
             </div>
-            <div className="wing-chrono-grid">
-                <div className="wing-chrono-cell">
-                    <span className="wing-chrono-lbl">Weather</span>
-                    <span className="wing-chrono-val">
-                        {sessionPrefs?.weather?.trim() ? sessionPrefs.weather : '-'}
-                    </span>
+            {showWeatherGrid ? (
+                <div className="wing-chrono-grid">
+                    {weather ? (
+                        <div className="wing-chrono-cell">
+                            <span className="wing-chrono-lbl">Weather</span>
+                            <span className="wing-chrono-val">{weather}</span>
+                        </div>
+                    ) : null}
+                    {temp ? (
+                        <div className="wing-chrono-cell">
+                            <span className="wing-chrono-lbl">Temp</span>
+                            <span className="wing-chrono-val">{temp}</span>
+                        </div>
+                    ) : null}
                 </div>
-                <div className="wing-chrono-cell">
-                    <span className="wing-chrono-lbl">Temp</span>
-                    <span className="wing-chrono-val">
-                        {sessionPrefs?.temp?.trim() ? sessionPrefs.temp : '-'}
-                    </span>
-                </div>
-            </div>
+            ) : null}
             <div className="wing-chrono-location">
                 <span className="wing-chrono-location-lbl">Location</span>
                 <span className="wing-chrono-location-val">{scene?.trim() ? scene : '-'}</span>
@@ -162,7 +201,7 @@ function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top' }
     );
 }
 
-export default function PlayChatChrome({
+function PlayChatChrome({
     narrative,
     worldName,
     worldConfig,
@@ -223,12 +262,17 @@ export default function PlayChatChrome({
 }) {
     const bgFileRef = useRef(null);
     const trackSelectOptions = useMemo(() => playTrackSelectOptions(tracks), [tracks]);
+    const [chronoClockFormat, setChronoClockFormat] = useState(() => loadChronoClockFormat());
+
     const selectLeft = (tab) => {
         if (leftWingOpen && leftWingTab === tab) {
             setLeftWingOpen(false);
             return;
         }
         setLeftWingTab(tab);
+        if (rightWingOpen && workspaceNeedsWingCollapse(true, true)) {
+            setRightWingOpen(false);
+        }
         setLeftWingOpen(true);
     };
 
@@ -238,8 +282,23 @@ export default function PlayChatChrome({
             return;
         }
         setRightWingTab(tab);
+        if (leftWingOpen && workspaceNeedsWingCollapse(true, true)) {
+            setLeftWingOpen(false);
+        }
         setRightWingOpen(true);
     };
+
+    useEffect(() => {
+        if (!leftWingOpen || !rightWingOpen) return undefined;
+        const onResize = () => {
+            if (workspaceNeedsWingCollapse(leftWingOpen, rightWingOpen)) {
+                setRightWingOpen(false);
+            }
+        };
+        onResize();
+        window.addEventListener('resize', onResize);
+        return () => window.removeEventListener('resize', onResize);
+    }, [leftWingOpen, rightWingOpen, setLeftWingOpen, setRightWingOpen]);
 
     const leftDrawerSpring = useSpring({
         transform: leftWingOpen ? 'translateX(0px)' : 'translateX(-320px)',
@@ -367,8 +426,23 @@ export default function PlayChatChrome({
         if (isCharacterDm && dmTargetId) {
             return rows.filter((c) => characterMatchesUserToken(c, dmTargetId));
         }
-        return rows.filter((c) => !isPlayerCharacter(c, playerOpts));
-    }, [characters, isCharacterDm, dmTargetId, playerOpts]);
+        return rows.filter((c) => {
+            if (isPlayerCharacter(c, playerOpts)) return false;
+            if (player) {
+                const pid = String(player.character_id || player.char_key || '')
+                    .trim()
+                    .toLowerCase();
+                const cid = String(c.character_id || c.char_key || '')
+                    .trim()
+                    .toLowerCase();
+                if (pid && cid && pid === cid) return false;
+                const pn = String(player.name || '').trim().toLowerCase();
+                const cn = String(c.name || '').trim().toLowerCase();
+                if (pn && cn && pn === cn) return false;
+            }
+            return true;
+        });
+    }, [characters, isCharacterDm, dmTargetId, player, playerOpts]);
 
     const SAMPLING_DEFAULTS = {
         narration_temperature: 0.35,
@@ -384,12 +458,7 @@ export default function PlayChatChrome({
     const [charDetailHost, setCharDetailHost] = useState(null);
     const [charModalOpen, setCharModalOpen] = useState(false);
 
-    const sceneRoster = useMemo(() => {
-        const npcs = rosterWithoutPlayer || [];
-        if (isCharacterDm) return npcs;
-        if (player) return [player, ...npcs];
-        return npcs;
-    }, [isCharacterDm, player, rosterWithoutPlayer]);
+    const sceneRoster = useMemo(() => rosterWithoutPlayer || [], [rosterWithoutPlayer]);
 
     const charDetail = useMemo(() => {
         const name = String(sceneCharDetailName || '').trim();
@@ -1072,6 +1141,8 @@ export default function PlayChatChrome({
                                         scene={scene}
                                         sessionPrefs={sessionPrefs}
                                         placement="footer"
+                                        clockFormat={chronoClockFormat}
+                                        onClockFormatChange={setChronoClockFormat}
                                     />
                                 </>
                                 )
@@ -1232,3 +1303,5 @@ export default function PlayChatChrome({
         </div>
     );
 }
+
+export default memo(PlayChatChrome);

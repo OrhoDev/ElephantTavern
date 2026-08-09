@@ -1,4 +1,4 @@
-﻿import json
+import json
 import re
 import time
 import uuid
@@ -31,6 +31,7 @@ from engine.session_store import (
 from engine.memory_store import (
     get_entity_id_by_name, get_entity_ids_by_names, get_active_attributes,
     get_active_attributes_bulk, get_world_time, get_active_relations, get_entity_voice,
+    resolve_entity_attributes_for_context,
     get_location_parent_map,
 )
 from engine.location_context import (
@@ -50,7 +51,7 @@ from engine.inventory import (
 
 from engine.agenda_manager import get_active_agendas
 from engine.analyst_attributes import filter_attributes_for_prompt
-from engine.message_format import MESSAGE_FORMAT_PROMPT_BLOCK, format_user_action_for_prompt
+from engine.message_format import MESSAGE_FORMAT_PROMPT_BLOCK, format_episodic_turn_content, format_user_action_for_prompt
 from engine.context.chrono import (
     advance_chrono,
     chrono_prompt_block as _chrono_prompt_block,
@@ -67,7 +68,7 @@ from engine.context.session_blocks import (
 BASE = Path(__file__).parent.parent.parent
 
 # Bumped when user-message layout changes (diagnostics / cache behavior).
-ENGINE_USER_PROMPT_FORMAT = "2026.07"
+ENGINE_USER_PROMPT_FORMAT = "2026.08"
 
 # Presets tighten caps for free-tier API rate limits (Groq TPM/RPM), not dollar
 # cost. Default play uses global TokenBudgetConfig + engine NCE defaults (`off`).
@@ -189,11 +190,37 @@ def _load_prompt_library():
     return data
 
 
+def _last_narrator_narration_string(history: list) -> str:
+    """Extract narration field from the most recent narrator turn when stored as JSON."""
+    import json
+
+    for entry in reversed(history or []):
+        if isinstance(entry, dict) and str(entry.get("role") or "").lower() == "narrator":
+            content = str(entry.get("content") or "").strip()
+            if not content:
+                continue
+            if content.startswith("{"):
+                try:
+                    doc = json.loads(content)
+                    if isinstance(doc, dict) and isinstance(doc.get("narration"), str):
+                        return doc["narration"].strip()
+                except json.JSONDecodeError:
+                    pass
+            return content
+        if isinstance(entry, str) and entry.strip():
+            return entry.strip()
+    return ""
+
+
 def _output_contract_narration() -> str:
     return """<output_contract>
-Write scene results and NPC reactions per active protocol as plain story prose.
+Respond with a single JSON object only: {"narration": "...", "dialogue": [...]}.
+narration is one flowing prose string covering description, action, and thought — not
+spoken lines. Embed [[Dn:SpeakerName]] markers where each dialogue line interrupts.
+dialogue is an array of {"id": "Dn", "speaker": <roster name>, "text": <spoken words>}.
+Use standard JSON — double-quoted keys and string values. No quotation marks inside
+dialogue text, no beats array, no action/thought types, no XML tags.
 Props match <active_entities> Inventory and Appearance — <history> does not override them.
-Do not wrap output in XML tags.
 </output_contract>"""
 
 
@@ -229,8 +256,11 @@ def _compile_system_prompt(tier: str, user_char: str, protocol_key: str) -> str:
     }
     protocol = proto_map.get(protocol_key, lib["combat"]["content"])
     parts = [kernel, protocol, style]
+    pov_block = (lib.get("pov_alignment") or {}).get("content", "").strip()
+    if pov_block:
+        parts.insert(1, pov_block)
     example_block = (lib.get("example") or {}).get("content", "").strip()
-    if protocol_key in ("combat", "dramatic") and example_block:
+    if protocol_key in ("combat", "dramatic", "social") and example_block:
         parts.append(example_block)
     parts.append(_output_contract_narration())
     return "\n".join(parts)
@@ -272,7 +302,13 @@ def compile_system_prompt(
 ) -> str:
     economy = economy or {}
     protocol_key = _protocol_key_for_turn(tier, context)
-    cache_key = (tier, (user_char or "").strip().lower(), protocol_key, bool(economy.get("compact_narration_system")))
+    cache_key = (
+        tier,
+        (user_char or "").strip().lower(),
+        protocol_key,
+        bool(economy.get("compact_narration_system")),
+        3,  # bump when narration output contract changes
+    )
     cached = _SYSTEM_PROMPT_CACHE.get(cache_key)
     if cached is not None:
         return cached
@@ -318,14 +354,17 @@ def load_system_prompts():
 
 SYSTEM_PROMPTS = load_system_prompts()
 
-def _starting_scenario_prompt_block(context: dict) -> str:
-    """Opening guidance (tone/stakes/approach) — not the physical location."""
+def _starting_scenario_prompt_block(context: dict, turn_count: int = 0) -> str:
+    """Opening guidance (tone/stakes/approach) — not the physical location. Turn 0 only."""
+    if int(turn_count or 0) > 0:
+        return ""
     text = str(context.get("starting_scenario") or "").strip()
     if not text:
         return ""
     return (
         "<starting_scenario>\n"
         "Opening guidance for tone, stakes, and how to approach the start — not a script.\n"
+        "Honor CURRENT LOCATION in <session_snapshot>; do not relocate the scene unless the player moves.\n"
         f"{text}\n"
         "</starting_scenario>\n\n"
     )
@@ -439,34 +478,138 @@ def prepend_style_reference(system: str, style_sample: str) -> str:
 
 
 def add_to_history(context, message):
-    context["history"].append(message)
-    if len(context["history"]) > context["max_his_size"]:
-        context["history"].pop(0)
+    """Append a history row (role-tagged dict or legacy plain string)."""
+    from engine.turn_history import ingest_narrator_turn, ingest_player_turn, normalize_history_entry
+
+    hist = context.setdefault("history", [])
+    if isinstance(message, dict) and message.get("role"):
+        hist.append(normalize_history_entry(message, index=len(hist)))
+    else:
+        text = str(message or "").strip()
+        if not text:
+            return
+        if len(hist) % 2 == 0:
+            hist.append(ingest_player_turn(text))
+        else:
+            hist.append(ingest_narrator_turn(text))
+    if len(hist) > context["max_his_size"]:
+        hist.pop(0)
 
 
-def set_pending_turn(context, user_input: str, narration: str) -> None:
+def set_pending_turn(
+    context,
+    user_input: str,
+    narration: str,
+    *,
+    turn_number: int = 0,
+    witnesses: Optional[list] = None,
+) -> None:
     """Hold the latest turn until the player submits the next input (regen-safe)."""
     user = str(user_input or "").strip()
     narr = str(narration or "").strip()
     if not user and not narr:
         context.pop("_pending_turn", None)
         return
-    context["_pending_turn"] = {"user_input": user, "narration": narr}
+    context["_pending_turn"] = {
+        "user_input": user,
+        "narration": narr,
+        "turn_number": int(turn_number or context.get("turn_count") or 0),
+        "witnesses": list(witnesses or []),
+    }
+
+
+def _episodic_turn_content_complete(user_input: str, narration: str) -> bool:
+    narr = str(narration or "").strip()
+    if not narr:
+        return False
+    if narr == "(No narration block returned.)":
+        return False
+    user = str(user_input or "").strip()
+    return bool(user or narr)
+
+
+def commit_episodic_for_pending_turn(context) -> bool:
+    """
+    Persist episodic memory when a provisional turn is committed to <history>.
+    Skips isolated sessions, empty narration, and duplicate graph-only rows.
+    """
+    if bool(context.get("memory_isolated")):
+        return False
+    systems = context.get("systems") or {}
+    if systems.get("memory") is False:
+        return False
+
+    pending = context.get("_pending_turn")
+    if not isinstance(pending, dict):
+        return False
+
+    user = str(pending.get("user_input") or "").strip()
+    narr = str(pending.get("narration") or "").strip()
+    if not _episodic_turn_content_complete(user, narr):
+        return False
+
+    from engine.memory_store import replace_turn_episodic_event, resolve_memory_event_id
+
+    mem_sid_int = resolve_memory_event_id(context)
+    if not mem_sid_int:
+        return False
+
+    turn_no = int(pending.get("turn_number") or context.get("turn_count") or 0)
+    if turn_no <= 0:
+        return False
+
+    witnesses = pending.get("witnesses")
+    if not isinstance(witnesses, list):
+        from engine.witness_utils import witnesses_from_context
+
+        witnesses = witnesses_from_context(context)
+
+    content = format_episodic_turn_content(
+        user_character_label_for_prompt(context),
+        user,
+        narr,
+    )
+    try:
+        event_id = replace_turn_episodic_event(
+            mem_sid_int,
+            turn_no,
+            content,
+            witnesses=witnesses,
+        )
+        if event_id:
+            import threading
+
+            from engine.memory_retrieval import _embed_and_store_event
+
+            sm_cfg = getattr(context.get("state_manager"), "config", None)
+            threading.Thread(
+                target=_embed_and_store_event,
+                args=(event_id, content, sm_cfg),
+                daemon=True,
+            ).start()
+        return bool(event_id)
+    except Exception:
+        return False
 
 
 def commit_pending_turn_to_history(context) -> bool:
     """Commit a provisional turn when the player advances to the next input."""
+    from engine.continuation import is_continuation_turn
+
     pending = context.get("_pending_turn")
     if not isinstance(pending, dict):
         return False
     user = str(pending.get("user_input") or "").strip()
     narr = str(pending.get("narration") or "").strip()
-    if user:
-        add_to_history(context, user)
+    commit_episodic_for_pending_turn(context)
+    from engine.turn_history import ingest_narrator_turn, ingest_player_turn
+
+    if user and not is_continuation_turn(user):
+        add_to_history(context, ingest_player_turn(user))
     if narr:
-        add_to_history(context, narr)
+        add_to_history(context, ingest_narrator_turn(narr))
     context.pop("_pending_turn", None)
-    return bool(user or narr)
+    return bool((user and not is_continuation_turn(user)) or narr)
 
 def add_to_pinned(context, message):
     context["important"].append(message)
@@ -526,10 +669,18 @@ def save_session(context, session_id=None, label=None, turn_log=None):
         "target_world_id",
         "sandbox_world_id",
         "source_world_id",
+        "memory_mode",
+        "parent_session_id",
+        "fork_turn_number",
+        "branch_point_turn",
+        "is_branch",
     ):
         val = context.get(key)
-        if val:
+        if val is not None and val != "":
             meta[key] = val
+    mem_eid = context.get("memory_event_id")
+    if mem_eid is not None:
+        meta["memory_event_id"] = mem_eid
 
     session = {
         "metadata": meta,
@@ -755,9 +906,12 @@ def _char_to_narrator_block(
     char_name_lower = str(character.get("name") or "").lower()
     _recently_spoke = False
     if turn_count > 0 and char_name_lower:
-        recent_hist = (ctx.get("history") or [])[-8:]  # last 4 turns (2 entries per turn)
-        for h_line in recent_hist:
-            if char_name_lower in str(h_line).lower():
+        recent_hist = (ctx.get("history") or [])[-8:]
+        for offset, h_line in enumerate(recent_hist):
+            idx = max(0, len(ctx.get("history") or []) - len(recent_hist)) + offset
+            from engine.turn_history import history_entry_content
+
+            if char_name_lower in history_entry_content(h_line, index=idx).lower():
                 _recently_spoke = True
                 break
 
@@ -1069,18 +1223,29 @@ def _build_decision_history_block(
         return ""
 
     from engine.authoring import expand_dialogue_placeholders as _expand_dp
+    from engine.turn_history import history_entry_content, history_entry_role
 
     world_nm = getattr(context.get("state_manager"), "world_name", "") or ""
     target_nm = str(context.get("target_character_name") or "").strip()
     max_entries = max(2, int(max_turns) * 2)
-    tail = [str(h or "").strip() for h in hist[-max_entries:] if str(h or "").strip()]
+    tail = hist[-max_entries:]
     if not tail:
         return ""
 
+    start = len(hist) - len(tail)
     expanded: list[str] = []
-    for i, raw in enumerate(tail):
-        char_name = target_nm if i % 2 == 1 else ""
-        expanded.append(_expand_dp(raw, user=user_cn, character_name=char_name, world=world_nm))
+    for offset, raw in enumerate(tail):
+        idx = start + offset
+        role = history_entry_role(raw, index=idx)
+        char_name = target_nm if role != "player" else ""
+        expanded.append(
+            _expand_dp(
+                history_entry_content(raw, index=idx),
+                user=user_cn,
+                character_name=char_name,
+                world=world_nm,
+            )
+        )
 
     lines: list[str] = []
     pairs: list[tuple[str, str]] = []
@@ -1427,8 +1592,12 @@ def _build_turn_retrieval_plan(context: dict, user_input: str, npc_decisions: st
     scene_text = str(context.get("scene") or "").strip()
     user_text = str(user_input or "").strip()
     npc_text = str(npc_decisions or "").strip()
+    from engine.turn_history import history_entry_content
+
     history_tail = " ".join(
-        str(h or "").strip() for h in (context.get("history") or [])[-4:] if str(h or "").strip()
+        history_entry_content(h, index=i)
+        for i, h in enumerate((context.get("history") or [])[-4:])
+        if history_entry_content(h, index=i)
     )
     roster_names = " ".join(
         str(c.get("name") or "").strip() for c in (active_sorted or []) if isinstance(c, dict) and c.get("name")
@@ -1474,7 +1643,7 @@ def _build_deterministic_state_block(context) -> str:
     char_names = [c.get("name") for c in chars if c.get("name")]
     name_to_eid = get_entity_ids_by_names(char_names) if char_names else {}
     eid_list = list(name_to_eid.values())
-    all_attrs = get_active_attributes_bulk(eid_list) if eid_list else {}
+    all_attrs = resolve_entity_attributes_for_context(eid_list, context) if eid_list else {}
 
     lines: list[str] = []
     for c in chars:
@@ -1532,7 +1701,7 @@ def _build_active_relations_block(context) -> str:
     if bool(context.get("memory_isolated")):
         return "Isolated session - no shared relations."
     session_id = context.get("memory_session_id")
-    rels = get_active_relations(session_id)
+    rels = get_active_relations(session_id, context)
     if not rels:
         return "No active relations tracked."
     
@@ -1608,7 +1777,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     char_names = [c.get("name") for c in active_sorted if c.get("name")]
     name_to_eid = get_entity_ids_by_names(char_names) if char_names else {}
     eid_list = list(name_to_eid.values())
-    char_attrs_by_eid = get_active_attributes_bulk(eid_list) if eid_list else {}
+    char_attrs_by_eid = resolve_entity_attributes_for_context(eid_list, context) if eid_list else {}
     char_locations = collect_scene_character_locations(active_sorted, name_to_eid, char_attrs_by_eid)
     parent_map = {} if bool(context.get("memory_isolated")) else get_location_parent_map()
     session_snapshot_text = build_session_snapshot_text(
@@ -1843,13 +2012,31 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             active_entity_names=_active_names,
             limit_per_source=_mem_k_i,
             total_limit=max(_mem_k_i, 5),
+            include_graph=False,
             config=getattr(state, "config", None),
         )
 
     if _mem_hits:
+        _by_turn: dict[int, dict] = {}
+        for r in _mem_hits:
+            if str(r.get("source") or "") == "graph":
+                continue
+            if str(r.get("type") or "").strip().lower() not in {"", "turn", "action"}:
+                continue
+            turn_no = int(r.get("turn_number") or 0)
+            if turn_no <= 0:
+                continue
+            content = str(r.get("content") or "").strip().replace("\n", " ")
+            if not content or content.endswith("(No narration block returned.)"):
+                continue
+            prev = _by_turn.get(turn_no)
+            rid = int(r.get("id") or 0)
+            prev_id = int((prev or {}).get("id") or 0)
+            if prev is None or rid >= prev_id:
+                _by_turn[turn_no] = {**r, "content": content}
         _epi_lines = [
-            f"- Turn {r.get('turn_number', 0)}: {(r.get('content') or '').strip().replace(chr(10), ' ')[:220]}"
-            for r in _mem_hits
+            f"- Turn {turn_no}: {_by_turn[turn_no]['content'][:220]}"
+            for turn_no in sorted(_by_turn.keys())
         ]
         memory_block = "<memory_context>\n[EPISODIC]\n" + "\n".join(_epi_lines) + "\n</memory_context>\n"
     else:
@@ -2007,7 +2194,30 @@ user_character={user_cn}
 
 """
 
-    hist = chr(10).join(context["history"][-context["max_his_size"] :]) or "No previous actions."
+    from engine.turn_history import (
+        check_narration_repetition,
+        format_role_tagged_history,
+        select_pacing_directive,
+    )
+    from engine.narration_panels.splice import check_narration_chunk_brevity
+
+    hist = format_role_tagged_history(
+        context.get("history") or [],
+        max_entries=context["max_his_size"],
+        player_label=user_cn,
+    )
+
+    pacing_directive = ""
+    last_narration = _last_narrator_narration_string(context.get("history") or [])
+    brevity_hit = bool(last_narration) and check_narration_chunk_brevity(last_narration)
+    if check_narration_repetition(context.get("history") or []) or brevity_hit:
+        context["_force_narration_few_shot"] = True
+        pacing_directive = select_pacing_directive(context)
+        if brevity_hit:
+            context["_narration_brevity_reprime"] = True
+    else:
+        context.pop("_force_narration_few_shot", None)
+        context.pop("_narration_brevity_reprime", None)
     chrono_block = _chrono_prompt_block(context, user_input, npc_decisions)
     global_inv_block = _global_inventory_prompt_block(context)
     rp_style = str(context.get("rp_style") or "balanced").strip().lower()
@@ -2049,6 +2259,21 @@ user_character={user_cn}
             "new sentence openings, different emphasis. Do not paraphrase a prior draft of this same turn.\n"
         )
 
+    from engine.continuation import (
+        continuation_directive_block,
+        format_continuation_user_action,
+        is_continuation_turn,
+    )
+
+    continuation_directive = ""
+    if is_continuation_turn(context):
+        continuation_directive = continuation_directive_block()
+    user_action_block = (
+        format_continuation_user_action(str(context.get("_continuation_anchor") or ""))
+        if is_continuation_turn(context)
+        else format_user_action_for_prompt(user_cn, user_input)
+    )
+
     deterministic_state = _build_deterministic_state_block(context)
     active_relations = _build_active_relations_block(context)
 
@@ -2067,11 +2292,12 @@ user_character={user_cn}
     atmosphere_block = _session_atmosphere_block(context)
     length_hint = _narration_length_hint(context)
     carried_items_detail = ""
-    starting_scenario_block = _starting_scenario_prompt_block(context)
+    starting_scenario_block = _starting_scenario_prompt_block(context, turn_count)
     opening_guidance_rule = ""
-    if str(context.get("starting_scenario") or "").strip() and int(turn_count or 0) <= 2:
+    if str(context.get("starting_scenario") or "").strip() and int(turn_count or 0) == 0:
         opening_guidance_rule = (
-            "0. Honor <starting_scenario> for opening tone and stakes; establish CURRENT LOCATION in prose.\n"
+            "0. Honor <starting_scenario> for opening tone and stakes; "
+            "establish CURRENT LOCATION from <session_snapshot> in prose.\n"
         )
 
     _pb_ms["assembly_ms"] = int((time.monotonic() - _pb_last) * 1000)
@@ -2113,7 +2339,7 @@ user_character={user_cn}
 turn={turn_count}
 rp_style={rp_style}
 <user_action>
-{format_user_action_for_prompt(user_cn, user_input)}
+{user_action_block}
 </user_action>
 
 {voice_reference_block}{resolved_block}{ensemble_block}
@@ -2122,7 +2348,7 @@ rp_style={rp_style}
 ALLOWED TO ACT/SPEAK: {npc_string}
 FORBIDDEN TO ACT/SPEAK: {user_cn}
 
-{critical_directive}{opening_guidance_rule}{regen_directive}{npc_dialogue_rule}{prose_variety_rule}{intent_follow_rule if (npc_decisions and not solo_scene) else ''}
+{critical_directive}{opening_guidance_rule}{regen_directive}{continuation_directive}{pacing_directive}{npc_dialogue_rule}{prose_variety_rule}{intent_follow_rule if (npc_decisions and not solo_scene) else ''}
 3. **Gear lock:** Use only props listed in each NPC's **Inventory** and **Appearance** (and innate techniques). Do not invent carried items; do not copy mistaken props from <history> if they contradict Inventory or Appearance.
 4. Follow <style_constraints> — physical evidence over abstract clichés (LAW_5 prose rules apply).
 5. Style intent: {style_hint}

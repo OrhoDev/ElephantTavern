@@ -60,21 +60,23 @@ def rebuild_history_from_turn_log(
     turn_log: List[Dict[str, Any]],
     *,
     panels_to_text: Callable[[Any], str],
-) -> List[str]:
-    """Rebuild sliding ``history`` lines from truncated turn log."""
-    hist: List[str] = []
+) -> List[Dict[str, str]]:
+    """Rebuild sliding role-tagged ``history`` from truncated turn log."""
+    from engine.turn_history import ingest_narrator_turn, ingest_player_turn
+
+    hist: List[Dict[str, str]] = []
     for entry in turn_log or []:
         if not isinstance(entry, dict) or entry.get("isError"):
             continue
         ui = (entry.get("user_input") or "").strip()
         if ui:
-            hist.append(ui)
+            hist.append(ingest_player_turn(ui))
         panels = entry.get("panels") or []
         nar = panels_to_text(panels) if panels else ""
         if not nar:
             nar = (entry.get("narration_text") or "").strip()
         if nar:
-            hist.append(nar)
+            hist.append(ingest_narrator_turn(nar))
     return hist
 
 

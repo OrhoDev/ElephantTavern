@@ -61,7 +61,13 @@ def _entity_in_witnesses(entity: str, witnesses: set[str]) -> bool:
 
 
 # Session/world-level extraction types — not tied to a single witness entity.
-_WITNESS_EXEMPT_TYPES = frozenset({"combat_state", "milestone", "lore_invalidate"})
+_WITNESS_EXEMPT_TYPES = frozenset({
+    "combat_state",
+    "milestone",
+    "lore_invalidate",
+    "spawn_entity",
+    "despawn_entity",
+})
 
 
 def filter_extractions_by_witnesses(

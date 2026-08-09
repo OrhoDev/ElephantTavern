@@ -91,15 +91,48 @@ def tag_session_roster(
     return out
 
 
+def _roster_row_id(row: Dict[str, Any]) -> str:
+    return str(row.get("character_id") or row.get("char_key") or "").strip().lower()
+
+
+def _roster_row_score(row: Dict[str, Any]) -> int:
+    score = len(row)
+    if row.get("is_player"):
+        score += 100
+    if row.get("persona_instance"):
+        score += 50
+    if str(row.get("type") or "").strip().lower() == "persona":
+        score += 25
+    if _player_row_has_mechanics(row):
+        score += 10
+    return score
+
+
+def dedupe_active_chars(active_chars: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Collapse duplicate roster rows that share the same character id."""
+    best: Dict[str, Dict[str, Any]] = {}
+    loose: List[Dict[str, Any]] = []
+    for raw in active_chars or []:
+        if not isinstance(raw, dict):
+            continue
+        cid = _roster_row_id(raw)
+        if not cid:
+            loose.append(raw)
+            continue
+        prev = best.get(cid)
+        if prev is None or _roster_row_score(raw) > _roster_row_score(prev):
+            best[cid] = raw
+    return loose + list(best.values())
+
+
 def _upsert_active_char(active_chars: List[Dict[str, Any]], row: Dict[str, Any]) -> None:
     """Replace an existing roster row by id, or append when missing."""
-    rid = str(row.get("character_id") or row.get("char_key") or "").strip().lower()
+    rid = _roster_row_id(row)
     if rid:
         for i, raw in enumerate(active_chars):
             if not isinstance(raw, dict):
                 continue
-            cid = str(raw.get("character_id") or raw.get("char_key") or "").strip().lower()
-            if cid == rid:
+            if _roster_row_id(raw) == rid:
                 active_chars[i] = row
                 return
     if row not in active_chars:
@@ -113,11 +146,12 @@ def sanitize_characters_for_client(
     user_character: str = "",
     persona_id: str = "",
     memory_isolated: bool = False,
+    play_context: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """Resolve portraits for play UI; tag player vs NPC rows."""
     from engine.character_vitals import ensure_character_stats
     from engine.location_context import location_from_attrs
-    from engine.memory_store import get_active_attributes_bulk, get_entity_ids_by_names
+    from engine.memory_store import get_entity_ids_by_names, resolve_entity_attributes_for_context
     from engine.studio.media_manager import resolve_play_portrait_url
     from engine.studio.world_authoring import load_config, world_exists
 
@@ -136,7 +170,10 @@ def sanitize_characters_for_client(
         names = [str(r.get("name") or "").strip() for r in tagged if isinstance(r, dict) and r.get("name")]
         name_to_eid = get_entity_ids_by_names(names) if names else {}
         if name_to_eid:
-            location_by_eid = get_active_attributes_bulk(list(name_to_eid.values()))
+            location_by_eid = resolve_entity_attributes_for_context(
+                list(name_to_eid.values()),
+                play_context,
+            )
 
     out: List[Dict[str, Any]] = []
     for raw in tagged:
@@ -351,8 +388,7 @@ def conjoin_player_persona_on_roster(
         resolved = _resolve_runtime_character_token(state, ut)
         if isinstance(resolved, dict):
             body_row = resolved
-            if resolved not in active_chars:
-                active_chars.append(resolved)
+            _upsert_active_char(active_chars, resolved)
 
     if not isinstance(body_row, dict):
         return False
@@ -457,8 +493,8 @@ def _inject_runtime_npc_character(
             seeded["state"].setdefault("stats", {"hp": 100, "max_hp": 100, "energy": 100, "max_energy": 100})
             seeded["state"].setdefault("cooldowns", {})
             npc_data = seeded
-    if npc_data is not None and npc_data not in active_chars:
-        active_chars.append(npc_data)
+    if npc_data is not None:
+        _upsert_active_char(active_chars, npc_data)
 
 
 def _derive_bootstrap_messages(

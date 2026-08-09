@@ -1,0 +1,582 @@
+"""Checkpoint + ese_ledger replay for event-sourced sessions."""
+
+from __future__ import annotations
+
+import copy
+import json
+import logging
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Tuple
+
+from engine.memory_modes import is_event_sourced_context
+
+logger = logging.getLogger(__name__)
+
+CHECKPOINT_SCHEMA_VERSION = 1
+ESE_OPS_FORMAT_VERSION = 1
+
+DEFAULT_CHECKPOINT_INTERVAL = 50
+HIGH_LOAD_CHECKPOINT_INTERVAL = 20
+LOAD_COUNT_SHRINK_THRESHOLD = 10
+
+CHECKPOINT_STATE_KEYS = (
+    "characters",
+    "scene",
+    "combat_active",
+    "chrono",
+    "global_inventory",
+    "world_state",
+    "nce_active",
+    "nce_muted_entries",
+    "turn_count",
+    "user_character",
+    "user_character_label",
+    "persona_id",
+    "event_log",
+)
+
+
+@dataclass
+class LineageSegment:
+    session_event_id: int
+    turn_start: int
+    turn_end: int
+    save_session_id: str = ""
+
+
+def materialize_checkpoint_state(context: Dict[str, Any]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    for key in CHECKPOINT_STATE_KEYS:
+        if key in context:
+            out[key] = copy.deepcopy(context[key])
+    out["schema_version"] = CHECKPOINT_SCHEMA_VERSION
+    out["ese_ops_format_version"] = ESE_OPS_FORMAT_VERSION
+    return out
+
+
+def load_checkpoint_into_context(state: Dict[str, Any], context: Dict[str, Any]) -> None:
+    if not isinstance(state, dict):
+        return
+    for key in CHECKPOINT_STATE_KEYS:
+        if key in state:
+            context[key] = copy.deepcopy(state[key])
+
+
+def normalize_memory_event_id(session_ref: Any, context: Optional[Dict[str, Any]] = None) -> int:
+    from engine.memory_store import normalize_memory_event_id as _norm
+
+    return _norm(session_ref, context)
+
+
+def _ensure_session_memory_stats(conn, session_event_id: int) -> Dict[str, Any]:
+    row = conn.execute(
+        "SELECT load_count, checkpoint_interval FROM session_memory_stats WHERE session_id = ?",
+        (session_event_id,),
+    ).fetchone()
+    if row:
+        return dict(row)
+    conn.execute(
+        """
+        INSERT INTO session_memory_stats (session_id, load_count, checkpoint_interval, last_load_at)
+        VALUES (?, 0, ?, NULL)
+        """,
+        (session_event_id, DEFAULT_CHECKPOINT_INTERVAL),
+    )
+    return {"load_count": 0, "checkpoint_interval": DEFAULT_CHECKPOINT_INTERVAL}
+
+
+def get_checkpoint_interval(session_event_id: int) -> int:
+    from engine.memory_store import _connect, ensure_schema
+
+    ensure_schema()
+    conn = _connect()
+    try:
+        stats = _ensure_session_memory_stats(conn, session_event_id)
+        conn.commit()
+        interval = int(stats.get("checkpoint_interval") or DEFAULT_CHECKPOINT_INTERVAL)
+        load_count = int(stats.get("load_count") or 0)
+        if load_count > LOAD_COUNT_SHRINK_THRESHOLD:
+            return min(interval, HIGH_LOAD_CHECKPOINT_INTERVAL)
+        return max(10, interval)
+    finally:
+        conn.close()
+
+
+def record_session_load(session_event_id: int) -> None:
+    from engine.memory_store import _connect, ensure_schema
+
+    ensure_schema()
+    conn = _connect()
+    try:
+        stats = _ensure_session_memory_stats(conn, session_event_id)
+        load_count = int(stats.get("load_count") or 0) + 1
+        interval = int(stats.get("checkpoint_interval") or DEFAULT_CHECKPOINT_INTERVAL)
+        if load_count > LOAD_COUNT_SHRINK_THRESHOLD:
+            interval = min(interval, HIGH_LOAD_CHECKPOINT_INTERVAL)
+        now = int(datetime.now().timestamp())
+        conn.execute(
+            """
+            UPDATE session_memory_stats
+            SET load_count = ?, checkpoint_interval = ?, last_load_at = ?
+            WHERE session_id = ?
+            """,
+            (load_count, interval, now, session_event_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def find_checkpoint(
+    session_event_id: int,
+    target_turn: int,
+    *,
+    max_fork_turn: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
+    from engine.memory_store import _connect, ensure_schema
+
+    ensure_schema()
+    cap = int(max_fork_turn) if max_fork_turn is not None else int(target_turn)
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            """
+            SELECT id, session_id, turn_number, schema_version, state_json, created_at
+            FROM checkpoints
+            WHERE session_id = ? AND turn_number <= ?
+            ORDER BY turn_number DESC, id DESC
+            """,
+            (session_event_id, cap),
+        ).fetchall()
+        for row in rows:
+            if int(row["schema_version"]) != CHECKPOINT_SCHEMA_VERSION:
+                continue
+            try:
+                state = json.loads(row["state_json"] or "{}")
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(state, dict):
+                continue
+            return {
+                "id": row["id"],
+                "session_id": row["session_id"],
+                "turn_number": row["turn_number"],
+                "schema_version": row["schema_version"],
+                "state": state,
+                "created_at": row["created_at"],
+            }
+        return None
+    finally:
+        conn.close()
+
+
+def write_checkpoint(context: Dict[str, Any], *, turn_number: Optional[int] = None) -> Optional[int]:
+    from engine.memory_store import ensure_memory_event_id, memory_transaction
+
+    if not is_event_sourced_context(context):
+        return None
+    session_event_id = ensure_memory_event_id(context)
+    turn_no = int(turn_number if turn_number is not None else context.get("turn_count") or 0)
+    state = materialize_checkpoint_state(context)
+    now = int(datetime.now().timestamp())
+    with memory_transaction() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO checkpoints (session_id, turn_number, schema_version, state_json, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(session_id, turn_number) DO UPDATE SET
+                schema_version = excluded.schema_version,
+                state_json = excluded.state_json,
+                created_at = excluded.created_at
+            """,
+            (
+                session_event_id,
+                turn_no,
+                CHECKPOINT_SCHEMA_VERSION,
+                json.dumps(state, default=str),
+                now,
+            ),
+        )
+        return int(cur.lastrowid or 0)
+
+
+def maybe_write_checkpoint(context: Dict[str, Any]) -> bool:
+    if not is_event_sourced_context(context):
+        return False
+    from engine.memory_store import ensure_memory_event_id
+
+    session_event_id = ensure_memory_event_id(context)
+    turn_no = int(context.get("turn_count") or 0)
+    if turn_no <= 0:
+        return False
+    interval = get_checkpoint_interval(session_event_id)
+    if turn_no % interval != 0:
+        return False
+    write_checkpoint(context, turn_number=turn_no)
+    return True
+
+
+def clear_session_scoped_rows(session_event_id: int) -> None:
+    from engine.memory_store import memory_transaction
+
+    with memory_transaction() as conn:
+        conn.execute("DELETE FROM attributes WHERE session_id = ?", (session_event_id,))
+        conn.execute("DELETE FROM relations WHERE session_id = ?", (session_event_id,))
+
+
+def purge_session_memory_after_turn(session_event_id: int, target_turn: int) -> None:
+    from engine.memory_store import memory_transaction
+
+    target_turn = int(target_turn)
+    with memory_transaction() as conn:
+        cur = conn.execute(
+            """
+            SELECT id FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) > ?
+            """,
+            (session_event_id, target_turn),
+        )
+        doomed_ids = [int(r["id"]) for r in cur.fetchall()]
+        conn.execute(
+            "DELETE FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) > ?",
+            (session_event_id, target_turn),
+        )
+        conn.execute(
+            "DELETE FROM checkpoints WHERE session_id = ? AND turn_number > ?",
+            (session_event_id, target_turn),
+        )
+        if doomed_ids:
+            placeholders = ",".join("?" * len(doomed_ids))
+            conn.execute(f"DELETE FROM events_fts WHERE rowid IN ({placeholders})", doomed_ids)
+            try:
+                conn.execute(
+                    f"DELETE FROM event_embeddings WHERE event_id IN ({placeholders})",
+                    doomed_ids,
+                )
+            except Exception:
+                pass
+        conn.execute(
+            """
+            DELETE FROM attributes
+            WHERE session_id = ? AND COALESCE(turn_number, 0) > ?
+            """,
+            (session_event_id, target_turn),
+        )
+        row_ev = conn.execute(
+            "SELECT MAX(created_at) AS ts FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) = ?",
+            (session_event_id, target_turn),
+        ).fetchone()
+        cutoff = row_ev["ts"] if row_ev and row_ev["ts"] is not None else None
+        if cutoff is not None:
+            conn.execute(
+                "DELETE FROM relations WHERE session_id = ? AND created_at > ?",
+                (session_event_id, cutoff),
+            )
+
+
+def fetch_ese_events(
+    segments: List[LineageSegment],
+    after_turn: int,
+    upto_turn: int,
+) -> List[Dict[str, Any]]:
+    from engine.memory_store import _connect, ensure_schema
+
+    ensure_schema()
+    events: List[Dict[str, Any]] = []
+    conn = _connect()
+    try:
+        for seg in segments:
+            lo = max(int(after_turn), int(seg.turn_start) - 1)
+            hi = min(int(upto_turn), int(seg.turn_end))
+            if hi <= lo:
+                continue
+            rows = conn.execute(
+                """
+                SELECT id, session_id, turn_number, type, extractions_json, content, created_at
+                FROM events
+                WHERE session_id = ?
+                  AND type = 'ese_ledger'
+                  AND turn_number > ?
+                  AND turn_number <= ?
+                ORDER BY turn_number ASC, id ASC
+                """,
+                (seg.session_event_id, lo, hi),
+            ).fetchall()
+            for row in rows:
+                events.append(dict(row))
+        events.sort(key=lambda r: (int(r.get("turn_number") or 0), int(r.get("id") or 0)))
+        return events
+    finally:
+        conn.close()
+
+
+def _parse_ese_ops(event_row: Dict[str, Any]) -> List[Dict[str, Any]]:
+    raw = event_row.get("extractions_json")
+    if not raw:
+        return []
+    try:
+        payload = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(payload, dict):
+        return []
+    ops = payload.get("ese_ops")
+    if not isinstance(ops, list):
+        return []
+    out = []
+    for op in ops:
+        if isinstance(op, dict):
+            row = dict(op)
+            row["committed"] = True
+            out.append(row)
+    return out
+
+
+def replay_events(
+    events: List[Dict[str, Any]],
+    context: Dict[str, Any],
+    *,
+    persist: bool = True,
+) -> Dict[str, Any]:
+    from engine.ese_apply import apply_ese_ops
+    from engine.memory_store import ensure_memory_event_id, memory_transaction, push_state_to_db
+
+    session_id = ensure_memory_event_id(context)
+    turn_no = int(context.get("turn_count") or 0)
+    applied_total = 0
+    for event in events:
+        ops = _parse_ese_ops(event)
+        if not ops:
+            continue
+        turn_no = int(event.get("turn_number") or turn_no)
+        apply_ese_ops(
+            ops,
+            context,
+            session_id=session_id if persist else None,
+            turn_number=turn_no,
+            persist_changes=persist,
+            replay_mode=True,
+        )
+        applied_total += len(ops)
+    if persist and not bool(context.get("memory_isolated")):
+        for char in context.get("characters") or []:
+            if isinstance(char, dict):
+                try:
+                    push_state_to_db(char, session_id=session_id, turn_number=turn_no)
+                except Exception as ex:
+                    logger.debug("push_state_to_db after replay: %s", ex)
+    return {"applied_ops": applied_total, "event_count": len(events)}
+
+
+def resolve_lineage_segments(
+    save_session_id: str,
+    context: Optional[Dict[str, Any]] = None,
+    *,
+    target_turn: int,
+) -> List[LineageSegment]:
+    from engine.session_store import resolve_session_lineage
+
+    rows = resolve_session_lineage(save_session_id)
+    if not rows:
+        eid = normalize_memory_event_id(save_session_id, context)
+        return [LineageSegment(session_event_id=eid, turn_start=1, turn_end=int(target_turn), save_session_id=save_session_id)]
+
+    ordered = sorted(rows, key=lambda r: int(r.get("depth") or 0), reverse=True)
+    segments: List[LineageSegment] = []
+    leaf_sid = str(ordered[-1].get("session_id") or save_session_id)
+    for i, row in enumerate(ordered):
+        sid = str(row.get("session_id") or "")
+        seg_ctx = context if sid == leaf_sid else {"memory_session_id": sid}
+        event_id = normalize_memory_event_id(sid, seg_ctx)
+        if i == 0:
+            turn_start = 1
+        else:
+            turn_start = int(row.get("fork_turn_number") or 0) + 1
+        if i == len(ordered) - 1:
+            turn_end = int(target_turn)
+        else:
+            turn_end = int(ordered[i + 1].get("fork_turn_number") or 0)
+        segments.append(
+            LineageSegment(
+                session_event_id=event_id,
+                turn_start=turn_start,
+                turn_end=turn_end,
+                save_session_id=sid,
+            )
+        )
+    return segments
+
+
+def replay_session_to_context(
+    context: Dict[str, Any],
+    target_turn: int,
+    *,
+    save_session_id: Optional[str] = None,
+    persist: bool = True,
+) -> Dict[str, Any]:
+    from engine.memory_store import ensure_memory_event_id
+
+    if not is_event_sourced_context(context):
+        return {"skipped": True, "reason": "not_event_sourced"}
+    session_event_id = ensure_memory_event_id(context)
+    sid = str(save_session_id or context.get("memory_session_id") or "").strip()
+    segments = (
+        resolve_lineage_segments(sid, context, target_turn=target_turn)
+        if sid
+        else [LineageSegment(session_event_id=session_event_id, turn_start=1, turn_end=int(target_turn))]
+    )
+
+    checkpoint_turn = 0
+    checkpoint_state: Optional[Dict[str, Any]] = None
+    for seg in reversed(segments):
+        cp = find_checkpoint(seg.session_event_id, target_turn, max_fork_turn=seg.turn_end)
+        if cp:
+            checkpoint_turn = int(cp["turn_number"])
+            checkpoint_state = cp["state"]
+            break
+
+    if checkpoint_state is not None:
+        load_checkpoint_into_context(checkpoint_state, context)
+    else:
+        clear_session_scoped_rows(session_event_id)
+
+    context["turn_count"] = int(target_turn)
+    events = fetch_ese_events(segments, checkpoint_turn, target_turn)
+    replay_out = replay_events(events, context, persist=persist)
+    context["turn_count"] = int(target_turn)
+    return {
+        "checkpoint_turn": checkpoint_turn,
+        "events_replayed": len(events),
+        **replay_out,
+    }
+
+
+def maybe_flatten_deep_lineage(save_session_id: str, *, depth_threshold: int = 10) -> bool:
+    """Background optimization: write flattened checkpoint for deep branch chains."""
+    from engine.session_store import resolve_session_lineage
+
+    rows = resolve_session_lineage(save_session_id)
+    if len(rows) <= depth_threshold:
+        return False
+    leaf = rows[0]
+    sid = str(leaf.get("session_id") or "")
+    if not sid:
+        return False
+    try:
+        from engine.session_store import load_session
+        from engine.state_manager import StateManager
+        from engine.context import create_context
+
+        data = load_session(sid)
+        if not data:
+            return False
+        ctx_data = data.get("context") or {}
+        meta = data.get("metadata") or {}
+        if not is_event_sourced_context(ctx_data) and not str(meta.get("memory_mode") or "") == "event_sourced":
+            return False
+        wn = str(meta.get("world") or "standalone")
+        sm = StateManager(world_name=wn)
+        context = create_context(
+            state_manager=sm,
+            characters=ctx_data.get("characters") or [],
+            user_character=ctx_data.get("user_character") or "",
+            scene=ctx_data.get("scene") or "",
+            mode=ctx_data.get("mode", "api"),
+        )
+        for k, v in ctx_data.items():
+            if k != "state_manager":
+                context[k] = copy.deepcopy(v)
+        context["memory_mode"] = "event_sourced"
+        turn_no = int(context.get("turn_count") or 0)
+        replay_session_to_context(context, turn_no, save_session_id=sid, persist=True)
+        write_checkpoint(context, turn_number=turn_no)
+        return True
+    except Exception as ex:
+        logger.warning("lineage flatten failed for %s: %s", sid, ex)
+        return False
+
+
+def hydrate_event_sourced_session(
+    context: Dict[str, Any],
+    *,
+    save_session_id: str,
+    metadata: Optional[Dict[str, Any]] = None,
+    target_turn: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Replay ese_ledger into ``context`` for event-sourced saves (checkpoint + short replay).
+    Uses in-process LRU cache when the same (session, turn) was loaded recently.
+    """
+    from engine.memory_cache import get_cached_state, set_cached_state
+    from engine.memory_modes import is_event_sourced_session
+    from engine.memory_store import ensure_memory_event_id
+
+    if not is_event_sourced_session(context, metadata):
+        return {"skipped": True, "reason": "not_event_sourced"}
+
+    sid = str(save_session_id or context.get("memory_session_id") or "").strip()
+    if sid:
+        context["memory_session_id"] = sid
+    turn_no = int(target_turn if target_turn is not None else context.get("turn_count") or 0)
+    session_event_id = ensure_memory_event_id(context)
+
+    cached = get_cached_state(session_event_id, turn_no)
+    if cached:
+        load_checkpoint_into_context(cached, context)
+        context["turn_count"] = turn_no
+        return {"cache_hit": True, "turn": turn_no, "session_event_id": session_event_id}
+
+    record_session_load(session_event_id)
+    out = replay_session_to_context(
+        context,
+        turn_no,
+        save_session_id=sid or None,
+        persist=True,
+    )
+    set_cached_state(session_event_id, turn_no, materialize_checkpoint_state(context))
+    try:
+        if sid:
+            maybe_flatten_deep_lineage(sid)
+    except Exception as ex:
+        logger.debug("lineage flatten skipped: %s", ex)
+    out["cache_hit"] = False
+    out["turn"] = turn_no
+    out["session_event_id"] = session_event_id
+    return out
+
+
+def apply_event_sourced_rewind(
+    context: Dict[str, Any],
+    *,
+    save_session_id: str,
+    target_turn: int,
+) -> Dict[str, Any]:
+    """Purge forward memory rows and replay simulation state to ``target_turn``."""
+    from engine.memory_cache import invalidate_session
+    from engine.memory_modes import is_event_sourced_context
+    from engine.memory_store import ensure_memory_event_id
+
+    if not is_event_sourced_context(context):
+        return {"skipped": True, "reason": "not_event_sourced"}
+    sid = str(save_session_id or context.get("memory_session_id") or "").strip()
+    if sid:
+        context["memory_session_id"] = sid
+    session_event_id = ensure_memory_event_id(context)
+    target_turn = int(target_turn)
+    purge_session_memory_after_turn(session_event_id, target_turn)
+    invalidate_session(session_event_id, after_turn=target_turn)
+    return hydrate_event_sourced_session(
+        context,
+        save_session_id=sid,
+        target_turn=target_turn,
+    )
+
+
+def seed_event_sourced_session(context: Dict[str, Any], *, turn_number: int = 0) -> Optional[int]:
+    """Write initial checkpoint for a new event-sourced session."""
+    from engine.memory_modes import enable_event_sourced_mode
+    from engine.memory_store import ensure_memory_event_id
+
+    enable_event_sourced_mode(context)
+    ensure_memory_event_id(context)
+    return write_checkpoint(context, turn_number=int(turn_number))

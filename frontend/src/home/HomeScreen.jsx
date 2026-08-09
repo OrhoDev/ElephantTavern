@@ -1,5 +1,5 @@
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './home.css';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNotifications } from '../context/NotificationContext';
 import HomeShelfRail from './HomeShelfRail';
 import HomeSessionCardShell from './HomeSessionCardMenu';
@@ -12,8 +12,7 @@ import WelcomeStart from './WelcomeStart';
 import CharacterBrowseModal from './CharacterBrowseModal';
 import { joinList } from '../utils/inlineText';
 import { resolvePortraitUrl } from '../utils/portraitUrl';
-import { buildQuickDeployOverrides, persistQuickDeployPrefs } from '../utils/quickDeployWorld';
-import { deployPlayerLabel, loadDeployPrefs, sessionsForWorld } from '../utils/deployPrefs';
+import { deployPlayerLabel, loadDeployPrefs } from '../utils/deployPrefs';
 
 const LS_MRU_WORLDS = 'et_home_mru_worlds';
 const LS_MRU_PERSONAS = 'et_home_mru_personas';
@@ -228,7 +227,7 @@ function EmptyGhostCard({ variant, icon, label, hint, onClick, disabled = false,
     );
 }
 
-export default function HomeScreen({
+function HomeScreen({
     apiBase,
     savedSessions,
     loadSession,
@@ -351,7 +350,12 @@ export default function HomeScreen({
         return orderedWorldIds
             .filter((id, idx) => orderedWorldIds.indexOf(id) === idx)
             .map((id) => ({ id, label: labels.get(id) || id, count: counts.get(id) || 0 }))
-            .filter((x) => x.count > 0);
+            .filter((x) => x.count > 0)
+            .sort((a, b) => {
+                if (a.id === 'standalone') return 1;
+                if (b.id === 'standalone') return -1;
+                return 0;
+            });
     }, [catalog.worlds, sortedPersonas, sortedWorlds]);
     const visiblePersonas = useMemo(() => {
         if (activePersonaWorld === 'all') return sortedPersonas;
@@ -431,26 +435,6 @@ export default function HomeScreen({
         }
     }, [pendingWorldDeployId, catalogHydrated, catalog?.worlds, onPendingWorldDeployHandled]);
 
-    const quickPlayWorld = useCallback((w) => {
-        bumpMru(LS_MRU_WORLDS, w.id);
-        const overrides = buildQuickDeployOverrides({
-            world: w,
-            catalog,
-            savedSessions,
-        });
-        if (!overrides) {
-            setDeploy({ mode: 'world', world: w });
-            return;
-        }
-        persistQuickDeployPrefs(w, overrides);
-        launchFromHome(overrides);
-    }, [catalog, savedSessions, launchFromHome]);
-
-    const continueWorldSession = useCallback((w) => {
-        const rows = sessionsForWorld(savedSessions, w?.id);
-        const sid = String(rows[0]?.session_id || '').trim();
-        if (sid) loadSession(sid);
-    }, [savedSessions, loadSession]);
 
     const openPersonaDeploy = (p) => {
         bumpMru(LS_MRU_PERSONAS, `${p.world_id}::${p.char_key}`);
@@ -860,91 +844,42 @@ export default function HomeScreen({
                                     const loreCount = w.lore_entry_count ?? 0;
                                     const prefs = loadDeployPrefs(w.id);
                                     const lastPlayer = deployPlayerLabel(catalog, w.id, prefs);
-                                    const worldSessions = sessionsForWorld(savedSessions, w.id);
-                                    const hasContinue = worldSessions.length > 0;
                                     return (
-                                        <div key={w.id} className="et-home-world-card-slot">
-                                            <HomeCardButton
-                                                type="button"
-                                                className={`et-home-card et-home-card--world${w.featured ? ' et-home-card--featured' : ''}`}
-                                                onClick={() => quickPlayWorld(w)}
-                                            >
-                                                <div className="et-home-card__body">
-                                                    {cover ? (
-                                                        <div className="et-home-card__img" style={{ backgroundImage: `url(${cover})` }} />
-                                                    ) : (
-                                                        <div className="et-home-card__monogram">{monogram}</div>
-                                                    )}
-                                                    {w.featured ? (
-                                                        <span className="et-home-card__badge">Try demo</span>
-                                                    ) : null}
-                                                </div>
-                                                <div className="et-home-card__info">
-                                                    <span className="et-home-card__title">{w.display_name}</span>
-                                                    <span className="et-home-card__meta">
-                                                        {worldCardCharacterLabel(w.entity_count)}
-                                                    </span>
-                                                    {lastPlayer ? (
-                                                        <span className="et-home-card__sub">
-                                                            Last as {lastPlayer}
-                                                        </span>
-                                                    ) : (
-                                                        <span className="et-home-card__sub">
-                                                            {joinList([
-                                                                `${techCount} techniques`,
-                                                                `${loreCount} lore entries`,
-                                                            ])}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                            </HomeCardButton>
-                                            <div className="et-home-world-card-actions">
-                                                {hasContinue ? (
-                                                    <GhostButton
-                                                        type="button"
-                                                        className="et-home-world-play"
-                                                        onClick={() => continueWorldSession(w)}
-                                                        title={`Continue ${w.display_name}`}
-                                                    >
-                                                        Continue
-                                                    </GhostButton>
-                                                ) : null}
-                                                <GhostButton
-                                                    type="button"
-                                                    className="et-home-world-play"
-                                                    onClick={() => quickPlayWorld(w)}
-                                                >
-                                                    Play
-                                                </GhostButton>
-                                                <GhostButton
-                                                    type="button"
-                                                    className="et-home-world-customize"
-                                                    onClick={() => openWorldDeploy(w)}
-                                                >
-                                                    Customize
-                                                </GhostButton>
-                                                {typeof onStudioOpenPersonaInstance === 'function' ? (
-                                                    <GhostButton
-                                                        type="button"
-                                                        className="et-home-world-import"
-                                                        onClick={() => setCharSetupWorld(w)}
-                                                        title={`Set up your character in ${w.display_name || w.id}`}
-                                                    >
-                                                        Set up character
-                                                    </GhostButton>
-                                                ) : null}
-                                                {typeof onStudioImportCharacter === 'function' ? (
-                                                    <GhostButton
-                                                        type="button"
-                                                        className="et-home-world-import"
-                                                        onClick={() => onStudioImportCharacter(String(w.id).toLowerCase())}
-                                                        title={`Import character into ${w.display_name || w.id}`}
-                                                    >
-                                                        Import character
-                                                    </GhostButton>
+                                        <HomeCardButton
+                                            key={w.id}
+                                            type="button"
+                                            className={`et-home-card et-home-card--world${w.featured ? ' et-home-card--featured' : ''}`}
+                                            onClick={() => openWorldDeploy(w)}
+                                        >
+                                            <div className="et-home-card__body">
+                                                {cover ? (
+                                                    <div className="et-home-card__img" style={{ backgroundImage: `url(${cover})` }} />
+                                                ) : (
+                                                    <div className="et-home-card__monogram">{monogram}</div>
+                                                )}
+                                                {w.featured ? (
+                                                    <span className="et-home-card__badge">Try demo</span>
                                                 ) : null}
                                             </div>
-                                        </div>
+                                            <div className="et-home-card__info">
+                                                <span className="et-home-card__title">{w.display_name}</span>
+                                                <span className="et-home-card__meta">
+                                                    {worldCardCharacterLabel(w.entity_count)}
+                                                </span>
+                                                {lastPlayer ? (
+                                                    <span className="et-home-card__sub">
+                                                        Last as {lastPlayer}
+                                                    </span>
+                                                ) : (
+                                                    <span className="et-home-card__sub">
+                                                        {joinList([
+                                                            `${techCount} techniques`,
+                                                            `${loreCount} lore entries`,
+                                                        ])}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </HomeCardButton>
                                     );
                                 })
                             ) : (
@@ -1066,7 +1001,9 @@ export default function HomeScreen({
                             </GhostButton>
                         </div>
                         <section className="et-home-deploy-section">
-                            <p className="et-home-deploy-hint">Pick a persona to configure world mechanics before you play.</p>
+                            <p className="et-home-deploy-hint">
+                                Pick a persona to configure world mechanics in Studio before you play.
+                            </p>
                             {(catalog.library_personas || []).length ? (
                                 <div className="et-home-deploy-npc-list">
                                     {(catalog.library_personas || []).map((p) => (
@@ -1140,3 +1077,5 @@ export default function HomeScreen({
         </div>
     );
 }
+
+export default memo(HomeScreen);

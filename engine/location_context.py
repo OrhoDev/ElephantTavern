@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from engine.memory_store import get_active_attributes_bulk, get_entity_ids_by_names
+from engine.memory_store import get_entity_ids_by_names, resolve_entity_attributes_for_context
 
 
 def location_from_attrs(attrs: Optional[Dict[str, Any]]) -> Optional[str]:
@@ -42,7 +42,7 @@ def collect_scene_character_locations(
     return out
 
 
-def build_roster_location_map(state) -> Dict[str, str]:
+def build_roster_location_map(state, context: Optional[dict] = None) -> Dict[str, str]:
     """
     Map character name (display + lower) -> location.current for the full world roster.
     Used by Lane R when an off-scene character is mentioned.
@@ -59,7 +59,11 @@ def build_roster_location_map(state) -> Dict[str, str]:
         return {}
 
     name_to_eid = get_entity_ids_by_names(names)
-    bulk = get_active_attributes_bulk(list(name_to_eid.values())) if name_to_eid else {}
+    bulk = (
+        resolve_entity_attributes_for_context(list(name_to_eid.values()), context)
+        if name_to_eid
+        else {}
+    )
     out: Dict[str, str] = {}
     for name, eid in name_to_eid.items():
         loc = location_from_attrs(bulk.get(eid))

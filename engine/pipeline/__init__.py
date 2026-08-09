@@ -1,4 +1,4 @@
-﻿import json
+import json
 import re
 import asyncio
 import logging
@@ -88,7 +88,14 @@ def _extract_narration_from_response(response: str) -> tuple[str, dict]:
     if narration_open:
         parse_diag = {"partial": True, "reason": "missing_closing_narration_tag"}
         return narration_open.group(1).strip(), parse_diag
-    if re.search(r"rate\s*limit", cleaned, re.I) or cleaned.startswith("ERROR:") or cleaned.startswith("API Error"):
+    if (
+        re.search(r"rate\s*limit", cleaned, re.I)
+        or cleaned.startswith("ERROR:")
+        or cleaned.startswith("API Error")
+        or cleaned.startswith("[All providers failed")
+        or cleaned.startswith("[Stream Error:")
+        or cleaned.startswith("[Routing error:")
+    ):
         parse_diag = {"error": "provider_error", "raw": cleaned[:500]}
         return cleaned, parse_diag
     prose = _strip_auxiliary_narrator_tags(cleaned)
@@ -99,6 +106,7 @@ def _extract_narration_from_response(response: str) -> tuple[str, dict]:
     return "(No narration block returned.)", parse_diag
 
 from engine.chat import (clean_json_output, extract_json_object, _extract_tag_block,
+                         _extract_section_after,
                         is_combat_move, is_technique_allowed, calculate_tech_cost,
                         _build_referee_world_context, _parse_quoted_target_payload,
                         get_engine, handle_command, normalize_sys_command)
@@ -185,6 +193,10 @@ def _should_skip_referee(
     tc: "TurnContextState",
     hard_rules_block: str,
 ) -> tuple[bool, str]:
+    from engine.continuation import is_continuation_turn
+
+    if is_continuation_turn(tc.context):
+        return True, "continuation_turn"
     te = tc.context.get("token_economy") or {}
     systems = tc.context.get("systems") or {}
     if systems.get("rules_validation") is False:
@@ -209,7 +221,11 @@ def _should_skip_intent(tc: "TurnContextState") -> tuple[bool, str]:
     - Social mode: always skip (narrator owns dialogue)
     - Combat mode: run only when 2+ active NPCs need coordination
     """
+    from engine.continuation import is_continuation_turn
     from engine.context import is_session_player
+
+    if is_continuation_turn(tc.context):
+        return True, "continuation_turn"
 
     systems = tc.context.get("systems") or {}
     if systems.get("npc_intent") is False:
@@ -263,6 +279,8 @@ class TurnContextState:
     status: str = "ACTIVE"
     response: str = ""
     pending_ghost_commands: List[str] = field(default_factory=list)
+    narration_document: Optional[Dict[str, Any]] = None
+    narration_segments: List[Dict[str, Any]] = field(default_factory=list)
 
     #: When set, Referee blocked the turn on a HARD RULE - no narration/decision advances.
     rule_violation: Optional[Dict[str, Any]] = field(default=None)
@@ -370,9 +388,147 @@ class TurnPipeline:
         await self.stream_events.put({"type": event_type, **payload})
 
     async def _narrator_llm_call(self, prompt: str, system: str, nar_kw: dict) -> tuple[str, str]:
-        """Call narrator task; stream token deltas when stream_events queue is attached."""
+        """Call narrator task; stream narration/dialogue events or token deltas when streaming."""
         tc = self.tc
-        if self.stream_events is not None:
+        active_roster = tc.context.get("characters") or []
+        use_structured = bool(nar_kw.get("json_schema"))
+
+        if self.stream_events is not None and use_structured:
+            from engine.narration_panels.dispatch import on_stream_event, segment_to_panel
+            from engine.narration_panels.narration_stream import (
+                DialogueFilledEvent,
+                MarkerEvent,
+                NarrationTextEvent,
+            )
+            from engine.llm_router.structured_output import (
+                document_to_legacy_text as legacy_from_doc,
+                stream_structured_narration,
+            )
+
+            await self._emit_stream_event(
+                "meta",
+                turn=int(tc.context.get("turn_count", 0)) + 1,
+                user_input=tc.user_input,
+            )
+
+            stream_panels: list[dict] = []
+
+            async def _on_event(event) -> None:
+                on_stream_event(event, panels=stream_panels)
+                if isinstance(event, NarrationTextEvent):
+                    text = str(event.text or "")
+                    if not text:
+                        return
+                    if stream_panels and stream_panels[-1].get("type") == "narration":
+                        await self._emit_stream_event(
+                            "narration_delta",
+                            text=text,
+                            panel=stream_panels[-1],
+                        )
+                    else:
+                        panel = {"type": "narration", "text": text}
+                        stream_panels.append(panel)
+                        await self._emit_stream_event("narration_delta", text=text, panel=panel)
+                elif isinstance(event, MarkerEvent):
+                    panel = segment_to_panel(
+                        {
+                            "type": "dialogue",
+                            "speaker": event.speaker_hint,
+                            "text": "",
+                            "id": event.id,
+                            "placeholder": True,
+                        }
+                    )
+                    stream_panels.append(panel)
+                    await self._emit_stream_event(
+                        "marker",
+                        id=event.id,
+                        speaker_hint=event.speaker_hint,
+                        panel=panel,
+                    )
+                elif isinstance(event, DialogueFilledEvent):
+                    panel = None
+                    for p in stream_panels:
+                        if p.get("id") == event.id and p.get("type") == "dialogue":
+                            p["speaker"] = event.speaker
+                            p["text"] = event.text
+                            p.pop("placeholder", None)
+                            panel = p
+                            break
+                    if panel is None:
+                        panel = segment_to_panel(
+                            {
+                                "type": "dialogue",
+                                "speaker": event.speaker,
+                                "text": event.text,
+                                "id": event.id,
+                            }
+                        )
+                        stream_panels.append(panel)
+                    await self._emit_stream_event(
+                        "dialogue_fill",
+                        id=event.id,
+                        speaker=event.speaker,
+                        text=event.text,
+                        panel=panel,
+                    )
+
+            doc, raw = await stream_structured_narration(
+                task="narrator",
+                prompt=prompt,
+                system=system,
+                active_roster=active_roster,
+                on_event=_on_event,
+                routing_config=tc.routing_config,
+                diagnostics=tc.diagnostics,
+                **nar_kw,
+            )
+
+            from engine.llm_router import (
+                estimate_prompt_tokens,
+                estimate_token_count,
+                get_last_llm_route,
+            )
+            from engine.narration_panels.repair import extract_narration_text_fallback
+            from engine.narration_panels.splice import splice_narration_and_dialogue
+
+            p_tok = estimate_prompt_tokens(prompt, system, nar_kw.get("few_shot"))
+            c_tok = max(1, estimate_token_count(raw))
+            tc.turn_p_tokens += p_tok
+            tc.turn_c_tokens += c_tok
+            try:
+                route = get_last_llm_route() or {}
+                llm_debug.record_llm_response(
+                    "narrator",
+                    raw,
+                    p_tok,
+                    c_tok,
+                    provider=route.get("provider", ""),
+                    model=route.get("model", ""),
+                )
+            except Exception:
+                pass
+
+            if doc:
+                tc.narration_document = dict(doc)
+                tc.narration_segments = splice_narration_and_dialogue(
+                    doc["narration"], doc.get("dialogue") or []
+                )
+                legacy = legacy_from_doc(doc)
+                tc.diagnostics["narration_structured"] = {
+                    "mode": "structured",
+                    "dialogue_count": len(doc.get("dialogue") or []),
+                }
+                return legacy or raw, ""
+
+            legacy = extract_narration_text_fallback(raw)
+            tc.diagnostics["narration_structured"] = {
+                "mode": "repair_fallback",
+                "dialogue_count": 0,
+            }
+            return legacy or "", ""
+
+        if self.stream_events is not None and not use_structured:
             await self._emit_stream_event(
                 "meta",
                 turn=int(tc.context.get("turn_count", 0)) + 1,
@@ -385,6 +541,7 @@ class TurnPipeline:
                 prompt,
                 system=system,
                 routing_config=tc.routing_config,
+                diagnostics=tc.diagnostics,
                 **nar_kw,
             ):
                 text = str(piece or "")
@@ -433,6 +590,16 @@ class TurnPipeline:
         )
         tc.turn_p_tokens += p
         tc.turn_c_tokens += c
+        if use_structured:
+            from engine.llm_router.structured_output import parse_narration_response
+            from engine.narration_panels.splice import splice_narration_and_dialogue
+
+            doc = parse_narration_response(tc.response, active_roster=active_roster)
+            if doc:
+                tc.narration_document = doc
+                tc.narration_segments = splice_narration_and_dialogue(
+                    doc["narration"], doc.get("dialogue") or []
+                )
         return tc.response, tc.status
 
     async def _stage_preflight_commands(self):
@@ -580,7 +747,7 @@ class TurnPipeline:
             world_rules_str,
             tc.context["scene"],
             tc.user_tech_summary,
-            tc.context.get("user_character") or "",
+            user_character_label_for_prompt(tc.context),
             hard_rules_block,
         )
         raw_verdict, v_p, v_c, _ = await llm_ask(
@@ -717,9 +884,10 @@ class TurnPipeline:
         _mem_sid = (tc.context.get("memory_session_id") or "").strip()
         mem_isolated = bool(tc.context.get("memory_isolated"))
         turn_num = tc.context.get("turn_count", 0)
+        defer_db_push = bool(self.defer_analyst) and not mem_isolated
         for char in tc.context["characters"]:
             sync_incapacitation_from_hp(char)
-            if push_state_to_db and not mem_isolated:
+            if push_state_to_db and not mem_isolated and not defer_db_push:
                 await asyncio.to_thread(
                     push_state_to_db,
                     char,
@@ -761,6 +929,9 @@ class TurnPipeline:
                 kw["model"] = model_s
             if api_key_ov:
                 kw["api_key"] = api_key_ov
+            from engine.llm_router.structured_output import narrator_structured_kwargs
+
+            kw.update(narrator_structured_kwargs(tc.context.get("characters") or []))
             return kw
 
         if "INVALID" in tc.verdict.upper():
@@ -784,10 +955,14 @@ class TurnPipeline:
             tc.narration_prompt = failure_prompt
         else:
             few_shot = None
-            if not te.get("skip_narration_few_shot"):
+            force_few_shot = bool(tc.context.get("_force_narration_few_shot"))
+            if force_few_shot or not te.get("skip_narration_few_shot"):
                 few_shot = tc.state.examples.get(tc.tier)
                 if not few_shot and tc.tier == "tier3":
                     few_shot = tc.state.examples.get("downtime")
+                if force_few_shot and not few_shot:
+                    few_shot = tc.state.examples.get("social") or tc.state.examples.get("downtime")
+            tc.diagnostics["narration_repetition_reprime"] = force_few_shot
             t_prompt = time.monotonic()
             tc.narration_prompt = await asyncio.to_thread(
                 build_prompt,
@@ -804,7 +979,19 @@ class TurnPipeline:
 
             nar_temp = float(tc.sampling.get("narration_temperature") if tc.sampling and tc.sampling.get("narration_temperature") is not None else inf.get("narration_temperature", 0.35))
             nar_kw = _nar_router_kw(nar_temp)
-            if few_shot is not None:
+            use_few_shot = force_few_shot or not te.get("skip_narration_few_shot")
+            if use_few_shot and nar_kw.get("json_schema"):
+                from engine.llm_router.structured_output import narration_few_shot_from_world_entry
+
+                converted = narration_few_shot_from_world_entry(
+                    few_shot,
+                    tier=tc.tier,
+                    roster=tc.context.get("characters") or [],
+                    allow_generic_fallback=force_few_shot,
+                )
+                if converted:
+                    nar_kw["few_shot"] = converted
+            elif use_few_shot and few_shot is not None:
                 nar_kw["few_shot"] = few_shot
             t_llm = time.monotonic()
             tc.response, tc.status = await self._narrator_llm_call(
@@ -826,7 +1013,7 @@ class TurnPipeline:
             "world_context": _extract_tag_block(np, "world_context"),
             "logic_constraints": _extract_tag_block(np, "logic_constraints"),
             "session_snapshot": _extract_tag_block(np, "session_snapshot"),
-            "current_state": _extract_tag_block(np, "session_snapshot") or _extract_tag_block(np, "current_state"),
+            "dynamic_entity_state": _extract_section_after(np, "[2] DYNAMIC ENTITY STATE"),
             "active_entities": _extract_tag_block(np, "active_entities"),
             "referenced_entities": _extract_tag_block(np, "referenced_entities"),
             "player_feedback": _extract_tag_block(np, "player_feedback"),
@@ -860,8 +1047,43 @@ class TurnPipeline:
                 pass
 
         tc.final_output, narration_parse = _extract_narration_from_response(tc.response)
+        if tc.narration_document:
+            from engine.narration_panels.formatters import format_narration_document_as_legacy_text
+
+            tc.final_output = format_narration_document_as_legacy_text(tc.narration_document)
+            narration_parse = {
+                "mode": "structured_spliced",
+                "dialogue_count": len(tc.narration_document.get("dialogue") or []),
+            }
         if narration_parse:
             tc.diagnostics["narration_parse"] = narration_parse
+
+        # Hard-fail empty / provider-failed narration so we never commit a fake turn
+        # or run the analyst on placeholder text.
+        raw_response = str(tc.response or "").strip()
+        fail_reason = None
+        if isinstance(narration_parse, dict) and narration_parse.get("error") in (
+            "empty_narration",
+            "provider_error",
+        ):
+            fail_reason = str(narration_parse.get("error"))
+        elif not str(tc.final_output or "").strip() or str(tc.final_output).strip() == "(No narration block returned.)":
+            fail_reason = "empty_narration"
+        if fail_reason:
+            if fail_reason == "provider_error":
+                detail = str((narration_parse or {}).get("raw") or raw_response or "")[:240]
+                msg = detail if detail else (
+                    "Narrator provider error. Try Regenerate, or check Models & API keys."
+                )
+            else:
+                msg = (
+                    "Narrator returned empty output. Try Regenerate, or check Models & API keys."
+                )
+            tc.diagnostics["narration_failed"] = {"reason": fail_reason}
+            tc.result = {"error": msg, "diagnostics": tc.diagnostics}
+            tc.early_exit = True
+            return
+
         scene_update_match = re.search(
             r"<\s*scene_update\b[^>]*>(.*?)</\s*scene_update\s*>",
             tc.response,
@@ -922,11 +1144,32 @@ class TurnPipeline:
         tc.diagnostics["truth_checks"] = truth
 
         player_label = user_character_label_for_prompt(tc.context)
-        tc.panels = [{"type": "user_action", "text": f"{player_label}: {tc.user_input}"}]
+        from engine.continuation import is_continuation_turn
 
-        from engine.narration_panels import narration_to_panels
+        if is_continuation_turn(tc.context):
+            tc.panels = []
+        else:
+            tc.panels = [{"type": "user_action", "text": f"{player_label}: {tc.user_input}"}]
 
-        for panel in narration_to_panels(tc.final_output, player_name=player_label):
+        from engine.narration_panels import narration_to_panels, segments_to_panels
+
+        if tc.narration_segments:
+            beat_panels = segments_to_panels(tc.narration_segments)
+        elif tc.narration_document:
+            beat_panels = narration_to_panels(
+                "",
+                player_name=player_label,
+                characters=tc.context.get("characters") or [],
+                narration_document=tc.narration_document,
+            )
+        else:
+            beat_panels = narration_to_panels(
+                tc.final_output,
+                player_name=player_label,
+                characters=tc.context.get("characters") or [],
+            )
+
+        for panel in beat_panels:
             tc.panels.append(panel)
 
         for evt in tc.turn_events:
@@ -938,7 +1181,19 @@ class TurnPipeline:
             tc.panels.append({"type": "system", "text": "⚠ GROUNDING CHECK: " + " | ".join(bits)})
 
         _update_seen_techniques(tc.user_input, tc.context)
-        set_pending_turn(tc.context, tc.user_input, tc.final_output)
+
+        from engine.witness_utils import witnesses_from_context
+
+        turn_witnesses = witnesses_from_context(tc.context)
+        tc.context["_turn_witnesses"] = turn_witnesses
+        set_pending_turn(
+            tc.context,
+            "" if is_continuation_turn(tc.context) else tc.user_input,
+            tc.final_output,
+            turn_number=tc.context.get("turn_count", 0),
+            witnesses=turn_witnesses,
+        )
+        tc.diagnostics["continuation_turn"] = bool(is_continuation_turn(tc.context))
 
         event_log = tc.context.setdefault("event_log", [])
         turn_num = tc.context["turn_count"]
@@ -961,11 +1216,6 @@ class TurnPipeline:
                 event_log.append({"turn": turn_num, "type": "truth_violation", "detail": f"{v.get('type', 'check')} — {v.get('character', '?')}: {v.get('match', '')}", "timestamp": ts})
 
         tc.context["event_log"] = event_log[-500:]
-
-        from engine.witness_utils import witnesses_from_context
-
-        turn_witnesses = witnesses_from_context(tc.context)
-        tc.context["_turn_witnesses"] = turn_witnesses
 
         _mem_sid = (tc.context.get("memory_session_id") or "").strip()
         mem_isolated = bool(tc.context.get("memory_isolated"))
@@ -1011,9 +1261,15 @@ class TurnPipeline:
             }
             tc.diagnostics["agenda_tick"] = []
             intent_block = (tc.npc_decisions or "").strip()
-            defer_msg = f"User: {tc.user_input}\nNarrator: {tc.final_output}"
-            if intent_block:
-                defer_msg = f"User: {tc.user_input}\nIntent: {intent_block}\nNarrator: {tc.final_output}"
+            player_label = user_character_label_for_prompt(tc.context)
+            from engine.message_format import format_analyst_turn_message
+
+            defer_msg = format_analyst_turn_message(
+                player_label,
+                tc.user_input,
+                tc.final_output,
+                intent_plan=intent_block,
+            )
             tc.diagnostics["_deferred_analyst_payload"] = {
                 "memory_session_id": _mem_sid,
                 "run_sandbox_only": bool(run_sandbox_only_analyst),
@@ -1022,23 +1278,26 @@ class TurnPipeline:
                 "turn": int(tc.context.get("turn_count") or 0),
                 "message": defer_msg,
                 "intent_plan": intent_block,
+                "pending_ghost_commands": list(tc.pending_ghost_commands or []),
             }
-            ghost_applied: List[str] = []
-            for cmd in tc.pending_ghost_commands or []:
-                handle_command(cmd, tc.context, tc.turn_events)
-                ghost_applied.append(cmd)
             tc.diagnostics["vitals_applied"] = {}
-            tc.diagnostics["ghost_fallback_applied"] = ghost_applied
+            tc.diagnostics["ghost_fallback_applied"] = []
         elif analyst_runnable:
             intent_block = (tc.npc_decisions or "").strip()
-            combined_message = f"User: {tc.user_input}\nNarrator: {tc.final_output}"
-            if intent_block:
-                combined_message = f"User: {tc.user_input}\nIntent: {intent_block}\nNarrator: {tc.final_output}"
+            player_label = user_character_label_for_prompt(tc.context)
+            from engine.message_format import format_analyst_turn_message
+
+            combined_message = format_analyst_turn_message(
+                player_label,
+                tc.user_input,
+                tc.final_output,
+                intent_plan=intent_block,
+            )
             from engine.llm_router import ask_sync as _llm_ask_sync
             _routing_cfg = tc.routing_config
             _routed_ask_fn = make_analyst_ask_fns(_routing_cfg)
             _classifier_ask_fn = make_classifier_ask_fns(_routing_cfg)
-            vitals_applied: Dict[str, set] = {}
+            analyst_out: Dict[str, Any] = {}
             try:
                 analyst_out = execute_analyst_pipeline(
                     combined_message,
@@ -1051,9 +1310,6 @@ class TurnPipeline:
                 )
                 tc.diagnostics["analyst_pipeline"] = analyst_out
                 apply_classification_to_diagnostics(tc.diagnostics, analyst_out)
-                raw_applied = analyst_out.get("vitals_applied") or {}
-                for ent, kinds in raw_applied.items():
-                    vitals_applied[str(ent).strip().lower()] = set(kinds)
                 if is_character_dm:
                     try:
                         from engine.dm_sandbox import maybe_promote_sandbox_lore
@@ -1066,15 +1322,18 @@ class TurnPipeline:
             except Exception as e:
                 tc.diagnostics["analyst_pipeline"] = {"error": str(e)}
 
-            from engine.vitals_apply import should_skip_ghost_command
+            from engine.ese_apply import apply_ghost_commands_after_analyst
 
-            ghost_applied: List[str] = []
-            for cmd in tc.pending_ghost_commands or []:
-                if should_skip_ghost_command(cmd, vitals_applied):
-                    continue
-                handle_command(cmd, tc.context, tc.turn_events)
-                ghost_applied.append(cmd)
-            tc.diagnostics["vitals_applied"] = {k: sorted(v) for k, v in vitals_applied.items()}
+            vitals_map: Dict[str, set] = {}
+            for ent, kinds in (analyst_out.get("vitals_applied") or {}).items():
+                vitals_map[str(ent).strip().lower()] = set(kinds)
+            ghost_applied, vitals_map = apply_ghost_commands_after_analyst(
+                tc.pending_ghost_commands or [],
+                tc.context,
+                vitals_map,
+                turn_events=tc.turn_events,
+            )
+            tc.diagnostics["vitals_applied"] = {k: sorted(v) for k, v in vitals_map.items()}
             tc.diagnostics["ghost_fallback_applied"] = ghost_applied
 
             if tick_agendas and not run_sandbox_only_analyst:
@@ -1091,33 +1350,6 @@ class TurnPipeline:
                 ghost_applied.append(cmd)
             tc.diagnostics["vitals_applied"] = {}
             tc.diagnostics["ghost_fallback_applied"] = ghost_applied
-
-        # --- Episodic log ---
-        if _mem_sid and not mem_isolated and memory_enabled:
-            _turn_content = f"User: {tc.user_input}\nNarrator: {tc.final_output}"
-            from engine.memory_store import resolve_memory_event_id
-
-            _mem_sid_int = resolve_memory_event_id(tc.context)
-            if _mem_sid_int:
-                try:
-                    _event_id = log_event(
-                        _mem_sid_int,
-                        tc.context.get("turn_count", 0),
-                        "turn",
-                        _turn_content,
-                        witnesses=turn_witnesses,
-                    )
-                    if _event_id:
-                        import threading as _threading
-                        from engine.memory_retrieval import _embed_and_store_event
-                        _sm_cfg = getattr(tc.context.get("state_manager"), "config", None)
-                        _threading.Thread(
-                            target=_embed_and_store_event,
-                            args=(_event_id, _turn_content, _sm_cfg),
-                            daemon=True,
-                        ).start()
-                except Exception:
-                    pass
 
         for char in tc.context["characters"]:
             cds = char["state"].get("cooldowns", {})
@@ -1186,6 +1418,15 @@ class TurnPipeline:
             if self.tc.early_exit:
                 self.tc.diagnostics["stage_timing_ms"] = stage_timing_ms
                 return self.tc.result
+
+            from engine.turn_history import ingest_player_turn
+            from engine.continuation import is_continuation_turn
+
+            if (
+                not str(self.tc.user_input or "").startswith("/")
+                and not is_continuation_turn(self.tc.context)
+            ):
+                self.tc.diagnostics["player_turn_ingest"] = ingest_player_turn(self.tc.user_input)
 
             fast_path, fast_reason = _is_fast_path_eligible(self.tc.user_input)
             self.tc.diagnostics["fast_path"] = {"eligible": fast_path, "reason": fast_reason}
@@ -1257,6 +1498,9 @@ class TurnPipeline:
                 },
             }
         finally:
+            from engine.continuation import end_continuation_turn
+
+            end_continuation_turn(self.tc.context)
             log = llm_debug.end_turn_log()
             if log:
                 self.tc.diagnostics["llm_raw_responses"] = log

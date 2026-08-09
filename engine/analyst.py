@@ -9,18 +9,14 @@ from engine.analyst_attributes import (
     is_location_value_sane,
     requires_validator_llm,
 )
-from engine.vitals_apply import apply_vitals_delta
+from engine.ese_apply import apply_ese_ops
 from engine.memory_store import (
-    bulk_set_attributes,
-    bulk_set_relations,
-    get_active_attributes_bulk,
     create_entity,
     get_entity_id_by_name,
     get_active_attributes,
-    set_attribute,
     log_event,
-    set_relation,
     get_active_relations,
+    resolve_entity_attributes_for_context,
 )
 
 def _clean_json(text: str) -> str:
@@ -85,6 +81,13 @@ _TYPE_ALIASES = {
     "combat_state": "combat_state",
     "combat state": "combat_state",
     "session_flag": "combat_state",
+    "spawn_entity": "spawn_entity",
+    "spawn entity": "spawn_entity",
+    "spawn": "spawn_entity",
+    "despawn_entity": "despawn_entity",
+    "despawn entity": "despawn_entity",
+    "despawn": "despawn_entity",
+    "remove_entity": "despawn_entity",
 }
 
 
@@ -100,6 +103,12 @@ def _infer_change_type(item: dict) -> Optional[str]:
         return "vitals_delta"
     if item.get("combat_active") is not None:
         return "combat_state"
+    if str(item.get("type") or "").strip().lower() in {"spawn_entity", "despawn_entity"}:
+        return str(item.get("type") or "").strip().lower()
+    if item.get("entity_id") and not item.get("attribute") and not item.get("impact_severity"):
+        raw = str(item.get("type") or "").strip().lower()
+        if raw in {"spawn_entity", "despawn_entity"}:
+            return raw
     if item.get("entity") or item.get("entity_name") or item.get("attribute") or item.get("key"):
         return "attribute"
     return None
@@ -174,6 +183,13 @@ def _normalize_change_item(item: Any) -> Optional[dict]:
             norm["combat_active"] = raw_active.strip().lower() in {"true", "1", "yes", "active", "combat"}
         else:
             norm["combat_active"] = bool(raw_active)
+    elif canonical in {"spawn_entity", "despawn_entity"}:
+        norm["entity_id"] = (
+            norm.get("entity_id")
+            or norm.get("entity")
+            or norm.get("entity_name")
+            or norm.get("name")
+        )
 
     if norm.get("confidence") is None:
         norm["confidence"] = 1.0
@@ -235,6 +251,20 @@ class CombatStateChange(BaseModel):
     confidence: float
 
 
+class SpawnEntityChange(BaseModel):
+    type: Literal['spawn_entity']
+    entity_id: str
+    confidence: float
+    evidence: Optional[str] = None
+
+
+class DespawnEntityChange(BaseModel):
+    type: Literal['despawn_entity']
+    entity_id: str
+    confidence: float
+    evidence: Optional[str] = None
+
+
 ExtractionChange = Union[
     AttributeChange,
     RelationChange,
@@ -242,6 +272,8 @@ ExtractionChange = Union[
     LoreInvalidateChange,
     VitalsDeltaChange,
     CombatStateChange,
+    SpawnEntityChange,
+    DespawnEntityChange,
 ]
 
 class AnalystExtraction(BaseModel):
@@ -260,6 +292,10 @@ def _validate_change_item(norm: dict) -> Optional[ExtractionChange]:
             return VitalsDeltaChange.model_validate(norm)
         if norm.get("type") == "combat_state":
             return CombatStateChange.model_validate(norm)
+        if norm.get("type") == "spawn_entity":
+            return SpawnEntityChange.model_validate(norm)
+        if norm.get("type") == "despawn_entity":
+            return DespawnEntityChange.model_validate(norm)
         if norm.get("type") == "lore_invalidate":
             return LoreInvalidateChange.model_validate(norm)
     except ValidationError:
@@ -290,6 +326,10 @@ def parse_analyst_extraction(response: str) -> List[Dict[str, Any]]:
         if norm.get("type") == "attribute" and _contains_placeholder_entity(norm.get("entity")):
             continue
         if norm.get("type") == "vitals_delta" and _contains_placeholder_entity(norm.get("entity")):
+            continue
+        if norm.get("type") in {"spawn_entity", "despawn_entity"} and _contains_placeholder_entity(
+            norm.get("entity_id")
+        ):
             continue
         if norm.get("type") == "milestone" and _milestone_uses_template_names(str(norm.get("content") or "")):
             continue
@@ -366,16 +406,48 @@ Return JSON: {{"state_relevant": bool, "confidence": float, "categories": ["list
     except json.JSONDecodeError:
         return {"state_relevant": True, "confidence": 0.5, "categories": []}  # Fallback
 
-def _skip_validator_llm(ext: Dict[str, Any], dm_firewall: Optional[set]) -> bool:
+def _skip_validator_llm(ext: Dict[str, Any], dm_firewall: Optional[set], *, social_mode: bool = False) -> bool:
     """Skip per-extraction validator LLM when prose-first DM or already confident."""
     if dm_firewall is not None:
         return True
+    if _physical_validator_bypass(ext):
+        return True
     if requires_validator_llm(ext):
         return False
+    threshold = 0.75 if social_mode else 0.88
     try:
-        return float(ext.get("confidence", 0)) >= 0.88
+        return float(ext.get("confidence", 0)) >= threshold
     except (TypeError, ValueError):
         return False
+
+
+def _physical_validator_bypass(ext: Dict[str, Any]) -> bool:
+    """
+    Physical transitions from the extractor bypass the 8B validator.
+    Trust vitals, location.current, and inventory.* commits directly.
+    """
+    change_type = str(ext.get("type") or "").strip().lower()
+    attribute_name = str(ext.get("attribute") or "").strip()
+    if change_type == "vitals_delta":
+        return True
+    if change_type in {"spawn_entity", "despawn_entity"}:
+        return True
+    if change_type == "attribute":
+        if attribute_name == "location.current":
+            return True
+        if attribute_name.startswith("inventory."):
+            return True
+    return False
+
+
+def _apply_physical_validator_bypass(ext: Dict[str, Any]) -> None:
+    """Mark a physical extraction as validator-clean with extractor-trusted confidence."""
+    try:
+        ext["confidence"] = max(float(ext.get("confidence", 0.9) or 0), 0.9)
+    except (TypeError, ValueError):
+        ext["confidence"] = 0.9
+    ext["validation_bypass"] = "physical"
+    ext["validation_status"] = "clean"
 
 
 def run_extractor(
@@ -387,6 +459,7 @@ def run_extractor(
     witnesses: Optional[List[str]] = None,
     intent_plan: str = "",
     extraction_mode: str = "combat",
+    world_roster: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
     system = (
         "You are a state extraction analyst. Return ONLY a valid JSON object matching the requested schema.\n"
@@ -408,9 +481,25 @@ def run_extractor(
     roster_line = ""
     if roster:
         roster_line = (
-            f"\nSCENE ROSTER (only these entities may appear in extractions): {', '.join(roster)}.\n"
+            f"\nSCENE ROSTER (in-scene — attribute, vitals, relation changes): {', '.join(roster)}.\n"
             "Do NOT copy names from this prompt template. Do NOT invent characters not in the message.\n"
         )
+
+    world_line = ""
+    if world_roster:
+        world_line = (
+            f"\nWORLD ROSTER (spawnable off-screen characters): {', '.join(world_roster)}.\n"
+            "Use spawn_entity ONLY for world-roster IDs when prose shows physical arrival into the scene.\n"
+            "Use despawn_entity when a character physically leaves the scene (exits, walks away, dismissed).\n"
+            "spawn_entity / despawn_entity may reference world-roster IDs NOT in the scene roster.\n"
+        )
+
+    roster_spawn_section = """SCENE ROSTER OPS (max 3 spawn + 3 despawn per turn):
+- "spawn_entity" — entity_id from WORLD ROSTER when narration shows someone entering/joining the scene this turn.
+  Do NOT spawn for: memories, rumors, distant mentions, phone calls, or characters only seen far away.
+- "despawn_entity" — entity_id when someone physically leaves the active scene (not death — use vitals_delta for KO).
+  evidence: short quote from narrator prose (optional but preferred).
+"""
 
     witness_line = ""
     if witnesses:
@@ -460,6 +549,8 @@ Otherwise omit vitals_delta entirely.
   ]"""
 
     type_literals = (
+        "- \"spawn_entity\" — add world character to active scene (see SCENE ROSTER OPS)\n"
+        "- \"despawn_entity\" — remove character from active scene (see SCENE ROSTER OPS)\n"
         "- \"combat_state\" — session combat flag (see below)\n"
         "- \"attribute\" - only allowlisted entity fields (see below)\n"
         "- \"relation\" - relationship edges between entities present in the scene\n"
@@ -475,6 +566,7 @@ TYPE FIELD (critical): every change object MUST set "type" to exactly one of the
 {type_literals}
 
 {combat_state_section}
+{roster_spawn_section}
 {vitals_section}
 ALLOWLISTED ATTRIBUTE KEYS ONLY (max {MAX_ATTRIBUTE_CHANGES_PER_TURN} attribute changes total):
 - status.mood OR status.emotional_state - coarse mood label (e.g. "hostile", "calm", "enraged")
@@ -492,7 +584,7 @@ Your output MUST use real names from the scene roster and message — never copy
 If nothing durable changed, return {{"changes": []}}.
 
 Prefer 0-2 attribute changes on banter turns. Use relations for social shifts when appropriate.
-{roster_line}{witness_line}
+{roster_line}{world_line}{witness_line}
 Known Schema:
 {schema_info}
 {intent_block}
@@ -665,8 +757,30 @@ def execute_analyst_pipeline(
         if sid:
             char_entities[sid] = scene
 
+    world_roster: List[str] = []
+    sm = context.get("state_manager")
+    if sm is not None:
+        scene_keys: set[str] = set()
+        for c in context.get("characters") or []:
+            if not isinstance(c, dict):
+                continue
+            cid = str(c.get("character_id") or "").strip().lower()
+            if cid:
+                scene_keys.add(cid)
+            name = str(c.get("name") or "").strip().lower()
+            if name:
+                scene_keys.add(name)
+        for key in getattr(sm, "characters", {}) or {}:
+            key_s = str(key).strip()
+            if not key_s:
+                continue
+            if key_s.lower() in scene_keys:
+                continue
+            world_roster.append(key_s)
+        world_roster.sort(key=str.lower)
+
     if char_entities:
-        bulk_attrs = get_active_attributes_bulk(list(char_entities.keys()))
+        bulk_attrs = resolve_entity_attributes_for_context(list(char_entities.keys()), context)
         for eid, name in char_entities.items():
             db_state[name] = bulk_attrs.get(eid, {})
 
@@ -678,6 +792,7 @@ def execute_analyst_pipeline(
         witnesses=turn_witnesses,
         intent_plan=intent_plan,
         extraction_mode=str(context.get("_dpr_mode") or "combat").strip().lower(),
+        world_roster=world_roster,
     )
     extractions = filter_extractions_by_witnesses(extractions, turn_witnesses)
 
@@ -704,26 +819,41 @@ def execute_analyst_pipeline(
         }
 
     from engine.context import get_active_character
+    from engine.scene_roster import (
+        is_entity_in_active_scene,
+        resolve_world_entity_key,
+    )
 
     results = []
-    attr_changes = []
-    rel_changes = []
     vitals_applied: Dict[str, set] = {}
 
+    social_mode = str(context.get("_dpr_mode") or "combat").strip().lower() == "social"
+
+    bypassed_indices: set[int] = set()
     validation_targets: List[tuple[int, Dict[str, Any]]] = []
     for idx, ext in enumerate(extractions):
         ext_type = ext.get("type", "attribute")
-        if ext_type in {"milestone", "vitals_delta", "lore_invalidate", "combat_state"}:
+        if ext_type in {"milestone", "lore_invalidate", "combat_state", "spawn_entity", "despawn_entity"}:
             continue
-        if _skip_validator_llm(ext, dm_firewall):
+        if _physical_validator_bypass(ext):
+            bypassed_indices.add(idx)
+            _apply_physical_validator_bypass(extractions[idx])
+            continue
+        if _skip_validator_llm(ext, dm_firewall, social_mode=social_mode):
             continue
         validation_targets.append((idx, ext))
 
-    validation_map = run_bulk_validator(validation_targets, db_state, validator_fn)
+    validation_map = (
+        run_bulk_validator(validation_targets, db_state, validator_fn)
+        if validation_targets
+        else {}
+    )
     default_validation = "ambiguous"
 
     def validation_status_for(idx: int, ext: Dict[str, Any]) -> str:
-        if _skip_validator_llm(ext, dm_firewall):
+        if idx in bypassed_indices or _physical_validator_bypass(ext):
+            return "clean"
+        if _skip_validator_llm(ext, dm_firewall, social_mode=social_mode):
             return "clean"
         return validation_map.get(idx, default_validation)
 
@@ -742,23 +872,96 @@ def execute_analyst_pipeline(
                 ext["flag"] = "uncertain"
                 results.append(ext)
                 return None
-            new_active = bool(ext.get("combat_active"))
-            prev_active = bool(context.get("combat_active"))
-            context["combat_active"] = new_active
             ext["committed"] = True
-            ext["previous_combat_active"] = prev_active
-            if persist_changes and session_id:
-                evidence = str(ext.get("evidence") or "").strip()
-                log_event(
-                    session_id=session_id,
-                    turn_number=turn_number,
-                    event_type="combat_state",
-                    content=f"combat_active={new_active}" + (f" — {evidence}" if evidence else ""),
-                    witnesses=turn_witnesses,
-                )
+            if not persist_changes:
+                ext["flag"] = "sandbox_only"
             results.append(ext)
             return None
-        
+
+        if ext_type == "spawn_entity":
+            entity_ref = str(ext.get("entity_id") or "").strip()
+            if not entity_ref:
+                return None
+            if confidence < 0.65:
+                ext["committed"] = False
+                ext["flag"] = "uncertain"
+                results.append(ext)
+                return None
+            world_key = resolve_world_entity_key(entity_ref, context)
+            if not world_key:
+                ext["committed"] = False
+                ext["flag"] = "entity_not_in_world"
+                results.append(ext)
+                return None
+            sm_char = context.get("state_manager")
+            display = entity_ref
+            if sm_char is not None:
+                data = sm_char.get_character(world_key)
+                if isinstance(data, dict):
+                    display = str(data.get("name") or world_key)
+            if dm_firewall is not None and _firewall_blocks(display, dm_firewall):
+                ext["committed"] = False
+                ext["flag"] = "firewalled"
+                results.append(ext)
+                return None
+            if is_entity_in_active_scene(world_key, context):
+                ext["committed"] = False
+                ext["flag"] = "already_in_scene"
+                results.append(ext)
+                return None
+            ext["entity_id"] = world_key
+            ext["committed"] = True
+            if not persist_changes:
+                ext["flag"] = "sandbox_only"
+            results.append(ext)
+            return None
+
+        if ext_type == "despawn_entity":
+            entity_ref = str(ext.get("entity_id") or "").strip()
+            if not entity_ref:
+                return None
+            if confidence < 0.65:
+                ext["committed"] = False
+                ext["flag"] = "uncertain"
+                results.append(ext)
+                return None
+            world_key = resolve_world_entity_key(entity_ref, context)
+            target_char = None
+            if world_key:
+                sm_char = context.get("state_manager")
+                if sm_char is not None:
+                    data = sm_char.get_character(world_key)
+                    if isinstance(data, dict):
+                        target_char = get_active_character(
+                            context, str(data.get("name") or world_key)
+                        )
+            if target_char is None:
+                target_char = get_active_character(context, entity_ref)
+            if target_char is None:
+                ext["committed"] = False
+                ext["flag"] = "not_in_scene"
+                results.append(ext)
+                return None
+            from engine.context import is_session_player
+
+            if is_session_player(target_char, context):
+                ext["committed"] = False
+                ext["flag"] = "protected_player"
+                results.append(ext)
+                return None
+            display = str(target_char.get("name") or entity_ref)
+            if dm_firewall is not None and _firewall_blocks(display, dm_firewall):
+                ext["committed"] = False
+                ext["flag"] = "firewalled"
+                results.append(ext)
+                return None
+            ext["entity_id"] = world_key or entity_ref
+            ext["committed"] = True
+            if not persist_changes:
+                ext["flag"] = "sandbox_only"
+            results.append(ext)
+            return None
+
         if ext_type == "milestone":
             content = ext.get("content")
             if not content: return None
@@ -768,15 +971,6 @@ def execute_analyst_pipeline(
                 results.append(ext)
                 return None
             if confidence >= 0.60:
-                if persist_changes and session_id:
-                    log_event(
-                        session_id=session_id,
-                        turn_number=turn_number,
-                        event_type="milestone",
-                        content=content,
-                        is_milestone=True,
-                        witnesses=turn_witnesses,
-                    )
                 ext["committed"] = bool(persist_changes)
                 if not persist_changes:
                     ext["flag"] = "sandbox_only"
@@ -839,8 +1033,12 @@ def execute_analyst_pipeline(
             if not subject_name or not predicate or not object_name:
                 return None
                 
-            subj_id = resolve_entity(subject_name, char_entities) or get_entity_id_by_name(subject_name)
-            obj_id = resolve_entity(object_name, char_entities) or get_entity_id_by_name(object_name)
+            # Resolve only against the active scene roster (char_entities). Do NOT fall back to a
+            # global, unscoped get_entity_id_by_name lookup here: that let a hallucinated/copied
+            # name (e.g. a fictional few-shot example name that happens to collide with a real
+            # library character) silently mutate an unrelated entity's persistent state.
+            subj_id = resolve_entity(subject_name, char_entities)
+            obj_id = resolve_entity(object_name, char_entities)
 
             if dm_firewall is not None and (
                 _firewall_blocks(subject_name, dm_firewall)
@@ -879,16 +1077,8 @@ def execute_analyst_pipeline(
                 results.append(ext)
                 return None
 
-            rel_changes.append({
-                "subject_id": subj_id,
-                "predicate": predicate,
-                "object_id": obj_id,
-                "strength": float(ext.get("strength", 0.5)),
-                "valence": ext.get("valence", "neutral"),
-                "memo": ext.get("memo", ""),
-                "source": "analyst",
-                "session_id": session_id
-            })
+            ext["_subject_id"] = subj_id
+            ext["_object_id"] = obj_id
             ext["committed"] = bool(persist_changes)
             
             tier = get_confidence_tier(confidence)
@@ -924,19 +1114,9 @@ def execute_analyst_pipeline(
                 results.append(ext)
                 return None
 
-            changed, kinds = apply_vitals_delta(
-                target_char, ext, context, turn_events=turn_events
-            )
-            if not changed:
-                ext["committed"] = False
-                ext["flag"] = "no_op"
-                results.append(ext)
-                return None
-
             ext["committed"] = True
-            ext["applied_kinds"] = sorted(kinds)
-            key = str(target_char.get("name") or entity_name).strip().lower()
-            vitals_applied.setdefault(key, set()).update(kinds)
+            if not persist_changes:
+                ext["flag"] = "sandbox_only"
             results.append(ext)
             return None
 
@@ -960,7 +1140,9 @@ def execute_analyst_pipeline(
                 results.append(ext)
                 return None
                 
-            eid = resolve_entity(entity_name, char_entities) or get_entity_id_by_name(entity_name)
+            # Scene-scoped resolution only — see relation handler above for why the unscoped
+            # get_entity_id_by_name fallback was removed.
+            eid = resolve_entity(entity_name, char_entities)
 
             if dm_firewall is not None and _firewall_blocks(entity_name, dm_firewall):
                 ext["committed"] = False
@@ -990,23 +1172,7 @@ def execute_analyst_pipeline(
                 results.append(ext)
                 return None
 
-            val_type = 'str'
-            if isinstance(new_val, bool): val_type = 'bool'
-            elif isinstance(new_val, int): val_type = 'int'
-            elif isinstance(new_val, float): val_type = 'float'
-            elif isinstance(new_val, dict) or isinstance(new_val, list): val_type = 'json'
-            
-            attr_changes.append({
-                "entity_id": eid,
-                "key": attribute,
-                "value": new_val if val_type != 'json' else json.dumps(new_val),
-                "value_type": val_type,
-                "confidence": confidence,
-                "source": "analyst",
-                "session_id": session_id,
-                "turn_number": turn_number
-            })
-            
+            ext["_entity_id"] = eid
             ext["committed"] = bool(persist_changes)
             
             tier = get_confidence_tier(confidence)
@@ -1019,26 +1185,32 @@ def execute_analyst_pipeline(
 
     for idx, ext in enumerate(extractions):
         validate_extraction(ext, idx)
-        
-    if persist_changes and attr_changes:
-        bulk_set_attributes(attr_changes)
-    if persist_changes and rel_changes:
-        bulk_set_relations(rel_changes)
 
-    if persist_changes and session_id:
-        log_event(
-            session_id=session_id,
-            turn_number=turn_number,
-            event_type="analyst_extraction",
-            content=f"Extracted {len(attr_changes)} attributes and {len(rel_changes)} relations.",
-            extractions={"extractions": extractions, "results": results},
-            witnesses=turn_witnesses,
-        )
-    
+    committed_ops = [ext for ext in results if ext.get("committed")]
+    ese_out = apply_ese_ops(
+        committed_ops,
+        context,
+        turn_events=turn_events,
+        session_id=session_id if persist_changes else None,
+        turn_number=turn_number,
+        persist_changes=persist_changes,
+        char_entities=char_entities,
+        turn_witnesses=turn_witnesses,
+        social_mode=social_mode,
+    )
+    for ent, kinds in (ese_out.get("vitals_applied") or {}).items():
+        vitals_applied.setdefault(str(ent).strip().lower(), set()).update(kinds)
+
     return {
         "status": "success",
         "extractions": results,
         "persist_changes": bool(persist_changes),
         "classification": classification,
+        "ese_ledger": ese_out,
         "vitals_applied": {k: sorted(v) for k, v in vitals_applied.items()},
+        "validation_bypass": {
+            "physical_count": len(bypassed_indices),
+            "validator_called": bool(validation_targets),
+            "validated_count": len(validation_targets),
+        },
     }

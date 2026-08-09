@@ -1,0 +1,172 @@
+"""Session-scoped character attributes do not leak across play sessions."""
+
+from __future__ import annotations
+
+from api.init_runtime import sanitize_characters_for_client
+from engine.memory_store import (
+    bulk_set_attributes,
+    create_entity,
+    ensure_memory_event_id,
+    ensure_schema,
+    get_session_attributes_bulk,
+    resolve_entity_attributes_bulk,
+    set_attribute,
+)
+from engine.session_state import seed_session_roster_locations
+
+
+def _ctx(session_id: str, scene: str, *, turn: int = 0) -> dict:
+    return {
+        "memory_session_id": session_id,
+        "turn_count": turn,
+        "scene": scene,
+        "memory_isolated": False,
+        "characters": [{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+    }
+
+
+def test_new_session_does_not_inherit_old_location(tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ensure_schema()
+
+    kim = create_entity("Kim Pine", "character")
+    create_entity("Jack Doyle", "character")
+
+    old_ctx = _ctx("session_old", "parking lot")
+    old_sid = ensure_memory_event_id(old_ctx)
+    bulk_set_attributes(
+        [
+            {
+                "entity_id": kim,
+                "key": "location.current",
+                "value": "parking lot",
+                "value_type": "text",
+                "source": "analyst",
+                "session_id": old_sid,
+                "turn_number": 3,
+            }
+        ]
+    )
+
+    new_ctx = _ctx("session_new", "Jack and Kim's apartment")
+    new_sid = ensure_memory_event_id(new_ctx)
+    seed_session_roster_locations(new_ctx)
+
+    new_attrs = resolve_entity_attributes_bulk([kim], session_event_id=new_sid, max_turn=0)
+    assert new_attrs[kim].get("location.current") == "Jack and Kim's apartment"
+
+    old_attrs = get_session_attributes_bulk([kim], old_sid, 3)
+    assert old_attrs[kim].get("location.current") == "parking lot"
+
+    out = sanitize_characters_for_client(
+        new_ctx["characters"],
+        "scott",
+        play_context=new_ctx,
+    )
+    kim_row = next(r for r in out if r["name"] == "Kim Pine")
+    assert kim_row.get("current_location") == "Jack and Kim's apartment"
+
+
+def test_knowledge_and_inventory_are_session_scoped(tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ensure_schema()
+
+    kim = create_entity("Kim Pine", "character")
+    old_ctx = _ctx("know_old", "parking lot")
+    old_sid = ensure_memory_event_id(old_ctx)
+    bulk_set_attributes(
+        [
+            {
+                "entity_id": kim,
+                "key": "knowledge.julie_secret",
+                "value": "Julie hates coffee",
+                "value_type": "text",
+                "source": "analyst",
+                "session_id": old_sid,
+                "turn_number": 2,
+            },
+            {
+                "entity_id": kim,
+                "key": "inventory.drums",
+                "value": "true",
+                "value_type": "bool",
+                "source": "analyst",
+                "session_id": old_sid,
+                "turn_number": 2,
+            },
+            {
+                "entity_id": kim,
+                "key": "status.mood",
+                "value": "irritable",
+                "value_type": "text",
+                "source": "analyst",
+                "session_id": old_sid,
+                "turn_number": 2,
+            },
+        ]
+    )
+
+    new_ctx = _ctx("know_new", "Apartment")
+    new_sid = ensure_memory_event_id(new_ctx)
+    seed_session_roster_locations(new_ctx)
+
+    new_attrs = resolve_entity_attributes_bulk([kim], session_event_id=new_sid, max_turn=0)
+    assert "knowledge.julie_secret" not in new_attrs.get(kim, {})
+    assert "inventory.drums" not in new_attrs.get(kim, {})
+    assert "status.mood" not in new_attrs.get(kim, {})
+    assert new_attrs[kim].get("location.current") == "Apartment"
+
+    old_attrs = resolve_entity_attributes_bulk([kim], session_event_id=old_sid, max_turn=2)
+    assert old_attrs[kim].get("knowledge.julie_secret") == "Julie hates coffee"
+    assert old_attrs[kim].get("inventory.drums") is True
+    assert old_attrs[kim].get("status.mood") == "irritable"
+
+
+def test_relations_are_session_scoped(tmp_path, monkeypatch):
+    from engine.memory_store import bulk_set_relations, get_active_relations
+
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ensure_schema()
+
+    kim = create_entity("Kim Pine", "character")
+    julie = create_entity("Julie Powers", "character")
+    old_ctx = _ctx("rel_old", "parking lot")
+    old_sid = ensure_memory_event_id(old_ctx)
+    bulk_set_relations(
+        [
+            {
+                "subject_id": kim,
+                "predicate": "distrusts",
+                "object_id": julie,
+                "strength": 0.8,
+                "valence": "negative",
+                "session_id": old_sid,
+            }
+        ]
+    )
+
+    new_ctx = _ctx("rel_new", "Apartment")
+    new_sid = ensure_memory_event_id(new_ctx)
+    assert get_active_relations(new_ctx["memory_session_id"], new_ctx) == []
+    old_rels = get_active_relations(old_ctx["memory_session_id"], old_ctx)
+    assert len(old_rels) == 1
+    assert old_rels[0]["predicate"] == "distrusts"
+
+
+def test_sanitize_without_session_context_ignores_other_session_dynamic_attrs(tmp_path, monkeypatch):
+    """Legacy global analyst rows without session_id still surface when no play_context."""
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ensure_schema()
+    eid = create_entity("Kim Pine", "character")
+    set_attribute(eid, "location.current", "Living Room", "text", source="analyst")
+
+    out = sanitize_characters_for_client(
+        [{"name": "Kim Pine", "state": {}}],
+        "jjk",
+        memory_isolated=False,
+    )
+    assert out[0].get("current_location") == "Living Room"

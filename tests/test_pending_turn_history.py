@@ -33,4 +33,7 @@ def test_pending_turn_not_in_history_until_commit():
     committed = commit_pending_turn_to_history(ctx)
     assert committed is True
     assert ctx.get("_pending_turn") is None
-    assert ctx["history"] == ["Go to Costco.", "Kim shrugs."]
+    assert ctx["history"] == [
+        {"role": "player", "content": "Go to Costco."},
+        {"role": "narrator", "content": "Kim shrugs."},
+    ]

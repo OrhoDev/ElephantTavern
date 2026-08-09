@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+import os
+from typing import Any, Dict
+
+import requests
+from fastapi import APIRouter
+
+from api.state import GAME_SESSION, has_groq_session_override
+from engine.keys import get_key, get_ollama_base_url
+
+router = APIRouter(tags=["health"])
+
+
+def _probe_ollama(timeout_s: float = 1.0) -> bool:
+    """Quick Ollama reachability check; never blocks longer than timeout_s."""
+    try:
+        from engine.keys import ollama_url
+
+        r = requests.get(ollama_url("/api/tags"), timeout=(0.4, timeout_s))
+        return bool(r.ok)
+    except Exception:
+        return False
+
+
+@router.get("/ping")
+def api_ping() -> Dict[str, str]:
+    """Instant liveness probe - no external calls. Use before /api/health on bootstrap."""
+    return {"ok": "true"}
+
+
+@router.get("/health")
+def api_health() -> Dict[str, Any]:
+    """
+    Lightweight inference readiness: env API key presence + optional Groq override in session,
+    and Ollama reachability (no LLM calls).
+    """
+    groq_env = bool(get_key("GROQ_API_KEY"))
+    groq_sess = has_groq_session_override()
+    groq = groq_env or groq_sess
+
+    openai = bool(get_key("OPENAI_API_KEY"))
+    openrouter = bool(get_key("OPENROUTER_API_KEY"))
+    anthropic = bool(get_key("ANTHROPIC_API_KEY"))
+    cerebras = bool(get_key("CEREBRAS_API_KEY"))
+    sambanova = bool(get_key("SAMBANOVA_API_KEY"))
+    mistral = bool(get_key("MISTRAL_API_KEY"))
+    cohere = bool(get_key("COHERE_API_KEY"))
+    github_models = bool(get_key("GITHUB_MODELS_TOKEN"))
+    gemini = bool(get_key("GEMINI_API_KEY"))
+
+    ollama = _probe_ollama(1.0)
+
+    has_cloud = any((
+        groq, openai, openrouter, anthropic, cerebras, sambanova,
+        mistral, cohere, github_models, gemini,
+    ))
+    has_any = has_cloud or ollama
+
+    if not has_any:
+        status = "no_backend"
+        message = "No AI backend. Add a key or start Ollama."
+    elif has_cloud and ollama:
+        status = "ok"
+        message = "Cloud + Ollama ready."
+    elif has_cloud:
+        status = "ok"
+        message = "Cloud ready."
+    else:
+        status = "degraded"
+        message = "Ollama only (no Groq key)."
+
+    return {
+        "status": status,
+        "backends": {
+            "groq": groq,
+            "ollama": ollama,
+            "openai": openai,
+            "openrouter": openrouter,
+            "anthropic": anthropic,
+        },
+        "has_any_backend": has_any,
+        "message": message,
+    }

@@ -1,1 +1,23 @@
-/* Design tokens live in src/index.css (:root). This file reserves load order before typography. */
+/* Design tokens — spacing and z-index ladder (load before typography/layout). */
+
+:root {
+  /* Spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /*
+   * Z-index ladder — use these tokens instead of magic numbers.
+   * base < drawer < modal < overlay < toast
+   */
+  --z-base: 0;
+  --z-raised: 1;
+  --z-sticky: 10;
+  --z-drawer: 100;
+  --z-modal: 200;
+  --z-overlay: 8000;
+  --z-toast: 9000;
+}

@@ -1,4 +1,4 @@
-﻿  /* ══ HOME / LIBRARY (Observation deck + shelves) ═════════════════ */
+  /* ══ HOME / LIBRARY (Observation deck + shelves) ═════════════════ */
 
   .app-shell--setup .et-home-wrap {
       align-items: stretch;
@@ -1007,6 +1007,12 @@
       text-transform: none;
   }
 
+  .et-home-deploy-optional {
+      font-weight: 500;
+      color: var(--text-muted, var(--text-secondary));
+      opacity: 0.8;
+  }
+
   .et-home-deploy-scene-input {
       margin-bottom: 0.75rem;
   }
@@ -1341,6 +1347,42 @@
 
   .et-home-deploy-npc-row.et-btn--ghost.is-selected {
       color: var(--text);
+  }
+
+  .et-home-deploy-loc-row.et-btn--ghost {
+      width: 100%;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 16px;
+      align-items: center;
+      gap: 0.5rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.35rem 0.45rem;
+      text-align: left;
+  }
+
+  .et-home-deploy-loc-row.et-btn--ghost.is-selected {
+      color: var(--text);
+  }
+
+  .et-home-deploy-loc-text {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.1rem;
+      text-align: left;
+  }
+
+  .et-home-deploy-loc-text .et-home-deploy-npc-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+  }
+
+  .et-home-deploy-loc-text .et-home-deploy-row__sub {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
   }
 
   .et-home-deploy-avatar-wrap {

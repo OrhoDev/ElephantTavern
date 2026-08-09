@@ -1,0 +1,143 @@
+"""Checkpoint + ese_ledger replay for event-sourced sessions."""
+
+import json
+import sqlite3
+from datetime import datetime
+
+import pytest
+
+from engine.memory_modes import enable_event_sourced_mode
+from engine.memory_replay import (
+    CHECKPOINT_SCHEMA_VERSION,
+    fetch_ese_events,
+    find_checkpoint,
+    hydrate_event_sourced_session,
+    maybe_write_checkpoint,
+    purge_session_memory_after_turn,
+    replay_session_to_context,
+    resolve_lineage_segments,
+    seed_event_sourced_session,
+    write_checkpoint,
+    LineageSegment,
+)
+from engine.memory_store import ensure_schema, log_event, normalize_memory_event_id
+
+
+@pytest.fixture()
+def mem_db(tmp_path, monkeypatch):
+    db_path = tmp_path / "mem.db"
+    monkeypatch.setattr("engine.memory_store.DB_PATH", db_path)
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ensure_schema()
+    return db_path
+
+
+def _ctx(session_id: str = "sess-replay", *, turn: int = 0) -> dict:
+    ctx = {
+        "memory_session_id": session_id,
+        "memory_mode": "event_sourced",
+        "turn_count": turn,
+        "characters": [{"name": "Hero", "character_id": "hero", "state": {"stats": {"hp": 100}}}],
+        "scene": "test",
+        "combat_active": False,
+        "chrono": {},
+        "global_inventory": [],
+        "world_state": "",
+        "nce_active": [],
+        "nce_muted_entries": {},
+        "event_log": [],
+    }
+    enable_event_sourced_mode(ctx)
+    return ctx
+
+
+def test_checkpoint_and_short_replay(mem_db):
+    ctx = _ctx("sess-replay", turn=50)
+    seed_event_sourced_session(ctx, turn_number=0)
+    write_checkpoint(ctx, turn_number=50)
+
+    sid = normalize_memory_event_id("sess-replay", ctx)
+    ts = int(datetime.now().timestamp())
+    conn = sqlite3.connect(str(mem_db))
+    conn.execute(
+        """INSERT INTO events (session_id, turn_number, type, content, extractions_json, created_at)
+           VALUES (?, 51, 'ese_ledger', 'ops', ?, ?)""",
+        (
+            sid,
+            json.dumps(
+                {
+                    "ese_ops": [
+                        {
+                            "type": "vitals_delta",
+                            "entity": "Hero",
+                            "impact_severity": "major",
+                            "committed": True,
+                        }
+                    ]
+                }
+            ),
+            ts,
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+    ctx55 = _ctx("sess-replay", turn=55)
+    out = replay_session_to_context(ctx55, 55, save_session_id="sess-replay", persist=True)
+    assert out["checkpoint_turn"] == 50
+    assert out["events_replayed"] == 1
+    hero = next(c for c in ctx55["characters"] if c["name"] == "Hero")
+    assert hero["state"]["stats"]["hp"] < 100
+
+
+def test_stale_checkpoint_schema_skipped(mem_db):
+    ctx = _ctx("stale-cp", turn=10)
+    sid = normalize_memory_event_id("stale-cp", ctx)
+    conn = sqlite3.connect(str(mem_db))
+    conn.execute(
+        """INSERT INTO checkpoints (session_id, turn_number, schema_version, state_json, created_at)
+           VALUES (?, 10, 0, ?, ?)""",
+        (sid, json.dumps({"characters": [], "turn_count": 10}), int(datetime.now().timestamp())),
+    )
+    conn.commit()
+    conn.close()
+    assert find_checkpoint(sid, 10) is None
+
+
+def test_rewind_purge_forward_events(mem_db):
+    ctx = _ctx("rewind-sess", turn=80)
+    sid = normalize_memory_event_id("rewind-sess", ctx)
+    ts = int(datetime.now().timestamp())
+    conn = sqlite3.connect(str(mem_db))
+    for turn in (40, 50, 60, 70):
+        conn.execute(
+            "INSERT INTO checkpoints (session_id, turn_number, schema_version, state_json, created_at) VALUES (?, ?, ?, ?, ?)",
+            (sid, turn, CHECKPOINT_SCHEMA_VERSION, json.dumps({"turn_count": turn}), ts + turn),
+        )
+        conn.execute(
+            "INSERT INTO events (session_id, turn_number, type, content, created_at) VALUES (?, ?, 'action', ?, ?)",
+            (sid, turn, f"turn {turn}", ts + turn),
+        )
+    conn.commit()
+    conn.close()
+
+    purge_session_memory_after_turn(sid, 40)
+    conn = sqlite3.connect(str(mem_db))
+    ev_count = conn.execute("SELECT COUNT(*) FROM events WHERE session_id = ?", (sid,)).fetchone()[0]
+    cp_count = conn.execute(
+        "SELECT COUNT(*) FROM checkpoints WHERE session_id = ? AND turn_number > 40",
+        (sid,),
+    ).fetchone()[0]
+    conn.close()
+    assert ev_count == 1
+    assert cp_count == 0
+
+
+def test_maybe_write_checkpoint_interval(mem_db, monkeypatch):
+    ctx = _ctx("interval-sess", turn=50)
+    sid = normalize_memory_event_id("interval-sess", ctx)
+    monkeypatch.setattr("engine.memory_replay.get_checkpoint_interval", lambda _eid: 50)
+    assert maybe_write_checkpoint(ctx) is True
+    assert find_checkpoint(sid, 50) is not None
+    ctx["turn_count"] = 51
+    assert maybe_write_checkpoint(ctx) is False

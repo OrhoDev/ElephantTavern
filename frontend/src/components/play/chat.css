@@ -930,10 +930,14 @@
       outline: none;
       border: none;
       min-height: 2.85rem;
-      max-height: 11rem;
-      resize: vertical;
+      resize: none;
       line-height: 1.38;
       box-sizing: border-box;
+  }
+
+  .input-form .input-field--grow {
+      overflow-y: hidden;
+      max-height: none;
   }
 
   .input-form .input-field::placeholder {
@@ -1088,6 +1092,28 @@
       background: transparent;
   }
 
+  .play-jump-bottom-fab {
+      position: absolute;
+      right: 1.25rem;
+      bottom: 6.5rem;
+      z-index: var(--z-sticky);
+      width: 2.5rem;
+      height: 2.5rem;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-active);
+      color: var(--text);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+
+  .play-jump-bottom-fab:hover:not(:disabled) {
+      background: var(--surface-hover);
+      color: var(--accent);
+  }
+
   .play-empty-wrap {
       min-height: 62vh;
       display: flex;
@@ -1169,6 +1195,42 @@
   .et-msg-bubble-actions__btn:hover:not(:disabled),
   .et-msg-bubble-actions__btn:focus-visible {
       opacity: 1;
+  }
+
+  .et-msg-overflow-menu {
+      display: flex;
+      flex-direction: column;
+      gap: 0.1rem;
+      padding: 0.35rem;
+      border-radius: var(--radius);
+      border: 1px solid var(--border-active);
+      background: var(--surface, #18181b);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      animation: et-dropdown-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      transform-origin: top;
+  }
+
+  .et-msg-overflow-menu__item {
+      width: 100%;
+      justify-content: flex-start;
+      text-align: left;
+      font-size: 0.82rem;
+  }
+
+  .et-msg-overflow-menu__item--danger {
+      color: var(--danger);
+  }
+
+  .et-sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
   }
 
   .et-turn-timeline-actions {
@@ -1309,6 +1371,30 @@
           color 0.15s ease,
           transform 0.15s ease;
   }
+
+  .et-draft-btn.et-draft-continue:hover:not(:disabled) .et-draft-icon {
+      color: var(--accent, currentColor);
+  }
+
+.rt-play-continuation-label {
+    font-size: 0.92rem;
+    font-style: italic;
+    color: var(--text-muted, var(--text));
+    opacity: 0.9;
+}
+
+.rt-play-error {
+    color: var(--danger, #b42318);
+    font-weight: 600;
+}
+
+.rt-play-error-hint {
+    margin-top: 0.45rem;
+    font-size: 0.85rem;
+    font-weight: 500;
+    opacity: 0.85;
+    color: var(--text-muted, var(--text));
+}
 
   .app-shell--play .play-input-send svg {
       width: 17px;
@@ -1837,6 +1923,130 @@
       font-size: 0.65rem;
       font-style: italic;
       color: var(--text-secondary);
+  }
+
+  /* Pulled context (NCE + referenced entities) */
+  .app-shell--play .pulled-context-group {
+      margin-top: 0.55rem;
+  }
+
+  .app-shell--play .pulled-context-group__label {
+      margin: 0 0 0.35rem;
+      font-size: 0.62rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+  }
+
+  .app-shell--play .pulled-context-cards {
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+  }
+
+  .app-shell--play .pulled-context-card {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      padding: 0.45rem 0.55rem;
+  }
+
+  .app-shell--play .pulled-context-card__head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.35rem 0.5rem;
+      margin-bottom: 0.25rem;
+  }
+
+  .app-shell--play .pulled-context-card__kind {
+      font-size: 0.55rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      padding: 0.05rem 0.3rem;
+  }
+
+  .app-shell--play .pulled-context-card--character .pulled-context-card__kind,
+  .app-shell--play .pulled-context-card--active .pulled-context-card__kind {
+      color: var(--accent, #7eb8da);
+  }
+
+  .app-shell--play .pulled-context-card--location .pulled-context-card__kind,
+  .app-shell--play .pulled-context-card--nce .pulled-context-card__kind {
+      color: #c9a86c;
+  }
+
+  .app-shell--play .pulled-context-card__title {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text);
+  }
+
+  .app-shell--play .pulled-context-card__meta {
+      font-size: 0.62rem;
+      color: var(--text-muted);
+  }
+
+  .app-shell--play .pulled-context-card__body {
+      margin: 0;
+      font-size: 0.72rem;
+      line-height: 1.45;
+      color: var(--text-secondary);
+      white-space: pre-wrap;
+  }
+
+  .app-shell--play .pulled-context-fields {
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+  }
+
+  .app-shell--play .pulled-context-field {
+      margin: 0;
+  }
+
+  .app-shell--play .pulled-context-field__label {
+      margin: 0 0 0.1rem;
+      font-size: 0.6rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+  }
+
+  .app-shell--play .pulled-context-field__value {
+      margin: 0;
+      font-size: 0.72rem;
+      line-height: 1.45;
+      color: var(--text-secondary);
+  }
+
+  .app-shell--play .pulled-context-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.3rem;
+      margin-bottom: 0.4rem;
+  }
+
+  .app-shell--play .pulled-context-tag {
+      font-size: 0.62rem;
+      padding: 0.12rem 0.35rem;
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      background: var(--surface-elevated, var(--surface));
+  }
+
+  .app-shell--play .pulled-context-tag--forced {
+      border-color: #c9a86c55;
+      color: #c9a86c;
+  }
+
+  .app-shell--play .pulled-context-details {
+      margin-top: 0.45rem;
   }
 
   /* Advanced / Systems diagnostics grid (Analyst + Agenda columns) */

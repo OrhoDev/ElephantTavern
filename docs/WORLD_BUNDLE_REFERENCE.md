@@ -27,6 +27,8 @@
 worlds/<world_slug>/
   config.json          # simulation law, math, linked library IDs
   world.json           # lore sections (NCE source)
+  locations.json       # optional structured spatial nodes (rooms, areas)
+  scenarios.json       # optional starting scenario presets for deploy
   nce_index.json       # COMPILED — do not hand-edit; regenerated on world save
   techniques.json      # optional per-world technique patches (by id)
   items.json           # optional per-world item patches
@@ -262,6 +264,8 @@ Ids in `config.techniques`, `character.base_techniques`, and library must **matc
 
 | File | When to use |
 |------|-------------|
+| `locations.json` | Structured spatial nodes (rooms, areas with parent map) for multi-room scenes |
+| `scenarios.json` | Opening scenario presets for deploy wizard picker |
 | `examples.json` | Tiered few-shot narration (`downtime`, `tier1`, …) |
 | `dialogue_exchanges.jsonl` | Multi-character style reference lines |
 | `world_lore.json` | Lorebook entries with explicit `keys` for NCE |

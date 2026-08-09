@@ -12,6 +12,8 @@ How to write **good** characters, worlds, techniques, and items - in **Studio** 
 4. [Characters](#4-characters)
 5. [Personas](#5-personas)
 6. [Worlds](#6-worlds)
+   - [6a. Structured Locations](#6a-structured-locations-locationsjson)
+   - [6b. World Starting Scenarios](#6b-world-starting-scenarios-scenariosjson)
 7. [Techniques](#7-techniques)
 8. [Items](#8-items)
 9. [Music tracks](#9-music-tracks)
@@ -49,6 +51,8 @@ How to write **good** characters, worlds, techniques, and items - in **Studio** 
 | | `library/tracks/` | Shared BGM |
 | **Per world** | `worlds/<id>/config.json` | World rules, math, **ID lists** linking library |
 | | `worlds/<id>/world.json` | Lore sections (setting, physics, factions…) |
+| | `worlds/<id>/locations.json` | Structured spatial nodes (rooms, areas, parent map) |
+| | `worlds/<id>/scenarios.json` | Opening scenario presets for deploy wizard |
 | | `worlds/<id>/characters/<id>.json` | `{"_link": true}` stubs (linked) or full **overrides** (`is_override: true`) |
 | | `worlds/<id>/characters.json` | Legacy monolith - migrated to per-file like the library |
 | | `worlds/<id>/techniques.json` | Optional **patches** to library techniques |
@@ -72,6 +76,8 @@ worlds/
   jjk/
     config.json
     world.json
+    locations.json          # new: spatial nodes
+    scenarios.json          # new: opening presets
     characters/
       maki.json        # {"_link": true}  - linked stub, loads library/maki.json
       yuji.json        # full override + "is_override": true
@@ -519,6 +525,75 @@ Progression example (set via memory graph / slash commands during play):
 
 Narration few-shot examples per tier (`downtime`, `tier1`, …). Edit when you want the narrator to mimic specific XML/analysis format. Most authors can ignore until tuning output shape.
 
+### 6a. Structured Locations (`locations.json`)
+
+**Locations** are spatial metadata for multi-room scenes and long-term world memory. Unlike a lore section in `world.json`, structured locations define:
+- **Discrete rooms/areas** the session can move between
+- **Parent map** (which locations contain sub-locations)
+- **Descriptions** for `/location` command and context injection
+
+**On disk:** `worlds/<id>/locations.json`
+
+```json
+[
+  {
+    "id": "apartment",
+    "name": "The Apartment",
+    "description": "Modest studio above the neon quarter, neon signs bleeding through the windows.",
+    "parent": null
+  },
+  {
+    "id": "kitchen",
+    "name": "Kitchen",
+    "description": "Cramped galley kitchen with a synthetic counter.",
+    "parent": "apartment"
+  }
+]
+```
+
+**Studio editor:** World → **Structured Locations** panel. Add/remove locations; edit name and description.
+
+**Runtime:**
+- Player or Narrator can run `/location "Kitchen"` to set scene context.
+- Characters get a `location.current` attribute stored in memory.
+- Session snapshot includes location map for multi-room recall.
+- Locations are **not** NCE-indexed; they are spatial metadata, not lore retrieval.
+
+**Difference from lore `"locations"` section (deprecated in `world.json`):**
+- **Lore section:** prose paragraphs about places, retrieved via keywords during narration (NCE).
+- **Structured locations:** discrete spatial nodes, tracked as scene state, not semantic retrieval.
+
+Use **Structured locations** for multi-room dungeons, mansions, or towns. Use **lore sections** for ambient geography and cultural details.
+
+### 6b. World Starting Scenarios (`scenarios.json`)
+
+**Scenarios** are preset opening conditions players can pick from when launching play in a world.
+
+**On disk:** `worlds/<id>/scenarios.json`
+
+```json
+[
+  {
+    "title": "First Contact",
+    "scenario": "You receive a mysterious message on an encrypted channel. The secure line crackles to life."
+  },
+  {
+    "title": "Betrayal",
+    "scenario": "An ally has disappeared. Factions are closing in. Three days — that's how long Mika's been gone."
+  }
+]
+```
+
+**Studio editor:** World → **Starting Scenarios** panel. Add scenarios (title + opening guidance text).
+
+**Deploy usage:** Step 2 of deployment wizard shows scenario picker if the world has scenarios defined.
+
+**Difference from character `starting_scenarios`:**
+- **Character scenarios:** per-character opening conditions (e.g., "Ren Kade arrives at the gate").
+- **World scenarios:** per-world opening conditions (e.g., "The city is under lockdown").
+
+Use **world scenarios** for campaign-wide setup variations. Use **character scenarios** for character-specific backstory hooks.
+
 ---
 
 ## 7. Techniques
@@ -640,7 +715,11 @@ Legacy worlds may still have `worlds/<w>/tracks/*.mp3` only; prefer library + li
 
 ## 10. Relationships & social data
 
-**Storage** (`state.relationships`):
+**Storage:** Relationships are stored as **triples** in Studio and compiled to `state.relationships`:
+
+**Studio UI:** World → **Relationships** panel. Add triples: toward (character name), predicate (role/stance), optional **context** (backstory).
+
+**On disk in character's `state.relationships`:**
 
 ```json
 "relationships": {
@@ -649,13 +728,26 @@ Legacy worlds may still have `worlds/<w>/tracks/*.mp3` only; prefer library + li
 }
 ```
 
-Studio **relationship triples** (object + predicate) compile to this map.
+**Relationship backstory (optional `context` field):**
+
+Stored in SQLite `relationship_memos` table; injected when characters **co-present** in scene.
+
+```json
+{
+  "subject": "Gojo",
+  "predicate": "mentor_toward",
+  "object": "Yuji",
+  "context": "Took him under wing after absorbing Sukuna. Protective but demanding."
+}
+```
 
 **Tips:**
 
 - Use names that match roster **display names** exactly.
 - Stances should imply **behavior**: *"Ally (will flank)"* not *"friend"*.
-- Decision pass only uses edges to **other NPCs in scene** - no need to list the whole cast.
+- **Context** is optional but rich—use it for relationship history the narrator should know.
+- Decision pass only uses edges to **other NPCs in scene** — no need to list the whole cast.
+- When characters co-present, their `context` backstory is injected into the social map for NPC decisions.
 
 ---
 

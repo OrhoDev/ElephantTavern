@@ -1,6 +1,6 @@
 """Analyst attribute allowlist, caps, and prompt filtering."""
 
-from engine.analyst import _skip_validator_llm, parse_analyst_extraction
+from engine.analyst import _physical_validator_bypass, _skip_validator_llm, parse_analyst_extraction
 from engine.analyst_attributes import (
     cap_extractions,
     filter_attributes_for_prompt,
@@ -62,9 +62,13 @@ def test_cap_extractions_limits_attributes():
     assert len(rels) == 1
 
 
-def test_skip_validator_for_location_even_when_confident():
-    ext = {"type": "attribute", "attribute": "location.current", "confidence": 1.0}
-    assert _skip_validator_llm(ext, None) is False
+def test_physical_bypass_for_location_and_inventory():
+    loc = {"type": "attribute", "attribute": "location.current", "confidence": 0.5}
+    inv = {"type": "attribute", "attribute": "inventory.sword", "confidence": 0.5}
+    assert _physical_validator_bypass(loc) is True
+    assert _physical_validator_bypass(inv) is True
+    assert _skip_validator_llm(loc, None) is True
+    assert _skip_validator_llm(inv, None) is True
 
 
 def test_skip_validator_for_allowlisted_mood_when_confident():

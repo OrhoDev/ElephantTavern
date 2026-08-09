@@ -28,6 +28,12 @@ const PRICE_PER_1K = {
     'gemini:gemini-2.5-pro':                 [0.00125, 0.005],
     'gemini:gemini-2.0-flash':               [0.0001, 0.0004],
     'gemini:gemini-2.0-flash-lite':          [0.00005, 0.0002],
+    'cerebras:gpt-oss-120b':                 [0,       0],
+    'sambanova:Meta-Llama-3.3-70B-Instruct': [0,       0],
+    'openrouter:meta-llama/llama-3.3-70b-instruct:free': [0, 0],
+    'mistral:mistral-small-latest':          [0,       0],
+    'github_models:openai/gpt-4o-mini':      [0,       0],
+    'cohere:command-a-plus-05-2026':         [0,       0],
     'ollama:*':                              [0,       0],
 };
 
@@ -46,9 +52,21 @@ const TASK_LABELS = Object.fromEntries(
     Object.entries(TASK_GUIDE).map(([k, v]) => [k, v.label]),
 );
 
-const ALLOWED_PROVIDERS = ['ollama', 'groq', 'anthropic', 'openai', 'gemini'];
+const ALLOWED_PROVIDERS = [
+    'cerebras', 'groq', 'sambanova', 'openrouter', 'mistral', 'github_models', 'cohere',
+    'gemini', 'ollama', 'anthropic', 'openai',
+];
 const CUSTOM_MODEL_VALUE = '__custom__';
 const PROVIDER_MODELS = {
+    cerebras: ['gpt-oss-120b'],
+    sambanova: ['Meta-Llama-3.3-70B-Instruct', 'DeepSeek-V3.1'],
+    openrouter: [
+        'meta-llama/llama-3.3-70b-instruct:free',
+        'meta-llama/llama-3.1-8b-instruct:free',
+    ],
+    mistral: ['mistral-small-latest'],
+    github_models: ['openai/gpt-4o-mini'],
+    cohere: ['command-a-plus-05-2026'],
     ollama: [
         'llama3.2:3b',
         'llama3.1:8b',
@@ -187,6 +205,8 @@ function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
             <CustomSelect
                 className="et-ms-provider-select"
                 value={provider}
+                listMinWidth="22rem"
+                listClassName="et-combobox__list--ms-provider"
                 onChange={(nextProvider) => {
                     onChange({
                         ...a,
@@ -201,6 +221,8 @@ function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
                     className="et-ms-model-select"
                     value={modelSelectValue}
                     upwards
+                    listMinWidth="18rem"
+                    listClassName="et-combobox__list--ms-model"
                     onChange={(next) => {
                         if (next === CUSTOM_MODEL_VALUE) {
                             onChange({ ...a, model: '' });
@@ -258,19 +280,31 @@ function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
 }
 
 const KEY_ORDER = [
+    'CEREBRAS_API_KEY',
+    'GROQ_API_KEY',
+    'SAMBANOVA_API_KEY',
+    'OPENROUTER_API_KEY',
+    'MISTRAL_API_KEY',
+    'GITHUB_MODELS_TOKEN',
+    'COHERE_API_KEY',
+    'GEMINI_API_KEY',
     'ANTHROPIC_API_KEY',
     'OPENAI_API_KEY',
-    'GROQ_API_KEY',
-    'GEMINI_API_KEY',
     'OLLAMA_BASE_URL',
 ];
 
 function providerStatusFromKeys(keysData, testFailures = {}) {
     const status = {
+        cerebras: { state: 'missing', detail: 'No API key.' },
+        groq: { state: 'missing', detail: 'No API key.' },
+        sambanova: { state: 'missing', detail: 'No API key.' },
+        openrouter: { state: 'missing', detail: 'No API key.' },
+        mistral: { state: 'missing', detail: 'No API key.' },
+        github_models: { state: 'missing', detail: 'No API key.' },
+        cohere: { state: 'missing', detail: 'No API key.' },
+        gemini: { state: 'missing', detail: 'No API key.' },
         anthropic: { state: 'missing', detail: 'No API key.' },
         openai: { state: 'missing', detail: 'No API key.' },
-        groq: { state: 'missing', detail: 'No API key.' },
-        gemini: { state: 'missing', detail: 'No API key.' },
         ollama: { state: 'untested', detail: 'Not tested.' },
     };
     if (!keysData) return status;
@@ -328,7 +362,7 @@ function formatTestResult(result) {
     return { kind: 'err', text: `✗ ${result.error || 'Failed'}` };
 }
 
-function ApiKeysSection({ apiBase, onKeysChanged, onTestResult }) {
+function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = false }) {
     const [keys, setKeys] = useState(null);
     const [editing, setEditing] = useState(null);
     const [draft, setDraft] = useState('');
@@ -421,7 +455,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult }) {
 
     return (
         <div className="et-ms-keys">
-            <h3 className="et-ms-section-title">API keys</h3>
+            {!hideTitle ? <h3 className="et-ms-section-title">API keys</h3> : null}
             {saveError ? (
                 <p className="et-ms-keys-hint et-ms-keys-hint--warn">{saveError}</p>
             ) : null}
@@ -671,7 +705,7 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) 
     );
 }
 
-function BudgetSection({ apiBase }) {
+function BudgetSection({ apiBase, embedded = false }) {
     const [budget, setBudget] = useState(null);
     const [saving, setSaving] = useState(false);
     const [msg, setMsg] = useState('');
@@ -736,9 +770,8 @@ function BudgetSection({ apiBase }) {
         </label>
     );
 
-    return (
-        <div className="et-ms-budget">
-            <h3 className="et-ms-section-title">Token budget</h3>
+    const fields = (
+        <>
             {field('History window', 'history_turns', 'int', { min: 1, max: 40, unit: 'turns' })}
             {field('RAG memory cap', 'rag_max_tokens', 'int', { min: 0, max: 4000, unit: 'tokens' })}
             {field('RAG min relevance', 'rag_min_score', 'float', { min: 0, max: 1, step: 0.05 })}
@@ -750,11 +783,27 @@ function BudgetSection({ apiBase }) {
                 </PrimaryButton>
                 {msg && <span className="et-ms-msg">{msg}</span>}
             </div>
+        </>
+    );
+
+    if (embedded) {
+        return (
+            <div className="et-ms-budget et-ms-budget--embedded">
+                <h4 className="et-ms-subsection-title">Token budget</h4>
+                {fields}
+            </div>
+        );
+    }
+
+    return (
+        <div className="et-ms-budget">
+            <h3 className="et-ms-section-title">Token budget</h3>
+            {fields}
         </div>
     );
 }
 
-function EmbeddingSection({ apiBase, providerKeyStatus }) {
+function EmbeddingSection({ apiBase, providerKeyStatus, hideTitle = false }) {
     const [settings, setSettings] = useState(null);
     const [saving, setSaving] = useState(false);
     const [msg, setMsg] = useState('');
@@ -825,7 +874,7 @@ function EmbeddingSection({ apiBase, providerKeyStatus }) {
 
     return (
         <div className="et-ms-keys">
-            <h3 className="et-ms-section-title">Embeddings</h3>
+            {!hideTitle ? <h3 className="et-ms-section-title">Embeddings</h3> : null}
             <p className="et-ms-assign-hint">
                 Provider and model used for RAG memory vectors. Auto picks the first reachable backend.
             </p>
@@ -901,7 +950,7 @@ function EmbeddingSection({ apiBase, providerKeyStatus }) {
     );
 }
 
-function CostSummary({ config }) {
+function CostSummary({ config, embedded = false }) {
     const rows = Object.entries(TASK_TOKENS)
         .filter(([t]) => t !== 'embedder')
         .map(([task]) => {
@@ -915,9 +964,9 @@ function CostSummary({ config }) {
 
     const total = rows.reduce((s, r) => s + r.cost, 0);
 
-    return (
-        <div className="et-ms-cost">
-            <h3 className="et-ms-section-title">Estimated cost per turn</h3>
+    const body = (
+        <>
+            {embedded ? <h4 className="et-ms-subsection-title">Estimated cost per turn</h4> : null}
             <table className="et-ms-cost-table">
                 <tbody>
                     {rows.map(({ task, primary, cost }) => (
@@ -939,10 +988,55 @@ function CostSummary({ config }) {
                     </tr>
                 </tbody>
             </table>
-            <p className="et-ms-cost-note">
-                Rough estimates only.
-            </p>
+            <p className="et-ms-cost-note">Rough estimates only. Free-tier providers show as $0.</p>
+        </>
+    );
+
+    if (embedded) {
+        return <div className="et-ms-cost et-ms-cost--embedded">{body}</div>;
+    }
+
+    return (
+        <div className="et-ms-cost">
+            <h3 className="et-ms-section-title">Estimated cost per turn</h3>
+            {body}
         </div>
+    );
+}
+
+function MsCollapsiblePanel({
+    title,
+    actions = null,
+    className = '',
+    defaultOpen = true,
+    children,
+}) {
+    const [open, setOpen] = useState(defaultOpen);
+
+    return (
+        <section
+            className={`et-ms-panel et-ms-panel--collapsible ${open ? 'is-open' : 'is-collapsed'} ${className}`.trim()}
+        >
+            <div className="et-ms-panel__head">
+                <button
+                    type="button"
+                    className="et-ms-panel__toggle"
+                    onClick={() => setOpen((v) => !v)}
+                    aria-expanded={open}
+                >
+                    <span className="et-ms-panel__chevron" aria-hidden>
+                        {open ? '▾' : '▸'}
+                    </span>
+                    <span className="et-ms-section-title et-ms-panel__title">{title}</span>
+                </button>
+                {actions ? (
+                    <div className="et-ms-section-actions" onClick={(e) => e.stopPropagation()}>
+                        {actions}
+                    </div>
+                ) : null}
+            </div>
+            {open ? <div className="et-ms-panel__body">{children}</div> : null}
+        </section>
     );
 }
 
@@ -951,6 +1045,8 @@ export default function ModelSettings({ apiBase }) {
     const [config, setConfig] = useState(null);
     const [keysSnapshot, setKeysSnapshot] = useState(null);
     const [providerTests, setProviderTests] = useState({});
+    const [applyingFreeTier, setApplyingFreeTier] = useState(false);
+    const [freeTierMsg, setFreeTierMsg] = useState('');
 
     const handleTestResult = useCallback((provider, result) => {
         setProviderTests((prev) => ({ ...prev, [provider]: result }));
@@ -967,29 +1063,50 @@ export default function ModelSettings({ apiBase }) {
 
     useEffect(() => { loadConfig(); }, [loadConfig]);
 
+    const applyFreeTier = async () => {
+        setApplyingFreeTier(true);
+        setFreeTierMsg('');
+        try {
+            const r = await fetch(`${base}/api/settings/models/apply-free-tier`, { method: 'POST' });
+            const d = await r.json();
+            if (!r.ok) throw new Error(d.error || 'Apply failed');
+            setFreeTierMsg('Free-tier routing applied to all tasks.');
+            await loadConfig();
+        } catch (e) {
+            setFreeTierMsg(e.message || 'Apply failed');
+        } finally {
+            setApplyingFreeTier(false);
+        }
+    };
+
     if (!config) return <p className="et-ms-loading">Loading model settings…</p>;
 
     const TASK_ORDER = ['narrator', 'intent', 'referee', 'classifier', 'analyst', 'summarizer', 'architect'];
 
     return (
         <div className="et-ms-root">
-            <section className="et-ms-section">
+            <MsCollapsiblePanel title="API keys">
                 <ApiKeysSection
                     apiBase={base}
                     onKeysChanged={setKeysSnapshot}
                     onTestResult={handleTestResult}
+                    hideTitle
                 />
-            </section>
+            </MsCollapsiblePanel>
 
-            <section className="et-ms-section">
-                <EmbeddingSection
-                    apiBase={base}
-                    providerKeyStatus={providerKeyStatus}
-                />
-            </section>
-
-            <section className="et-ms-section">
-                <h3 className="et-ms-section-title">Model assignments</h3>
+            <MsCollapsiblePanel
+                title="Model assignments"
+                actions={(
+                    <GhostButton
+                        onClick={applyFreeTier}
+                        disabled={applyingFreeTier}
+                        title="Cerebras → Groq → SambaNova → OpenRouter → Mistral → GitHub → Cohere → Gemini → Ollama"
+                    >
+                        {applyingFreeTier ? 'Applying…' : 'Apply free-tier preset'}
+                    </GhostButton>
+                )}
+            >
+                {freeTierMsg ? <p className="et-ms-cost-note">{freeTierMsg}</p> : null}
                 <div className="et-ms-table-header">
                     <span>Task</span>
                     <span>Primary model</span>
@@ -1007,15 +1124,25 @@ export default function ModelSettings({ apiBase }) {
                         onReset={loadConfig}
                     />
                 ))}
-            </section>
+            </MsCollapsiblePanel>
 
-            <section className="et-ms-section">
-                <CostSummary config={config} />
-            </section>
+            <MsCollapsiblePanel title="Embeddings">
+                <EmbeddingSection
+                    apiBase={base}
+                    providerKeyStatus={providerKeyStatus}
+                    hideTitle
+                />
+            </MsCollapsiblePanel>
 
-            <section className="et-ms-section">
-                <BudgetSection apiBase={base} />
-            </section>
+            <MsCollapsiblePanel title="Usage &amp; token budget" className="et-ms-panel--usage">
+                <p className="et-ms-assign-hint">
+                    Rough per-turn cost estimates and prompt budget limits for memory and history.
+                </p>
+                <div className="et-ms-usage-grid">
+                    <CostSummary config={config} embedded />
+                    <BudgetSection apiBase={base} embedded />
+                </div>
+            </MsCollapsiblePanel>
         </div>
     );
 }

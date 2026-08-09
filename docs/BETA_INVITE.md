@@ -22,7 +22,7 @@ Stack: local-first, FastAPI + React, Groq or Ollama. Windows / macOS / Linux.
 2. Your LLM setup (Groq key, local Ollama, both)
 3. One thing you'd want this to do better than SillyTavern
 
-Known gaps: no installer yet, setup is terminal + `npm start`, extensions/plugins not supported pre-launch.
+Known gaps: no one-click installer yet, setup is terminal + `npm start`, extensions/plugins not supported pre-launch. MIT licensed.
 
 Docs: see `docs/USER_GUIDE.md` in the repo.
 ```

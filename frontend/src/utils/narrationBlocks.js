@@ -26,15 +26,8 @@ export function panelToPlayBlock(panel, characters = []) {
             framed: true,
         };
     }
-    if (panel.type === 'thought') {
-        const speaker = panel.speaker
-            ? sanitizeSpeakerName(panel.speaker, characters) || null
-            : null;
-        return {
-            kind: 'thought',
-            speaker,
-            text,
-        };
+    if (panel.type === 'action' || panel.type === 'thought') {
+        return { kind: 'narration', text };
     }
     if (panel.type === 'impact' || panel.type === 'exclamation') {
         return { kind: 'impact', text };

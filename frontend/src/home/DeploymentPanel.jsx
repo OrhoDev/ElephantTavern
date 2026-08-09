@@ -84,6 +84,8 @@ export default function DeploymentPanel({
     const [scene, setScene] = useState('Open scene');
     const [chapterName, setChapterName] = useState('');
     const [location, setLocation] = useState('');
+    const [locationQuery, setLocationQuery] = useState('');
+    const [selectedStructuredLocation, setSelectedStructuredLocation] = useState('');
     const [startingScenario, setStartingScenario] = useState('');
     const [dmName, setDmName] = useState('');
     const [selectedScenarioKey, setSelectedScenarioKey] = useState('custom');
@@ -110,6 +112,8 @@ export default function DeploymentPanel({
         setPcQuery('');
         setNpcQuery('');
         setPersonaQuery('');
+        setLocationQuery('');
+        setSelectedStructuredLocation('');
         setSelectedPc(null);
         setSelectedNpcs([]);
         setSelectedPersonaId(null);
@@ -117,6 +121,7 @@ export default function DeploymentPanel({
         setPcSource('persona');
         setScene('Open scene');
         setLocation('');
+        setSelectedStructuredLocation('');
         setStartingScenario('');
         setDmName(mode === 'persona' ? charLabel(persona) : '');
         setSelectedScenarioKey('custom');
@@ -200,6 +205,13 @@ export default function DeploymentPanel({
             setPcSource('persona');
             setSelectedPersonaId(String(prefs.personaId));
             setSelectedPc(null);
+        } else {
+            const defaultPersona = (libraryPersonas || []).find((p) => p.is_default || p.default_persona);
+            if (defaultPersona) {
+                setPcSource('persona');
+                setSelectedPersonaId(String(defaultPersona.char_id || defaultPersona.char_key || ''));
+                setSelectedPc(null);
+            }
         }
 
         if (npcKeyList.length) {
@@ -208,7 +220,9 @@ export default function DeploymentPanel({
             );
         }
         setScene(defaultSceneForWorld(world, prefs));
-    }, [mode, world?.id, allCharsInWorld]);
+        setStartingScenario(String(prefs.startingScenario || '').trim());
+        setSelectedScenarioKey(prefs.startingScenarioKey || 'custom');
+    }, [mode, world?.id, allCharsInWorld, libraryPersonas]);
 
     useEffect(() => {
         if (mode !== 'world' || step !== 1 || pcSource !== 'persona') return;
@@ -243,6 +257,47 @@ export default function DeploymentPanel({
         const wid = String(persona?.world_id || '').trim().toLowerCase();
         return wid || 'standalone';
     }, [persona?.world_id]);
+
+    const locationSourceWorld = useMemo(() => {
+        if (mode === 'world' && world?.id) return world;
+        if (mode === 'persona') {
+            const wid = characterDmSourceWorldId;
+            if (!wid || wid === 'standalone') return null;
+            return (catalog?.worlds || []).find(
+                (w) => String(w.id || '').toLowerCase() === wid,
+            ) || null;
+        }
+        return null;
+    }, [mode, world, catalog?.worlds, characterDmSourceWorldId]);
+
+    const structuredLocations = useMemo(() => {
+        const rows = Array.isArray(locationSourceWorld?.locations) ? locationSourceWorld.locations : [];
+        return rows
+            .map((row) => ({
+                name: String(row?.name || '').trim(),
+                parent: String(row?.parent || '').trim(),
+                description: String(row?.description || '').trim(),
+            }))
+            .filter((row) => row.name)
+            .sort((a, b) => a.name.localeCompare(b.name));
+    }, [locationSourceWorld?.locations]);
+
+    const filteredStructuredLocations = useMemo(() => {
+        const q = locationQuery.trim().toLowerCase();
+        if (!q) return structuredLocations;
+        return structuredLocations.filter((loc) =>
+            loc.name.toLowerCase().includes(q)
+            || loc.parent.toLowerCase().includes(q)
+            || loc.description.toLowerCase().includes(q),
+        );
+    }, [structuredLocations, locationQuery]);
+
+    const worldScenarioPresets = useMemo(() => {
+        if (mode !== 'world') return [];
+        return normalizeStartingScenarios({
+            starting_scenarios: locationSourceWorld?.starting_scenarios,
+        });
+    }, [mode, locationSourceWorld?.starting_scenarios]);
 
     const characterDmTargetKey = useMemo(
         () => String(persona?.char_key || persona?.char_id || persona?.name || '').trim().toLowerCase(),
@@ -315,7 +370,7 @@ export default function DeploymentPanel({
 
     const worldStepTotal = isSimulationProfile(playProfile) ? 3 : 2;
     const worldDisplayStep = mode === 'world'
-        ? (step === 3 ? worldStepTotal : step === 2 ? 2 : 1)
+        ? Math.min(step, worldStepTotal)
         : step;
     const personaStepTotal = isSimulationProfile(playProfile) ? 4 : 2;
     const personaDisplayStep = mode === 'persona'
@@ -323,8 +378,7 @@ export default function DeploymentPanel({
         : step;
 
     const goWorldNextFromYou = () => {
-        if (isSimulationProfile(playProfile)) setStep(2);
-        else setStep(3);
+        setStep(2);
     };
 
     const goWorldBackFromLocation = () => {
@@ -371,6 +425,12 @@ export default function DeploymentPanel({
         const npcKeys = selectedNpcs
             .map((c) => String(c.char_key || c.name || '').toLowerCase())
             .filter(Boolean);
+        const scenarioText = startingScenario.trim();
+        const sceneText = scene.trim() || 'Open scene';
+        const scenarioPatch = {
+            scene: sceneText,
+            ...(scenarioText ? { startingScenario: scenarioText, startingScenarioKey: selectedScenarioKey } : {}),
+        };
 
         if (pcSource === 'world_character' && selectedPc) {
             const pcKey = String(selectedPc.char_key || selectedPc.name || '').toLowerCase();
@@ -378,13 +438,15 @@ export default function DeploymentPanel({
                 pcSource: 'world_character',
                 shellKey: pcKey,
                 personaId: null,
+                ...scenarioPatch,
             });
             onLaunchInit({
                 world: wid,
                 user_character: pcKey,
                 characters: [...new Set([pcKey, ...npcKeys].filter((k) => k !== pcKey))],
-                scene: scene.trim() || 'Open scene',
+                scene: sceneText,
                 ...(chapterName.trim() ? { start_chapter_name: chapterName.trim() } : {}),
+                ...(scenarioText ? { starting_scenario: scenarioText } : {}),
                 use_inventory: Boolean(systems.inventory),
                 systems,
                 play_profile: playProfile,
@@ -400,14 +462,16 @@ export default function DeploymentPanel({
             pcSource: 'persona',
             personaId: personaKey,
             shellKey: null,
+            ...scenarioPatch,
         });
         onLaunchInit({
             world: wid,
             user_character: personaKey,
             characters: [...new Set([personaKey, ...npcKeys].filter(Boolean))],
             persona_id: personaKey,
-            scene: scene.trim() || 'Open scene',
+            scene: sceneText,
             ...(chapterName.trim() ? { start_chapter_name: chapterName.trim() } : {}),
+            ...(scenarioText ? { starting_scenario: scenarioText } : {}),
             use_inventory: Boolean(systems.inventory),
             systems,
             play_profile: playProfile,
@@ -542,17 +606,95 @@ export default function DeploymentPanel({
         setSystems(systemsForProfile(profile, { characterDm: mode === 'persona' }));
     };
 
-    const renderPersonaScenarioFields = (fieldId = 'et-deploy-starting-scenario') => (
+    const renderLocationFields = ({
+        value,
+        onValueChange,
+        textInputId,
+        label,
+        placeholder = 'Where are you physically? (optional — defaults to open scene)',
+        showFreeText = true,
+    }) => {
+        const freeTextLabel = label || (structuredLocations.length > 0 ? 'Write your own' : 'Location');
+        return (
         <>
-            {scenariosLoading ? (
+            {structuredLocations.length > 0 ? (
+                <>
+                    <h4 className="et-home-deploy-subhead">Pick a location</h4>
+                    <input
+                        type="text"
+                        className="et-home-deploy-search"
+                        placeholder="Search locations…"
+                        value={locationQuery}
+                        onChange={(e) => setLocationQuery(e.target.value)}
+                    />
+                    <div className="et-home-deploy-list-scroll et-home-deploy-list-scroll--npc">
+                        <div className="et-home-deploy-npc-list">
+                            {filteredStructuredLocations.map((loc) => {
+                                const active = selectedStructuredLocation === loc.name;
+                                return (
+                                    <GhostButton
+                                        key={loc.name}
+                                        type="button"
+                                        className={`et-home-deploy-loc-row ${active ? 'is-selected' : ''}`}
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={() => {
+                                            setSelectedStructuredLocation(loc.name);
+                                            onValueChange(loc.name);
+                                        }}
+                                    >
+                                        <span className="et-home-deploy-loc-text">
+                                            <span className="et-home-deploy-npc-name">{loc.name}</span>
+                                            {loc.parent ? (
+                                                <span className="et-home-deploy-row__sub">in {loc.parent}</span>
+                                            ) : null}
+                                        </span>
+                                        <span className={`et-home-deploy-check ${active ? 'is-on' : ''}`} />
+                                    </GhostButton>
+                                );
+                            })}
+                        </div>
+                    </div>
+                </>
+            ) : null}
+            {showFreeText ? (
+                <>
+                    <label className="et-home-deploy-scene-label" htmlFor={textInputId}>
+                        {freeTextLabel}
+                    </label>
+                    <input
+                        id={textInputId}
+                        type="text"
+                        className="et-home-deploy-search et-home-deploy-scene-input"
+                        value={value}
+                        onChange={(e) => {
+                            setSelectedStructuredLocation('');
+                            onValueChange(e.target.value);
+                        }}
+                        placeholder={placeholder}
+                    />
+                </>
+            ) : null}
+        </>
+        );
+    };
+
+    const renderScenarioFields = ({
+        fieldId,
+        presets = [],
+        loading = false,
+        emptyHint = 'No presets yet — write your own below, or leave blank for a freeform opening.',
+        placeholder = 'How should the story open? Tone, stakes, what is happening — not a script.',
+    }) => (
+        <>
+            {loading ? (
                 <p className="et-home-deploy-hint">Loading starting scenarios…</p>
             ) : null}
-            {characterScenarios.length ? (
+            {presets.length ? (
                 <>
-                    <h4 className="et-home-deploy-subhead">Or pick a preset</h4>
+                    <h4 className="et-home-deploy-subhead">Pick a scenario</h4>
                     <div className="et-home-deploy-list-scroll et-home-deploy-list-scroll--npc">
                         <div className="et-home-deploy-list">
-                            {characterScenarios.map((preset, i) => {
+                            {presets.map((preset, i) => {
                                 const key = String(i);
                                 const active = selectedScenarioKey === key;
                                 return (
@@ -577,20 +719,17 @@ export default function DeploymentPanel({
                                 onMouseDown={(e) => e.preventDefault()}
                                 onClick={() => setSelectedScenarioKey('custom')}
                             >
-                                <span className="et-home-deploy-row__main">Custom</span>
-                                <span className="et-home-deploy-row__sub">Write your own below</span>
+                                <span className="et-home-deploy-row__main">Write your own</span>
+                                <span className="et-home-deploy-row__sub">Custom opening guidance, or leave blank</span>
                             </GhostButton>
                         </div>
                     </div>
                 </>
-            ) : (
-                <p className="et-home-deploy-hint">
-                    No presets for {charLabel(persona)} yet — add them in Studio → Characters → Dialogue →
-                    Starting scenarios.
-                </p>
-            )}
+            ) : !loading ? (
+                <p className="et-home-deploy-hint">{emptyHint}</p>
+            ) : null}
             <label className="et-home-deploy-scene-label" htmlFor={fieldId}>
-                Starting scenario
+                Starting scenario <span className="et-home-deploy-optional">(optional)</span>
             </label>
             <textarea
                 id={fieldId}
@@ -601,19 +740,25 @@ export default function DeploymentPanel({
                     setSelectedScenarioKey('custom');
                     setStartingScenario(e.target.value);
                 }}
-                placeholder="How should the conversation open? Tone, stakes, relationship dynamic — not a script."
+                placeholder={placeholder}
             />
-            <label className="et-home-deploy-scene-label" htmlFor="et-deploy-location">
-                Location
-            </label>
-            <input
-                id="et-deploy-location"
-                type="text"
-                className="et-home-deploy-search et-home-deploy-scene-input"
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-                placeholder="Where are you physically? (optional — defaults to open scene)"
-            />
+        </>
+    );
+
+    const renderPersonaScenarioFields = (fieldId = 'et-deploy-starting-scenario') => (
+        <>
+            {renderScenarioFields({
+                fieldId,
+                presets: characterScenarios,
+                loading: scenariosLoading,
+                emptyHint: `No presets for ${charLabel(persona)} yet — add them in Studio → Characters → Starting scenarios.`,
+                placeholder: 'How should the conversation open? Tone, stakes, relationship dynamic — not a script.',
+            })}
+            {renderLocationFields({
+                value: location,
+                onValueChange: setLocation,
+                textInputId: 'et-deploy-location',
+            })}
             <label className="et-home-deploy-scene-label" htmlFor="et-deploy-chapter-name">
                 Chapter 1 title (optional)
             </label>
@@ -797,7 +942,12 @@ export default function DeploymentPanel({
                                                                     <span className="et-home-deploy-avatar et-home-deploy-avatar--mono" aria-hidden>{avInitials}</span>
                                                                 )}
                                                             </span>
-                                                            <span className="et-home-deploy-npc-name">{charLabel(p)}</span>
+                                                            <span className="et-home-deploy-npc-name">
+                                                                {charLabel(p)}
+                                                                {p.is_default || p.default_persona ? (
+                                                                    <span className="et-home-deploy-persona-default"> (default)</span>
+                                                                ) : null}
+                                                            </span>
                                                             <span className={`et-home-deploy-check ${active ? 'is-on' : ''}`} />
                                                         </GhostButton>
                                                     );
@@ -979,20 +1129,22 @@ export default function DeploymentPanel({
                                     </PrimaryButton>
                                 </div>
                             </section>
-                        ) : (
+                        ) : (step === 2 && isCasual) || step === 3 ? (
                             <section className="et-home-deploy-section">
-                                <h3 className="et-home-deploy-section__label">Step 3: Location</h3>
-                                <label className="et-home-deploy-scene-label" htmlFor="et-deploy-scene">
-                                    Location
-                                </label>
-                                <input
-                                    id="et-deploy-scene"
-                                    type="text"
-                                    className="et-home-deploy-search et-home-deploy-scene-input"
-                                    value={scene}
-                                    onChange={(e) => setScene(e.target.value)}
-                                    placeholder="Where does the story begin?"
-                                />
+                                <h3 className="et-home-deploy-section__label">
+                                    {isCasual ? 'Step 2: Starting point' : 'Step 3: Starting point'}
+                                </h3>
+                                {renderScenarioFields({
+                                    fieldId: 'et-deploy-world-scenario',
+                                    presets: worldScenarioPresets,
+                                    emptyHint: 'No presets for this world yet — add them in Studio → World → Starting scenarios.',
+                                })}
+                                {renderLocationFields({
+                                    value: scene,
+                                    onValueChange: setScene,
+                                    textInputId: 'et-deploy-scene',
+                                    placeholder: 'Where does the story begin?',
+                                })}
                                 <label className="et-home-deploy-scene-label" htmlFor="et-deploy-world-chapter-name">
                                     Chapter 1 title (optional)
                                 </label>
@@ -1017,7 +1169,7 @@ export default function DeploymentPanel({
                                     </PrimaryButton>
                                 </div>
                             </section>
-                        )}
+                        ) : null}
                     </div>
                 ) : (
                     <div className="et-home-deploy-sections">

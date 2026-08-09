@@ -61,6 +61,7 @@ function emptyCharacter() {
         inventory: [],
         import_source: '',
         import_review_recommended: false,
+        default_persona: false,
         _base: null,
         _libraryBase: null,
     };
@@ -1134,6 +1135,24 @@ export default function CharacterEditor({
                                 ]}
                             />
                         </label>
+                        {isPersona && editingContext === 'standalone' ? (
+                            <label className="et-studio-field et-studio-field--checkbox">
+                                <input
+                                    type="checkbox"
+                                    checked={char.default_persona === true}
+                                    onChange={(e) => setChar((c) => ({
+                                        ...c,
+                                        default_persona: e.target.checked,
+                                    }))}
+                                />
+                                <span className="et-studio-field__l">
+                                    Default persona for quick play
+                                </span>
+                                <span className="et-studio-field__hint">
+                                    Used when starting a world without picking a persona. Only one default at a time.
+                                </span>
+                            </label>
+                        ) : null}
                 </StudioPanelGroup>
 
                 <StudioPanelGroup title="Appearance" defaultOpen={false}>

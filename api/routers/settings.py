@@ -1,0 +1,366 @@
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+from api.state import GLOBAL_STATUS
+
+router = APIRouter(tags=["settings"])
+
+
+def _require_localhost(request: Request) -> None:
+    """Key/admin mutations are localhost-only (single-user desktop app)."""
+    client = getattr(request, "client", None)
+    host = getattr(client, "host", None) if client else None
+    if host not in ("127.0.0.1", "::1", "localhost"):
+        raise HTTPException(status_code=403, detail="Localhost only")
+
+
+@router.get("/api_status")
+def get_api_status():
+    """Returns the current status of the AI API (Groq)."""
+    return GLOBAL_STATUS
+
+
+@router.post("/admin/backfill-embeddings")
+async def trigger_backfill(request: Request):
+    """
+    Trigger a one-shot background pass that generates embeddings for all events
+    that don't have one yet. Safe to call multiple times. Progress in server logs.
+    """
+    _require_localhost(request)
+    import threading
+    from engine.memory_retrieval import backfill_embeddings
+    thread = threading.Thread(target=backfill_embeddings, daemon=True)
+    thread.start()
+    return {"status": "backfill started", "check": "server logs for progress"}
+
+_MODEL_PROVIDER_CHOICES = None  # resolved lazily from engine.openai_compat_config
+
+def _model_provider_choices() -> set[str]:
+    global _MODEL_PROVIDER_CHOICES
+    if _MODEL_PROVIDER_CHOICES is None:
+        from engine.openai_compat_config import all_chat_providers
+
+        _MODEL_PROVIDER_CHOICES = set(all_chat_providers())
+    return _MODEL_PROVIDER_CHOICES
+
+def _normalize_and_validate_model_assignments(task: str, raw_assignments: Any) -> List[Dict[str, Any]]:
+    if not isinstance(raw_assignments, list) or not raw_assignments:
+        raise ValueError("At least one assignment required")
+
+    out: List[Dict[str, Any]] = []
+    for i, raw in enumerate(raw_assignments):
+        if not isinstance(raw, dict):
+            raise ValueError(f"Assignment #{i + 1} must be an object")
+
+        provider = str(raw.get("provider", "")).strip().lower()
+        model = str(raw.get("model", "")).strip()
+        if provider not in _model_provider_choices():
+            raise ValueError(
+                f"Assignment #{i + 1}: invalid provider '{provider}'. "
+                f"Allowed: {', '.join(sorted(_model_provider_choices()))}"
+            )
+        if not model:
+            raise ValueError(f"Assignment #{i + 1}: model is required")
+
+        try:
+            max_tokens = int(raw.get("max_tokens"))
+        except Exception:
+            raise ValueError(f"Assignment #{i + 1}: max_tokens must be an integer")
+        if not (0 <= max_tokens <= 32000):
+            raise ValueError(f"Assignment #{i + 1}: max_tokens must be between 0 and 32000")
+
+        try:
+            temperature = float(raw.get("temperature"))
+        except Exception:
+            raise ValueError(f"Assignment #{i + 1}: temperature must be a number")
+        if not (0.0 <= temperature <= 2.0):
+            raise ValueError(f"Assignment #{i + 1}: temperature must be between 0.0 and 2.0")
+
+        out.append(
+            {
+                "provider": provider,
+                "model": model,
+                "max_tokens": max_tokens,
+                "temperature": temperature,
+            }
+        )
+
+    if task == "embedder":
+        if len(out) != 1:
+            raise ValueError("Embedder task must have exactly one assignment")
+        emb = out[0]
+        if emb["provider"] != "ollama":
+            raise ValueError("Embedder task must use provider 'ollama'")
+        if emb["max_tokens"] != 0:
+            raise ValueError("Embedder task must use max_tokens=0")
+        if emb["temperature"] != 0.0:
+            raise ValueError("Embedder task must use temperature=0.0")
+
+    return out
+
+@router.get("/settings/models")
+def get_model_settings():
+    """Return current routing config for all tasks."""
+    from engine.model_config import get_routing_config
+    config = get_routing_config()
+    return {
+        task: {
+            "assignments": [
+                {
+                    "provider": a.provider,
+                    "model": a.model,
+                    "max_tokens": a.max_tokens,
+                    "temperature": a.temperature,
+                }
+                for a in chain.assignments
+            ]
+        }
+        for task, chain in config.items()
+    }
+
+
+@router.post("/settings/models/apply-free-tier")
+def apply_free_tier_models():
+    """Apply ElephantTavern free-tier provider priority to all pipeline tasks."""
+    from engine.model_config import apply_free_tier_routing_preset, build_free_tier_routing
+
+    tasks = apply_free_tier_routing_preset()
+    return {
+        "status": "applied",
+        "tasks": tasks,
+        "priority": list(build_free_tier_routing().keys()),
+    }
+
+
+@router.post("/settings/models/{task}/reset")
+def reset_task_model(task: str):
+    """Reset a task's model config to the compiled default."""
+    from engine.model_config import DEFAULT_ROUTING, _ensure_model_config_table, _get_db
+    if task not in DEFAULT_ROUTING:
+        return JSONResponse({"error": f"Unknown task '{task}'"}, status_code=400)
+    try:
+        _ensure_model_config_table()
+        conn = _get_db()
+        try:
+            conn.execute("DELETE FROM model_config WHERE task = ?", (task,))
+            conn.commit()
+        finally:
+            conn.close()
+        return {"status": "reset", "task": task}
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+@router.post("/settings/models/{task}")
+def update_task_model(task: str, payload: dict):
+    """Update the model assignment for a specific task."""
+    from engine.model_config import (
+        DEFAULT_ROUTING, ModelAssignment, FallbackChain, save_task_config
+    )
+    if task not in DEFAULT_ROUTING:
+        return JSONResponse({"error": f"Unknown task '{task}'"}, status_code=400)
+    try:
+        normalized = _normalize_and_validate_model_assignments(task, payload.get("assignments"))
+        assignments = [ModelAssignment(**a) for a in normalized]
+        chain = FallbackChain(assignments)
+        save_task_config(task, chain)
+        return {"status": "saved", "task": task}
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+@router.get("/keys")
+async def get_key_status_route(request: Request):
+    """Return masked status of all configured keys."""
+    _require_localhost(request)
+    from engine.keys import get_all_key_status
+    return get_all_key_status()
+
+@router.post("/keys/{key_name}")
+async def update_key_route(key_name: str, payload: dict, request: Request):
+    """Set or update an API key."""
+    _require_localhost(request)
+    from engine.keys import MANAGED_KEYS, set_key
+
+    if key_name not in MANAGED_KEYS:
+        raise HTTPException(status_code=400, detail=f"Unknown key: {key_name}")
+
+    value = str(payload.get("value", "")).strip()
+    if not value:
+        raise HTTPException(status_code=400, detail="Value cannot be empty")
+
+    try:
+        set_key(key_name, value)
+        return {"status": "saved", "key": key_name}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.delete("/keys/{key_name}")
+async def delete_key_route(key_name: str, request: Request):
+    """Clear an API key."""
+    _require_localhost(request)
+    from engine.keys import MANAGED_KEYS, clear_key
+
+    if key_name not in MANAGED_KEYS:
+        raise HTTPException(status_code=400, detail=f"Unknown key: {key_name}")
+
+    clear_key(key_name)
+    return {"status": "cleared", "key": key_name}
+
+@router.post("/keys/test/all")
+async def test_all_providers_route(request: Request):
+    """Test all providers concurrently."""
+    _require_localhost(request)
+    from engine.provider_tests import test_all
+    return await test_all()
+
+@router.post("/keys/test/{provider}")
+async def test_provider_route(provider: str, request: Request):
+    """Test connection to a specific provider."""
+    _require_localhost(request)
+    from engine.provider_tests import (
+        test_anthropic,
+        test_cerebras,
+        test_cohere,
+        test_gemini,
+        test_github_models,
+        test_groq,
+        test_mistral,
+        test_ollama,
+        test_openai,
+        test_openrouter,
+        test_sambanova,
+    )
+
+    tests = {
+        "anthropic": test_anthropic,
+        "openai": test_openai,
+        "groq": test_groq,
+        "gemini": test_gemini,
+        "cerebras": test_cerebras,
+        "sambanova": test_sambanova,
+        "openrouter": test_openrouter,
+        "mistral": test_mistral,
+        "github_models": test_github_models,
+        "cohere": test_cohere,
+        "ollama": test_ollama,
+    }
+
+    if provider not in tests:
+        raise HTTPException(status_code=400, detail=f"Unknown provider: {provider}")
+
+    return await tests[provider]()
+
+@router.get("/settings/budget")
+def get_budget_settings():
+    """Return current token budget config."""
+    from engine.model_config import load_budget_config
+    budget = load_budget_config()
+    return {
+        "history_turns": budget.history_turns,
+        "rag_max_tokens": budget.rag_max_tokens,
+        "rag_min_score": budget.rag_min_score,
+        "inject_inactive_memos": budget.inject_inactive_memos,
+        "max_active_entities": budget.max_active_entities,
+    }
+
+@router.post("/settings/budget")
+def update_budget_settings(payload: dict):
+    """Update token budget config."""
+    from engine.model_config import TokenBudgetConfig, save_budget_config
+    import dataclasses
+    known = {f.name for f in dataclasses.fields(TokenBudgetConfig)}
+    filtered = {k: v for k, v in payload.items() if k in known}
+    try:
+        budget = TokenBudgetConfig(**filtered)
+        save_budget_config(budget)
+        return {"status": "saved"}
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+@router.get("/settings/embedding")
+def get_embedding_settings():
+    """Return global embedding provider settings (world config.json may override)."""
+    from engine.model_config import load_embedding_config
+    emb = load_embedding_config()
+    return {
+        "embedding_provider": emb.embedding_provider,
+        "embedding_model": emb.embedding_model,
+        "embedding_dimensions": emb.embedding_dimensions,
+    }
+
+@router.post("/settings/embedding")
+def update_embedding_settings(payload: dict):
+    """Update global embedding provider settings."""
+    from engine.model_config import EmbeddingConfig, save_embedding_config
+    try:
+        from engine.model_config import _normalize_embedding_provider_model
+
+        provider = str(payload.get("embedding_provider") or "auto").strip().lower()
+        provider, model = _normalize_embedding_provider_model(
+            provider, str(payload.get("embedding_model") or "").strip()
+        )
+        emb = EmbeddingConfig(
+            embedding_provider=provider,
+            embedding_model=model,
+            embedding_dimensions=int(payload.get("embedding_dimensions") or 768),
+        )
+        save_embedding_config(emb)
+        return {"status": "saved"}
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+@router.get("/settings/embedding/health")
+def get_embedding_health(deep: bool = False):
+    """Resolved embedding provider and optional live probe."""
+    from engine.model_config import load_embedding_config
+    from engine.embedding import (
+        embed_text_with_meta,
+        probe_embedder,
+        resolve_embedding_settings,
+        vec_dim_ok,
+    )
+
+    emb = load_embedding_config()
+    cfg = {
+        "rag": {
+            "embedding_provider": emb.embedding_provider,
+            "embedding_model": emb.embedding_model,
+            "embedding_dimensions": emb.embedding_dimensions,
+        }
+    }
+    settings = resolve_embedding_settings(cfg)
+    available = bool(probe_embedder(cfg))
+    probe_ok = False
+    dim = 0
+    message = ""
+    model_key = settings.model_key
+
+    if not available:
+        message = "No provider reachable."
+    elif deep:
+        try:
+            vec, model_key = embed_text_with_meta("embedding health check", cfg)
+            probe_ok = bool(vec) and vec_dim_ok(vec, settings.dimensions)
+            dim = len(vec) if vec else 0
+            if not probe_ok:
+                message = f"Bad vector (expected {settings.dimensions} dims)."
+        except Exception as ex:
+            message = str(ex)
+    else:
+        message = ""
+
+    return {
+        "provider": settings.provider,
+        "model": settings.model,
+        "model_key": model_key,
+        "available": available,
+        "probe_ok": probe_ok if deep else available,
+        "dimensions": dim or settings.dimensions,
+        "expected_dimensions": settings.dimensions,
+        "message": message,
+    }
+

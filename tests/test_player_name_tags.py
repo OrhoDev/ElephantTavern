@@ -1,0 +1,70 @@
+from engine.context.runtime import commit_episodic_for_pending_turn, set_pending_turn
+from engine.message_format import (
+    format_analyst_turn_message,
+    format_episodic_turn_content,
+    format_user_action_for_prompt,
+    prefix_player_content_for_prompt,
+)
+
+
+def test_prefix_player_content_replaces_user_tag():
+    assert prefix_player_content_for_prompt('User: "Hi"', "Jack Doyle") == 'Jack Doyle: "Hi"'
+    assert prefix_player_content_for_prompt('"Hi"', "Jack Doyle") == 'Jack Doyle: "Hi"'
+    assert prefix_player_content_for_prompt("Jack Doyle: Hi", "Jack Doyle") == "Jack Doyle: Hi"
+
+
+def test_format_user_action_uses_display_label():
+    out = format_user_action_for_prompt("Jack Doyle", '"I don\'t get it..."')
+    assert "Jack Doyle:" in out
+    assert "I don't get it..." in out
+    assert "User:" not in out
+
+
+def test_format_episodic_turn_content_uses_display_label():
+    out = format_episodic_turn_content("Jack Doyle", '"Wait."', "Kim nods.")
+    assert out.startswith('Jack Doyle: "Wait."\nNarrator: Kim nods.')
+
+
+def test_format_analyst_turn_message_uses_display_label():
+    out = format_analyst_turn_message(
+        "Jack Doyle",
+        '"I don\'t get it..."',
+        "Kim shrugs.",
+        intent_plan="Kim: BEAT skeptical",
+    )
+    assert out.startswith('Jack Doyle: "I don\'t get it..."')
+    assert "Intent: Kim: BEAT skeptical" in out
+    assert "User:" not in out
+
+
+def test_commit_episodic_for_pending_turn_uses_display_label(monkeypatch):
+    stored = {}
+
+    def fake_replace(mem_sid, turn_no, content, witnesses=None):
+        stored["content"] = content
+        return 1
+
+    monkeypatch.setattr(
+        "engine.memory_store.replace_turn_episodic_event",
+        fake_replace,
+    )
+    monkeypatch.setattr(
+        "engine.memory_store.resolve_memory_event_id",
+        lambda _ctx: 42,
+    )
+    monkeypatch.setattr(
+        "engine.memory_retrieval._embed_and_store_event",
+        lambda *args, **kwargs: None,
+    )
+
+    ctx = {
+        "memory_isolated": False,
+        "systems": {"memory": True},
+        "user_character_label": "Jack Doyle",
+        "turn_count": 1,
+        "characters": [],
+    }
+    set_pending_turn(ctx, '"I don\'t get it..."', "Kim looks away.", turn_number=1)
+    assert commit_episodic_for_pending_turn(ctx) is True
+    assert stored["content"].startswith('Jack Doyle: "I don\'t get it..."')
+    assert "User:" not in stored["content"]

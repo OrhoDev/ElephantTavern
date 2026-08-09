@@ -69,6 +69,12 @@ export function pickDefaultPersona(libraryPersonas, worldId, savedSessions, pref
     const fromPrefs = prefs?.personaId;
     if (fromPrefs && has(fromPrefs)) return String(fromPrefs).trim().toLowerCase();
 
+    const globalDefault = list.find((p) => p.is_default || p.default_persona);
+    if (globalDefault) {
+        const id = personaIdOf(globalDefault);
+        if (id) return id;
+    }
+
     if (demoPersonaId && has(demoPersonaId)) return String(demoPersonaId).trim().toLowerCase();
 
     const wid = String(worldId || '').trim().toLowerCase();

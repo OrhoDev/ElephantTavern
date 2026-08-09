@@ -9,7 +9,7 @@
 1. [Quick Start](#1-quick-start)
 2. [Modes of Play](#2-modes-of-play)
 3. [The Play Screen](#3-the-play-screen)
-4. [Commands](#4-commands)
+4. [Slash Commands & Turn Control](#4-slash-commands)
 5. [Combat and Techniques](#5-combat-and-techniques)
 6. [Inventory](#6-inventory)
 7. [Character DM Mode](#7-character-dm-mode)
@@ -77,22 +77,135 @@ No world loaded. Scene, characters, and rules are provided entirely by the sessi
 
 ---
 
-## 4. Commands
+## 4. Slash Commands
 
-Type `/` at the start of your message to issue a system command. Commands **do not** consume a narration turn.
+Type `/` at the start of your message to issue a system command. Press space after `/` to see available commands and their syntax. Commands **do not** consume a narration turn.
+
+**Character & inventory:**
 
 | Command | Effect |
 |---------|--------|
-| `/damage <character> <amount>` | Subtract HP |
-| `/heal <character> <amount>` | Restore HP |
-| `/spawn <character_id>` | Add a character to the scene |
-| `/condition <character> <condition>` | Apply a condition string |
-| `/dead <character>` | Mark character as dead (removed from universe) |
-| `/good` | Record a positive feedback note on the last narration |
-| `/bad <optional note>` | Record a negative feedback note; note is used to steer future turns |
-| `/save` | Force-save the current session |
-| `/pin <text>` | Pin a note to every prompt for the rest of the session |
-| `/unpin <text>` | Remove a pinned note |
+| `/spawn "<Character Name>"` | Add a character to the scene (use display name) |
+| `/give "<Character>" "<Item ID or name>"` | Add an item to a character's inventory |
+| `/take "<Character>" "<Item>"` | Remove an item from inventory |
+| `/inv` or `/inventory` | Show your inventory |
+| `/ginv` | Show global inventory (shared items) |
+| `/gadd "<Item ID>" <quantity>` | Add to global inventory |
+| `/guse "<Item>"` | Consume a global item |
+
+**Health & conditions:**
+
+| Command | Effect |
+|---------|--------|
+| `/damage <amount> "<Character>"` | Subtract HP (amount first, then name) |
+| `/heal <amount> "<Character>"` | Restore HP |
+| `/condition "<Character>" "<condition text>"` | Apply a status condition |
+| `/remove "<Character>" "<condition>"` | Remove a condition |
+| `/dead "<Character>"` | Mark character as dead (permanently removed) |
+
+**Scene & timing:**
+
+| Command | Effect |
+|---------|--------|
+| `/location "<Place name>"` | Set current location (structured or text) |
+| `/scene "<New scene>"` | Narrate a new location description |
+| `/time <24hr>` | Set time of day (e.g., `/time 14:30`) |
+| `/day <day name or number>` | Set day of week or date |
+| `/weather "<condition>"` | Set weather condition |
+| `/chapter "<Title>"` | Mark a chapter break in the session |
+
+**Feedback & session:**
+
+| Command | Effect |
+|---------|--------|
+| `/good` | Record positive feedback on the last narration (used to steer future turns) |
+| `/bad <optional note>` | Record negative feedback; note is used to steer away from patterns |
+| `/save` | Force-save the current session (happens automatically each turn) |
+| `/help` | Show all available commands and their syntax |
+
+---
+
+## 4a. Continuation
+
+Sometimes you want the scene to advance **without** your character acting. The **Continue** button (fast-forward icon) on the latest assistant's narration lets you do this.
+
+**When to use:** After a dramatic NPC action or dialogue, you might want to let the scene unfold naturally—reactions, follow-up dialogue, physical beats—without typing a placeholder like "I wait." Click **Continue** to advance the narration.
+
+**How it works:** Continuation re-runs the narrator on the last narration (your anchor) but with no player action. The LLM continues the story directly, resolving pending moments and building momentum. No turn is "consumed" by the player; it's pure NPC/environmental continuation.
+
+**Availability:** Only appears when the last turn has narration to build from. If the screen is blank or loading, the button is disabled.
+
+---
+
+## 4b. Turn editing & regeneration
+
+After a turn completes, you have several options to refine or redo it:
+
+### Regenerate
+Click the **circular regenerate icon** (curved arrow) on the last assistant message. The engine re-runs only the narration LLM call, keeping the same player action and analyst state. Useful when the prose feels off but the game state is correct.
+
+### Draft carousel
+When regenerate is in progress, a **numbered badge** (e.g., `1 / 3`) appears. Click the **arrow buttons** to browse earlier attempts. Click **regenerate** again to create a new draft. The badge grows as you generate more options—useful for picking the best prose variant.
+
+### Edit assistant message
+Click the **pencil icon** on any assistant narration block. You can edit the text directly in a textarea, then **Save** to apply your version to the game state (analyst will not re-extract; you are authoring the final narration).
+
+### Edit or re-run player action
+Click the **pencil icon** on your player action (user message) to edit what you said. You can then **Regenerate** to re-run the turn with the new action.
+
+---
+
+## 4c. Session timeline & branches
+
+Your session preserves a full history of turns. You can navigate, branch, or rewind at any point.
+
+### Rewind to a turn
+Hover over any completed turn and click the **rewind icon**. This **loads that turn as the endpoint**—all future turns are discarded, and the next turn you take continues from that point. Analyst state is restored, but any hand-edits you made after that turn are gone.
+
+### Branch at a turn
+Hover over a turn and click the **branch icon**. This **saves the current session and forks a new branch** starting from that turn. The new session is labeled `<Original> (branch at turn N)`. Both branches keep their own history; branching from one does not affect the other.
+
+### Delete a turn
+Click the **trash icon** on a turn to remove it. This **rewinds to the previous turn** and discards the deleted turn and all later turns.
+
+### Park (leave & resume)
+At any point, click **Home** to leave play. Your session is auto-saved. When you return to the session card, it resumes from the last turn without losing progress. Parking is different from branching—there is only one "current" session per world, and resuming overwrites any changes made elsewhere.
+
+---
+
+## 4d. Session customization
+
+Before you launch play (or anytime from the **Settings** wrench in the bottom-left), you can customize:
+
+| Setting | Effect |
+|---------|--------|
+| **Scene description** | How the opening scene is narrated (name or custom text) |
+| **Chapter length** | How many turns before an auto-chapter-break (`/chapter` breaks manually) |
+| **Time of day** | Session starts at this clock time (e.g., noon); `/time` advances it per turn |
+| **Day of week** | Starting day; `/day` cycles it |
+| **Weather** | Starting weather condition; `/weather` changes it mid-scene |
+| **Vitals color scheme** | HP/energy bar colors and theme |
+
+These settings persist across saves for that world.
+
+---
+
+## 5. Combat and Techniques
+
+Combat is triggered when your message includes a known technique name or a combat keyword ("attack", "strike", "blast", etc.).
+
+**Before narration, the engine:**
+1. Checks that your character has the technique (base or unlocked).
+2. Checks cooldowns.
+3. Checks that your character is not stunned / incapacitated.
+4. Deducts energy cost.
+5. Sets cooldown turns.
+
+If any check fails, you receive an `ACCESS DENIED` error before a turn is consumed.
+
+**Techniques are defined per world in `techniques.json`.** The referee also validates your move against active hard rules before narration.
+
+**NPC combat:** NPCs also have their technique energy deducted by the intent stage — but only if their character card has a `state.stats.energy` field. Cards without stats skip energy deduction silently.
 
 ---
 
@@ -119,7 +232,7 @@ If any check fails, you receive an `ACCESS DENIED` error before a turn is consum
 
 Items are tracked per character in their `state.inventory` list. The narrator respects the **Gear Lock rule**: it may only use props listed in the character's **Inventory** and **Appearance**. Invented items are a bug to report.
 
-Add items with `/spawn item:<item_id>` or by authoring the character's starting inventory in the Studio. Remove items with `/damage item:<item_id> 0` (or the analyst will handle item loss on significant in-story events).
+Add items with `/give "<Character>" "<Item>"` or by authoring the character's starting inventory in the Studio. Remove items with `/take "<Character>" "<Item>"`.
 
 ---
 
@@ -144,6 +257,7 @@ Sessions are stored in SQLite (`saves/engine.db`) and the `saves/` folder (JSON 
 - **Export:** From the session header → Export. Produces a portable JSON bundle.
 - **Import:** Home → Import Session.
 - **Rename:** Click the session title to edit it inline.
+- **Continue saved branch:** Session cards show branch labels if forked; click to resume.
 
 > **Note:** Session memory (episodic events, entity attributes) is stored in `engine.db`. If you delete `engine.db`, all entity history is lost but session text is preserved in the JSON saves.
 
@@ -165,7 +279,7 @@ Set the preset on session init from the **Advanced** section, or configure a wor
 
 ## 10. Music Moods
 
-The narrator emits a `<music_mood>` tag each turn. The frontend uses this to signal what kind of scene is happening. Values you may see:
+The narrator emits a `<music_mood>` tag each turn. Values you may see:
 
 - `downtime` — quiet, slice-of-life
 - `combat` — active fighting
@@ -173,7 +287,7 @@ The narrator emits a `<music_mood>` tag each turn. The frontend uses this to sig
 - `tense` — building conflict, no combat yet
 - `resolution` — aftermath of combat or confrontation
 
-The music mood has no mechanical effect; it is a signal for your own music player or ambiance system if you connect one.
+**In the play UI:** with **Smart BGM** enabled (session preferences) and linked tracks that carry mood tags, ElephantTavern can auto-select a matching track from the world / library catalog. Mood does not change simulation rules — it drives ambiance only.
 
 ---
 
@@ -195,7 +309,7 @@ Feedback is per-world and accumulates across sessions.
 | "ACCESS DENIED — technique on cooldown" | Your cooldown hasn't expired | Wait the stated number of turns |
 | Narration doesn't mention an item you have | Item not in `state.inventory` | Use Studio to add it |
 | NPC keeps repeating the same action | History loop in intent prompt | Use `/bad loop` to flag it |
-| "No narration block returned." | Model returned malformed XML | Try again; if persistent, switch model |
+| "No narration block returned." / empty turn error | Model returned empty or failed output | Click **Regenerate**; check API keys / cooldowns in Settings; empty turns are no longer committed as fake narration |
 | Session memory seems to forget past events | FTS index may be inconsistent | Stop server, run `python -m engine.memory_store rebuild_fts`, restart |
 | Analyst extractions show `firewalled` | DM firewall blocked an entity name | Expected behavior in Character DM mode |
 | Model returns garbage in streaming mode | Provider streaming misconfiguration | Try again; switch narrator provider or disable stream fallback in dev tools |

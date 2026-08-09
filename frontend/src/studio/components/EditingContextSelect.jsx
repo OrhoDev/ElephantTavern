@@ -52,6 +52,9 @@ export default function EditingContextSelect({
                 options={options}
                 placeholder="Global Template"
                 disabled={locked || disabled}
+                searchable={options.length > 4}
+                sortOptions
+                searchPlaceholder="Search worlds…"
             />
         </div>
     );

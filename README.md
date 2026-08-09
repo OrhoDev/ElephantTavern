@@ -1,57 +1,72 @@
 # ElephantTavern
 
-ElephantTavern is a self-hosted AI roleplay simulation engine. It is **not** a chat frontend. Its core design principle is:
+ElephantTavern is a self-hosted AI roleplay **simulation** engine. It is **not** a chat frontend. Core design:
+
 > **Narration quality from the LLM. Simulation truth from the database.**
 
-Where conventional chat frontends dump everything into one large context window and hope the LLM remembers, ElephantTavern parses the text, extracts the truth, saves it in a local SQLite database, and strictly enforces physical rules, combat math, and inventory before the LLM ever sees the prompt.
+Where conventional chat frontends dump everything into one context window and hope the model remembers, ElephantTavern extracts facts, stores them in local SQLite, and enforces HP, inventory, techniques, and rules before the next prompt is built.
+
+## Quick start (recommended)
+
+**Prerequisites:** Python 3.10+, Node.js 18+, and at least one of: a Groq/OpenAI/Anthropic/Gemini key, or a local [Ollama](https://ollama.com) instance.
+
+```bash
+# 1. Clone
+git clone https://github.com/OrhoDev/OrhoRPEngine.git
+cd OrhoRPEngine
+
+# 2. Python deps (use a venv)
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+
+# 3. Node deps (root + frontend)
+npm run setup
+
+# 4. Keys
+copy .env.example .env   # Windows
+# cp .env.example .env   # macOS/Linux
+# Edit .env — at minimum set GROQ_API_KEY (or another provider)
+
+# 5. Run API + UI together
+npm start
+```
+
+Open **http://localhost:5173**. API listens on **http://127.0.0.1:8000**.
+
+**Fastest first play:** Home → **Try demo** on **Ashfall Crossing**, or import a SillyTavern PNG/JSON card for a one-on-one Character DM chat.
+
+**Settings tip:** Settings → Models → **Apply free-tier stack** if you are on Groq / free OpenAI-compat providers.
 
 ## Features
 
-* **Authoritative Database:** HP, Energy, Inventory, and Relationships are tracked in a deterministic SQLite graph.
-* **Multi-LLM Pipeline:** Separate LLM tasks for Refereeing (validating actions), Intent (NPC planning), Narration (writing the prose), and Analyst (extracting facts post-turn).
-* **Technique Enforcement:** Players cannot invent spells or attacks. Moves are validated against known world `techniques.json` and cooldown timers.
-* **Character DM Sandbox:** A distinct, lore-only mode for 1-on-1 chats where facts accumulate locally without affecting the shared global state.
-* **RAG & Memory Lanes:** Context is dynamically retrieved from NCE (Narrative Context Engine), episodic session memory, and world libraries.
-* **Flexible Routing:** Connect to OpenAI, Anthropic, Groq, Gemini, or local Ollama instances. Assign different tasks to different models (e.g., fast groq-llama for Referee, heavy Claude 3.5 Sonnet for Narration).
-
-## Installation
-
-### Prerequisites
-* Python 3.10+
-* Node.js (for the React frontend)
-* An API Key for your LLM of choice (OpenAI, Anthropic, Groq, or Gemini), OR a local Ollama instance.
-
-### Backend Setup
-1. Clone the repository.
-2. Create a virtual environment: `python -m venv venv`
-3. Activate the virtual environment.
-4. Install requirements (assuming a `requirements.txt` exists): `pip install -r requirements.txt`
-5. Create a `.env` file in the root directory with your API keys:
-   ```env
-   OPENAI_API_KEY=sk-...
-   ANTHROPIC_API_KEY=sk-...
-   ```
-6. Run the FastAPI server: `uvicorn api:app --reload` (Runs on `localhost:8000`)
-
-### Frontend Setup
-1. Navigate to the `frontend` directory.
-2. Install dependencies: `npm install`
-3. Start the dev server: `npm run dev` (Runs on `localhost:5173`)
+* **Authoritative database** — HP, energy, inventory, relationships in a deterministic SQLite graph
+* **Multi-stage turn pipeline** — referee → NPC intent → narration → analyst extraction
+* **Continuation** — advance the scene without typing filler (“I wait…”)
+* **Technique enforcement** — moves validated against world catalogs and cooldowns
+* **Character DM sandbox** — 1-on-1 lore chats isolated from shared world state
+* **RAG & memory lanes** — NCE lore, episodic memory, technique retrieval
+* **Flexible routing** — OpenAI, Anthropic, Groq, Gemini, OpenAI-compatible hosts, Ollama
 
 ## Documentation
 
-For full guides on playing, configuring, and extending ElephantTavern:
-* **[User Guide](docs/USER_GUIDE.md)**: How to play, use commands, and understand the interface.
-* **[Authoring Guide](docs/AUTHORING_GUIDE.md)**: How to write character cards, worlds, and techniques.
-* **[Backend Architecture](docs/BACKEND_ARCHITECTURE.md)**: Full engine reference — turn pipeline, LLM routing, SQLite memory graph, retrieval lanes, combat math, API (no UI).
-* **[System Architecture](docs/SYSTEM_ARCHITECTURE.md)**: Extended reference including prompt injection detail and wiring status.
-* **[Technical Guide](docs/TECHNICAL_GUIDE.md)**: Shorter debugging map for the pipeline and analyst.
-* **[Audit Report](AUDIT_REPORT.md)**: Recent security and architecture audit details.
+**Players and authors**
 
-## Recent Audits
+* [User Guide](docs/USER_GUIDE.md) — play, deploy, slash commands, continuation, timeline
+* [Create World Guide](docs/CREATE_WORLD_GUIDE.md) — first world walkthrough
+* [Data Authoring Guide](docs/DATA_GUIDE.md) — fields, locations, scenarios, relationships
+* [Perfect World Exemplar](docs/PERFECT_WORLD_GUIDE.md) — Ashfall Crossing fully wired
+* [World Bundle Reference](docs/WORLD_BUNDLE_REFERENCE.md) — on-disk shapes
 
-A comprehensive audit was performed identifying several architectural gaps (like concurrent database writes and missing SQLite constraints). See the [Bug Report](BUG_REPORT.md) and [Remediation Plan](REMEDIATION_PLAN.md) for details on immediate codebase priorities.
+**Developers**
+
+* [Backend Architecture](docs/BACKEND_ARCHITECTURE.md)
+* [Technical Guide](docs/TECHNICAL_GUIDE.md)
+* [System Architecture](docs/SYSTEM_ARCHITECTURE.md)
+
+Beta outreach templates: [BETA_INVITE.md](docs/BETA_INVITE.md)
 
 ## License
 
-*(Insert License Here)*
+[MIT](LICENSE)

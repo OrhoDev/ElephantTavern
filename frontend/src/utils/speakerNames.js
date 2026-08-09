@@ -1,5 +1,7 @@
 /** Reject pronouns, roles, and prose fragments mis-parsed as speaker names. */
 
+import { findCharacterByName } from '../components/CharacterHoverTip';
+
 const PRONOUN_SPEAKERS = new Set([
     'i', 'you', 'he', 'him', 'his', 'she', 'her', 'hers', 'they', 'them', 'their', 'theirs',
     'it', 'its', 'we', 'us', 'our', 'ours', 'me', 'my', 'mine', 'your', 'yours',
@@ -13,11 +15,13 @@ const ROLE_SPEAKERS = new Set([
 ]);
 
 const ATTR_VERBS =
-    'says|said|shouts|shouted|barks|barked|murmurs|murmured|whispers|whispered|calls|called|asks|asked|replies|replied|snaps|snapped|growls|growled|demands|demanded|mutters|muttered|breathes|breathed|commands|commanded|adds|added|continues|continued|offers|offered|warns|warned|notes|noted|tells|told|states|stated';
+    'says|said|speaks|spoke|speak|shouts|shouted|barks|barked|murmurs|murmured|whispers|whispered|calls|called|asks|asked|replies|replied|snaps|snapped|growls|growled|snarls|snarled|demands|demanded|mutters|muttered|drawls|drawled|breathes|breathed|commands|commanded|adds|added|continues|continued|offers|offered|warns|warned|notes|noted|tells|told|states|stated';
 
 function rosterNames(characters) {
     return (characters || []).map((c) => String(c?.name || '').trim()).filter(Boolean);
 }
+
+export { rosterNames };
 
 function isPlayerName(name, userCharacterName) {
     const raw = String(name || '').trim().toLowerCase();
@@ -30,7 +34,9 @@ function matchesRoster(name, roster) {
     if (!low) return false;
     return roster.some((r) => {
         const rl = r.toLowerCase();
-        return low === rl || low.endsWith(rl) || rl.endsWith(low);
+        if (low === rl || low.endsWith(rl) || rl.endsWith(low)) return true;
+        const first = rl.split(/\s+/).filter(Boolean)[0] || '';
+        return first.length >= 2 && low === first;
     });
 }
 
@@ -65,6 +71,8 @@ export function isInvalidSpeakerName(name, characters = []) {
 export function sanitizeSpeakerName(name, characters = []) {
     const raw = String(name || '').trim();
     if (!raw || isInvalidSpeakerName(raw, characters)) return '';
+    const ch = findCharacterByName(characters, raw);
+    if (ch?.name) return String(ch.name).trim();
     return raw;
 }
 
@@ -105,9 +113,6 @@ export function inferSpeakerFromAttribution(before, characters = [], userCharact
         if (re.test(text)) return rn;
     }
 
-    const fromMention = findLastMentionedCharacter(text, characters, userCharacterName);
-    if (fromMention) return fromMention;
-
     const multi = text.match(
         new RegExp(
             `([A-Z][a-zA-ZÀ-ÿ'-]+(?:\\s+[A-Z][a-zA-ZÀ-ÿ'-]+)+)\\s+(?:${ATTR_VERBS})\\b[^"']*$`,
@@ -131,7 +136,7 @@ export function inferSpeakerFromAttribution(before, characters = [], userCharact
 }
 
 /** Dialogue followed by "she mutters" / "Mira said" on the same line. */
-export function inferSpeakerFromAfterQuote(after, characters = [], lastMentioned = null) {
+export function inferSpeakerFromAfterQuote(after, characters = [], before = '') {
     let text = String(after || '').trim().replace(/^,\s*/, '');
     if (!text) return null;
 
@@ -147,8 +152,8 @@ export function inferSpeakerFromAfterQuote(after, characters = [], lastMentioned
     }
 
     const pron = text.match(new RegExp(`^(she|he)\\s+(?:${ATTR_VERBS})\\b`, 'i'));
-    if (pron && lastMentioned) {
-        return sanitizeSpeakerName(lastMentioned, characters) || null;
+    if (pron) {
+        return findLastMentionedCharacter(before, characters) || null;
     }
 
     return null;

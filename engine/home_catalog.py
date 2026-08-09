@@ -180,13 +180,20 @@ def _library_key_already_listed(char_key: str, listed_keys: set[str]) -> bool:
 
 def _append_library_only_personas(personas_out: List[Dict[str, Any]]) -> None:
     """
-    Surface global library characters on Home even when they are not linked
-    from any authored world (library/characters/<id>.json only).
+    Surface global library characters on Home in the Library shelf.
+
+    World roster entries stay under their world; any character with a
+    library/characters/<id>.json file also gets a standalone row so the
+    global library section lists them too.
     """
-    listed_keys = {str(p.get("char_key") or "").strip().lower() for p in personas_out}
+    standalone_keys = {
+        str(p.get("char_key") or "").strip().lower()
+        for p in personas_out
+        if str(p.get("world_id") or "").strip().lower() == cs.STANDALONE_SLUG
+    }
     for char_key in cs.list_library_character_ids():
         ck = str(char_key).strip()
-        if not ck or _library_key_already_listed(ck, listed_keys):
+        if not ck or ck.lower() in standalone_keys:
             continue
         cdata = cs.load_library_character(ck)
         if not isinstance(cdata, dict):
@@ -207,7 +214,7 @@ def _append_library_only_personas(personas_out: List[Dict[str, Any]]) -> None:
                 "starting_scenarios": normalize_starting_scenarios(cdata),
             }
         )
-        listed_keys.add(ck.lower())
+        standalone_keys.add(ck.lower())
 
 
 def build_home_catalog() -> Dict[str, Any]:
@@ -248,6 +255,19 @@ def build_home_catalog() -> Dict[str, Any]:
         if not default_scene and wid == "ashfall_crossing":
             default_scene = "Crossing Gate"
 
+        from engine.studio.world_authoring import load_locations, load_scenarios
+
+        location_rows = [
+            {
+                "name": str(row.get("name") or "").strip(),
+                "parent": str(row.get("parent") or "").strip(),
+                "description": str(row.get("description") or "").strip(),
+            }
+            for row in load_locations(wid)
+            if str(row.get("name") or "").strip()
+        ]
+        scenario_rows = load_scenarios(wid)
+
         worlds_out.append(
             {
                 "id": wid,
@@ -260,6 +280,8 @@ def build_home_catalog() -> Dict[str, Any]:
                 "demo_persona_id": demo_persona_id or None,
                 "intro_message": intro_message or None,
                 "default_scene": default_scene or None,
+                "locations": location_rows,
+                "starting_scenarios": scenario_rows,
             }
         )
 
@@ -318,6 +340,8 @@ def build_home_catalog() -> Dict[str, Any]:
                     "type_badge": "Persona",
                     "portrait": port_url,
                     "linked_worlds": cs.worlds_linked_to_character(cid),
+                    "default_persona": row.get("default_persona") is True,
+                    "is_default": row.get("is_default") is True or row.get("default_persona") is True,
                 }
             )
     except Exception:

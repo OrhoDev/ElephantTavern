@@ -21,7 +21,7 @@ def test_coerce_lore_sections_from_dict():
         },
     }
     rows = _coerce_lore_sections(parsed)
-    assert {r["key"] for r in rows} == {"physics", "locations"}
+    assert {r["key"] for r in rows} == {"physics"}
 
 
 def test_coerce_lore_chunks_fallback_to_preset_keys():
@@ -38,12 +38,12 @@ def test_coerce_lore_chunks_fallback_to_preset_keys():
     assert rows[2]["key"] == PRESET_LORE_SECTION_KEYS[2]
 
 
-def test_coerce_normalizes_section_keys():
+def test_coerce_drops_deprecated_inventory_section():
     parsed = {
         "lore_sections": [{"key": "Items And Inventory", "text": "Gear list."}],
     }
     rows = _coerce_lore_sections(parsed)
-    assert rows[0]["key"] == "items_and_inventory"
+    assert rows == []
 
 
 def test_coerce_merges_disallowed_lore_keys_into_physics():

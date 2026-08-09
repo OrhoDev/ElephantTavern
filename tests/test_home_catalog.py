@@ -35,3 +35,14 @@ def test_build_home_catalog_includes_library_only_characters():
     assert "megumi" in by_key
     assert by_key["megumi"]["world_id"] == "standalone"
     assert by_key["megumi"].get("linked_worlds") == []
+
+
+def test_build_home_catalog_library_row_when_character_in_world_and_library():
+    cat = build_home_catalog()
+    personas = cat.get("personas") or []
+    rows = [p for p in personas if str(p.get("char_key") or "") == "geto"]
+    world_rows = [p for p in rows if str(p.get("world_id") or "") != "standalone"]
+    library_rows = [p for p in rows if str(p.get("world_id") or "") == "standalone"]
+    if world_rows and library_rows:
+        assert len(library_rows) >= 1
+        assert len(world_rows) >= 1

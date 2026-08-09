@@ -4,7 +4,6 @@ import { EtRow, EtRowItem, EtRowList } from '../../components/ui/EtRow';
 import { Icons } from '../../components/ui/Icons';
 import StudioPanelGroup from './StudioPanelGroup';
 import { JsonToggleButton, JsonEditorPane } from './JsonPasteImport';
-import { useDebouncedEffect } from '../utils/useDebouncedEffect';
 import { jsonEditorValue, WORLD_JSON_EXAMPLES } from '../utils/_worldImport';
 
 const DEFAULT_TIER = { name: 'Standard', triggers: [''], cost: 10, cooldown: 0 };
@@ -148,7 +147,7 @@ export default function WorldSimulationPanel({
     onIntroMessageChange,
     onImportConfig,
     getConfigSnapshot,
-    onConfigJsonPersist,
+    onConfigJsonApply,
     onJsonModeChange,
 }) {
     const [jsonMode, setJsonMode] = useState(false);
@@ -165,6 +164,20 @@ export default function WorldSimulationPanel({
 
     const toggleJson = () => {
         if (jsonMode) {
+            if (jsonText.trim() && typeof onConfigJsonApply === 'function') {
+                try {
+                    const parsed = JSON.parse(jsonText);
+                    const err = onConfigJsonApply(parsed);
+                    if (typeof err === 'string' && err) {
+                        setJsonErr(err);
+                        return;
+                    }
+                    setJsonErr('');
+                } catch (e) {
+                    setJsonErr(e?.message || 'Invalid JSON');
+                    return;
+                }
+            }
             setJsonMode(false);
             onJsonModeChange?.(false);
             return;
@@ -175,20 +188,6 @@ export default function WorldSimulationPanel({
         setJsonMode(true);
         onJsonModeChange?.(true);
     };
-
-    useDebouncedEffect(() => {
-        if (!jsonMode || !jsonText.trim() || typeof onConfigJsonPersist !== 'function') return;
-        try {
-            const parsed = JSON.parse(jsonText);
-            void (async () => {
-                const err = await onConfigJsonPersist(parsed);
-                if (typeof err === 'string' && err) setJsonErr(err);
-                else setJsonErr('');
-            })();
-        } catch (e) {
-            setJsonErr(e?.message || 'Invalid JSON');
-        }
-    }, [jsonMode, jsonText, onConfigJsonPersist], 700);
 
     const simulationForm = (
         <>

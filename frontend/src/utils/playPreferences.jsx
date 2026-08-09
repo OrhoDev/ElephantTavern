@@ -3,6 +3,7 @@ const LS_CUSTOM_FONT = 'ET_CUSTOM_FONT';
 const LS_PROSE_SIZE = 'ET_PROSE_SIZE';
 const LS_SMART_BGM = 'ET_SMART_BGM';
 const LS_SMART_BGM_AUTOPLAY = 'ET_SMART_BGM_AUTOPLAY';
+const LS_CHRONO_CLOCK_FORMAT = 'ET_CHRONO_CLOCK_FORMAT';
 
 const CUSTOM_FONT_STYLE_ID = 'et-custom-font-face';
 
@@ -121,6 +122,24 @@ export function loadSmartBgmAutoplay() {
 export function persistSmartBgmAutoplay(enabled) {
     try {
         localStorage.setItem(LS_SMART_BGM_AUTOPLAY, enabled ? '1' : '0');
+    } catch {
+        /* ignore */
+    }
+}
+
+export function loadChronoClockFormat() {
+    try {
+        const v = localStorage.getItem(LS_CHRONO_CLOCK_FORMAT);
+        if (v === '24') return '24';
+    } catch {
+        /* ignore */
+    }
+    return '12';
+}
+
+export function persistChronoClockFormat(format) {
+    try {
+        localStorage.setItem(LS_CHRONO_CLOCK_FORMAT, format === '24' ? '24' : '12');
     } catch {
         /* ignore */
     }

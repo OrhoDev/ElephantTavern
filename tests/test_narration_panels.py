@@ -26,17 +26,88 @@ def test_mixed_prose_splits_dialogue_and_narration():
 
 
 def test_post_quote_she_resolves_to_last_mentioned():
-    raw = (
-        'Mira Ashford slides her foot back. '
-        '"Told you, Reed. The Guild doesn\'t do fair," she mutters.'
-    )
+    raw = 'Julie: "Told you, Reed. The Guild doesn\'t do fair."'
     panels = narration_to_panels(raw)
     dlg = next(p for p in panels if p["type"] == "dialogue")
-    assert dlg.get("speaker") == "Mira Ashford"
+    assert dlg.get("speaker") == "Julie"
+
+
+def test_julie_paragraph_same_line_she_says():
+    raw = (
+        'Julie Powers stands in the doorway, glaring at the pair. '
+        '"You think you\'re so special, don\'t you, Jack?" she says, her voice loud.'
+    )
+    panels = narration_to_panels(
+        raw,
+        characters=[{"name": "Julie Powers"}, {"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+        player_name="Jack Doyle",
+    )
+    dlg = next(p for p in panels if p["type"] == "dialogue")
+    assert dlg.get("speaker") == "Julie Powers"
+
+
+def test_kim_speaks_up_attribution():
+    raw = (
+        'Kim Pine, sitting on the couch behind Jack, speaks up in a monotone drawl, '
+        '"Oh, great, here we go again."'
+    )
+    panels = narration_to_panels(
+        raw,
+        characters=[{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+    )
+    dlg = next(p for p in panels if p["type"] == "dialogue")
+    assert dlg.get("speaker") == "Kim Pine"
+
+
+def test_cross_line_solo_quote_after_julie_narration():
+    raw = (
+        "Julie Powers stands in the doorway, glaring at Jack and Kim.\n"
+        '"You think you\'re so special, don\'t you, Jack?"\n'
+        "she says, her voice loud and aggressive."
+    )
+    panels = narration_to_panels(
+        raw,
+        characters=[{"name": "Julie Powers"}, {"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+        player_name="Jack Doyle",
+    )
+    dlg = next(p for p in panels if p["type"] == "dialogue")
+    assert dlg.get("speaker") == "Julie Powers"
+
+
+def test_novel_dialogue_not_attributed_to_prior_mention():
+    raw = (
+        'Kim Pine raises an eyebrow, unimpressed.\n'
+        '"This isn\'t over, Jack," she snarls, her voice dripping with venom.'
+    )
+    panels = narration_to_panels(
+        raw,
+        characters=[{"name": "Kim Pine"}, {"name": "Julie Powers"}, {"name": "Jack Doyle"}],
+        player_name="Jack Doyle",
+    )
+    dlg = next(p for p in panels if p["type"] == "dialogue")
+    assert dlg["text"] == "This isn't over, Jack."
+    # Ambiguous cross-line pronoun — prefer no header over wrong Kim header.
+    assert dlg.get("speaker") is None
+
+
+def test_strict_name_prefix_after_action_line():
+    raw = 'Kim Pine raises an eyebrow.\nJulie: "This isn\'t over, Jack."'
+    panels = narration_to_panels(raw)
+    dlg = next(p for p in panels if p["type"] == "dialogue")
+    assert dlg.get("speaker") == "Julie"
+    assert dlg["text"] == "This isn't over, Jack."
+
+
+def test_pending_speaker_label_multiline():
+    raw = 'Julie:\n"This isn\'t over, Jack."'
+    panels = narration_to_panels(raw)
+    assert len(panels) == 1
+    assert panels[0]["speaker"] == "Julie"
+    assert panels[0]["text"] == "This isn't over, Jack."
 
 
 def test_attribution_does_not_use_pronoun_speaker():
-    raw = 'Mira Ashford slides back. "Safe?" she mutters, her voice low.'
+    raw = 'Mira Ashford slides back.\nMira Ashford: "Safe?"'
     panels = narration_to_panels(raw)
     dlg = next(p for p in panels if p["type"] == "dialogue")
     assert dlg["text"] == "Safe?"

@@ -640,6 +640,62 @@ Studio: Home → world → **Set up character** (provision) → Character editor
 
 ---
 
+## 10a. Structured locations (`locations.json`)
+
+When a world has **multiple rooms or areas** that players navigate between, define them in `locations.json`:
+
+```json
+[
+  {
+    "id": "crossing_gate",
+    "name": "Crossing Gate",
+    "description": "Twin stone pillars mark the toll point. Guild scribes sit at weathered tables, ledgers stacked higher than their heads. Caravans queue past dawn until dusk.",
+    "parent": null
+  },
+  {
+    "id": "ember_market",
+    "name": "Ember Market",
+    "description": "Open-air stalls arranged in concentric rings around a central brazier. Vendors shout salt prices. Ash fog rolls thick; faces disappear at 5m.",
+    "parent": null
+  },
+  {
+    "id": "ember_market_north_corner",
+    "name": "North Corner (Ember Market)",
+    "description": "Quieter stall cluster where specialty traders sell repair tools and smuggled goods. Fewer eyes here.",
+    "parent": "ember_market"
+  }
+]
+```
+
+**Runtime effect:** Players run `/location "Ember Market"` to set scene context; characters' `location.current` attribute persists in memory. Narration can reference the current location implicitly.
+
+**Not indexed for retrieval:** locations are spatial state, not NCE content. Put ambient location lore in `world.json` under a `locations` section (as shown in the exemplar at line 243).
+
+---
+
+## 10b. Starting scenarios (`scenarios.json`)
+
+When players deploy the world, they can pick from multiple opening scenarios:
+
+```json
+[
+  {
+    "title": "Ash Arrives",
+    "scenario": "Ash drifts over the crossing. The night bell hasn't rung yet, and someone is already arguing about tolls at the gate."
+  },
+  {
+    "title": "Rim Ambush",
+    "scenario": "Word hits the Crossing Gate before the bodies do: a Free Company train was hit on the Caldera Rim."
+  }
+]
+```
+
+**Studio workflow:** World editor → **Starting Scenarios** panel. Add, edit titles and opening guidance.
+
+**Deploy wizard:** Step 2 shows scenario picker. Chosen text becomes `starting_scenario` for turn 0.
+
+---
+
 ## 11. What you can leave empty
 
 A world is still **shippable** without every optional file:
@@ -656,7 +712,7 @@ A world is still **shippable** without every optional file:
 
 ---
 
-## 12. Perfect-world verification checklist
+## 13. Perfect-world verification checklist
 
 After authoring, run this:
 
@@ -671,7 +727,7 @@ After authoring, run this:
 
 ---
 
-## 13. Related docs
+## 14. Related docs
 
 | Doc | Use |
 |-----|-----|

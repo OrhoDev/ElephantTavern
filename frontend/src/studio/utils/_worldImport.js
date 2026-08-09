@@ -1,4 +1,4 @@
-﻿/** Helpers for pasting author JSON into Studio world editor. */
+/** Helpers for pasting author JSON into Studio world editor. */
 
 import { entriesObjectFromJson } from './jsonBulk';
 
@@ -62,9 +62,10 @@ export const PRESET_LORE_KEYS = [
     'physics',
     'physics_and_combat',
     'combat',
-    'locations',
-    'items_and_inventory',
 ];
+
+/** Lore keys that belong in structured editors, not prose lore sections. */
+export const DEPRECATED_LORE_SECTION_KEYS = new Set(['locations', 'items_and_inventory']);
 
 function normalizeSectionKey(key) {
     return String(key || '')
@@ -86,6 +87,8 @@ export function sanitizeLoreSections(rows) {
         if (!k || !text) continue;
         if (DISALLOWED_LORE_KEYS.has(k)) {
             extras.push(text);
+        } else if (DEPRECATED_LORE_SECTION_KEYS.has(k)) {
+            continue;
         } else {
             cleaned.push({ key: k, text });
         }
@@ -341,6 +344,183 @@ export function isSparseCatalogPatchEntry(entry, patchKeys) {
     if (String(entry.slot || '').trim() && String(entry.effects || '').trim()) return false;
 
     return keys.every((k) => patchKeys.has(k) || k === 'name');
+}
+
+/** Normalize techniques.json / items.json patch blobs (object or array). */
+export function normalizePatchEntries(parsed) {
+    if (typeof parsed === 'string') {
+        const s = parsed.trim();
+        return s ? { _inline: { description: s } } : {};
+    }
+    if (Array.isArray(parsed)) {
+        const out = {};
+        for (const item of parsed) {
+            if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+            const kid = String(item.id || '').trim();
+            if (kid) out[kid] = { ...item };
+        }
+        return out;
+    }
+    if (parsed && typeof parsed === 'object') {
+        const out = {};
+        for (const [key, val] of Object.entries(parsed)) {
+            const kid = String(key).trim();
+            if (!kid) continue;
+            if (typeof val === 'string') {
+                out[kid] = val.trim() ? { description: val.trim() } : {};
+            } else if (val && typeof val === 'object' && !Array.isArray(val)) {
+                out[kid] = { ...val };
+            } else if (val != null && String(val).trim()) {
+                out[kid] = { description: String(val).trim() };
+            } else {
+                out[kid] = {};
+            }
+        }
+        return out;
+    }
+    throw new Error('Expected JSON object or array of patch entries');
+}
+
+function stripEmptyPatchFields(entry) {
+    const out = {};
+    for (const [key, val] of Object.entries(entry || {})) {
+        if (key === 'id' || key === 'used_by' || key === 'name') continue;
+        if (val == null) continue;
+        if (typeof val === 'string' && !val.trim()) continue;
+        if (Array.isArray(val) && !val.length) continue;
+        if (typeof val === 'object' && !Array.isArray(val) && !Object.keys(val).length) continue;
+        out[key] = val;
+    }
+    return out;
+}
+
+/** Merge incoming technique/item patches into a draft map (client-side). */
+export function mergePatchDraft(current, parsed) {
+    const entries = normalizePatchEntries(parsed);
+    const next = { ...(current && typeof current === 'object' ? current : {}) };
+    for (const [kid, patch] of Object.entries(entries)) {
+        const cleaned = stripEmptyPatchFields(patch);
+        if (!Object.keys(cleaned).length) {
+            delete next[kid];
+        } else {
+            next[kid] = { ...(next[kid] || {}), ...cleaned };
+        }
+    }
+    return next;
+}
+
+/** Classify technique JSON paste into patches, library catalog, or provision rows. */
+export function splitTechniqueJsonImport(parsed) {
+    if (isTechniquePatchPayload(parsed)) {
+        return {
+            patches: normalizePatchEntries(parsed),
+            catalog: null,
+            provision: [],
+        };
+    }
+    if (Array.isArray(parsed)) {
+        const provision = catalogProvisionListFromJson(parsed, 'technique');
+        if (!provision.length) throw new Error('No technique entries found in JSON array');
+        return { patches: null, catalog: null, provision };
+    }
+    const catalog = catalogLibraryEntriesFromJson(parsed);
+    const ids = Object.keys(catalog);
+    if (!ids.length) {
+        throw new Error('No technique entries found — use patches, a catalog object, or an array of definitions');
+    }
+    return { patches: null, catalog, provision: [] };
+}
+
+/** Classify item JSON paste into patches, library catalog, or provision rows. */
+export function splitItemJsonImport(parsed) {
+    if (isItemPatchPayload(parsed)) {
+        return {
+            patches: normalizePatchEntries(parsed),
+            catalog: null,
+            provision: [],
+        };
+    }
+    if (Array.isArray(parsed)) {
+        const provision = catalogProvisionListFromJson(parsed, 'item');
+        if (!provision.length) throw new Error('No item entries found in JSON array');
+        return { patches: null, catalog: null, provision };
+    }
+    const catalog = catalogLibraryEntriesFromJson(parsed);
+    const ids = Object.keys(catalog);
+    if (!ids.length) {
+        throw new Error('No item entries found — use patches, a catalog object, or an array of definitions');
+    }
+    return { patches: null, catalog, provision: [] };
+}
+
+/** Apply technique JSON to draft state (pure — safe to run before save). */
+export function resolveTechniqueJsonDraft(state, parsed) {
+    const { patches, catalog, provision } = splitTechniqueJsonImport(parsed);
+    const next = {
+        techniquePatches: state.techniquePatches,
+        pendingTechniqueCatalog: state.pendingTechniqueCatalog,
+        pendingTechniqueProvision: state.pendingTechniqueProvision,
+        techniqueIds: [...(state.techniqueIds || [])],
+        enableMechanics: Boolean(state.enableMechanics),
+    };
+    if (patches) {
+        next.techniquePatches = mergePatchDraft(state.techniquePatches, patches);
+        for (const id of Object.keys(patches)) {
+            if (!next.techniqueIds.includes(id)) next.techniqueIds.push(id);
+        }
+    }
+    if (catalog && Object.keys(catalog).length) {
+        next.pendingTechniqueCatalog = { ...state.pendingTechniqueCatalog, ...catalog };
+        for (const id of Object.keys(catalog)) {
+            if (!next.techniqueIds.includes(id)) next.techniqueIds.push(id);
+        }
+    }
+    if (provision.length) {
+        next.pendingTechniqueProvision = [...state.pendingTechniqueProvision, ...provision];
+        for (const row of provision) {
+            const id = String(row.id || row.name || '').trim();
+            if (id && !next.techniqueIds.includes(id)) next.techniqueIds.push(id);
+        }
+    }
+    if (patches || (catalog && Object.keys(catalog).length) || provision.length) {
+        next.enableMechanics = true;
+    }
+    return next;
+}
+
+/** Apply item JSON to draft state (pure — safe to run before save). */
+export function resolveItemJsonDraft(state, parsed) {
+    const { patches, catalog, provision } = splitItemJsonImport(parsed);
+    const next = {
+        itemPatches: state.itemPatches,
+        pendingItemCatalog: state.pendingItemCatalog,
+        pendingItemProvision: state.pendingItemProvision,
+        itemIds: [...(state.itemIds || [])],
+        enableMechanics: Boolean(state.enableMechanics),
+    };
+    if (patches) {
+        next.itemPatches = mergePatchDraft(state.itemPatches, patches);
+        for (const id of Object.keys(patches)) {
+            if (!next.itemIds.includes(id)) next.itemIds.push(id);
+        }
+    }
+    if (catalog && Object.keys(catalog).length) {
+        next.pendingItemCatalog = { ...state.pendingItemCatalog, ...catalog };
+        for (const id of Object.keys(catalog)) {
+            if (!next.itemIds.includes(id)) next.itemIds.push(id);
+        }
+    }
+    if (provision.length) {
+        next.pendingItemProvision = [...state.pendingItemProvision, ...provision];
+        for (const row of provision) {
+            const id = String(row.id || row.name || '').trim();
+            if (id && !next.itemIds.includes(id)) next.itemIds.push(id);
+        }
+    }
+    if (patches || (catalog && Object.keys(catalog).length) || provision.length) {
+        next.enableMechanics = true;
+    }
+    return next;
 }
 
 /** Detect world-local patch JSON (not full technique definitions). */

@@ -1,11 +1,17 @@
 /** User-facing + technical copy for Models & Cost settings. */
 
 export const PROVIDER_OPTIONS = [
+    { value: 'cerebras', label: 'Cerebras', hint: 'Fast · high daily volume' },
+    { value: 'groq', label: 'Groq', hint: 'Very fast · watch TPM on long turns' },
+    { value: 'sambanova', label: 'SambaNova', hint: 'Free tier · no card on file' },
+    { value: 'openrouter', label: 'OpenRouter', hint: 'Broad models · :free slugs rotate' },
+    { value: 'mistral', label: 'Mistral', hint: 'Experiment plan · ~2 RPM overflow' },
+    { value: 'github_models', label: 'GitHub Models', hint: 'Occasional quality pass' },
+    { value: 'cohere', label: 'Cohere', hint: 'Last resort · 1k calls/mo trial' },
+    { value: 'gemini', label: 'Google AI Studio', hint: 'Gemini · fast Flash models' },
     { value: 'ollama', label: 'Ollama (local)', hint: 'Free · runs on your PC' },
-    { value: 'groq', label: 'Groq', hint: 'Very fast · free tier' },
     { value: 'anthropic', label: 'Anthropic', hint: 'Claude · strong prose' },
     { value: 'openai', label: 'OpenAI', hint: 'GPT · reliable API' },
-    { value: 'gemini', label: 'Google AI Studio', hint: 'Gemini · fast Flash models' },
 ];
 
 export function providerOptions() {
@@ -168,6 +174,34 @@ export const MODEL_GUIDE = {
     'gemini-embedding-001': {
         user: 'Google embeddings',
         technical: 'Gemini embedding model for semantic retrieval.',
+    },
+    'gpt-oss-120b': {
+        user: 'Cerebras fast default',
+        technical: 'Verify against live Cerebras model list before production.',
+    },
+    'Meta-Llama-3.3-70B-Instruct': {
+        user: 'SambaNova Llama 3.3',
+        technical: 'SambaNova hosted Llama 3.3 70B instruct.',
+    },
+    'meta-llama/llama-3.3-70b-instruct:free': {
+        user: 'OpenRouter free Llama',
+        technical: 'Free-tier slug — roster rotates; pick live :free models in dashboard.',
+    },
+    'meta-llama/llama-3.1-8b-instruct:free': {
+        user: 'OpenRouter free 8B',
+        technical: 'Utility / classifier lane on OpenRouter free tier.',
+    },
+    'mistral-small-latest': {
+        user: 'Mistral small',
+        technical: 'Experiment plan — low RPM; use as overflow/batch lane.',
+    },
+    'openai/gpt-4o-mini': {
+        user: 'GitHub Models mini',
+        technical: 'GitHub inference API — not rated for production.',
+    },
+    'command-a-plus-05-2026': {
+        user: 'Cohere Command A+',
+        technical: 'Cohere compatibility API — trial key, 1k calls/month.',
     },
 };
 

@@ -1,16 +1,45 @@
-# React + Vite
+# ElephantTavern Frontend
 
-Minimal setup to get React working in Vite with HMR and ESLint.
+This is the React web interface for ElephantTavern play sessions.
 
-## Plugins
+## For players
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **Playing a session:** Start the app via `npm start` from the root directory, then open `http://localhost:5173`.
+- **Troubleshooting:** See [USER_GUIDE.md](../docs/USER_GUIDE.md) for session controls, slash commands, and UI features.
 
-## React Compiler
+## For developers
 
-Not enabled due to performance impact. See [documentation](https://react.dev/learn/react-compiler/installation) to add it.
+- **Running the dev server:** `npm run dev` (then `npm run start` from the root workspace wraps both API and frontend).
+- **Building for production:** `npm run build` (output in `dist/`).
+- **Code style:** See [CSS_CONVENTIONS.md](./docs/CSS_CONVENTIONS.md) for styling guidelines.
 
-## ESLint
+## Architecture
 
-For production, use TypeScript with type-aware lint rules. See [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for integration.
+The frontend is a React SPA that communicates with the API backend (`api/`):
+
+- **Components** organize UI sections (play, studio, home).
+- **Hooks** manage session state, chat, and preferences.
+- **CSS modules** co-locate styles with components; tokens in `src/styles/tokens.css`.
+
+### Key directories
+
+```
+src/
+  components/      # React components (play, studio, UI)
+  hooks/           # Custom hooks (useChatState, usePlay)
+  home/            # Home screen
+  studio/          # World authoring UI
+  styles/          # Global tokens and layout
+  utils/           # Utility functions
+  App.jsx          # Root component
+  index.css        # Base styles
+```
+
+**Rapid references:**
+- **Slash command UI:** `src/constants/slashCommands.js`
+- **Chat state & turn submission:** `src/hooks/useChatState.jsx`
+- **Play context:** `src/context/PlayProvider.jsx`
+
+---
+
+Detailed docs: [DATA_GUIDE.md](../docs/DATA_GUIDE.md), [AUTHORING_GUIDE.md](../docs/AUTHORING_GUIDE.md).

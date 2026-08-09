@@ -1,4 +1,4 @@
-﻿"""
+"""
 Waterfall token budget for `build_prompt`.
 
 The prompt is allocated in tiers: fixed scaffolding (Tier 1) is non-negotiable,
@@ -124,7 +124,13 @@ def capped_history_text(
     Full history still flows into the narrator prompt; this cap stops long
     transcripts from starving NCE / memory budget during allocation.
     """
-    lines = [str(x) for x in (history_lines or []) if str(x).strip()]
+    raw = list(history_lines or [])
+    if raw and isinstance(raw[0], dict):
+        from engine.turn_history import history_lines_for_budget
+
+        lines = history_lines_for_budget(raw)
+    else:
+        lines = [str(x) for x in raw if str(x).strip()]
     if not lines:
         return ""
     if max_turns > 0:

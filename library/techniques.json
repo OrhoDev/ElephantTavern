@@ -716,5 +716,183 @@
     "used_by": [
       "ashfall_crossing"
     ]
+  },
+  "bass-slide": {
+    "id": "bass-slide",
+    "name": "Bass Slide",
+    "description": "ROOT. Low-profile slide kick. MECHANISM: User slides across the floor feet-first. OUTPUT: Sweeps the opponent's legs, knocking them flat (loss of 12 WP). LIMITATION: Costs 8 GP; long recovery on miss.",
+    "cost": "8 GP",
+    "requirements": "None",
+    "tags": [
+      "movement",
+      "offensive",
+      "basic"
+    ],
+    "used_by": []
+  },
+  "guitar-hero": {
+    "id": "guitar-hero",
+    "name": "Guitar Hero",
+    "description": "ROOT. High-impact instrument launcher. MECHANISM: A heavy, upward swing using a bass guitar or solid prop. OUTPUT: Launches the target high into the air, dealing 15 WP damage. LIMITATION: Costs 12 GP; requires a two-handed weapon or instrument in inventory.",
+    "cost": "12 GP",
+    "requirements": "Two-handed weapon or instrument in inventory",
+    "tags": [
+      "offensive",
+      "launcher",
+      "special"
+    ],
+    "used_by": []
+  },
+  "reckless-lunge": {
+    "id": "reckless-lunge",
+    "name": "Reckless Lunge",
+    "description": "ROOT. High-stagger guard-breaking punch. MECHANISM: A blind, full-body forward charge ending in a desperate flying punch. OUTPUT: Completely shatters an opponent's physical guard, dealing 18 WP damage. LIMITATION: Costs 15 GP; if missed, the user stumbles and is immobilized for 1 turn.",
+    "cost": "15 GP",
+    "requirements": "None",
+    "tags": [
+      "offensive",
+      "guard-break",
+      "special"
+    ],
+    "used_by": []
+  },
+  "subspace-pocket": {
+    "id": "subspace-pocket",
+    "name": "Subspace Pocket",
+    "description": "ROOT. Short-range spatial teleportation. MECHANISM: User slips through a glowing star-door in a nearby wall. OUTPUT: Instantly teleports a short distance behind the nearest target, dodging incoming attacks. LIMITATION: Costs 10 GP; has a 2-turn cooldown.",
+    "cost": "10 GP",
+    "requirements": "Requires a physical wall or surface nearby",
+    "tags": [
+      "utility",
+      "teleport"
+    ],
+    "used_by": []
+  },
+  "power-of-understanding": {
+    "id": "power-of-understanding",
+    "name": "Power of Understanding",
+    "description": "ROOT. Ultimate sword-strike. MECHANISM: Scott draws the Sword of Understanding, executing a blinding sequence of clean, perfectly aligned slashes. OUTPUT: Deals massive, unblockable WP damage (55 WP) and completely demolishes any surrounding walls or structures. LIMITATION: Consumes 100% Guts bar; 4-turn cooldown.",
+    "cost": "100% Guts",
+    "requirements": "Scott Pilgrim only; must have reached maximum emotional distress",
+    "tags": [
+      "ultimate",
+      "offensive"
+    ],
+    "used_by": []
+  },
+  "rimshot": {
+    "id": "rimshot",
+    "name": "Rimshot",
+    "description": "ROOT. Precision stick throw. MECHANISM: User hurls a wooden drumstick like a high-speed dart. OUTPUT: Deals minor damage (8 WP) but stuns the target, disabling their ability to dodge or dash for 2 turns. LIMITATION: Costs 8 GP; requires a drumstick in inventory.",
+    "cost": "8 GP",
+    "requirements": "Drumstick in inventory",
+    "tags": [
+      "offensive",
+      "projectile",
+      "stun"
+    ],
+    "used_by": []
+  },
+  "double-kick": {
+    "id": "double-kick",
+    "name": "Double Kick",
+    "description": "ROOT. Defensive knockback leap. MECHANISM: A rapid, two-legged kick off the target's chest. OUTPUT: Deals 10 WP damage and launches the user far backward to safety while pushing the target away. LIMITATION: Costs 10 GP; leaves user airborne.",
+    "cost": "10 GP",
+    "requirements": "None",
+    "tags": [
+      "defensive",
+      "escape",
+      "special"
+    ],
+    "used_by": []
+  },
+  "blast-beat": {
+    "id": "blast-beat",
+    "name": "Blast Beat",
+    "description": "ROOT. Localized ground-pound shockwave. MECHANISM: User slams both drumsticks violently into the floor. OUTPUT: Emits a local physical shockwave that completely shatters the blocks of any guarding enemies. LIMITATION: Costs 12 GP; requires drumsticks.",
+    "cost": "12 GP",
+    "requirements": "Drumsticks in hand",
+    "tags": [
+      "defensive",
+      "guard-break"
+    ],
+    "used_by": []
+  },
+  "rhythm-section": {
+    "id": "rhythm-section",
+    "name": "Rhythm Section",
+    "description": "ROOT. High-speed stick flurry. MECHANISM: A relentless, rhythmic sequence of strikes targeting the opponent’s joints and collarbones. OUTPUT: Deals 22 WP damage and reduces the target's Guts recovery by 50% for 3 turns. LIMITATION: Costs 15 GP; requires drumsticks.",
+    "cost": "15 GP",
+    "requirements": "Drumsticks in hand",
+    "tags": [
+      "offensive",
+      "barrage",
+      "special"
+    ],
+    "used_by": []
+  },
+  "sabbatical-slam": {
+    "id": "sabbatical-slam",
+    "name": "Sabbatical Slam",
+    "description": "ROOT. One-move environmental ultimate. MECHANISM: Kim grabs the target as the scene temporarily transitions into a freezing, grey Northern Ontario forest. OUTPUT: A massive, snow-laden pine branch falls from the sky, crushing the opponent into the frozen ground for massive damage (50 WP). LIMITATION: Consumes 100% Guts bar; Kim Pine only.",
+    "cost": "100% Guts",
+    "requirements": "Kim Pine only",
+    "tags": [
+      "ultimate",
+      "offensive"
+    ],
+    "used_by": []
+  },
+  "triage-grip": {
+    "id": "triage-grip",
+    "name": "Triage Grip",
+    "description": "ROOT. Precise nerve pinch. MECHANISM: A firm, anatomical pinch to the mandibular nerve under the ear. OUTPUT: Low damage (5 WP); completely paralyzes the target's physical actions for 2 turns. LIMITATION: Costs 14 GP. Fully blockable; does nothing if the target is guarding.",
+    "cost": "14 GP",
+    "requirements": "Target must be unblocked",
+    "tags": [
+      "utility",
+      "stun",
+      "special"
+    ],
+    "used_by": []
+  },
+  "maglite-strike": {
+    "id": "maglite-strike",
+    "name": "Maglite Strike",
+    "description": "ROOT. Heavy tactical counter. MECHANISM: Jack raises a heavy metal flashlight to deflect an incoming blow. OUTPUT: Parries the attack and delivers a blunt counter-strike to the target's solar plexus, forcing them to double over. LIMITATION: Costs 18 GP; active counter window is 0.8 seconds; fails against heavy guard-breaks.",
+    "cost": "18 GP",
+    "requirements": "Heavy flashlight in inventory",
+    "tags": [
+      "defensive",
+      "counter",
+      "special"
+    ],
+    "used_by": []
+  },
+  "heavy-duty-shoulder": {
+    "id": "heavy-duty-shoulder",
+    "name": "Heavy-Duty Shoulder",
+    "description": "ROOT. Heavy-impact charge. MECHANISM: Jack shoulder-checks forward. OUTPUT: High pushback; knocks the target back through any walls. LIMITATION: Costs 15 GP. Fully blockable; does not break guard, but causes high block pressure and minor chip damage.",
+    "cost": "15 GP",
+    "requirements": "Clear line of sight",
+    "tags": [
+      "movement",
+      "spacing",
+      "special"
+    ],
+    "used_by": []
+  },
+  "second-shift": {
+    "id": "second-shift",
+    "name": "Second Shift",
+    "description": "ROOT. Ultimate survival surge. MECHANISM: Jack’s pager buzzes, triggering an adrenaline surge that overrides his physical limits. OUTPUT: Instantly restores 30% of his missing Willpower (WP) and grants him complete immunity to stagger or knockback for 3 turns. LIMITATION: Consumes 100% Guts bar; Jack Doyle only.",
+    "cost": "100% Guts",
+    "requirements": "Jack Doyle only; must have fallen below 40% Willpower",
+    "tags": [
+      "ultimate",
+      "buff",
+      "defensive"
+    ],
+    "used_by": []
   }
 }

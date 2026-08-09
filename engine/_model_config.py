@@ -1,4 +1,4 @@
-﻿"""
+"""
 Model routing configuration - single source of truth for which provider/model
 handles each pipeline task.  DB rows override defaults; missing tasks fall through
 to DEFAULT_ROUTING.
@@ -13,7 +13,26 @@ from typing import Literal, Optional
 
 logger = logging.getLogger(__name__)
 
-Provider = Literal["anthropic", "openai", "groq", "gemini", "ollama"]
+from engine.openai_compat_config import (
+    FREE_TIER_DEFAULT_MODELS,
+    FREE_TIER_FAST_MODELS,
+    FREE_TIER_PROVIDER_PRIORITY,
+    OPENAI_COMPAT_PROVIDERS,
+)
+
+Provider = Literal[
+    "anthropic",
+    "openai",
+    "groq",
+    "gemini",
+    "ollama",
+    "cerebras",
+    "sambanova",
+    "openrouter",
+    "mistral",
+    "github_models",
+    "cohere",
+]
 
 TASKS = Literal[
     "classifier",   # binary state-relevance check
@@ -107,6 +126,77 @@ DEFAULT_ROUTING: dict[str, FallbackChain] = {
         ModelAssignment("ollama", "nomic-embed-text", max_tokens=0, temperature=0.0),
     ]),
 }
+
+
+def _free_tier_assignments(
+    *,
+    model_map: dict[str, str],
+    max_tokens: int,
+    temperature: float,
+) -> list[ModelAssignment]:
+    out: list[ModelAssignment] = []
+    for provider in FREE_TIER_PROVIDER_PRIORITY:
+        model = str(model_map.get(provider) or "").strip()
+        if not model:
+            continue
+        out.append(
+            ModelAssignment(
+                provider,  # type: ignore[arg-type]
+                model,
+                max_tokens=max_tokens,
+                temperature=temperature,
+            )
+        )
+    return out
+
+
+def build_free_tier_routing() -> dict[str, FallbackChain]:
+    """Build task routing chains using the ElephantTavern free-tier provider priority."""
+    utility = _free_tier_assignments(
+        model_map=FREE_TIER_FAST_MODELS,
+        max_tokens=200,
+        temperature=0.0,
+    )
+    structured = _free_tier_assignments(
+        model_map=FREE_TIER_DEFAULT_MODELS,
+        max_tokens=800,
+        temperature=0.1,
+    )
+    creative = _free_tier_assignments(
+        model_map=FREE_TIER_DEFAULT_MODELS,
+        max_tokens=1000,
+        temperature=0.8,
+    )
+    memo = _free_tier_assignments(
+        model_map=FREE_TIER_DEFAULT_MODELS,
+        max_tokens=400,
+        temperature=0.3,
+    )
+    return {
+        "classifier": FallbackChain(utility[:6] or utility),
+        "referee": FallbackChain(utility[:6] or utility),
+        "intent": FallbackChain(
+            _free_tier_assignments(
+                model_map=FREE_TIER_FAST_MODELS,
+                max_tokens=300,
+                temperature=0.2,
+            )[:7]
+        ),
+        "analyst": FallbackChain(structured),
+        "narrator": FallbackChain(creative),
+        "architect": FallbackChain(memo),
+        "summarizer": FallbackChain(memo),
+        "embedder": DEFAULT_ROUTING["embedder"],
+    }
+
+
+def apply_free_tier_routing_preset() -> list[str]:
+    """Persist free-tier routing for all pipeline tasks. Returns updated task names."""
+    updated: list[str] = []
+    for task, chain in build_free_tier_routing().items():
+        save_task_config(task, chain)
+        updated.append(task)
+    return updated
 
 # ---------------------------------------------------------------------------
 # Token budget config

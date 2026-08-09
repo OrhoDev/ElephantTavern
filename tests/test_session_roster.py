@@ -1,6 +1,6 @@
 """Session roster player / persona tagging."""
 
-from api.init_runtime import finalize_character_dm_roster, tag_session_roster
+from api.init_runtime import dedupe_active_chars, finalize_character_dm_roster, tag_session_roster
 
 
 def test_tag_session_roster_marks_player_and_persona():
@@ -50,3 +50,35 @@ def test_tag_session_roster_persona_instance_with_mechanics():
     out = tag_session_roster(roster, user_character="p1", persona_id="p1")
     assert out[0]["is_player"] is True
     assert out[0]["type"] == "character"
+
+
+def test_dedupe_active_chars_prefers_player_row():
+    stub = {"character_id": "jack_doyle", "name": "Jack Doyle"}
+    player = {
+        "character_id": "jack_doyle",
+        "name": "Jack Doyle",
+        "is_player": True,
+        "persona_instance": True,
+        "state": {"stats": {"hp": 100, "max_hp": 100}},
+    }
+    out = dedupe_active_chars([stub, player, {"character_id": "kim_pine", "name": "Kim Pine"}])
+    by_id = {r["character_id"]: r for r in out}
+    assert len(by_id) == 2
+    assert by_id["jack_doyle"]["is_player"] is True
+    assert by_id["jack_doyle"]["persona_instance"] is True
+
+
+def test_dedupe_active_chars_prefers_player_row():
+    stub = {"character_id": "jack_doyle", "name": "Jack Doyle"}
+    player = {
+        "character_id": "jack_doyle",
+        "name": "Jack Doyle",
+        "is_player": True,
+        "persona_instance": True,
+        "state": {"stats": {"hp": 100, "max_hp": 100}},
+    }
+    out = dedupe_active_chars([stub, player, {"character_id": "kim_pine", "name": "Kim Pine"}])
+    by_id = {r["character_id"]: r for r in out}
+    assert len(by_id) == 2
+    assert by_id["jack_doyle"]["is_player"] is True
+    assert by_id["jack_doyle"]["persona_instance"] is True

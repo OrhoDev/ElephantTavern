@@ -1,28 +1,27 @@
-﻿import { useState, useRef } from 'react';
+import { useState, useRef } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import { Icons } from '../../components/ui/Icons';
-import CustomSelect from '../../components/ui/CustomSelect';
 import StudioPanelGroup from './StudioPanelGroup';
 import { JsonToggleButton, JsonEditorPane } from './JsonPasteImport';
-import { useDebouncedEffect } from '../utils/useDebouncedEffect';
 import { loreSectionsFromJson, mergeLoreSectionRows, sanitizeLoreSections, jsonEditorValue, WORLD_JSON_EXAMPLES, validateLoreImport } from '../utils/_worldImport';
+
+const LORE_SECTION_SKIP_KEYS = new Set(['intro_message', 'world_name', 'locations', 'items_and_inventory']);
 
 const SECTION_PRESETS = [
     { key: 'setting', label: 'Setting' },
     { key: 'factions', label: 'Factions' },
     { key: 'physics', label: 'Physics / rules' },
     { key: 'physics_and_combat', label: 'Physics & combat' },
-    { key: 'locations', label: 'Locations' },
-    { key: 'items_and_inventory', label: 'Items & inventory' },
 ];
 
 export function loreSectionsFromWorldRules(wr) {
     const out = [];
-    const skip = new Set(['intro_message', 'world_name']);
+    const skip = LORE_SECTION_SKIP_KEYS;
     for (const [k, v] of Object.entries(wr || {})) {
         if (k === 'sections' && v && typeof v === 'object' && !Array.isArray(v)) {
             for (const [sk, sv] of Object.entries(v)) {
-                if (typeof sv === 'string' && sv.trim()) out.push({ key: sk, text: sv });
+                if (skip.has(sk) || typeof sv !== 'string' || !sv.trim()) continue;
+                out.push({ key: sk, text: sv });
             }
             continue;
         }
@@ -50,7 +49,6 @@ function loreObjectFromSections(rows) {
 export default function LoreSectionsEditor({
     sections,
     onChange,
-    onJsonPersist,
     onJsonModeChange,
 }) {
     const [openIndex, setOpenIndex] = useState(null);
@@ -116,33 +114,6 @@ export default function LoreSectionsEditor({
         if (jsonMode) exitJsonMode();
         else enterJsonMode();
     };
-
-    useDebouncedEffect(() => {
-        if (!jsonMode || !jsonText.trim()) return;
-        try {
-            const parsed = JSON.parse(jsonText);
-            const err = validateLoreImport(parsed);
-            if (err) {
-                setJsonErr(err);
-                return;
-            }
-            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Object.keys(parsed).length) {
-                return;
-            }
-            if (typeof onJsonPersist === 'function') {
-                void (async () => {
-                    const persistErr = await onJsonPersist(parsed);
-                    if (typeof persistErr === 'string' && persistErr) setJsonErr(persistErr);
-                    else setJsonErr('');
-                })();
-            } else {
-                applyJsonToForm(parsed);
-                setJsonErr('');
-            }
-        } catch (e) {
-            setJsonErr(e?.message || 'Invalid JSON');
-        }
-    }, [jsonMode, jsonText, onJsonPersist], 700);
 
     return (
         <StudioPanelGroup

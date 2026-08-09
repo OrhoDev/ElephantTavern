@@ -1,4 +1,4 @@
-﻿"""
+"""
 Studio LLM extraction: character / world seeds → JSON.
 Tier A: Groq (API key). Tier B: Ollama local. Tier C: empty structure, no error.
 """
@@ -498,12 +498,12 @@ PRESET_LORE_SECTION_KEYS = (
     "physics",
     "physics_and_combat",
     "combat",
-    "locations",
-    "items_and_inventory",
 )
 
 # Not preset lore section ids - fold prose into physics / rules sections instead.
 _DISALLOWED_LORE_SECTION_KEYS = frozenset({"subspace", "the_glow"})
+# Structured elsewhere (locations.json, item catalog) — never prose lore sections.
+_DEPRECATED_LORE_SECTION_KEYS = frozenset({"locations", "items_and_inventory"})
 
 
 def _sanitize_lore_sections(rows: List[Dict[str, str]]) -> List[Dict[str, str]]:
@@ -512,6 +512,8 @@ def _sanitize_lore_sections(rows: List[Dict[str, str]]) -> List[Dict[str, str]]:
     cleaned: List[Dict[str, str]] = []
     for row in rows:
         k = row.get("key") or ""
+        if k in _DEPRECATED_LORE_SECTION_KEYS:
+            continue
         if k in _DISALLOWED_LORE_SECTION_KEYS:
             text = str(row.get("text") or "").strip()
             if text:
@@ -543,7 +545,7 @@ def _coerce_lore_sections(parsed: Dict[str, Any]) -> List[Dict[str, str]]:
     def _add(key: str, text: str) -> None:
         k = _normalize_lore_section_key(key)
         body = str(text or "").strip()
-        if not k or not body or k in seen:
+        if not k or not body or k in seen or k in _DEPRECATED_LORE_SECTION_KEYS:
             return
         seen.add(k)
         rows.append({"key": k, "text": body})

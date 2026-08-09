@@ -1,0 +1,9 @@
+{
+  "extends": "stylelint-config-standard",
+  "rules": {
+    "selector-max-type": [1, { "ignore": ["child", "compounded"] }],
+    "declaration-property-value-disallowed-list": {
+      "/^z-index$/": ["/^(?!var\\(--z-)/"]
+    }
+  }
+}

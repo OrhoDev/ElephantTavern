@@ -1,0 +1,116 @@
+from __future__ import annotations
+
+import copy
+from typing import Any, Dict, Optional
+
+from engine.state_manager import StateManager
+
+from api.validators import default_world_slug as _default_world_slug
+
+# Global session - fine for single-player local use.
+GAME_SESSION: Dict[str, Any] = {}
+
+GLOBAL_STATUS: Dict[str, Any] = {"groq": "ACTIVE", "reset_time": ""}
+
+
+def get_groq_api_key_override() -> Optional[str]:
+    v = GAME_SESSION.get("groq_api_key_override")
+    return str(v).strip() if isinstance(v, str) and str(v).strip() else None
+
+
+def has_groq_session_override() -> bool:
+    return bool(get_groq_api_key_override())
+
+
+def sync_ui_prefs_into_context() -> None:
+    """Merge runtime UI inference prefs + optional API key override into active context."""
+    ctx = GAME_SESSION.get("context")
+    if not ctx:
+        return
+    base = dict(ctx.get("inference") or {})
+    overlay = GAME_SESSION.get("inference")
+    if overlay:
+        base.update(overlay)
+    ctx["inference"] = base
+    if "groq_api_key_override" in GAME_SESSION:
+        ctx["groq_api_key_override"] = GAME_SESSION["groq_api_key_override"]
+
+
+# Backward-compatible alias used across legacy imports.
+_sync_ui_prefs_into_context = sync_ui_prefs_into_context
+
+
+def _context_has_valid_state_manager(ctx: Dict[str, Any]) -> bool:
+    if not isinstance(ctx, dict):
+        return False
+    sm = ctx.get("state_manager")
+    return sm is not None and hasattr(sm, "config")
+
+
+def _rehydrate_runtime_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
+    if not isinstance(ctx, dict):
+        ctx = {}
+    if _context_has_valid_state_manager(ctx):
+        return ctx
+
+    world_name = None
+    hint = ctx.pop("_rehydrate_world", None)
+    if isinstance(hint, str) and hint.strip():
+        world_name = hint.strip()
+
+    candidate = ctx.get("state_manager")
+    if not world_name and hasattr(candidate, "world_name"):
+        world_name = candidate.world_name
+    elif not world_name and isinstance(candidate, str) and candidate.strip():
+        world_name = candidate.strip()
+
+    live_ctx = GAME_SESSION.get("context")
+    if not world_name and isinstance(live_ctx, dict):
+        live_sm = live_ctx.get("state_manager")
+        if hasattr(live_sm, "world_name"):
+            world_name = live_sm.world_name
+
+    if not world_name:
+        world_name = _default_world_slug()
+
+    state = StateManager(world_name=str(world_name))
+    if bool(ctx.get("standalone")):
+        state.world_rules = {}
+    ctx["state_manager"] = state
+    return ctx
+
+
+def deepcopy_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Deep-copy a play context and attach a fresh StateManager.
+
+    ``state_manager`` embeds in-memory SQLite FTS handles (NCE + techniques)
+    that cannot be pickled or ``copy.deepcopy``'d - strip before copy, then
+    rehydrate from ``_rehydrate_world`` (or live session / default).
+    """
+    if not isinstance(ctx, dict):
+        return {}
+    sm = ctx.get("state_manager")
+    world_name = None
+    if sm is not None:
+        if hasattr(sm, "world_name"):
+            world_name = str(getattr(sm, "world_name", "") or "").strip() or None
+        elif isinstance(sm, str) and sm.strip():
+            world_name = sm.strip()
+    standalone = bool(ctx.get("standalone"))
+    hint = ctx.get("_rehydrate_world")
+    if not world_name and isinstance(hint, str) and hint.strip():
+        world_name = hint.strip()
+    stripped = {k: v for k, v in ctx.items() if k != "state_manager"}
+    cloned = copy.deepcopy(stripped)
+    if world_name:
+        cloned["_rehydrate_world"] = world_name
+    out = _rehydrate_runtime_context(cloned)
+    if standalone and out.get("state_manager") is not None:
+        out["standalone"] = True
+        out["state_manager"].world_rules = {}
+    return out
+
+
+# Backward-compatible alias used across legacy imports.
+_deepcopy_context = deepcopy_context

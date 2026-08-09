@@ -1,4 +1,4 @@
-﻿"""
+"""
 Lightweight connection tests for each provider.
 Each test makes the smallest possible API call to verify the key works.
 Never used in the main pipeline - only called from the settings UI.
@@ -181,17 +181,97 @@ async def test_ollama() -> dict:
         return {"ok": False, "error": str(e)}
 
 
+async def test_openai_compat(provider: str) -> dict:
+    """Test an OpenAI-compatible free-tier provider with a 1-token completion."""
+    from engine.openai_compat_config import get_openai_compat_provider
+
+    spec = get_openai_compat_provider(provider)
+    if not spec:
+        return {"ok": False, "error": f"Unknown provider: {provider}"}
+    key = get_key(spec.env_key)
+    if not key:
+        return {"ok": False, "error": "No API key configured"}
+
+    url = spec.base_url.rstrip("/") + "/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+        **dict(spec.extra_headers or {}),
+    }
+    payload = {
+        "model": spec.default_model,
+        "max_tokens": 8,
+        "messages": [{"role": "user", "content": "Reply with exactly: ok"}],
+    }
+    try:
+        async with httpx.AsyncClient(timeout=API_TIMEOUT) as client:
+            resp = await client.post(url, headers=headers, json=payload)
+        if resp.status_code == 200:
+            return {"ok": True, "model": spec.default_model}
+        if resp.status_code == 401:
+            return {"ok": False, "error": "Invalid API key"}
+        if resp.status_code == 429:
+            return {"ok": True, "warning": "Key valid but rate limited"}
+        return {"ok": False, "error": f"HTTP {resp.status_code}: {resp.text[:160]}"}
+    except httpx.TimeoutException:
+        return {"ok": False, "error": "Request timed out"}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+async def test_cerebras() -> dict:
+    return await test_openai_compat("cerebras")
+
+
+async def test_sambanova() -> dict:
+    return await test_openai_compat("sambanova")
+
+
+async def test_openrouter() -> dict:
+    return await test_openai_compat("openrouter")
+
+
+async def test_mistral() -> dict:
+    return await test_openai_compat("mistral")
+
+
+async def test_github_models() -> dict:
+    return await test_openai_compat("github_models")
+
+
+async def test_cohere() -> dict:
+    return await test_openai_compat("cohere")
+
+
 async def test_all() -> dict:
     """Run all provider tests concurrently."""
-    results = await asyncio.gather(
+    providers = [
+        "anthropic",
+        "openai",
+        "groq",
+        "gemini",
+        "cerebras",
+        "sambanova",
+        "openrouter",
+        "mistral",
+        "github_models",
+        "cohere",
+        "ollama",
+    ]
+    coros = [
         test_anthropic(),
         test_openai(),
         test_groq(),
         test_gemini(),
+        test_cerebras(),
+        test_sambanova(),
+        test_openrouter(),
+        test_mistral(),
+        test_github_models(),
+        test_cohere(),
         test_ollama(),
-        return_exceptions=True,
-    )
-    providers = ["anthropic", "openai", "groq", "gemini", "ollama"]
+    ]
+    results = await asyncio.gather(*coros, return_exceptions=True)
     return {
         provider: (
             result if isinstance(result, dict) else {"ok": False, "error": str(result)}

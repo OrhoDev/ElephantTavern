@@ -27,7 +27,15 @@ def build_scan_buffer(
     """
     parts: List[str] = []
     if isinstance(history, list) and history:
-        parts.extend(history[-max(int(scan_depth), 0):])
+        from engine.turn_history import history_entry_content
+
+        tail = history[-max(int(scan_depth), 0):]
+        start = len(history) - len(tail)
+        parts.extend(
+            history_entry_content(row, index=start + offset)
+            for offset, row in enumerate(tail)
+            if history_entry_content(row, index=start + offset)
+        )
     if scene:
         parts.append(scene)
     if extras:

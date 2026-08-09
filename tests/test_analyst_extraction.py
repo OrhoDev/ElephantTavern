@@ -1,4 +1,4 @@
-from engine.analyst import _skip_validator_llm, parse_analyst_extraction
+from engine.analyst import _physical_validator_bypass, _skip_validator_llm, parse_analyst_extraction
 
 
 def test_normalizes_state_change_alias_to_attribute():
@@ -82,7 +82,12 @@ def test_skip_validator_llm_character_dm():
 def test_skip_validator_llm_high_confidence_world():
     assert _skip_validator_llm({"type": "attribute", "attribute": "status.mood", "confidence": 0.9}, None) is True
     assert _skip_validator_llm({"type": "attribute", "attribute": "status.mood", "confidence": 0.7}, None) is False
-    assert _skip_validator_llm({"type": "attribute", "attribute": "location.current", "confidence": 0.99}, None) is False
+    assert _physical_validator_bypass(
+        {"type": "attribute", "attribute": "location.current", "confidence": 0.99}
+    ) is True
+    assert _skip_validator_llm(
+        {"type": "attribute", "attribute": "location.current", "confidence": 0.99}, None
+    ) is True
 
 
 def test_rejects_template_placeholder_entities():

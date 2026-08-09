@@ -44,4 +44,36 @@ describe('parseNarration', () => {
         expect(dialogue.length).toBe(1);
         expect(dialogue[0].speaker).toBeFalsy();
     });
+
+    it('attributes dialogue after a standalone first-name speaker label', () => {
+        const raw = 'Kim:\n"Do me a favor and keep the engine running."';
+        const panels = parseNarration(raw, {
+            characters: [{ name: 'Kim Pine' }],
+        });
+        const dialogue = panels.filter((p) => p.type === 'dialogue');
+        expect(dialogue.length).toBe(1);
+        expect(dialogue[0].speaker).toBe('Kim Pine');
+        expect(panels.some((p) => p.type === 'explanation' && /^Kim:/.test(p.text))).toBe(false);
+    });
+
+    it('attributes Julie when she says follows a Julie paragraph on the same line', () => {
+        const raw =
+            'Julie Powers stands in the doorway, glaring at the pair. "You think you\'re so special?" she says.';
+        const panels = parseNarration(raw, {
+            characters: [{ name: 'Julie Powers' }, { name: 'Kim Pine' }],
+        });
+        const dialogue = panels.filter((p) => p.type === 'dialogue');
+        expect(dialogue[0].speaker).toBe('Julie Powers');
+    });
+
+    it('attributes solo quote on next line after single-speaker narration', () => {
+        const raw =
+            'Julie Powers stands in the doorway, glaring at Jack and Kim.\n"You think you\'re so special?"\nshe says loudly.';
+        const panels = parseNarration(raw, {
+            characters: [{ name: 'Julie Powers' }, { name: 'Kim Pine' }, { name: 'Jack Doyle' }],
+            userCharacterName: 'Jack Doyle',
+        });
+        const dialogue = panels.filter((p) => p.type === 'dialogue');
+        expect(dialogue[0].speaker).toBe('Julie Powers');
+    });
 });

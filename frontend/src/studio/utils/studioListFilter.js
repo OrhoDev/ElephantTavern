@@ -1,5 +1,15 @@
 /** Shared filter/group helpers for Studio sidebar and library lists. */
 
+function isPersona(c) {
+    return String(c?.type || '').toLowerCase() === 'persona';
+}
+
+function personaLinkedToWorld(c, worldId) {
+    if (!isPersona(c)) return false;
+    const wid = String(worldId || '').toLowerCase();
+    return (c.linked_worlds || []).some((w) => String(w).toLowerCase() === wid);
+}
+
 export function matchesStudioSearch(item, query, fields = ['name', 'id', 'char_id']) {
     const q = String(query || '').trim().toLowerCase();
     if (!q) return true;
@@ -10,16 +20,16 @@ export function filterStudioCharacters(characters, { scope = 'all', query = '' }
     let list = [...(characters || [])];
 
     if (scope === 'personas') {
-        list = list.filter((c) => String(c.type || '').toLowerCase() === 'persona');
+        list = list.filter((c) => isPersona(c));
     } else if (scope === 'unlinked') {
         list = list.filter((c) => {
-            if (String(c.type || '').toLowerCase() === 'persona') return false;
+            if (isPersona(c)) return false;
             return !(c.linked_worlds || []).length;
         });
     } else if (scope && scope !== 'all') {
         const wid = String(scope).toLowerCase();
         list = list.filter((c) => {
-            if (String(c.type || '').toLowerCase() === 'persona') return false;
+            if (isPersona(c)) return personaLinkedToWorld(c, wid);
             return (c.linked_worlds || []).some((w) => String(w).toLowerCase() === wid);
         });
     }
@@ -45,8 +55,14 @@ export function groupStudioCharacters(characters, worlds) {
     }
 
     for (const c of characters || []) {
-        if (String(c.type || '').toLowerCase() === 'persona') {
+        if (isPersona(c)) {
             personas.push(c);
+            const linked = (c.linked_worlds || []).map((w) => String(w).toLowerCase());
+            for (const wid of linked) {
+                if (!byWorld.has(wid)) byWorld.set(wid, []);
+                const bucket = byWorld.get(wid);
+                if (!bucket.some((x) => x.char_id === c.char_id)) bucket.push(c);
+            }
             continue;
         }
         const linked = (c.linked_worlds || []).map((w) => String(w).toLowerCase());
@@ -83,9 +99,9 @@ export function groupStudioCharacters(characters, worlds) {
 
 export function characterScopeOptions(characters, worlds) {
     const chars = characters || [];
-    const countPersonas = chars.filter((c) => String(c.type || '').toLowerCase() === 'persona').length;
+    const countPersonas = chars.filter((c) => isPersona(c)).length;
     const countUnlinked = chars.filter((c) => {
-        if (String(c.type || '').toLowerCase() === 'persona') return false;
+        if (isPersona(c)) return false;
         return !(c.linked_worlds || []).length;
     }).length;
 
@@ -98,7 +114,7 @@ export function characterScopeOptions(characters, worlds) {
     for (const w of (worlds || []).filter((id) => id && id !== 'standalone')) {
         const key = String(w).toLowerCase();
         const count = chars.filter((c) => {
-            if (String(c.type || '').toLowerCase() === 'persona') return false;
+            if (isPersona(c)) return personaLinkedToWorld(c, key);
             return (c.linked_worlds || []).some((lw) => String(lw).toLowerCase() === key);
         }).length;
         opts.push({ value: w, label: `${w} (${count})` });

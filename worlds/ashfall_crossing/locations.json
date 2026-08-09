@@ -1,0 +1,32 @@
+[
+  {
+    "id": "crossing_gate",
+    "name": "Crossing Gate",
+    "description": "Toll booths and Guild scribes. Caravans queue from dawn; gray sashes mark officers. Confiscated ash-rite gear ends up under the counter.",
+    "parent": ""
+  },
+  {
+    "id": "ember_market",
+    "name": "Ember Market",
+    "description": "Open-air stalls in concentric rings. Ember-salt sold by the pinch; ash fog hides pickpockets past five meters.",
+    "parent": ""
+  },
+  {
+    "id": "ember_market_north",
+    "name": "North Corner (Ember Market)",
+    "description": "Quieter stall cluster for repair tools and whispered deals. Fewer Guild eyes.",
+    "parent": "Ember Market"
+  },
+  {
+    "id": "caldera_rim",
+    "name": "Caldera Rim",
+    "description": "Unstable trails above the town. Wind strips filters; ambush common after dusk.",
+    "parent": ""
+  },
+  {
+    "id": "cinder_chapel",
+    "name": "Cinder Chapel",
+    "description": "Incense masks the ash. Church healers work for donations and deny ash-lung exists.",
+    "parent": ""
+  }
+]

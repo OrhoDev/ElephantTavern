@@ -112,3 +112,26 @@ def test_lane_r_appends_off_scene_location():
     assert "Kim Pine" in block
     assert "at Living Room" in block
     assert debug["selected_count"] >= 1
+
+
+def test_lane_r_skips_current_scene_location():
+    state = _mock_state(
+        characters={
+            "jack": {"name": "Jack Doyle", "appearance": "Tall."},
+            "kim": {"name": "Kim Pine", "appearance": "Drummer."},
+        },
+    )
+    state.locations = [{"name": "Jack and Kim's apartment", "description": "Their place."}]
+    state.referenced_entity_index = __import__(
+        "engine.referenced_entities", fromlist=["ReferencedEntityIndex"]
+    ).ReferencedEntityIndex.build(state)
+    context = {
+        "state_manager": state,
+        "scene": "Jack and Kim's apartment",
+        "characters": [{"name": "Kim Pine", "character_id": "kim"}],
+        "systems": {"referenced_entities": True},
+        "token_economy": {"referenced_entities_max_hits": 5, "referenced_entities_max_chars": 900},
+    }
+    block, debug = build_referenced_entities_block(context, "Jack and Kim's apartment morning.")
+    assert "Jack and Kim's apartment" not in block
+    assert "[location]" not in block

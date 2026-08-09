@@ -1,5 +1,9 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import GhostButton from './GhostButton';
+
+function compareNames(a, b) {
+    return String(a?.name || a?.id || '').localeCompare(String(b?.name || b?.id || ''), undefined, { sensitivity: 'base' });
+}
 
 export default function EntityCombobox({ apiBase, endpoint, placeholder, onSelect, onCreatenew, upwards }) {
     const base = String(apiBase || '').replace(/\/$/, '');
@@ -27,7 +31,16 @@ export default function EntityCombobox({ apiBase, endpoint, placeholder, onSelec
         return () => document.removeEventListener('mousedown', onDoc);
     }, []);
 
-    const filtered = options.filter(o => o.name.toLowerCase().includes(query.toLowerCase()));
+    const filtered = useMemo(() => {
+        const q = query.trim().toLowerCase();
+        return options
+            .filter((o) => {
+                if (!q) return true;
+                return String(o.name || '').toLowerCase().includes(q)
+                    || String(o.id || '').toLowerCase().includes(q);
+            })
+            .sort(compareNames);
+    }, [options, query]);
 
     return (
         <div ref={wrapRef} className="et-combobox">

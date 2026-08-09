@@ -1,5 +1,6 @@
-﻿"""LLM router - skip unconfigured providers and treat local/API failures as fallback."""
+"""LLM router - skip unconfigured providers and treat local/API failures as fallback."""
 
+import asyncio
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -7,6 +8,8 @@ import pytest
 from engine.llm_router import (
     _is_failed_response,
     _provider_available,
+    _split_stream_chunk,
+    ask_stream,
     ask_sync,
     invalidate_ollama_probe_cache,
 )
@@ -15,10 +18,63 @@ from engine.model_config import FallbackChain, ModelAssignment
 
 def test_is_failed_response_detects_local_and_api_errors():
     assert _is_failed_response("API Error: No GROQ_API_KEY configured.")
+    assert _is_failed_response("[Stream Error: 429 RESOURCE_EXHAUSTED]")
+    assert _is_failed_response("ERROR: Rate Limit. Resets in 46.83s.")
     assert _is_failed_response("(Local engine error.)")
     assert _is_failed_response("")
     assert _is_failed_response("   ")
     assert not _is_failed_response("The alley is quiet.")
+
+
+def test_split_stream_chunk_strips_error_suffix():
+    safe, err = _split_stream_chunk('Kim steps forward.\n[Stream Error: 429]')
+    assert safe == "Kim steps forward."
+    assert err == "[Stream Error: 429]"
+
+
+def test_ask_stream_silent_fallback_on_provider_error_chunk():
+    from engine.model_config import FallbackChain, ModelAssignment
+
+    chain = {
+        "narrator": FallbackChain(
+            [
+                ModelAssignment("gemini", "gemini-2.0-flash", max_tokens=100, temperature=0.7),
+                ModelAssignment("groq", "llama-3.3-70b-versatile", max_tokens=100, temperature=0.7),
+            ]
+        )
+    }
+
+    async def gemini_fail():
+        yield "\n[Stream Error: 429 RESOURCE_EXHAUSTED]"
+
+    async def groq_ok():
+        yield 'Julie: "This isn\'t over."'
+
+    diagnostics: dict = {}
+
+    async def fake_call(assignment, prompt, system, **kw):
+        if assignment.provider == "gemini":
+            return gemini_fail()
+        return groq_ok()
+
+    async def _run():
+        with patch("engine.llm_router._provider_available", return_value=True), patch(
+            "engine.llm_router._call_provider_stream", side_effect=fake_call
+        ):
+            chunks = []
+            async for piece in ask_stream(
+                "narrator",
+                "prompt",
+                routing_config=chain,
+                diagnostics=diagnostics,
+            ):
+                chunks.append(piece)
+        return chunks
+
+    chunks = asyncio.run(_run())
+    assert chunks == ['Julie: "This isn\'t over."']
+    assert not any("[Stream Error" in c for c in chunks)
+    assert len(diagnostics.get("stream_fallback_applied") or []) == 1
 
 
 def test_provider_available_groq_only():
@@ -84,3 +140,53 @@ def test_ask_sync_falls_through_local_error_to_groq():
         content, _, _, _ = ask_sync("referee", "x", routing_config=chain, api_key="gsk_test")
 
     assert content == "VALID"
+
+
+def test_ask_sync_skips_rate_limited_provider_in_cooldown():
+    from engine.llm_router.cooldowns import clear_provider_cooldown, mark_provider_rate_limited
+
+    clear_provider_cooldown()
+    mark_provider_rate_limited("gemini", "429 RESOURCE_EXHAUSTED", cooldown_s=120)
+
+    chain = {
+        "narrator": FallbackChain(
+            [
+                ModelAssignment("gemini", "gemini-2.0-flash", max_tokens=100, temperature=0.7),
+                ModelAssignment("groq", "llama-3.3-70b-versatile", max_tokens=100, temperature=0.7),
+            ]
+        )
+    }
+
+    with patch("engine.llm_router._call_provider_sync", return_value=("OK narration.", 5, 5, "")) as call:
+        content, _, _, _ = ask_sync("narrator", "prompt", routing_config=chain, api_key="gsk_test")
+
+    assert content == "OK narration."
+    call.assert_called_once()
+    assert call.call_args[0][0].provider == "groq"
+    clear_provider_cooldown()
+
+
+def test_rate_limit_response_triggers_cooldown_and_fallback():
+    from engine.llm_router.cooldowns import active_cooldowns, clear_provider_cooldown, provider_in_cooldown
+
+    clear_provider_cooldown()
+    chain = {
+        "intent": FallbackChain(
+            [
+                ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=100, temperature=0.0),
+                ModelAssignment("gemini", "gemini-2.0-flash", max_tokens=100, temperature=0.0),
+            ]
+        )
+    }
+
+    def fake_call(assignment, prompt, system, **kw):
+        if assignment.provider == "groq":
+            return "ERROR: Rate Limit. Resets in 30s.", 0, 0, ""
+        return "NPC plan.", 1, 1, ""
+
+    with patch("engine.llm_router._call_provider_sync", side_effect=fake_call):
+        content, _, _, _ = ask_sync("intent", "x", routing_config=chain)
+    assert content == "NPC plan."
+    assert provider_in_cooldown("groq")
+    assert "groq" in active_cooldowns()
+    clear_provider_cooldown()

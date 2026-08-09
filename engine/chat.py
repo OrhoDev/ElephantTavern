@@ -1,4 +1,4 @@
-﻿import json
+import json
 import re
 import sys
 import os
@@ -90,6 +90,22 @@ def _extract_tag_block(text, tag):
         return ""
     m = re.search(rf"<{tag}>(.*?)</{tag}>", text, re.DOTALL)
     return m.group(1).strip() if m else ""
+
+
+def _extract_section_after(text, header):
+    """Extract plain-text prompt section after a bracket header until the next major block."""
+    if not text or not header:
+        return ""
+    idx = text.find(header)
+    if idx < 0:
+        return ""
+    rest = text[idx + len(header) :].lstrip("\n")
+    end = len(rest)
+    for marker in ("\n[3]", "\n<active_entities>", "\n<logic_constraints>", "\n<session_snapshot>"):
+        j = rest.find(marker)
+        if j >= 0:
+            end = min(end, j)
+    return rest[:end].strip()
 
 def is_combat_move(user_input, context):
     state = context["state_manager"]
@@ -374,8 +390,33 @@ def handle_command(cmd_input, context, turn_events=None):
         char_name = match.group(1) if match else rest.strip()
         char = state.get_character(char_name)
         if char and not any(c["name"].lower() == char["name"].lower() for c in context["characters"]):
-            context["characters"].append(char)
-            if turn_events is not None: turn_events.append({"type": "system", "text": f"Summoned {char['name']}."})
+            entity_ref = str(
+                char.get("character_id") or char.get("char_key") or char.get("name") or char_name
+            ).strip()
+            spawned = False
+            try:
+                from engine.memory_modes import is_event_sourced_context
+                if is_event_sourced_context(context) and entity_ref:
+                    from engine.ese_apply import apply_ese_ops
+                    from engine.memory_store import ensure_memory_event_id
+
+                    apply_ese_ops(
+                        [{"type": "spawn_entity", "entity_id": entity_ref}],
+                        context,
+                        session_id=ensure_memory_event_id(context),
+                        turn_number=int(context.get("turn_count") or 0),
+                        persist_changes=True,
+                    )
+                    spawned = any(
+                        str((c or {}).get("name") or "").lower() == str(char.get("name") or "").lower()
+                        for c in context.get("characters") or []
+                    )
+            except Exception:
+                spawned = False
+            if not spawned:
+                context["characters"].append(char)
+            if turn_events is not None:
+                turn_events.append({"type": "system", "text": f"Summoned {char['name']}."})
     elif command in ["/remove", "/dead"]:
         raw = rest.strip()
         if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
@@ -392,7 +433,29 @@ def handle_command(cmd_input, context, turn_events=None):
                 char["state"].setdefault("conditions", [])
                 if "Incapacitated" not in char["state"]["conditions"]:
                     char["state"]["conditions"].append("Incapacitated")
-            removed = context["characters"].pop(idx)
+            entity_ref = str(
+                char.get("character_id") or char.get("char_key") or char.get("name") or raw
+            ).strip()
+            removed = None
+            try:
+                from engine.memory_modes import is_event_sourced_context
+                if is_event_sourced_context(context) and entity_ref:
+                    from engine.ese_apply import apply_ese_ops
+                    from engine.memory_store import ensure_memory_event_id
+
+                    removed_name = str(char.get("name") or entity_ref)
+                    apply_ese_ops(
+                        [{"type": "despawn_entity", "entity_id": entity_ref}],
+                        context,
+                        session_id=ensure_memory_event_id(context),
+                        turn_number=int(context.get("turn_count") or 0),
+                        persist_changes=True,
+                    )
+                    removed = {"name": removed_name}
+            except Exception:
+                removed = None
+            if removed is None:
+                removed = context["characters"].pop(idx)
             if turn_events is not None:
                 if command == "/dead":
                     turn_events.append({"type": "system", "text": f"{removed['name']} defeated and removed from scene."})

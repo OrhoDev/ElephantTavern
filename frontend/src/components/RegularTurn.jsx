@@ -7,18 +7,27 @@ import PrimaryButton from './ui/PrimaryButton';
 import { Icons } from './ui/Icons';
 import { useSyncUserOverrideRef } from './play/PlayMessagePencil';
 import { aiBlocksFromTurn, blocksToEditablePlain, plainToPanels } from '../utils/turnEditing';
-import { isPlayerCharacter, resolveUserDisplayName } from '../utils/userDisplayName';
+import { isPlayerCharacter, resolveUserDisplayName, characterMatchesUserToken } from '../utils/userDisplayName';
 import { isCharacterDmSession } from '../utils/streamNarration';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
 import { parsedNarrationToPlayBlocks } from '../utils/narrationBlocks';
 import { parseUserInputSegments, userBodyForPlay, needsSpaceBetweenSegments } from '../utils/userInputSegments';
-import { annotateDialogueHeaders } from '../utils/dialogueDisplay';
+import { annotateDialogueHeaders, expandMixedNarrationBlocks, resolveSpeakerKey, stripLeadingSpeakerPrefix } from '../utils/dialogueDisplay';
 import { sanitizeSpeakerName } from '../utils/speakerNames';
 import { classifyUserPlayInput } from '../utils/userInputClassify';
 import PlayChatSpinner from './play/PlayChatSpinner';
 import './play/playMessagePencil.css';
 import TurnTimelineActions from './play/TurnTimelineActions';
 import MessageBubbleActions from './play/MessageBubbleActions';
+import { isContinuationTurn, continuationTurnLabel } from '../utils/continuation';
+import {
+    aiCardPortraitRole,
+    cardPortraitKey,
+    clearCardPortraitOverride,
+    getCardPortraitOverride,
+    loadShowChatPortraits,
+    setCardPortraitOverride,
+} from '../utils/chatCardPortraits';
 
 function isMechanicalCommandPanel(panel) {
     if (!panel || (panel.type !== 'system' && panel.type !== 'sys_event')) return false;
@@ -70,24 +79,26 @@ function toBlocks(turn, { userLabel = '', worldName = '', characters = [], soleN
                     speaker = '';
                 }
                 const text = isIntroPanel(p, turn) ? expandText(p.text, speaker) : p.text || '';
+                const isPlaceholder = Boolean(p.placeholder) && !String(p.text || '').trim();
                 if (isIntroPanel(p, turn)) {
                     blocks.push({ kind: 'narration', text });
                 } else {
+                    const rawText = p.text || '';
+                    const cleanText = speaker
+                        ? stripLeadingSpeakerPrefix(rawText, speaker, characters)
+                        : rawText;
                     blocks.push({
                         kind: 'dialogue',
                         speaker,
-                        text,
+                        text: isPlaceholder ? '\u2026' : cleanText,
                         framed: true,
+                        placeholder: isPlaceholder,
                     });
                 }
                 continue;
             }
-            else if (p.type === 'thought') {
-                blocks.push({
-                    kind: 'thought',
-                    speaker: p.speaker ? sanitizeSpeakerName(p.speaker, characters) || null : null,
-                    text: p.text || '',
-                });
+            else if (p.type === 'thought' || p.type === 'action') {
+                blocks.push({ kind: 'narration', text: p.text || '' });
             }
             else if (p.type === 'impact' || p.type === 'exclamation') blocks.push({ kind: 'impact', text: p.text || '' });
             else if (p.type === 'system' || p.type === 'sys_event') {
@@ -111,23 +122,34 @@ function toBlocks(turn, { userLabel = '', worldName = '', characters = [], soleN
                 else blocks.push({ kind: 'narration', text: p.text || '' });
             }
         }
-        return annotateDialogueHeaders(blocks, characters, { soleNpcName });
+        const expanded = expandMixedNarrationBlocks(blocks, {
+            characters,
+            userCharacterName: userLabel,
+        });
+        return annotateDialogueHeaders(expanded, characters, { soleNpcName });
     }
 
     if (turn.narration_text) {
         for (const block of parsedNarrationToPlayBlocks(turn.narration_text, { characters, userCharacterName: userLabel })) {
             blocks.push(block);
         }
-        return annotateDialogueHeaders(blocks, characters, { soleNpcName });
+        const expanded = expandMixedNarrationBlocks(blocks, {
+            characters,
+            userCharacterName: userLabel,
+        });
+        return annotateDialogueHeaders(expanded, characters, { soleNpcName });
     }
     return annotateDialogueHeaders(blocks, characters, { soleNpcName });
 }
 
-function Portrait({ speaker, portraitMap, portraitUrlForSpeaker }) {
+function Portrait({ speaker, portraitMap, portraitUrlForSpeaker, customUrl = '' }) {
     const l = (speaker || '').trim().toLowerCase();
     const fromCb =
         typeof portraitUrlForSpeaker === 'function' ? portraitUrlForSpeaker(speaker) : null;
-    const url = (fromCb && String(fromCb).trim()) || portraitMap?.[l] || null;
+    const url = (customUrl && String(customUrl).trim())
+        || (fromCb && String(fromCb).trim())
+        || portraitMap?.[l]
+        || null;
     const [imgState, setImgState] = useState('idle');
     useEffect(() => {
         setImgState('idle');
@@ -175,27 +197,60 @@ function firstAiPortraitSpeaker(blockList) {
     return '';
 }
 
-function PlayAiAvatar({ portraitMap, portraitUrlForSpeaker, speaker, worldPortraitUrl }) {
-    const [coverFailed, setCoverFailed] = useState(false);
-    if ((speaker || '').trim()) {
-        return (
-            <Portrait speaker={speaker} portraitMap={portraitMap} portraitUrlForSpeaker={portraitUrlForSpeaker} />
-        );
-    }
-    if (worldPortraitUrl && !coverFailed) {
+function WorldPortrait({ worldPortraitUrl, worldName = '', customUrl = '' }) {
+    const url = (customUrl && String(customUrl).trim()) || (worldPortraitUrl && String(worldPortraitUrl).trim()) || '';
+    const [imgState, setImgState] = useState('idle');
+    useEffect(() => {
+        setImgState('idle');
+    }, [url]);
+    if (url && imgState !== 'error') {
         return (
             <img
-                src={worldPortraitUrl}
+                key={url}
+                src={url}
                 alt=""
-                className="rt-portrait-img"
-                onError={() => setCoverFailed(true)}
+                className="rt-portrait-img rt-portrait-img--world"
+                decoding="async"
+                onLoad={() => setImgState('loaded')}
+                onError={() => setImgState((prev) => (prev === 'loaded' ? prev : 'error'))}
+            />
+        );
+    }
+    const label = String(worldName || 'World').trim();
+    const init = label
+        .split(/\s+/)
+        .map((w) => w[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase() || 'W';
+    return <span className="rt-portrait-fallback rt-portrait-fallback--world">{init}</span>;
+}
+
+function PlayAiAvatar({
+    portraitMap,
+    portraitUrlForSpeaker,
+    speaker,
+    worldPortraitUrl,
+    worldName = '',
+    customUrl = '',
+    preferWorld = false,
+}) {
+    if (preferWorld || !(speaker || '').trim()) {
+        return (
+            <WorldPortrait
+                worldPortraitUrl={worldPortraitUrl}
+                worldName={worldName}
+                customUrl={customUrl}
             />
         );
     }
     return (
-        <span className="rt-portrait-fallback" aria-hidden>
-            ✦
-        </span>
+        <Portrait
+            speaker={speaker}
+            portraitMap={portraitMap}
+            portraitUrlForSpeaker={portraitUrlForSpeaker}
+            customUrl={customUrl}
+        />
     );
 }
 
@@ -270,18 +325,50 @@ export default function RegularTurn({
     onDeleteTurn = null,
     personaId = '',
     timelineDisabled = false,
+    sessionId = '',
+    portraitScope = '',
+    targetCharacterId = '',
+    showChatPortraits = true,
 }) {
+    const [portraitRev, setPortraitRev] = useState(0);
+    const globalShowPortraits = showChatPortraits && loadShowChatPortraits();
+
     const userCharName = resolveUserDisplayName(userChar, characters, userCharLabel);
     const isCharacterDm = isCharacterDmSession(chatMode, worldName);
     const isOmniscientWorldPlay =
         !isCharacterDm && String(worldName || '').trim().toLowerCase() !== 'standalone';
+
+    const portraitSessionKey = String(portraitScope || sessionId || 'local').trim() || 'local';
+    const userPortraitKey = cardPortraitKey(portraitSessionKey, idx, 'user');
+    const aiPortraitRole = aiCardPortraitRole(isOmniscientWorldPlay);
+    const aiPortraitKey = cardPortraitKey(portraitSessionKey, idx, aiPortraitRole);
+    const userPortraitOverride = useMemo(
+        () => getCardPortraitOverride(userPortraitKey),
+        [userPortraitKey, portraitRev],
+    );
+    const aiPortraitOverride = useMemo(
+        () => getCardPortraitOverride(aiPortraitKey),
+        [aiPortraitKey, portraitRev],
+    );
+    const showUserPortrait = globalShowPortraits && !userPortraitOverride?.hidden;
+    const showAiPortrait = globalShowPortraits && !aiPortraitOverride?.hidden;
+
+    const bumpPortrait = () => setPortraitRev((n) => n + 1);
     const soleNpcName = useMemo(() => {
-        const roster = (characters || []).filter(
-            (c) => !isPlayerCharacter(c, { userToken: userChar, personaId }),
-        );
-        if (roster.length !== 1) return '';
-        return String(roster[0]?.name || '').trim();
-    }, [characters, userChar, personaId]);
+        if (!isCharacterDm) return '';
+        const rows = characters || [];
+        const dmTargetId = String(targetCharacterId || '').trim().toLowerCase();
+        if (dmTargetId) {
+            const target = rows.find((c) => characterMatchesUserToken(c, dmTargetId));
+            if (target?.name) return String(target.name).trim();
+        }
+        const npc = rows.find((c) => !isPlayerCharacter(c, { userToken: userChar, personaId }));
+        return npc?.name ? String(npc.name).trim() : '';
+    }, [characters, userChar, personaId, isCharacterDm, targetCharacterId]);
+    const soleNpcKey = useMemo(
+        () => (soleNpcName ? resolveSpeakerKey(soleNpcName, characters) : ''),
+        [soleNpcName, characters],
+    );
     const blocks = useMemo(
         () => toBlocks(turn, { userLabel: userCharName, worldName, characters, soleNpcName }),
         [turn, userCharName, worldName, characters, soleNpcName],
@@ -412,16 +499,25 @@ export default function RegularTurn({
                 </div>
             );
         }
+        if (b.kind === 'action' || b.kind === 'thought') {
+            return (
+                <div key={i} className="rt-narration rt-block rt-block--description rt-block--play">
+                    <GroundedText text={b.text} characters={characters} as="span" />
+                </div>
+            );
+        }
         if (b.kind === 'dialogue') {
             const speaker = b.speaker || '';
             const ch = speaker ? findCharacterByName(characters, speaker) : null;
-            const showHeader = isOmniscientWorldPlay && speaker && !b.hideDialogueHeader;
+            const showStripHeader = isOmniscientWorldPlay && speaker && !b.hideDialogueHeader;
+            const showInlineSpeaker = !isOmniscientWorldPlay && speaker && !b.hideDialogueHeader;
+            const dialogueText = stripLeadingSpeakerPrefix(b.text, speaker, characters);
             return (
                 <div
                     key={i}
-                    className={`rt-dialogue-row rt-dialogue-row--play-label rt-block rt-block--speaking rt-block--play rt-dialogue-strip${showHeader ? '' : ' rt-dialogue-row--continued'}`}
+                    className={`rt-dialogue-row rt-dialogue-row--play-label rt-block rt-block--speaking rt-block--play rt-dialogue-strip${b.hideDialogueHeader ? ' rt-dialogue-row--continued' : ''}`}
                 >
-                    {showHeader && (
+                    {showStripHeader && (
                         <div className="rt-dialogue-strip-header">
                             <Portrait
                                 speaker={speaker}
@@ -432,29 +528,16 @@ export default function RegularTurn({
                         </div>
                     )}
                     <div className="rt-dialogue-body">
+                        {showInlineSpeaker ? (
+                            <PlaySpeakerLabel speaker={speaker} character={ch} variant="speaking" />
+                        ) : null}
                         <span
                             className={`rt-play-dialogue-wrap${
                                 b.framed !== false ? ' rt-play-dialogue-wrap--framed' : ''
                             }`}
                         >
-                            <GroundedText text={b.text} characters={characters} as="span" />
+                            <GroundedText text={dialogueText} characters={characters} as="span" />
                         </span>
-                    </div>
-                </div>
-            );
-        }
-        if (b.kind === 'thought') {
-            const ch = b.speaker ? findCharacterByName(characters, b.speaker) : null;
-            return (
-                <div
-                    key={i}
-                    className={`rt-thought-row rt-thought-row--play-label rt-block rt-block--thought rt-block--play${
-                        b.speaker ? ' rt-thought-row--with-speaker' : ''
-                    }`}
-                >
-                    {b.speaker ? <PlaySpeakerLabel speaker={b.speaker} character={ch} variant="thought" /> : null}
-                    <div className="rt-thought-body">
-                        <ProseColored text={thoughtBodyText(b.text)} />
                     </div>
                 </div>
             );
@@ -467,9 +550,12 @@ export default function RegularTurn({
     };
 
     if (inPlay) {
-        const showUser = !!(userInput || '').trim();
+        const continuationTurn = isContinuationTurn(turn);
+        const showUser = continuationTurn || !!(userInput || '').trim();
+        const errorText = turn?.isError ? String(turn?.text || '').trim() : '';
         const showAi =
             blocks.length > 0
+            || Boolean(errorText)
             || !!(turn?._pending && (loading || messageEdit?.busy));
         const turnNo = turn?.turn ?? turn?.turn_count;
         const showTimeline = !turn?.isError && (onRewindTurn || onBranchTurn);
@@ -482,19 +568,44 @@ export default function RegularTurn({
                 onBranch={onBranchTurn}
             />
         ) : null;
-        const bubbleActionProps = (role) => ({
-            disabled: timelineDisabled,
-            onCopy: onCopyMessage
-                ? () => onCopyMessage(
-                    role === 'user'
-                        ? userInput
-                        : blocksToEditablePlain(aiBlocksFromTurn(turn)),
-                )
-                : null,
-            onDelete: onDeleteTurn && turnNo ? () => onDeleteTurn(turnNo) : null,
-            copyTitle: role === 'user' ? 'Copy your message' : 'Copy reply',
-            deleteTitle: turnNo ? `Delete turn ${turnNo}` : 'Delete turn',
-        });
+        const bubbleActionProps = (role) => {
+            const isWorldCard = role === 'ai' && aiPortraitRole === 'world';
+            const key = role === 'user' ? userPortraitKey : aiPortraitKey;
+            const override = role === 'user' ? userPortraitOverride : aiPortraitOverride;
+            const visible = role === 'user' ? showUserPortrait : showAiPortrait;
+            return {
+                disabled: timelineDisabled,
+                onCopy: onCopyMessage
+                    ? () => onCopyMessage(
+                        role === 'user'
+                            ? userInput
+                            : blocksToEditablePlain(aiBlocksFromTurn(turn)),
+                    )
+                    : null,
+                onDelete: onDeleteTurn && turnNo ? () => onDeleteTurn(turnNo) : null,
+                copyTitle: role === 'user' ? 'Copy your message' : 'Copy reply',
+                deleteTitle: turnNo ? `Delete turn ${turnNo}` : 'Delete turn',
+                portraitVisible: visible,
+                hasPortraitOverride: Boolean(override?.hidden || override?.customUrl),
+                portraitToggleLabel: isWorldCard
+                    ? (visible ? 'Hide world image' : 'Show world image')
+                    : (visible ? 'Hide portrait' : 'Show portrait'),
+                portraitChangeLabel: isWorldCard ? 'Change world image…' : 'Change portrait…',
+                portraitResetLabel: isWorldCard ? 'Reset world image' : 'Reset portrait',
+                onTogglePortrait: () => {
+                    setCardPortraitOverride(key, { hidden: visible });
+                    bumpPortrait();
+                },
+                onChangePortrait: (url) => {
+                    setCardPortraitOverride(key, { customUrl: url, hidden: false });
+                    bumpPortrait();
+                },
+                onResetPortrait: () => {
+                    clearCardPortraitOverride(key);
+                    bumpPortrait();
+                },
+            };
+        };
         const userNameRow = (label) => (
             <div className="rt-play-msg__head">
                 <div className="rt-play-msg__name">{label}</div>
@@ -524,14 +635,17 @@ export default function RegularTurn({
                 }`}
             >
                 {showUser ? (
-                    <div className="rt-play-msg rt-play-msg--user">
-                        <div className="rt-play-msg__avatar" aria-hidden>
-                            <Portrait
-                                speaker={userCharName}
-                                portraitMap={portraitMap}
-                                portraitUrlForSpeaker={portraitUrlForSpeaker}
-                            />
-                        </div>
+                    <div className={`rt-play-msg rt-play-msg--user${showUserPortrait ? '' : ' rt-play-msg--no-avatar'}`}>
+                        {showUserPortrait ? (
+                            <div className="rt-play-msg__avatar" aria-hidden>
+                                <Portrait
+                                    speaker={userCharName}
+                                    portraitMap={portraitMap}
+                                    portraitUrlForSpeaker={portraitUrlForSpeaker}
+                                    customUrl={userPortraitOverride?.customUrl}
+                                />
+                            </div>
+                        ) : null}
                         <div className="rt-play-msg__main">
                             {userNameRow(userCharName)}
                             <div
@@ -584,6 +698,8 @@ export default function RegularTurn({
                                             </GhostButton>
                                         </div>
                                     </>
+                                ) : continuationTurn ? (
+                                    <div className="rt-play-continuation-label">{continuationTurnLabel()}</div>
                                 ) : (
                                     <div
                                         className={
@@ -630,15 +746,20 @@ export default function RegularTurn({
                     </div>
                 ) : null}
                 {showAi ? (
-                    <div className="rt-play-msg rt-play-msg--ai">
-                        <div className="rt-play-msg__avatar" aria-hidden>
-                            <PlayAiAvatar
-                                portraitMap={portraitMap}
-                                portraitUrlForSpeaker={portraitUrlForSpeaker}
-                                speaker={aiAvatarSpeaker}
-                                worldPortraitUrl={worldPortraitUrl}
-                            />
-                        </div>
+                    <div className={`rt-play-msg rt-play-msg--ai${showAiPortrait ? '' : ' rt-play-msg--no-avatar'}`}>
+                        {showAiPortrait ? (
+                            <div className="rt-play-msg__avatar" aria-hidden>
+                                <PlayAiAvatar
+                                    portraitMap={portraitMap}
+                                    portraitUrlForSpeaker={portraitUrlForSpeaker}
+                                    speaker={aiAvatarSpeaker}
+                                    worldPortraitUrl={worldPortraitUrl}
+                                    worldName={worldName}
+                                    customUrl={aiPortraitOverride?.customUrl}
+                                    preferWorld={isOmniscientWorldPlay}
+                                />
+                            </div>
+                        ) : null}
                         <div className="rt-play-msg__main">
                             {aiNameRow(aiHeaderName)}
                             <div
@@ -685,7 +806,14 @@ export default function RegularTurn({
                                 ) : (
                                     <>
                                         <div className="rt-blocks rt-blocks--ai-bubble">
-                                            {blocks.length > 0
+                                            {errorText ? (
+                                                <div className="rt-system rt-block rt-block--play rt-play-error" role="alert">
+                                                    {errorText}
+                                                    <div className="rt-play-error-hint">
+                                                        Use Regenerate after checking Models &amp; API keys.
+                                                    </div>
+                                                </div>
+                                            ) : blocks.length > 0
                                                 ? blocks.map(renderAiBlock)
                                                 : turn?._pending && (loading || messageEdit?.busy)
                                                   ? <PlayChatSpinner label="Writing" />
@@ -694,10 +822,11 @@ export default function RegularTurn({
                                     </>
                                 )}
                             </div>
-                            {messageEdit?.canEditAi && !aiBubbleEditOpen ? (
+                            {messageEdit?.draftControls || messageEdit?.canEditAi ? (
                                 <div className="et-msg-pencil et-msg-pencil--ai">
                                     {messageEdit?.draftControls && (
                                         <div className="et-draft-bar et-draft-bar--inline" aria-label="Draft controls">
+                                            {messageEdit.draftControls.onPrev ? (
                                             <GhostButton
                                                 type="button"
                                                 className="et-draft-btn et-draft-btn--icon"
@@ -707,9 +836,13 @@ export default function RegularTurn({
                                             >
                                                 <Icons.ChevronLeft className="et-draft-icon" aria-hidden />
                                             </GhostButton>
+                                            ) : null}
+                                            {messageEdit.draftControls.onPrev || messageEdit.draftControls.onNext ? (
                                             <span className="et-draft-counter" aria-live="polite">
                                                 {messageEdit.draftControls.current + 1} / {messageEdit.draftControls.total}
                                             </span>
+                                            ) : null}
+                                            {messageEdit.draftControls.onNext ? (
                                             <GhostButton
                                                 type="button"
                                                 className="et-draft-btn et-draft-btn--icon"
@@ -719,6 +852,7 @@ export default function RegularTurn({
                                             >
                                                 <Icons.ChevronRight className="et-draft-icon" aria-hidden />
                                             </GhostButton>
+                                            ) : null}
                                             <GhostButton
                                                 type="button"
                                                 className="et-draft-btn et-draft-btn--icon et-draft-regen"
@@ -731,8 +865,21 @@ export default function RegularTurn({
                                                     aria-hidden
                                                 />
                                             </GhostButton>
+                                            {messageEdit.draftControls.onContinue ? (
+                                                <GhostButton
+                                                    type="button"
+                                                    className="et-draft-btn et-draft-btn--icon et-draft-continue"
+                                                    onClick={messageEdit.draftControls.onContinue}
+                                                    disabled={messageEdit.busy}
+                                                    title="Continue scene — advance narration without a player action"
+                                                    aria-label="Continue scene"
+                                                >
+                                                    <Icons.FastForward className="et-draft-icon" aria-hidden />
+                                                </GhostButton>
+                                            ) : null}
                                         </div>
                                     )}
+                                    {messageEdit?.canEditAi && !aiBubbleEditOpen ? (
                                     <GhostButton
                                         type="button"
                                         className="et-msg-pencil__btn et-draft-btn et-draft-btn--icon"
@@ -744,6 +891,7 @@ export default function RegularTurn({
                                     >
                                         <Icons.Edit className="et-draft-icon" aria-hidden />
                                     </GhostButton>
+                                    ) : null}
                                 </div>
                             ) : null}
                         </div>

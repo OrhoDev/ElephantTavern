@@ -28,6 +28,8 @@ MAX_ATTRIBUTE_CHANGES_PER_TURN = 4
 MAX_RELATION_CHANGES_PER_TURN = 2
 MAX_MILESTONE_CHANGES_PER_TURN = 1
 MAX_VITALS_DELTAS_PER_TURN = 2
+MAX_SPAWN_ENTITIES_PER_TURN = 3
+MAX_DESPAWN_ENTITIES_PER_TURN = 3
 
 _LOCATION_REJECT_PHRASES = (
     "same location as",
@@ -66,6 +68,11 @@ def is_allowed_analyst_attribute(key: str) -> bool:
         if k.startswith(prefix) and is_valid_attribute_key_format(k):
             return True
     return False
+
+
+def is_session_scoped_attribute(key: str) -> bool:
+    """Analyst-persisted attributes are isolated per play session (not world-global)."""
+    return is_allowed_analyst_attribute(key)
 
 
 def is_location_value_sane(value: Any) -> bool:
@@ -113,9 +120,21 @@ def cap_extractions(changes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         key=lambda x: float(x.get("confidence") or 0),
         reverse=True,
     )
+    spawns = sorted(
+        [c for c in changes if c.get("type") == "spawn_entity"],
+        key=lambda x: float(x.get("confidence") or 0),
+        reverse=True,
+    )
+    despawns = sorted(
+        [c for c in changes if c.get("type") == "despawn_entity"],
+        key=lambda x: float(x.get("confidence") or 0),
+        reverse=True,
+    )
 
     out: List[Dict[str, Any]] = []
     out.extend(combat_states[:1])
+    out.extend(spawns[:MAX_SPAWN_ENTITIES_PER_TURN])
+    out.extend(despawns[:MAX_DESPAWN_ENTITIES_PER_TURN])
     out.extend(milestones[:MAX_MILESTONE_CHANGES_PER_TURN])
     out.extend(vitals[:MAX_VITALS_DELTAS_PER_TURN])
     out.extend(relations[:MAX_RELATION_CHANGES_PER_TURN])
@@ -124,12 +143,12 @@ def cap_extractions(changes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def requires_validator_llm(ext: Dict[str, Any]) -> bool:
-    """Location and non-allowlisted keys always get a validator pass."""
+    """Semantic attribute keys that still need the validator LLM (physical keys bypass in analyst)."""
     if ext.get("type") != "attribute":
         return False
     attr = str(ext.get("attribute") or "").strip()
-    if attr.startswith("location."):
-        return True
+    if attr == "location.current" or attr.startswith("inventory."):
+        return False
     if not is_allowed_analyst_attribute(attr):
         return True
     return False

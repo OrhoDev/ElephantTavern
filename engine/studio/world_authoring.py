@@ -192,6 +192,7 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
         "dialogue_exchanges": load_dialogue_exchanges(world_id),
         "universe": load_universe_file(world_id),
         "locations": load_locations(world_id),
+        "starting_scenarios": load_scenarios(world_id),
         "characters": char_keys,
         "tracks": track_files,
         "music_metadata": music_meta if isinstance(music_meta, dict) else {},
@@ -688,6 +689,13 @@ def import_world_json_bundle(world_id: str, bundle: Dict[str, Any]) -> Dict[str,
         save_locations(world_id, normalize_locations_list(bundle.get("locations")))
         applied.append("locations")
 
+    if bundle.get("starting_scenarios") is not None or bundle.get("scenarios") is not None:
+        raw = bundle.get("starting_scenarios")
+        if raw is None:
+            raw = bundle.get("scenarios")
+        save_scenarios(world_id, normalize_scenarios_list(raw if isinstance(raw, list) else []))
+        applied.append("scenarios")
+
     if isinstance(bundle.get("technique_patches"), dict):
         from engine.catalog_patches import merge_technique_patches
 
@@ -818,6 +826,58 @@ def save_locations(world_id: str, locations: List[Dict[str, Any]]) -> List[Dict[
     with open(path, "w", encoding="utf-8") as f:
         json.dump({"locations": rows}, f, indent=2, ensure_ascii=False)
     sync_world_locations_to_db(rows)
+    return rows
+
+
+def normalize_scenario_entry(raw: Any) -> Optional[Dict[str, str]]:
+    if not isinstance(raw, dict):
+        return None
+    scenario = str(
+        raw.get("scenario") or raw.get("scene") or raw.get("description") or ""
+    ).strip()
+    if not scenario:
+        return None
+    title = str(raw.get("title") or raw.get("name") or "Scenario").strip() or "Scenario"
+    return {"title": title, "scenario": scenario}
+
+
+def normalize_scenarios_list(scenarios: List[Any]) -> List[Dict[str, str]]:
+    out: List[Dict[str, str]] = []
+    seen: set[str] = set()
+    for row in scenarios or []:
+        norm = normalize_scenario_entry(row)
+        if not norm:
+            continue
+        key = norm["scenario"].lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(norm)
+    return out
+
+
+def load_scenarios(world_id: str) -> List[Dict[str, str]]:
+    path = WORLDS_DIR / world_id / "scenarios.json"
+    if not path.is_file():
+        return []
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return []
+    if isinstance(data, dict) and isinstance(data.get("scenarios"), list):
+        return normalize_scenarios_list(data["scenarios"])
+    if isinstance(data, list):
+        return normalize_scenarios_list(data)
+    return []
+
+
+def save_scenarios(world_id: str, scenarios: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+    rows = normalize_scenarios_list(scenarios)
+    path = WORLDS_DIR / world_id / "scenarios.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"scenarios": rows}, f, indent=2, ensure_ascii=False)
     return rows
 
 

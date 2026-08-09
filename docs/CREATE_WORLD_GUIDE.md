@@ -37,6 +37,11 @@ Hand-editing JSON is optional; Studio and disk use the same files (see § [Studi
 10. [Step 5 - Characters](#step-5--characters)
 11. [Step 6 - Link cast into the world](#step-6--link-cast-into-the-world)
 12. [Step 7 - Optional extras](#step-7--optional-extras)
+    - [Hard rules (referee)](#hard-rules-referee)
+    - [Structured locations](#structured-locations-locationsjson)
+    - [Starting scenarios](#starting-scenarios-scenariosjson)
+    - [`examples.json` (narrator style samples)](#examplesjson-narrator-style-samples)
+    - [`dialogue_exchanges.jsonl`](#dialogue_exchangesjsonl-one-line--one-json-object)
 13. [Step 8 - Load into ElephantTavern & playtest](#step-8--load-into-elephanttavern--playtest)
 14. [Data shapes (quick reference)](#data-shapes-quick-reference)
 15. [Studio vs JSON files](#studio-vs-json-files)
@@ -95,7 +100,7 @@ Hand-editing JSON is optional at every step; use it when you need bulk changes o
 
 ### Lore-only worlds
 
-Set `"mechanics": false` in `config.json`. You can skip techniques, `system_math` tiers, and combat fields on NPCs. Still write `world.json` lore and character **voice** fields (`speech_style`, `mes_example`). Deploy works the same; slash commands like `/damage` are optional.
+Set `"mechanics": false` in `config.json`. You can skip techniques, `system_math` tiers, and combat fields on NPCs. Still write `world.json` lore and character **voice** fields (`speech_style`, `mes_example`). Deploy works the same; slash commands like `/location` are optional (for spatial tracking without combat rules).
 
 ---
 
@@ -438,6 +443,58 @@ Hard rules are **always-on constraints** checked before narration. Lore belongs 
 
 **Effect:** Referee LLM can block narration; violations show in **Diagnostics**. If you have no rules, referee skips (`no_rules_defined`).
 
+### Structured locations (`locations.json`)
+
+Optional spatial metadata for multi-room scenes. Define discrete rooms/areas so players can `/location "Room Name"` to track scene context.
+
+**File:** `worlds/<id>/locations.json`
+
+```json
+[
+  {
+    "id": "apartment",
+    "name": "The Apartment",
+    "description": "Modest studio above the neon quarter, neon signs bleeding through the windows.",
+    "parent": null
+  },
+  {
+    "id": "kitchen",
+    "name": "Kitchen",
+    "description": "Cramped galley kitchen with a synthetic counter.",
+    "parent": "apartment"
+  }
+]
+```
+
+**Studio:** World editor → **Structured Locations** panel. Add/remove locations; edit name and description.
+
+**Runtime:** `/location "Kitchen"` sets `location.current` attribute in memory. Characters' location data persists across turns.
+
+Use for dungeons, mansions, towns, or any multi-room setting. Locations are **not** NCE-indexed; they are spatial state, not searchable lore.
+
+### Starting scenarios (`scenarios.json`)
+
+Optional opening presets players can pick from when deploying a world.
+
+**File:** `worlds/<id>/scenarios.json`
+
+```json
+[
+  {
+    "title": "First Contact",
+    "scenario": "You receive a mysterious message on an encrypted channel. The secure line crackles to life."
+  },
+  {
+    "title": "Betrayal",
+    "scenario": "An ally has disappeared. Factions are closing in. Three days — that's how long Mika's been gone."
+  }
+]
+```
+
+**Studio:** World editor → **Starting Scenarios** panel. Add scenarios (title + opening guidance).
+
+**Deploy usage:** Step 2 of deployment wizard shows scenario picker if the world has scenarios defined. Chosen text becomes `starting_scenario` for turn 0.
+
 ### `examples.json` (narrator style samples)
 
 Optional per-world tiered examples (`downtime`, `tier1`, `tier2`, …). Each key holds `input` / `output` strings showing how narration should look at that intensity. Copy structure from `worlds/jjk/examples.json` if you want combat-heavy tone anchoring.
@@ -536,6 +593,8 @@ worlds/
   ashfall_crossing/
     config.json
     world.json
+    locations.json            # optional: spatial nodes
+    scenarios.json            # optional: opening presets
     nce_index.json            # auto-generated
     characters/
       ren_kade.json           # { "_link": true }

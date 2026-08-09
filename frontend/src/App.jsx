@@ -1,24 +1,22 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { useChatState } from './hooks/useChatState';
-import { useNotifications } from './context/NotificationContext';
-import MangaPage from './components/MangaPage';
+import { BrowserRouter, useLocation, useNavigate } from 'react-router-dom';
+import { BootstrapProvider, useBootstrap } from './context/BootstrapProvider';
+import { usePlay } from './context/PlayProvider';
+import { SessionProvider, useSession } from './context/SessionProvider';
+import { usePlayPreferences } from './context/PlayPreferencesProvider';
+import AppPlayShell from './components/AppPlayShell';
+import { writeResumeSessionId, readResumeSessionId, clearResumeSessionId } from './routes/sessionResume';
 import PlayChatChrome from './components/play/PlayChatChrome';
-import PlayTurnStatus from './components/play/PlayTurnStatus';
-import { aiBlocksFromTurn } from './utils/turnEditing.js';
+import PlayTurnList from './components/play/PlayTurnList';
 import { resolveUserDisplayName } from './utils/userDisplayName';
-import RegularTurn from './components/RegularTurn';
 import { getChapterName, chapterNumberFromTurn } from './utils/chapterNames';
 import HomeScreen from './home/HomeScreen';
 import PlayChatSpinner from './components/play/PlayChatSpinner';
-import AdvancedPanel, { loadDirectStatPref } from './components/play/AdvancedPanel';
+import AdvancedPanel from './components/play/AdvancedPanel';
 import { resolvePortraitUrl } from './utils/portraitUrl';
+import { migrateCardPortraitScope } from './utils/chatCardPortraits';
 import {
     applyPlayPreferences,
-    loadCustomFont,
-    loadFontMode,
-    loadProseSize,
-    loadSmartBgm,
-    loadSmartBgmAutoplay,
     persistCustomFont,
     persistFontMode,
     persistProseSize,
@@ -33,69 +31,66 @@ import PrimaryButton from './components/ui/PrimaryButton';
 import { Icons } from './components/ui/Icons';
 import { findCharacterByName } from './components/CharacterHoverTip';
 import SimpleModeApp from './simple/SimpleModeApp';
-
+import { useNotifications } from './context/NotificationContext';
+import PlayInputZone from './components/play/PlayInputZone';
+import JumpToBottomFab from './components/play/JumpToBottomFab';
 import { API_BASE } from './utils/apiBase';
 import { buildQuickDeployOverrides, persistQuickDeployPrefs } from './utils/quickDeployWorld';
 import {
-    CASUAL_SYSTEMS,
     DM_SYSTEMS,
     PROFILE_CASUAL,
-    loadPlayProfile,
     savePlayProfile,
 } from './utils/playProfile';
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
 const LS_ET_WORLD_SELECTED = 'ET_WORLD_SELECTED';
 
-function readActiveDraft(turn) {
-    if (!turn || !Array.isArray(turn.drafts) || turn.drafts.length === 0) return null;
-    const raw = Number(turn.active_draft_index ?? 0);
-    const idx = Number.isFinite(raw) ? Math.max(0, Math.min(turn.drafts.length - 1, raw)) : 0;
-    return { draft: turn.drafts[idx] || null, idx };
-}
 
 
-
-function loadPlayBackground() {
-    try {
-        return localStorage.getItem(LS_PLAY_BG) || '';
-    } catch {
-        return '';
-    }
-}
-
-const SLASH_COMMANDS = [
-    { command: '/help', description: 'All commands', syntax: '/help' },
-    { command: '/spawn', description: 'Spawn character', syntax: '/spawn "CharacterName"' },
-    { command: '/damage', description: 'Damage', syntax: '/damage amount character' },
-    { command: '/heal', description: 'Heal', syntax: '/heal amount character' },
-    { command: '/condition', description: 'Apply status', syntax: '/condition "effect" duration character' },
-    { command: '/remove', description: 'Remove from scene', syntax: '/remove character' },
-    { command: '/dead', description: 'Remove (alias)', syntax: '/dead character' },
-    { command: '/good', description: 'Mark narration good', syntax: '/good optional note' },
-    { command: '/bad', description: 'Mark narration bad', syntax: '/bad optional note' },
-    { command: '/give', description: 'Give item', syntax: '/give "Character Name" "Item name"' },
-    { command: '/take', description: 'Take item', syntax: '/take "Character Name" item_id_or_name' },
-    { command: '/inv', description: 'List inventory', syntax: '/inv  or  /inv CharacterName' },
-    { command: '/ginv', description: 'Global inventory', syntax: '/ginv' },
-    { command: '/gadd', description: 'Add global item', syntax: '/gadd "Item name"' },
-    { command: '/guse', description: 'Use global item', syntax: '/guse "Item name"' },
-    { command: '/time', description: 'Set time', syntax: '/time 14:30' },
-    { command: '/day', description: 'Set day', syntax: '/day 3' },
-    { command: '/location', description: 'Rename location', syntax: '/location Market square' },
-    { command: '/scene', description: 'Rename scene', syntax: '/scene Tavern' },
-    { command: '/weekday', description: 'Set weekday', syntax: '/weekday fri' },
-    { command: '/weather', description: 'Set weather', syntax: '/weather light rain' },
-    { command: '/chapter', description: 'Turns per chapter', syntax: '/chapter 20' },
-];
-
-export default function App() {
+function AppContent() {
     const { notify, confirm: modalConfirm, prompt: modalPrompt } = useNotifications();
+    const {
+        roster, setRoster,
+        isSetup, setIsSetup,
+        worldConfig, setWorldConfig,
+        worldName, setWorldName,
+        userChar, setUserChar,
+        userCharLabel, setUserCharLabel,
+        personaId, setPersonaId,
+        npcList, setNpcList,
+        startChapter,
+        sessionLabel, setSessionLabel,
+        rosterNonce, setRosterNonce,
+        setupScene, setSetupScene,
+        playMode, setPlayMode,
+        tokenEconomyPreset, setTokenEconomyPreset,
+        useInventory, setUseInventory,
+        playProfile, setPlayProfile,
+        sessionSystems, setSessionSystems,
+        initError, setInitError,
+    } = useSession();
+    const {
+        isDemoMode, setIsDemoMode,
+        smartBgm, setSmartBgm,
+        smartBgmAutoplay, setSmartBgmAutoplay,
+        musicMeta, setMusicMeta,
+        leftWingOpen, setLeftWingOpen,
+        leftWingTab, setLeftWingTab,
+        rightWingOpen, setRightWingOpen,
+        rightWingTab, setRightWingTab,
+        playTopTab, setPlayTopTab,
+        directStatEdit, setDirectStatEdit,
+        fontMode, setFontMode,
+        customFont, setCustomFont,
+        proseSize, setProseSize,
+        viewMode, setViewMode,
+        playBackgroundDataUrl, setPlayBackgroundDataUrl,
+    } = usePlayPreferences();
 
     const {
         turns,
         characters,
         scene, setScene,
-        input, setInput,
+        input,
         loading,
         turnCount,
         worldState,
@@ -114,6 +109,8 @@ export default function App() {
         draftBusyTurnIdx,
         latestUserPromptOverrideRef,
         submitTurn: _hookSubmitTurn,
+        continueScene: _hookContinueScene,
+        canContinueScene,
         loadSession: _hookLoadSession,
         performInit: _hookPerformInit,
         parkPlaySession: _hookParkPlaySession,
@@ -127,14 +124,13 @@ export default function App() {
         renameSession: _hookRenameSession,
         deleteSession,
         exportSession,
-        importSession: _hookImportSession,
         syncProgression,
         rewindToTurn: _hookRewindToTurn,
         deleteTurn: _hookDeleteTurn,
         branchFromTurn: _hookBranchFromTurn,
-    } = useChatState({ onNotify: notify });
+        slash,
+    } = usePlay();
 
-    const [isSetup, setIsSetup] = useState(false);
     const [isSimpleMode, setIsSimpleMode] = useState(() => {
         return localStorage.getItem('ET_IS_SIMPLE_MODE') === 'true';
     });
@@ -148,18 +144,16 @@ export default function App() {
         setIsSimpleMode(false);
         localStorage.setItem('ET_IS_SIMPLE_MODE', 'false');
     };
-    const [isDemoMode, setIsDemoMode] = useState(false);
-    const [smartBgm, setSmartBgm] = useState(() => loadSmartBgm());
-    const [smartBgmAutoplay, setSmartBgmAutoplay] = useState(() => loadSmartBgmAutoplay());
-    const [musicMeta, setMusicMeta] = useState({});
-    const [apiStatus, setApiStatus] = useState({ groq: "ACTIVE", reset_time: "" });
-    const [worldConfig, setWorldConfig] = useState({});
-
-    const [roster, setRoster] = useState([]);
-    const [worldName, setWorldName] = useState('');
-    const [userChar, setUserChar] = useState('');
-    const [userCharLabel, setUserCharLabel] = useState('');
-    const [personaId, setPersonaId] = useState('');
+    const {
+        health,
+        serverUnreachable,
+        bootstrapDone,
+        loadHealth,
+        apiStatus,
+        setApiStatus,
+    } = useBootstrap();
+    const navigate = useNavigate();
+    const location = useLocation();
 
     useEffect(() => {
         if (!userChar || userCharLabel) return;
@@ -167,43 +161,9 @@ export default function App() {
         if (resolved && resolved.toLowerCase() !== String(userChar).toLowerCase()) {
             setUserCharLabel(resolved);
         }
-    }, [userChar, characters, userCharLabel]);
-    const [npcList, setNpcList] = useState([]);
-    const [startChapter, setStartChapter] = useState('');
-    const [sessionLabel, setSessionLabel] = useState('');
+    }, [userChar, characters, userCharLabel, setUserCharLabel]);
 
-    const [leftWingOpen, setLeftWingOpen] = useState(true);
-    const [leftWingTab, setLeftWingTab] = useState('social');
-    const [rightWingOpen, setRightWingOpen] = useState(true);
-    const [rightWingTab, setRightWingTab] = useState('vitals');
-    const [playTopTab, setPlayTopTab] = useState('chat');
-    const [directStatEdit, setDirectStatEdit] = useState(() => loadDirectStatPref());
-    const [fontMode, setFontMode] = useState(() => loadFontMode());
-    const [customFont, setCustomFont] = useState(() => loadCustomFont());
-    const [proseSize, setProseSize] = useState(() => loadProseSize());
-    const [viewMode, setViewMode] = useState('reader');
-    const [rosterNonce, setRosterNonce] = useState(0);
-    const [setupScene, setSetupScene] = useState('Shibuya Ruins');
-    const [playMode, setPlayMode] = useState('api');
-    const [tokenEconomyPreset, setTokenEconomyPreset] = useState(() => {
-        try {
-            return localStorage.getItem('ELEPHANTTAVERN_TOKEN_ECONOMY') || 'off';
-        } catch {
-            return 'off';
-        }
-    });
-    const [useInventory, setUseInventory] = useState(true);
-    const [playProfile, setPlayProfile] = useState(() => loadPlayProfile());
-    const [sessionSystems, setSessionSystems] = useState(() => ({ ...CASUAL_SYSTEMS }));
-    const [playBackgroundDataUrl, setPlayBackgroundDataUrl] = useState(() => loadPlayBackground());
-
-    const [health, setHealth] = useState(null);
-    const [serverUnreachable, setServerUnreachable] = useState(false);
-    const [bootstrapDone, setBootstrapDone] = useState(false);
-    const [initError, setInitError] = useState('');
     const [degradedHealthDismissed, setDegradedHealthDismissed] = useState(false);
-
-
     const [navActiveView, setNavActiveView] = useState('HOME');
     const [settingsTab, setSettingsTab] = useState('advanced');
     const [isForgeMenuOpen, setIsForgeMenuOpen] = useState(false);
@@ -221,8 +181,11 @@ export default function App() {
     const [studioCharacters, setStudioCharacters] = useState([]);
     const [studioWorlds, setStudioWorlds] = useState([]);
 
-    const initialHealthDoneRef = useRef(false);
     const prevTurnForChapterRef = useRef(null);
+    /** Blocks URL/session effects while leaving or entering play. */
+    const playNavLockRef = useRef(null);
+    const playBootRestoreRef = useRef(false);
+    const [portraitScope, setPortraitScope] = useState('local');
 
     useEffect(() => {
         if (!isSetup) {
@@ -245,45 +208,6 @@ export default function App() {
         }
         prevTurnForChapterRef.current = turnCount;
     }, [turnCount, sessionPrefs?.chapter_turns, sessionPrefs?.chapter_names, isSetup, notify]);
-
-    const loadHealth = useCallback(async () => {
-        if (!initialHealthDoneRef.current) {
-            setBootstrapDone(false);
-        }
-        const pingWithRetry = async (tries = 3) => {
-            for (let i = 0; i < tries; i += 1) {
-                try {
-                    const ping = await fetch(`${API_BASE}/api/ping`, { signal: AbortSignal.timeout(4000) });
-                    if (ping.ok) return true;
-                } catch {
-                    /* retry */
-                }
-                if (i < tries - 1) {
-                    await new Promise((resolve) => setTimeout(resolve, 500));
-                }
-            }
-            return false;
-        };
-        try {
-            if (!(await pingWithRetry())) throw new Error('ping failed');
-            const r = await fetch(`${API_BASE}/api/health`, { signal: AbortSignal.timeout(12000) });
-            if (!r.ok) throw new Error('bad status');
-            setHealth(await r.json());
-            setServerUnreachable(false);
-        } catch {
-            setServerUnreachable(true);
-            if (!initialHealthDoneRef.current) {
-                setHealth(null);
-            }
-        } finally {
-            initialHealthDoneRef.current = true;
-            setBootstrapDone(true);
-        }
-    }, []);
-
-    useEffect(() => {
-        loadHealth();
-    }, [loadHealth]);
 
     useEffect(() => {
         if (!bootstrapDone || serverUnreachable || !health?.has_any_backend) return;
@@ -451,14 +375,6 @@ export default function App() {
     }, [turns]);
 
 
-    const [showCommandHelp, setShowCommandHelp] = useState(false);
-    const [filteredCommands, setFilteredCommands] = useState([]);
-    const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
-    const [parameterSuggestions, setParameterSuggestions] = useState([]);
-    const [selectedParamIndex, setSelectedParamIndex] = useState(0);
-    const [showParamSuggestions, setShowParamSuggestions] = useState(false);
-
-
     const [tracks, setTracks] = useState([]);
     const [currentTrack, setCurrentTrack] = useState('');
     const [isMuted, setIsMuted] = useState(false);
@@ -467,173 +383,26 @@ export default function App() {
 
 
     const scrollRef = useRef(null);
-    const commandMenuRef = useRef(null);
-    const paramMenuRef = useRef(null);
     const flashTurnTimerRef = useRef(null);
+    const scrollNearBottomRef = useRef(true);
     const [flashTurnIdx, setFlashTurnIdx] = useState(null);
+    const [showJumpBottom, setShowJumpBottom] = useState(false);
 
+    const updateScrollFab = useCallback(() => {
+        const el = scrollRef.current;
+        if (!el) return;
+        const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+        scrollNearBottomRef.current = distance < 120;
+        setShowJumpBottom(distance > 200);
+    }, []);
 
-    useEffect(() => {
-        const isHelp = input === '?' || input.trim() === '/help';
-        const menuLen = isHelp ? SLASH_COMMANDS.length : filteredCommands.length;
-        if ((!input.startsWith('/') && !isHelp) || menuLen === 0) return;
-        const root = commandMenuRef.current;
-        if (!root) return;
-        const el = root.querySelector(`[data-ac-index="${selectedCommandIndex}"]`);
-        el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }, [selectedCommandIndex, filteredCommands, input]);
-
-    useEffect(() => {
-        if (!showParamSuggestions || parameterSuggestions.length === 0) return;
-        const root = paramMenuRef.current;
-        if (!root) return;
-        const el = root.querySelector(`[data-ac-index="${selectedParamIndex}"]`);
-        el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }, [selectedParamIndex, parameterSuggestions, showParamSuggestions]);
-
-    const handleInputChange = (e) => {
-        const value = e.target.value;
-        setInput(value);
-        
-        if (value.startsWith('/')) {
-            const parts = value.trim().split(' ');
-            const command = parts[0].toLowerCase();
-            
-            if (parts.length === 1) {
-                const filtered = SLASH_COMMANDS.filter(cmd => 
-                    cmd.command.toLowerCase().startsWith(command)
-                );
-                setFilteredCommands(filtered);
-                setSelectedCommandIndex(0);
-                setShowCommandHelp(true);
-                setShowParamSuggestions(false);
-            } 
-            else if (parts.length >= 2) {
-                setShowCommandHelp(false);
-                const currentParam = parts[parts.length - 1].toLowerCase();
-                
-                if (command === '/spawn') {
-                    const availableChars = roster.filter(name => 
-                        !characters.some(char => char.name.toLowerCase() === name.toLowerCase())
-                    );
-                    const filteredChars = availableChars.filter(name => 
-                        name.toLowerCase().includes(currentParam.replace(/"/g, ''))
-                    );
-                    setParameterSuggestions(filteredChars);
-                    setShowParamSuggestions(true);
-                } 
-                else if (command === '/damage' || command === '/heal' || command === '/remove' || command === '/dead' || command === '/give' || command === '/take' || command === '/inv') {
-                    const currentChars = characters.map(char => char.name);
-                    const filteredChars = currentChars.filter(name => 
-                        name.toLowerCase().includes(currentParam)
-                    );
-                    setParameterSuggestions(filteredChars);
-                    setShowParamSuggestions(true);
-                }
-                else if (command === '/condition') {
-                    const statusEffects = ['stunned', 'burnout', 'paralyzed', 'unconscious', 'frozen', 'incapacitated', 'bleeding', 'poisoned', 'burning'];
-                    const filteredEffects = statusEffects.filter(effect => 
-                        effect.toLowerCase().includes(currentParam.replace(/"/g, ''))
-                    );
-                    setParameterSuggestions(filteredEffects);
-                    setShowParamSuggestions(true);
-                }
-                else {
-                    setShowParamSuggestions(false);
-                }
-                setSelectedParamIndex(0);
-            }
-        } else if (value === '?' || value.trim() === '/help') {
-            setFilteredCommands(SLASH_COMMANDS);
-            setSelectedCommandIndex(0);
-            setShowCommandHelp(true);
-            setShowParamSuggestions(false);
-        } else {
-            setFilteredCommands([]);
-            setShowCommandHelp(false);
-            setShowParamSuggestions(false);
-        }
-    };
-
-    const isFullSlashHelp = input === '?' || input.trim() === '/help';
-    const slashMenuCommands = isFullSlashHelp ? SLASH_COMMANDS : filteredCommands;
-    const showSlashCommandMenu = showCommandHelp && slashMenuCommands.length > 0
-        && (input.startsWith('/') || isFullSlashHelp);
-
-    const handleInputKeyDown = (e) => {
-        if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            if (loading) return;
-            const trimmed = input.trim();
-            if (trimmed === '?' || trimmed === '/help') return;
-            const form = e.currentTarget.closest('form');
-            if (form && trimmed) form.requestSubmit();
-            return;
-        }
-        handleKeyDown(e);
-    };
-
-    const handleKeyDown = (e) => {
-        if (!input.startsWith('/') && !isFullSlashHelp) return;
-        
-        const parts = input.trim().split(' ');
-        
-        if ((parts.length === 1 || isFullSlashHelp) && slashMenuCommands.length > 0) {
-            if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                setSelectedCommandIndex(prev => (prev + 1) % slashMenuCommands.length);
-            } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                setSelectedCommandIndex(prev => (prev - 1 + slashMenuCommands.length) % slashMenuCommands.length);
-            } else if (e.key === 'Tab') {
-                e.preventDefault();
-                if (slashMenuCommands[selectedCommandIndex]) {
-                    setInput(slashMenuCommands[selectedCommandIndex].command + ' ');
-                }
-            } else if (e.key === 'Escape') {
-                setShowCommandHelp(false);
-                setFilteredCommands([]);
-            }
-        } 
-        else if (parts.length >= 2 && showParamSuggestions && parameterSuggestions.length > 0) {
-            if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                setSelectedParamIndex(prev => (prev + 1) % parameterSuggestions.length);
-            } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                setSelectedParamIndex(prev => (prev - 1 + parameterSuggestions.length) % parameterSuggestions.length);
-            } else if (e.key === 'Tab') {
-                e.preventDefault();
-                if (parameterSuggestions[selectedParamIndex]) {
-                    const selectedParam = parameterSuggestions[selectedParamIndex];
-                    const needsQuotes = selectedParam.includes(' ');
-                    const paramToAdd = needsQuotes ? `"${selectedParam}"` : selectedParam;
-                    const newInput = input.substring(0, input.lastIndexOf(' ') + 1) + paramToAdd;
-                    setInput(newInput + (parts[0] === '/condition' && parts.length === 2 ? ' ' : ''));
-                    setShowParamSuggestions(false);
-                }
-            } else if (e.key === 'Escape') {
-                setShowParamSuggestions(false);
-                setParameterSuggestions([]);
-            }
-        }
-    };
-
-    const selectCommand = (command) => {
-        setInput(command + ' ');
-        setShowCommandHelp(false);
-        setFilteredCommands([]);
-    };
-
-    const selectParameter = (param) => {
-        const parts = input.trim().split(' ');
-        const needsQuotes = param.includes(' ');
-        const paramToAdd = needsQuotes ? `"${param}"` : param;
-        const newInput = input.substring(0, input.lastIndexOf(' ') + 1) + paramToAdd;
-        setInput(newInput + (parts[0] === '/condition' && parts.length === 2 ? ' ' : ''));
-        setShowParamSuggestions(false);
-        setParameterSuggestions([]);
-    };
+    const jumpToBottom = useCallback(() => {
+        const el = scrollRef.current;
+        if (!el) return;
+        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+        scrollNearBottomRef.current = true;
+        setShowJumpBottom(false);
+    }, []);
 
     useEffect(() => {
         applyPlayPreferences({ fontMode, customFont, proseSize });
@@ -671,7 +440,24 @@ export default function App() {
     useEffect(() => {
         if (sessionId) {
             localStorage.setItem('ELEPHANTTAVERN_SESSION_ID', sessionId);
+            writeResumeSessionId(sessionId);
+        } else {
+            writeResumeSessionId('');
         }
+    }, [sessionId]);
+
+    useEffect(() => {
+        const sid = String(sessionId || '').trim();
+        if (!sid) {
+            setPortraitScope('local');
+            return;
+        }
+        setPortraitScope((prev) => {
+            if (prev === 'local' && sid !== 'local') {
+                migrateCardPortraitScope('local', sid);
+            }
+            return sid;
+        });
     }, [sessionId]);
 
     useEffect(() => {
@@ -768,7 +554,19 @@ export default function App() {
     }, [worldName, rosterNonce, isSetup]);
 
     useEffect(() => {
-        if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        const el = scrollRef.current;
+        if (!el) return undefined;
+        el.addEventListener('scroll', updateScrollFab, { passive: true });
+        updateScrollFab();
+        return () => el.removeEventListener('scroll', updateScrollFab);
+    }, [updateScrollFab, turns.length, isSetup]);
+
+    useEffect(() => {
+        if (!scrollRef.current) return;
+        if (scrollNearBottomRef.current || loading) {
+            scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+            setShowJumpBottom(false);
+        }
     }, [turns, loading]);
 
     useEffect(() => {
@@ -860,12 +658,28 @@ export default function App() {
             currentTrack,
             setCurrentTrack,
             setMusicPlaybackActive,
-            setShowCommandHelp,
-            setFilteredCommands,
-            setShowParamSuggestions,
-            setParameterSuggestions,
+            setShowCommandHelp: slash.setShowCommandHelp,
+            setFilteredCommands: slash.setFilteredCommands,
+            setShowParamSuggestions: slash.setShowParamSuggestions,
+            setParameterSuggestions: slash.setParameterSuggestions,
         });
-    }, [_hookSubmitTurn, smartBgm, smartBgmAutoplay, musicPlaybackActive, musicMeta, currentTrack]);
+    }, [_hookSubmitTurn, smartBgm, smartBgmAutoplay, musicPlaybackActive, musicMeta, currentTrack, slash]);
+
+    const continueScene = useCallback(async (e) => {
+        await _hookContinueScene(e, {
+            smartBgm,
+            smartBgmAutoplay,
+            musicPlaybackActive,
+            musicMeta,
+            currentTrack,
+            setCurrentTrack,
+            setMusicPlaybackActive,
+            setShowCommandHelp: slash.setShowCommandHelp,
+            setFilteredCommands: slash.setFilteredCommands,
+            setShowParamSuggestions: slash.setShowParamSuggestions,
+            setParameterSuggestions: slash.setParameterSuggestions,
+        });
+    }, [_hookContinueScene, smartBgm, smartBgmAutoplay, musicPlaybackActive, musicMeta, currentTrack, slash]);
 
     const portraitMap = useMemo(() => {
         const m = {};
@@ -908,22 +722,25 @@ export default function App() {
     useEffect(() => { fetchSessionsOnMount(); }, [fetchSessionsOnMount]);
 
     const loadSession = useCallback(async (sid) => {
-        await _hookLoadSession(sid, {
+        const id = String(sid || '').trim();
+        if (!id) return;
+        if (sessionId === id && isSetup) return;
+        playNavLockRef.current = 'entering';
+        await _hookLoadSession(id, {
             setIsSetup, setNavActiveView, setMusicPlaybackActive,
             setWorldName, setUserChar, setUserCharLabel, setPersonaId, setSessionLabel, setWorldConfig,
             setSessionSystems, setUseInventory,
         });
-    }, [_hookLoadSession, setSessionSystems, setUseInventory]);
+        writeResumeSessionId(id);
+        setNavActiveView('CHAT');
+        navigate(`/play?session=${encodeURIComponent(id)}`, { replace: true });
+    }, [_hookLoadSession, navigate, setSessionSystems, setUseInventory, sessionId, isSetup]);
 
     const renameSession = useCallback(async (sid, label) => {
         const ok = await _hookRenameSession(sid, label);
         if (ok && sid === sessionId) setSessionLabel(String(label ?? '').trim());
         return ok;
     }, [_hookRenameSession, sessionId]);
-
-    const importSession = useCallback(async () => {
-        await _hookImportSession(loadSession);
-    }, [_hookImportSession, loadSession]);
 
     const parkPlaySession = useCallback(async (targetView = 'HOME') => {
         const result = await _hookParkPlaySession({
@@ -968,34 +785,145 @@ export default function App() {
     const latestResumableSessionId =
         savedSessions.find((s) => Boolean(s?.session_id))?.session_id || null;
 
+    const viewForPath = (pathname) => {
+        if (pathname.startsWith('/studio')) return 'STUDIO';
+        if (pathname === '/settings') return 'SETTINGS';
+        if (pathname === '/play') return 'CHAT';
+        return 'HOME';
+    };
+
+    useEffect(() => {
+        const m = location.pathname.match(/^\/studio\/world\/([^/]+)/);
+        if (m) {
+            const worldId = decodeURIComponent(m[1]);
+            setStudioCreationType(null);
+            setStudioOpenTarget({ type: 'world', worldId });
+            setNavActiveView('STUDIO');
+        }
+    }, [location.pathname]);
+
+    // Clear enter lock once play route is active.
+    useEffect(() => {
+        if (playNavLockRef.current === 'entering' && location.pathname === '/play') {
+            playNavLockRef.current = null;
+        }
+    }, [location.pathname]);
+
+    // Browser back to home while session active — park instead of trapping user in play.
+    const browserBackParkRef = useRef(false);
+    useEffect(() => {
+        if (playNavLockRef.current) return;
+        if (location.pathname !== '/' || !isSetup) {
+            browserBackParkRef.current = false;
+            return;
+        }
+        if (navActiveView !== 'HOME') return;
+        if (browserBackParkRef.current) return;
+        browserBackParkRef.current = true;
+        playNavLockRef.current = 'leaving';
+        clearResumeSessionId();
+        parkPlaySession('HOME').finally(() => {
+            playNavLockRef.current = null;
+            browserBackParkRef.current = false;
+        });
+    }, [location.pathname, isSetup, navActiveView, parkPlaySession]);
+
+    // Keep URL aligned when play is active (never pull user back from `/`).
+    useEffect(() => {
+        if (playNavLockRef.current === 'leaving') return;
+        if (!isSetup || navActiveView !== 'CHAT') return;
+        if (location.pathname === '/') return;
+        const target = sessionId
+            ? `/play?session=${encodeURIComponent(sessionId)}`
+            : '/play';
+        const expectedSearch = sessionId ? `?session=${encodeURIComponent(sessionId)}` : '';
+        if (location.pathname !== '/play' || location.search !== expectedSearch) {
+            playNavLockRef.current = 'entering';
+            navigate(target, { replace: true });
+        }
+    }, [isSetup, navActiveView, sessionId, location.pathname, location.search, navigate]);
+
+    // URL → shell view (pathname is source of truth).
+    useEffect(() => {
+        if (playNavLockRef.current === 'leaving') return;
+        if (location.pathname === '/') {
+            if (playNavLockRef.current === 'entering') return;
+            setNavActiveView('HOME');
+            return;
+        }
+        const view = viewForPath(location.pathname);
+        if (view === 'CHAT' && !canOpenChat) {
+            navigate('/', { replace: true });
+            return;
+        }
+        setNavActiveView(view);
+    }, [location.pathname, canOpenChat, navigate]);
+
+    // Restore session only from `/play` URL (query param or one-time cold refresh).
+    useEffect(() => {
+        if (playNavLockRef.current === 'leaving') return;
+        if (!sessionsLoaded || isSetup) return;
+        if (location.pathname !== '/play') return;
+        if (navActiveView === 'HOME') return;
+
+        const q = new URLSearchParams(location.search);
+        const sidFromUrl = q.get('session');
+        if (sidFromUrl) {
+            if (sessionId === sidFromUrl && isSetup) return;
+            loadSession(sidFromUrl);
+            return;
+        }
+
+        if (playBootRestoreRef.current) return;
+        playBootRestoreRef.current = true;
+        const stored = readResumeSessionId();
+        if (!stored) return;
+        playNavLockRef.current = 'entering';
+        navigate(`/play?session=${encodeURIComponent(stored)}`, { replace: true });
+        loadSession(stored);
+    }, [sessionsLoaded, isSetup, navActiveView, sessionId, location.pathname, location.search, loadSession, navigate]);
+
     const navigateView = async (view) => {
         setIsForgeMenuOpen(false);
         if (view === 'HOME') {
             setStudioOpenTarget(null);
-            if (isSetup) {
-                await parkPlaySession('HOME');
-            } else {
-                setNavActiveView('HOME');
+            playNavLockRef.current = 'leaving';
+            clearResumeSessionId();
+            setNavActiveView('HOME');
+            navigate('/', { replace: true });
+            try {
+                if (isSetup) {
+                    await parkPlaySession('HOME');
+                }
+            } finally {
+                playNavLockRef.current = null;
             }
             return;
         }
         if (view === 'CHAT') {
             if (!canOpenChat) return;
+            playNavLockRef.current = 'entering';
+            setNavActiveView('CHAT');
             if (!isSetup && latestResumableSessionId) {
-                loadSession(latestResumableSessionId);
+                await loadSession(latestResumableSessionId);
                 return;
             }
-            setNavActiveView('CHAT');
+            const target = sessionId
+                ? `/play?session=${encodeURIComponent(sessionId)}`
+                : '/play';
+            navigate(target);
             return;
         }
         if (view === 'STUDIO') {
             setStudioCreationType(null);
             setStudioOpenTarget(null);
             setNavActiveView('STUDIO');
+            navigate('/studio');
             return;
         }
         if (view === 'SETTINGS') {
             setNavActiveView('SETTINGS');
+            navigate('/settings');
         }
     };
 
@@ -1004,6 +932,7 @@ export default function App() {
         setStudioOpenTarget(null);
         setStudioCreationType(creationType);
         setNavActiveView('STUDIO');
+        navigate('/studio');
     };
 
     const openStudioFromHome = useCallback((target) => {
@@ -1011,7 +940,13 @@ export default function App() {
         setStudioCreationType(null);
         setStudioOpenTarget(target);
         setNavActiveView('STUDIO');
-    }, []);
+        const worldId = target?.worldId || target?.world_id;
+        if (worldId) {
+            navigate(`/studio/world/${encodeURIComponent(String(worldId).trim())}`);
+        } else {
+            navigate('/studio');
+        }
+    }, [navigate]);
 
     const playWorldFromStudio = useCallback(async (worldId) => {
         setNavActiveView('HOME');
@@ -1369,209 +1304,48 @@ export default function App() {
                                                 <PlayChatSpinner />
                                             </div>
                                         )}
-                                        {viewMode === 'panels'
-                                            ? turns.map((t, i) => {
-                                                  const activeDraft = readActiveDraft(t);
-                                                  const draftCount = Array.isArray(t?.drafts) ? t.drafts.length : 0;
-                                                  const activeIdx = activeDraft?.idx ?? 0;
-                                                  const isLatestTurn = i === turns.length - 1;
-                                                  const hasDraftUi = !t?.isError && draftCount > 0 && (isLatestTurn || t?.bootstrap);
-                                                  const showMessageEdit = hasDraftUi && !t?.diagnostics?.command_mode;
-                                                  const isDraftBusy = draftBusyTurnIdx === i;
-                                                  const messageEdit = showMessageEdit
-                                                      ? {
-                                                            canEditUser: !!String(t?.user_input || '').trim(),
-                                                            canEditAi:
-                                                                !loading && aiBlocksFromTurn(t).length > 0,
-                                                            busy: loading || isDraftBusy,
-                                                            userOverrideRef: latestUserPromptOverrideRef,
-                                                            onRegenerateUser: regenerateLatestTurn,
-                                                            draftControls: hasDraftUi && isLatestTurn ? {
-                                                                current: activeIdx,
-                                                                total: draftCount,
-                                                                onPrev: () => selectDraftAtTurn(i, activeIdx - 1),
-                                                                onNext: () => selectDraftAtTurn(i, activeIdx + 1),
-                                                                onRegen: regenerateLatestTurn,
-                                                            } : null,
-                                                            onPatchAiPanels: (body) =>
-                                                                isLatestTurn
-                                                                    ? patchLatestTurn(body)
-                                                                    : patchTurnAt(i, body),
-                                                        }
-                                                      : null;
-                                                  return (
-                                                      <div
-                                                          key={i}
-                                                          id={`et-turn-${i}`}
-                                                          className={`et-turn-wrap ${flashTurnIdx === i ? 'et-turn-wrap--flash' : ''} ${isDraftBusy ? 'et-turn-wrap--draft-loading' : ''}`}
-                                                      >
-                                                          <MangaPage
-                                                              turn={t}
-                                                              idx={i}
-                                                              chapterTurns={Math.max(1, Number(sessionPrefs?.chapter_turns) || 20)}
-                                                              scene={scene}
-                                                              portraitMap={portraitMap}
-                                                              portraitUrlForSpeaker={portraitUrlForSpeaker}
-                                                              userChar={userChar}
-                                                              userCharLabel={userCharLabel}
-                                                              chapterNames={sessionPrefs?.chapter_names}
-                                                              startChapter={startChapter}
-                                                              characters={characters}
-                                                              isLatestTurn={isLatestTurn}
-                                                              messageEdit={messageEdit}
-                                                              onRewindTurn={handleRewindTurn}
-                                                              onBranchTurn={handleBranchTurn}
-                                                              onCopyMessage={handleCopyMessage}
-                                                              onDeleteTurn={handleDeleteTurn}
-                                                              personaId={personaId}
-                                                              timelineDisabled={loading}
-                                                          />
-                                                       </div>
-                                                   );
-                                              })
-                                            : turns.map((t, i) => {
-                                                  const activeDraft = readActiveDraft(t);
-                                                  const draftCount = Array.isArray(t?.drafts) ? t.drafts.length : 0;
-                                                  const activeIdx = activeDraft?.idx ?? 0;
-                                                  const isLatestTurn = i === turns.length - 1;
-                                                  const hasDraftUi = !t?.isError && draftCount > 0 && (isLatestTurn || t?.bootstrap);
-                                                  const showMessageEdit = hasDraftUi && !t?.diagnostics?.command_mode;
-                                                  const isDraftBusy = draftBusyTurnIdx === i;
-                                                  const messageEdit = showMessageEdit
-                                                      ? {
-                                                            canEditUser: !!String(t?.user_input || '').trim(),
-                                                            canEditAi:
-                                                                !loading && aiBlocksFromTurn(t).length > 0,
-                                                            busy: loading || isDraftBusy,
-                                                            userOverrideRef: latestUserPromptOverrideRef,
-                                                            onRegenerateUser: regenerateLatestTurn,
-                                                            draftControls: hasDraftUi && isLatestTurn ? {
-                                                                current: activeIdx,
-                                                                total: draftCount,
-                                                                onPrev: () => selectDraftAtTurn(i, activeIdx - 1),
-                                                                onNext: () => selectDraftAtTurn(i, activeIdx + 1),
-                                                                onRegen: regenerateLatestTurn,
-                                                            } : null,
-                                                            onPatchAiPanels: (body) =>
-                                                                isLatestTurn
-                                                                    ? patchLatestTurn(body)
-                                                                    : patchTurnAt(i, body),
-                                                        }
-                                                      : null;
-                                                  return (
-                                                      <div
-                                                          key={i}
-                                                          id={`et-turn-${i}`}
-                                                          className={`et-turn-wrap ${flashTurnIdx === i ? 'et-turn-wrap--flash' : ''} ${isDraftBusy ? 'et-turn-wrap--draft-loading' : ''}`}
-                                                      >
-                                                          <RegularTurn
-                                                              turn={t}
-                                                              idx={i}
-                                                              userChar={userChar}
-                                                              userCharLabel={userCharLabel}
-                                                              loading={loading}
-                                                              portraitMap={portraitMap}
-                                                              portraitUrlForSpeaker={portraitUrlForSpeaker}
-                                                              characters={characters}
-                                                              inPlay
-                                                              worldPortraitUrl={worldPortraitUrl}
-                                                              worldName={worldName}
-                                                              chatMode={chatMode}
-                                                              messageEdit={messageEdit}
-                                                              onRewindTurn={handleRewindTurn}
-                                                              onBranchTurn={handleBranchTurn}
-                                                              onCopyMessage={handleCopyMessage}
-                                                              onDeleteTurn={handleDeleteTurn}
-                                                              personaId={personaId}
-                                                              timelineDisabled={loading}
-                                                          />
-                                                       </div>
-                                                   );
-                                              })}
+                                        <PlayTurnList
+                                            turns={turns}
+                                            viewMode={viewMode}
+                                            loading={loading}
+                                            draftBusyTurnIdx={draftBusyTurnIdx}
+                                            flashTurnIdx={flashTurnIdx}
+                                            scene={scene}
+                                            sessionPrefs={sessionPrefs}
+                                            startChapter={startChapter}
+                                            characters={characters}
+                                            userChar={userChar}
+                                            userCharLabel={userCharLabel}
+                                            portraitMap={portraitMap}
+                                            portraitUrlForSpeaker={portraitUrlForSpeaker}
+                                            worldPortraitUrl={worldPortraitUrl}
+                                            worldName={worldName}
+                                            chatMode={chatMode}
+                                            sessionId={sessionId}
+                                            portraitScope={portraitScope}
+                                            targetCharacterId={targetCharacterId}
+                                            personaId={personaId}
+                                            latestUserPromptOverrideRef={latestUserPromptOverrideRef}
+                                            regenerateLatestTurn={regenerateLatestTurn}
+                                            selectDraftAtTurn={selectDraftAtTurn}
+                                            continueScene={continueScene}
+                                            canContinueScene={canContinueScene}
+                                            patchLatestTurn={patchLatestTurn}
+                                            patchTurnAt={patchTurnAt}
+                                            onRewindTurn={handleRewindTurn}
+                                            onBranchTurn={handleBranchTurn}
+                                            onCopyMessage={handleCopyMessage}
+                                            onDeleteTurn={handleDeleteTurn}
+                                        />
                 </div>
-                <div className="input-zone">
-                                        <PlayTurnStatus lines={playTurnStatusLines} />
-                                        {showSlashCommandMenu && (
-                                            <div ref={commandMenuRef} className="et-slash-menu">
-                                                <ul className="et-combobox__list et-combobox__list--up" role="listbox" aria-label="Slash commands">
-                                                    {slashMenuCommands.map((cmd, i) => (
-                                                        <li key={cmd.command} role="option" aria-selected={i === selectedCommandIndex}>
-                                                            <GhostButton
-                                                                type="button"
-                                                                data-ac-index={i}
-                                                                className={`et-combobox__item et-slash-menu__item ${i === selectedCommandIndex ? 'active' : ''}`}
-                                                                onClick={() => selectCommand(cmd.command)}
-                                                            >
-                                                                <code className="et-slash-menu__cmd">{cmd.command}</code>
-                                                                <span className="et-slash-menu__desc">{cmd.description}</span>
-                                                                {isFullSlashHelp && cmd.syntax ? (
-                                                                    <span className="et-slash-menu__syntax">{cmd.syntax}</span>
-                                                                ) : null}
-                                                            </GhostButton>
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            </div>
-                                        )}
-                                        {input.startsWith('/') && showParamSuggestions && parameterSuggestions.length > 0 && (
-                                            <div ref={paramMenuRef} className="et-slash-menu">
-                                                <ul className="et-combobox__list et-combobox__list--up" role="listbox" aria-label="Command parameters">
-                                                    {parameterSuggestions.map((param, i) => (
-                                                        <li key={param} role="option" aria-selected={i === selectedParamIndex}>
-                                                            <GhostButton
-                                                                type="button"
-                                                                data-ac-index={i}
-                                                                className={`et-combobox__item et-slash-menu__item ${i === selectedParamIndex ? 'active' : ''}`}
-                                                                onClick={() => selectParameter(param)}
-                                                            >
-                                                                <code className="et-slash-menu__cmd">{param}</code>
-                                                                {input.trim().split(' ')[0] === '/spawn' && (
-                                                                    <span className="et-slash-menu__tag">Character</span>
-                                                                )}
-                                                                {(input.trim().split(' ')[0] === '/damage' ||
-                                                                    input.trim().split(' ')[0] === '/heal' ||
-                                                                    input.trim().split(' ')[0] === '/remove' ||
-                                                                    input.trim().split(' ')[0] === '/dead') && (
-                                                                    <span className="et-slash-menu__tag">Target</span>
-                                                                )}
-                                                                {input.trim().split(' ')[0] === '/condition' && (
-                                                                    <span className="et-slash-menu__tag">Status effect</span>
-                                                                )}
-                                                            </GhostButton>
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            </div>
-                                        )}
-                                        <form className="input-form glass specular-edge" onSubmit={submitTurn}>
-                                            <textarea
-                                                value={input}
-                                                onChange={handleInputChange}
-                                                onKeyDown={handleInputKeyDown}
-                                                placeholder={
-                                                    input.startsWith('/')
-                                                        ? 'Slash command…'
-                                                        : 'Plain narration · "speech" · \'thought\' · *action*'
-                                                }
-                                                disabled={loading}
-                                                autoFocus
-                                                autoComplete="off"
-                                                rows={2}
-                                                className="input-field"
-                                            />
-                                            <PrimaryButton
-                                                className="play-input-send"
-                                                type="submit"
-                                                disabled={loading}
-                                                aria-label={loading ? 'Sending…' : 'Send message'}
-                                                title={loading ? 'Sending…' : 'Send'}
-                                            >
-                                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                                                    <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" strokeLinecap="round" strokeLinejoin="round" />
-                                                </svg>
-                                            </PrimaryButton>
-                    </form>
-                </div>
+                <JumpToBottomFab visible={showJumpBottom} onClick={jumpToBottom} />
+                <PlayInputZone
+                    input={input}
+                    loading={loading}
+                    playTurnStatusLines={playTurnStatusLines}
+                    slash={slash}
+                    onSubmit={submitTurn}
+                />
             </div>
                             }
                         />
@@ -1606,5 +1380,19 @@ export default function App() {
             </div>
             )}
         </div>
+    );
+}
+
+export default function App() {
+    return (
+        <BootstrapProvider>
+            <BrowserRouter>
+                <SessionProvider>
+                    <AppPlayShell>
+                        <AppContent />
+                    </AppPlayShell>
+                </SessionProvider>
+            </BrowserRouter>
+        </BootstrapProvider>
     );
 }
