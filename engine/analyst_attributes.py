@@ -97,6 +97,93 @@ def filter_attributes_for_prompt(attrs: Optional[Dict[str, Any]]) -> Dict[str, A
     return out
 
 
+_QUANTITY_NOISE_TOKENS = ("coins", "coin", "pieces", "piece", "count", "amount", "total")
+
+
+def _inventory_item_token(key: str) -> str:
+    return str(key or "").strip().lower()[len("inventory."):]
+
+
+def snap_inventory_key(key: str, existing_keys: Any) -> str:
+    """Collapse an invented inventory key onto an equivalent one already on record.
+
+    The extractor tends to coin variants ("inventory.gold_coins" when
+    "inventory.gold" exists), which forks one item into two pieces of state and
+    hides preconditions from any check that looks at the original key.
+    """
+    k = str(key or "").strip()
+    if not k.lower().startswith("inventory.") or not existing_keys:
+        return k
+
+    known = [str(e) for e in existing_keys if str(e).lower().startswith("inventory.")]
+    if k in known:
+        return k
+
+    token = _inventory_item_token(k)
+    if not token:
+        return k
+
+    stripped = token
+    for noise in _QUANTITY_NOISE_TOKENS:
+        stripped = stripped.removesuffix(f"_{noise}").removesuffix(noise)
+    stripped = stripped.strip("_") or token
+
+    for candidate in known:
+        other = _inventory_item_token(candidate)
+        if not other:
+            continue
+        if other == token or other == stripped:
+            return candidate
+        if token.startswith(f"{other}_") or stripped == other:
+            return candidate
+    return k
+
+
+def inventory_precondition_conflict(
+    key: str, old_value: Any, db_value: Any, new_value: Any
+) -> Optional[str]:
+    """Deterministic precondition check for inventory changes — no LLM involved.
+
+    Catches the two cases arithmetic can settle on its own: a change asserted
+    from a premise that contradicts recorded state, and a count driven negative.
+    """
+    if not str(key or "").strip().lower().startswith("inventory."):
+        return None
+
+    def _num(val: Any) -> Optional[float]:
+        if isinstance(val, bool):
+            return None
+        try:
+            return float(val)
+        except (TypeError, ValueError):
+            return None
+
+    new_num = _num(new_value)
+    if new_num is not None and new_num < 0:
+        return f"{key} would go negative ({new_num:g})"
+
+    if db_value is None:
+        return None
+    stated = str(old_value or "").strip().lower()
+    if stated in ("", "none", "null", "unknown"):
+        return None
+
+    db_num = _num(db_value)
+    if db_num is None:
+        return None
+
+    old_num = _num(old_value)
+    if old_num is not None:
+        if old_num != db_num:
+            return f"{key} claimed to be {old_num:g} but record shows {db_num:g}"
+        return None
+
+    # A counted resource asserted as a plain have/have-not is a false premise.
+    if stated in ("true", "false", "yes", "no"):
+        return f"{key} is a count ({db_num:g}) but was asserted as {stated!r}"
+    return None
+
+
 def cap_extractions(changes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Limit per-turn analyst commits; prefer combat_state, milestones, vitals, relations, attributes."""
     combat_states = sorted(

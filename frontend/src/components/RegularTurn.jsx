@@ -15,6 +15,7 @@ import { parseUserInputSegments, userBodyForPlay, needsSpaceBetweenSegments } fr
 import { annotateDialogueHeaders, expandMixedNarrationBlocks, resolveSpeakerKey, stripLeadingSpeakerPrefix } from '../utils/dialogueDisplay';
 import { sanitizeSpeakerName } from '../utils/speakerNames';
 import { classifyUserPlayInput } from '../utils/userInputClassify';
+import { splitPlayerOoc } from '../utils/ooc';
 import PlayChatSpinner from './play/PlayChatSpinner';
 import './play/playMessagePencil.css';
 import TurnTimelineActions from './play/TurnTimelineActions';
@@ -374,10 +375,14 @@ export default function RegularTurn({
         [turn, userCharName, worldName, characters, soleNpcName],
     );
     const userInput = turn?.user_input || '';
+    const { ic: userIcRaw, ooc: userOoc } = useMemo(
+        () => splitPlayerOoc(userInput),
+        [userInput],
+    );
 
     const userPlayBody = useMemo(
-        () => userBodyForPlay(userInput, userCharName),
-        [userInput, userCharName],
+        () => userBodyForPlay(userIcRaw, userCharName),
+        [userIcRaw, userCharName],
     );
     const userPlaySegments = useMemo(
         () => (inPlay ? parseUserInputSegments(userPlayBody) : []),
@@ -701,30 +706,45 @@ export default function RegularTurn({
                                 ) : continuationTurn ? (
                                     <div className="rt-play-continuation-label">{continuationTurnLabel()}</div>
                                 ) : (
-                                    <div
-                                        className={
-                                            userPlayFlowInline
-                                                ? 'rt-play-user-body rt-play-user-body--flow'
-                                                : 'rt-play-user-mixed'
-                                        }
-                                    >
-                                        {userPlaySegments.map((seg, segIdx) => (
-                                            <Fragment key={segIdx}>
-                                                {segIdx > 0
-                                                && userPlayFlowInline
-                                                && needsSpaceBetweenSegments(
-                                                    userPlaySegments[segIdx - 1],
-                                                    seg,
-                                                )
-                                                    ? ' '
-                                                    : null}
-                                                <PlayUserSegment
-                                                    seg={seg}
-                                                    inline={userPlayFlowInline}
-                                                />
-                                            </Fragment>
-                                        ))}
-                                    </div>
+                                    <>
+                                        {userPlayBody ? (
+                                            <div
+                                                className={
+                                                    userPlayFlowInline
+                                                        ? 'rt-play-user-body rt-play-user-body--flow'
+                                                        : 'rt-play-user-mixed'
+                                                }
+                                            >
+                                                {userPlaySegments.map((seg, segIdx) => (
+                                                    <Fragment key={segIdx}>
+                                                        {segIdx > 0
+                                                        && userPlayFlowInline
+                                                        && needsSpaceBetweenSegments(
+                                                            userPlaySegments[segIdx - 1],
+                                                            seg,
+                                                        )
+                                                            ? ' '
+                                                            : null}
+                                                        <PlayUserSegment
+                                                            seg={seg}
+                                                            inline={userPlayFlowInline}
+                                                        />
+                                                    </Fragment>
+                                                ))}
+                                            </div>
+                                        ) : userOoc ? (
+                                            <div className="rt-play-continuation-label">OOC only</div>
+                                        ) : null}
+                                        {userOoc ? (
+                                            <div
+                                                className="rt-play-ooc"
+                                                title="Out-of-character directive for this turn"
+                                            >
+                                                <span className="rt-play-ooc__label">OOC</span>
+                                                <span className="rt-play-ooc__text">{userOoc}</span>
+                                            </div>
+                                        ) : null}
+                                    </>
                                 )}
                             </div>
                             {messageEdit?.canEditUser && !userBubbleEditOpen ? (

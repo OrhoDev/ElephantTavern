@@ -1,4 +1,5 @@
 import { parseUserInputSegments, userBodyForPlay } from '../../utils/userInputSegments';
+import { splitPlayerOoc } from '../../utils/ooc';
 
 export {
     parseUserInputSegments,
@@ -53,11 +54,14 @@ function MangaUserSegment({ seg, userName, init }) {
     );
 }
 
-export default function UserAction({ text, userName }) {
-    const raw = userBodyForPlay(text, userName);
+export default function UserAction({ text, userName, ooc }) {
+    const split = splitPlayerOoc(text);
+    const raw = userBodyForPlay(split.ic, userName);
     const segments = parseUserInputSegments(raw);
     const init = (userName || 'U').slice(0, 2).toUpperCase();
+    const oocNote = String(ooc || split.ooc || '').trim();
 
+    const body = (() => {
     if (segments.length > 1 || segments.some((s) => s.type !== 'narration')) {
         return (
             <div className="flow-clear" style={{ display: 'grid', gap: '0.45rem' }}>
@@ -110,6 +114,17 @@ export default function UserAction({ text, userName }) {
         );
     }
 
+    if (!raw && oocNote) {
+        return (
+            <div className="flow-clear">
+                <div className="p-user-action asl">
+                    <span className="ua-label">OOC only</span>
+                    <h2>{oocNote}</h2>
+                </div>
+            </div>
+        );
+    }
+
     return (
         <div className="flow-clear">
             <div className="p-user-action asl">
@@ -117,5 +132,18 @@ export default function UserAction({ text, userName }) {
                 <h2>{only?.text || raw}</h2>
             </div>
         </div>
+    );
+    })();
+
+    return (
+        <>
+            {body}
+            {oocNote && raw ? (
+                <div className="rt-play-ooc" title="Out-of-character directive for this turn">
+                    <span className="rt-play-ooc__label">OOC</span>
+                    <span className="rt-play-ooc__text">{oocNote}</span>
+                </div>
+            ) : null}
+        </>
     );
 }

@@ -97,7 +97,8 @@ class TestInjectionLayer:
         
         assert "[1] STATIC WORLD STATE" in prompt
         assert "[2] DYNAMIC ENTITY STATE" in prompt
-        assert "Mira: health=100" in prompt
+        # Attributes render grouped by prefix.
+        assert "Mira: [vitals] health=100" in prompt
         assert "[3] ACTIVE RELATIONS" in prompt
 
 # ## Refactor Notes

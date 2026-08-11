@@ -68,6 +68,10 @@ def apply_vitals_delta(
     """
     Apply vitals_delta to in-memory character state.
     Returns (changed, applied_kinds) where kinds are hp, ce, condition subsets.
+
+    Kinds the character has no stat for are left untouched and reported on the
+    delta as `unapplied_kinds`; `state.stats` is the source of truth here, and
+    `push_state_to_db` mirrors it into the `vitals.*` attributes afterwards.
     """
     if not character or not isinstance(delta, dict):
         return False, set()
@@ -88,6 +92,12 @@ def apply_vitals_delta(
     cond_add = _norm_condition(delta.get("condition_applied"))
     cond_rem = _norm_condition(delta.get("condition_removed"))
 
+    # A delta whose stat is not tracked on this character cannot land. Record it
+    # so a partially-applied change is not reported as a clean commit.
+    unapplied: Set[str] = set()
+
+    if hp_delta != 0 and "hp" not in stats:
+        unapplied.add("hp")
     if hp_delta != 0 and "hp" in stats:
         before = int(stats.get("hp", 0))
         max_hp = stats.get("max_hp")
@@ -111,14 +121,18 @@ def apply_vitals_delta(
                 })
 
     if ce_delta != 0:
+        # Mirror the HP rule: never fabricate an energy pool on a character that
+        # does not track one.
         ce_key = "ce" if "ce" in stats else "energy"
-        if ce_key in stats or ce_delta:
+        if ce_key in stats:
             try:
                 cur = int(stats.get(ce_key, 0))
             except (TypeError, ValueError):
                 cur = 0
             stats[ce_key] = max(0, cur + ce_delta)
             applied.add("ce")
+        else:
+            unapplied.add("ce")
 
     conditions: List[str] = list(st.get("conditions") or [])
     if cond_rem and cond_rem in conditions:
@@ -129,6 +143,9 @@ def apply_vitals_delta(
         conditions.append(cond_add)
         st["conditions"] = conditions
         applied.add("condition")
+
+    if unapplied:
+        delta["unapplied_kinds"] = sorted(unapplied)
 
     if applied:
         sync_incapacitation_from_hp(character)

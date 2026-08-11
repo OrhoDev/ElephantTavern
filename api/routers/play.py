@@ -25,6 +25,7 @@ from api.play_runtime import (
     _public_turn_payload,
     _sync_turn_entry_active_fields,
     _sanitize_turn_log_for_persistence,
+    launch_deferred_analyst,
 )
 from api.state import GAME_SESSION, sync_ui_prefs_into_context, deepcopy_context
 from engine.context import get_active_character, save_session
@@ -334,11 +335,17 @@ async def regenerate_turn(req: TurnRegenerateRequest):
     }
 
     from engine.pipeline import TurnPipeline
-    pipeline = TurnPipeline(user_input, base_ctx, sampling=sampling, defer_analyst=False)
+    # Same as /api/turn: return narration first; analyst runs in background.
+    pipeline = TurnPipeline(user_input, base_ctx, sampling=sampling, defer_analyst=True)
     turn_data = await pipeline.run()
     
     if "error" in turn_data:
         raise HTTPException(status_code=500, detail=turn_data["error"])
+
+    deferred_payload = None
+    diagnostics = turn_data.get("diagnostics")
+    if isinstance(diagnostics, dict):
+        deferred_payload = copy.deepcopy(diagnostics.pop("_deferred_analyst_payload", None))
 
     new_draft = _draft_payload_from_turn_data(turn_data)
     latest_entry.setdefault("drafts", []).append(new_draft)
@@ -360,6 +367,12 @@ async def regenerate_turn(req: TurnRegenerateRequest):
     payload = _public_turn_payload(latest_entry)
     if sid:
         payload["session_id"] = sid
+    if deferred_payload:
+        launch_deferred_analyst(
+            deferred_payload=deferred_payload,
+            context_snapshot=deepcopy_context(GAME_SESSION["context"]),
+            turn_no=int(latest_entry.get("turn") or 0),
+        )
     return payload
 
 

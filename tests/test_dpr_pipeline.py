@@ -98,11 +98,7 @@ def test_combat_referee_runs_when_hard_rules_present():
 
 
 def test_analyst_never_skipped_by_dpr_heuristics():
-    skip, reason = _should_skip_analyst(
-        {"fast_path": {"eligible": True}, "intent_skip": {"skipped": True}},
-        {},
-        tier="tier3",
-        is_combat=False,
-    )
+    """DPR gates referee/intent only - the analyst is never skipped by mode."""
+    skip, reason = _should_skip_analyst({"npc_intent": False, "rules_validation": False})
     assert skip is False
-    assert reason == "dpr_analyst_enabled"
+    assert reason == "analyst_enabled"

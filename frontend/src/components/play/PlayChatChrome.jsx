@@ -6,7 +6,6 @@ import {
     Info,
     Lightbulb,
     Palette,
-    Plus,
     UsersThree,
     Wrench,
 } from '@phosphor-icons/react';
@@ -16,9 +15,9 @@ import CharacterCard from '../hud/CharacterCard';
 import TurnTracker from '../hud/TurnTracker';
 import HistoryPanel from '../hud/HistoryPanel';
 import AnalystLogs from './AnalystLogs';
-import EngineActiveRules from './EngineActiveRules';
 import PlaySessionRulesScroll from './PlaySessionRulesScroll';
 import SessionCustomization from './SessionCustomization';
+import WingSection from './WingSection';
 import CharacterDetailPanel from './CharacterDetailPanel';
 import CharacterDetailModal from './CharacterDetailModal';
 import GhostButton from '../ui/GhostButton';
@@ -33,6 +32,7 @@ import { loadChronoClockFormat, persistChronoClockFormat, PROSE_SIZES } from '..
 import { persistDirectStatPref } from './AdvancedPanel';
 
 import { API_BASE } from '../../utils/apiBase';
+import { shouldShowCombatVitals } from '../../utils/combatVitals';
 
 const RAIL_ICON = 25;
 const DRAWER_WIDTH = 320;
@@ -63,7 +63,8 @@ function playTrackSelectOptions(tracks) {
         .filter(Boolean);
 }
 
-function RailIcon({ label, active, onClick, children }) {
+function RailIcon({ label, shortLabel, active, onClick, children }) {
+    const tip = shortLabel || label;
     return (
         <GhostButton
             type="button"
@@ -74,6 +75,7 @@ function RailIcon({ label, active, onClick, children }) {
             aria-pressed={active}
         >
             <span className="play-rail-icon-sq">{children}</span>
+            <span className="play-rail-icon__tip" aria-hidden>{tip}</span>
         </GhostButton>
     );
 }
@@ -261,8 +263,8 @@ function PlayChatChrome({
     rightWingTab,
     setRightWingOpen,
     setRightWingTab,
-    onNewChat,
     onOpenModelSettings,
+    onOpenStudioCharacter,
     playBackgroundDataUrl = '',
     setPlayBackgroundDataUrl,
 }) {
@@ -346,6 +348,11 @@ function PlayChatChrome({
                       });
                   return res;
               })();
+
+    // Compact scene/You cards: HP/energy only during combat or a combat move.
+    // Detail panels and direct-stat edit keep meters so you can still inspect/edit.
+    const showCombatVitals = shouldShowCombatVitals(diagnostics) || !!directStatEdit;
+    const cardResources = showCombatVitals ? fallbackResources : [];
 
     const [loreEntries, setLoreEntries] = useState([]);
     const [lorePeopleQuery, setLorePeopleQuery] = useState('');
@@ -614,11 +621,12 @@ function PlayChatChrome({
     return (
         <div className="play-workspace">
             <aside className="play-rail play-rail--left glass specular-edge" aria-label="Story wing">
-                <RailIcon label="Scene roster" active={leftWingOpen && leftWingTab === 'social'} onClick={() => selectLeft('social')}>
+                <RailIcon label="Scene roster" shortLabel="Scene" active={leftWingOpen && leftWingTab === 'social'} onClick={() => selectLeft('social')}>
                     <UsersThree size={RAIL_ICON} aria-hidden />
                 </RailIcon>
                 <RailIcon
                     label="Layout and audio"
+                    shortLabel="Look"
                     active={leftWingOpen && leftWingTab === 'ambiance'}
                     onClick={() => selectLeft('ambiance')}
                 >
@@ -626,12 +634,13 @@ function PlayChatChrome({
                 </RailIcon>
                 <RailIcon
                     label="People, lore & setting"
+                    shortLabel="Lore"
                     active={leftWingOpen && leftWingTab === 'atlas'}
                     onClick={() => selectLeft('atlas')}
                 >
                     <Books size={RAIL_ICON} aria-hidden />
                 </RailIcon>
-                <RailIcon label="Hard rules" active={leftWingOpen && leftWingTab === 'hard-rules'} onClick={() => selectLeft('hard-rules')}>
+                <RailIcon label="Hard rules" shortLabel="Rules" active={leftWingOpen && leftWingTab === 'hard-rules'} onClick={() => selectLeft('hard-rules')}>
                     <Gavel size={RAIL_ICON} aria-hidden />
                 </RailIcon>
             </aside>
@@ -641,21 +650,17 @@ function PlayChatChrome({
             </main>
 
             <aside className="play-rail play-rail--right right-rail glass specular-edge" aria-label="Engine wing">
-                <RailIcon label="Character, time & inventory" active={rightWingOpen && rightWingTab === 'vitals'} onClick={() => selectRight('vitals')}>
+                <RailIcon label="Character, time & inventory" shortLabel="You" active={rightWingOpen && rightWingTab === 'vitals'} onClick={() => selectRight('vitals')}>
                     <Info size={RAIL_ICON} aria-hidden />
                 </RailIcon>
-                <RailIcon label="History" active={rightWingOpen && rightWingTab === 'history'} onClick={() => selectRight('history')}>
+                <RailIcon label="History" shortLabel="History" active={rightWingOpen && rightWingTab === 'history'} onClick={() => selectRight('history')}>
                     <ClockClockwise size={RAIL_ICON} aria-hidden />
                 </RailIcon>
-                <RailIcon label="Sampling" active={rightWingOpen && rightWingTab === 'settings'} onClick={() => selectRight('settings')}>
+                <RailIcon label="Sampling" shortLabel="Sample" active={rightWingOpen && rightWingTab === 'settings'} onClick={() => selectRight('settings')}>
                     <Wrench size={RAIL_ICON} aria-hidden />
                 </RailIcon>
-                <RailIcon label="Diagnostics" active={rightWingOpen && rightWingTab === 'memory'} onClick={() => selectRight('memory')}>
+                <RailIcon label="Diagnostics" shortLabel="Logs" active={rightWingOpen && rightWingTab === 'memory'} onClick={() => selectRight('memory')}>
                     <Lightbulb size={RAIL_ICON} aria-hidden />
-                </RailIcon>
-                <div className="play-rail-spacer" aria-hidden />
-                <RailIcon label="New chat" active={false} onClick={() => onNewChat?.()}>
-                    <Plus size={RAIL_ICON} aria-hidden />
                 </RailIcon>
             </aside>
 
@@ -696,7 +701,6 @@ function PlayChatChrome({
                                         ) : null}
                                         {isDemoMode && <span className="hud-demo-pill">demo</span>}
                                     </div>
-                                    <p className="wing-muted wing-char-hint">Tap a character for stats, items, and relationships.</p>
                                     <div className="wing-char-stack">
                                         {sceneRoster.length === 0 && (
                                             <p className="hud-no-chars">No one in scene.</p>
@@ -706,10 +710,10 @@ function PlayChatChrome({
                                                 key={`${c.name}-${i}`}
                                                 character={c}
                                                 worldName={worldName}
-                                                resourceConfig={fallbackResources}
+                                                resourceConfig={cardResources}
                                                 showCooldowns={showCooldowns}
-                                                showStatusEffects={false}
-                                                showInventory={false}
+                                                showStatusEffects={showStatusEffects}
+                                                showInventory
                                                 showPreview={false}
                                                 showLocation
                                                 sceneLocation={scene}
@@ -818,8 +822,8 @@ function PlayChatChrome({
                             )}
                             {leftWingTab === 'ambiance' && (
                                 <>
+                                    <WingSection title="Layout & look" defaultOpen>
                                     <div className="hud-look">
-                                        <div className="hud-look-label">Layout & type</div>
                                         <div className="hud-look-row">
                                             <GhostButton type="button" className="hud-look-btn et-btn--sm" onClick={toggleView} title="Layout">
                                                 {viewMode === 'panels' ? 'Storybook layout' : 'Reader layout'}
@@ -849,7 +853,6 @@ function PlayChatChrome({
                                         </div>
                                     </div>
                                     <div className="hud-look" style={{ marginTop: '0.75rem' }}>
-                                        <div className="hud-look-label">Play prefs</div>
                                         <div className="hud-look-row">
                                             {typeof setSmartBgm === 'function' ? (
                                                 <GhostButton
@@ -878,12 +881,10 @@ function PlayChatChrome({
                                                 </GhostButton>
                                             ) : null}
                                         </div>
-                                        <p className="wing-muted" style={{ marginTop: '0.5rem' }}>
-                                            More options in Advanced (play tab).
-                                        </p>
                                     </div>
+                                    </WingSection>
+                                    <WingSection title="Sound & music" defaultOpen>
                                     <div className="hud-audio">
-                                        <div className="hud-audio-label">Sound</div>
                                         <div className="hud-audio-row">
                                             <GhostButton
                                                 type="button"
@@ -914,6 +915,7 @@ function PlayChatChrome({
                                             <p className="hud-muted">No tracks.</p>
                                         )}
                                     </div>
+                                    </WingSection>
                                     <SessionCustomization
                                         scene={scene}
                                         chronoState={chronoState}
@@ -924,8 +926,8 @@ function PlayChatChrome({
                                         onSessionPrefsChange={onSessionPrefsChange}
                                     />
                                     {setPlayBackgroundDataUrl && (
+                                        <WingSection title="Stage background">
                                         <div className="wing-bg-panel">
-                                            <div className="hud-audio-label">Stage background</div>
                                             <input
                                                 ref={bgFileRef}
                                                 type="file"
@@ -964,6 +966,7 @@ function PlayChatChrome({
                                                 ) : null}
                                             </div>
                                         </div>
+                                        </WingSection>
                                     )}
                                 </>
                             )}
@@ -1157,14 +1160,13 @@ function PlayChatChrome({
                                     {!player && <p className="wing-muted">No player character in scene.</p>}
                                     {player && (
                                         <>
-                                            <p className="wing-muted wing-char-hint">Tap your card for stats, items, and relationships.</p>
                                             <CharacterCard
                                                 character={player}
                                                 worldName={worldName}
-                                                resourceConfig={fallbackResources}
+                                                resourceConfig={cardResources}
                                                 showCooldowns={showCooldowns}
-                                                showStatusEffects={false}
-                                                showInventory={false}
+                                                showStatusEffects={showStatusEffects}
+                                                showInventory
                                                 showPreview={false}
                                                 showLocation
                                                 sceneLocation={scene}
@@ -1202,7 +1204,12 @@ function PlayChatChrome({
                                 )
                             )}
                             {rightWingTab === 'memory' && (
-                                <AnalystLogs diagnostics={diagnostics} />
+                                <AnalystLogs
+                                    diagnostics={diagnostics}
+                                    characters={characters}
+                                    worldName={worldName}
+                                    onOpenStudioCharacter={onOpenStudioCharacter}
+                                />
                             )}
                             {rightWingTab === 'settings' && (
                                 <>
@@ -1243,9 +1250,12 @@ function PlayChatChrome({
                                         <p className="wing-muted">Loading routes…</p>
                                     )}
 
+                                    <WingSection title="Narration delivery" defaultOpen>
                                     <section className="wing-custom-section">
-                                    <div className="wing-subhead wing-subhead--sp">Narration delivery</div>
-                                    <label className="wing-set-toggle">
+                                    <label
+                                        className="wing-set-toggle"
+                                        title="Off by default. Streams narrator tokens only; referee and NPC intent still finish first."
+                                    >
                                         <input
                                             type="checkbox"
                                             checked={streamNarration}
@@ -1253,14 +1263,11 @@ function PlayChatChrome({
                                         />
                                         <span>Stream narration as it generates</span>
                                     </label>
-                                    <p className="wing-custom-hint">
-                                        Off by default. When on, tokens appear during the narrator call only — referee
-                                        and NPC intent still finish first. Falls back to a normal turn if streaming fails.
-                                    </p>
                                     </section>
+                                    </WingSection>
 
-                                    <section className="wing-custom-section">
-                                    <div className="wing-subhead wing-subhead--sp">Sampling</div>
+                                    <WingSection title="Sampling" defaultOpen>
+                                    <section className="wing-custom-section wing-sampling-sliders">
 
                                     <label className="wing-set-label">
                                         Narration temperature{' '}
@@ -1326,18 +1333,11 @@ function PlayChatChrome({
                                         </GhostButton>
                                     </div>
                                     </section>
+                                    </WingSection>
 
                                 </>
                             )}
                         </div>
-                        <EngineActiveRules
-                            apiBase={API_BASE}
-                            rightWingOpen={rightWingOpen}
-                            onOpenRulesEditor={() => {
-                                setLeftWingTab('hard-rules');
-                                setLeftWingOpen(true);
-                            }}
-                        />
                     </div>
             </animated.aside>
             <CharacterDetailModal

@@ -173,14 +173,6 @@ function fmt$(n) {
     return `$${n.toFixed(3)}`;
 }
 
-function TaskGuidePanel({ task }) {
-    const g = taskGuide(task);
-    if (!g) return null;
-    return (
-        <p className="et-ms-task-guide">{g.user}</p>
-    );
-}
-
 function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
     const provider = String(a.provider || 'ollama');
     const presets = PROVIDER_MODELS[provider] || [];
@@ -195,10 +187,6 @@ function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
         })),
         { value: CUSTOM_MODEL_VALUE, label: 'Custom model…', hint: 'Exact id from provider docs' },
     ];
-    const selectedModelHint = model && model !== CUSTOM_MODEL_VALUE && !isCustomModel
-        ? modelOptionHint(model)
-        : '';
-
     return (
         <div className="et-ms-assign-row">
             <span className="et-ms-assign-rank">{idx === 0 ? 'Primary' : `Fallback ${idx}`}</span>
@@ -216,7 +204,7 @@ function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
                 }}
                 options={providerOptions()}
             />
-            <div className="et-ms-model-cell">
+            <div className="et-ms-model-cell" title={model && model !== CUSTOM_MODEL_VALUE ? modelOptionTitle(model) : undefined}>
                 <CustomSelect
                     className="et-ms-model-select"
                     value={modelSelectValue}
@@ -232,11 +220,6 @@ function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
                     }}
                     options={modelOptions}
                 />
-                {selectedModelHint ? (
-                    <p className="et-ms-model-caption" title={modelOptionTitle(model)}>
-                        {selectedModelHint}
-                    </p>
-                ) : null}
                 {(modelSelectValue === CUSTOM_MODEL_VALUE || !model) ? (
                     <input
                         className="et-ms-input et-ms-input--model"
@@ -639,7 +622,14 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) 
                 className="et-ms-task-head"
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
+                aria-expanded={expanded}
             >
+                <span
+                    className={`et-select-arrow et-ms-task-arrow ${expanded ? 'et-select-arrow--open' : ''}`}
+                    aria-hidden
+                >
+                    ▼
+                </span>
                 <span className="et-ms-task-label" title={taskGuide(task)?.user || undefined}>
                     {TASK_LABELS[task] || task}
                 </span>
@@ -655,18 +645,18 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) 
                         {providerLabel(primary.provider || '')}
                     </span>
                 </span>
-                {fallbacks.length > 0 && (
+                {fallbacks.length > 0 ? (
                     <span className="et-ms-task-fallbacks">
                         → {fallbacks.map((f) => f.model || '?').join(' → ')}
                     </span>
+                ) : (
+                    <span className="et-ms-task-fallbacks" />
                 )}
                 <span className="et-ms-task-cost">{cost > 0 ? fmt$(cost) : <span className="et-ms-free">local</span>}</span>
-                <span className="et-ms-chevron">{expanded ? '▲' : '▼'}</span>
             </button>
 
             {expanded && (
                 <div className="et-ms-task-editor">
-                    <TaskGuidePanel task={task} />
                     {assignments.map((a, i) => (
                         <AssignmentRow
                             key={i}
@@ -875,28 +865,21 @@ function EmbeddingSection({ apiBase, providerKeyStatus, hideTitle = false }) {
     return (
         <div className="et-ms-keys">
             {!hideTitle ? <h3 className="et-ms-section-title">Embeddings</h3> : null}
-            <p className="et-ms-assign-hint">
-                Provider and model used for RAG memory vectors. Auto picks the first reachable backend.
-            </p>
             <div className="et-ms-embedding-row">
                 <label className="et-ms-budget-field">
                     <span className="et-ms-budget-label">Provider</span>
-                    <select
-                        className="et-ms-select"
+                    <CustomSelect
+                        className="et-ms-provider-select"
                         value={provider}
-                        onChange={(e) => {
-                            const next = e.target.value;
+                        onChange={(next) => {
                             setSettings((s) => ({
                                 ...s,
                                 embedding_provider: next,
                                 embedding_model: next === 'auto' ? '' : (s.embedding_model || EMBEDDING_MODEL_DEFAULTS[next] || ''),
                             }));
                         }}
-                    >
-                        {EMBEDDING_PROVIDERS.map((p) => (
-                            <option key={p.id} value={p.id}>{p.label}</option>
-                        ))}
-                    </select>
+                        options={EMBEDDING_PROVIDERS.map((p) => ({ value: p.id, label: p.label }))}
+                    />
                 </label>
                 <label className="et-ms-budget-field">
                     <span className="et-ms-budget-label">Model</span>
@@ -919,10 +902,10 @@ function EmbeddingSection({ apiBase, providerKeyStatus, hideTitle = false }) {
                     <span className={`et-ms-health-pill ${health.probe_ok ? 'ok' : 'warn'}`}>
                         {health.probe_ok ? 'Reachable' : 'Unavailable'}
                     </span>
-                    <span className="et-ms-keys-hint">
-                        Active: <code className="et-ms-code">{health.model_key || `${health.provider}:${health.model}`}</code>
-                        {health.dimensions ? `, ${health.dimensions} dims` : ''}
-                    </span>
+                    <code className="et-ms-code">
+                        {health.model_key || `${health.provider}:${health.model}`}
+                        {health.dimensions ? ` · ${health.dimensions}d` : ''}
+                    </code>
                     {health.message && !health.probe_ok ? (
                         <span className="et-ms-keys-hint">{health.message}</span>
                     ) : null}
@@ -988,7 +971,6 @@ function CostSummary({ config, embedded = false }) {
                     </tr>
                 </tbody>
             </table>
-            <p className="et-ms-cost-note">Rough estimates only. Free-tier providers show as $0.</p>
         </>
     );
 
@@ -1026,8 +1008,11 @@ function MsCollapsiblePanel({
                     onClick={() => setOpen((v) => !v)}
                     aria-expanded={open}
                 >
-                    <span className="et-ms-panel__chevron" aria-hidden>
-                        {open ? '▾' : '▸'}
+                    <span
+                        className={`et-select-arrow et-ms-panel__chevron ${open ? 'et-select-arrow--open' : ''}`}
+                        aria-hidden
+                    >
+                        ▼
                     </span>
                     <span className="et-ms-section-title et-ms-panel__title">{title}</span>
                 </button>
@@ -1111,6 +1096,7 @@ export default function ModelSettings({ apiBase }) {
             >
                 {freeTierMsg ? <p className="et-ms-cost-note">{freeTierMsg}</p> : null}
                 <div className="et-ms-table-header">
+                    <span aria-hidden className="et-ms-table-header__chev" />
                     <span>Task</span>
                     <span>Primary model</span>
                     <span>Fallbacks</span>
@@ -1138,9 +1124,6 @@ export default function ModelSettings({ apiBase }) {
             </MsCollapsiblePanel>
 
             <MsCollapsiblePanel title="Usage &amp; token budget" className="et-ms-panel--usage" tourKey="settings-usage">
-                <p className="et-ms-assign-hint">
-                    Rough per-turn cost estimates and prompt budget limits for memory and history.
-                </p>
                 <div className="et-ms-usage-grid">
                     <CostSummary config={config} embedded />
                     <BudgetSection apiBase={base} embedded />

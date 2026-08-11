@@ -262,5 +262,88 @@ class TestEngineEndToEnd(unittest.TestCase):
         self.assertLessEqual(len(joined), 500)
 
 
+class TestMultiHopGraph(unittest.TestCase):
+    """A -> B -> C chain: C is only reachable with max_graph_depth >= 2."""
+
+    def setUp(self):
+        self.wdir = _make_world(
+            "zz_nce_multihop",
+            world_json={"setting": "A chain of linked places."},
+            lorebooks={
+                "chain": {
+                    "character_key": "chain",
+                    "entries": [
+                        {
+                            "keys": ["lantern"],
+                            "content": "The lantern was forged in the Ashfall Foundry.",
+                            "constant": False,
+                            "insertion_order": 100,
+                        },
+                        {
+                            "keys": ["Ashfall Foundry", "foundry"],
+                            "content": "The foundry is powered by the Deepwell Reactor.",
+                            "constant": False,
+                            "insertion_order": 100,
+                        },
+                        {
+                            "keys": ["Deepwell Reactor", "reactor"],
+                            "content": "A humming core buried beneath the mountain.",
+                            "constant": False,
+                            "insertion_order": 100,
+                        },
+                    ],
+                },
+            },
+        )
+
+    def tearDown(self):
+        if self.wdir.exists():
+            shutil.rmtree(self.wdir)
+
+    def _titles_by_hit_type(self, result, hit_type):
+        return [s["title"] for s in result.debug["selected"] if s["hit_type"] == hit_type]
+
+    def test_depth_one_stops_at_first_neighbour(self):
+        engine = NceEngine.load(self.wdir, world_config={"nce": {"max_graph_depth": 1}})
+        result = engine.run_turn(history=["Player: I raise the lantern."], scene="", extras=[])
+
+        graph_titles = " ".join(self._titles_by_hit_type(result, "graph")).lower()
+        self.assertIn("foundry", graph_titles)
+        self.assertNotIn("deepwell", graph_titles)
+
+    def test_depth_two_reaches_the_second_hop(self):
+        engine = NceEngine.load(self.wdir, world_config={"nce": {"max_graph_depth": 2}})
+        result = engine.run_turn(history=["Player: I raise the lantern."], scene="", extras=[])
+
+        graph_titles = " ".join(self._titles_by_hit_type(result, "graph")).lower()
+        self.assertIn("foundry", graph_titles)
+        self.assertIn("deepwell", graph_titles)
+
+    def test_second_hop_scores_below_the_first(self):
+        engine = NceEngine.load(self.wdir, world_config={"nce": {"max_graph_depth": 2}})
+        result = engine.run_turn(history=["Player: I raise the lantern."], scene="", extras=[])
+
+        factors = result.debug["graph_factors"]
+        titles = {eid: engine._entries_by_id[eid].title.lower() for eid in factors}
+        foundry = next(eid for eid, t in titles.items() if "foundry" in t)
+        reactor = next(eid for eid, t in titles.items() if "reactor" in t or "deepwell" in t)
+        self.assertLess(factors[reactor], factors[foundry])
+
+    def test_depth_zero_disables_expansion(self):
+        engine = NceEngine.load(self.wdir, world_config={"nce": {"max_graph_depth": 0}})
+        result = engine.run_turn(history=["Player: I raise the lantern."], scene="", extras=[])
+
+        self.assertEqual(result.debug["graph_hits"], [])
+
+    def test_node_cap_bounds_expansion(self):
+        engine = NceEngine.load(
+            self.wdir,
+            world_config={"nce": {"max_graph_depth": 3, "max_graph_nodes": 1}},
+        )
+        result = engine.run_turn(history=["Player: I raise the lantern."], scene="", extras=[])
+
+        self.assertLessEqual(len(result.debug["graph_hits"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -198,9 +198,6 @@ def _build_referee_world_context(state, scene, user_input, budget_chars: int = 8
     return json.dumps(selected, sort_keys=True)
 
 
-# Back-compat alias - older imports still reference _build_validation_rules.
-_build_validation_rules = _build_referee_world_context
-
 
 def _parse_quoted_target_payload(rest: str):
     """

@@ -469,6 +469,10 @@ def _find_attribute_supersede_target(
     ).fetchone()
 
 
+# Sources that represent per-playthrough state rather than authored world truth.
+_DYNAMIC_ATTRIBUTE_SOURCES = frozenset({"analyst", "ese", "system"})
+
+
 def get_baseline_attributes_bulk(entity_ids: List[int]) -> Dict[int, Dict[str, Any]]:
     """Architect/bootstrap attrs (``session_id IS NULL``) — shared world defaults."""
     if not entity_ids:
@@ -490,6 +494,32 @@ def get_baseline_attributes_bulk(entity_ids: List[int]) -> Dict[int, Dict[str, A
         res = {eid: {} for eid in entity_ids}
         for row in cur.fetchall():
             res[row["entity_id"]][row["key"]] = _cast_attribute_value(row["value"], row["value_type"])
+        return res
+    finally:
+        conn.close()
+
+
+def get_baseline_attribute_sources_bulk(entity_ids: List[int]) -> Dict[int, Dict[str, str]]:
+    """``{entity_id: {key: source}}`` for baseline rows, to tell world state from dynamic state."""
+    if not entity_ids:
+        return {}
+    ensure_schema()
+    conn = _connect()
+    try:
+        placeholders = ",".join("?" for _ in entity_ids)
+        cur = conn.execute(
+            f"""
+            SELECT entity_id, key, source
+            FROM attributes
+            WHERE entity_id IN ({placeholders})
+              AND superseded_by IS NULL
+              AND session_id IS NULL
+            """,
+            entity_ids,
+        )
+        res: Dict[int, Dict[str, str]] = {eid: {} for eid in entity_ids}
+        for row in cur.fetchall():
+            res[row["entity_id"]][row["key"]] = str(row["source"] or "")
         return res
     finally:
         conn.close()
@@ -554,12 +584,18 @@ def resolve_entity_attributes_bulk(
     from engine.analyst_attributes import is_session_scoped_attribute
 
     baseline = get_baseline_attributes_bulk(entity_ids)
+    baseline_sources = get_baseline_attribute_sources_bulk(entity_ids)
     session_attrs = get_session_attributes_bulk(entity_ids, session_event_id, max_turn)
     merged: Dict[int, Dict[str, Any]] = {}
     for eid in entity_ids:
         row = dict(baseline.get(eid) or {})
+        sources = baseline_sources.get(eid) or {}
         for key in list(row.keys()):
-            if is_session_scoped_attribute(key):
+            # Untagged dynamic writes would otherwise read as world defaults in
+            # every session. Architect-authored starting state is world truth
+            # and must survive, or a character begins play with no inventory,
+            # mood or location on record.
+            if is_session_scoped_attribute(key) and sources.get(key) in _DYNAMIC_ATTRIBUTE_SOURCES:
                 row.pop(key, None)
         row.update(session_attrs.get(eid) or {})
         merged[eid] = row
@@ -768,6 +804,19 @@ def get_entity_ids_by_names(names: List[str]) -> Dict[str, int]:
         )
         by_lower = {str(row["name"]).lower(): int(row["id"]) for row in cur.fetchall()}
         return {n: by_lower[str(n).lower()] for n in names if str(n).lower() in by_lower}
+    finally:
+        conn.close()
+
+
+def get_non_character_entities() -> Dict[str, int]:
+    """Display name -> id for world objects/locations (everything that is not a character)."""
+    ensure_schema()
+    conn = _connect()
+    try:
+        cur = conn.execute(
+            "SELECT id, name FROM entities WHERE type IS NULL OR lower(type) != 'character'"
+        )
+        return {str(row["name"]): int(row["id"]) for row in cur.fetchall() if row["name"]}
     finally:
         conn.close()
 

@@ -120,7 +120,6 @@ export default function ArchitectPendingPanel({
     onDismissAll,
     acceptBusy = false,
     formFilled = false,
-    provisionHint = 'Creates library entries and links them to this world',
 }) {
     const hasDraft = Boolean(
         worldDraft
@@ -250,7 +249,6 @@ export default function ArchitectPendingPanel({
                     <BlockHeader
                         label="Character schema fields"
                         count={schemaSuggest.length}
-                        hint="Adds a field definition to this world. Fill in values on each character."
                     />
                     <EtRowList className="et-architect-suggest-list">
                         {schemaSuggest.map((s, i) => (
@@ -275,7 +273,6 @@ export default function ArchitectPendingPanel({
                         onAcceptAll={onAcceptAllTechniques}
                         acceptAllLabel="Accept all"
                         acceptBusy={acceptBusy}
-                        hint={provisionHint}
                     />
                     <EtRowList className="et-architect-suggest-list">
                         {techniqueSuggest.map((t, i) => (
@@ -307,7 +304,6 @@ export default function ArchitectPendingPanel({
                         onAcceptAll={onAcceptAllItems}
                         acceptAllLabel="Accept all"
                         acceptBusy={acceptBusy}
-                        hint={provisionHint}
                     />
                     <EtRowList className="et-architect-suggest-list">
                         {itemSuggest.map((it, i) => (

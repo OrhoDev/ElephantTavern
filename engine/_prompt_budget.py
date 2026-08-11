@@ -43,6 +43,18 @@ def _estimate(text: str | None) -> int:
     return len(text) if isinstance(text, str) else 0
 
 
+def chars_to_tokens(chars: int | None) -> int | None:
+    """Convert a char-denominated waterfall budget to the NCE's token units.
+
+    Waterfall lanes are measured in characters; NCE chunks carry `len // 4`
+    token estimates. Handing a lane's char budget straight to NCE would let it
+    pack roughly four times its share.
+    """
+    if chars is None:
+        return None
+    return max(1, int(chars) // 4)
+
+
 @dataclass
 class WaterfallBudget:
     """Resolved per-turn budget. All values are character counts."""

@@ -134,7 +134,9 @@ def test_scott_pilgrim_mock_coerces_full_package():
     assert draft["suggested_world_name"] == "Toronto Arcade"
     assert "magic" in draft["forbidden_words"]
     assert len(draft["system_math"]["ability_tiers"]) == 2
-    assert {s["key"] for s in sections} >= {"setting", "factions", "locations"}
+    # `locations` is structured data (locations.json), never a prose lore section.
+    assert {s["key"] for s in sections} >= {"setting", "factions"}
+    assert "locations" not in {s["key"] for s in sections}
 
 
 def test_coerce_suggested_techniques_accepts_strings():
@@ -229,6 +231,7 @@ def test_run_world_analyst_uses_mock_llm(monkeypatch):
     )
     out = run_world_analyst("Toronto mid-2000s prose…", "test_world")
     assert out["world_draft"]["terminology"]["energy"] == "Willpower"
-    assert len(out["lore_sections"]) >= 4
+    # 4 mock sections in, minus `locations` (structured elsewhere).
+    assert len(out["lore_sections"]) >= 3
     assert out["suggested_schema_fields"][0]["name"] == "level"
     assert out["suggested_items"][0]["name"] == "Canadian Coin"

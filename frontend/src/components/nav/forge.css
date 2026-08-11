@@ -1,4 +1,4 @@
-﻿  /* ══ Global top navigation (Home / Chat / Forge / Studio / Settings) ══ */
+  /* ══ Global top navigation (Home / Chat / Forge / Studio / Settings) ══ */
 
   .et-global-nav {
       position: fixed;
@@ -315,10 +315,11 @@
       flex-wrap: wrap;
       align-items: flex-end;
       gap: 0.85rem 1.25rem;
-      padding: 1rem 1.5rem 0.35rem;
+      padding: 1rem 1.5rem 0.85rem;
       max-width: 56rem;
       width: 100%;
       margin: 0 auto;
+      border-bottom: 1px solid var(--border);
   }
 
   .et-settings-pref-strip__label {
@@ -328,10 +329,5 @@
       font-size: 0.85rem;
       color: var(--muted);
       min-width: 12rem;
-  }
-
-  .et-settings-pref-strip__hint {
-      flex-basis: 100%;
-      margin: 0;
   }
 

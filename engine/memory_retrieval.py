@@ -399,22 +399,11 @@ def retrieve_witnessed_episodic(
     limit: int = 3,
     config: dict | None = None,
 ) -> list[dict]:
-    """Hybrid witnessed episodic hits for NPC intent (BM25 + semantic, deduped)."""
+    """Hybrid witnessed episodic hits for NPC intent (BM25 first, semantic fill)."""
     seen: set[int] = set()
     out: list[dict] = []
-    sources: list[tuple[str, list[dict]]] = []
-    try:
-        sources.append((
-            "semantic",
-            search_events_semantic_witnessed(query, session_id, witness_name, limit=limit, config=config),
-        ))
-    except Exception as exc:
-        logger.warning(f"Witnessed semantic retrieval skipped: {exc}")
-    sources.append((
-        "bm25",
-        search_events_bm25_witnessed(query, session_id, witness_name, limit=limit),
-    ))
-    for src, rows in sources:
+
+    def _absorb(src: str, rows: list[dict]) -> None:
         for row in rows:
             eid = row.get("id")
             if eid in seen:
@@ -424,7 +413,19 @@ def retrieve_witnessed_episodic(
             tagged["source"] = src
             out.append(tagged)
             if len(out) >= limit:
-                return out
+                return
+
+    _absorb("bm25", search_events_bm25_witnessed(query, session_id, witness_name, limit=limit))
+    if len(out) < limit:
+        try:
+            _absorb(
+                "semantic",
+                search_events_semantic_witnessed(
+                    query, session_id, witness_name, limit=limit, config=config
+                ),
+            )
+        except Exception as exc:
+            logger.warning(f"Witnessed semantic retrieval skipped: {exc}")
     return out
 
 
@@ -641,8 +642,10 @@ def retrieve_memory_context(
     decay_rate: float = DEFAULT_MEMORY_DECAY_RATE,
 ) -> list[dict]:
     """
-    Hybrid retrieval: semantic (if available) + BM25 + graph relations.
-    Semantic results ranked first; BM25 fills remaining slots; graph appended last.
+    Hybrid retrieval: BM25 first, then semantic fill, then optional graph.
+
+    BM25 (FTS, no embed) packs first. Semantic (sqlite-vec) only runs when
+    BM25 has not filled ``total_limit``. Graph relations append last when enabled.
 
     Pass `include_graph=False` when the caller already injects an authoritative
     relations block (e.g. `[3] ACTIVE RELATIONS` in the narrator prompt) to
@@ -651,15 +654,7 @@ def retrieve_memory_context(
     results: list[dict] = []
     seen_ids: set = set()
 
-    # Semantic (sqlite-vec + Ollama)
-    semantic = search_events_semantic(query, session_id, limit=limit_per_source, config=config)
-    for r in semantic:
-        if r['id'] not in seen_ids:
-            r['source'] = 'semantic'
-            results.append(r)
-            seen_ids.add(r['id'])
-
-    # BM25
+    # BM25 first (cheap; no embed)
     bm25 = search_events_bm25(
         query,
         session_id,
@@ -673,8 +668,24 @@ def retrieve_memory_context(
             results.append(r)
             seen_ids.add(r['id'])
 
+    # Semantic only if BM25 underfilled total_limit
+    if len(results) < total_limit:
+        semantic = search_events_semantic(
+            query,
+            session_id,
+            limit=limit_per_source,
+            config=config,
+        )
+        for r in semantic:
+            if r['id'] not in seen_ids:
+                r['source'] = 'semantic'
+                results.append(r)
+                seen_ids.add(r['id'])
+            if len(results) >= total_limit:
+                break
+
     # Graph relations for active entities (recursive N-hop chains)
-    if include_graph and active_entity_names:
+    if include_graph and active_entity_names and len(results) < total_limit:
         for entity_name in active_entity_names[:2]:
             chains = query_relations_recursive(entity_name, limit_depth=3, max_rows=4)
             for r in chains:
@@ -695,8 +706,54 @@ def retrieve_memory_context(
                     'type': 'relation',
                 })
                 seen_ids.add(pseudo_id)
+                if len(results) >= total_limit:
+                    break
+            if len(results) >= total_limit:
+                break
 
     return results[:total_limit]
+
+
+def broaden_memory_query(plan: Dict[str, Any]) -> str:
+    """Pick a broader query for a single corrective re-retrieve.
+
+    Prefer ``recall_query`` when it differs from ``memory_query`` (drops history
+    tail noise). Else fall back to ``primary_query``. Empty string = no broaden.
+    """
+    if not isinstance(plan, dict):
+        return ""
+    memory_q = str(plan.get("memory_query") or "").strip()
+    recall_q = str(plan.get("recall_query") or "").strip()
+    primary_q = str(plan.get("primary_query") or "").strip()
+    if recall_q and recall_q != memory_q:
+        return recall_q
+    if primary_q and primary_q != memory_q:
+        return primary_q
+    return ""
+
+
+def filter_episodic_hits_for_prompt(hits: List[Dict[str, Any]]) -> Dict[int, Dict[str, Any]]:
+    """Keep injectable episodic rows (same filter as ``<memory_context>`` assembly)."""
+    by_turn: Dict[int, Dict[str, Any]] = {}
+    for r in hits or []:
+        if not isinstance(r, dict):
+            continue
+        if str(r.get("source") or "") == "graph":
+            continue
+        if str(r.get("type") or "").strip().lower() not in {"", "turn", "action"}:
+            continue
+        turn_no = int(r.get("turn_number") or 0)
+        if turn_no <= 0:
+            continue
+        content = str(r.get("content") or "").strip().replace("\n", " ")
+        if not content or content.endswith("(No narration block returned.)"):
+            continue
+        prev = by_turn.get(turn_no)
+        rid = int(r.get("id") or 0)
+        prev_id = int((prev or {}).get("id") or 0)
+        if prev is None or rid >= prev_id:
+            by_turn[turn_no] = {**r, "content": content}
+    return by_turn
 
 
 # ---------------------------------------------------------------------------

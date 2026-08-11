@@ -43,11 +43,14 @@ def build_scan_buffer(
     return "\n".join(p for p in parts if p).lower()
 
 
-def _key_pattern(key: str, whole_word: bool) -> re.Pattern[str]:
-    esc = re.escape(key.lower())
-    if whole_word:
-        return re.compile(rf"(?<!\w){esc}(?!\w)")
-    return re.compile(esc)
+def _key_hits(key: str, scan_buffer_lower: str, whole_word: bool) -> bool:
+    if not key:
+        return False
+    needle = key.lower()
+    if not whole_word:
+        return needle in scan_buffer_lower
+    esc = re.escape(needle)
+    return re.search(rf"(?<!\w){esc}(?!\w)", scan_buffer_lower) is not None
 
 
 def activate(
@@ -71,9 +74,7 @@ def activate(
             # No keys + not constant = unreachable; skip.
             continue
         for k in e.keys:
-            if not k:
-                continue
-            if _key_pattern(k, whole_word).search(scan_buffer_lower):
+            if _key_hits(k, scan_buffer_lower, whole_word):
                 keyword_hits.append(e)
                 break
     return constants, keyword_hits

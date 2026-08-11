@@ -619,7 +619,9 @@
       "passive",
       "analysis"
     ],
-    "used_by": []
+    "used_by": [
+      "camp"
+    ]
   },
   "saskatchewan-suplex": {
     "id": "saskatchewan-suplex",

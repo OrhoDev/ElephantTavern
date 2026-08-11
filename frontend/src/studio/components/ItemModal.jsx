@@ -398,11 +398,6 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
                                 allWorlds={allWorlds}
                                 className="et-modal-field"
                             />
-                            {isWorldContext ? (
-                                <StudioBanner variant="info" className="et-studio-context-hint">
-                                    World overrides — global library card unchanged.
-                                </StudioBanner>
-                            ) : null}
                         </div>
                     ) : null}
                     {error && <div className="et-studio-banner et-studio-banner--err">{error}</div>}
@@ -415,8 +410,7 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
                         architectBusy={architectBusy}
                         canRunArchitect={Boolean(seed.trim() || description.trim())}
                         placeholder="Paste item lore, gear notes, or a wiki excerpt…"
-                        hint="Paste a description of the item, run Architect, then review the fields below and save."
-                        blockedHint="Enter prose in the seed box or fill Description, then run Architect."
+                        blockedHint="Add prose or a Description first."
                     >
                         {architectBanner ? <StudioBanner variant="ok">{architectBanner}</StudioBanner> : null}
                         {architectErr ? <StudioBanner variant="err">{architectErr}</StudioBanner> : null}

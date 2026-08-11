@@ -151,8 +151,13 @@ def session_live() -> Dict[str, Any]:
         "analyst": analyst_info,
         "turn_diagnostics": {
             "memory_retrieval": turn_diagnostics.get("memory_retrieval"),
+            "recall": turn_diagnostics.get("recall"),
+            "retrieval": turn_diagnostics.get("retrieval"),
+            "waterfall": turn_diagnostics.get("waterfall"),
             "nce": turn_diagnostics.get("nce"),
             "nce_intent_prefetch": turn_diagnostics.get("nce_intent_prefetch"),
+            "referenced_entities": turn_diagnostics.get("referenced_entities"),
+            "prompt_blocks": turn_diagnostics.get("prompt_blocks"),
             "analyst_pipeline": analyst_pipeline,
             "agenda_tick": turn_diagnostics.get("agenda_tick"),
         },

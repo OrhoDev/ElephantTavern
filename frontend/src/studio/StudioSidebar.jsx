@@ -146,7 +146,7 @@ export default function StudioSidebar({
                 </button>
                 {section === 'characters' ? (
                     <>
-                        <div className="et-studio-sidebar-filters">
+                        <div className="et-studio-sidebar-filters" data-et-tour="studio-char-filters">
                             <StudioListSearch
                                 value={characterSearch}
                                 onChange={setCharacterSearch}
@@ -237,6 +237,7 @@ export default function StudioSidebar({
                     </>
                 ) : null}
 
+                <div className="et-studio-nav-libraries" data-et-tour="studio-nav-libraries">
                 <button
                     type="button"
                     className={`et-studio-nav-h ${section === 'techniques' ? 'active' : ''}`}
@@ -260,6 +261,7 @@ export default function StudioSidebar({
                 >
                     Tracks
                 </button>
+                </div>
             </nav>
         </aside>
     );

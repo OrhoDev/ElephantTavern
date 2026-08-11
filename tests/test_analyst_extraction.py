@@ -108,3 +108,34 @@ def test_rejects_template_placeholder_entities():
       ]
     }"""
     assert parse_analyst_extraction(raw) == []
+
+
+def test_entity_named_in_text_tolerates_articles_and_modifiers():
+    from engine.analyst import _entity_named_in_text
+
+    assert _entity_named_in_text("The Vault", "elara seals the heavy vault door")
+    assert _entity_named_in_text("Vault", "she stepped into the vault.")
+    assert not _entity_named_in_text("The Vault", "she stepped into the vaulted hall.")
+    assert not _entity_named_in_text("The Vault", "nothing relevant here")
+    # Too short to match safely.
+    assert not _entity_named_in_text("An Ox", "the box sat there")
+
+
+def test_blocklisted_name_kept_when_it_is_a_real_entity():
+    """A character genuinely named "Player" must not be filtered as boilerplate."""
+    raw = """{
+      "changes": [
+        {
+          "type": "attribute",
+          "entity": "Player",
+          "attribute": "inventory.iron_key",
+          "old_value": false,
+          "new_value": true,
+          "confidence": 0.95
+        }
+      ]
+    }"""
+    assert parse_analyst_extraction(raw) == []
+    parsed = parse_analyst_extraction(raw, known_entities=["Player"])
+    assert len(parsed) == 1
+    assert parsed[0]["attribute"] == "inventory.iron_key"

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 
 def names_match_fuzzy(a: str, b: str) -> bool:
@@ -73,16 +73,24 @@ _WITNESS_EXEMPT_TYPES = frozenset({
 def filter_extractions_by_witnesses(
     extractions: List[Dict[str, Any]],
     witnesses: Optional[List[str]],
+    exempt_entities: Optional[Iterable[str]] = None,
 ) -> List[Dict[str, Any]]:
     """
     Drop or flag extractions that would update off-screen characters' state.
     Relations may reference off-screen objects when the subject is a witness.
+
+    Witness gating is about people who were not present. `exempt_entities` are
+    non-character targets (places, objects) that have no notion of witnessing a
+    scene, so they are never blocked on that basis.
     """
     witness_names = normalize_witness_names(witnesses)
     if not witness_names:
         return list(extractions or [])
 
     wset = _witness_set(witness_names)
+    exempt = {
+        str(n).strip().lower() for n in (exempt_entities or []) if str(n or "").strip()
+    }
     out: List[Dict[str, Any]] = []
 
     for ext in extractions or []:
@@ -96,7 +104,7 @@ def filter_extractions_by_witnesses(
         blocked = False
         if ext_type in {"attribute", "vitals_delta"}:
             entity = str(ext.get("entity") or "").strip()
-            if entity and not _entity_in_witnesses(entity, wset):
+            if entity and entity.lower() not in exempt and not _entity_in_witnesses(entity, wset):
                 blocked = True
         elif ext_type == "relation":
             subject = str(ext.get("subject") or "").strip()

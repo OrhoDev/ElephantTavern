@@ -194,7 +194,14 @@ function Studio({
             setWorldPick(null);
             setDefaultType('persona');
             setCharacterScope('personas');
-        } else if (t.type === 'section' && (t.section === 'characters' || t.section === 'worlds')) {
+        } else if (
+            t.type === 'section'
+            && (t.section === 'characters'
+                || t.section === 'worlds'
+                || t.section === 'techniques'
+                || t.section === 'items'
+                || t.section === 'tracks')
+        ) {
             setSection(t.section);
             setSelectedKey(null);
             setWorldPick(null);
@@ -467,9 +474,6 @@ function Studio({
     let main = (
         <div className="et-studio-empty">
             <p>Select a character or world to edit.</p>
-            <p className="et-hint" style={{ marginTop: '0.5rem' }}>
-                Press ? in the top-right for the Studio guide.
-            </p>
         </div>
     );
 

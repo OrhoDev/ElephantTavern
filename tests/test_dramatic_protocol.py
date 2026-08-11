@@ -43,7 +43,9 @@ def test_social_tier_injects_only_social_protocol():
     assert "KINETIC_RESOLUTION" not in prompt
     assert "DRAMATIC_KINETIC" not in prompt
     assert "Contrastive Style" in prompt
-    assert "<example_output>" not in prompt
+    # Social turns get a dialogue-driven example, never the kinetic combat one.
+    assert "<example_output>" in prompt
+    assert "Nanami" not in prompt
 
 
 def test_kinetic_protocols_include_library_example():

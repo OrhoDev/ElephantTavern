@@ -124,6 +124,28 @@ def test_knowledge_and_inventory_are_session_scoped(tmp_path, monkeypatch):
     assert old_attrs[kim].get("status.mood") == "irritable"
 
 
+def test_architect_baseline_survives_into_a_fresh_session(tmp_path, monkeypatch):
+    """World starting state is authored truth; only untagged dynamic writes are purged."""
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ensure_schema()
+
+    kim = create_entity("Kim Pine", "character")
+    set_attribute(kim, "inventory.drumsticks", 2, "int", source="architect")
+    set_attribute(kim, "status.mood", "wary", "text", source="architect")
+    # An analyst write that never got tagged with a session must not become a
+    # world default visible to every playthrough.
+    set_attribute(kim, "knowledge.julie_secret", "Julie hates coffee", "text", source="analyst")
+
+    ctx = _ctx("fresh_session", "Apartment")
+    sid = ensure_memory_event_id(ctx)
+    attrs = resolve_entity_attributes_bulk([kim], session_event_id=sid, max_turn=0)
+
+    assert attrs[kim].get("inventory.drumsticks") == 2
+    assert attrs[kim].get("status.mood") == "wary"
+    assert "knowledge.julie_secret" not in attrs[kim]
+
+
 def test_relations_are_session_scoped(tmp_path, monkeypatch):
     from engine.memory_store import bulk_set_relations, get_active_relations
 

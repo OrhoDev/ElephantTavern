@@ -106,7 +106,7 @@ def test_lane_r_appends_off_scene_location():
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(
             "engine.referenced_entities.build_roster_location_map",
-            lambda _state: roster_locs,
+            lambda _state, _context=None: roster_locs,
         )
         block, debug = build_referenced_entities_block(context, "Jack dials Kim on his phone.")
     assert "Kim Pine" in block

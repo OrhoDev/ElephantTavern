@@ -111,6 +111,25 @@ def test_filter_extractions_blocks_off_witness_attribute():
     assert out[0].get("committed") is False
 
 
+def test_filter_extractions_allows_state_on_scene_objects():
+    """Places and objects cannot 'witness' a scene, so they must not be gated on it."""
+    extractions = [
+        {
+            "type": "attribute",
+            "entity": "The Vault",
+            "attribute": "status.condition",
+            "new_value": "sealed",
+        },
+    ]
+    blocked = filter_extractions_by_witnesses(extractions, ["Kim Pine"])
+    assert blocked[0].get("flag") == "witness_blocked"
+
+    allowed = filter_extractions_by_witnesses(
+        extractions, ["Kim Pine"], exempt_entities=["The Vault"]
+    )
+    assert allowed[0].get("flag") != "witness_blocked"
+
+
 def test_filter_extractions_allows_relation_from_witness():
     extractions = [
         {

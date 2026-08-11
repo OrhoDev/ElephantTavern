@@ -224,7 +224,7 @@ If referee returns `INVALID_RULE`, pipeline sets `rule_violation` and returns a 
 | `analyst` | Classifier + extractor + validators (all use this route) | Ollama llama3.1:8b |
 | `architect` | Card/text import | Anthropic Haiku |
 | `classifier` | **Config/UI only** - not called by router in play | Ollama llama3.2:3b |
-| `summarizer` | **Config/UI only** | Anthropic Haiku |
+| `summarizer` | **Config/UI only** — not the primary memory path. If wired later, it should only supplement long sessions (rolling chronicle), never replace NCE / hybrid episodic / graph retrieval. | Anthropic Haiku |
 | `embedder` | `engine.embedding` - Ollama / OpenAI / Gemini / auto | Default auto: API keys → Ollama |
 
 ### Fallback chain
@@ -507,7 +507,7 @@ Does this action violate...
 <user_action>
 ```
 
-**NCE here:** `_build_referee_world_context()` → `NceEngine.build_referee_world_context()` (~800 char budget). This is the **only production NCE injection path today**.
+**NCE here:** `_build_referee_world_context()` → `NceEngine.build_referee_world_context()` (~800 char budget). Built only when the referee LLM actually runs; skipped when referee is gated off (continuation, `skip_validation_llm`, social DPR, no rules, etc.).
 
 **Verdicts:** `VALID`, `INVALID_RULE`, `INVALID_MECHANIC` → parsed by `parse_referee_verdict`.
 
@@ -515,7 +515,7 @@ Does this action violate...
 
 ## 12. NCE - Narrative Context Engine (Lane A)
 
-ST-style lorebook retrieval: BM25 + keyword activation + 1-hop graph + salience decay.
+ST-style lorebook retrieval: BM25 + keyword activation + multi-hop graph + salience decay.
 
 ### Modules (`engine/nce/`)
 
@@ -562,11 +562,11 @@ FTS index is **rebuilt in RAM** on load (not persisted).
 1. **Scan buffer** - last N history lines + scene + extras (user input, NPC decisions)
 2. **Activate** - constants + keyword-matched entries; inclusion groups resolve by `insertion_order`
 3. **BM25** direct hits on gated entries
-4. **Graph expand** - 1-hop (`max_graph_depth`)
-5. **Chunk pick** - up to `max_chunks_per_entry` per entry
+4. **Graph expand** - breadth-first to `max_graph_depth` hops. Each hop multiplies the edge weight (set at compile time from how many of the target's names the source mentions) and attenuates by `graph_hop_decay`, so a two-hop association scores below a one-hop one. Traversal stops when a path can no longer clear `min_salience` or once `max_graph_nodes` entries are collected. `max_graph_depth: 0` disables expansion; per-entry factors are reported in debug as `graph_factors`.
+5. **Chunk pick** - up to `max_chunks_per_entry` per entry (batched FTS `MATCH` + `entry_id IN (...)`; BM25 scores fold into salience via `direct_base + 0.2 * norm`)
 6. **Salience merge** - decay prior `nce_active` chunks (`decay_rate`, `min_salience`)
 7. **Budget pack** by salience
-8. **Gravity tiers:**
+8. **Gravity tiers** (thresholds scale with `direct_base_score`):
    - salience > 0.8 → **Immediate**
    - salience ≥ 0.4 → **Context**
    - else → **Background**
@@ -579,7 +579,9 @@ FTS index is **rebuilt in RAM** on load (not persisted).
 
 ### Config (`worlds/<id>/config.json` → `nce`)
 
-`enabled`, `scan_depth`, `max_token_budget`, `decay_rate`, `min_salience`, `max_graph_depth`, `max_chunks_per_entry`, `match_whole_words`, score weights.
+`enabled`, `scan_depth`, `max_token_budget`, `decay_rate`, `min_salience`, `max_graph_depth`, `max_graph_nodes`, `graph_hop_decay`, `max_chunks_per_entry`, `match_whole_words`, score weights. The Studio config endpoint accepts every `NceConfig` field.
+
+**Units:** the waterfall allocates lane budgets in *characters*; NCE packs by *estimated tokens* (`len // 4`). `prompt_budget.chars_to_tokens` converts at the boundary — passing the char budget straight through would let NCE pack roughly four times its share.
 
 ### Where NCE lands today
 
@@ -742,17 +744,23 @@ Also written by **analyst** (`log_event` type `analyst_extraction`, milestones).
 
 | Layer | Function |
 |-------|----------|
-| Semantic | `search_events_semantic()` - cosine on `event_vec` |
-| BM25 | `search_events_bm25()` - `events_fts` |
-| Graph | `query_relations_recursive()` for up to 2 active entity names (depth ≤ 3) |
+| BM25 (first) | `search_events_bm25()` - `events_fts` |
+| Semantic (fill) | `search_events_semantic()` - cosine on `event_vec`; only if BM25 underfills `total_limit` |
+| Graph | `query_relations_recursive()` for up to 2 active entity names (depth ≤ 3); narrator path uses `include_graph=False` |
 
-**NPC intent (actors — epistemic isolation):** `build_decision_prompt()` calls `retrieve_witnessed_episodic()` per NPC using `search_events_bm25_witnessed()` + `search_events_semantic_witnessed()` (same witness filter).
+**Order in `build_prompt`:** episodic retrieve (+ optional broaden) runs **before** narrator NCE / technique RAG. Unused memory char budget is donated into `waterfall.nce_budget` via `reallocate_unused(..., favor="nce")`.
+
+**Session recall gate:** `search_session_turns` runs only when injectable episodic hits are fewer than **2** (and `recall_top_k > 0`); otherwise recall is skipped with debug `reason: episodic_sufficient`.
+
+**NPC intent (actors — epistemic isolation):** `build_decision_prompt()` calls `retrieve_witnessed_episodic()` per NPC using BM25-first then semantic fill (same witness filter).
 
 **Analyst gating:** `execute_analyst_pipeline()` passes `<active_witnesses>` to the extractor and `filter_extractions_by_witnesses()` at commit time so off-screen characters cannot receive attribute/knowledge updates from scenes they did not attend.
 
 **Query in `build_prompt`:** `user_input` only (not scene + NPC decisions).
 
-**Caps:** `memory_top_k`, `memory_context_max_tokens` (debug; block is char-based).
+**Caps:** `memory_top_k` (hits) and `memory_context_max_chars` (block size; set from the waterfall memory budget).
+
+**Corrective broaden (Phase 2):** when `token_economy.memory_broaden_once` is set (default on `moderate` / `aggressive`) and the first episodic pass yields nothing injectable, `build_prompt` re-queries once with a broadened plan (`recall_query` → else `primary_query`). Diagnostics: `memory_retrieval.broadened`, `query_preview_before` / `_after`.
 
 ### Prompt landing
 
@@ -863,7 +871,8 @@ Studio **Library Rules** UI writes these scopes.
 
 1. **Extractor** (`run_extractor`) — single LLM call; returns `changes[]` or `[]` (no separate classifier).  
 2. **Bulk validator** (`run_bulk_validator`) — one LLM call for all items needing validation (high-confidence / DM firewall items skip).  
-3. **Commit** — `apply_vitals_delta`, `bulk_set_attributes`, `bulk_set_relations`, `log_event`
+3. **Validate retry (Phase 2, opt-in)** — when `token_economy.analyst_validate_retry` is explicitly set and any targeted item is `contradiction`, re-extract once with feedback and validate once more. Cap: 1 retry. **Off by default** (extra LLM); prefer code-side gates. Diagnostics: `analyst_pipeline.validate_retry`.  
+4. **Commit** — `apply_vitals_delta`, `bulk_set_attributes`, `bulk_set_relations`, `log_event`
 
 ### Confidence tiers (`get_confidence_tier`)
 

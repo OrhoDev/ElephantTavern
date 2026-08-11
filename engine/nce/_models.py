@@ -60,7 +60,9 @@ class NceConfig:
     max_token_budget: int = 2800
     decay_rate: float = 0.65
     min_salience: float = 0.1
-    max_graph_depth: int = 1
+    max_graph_depth: int = 1  # 0 disables graph expansion; N follows up to N hops
+    max_graph_nodes: int = 24  # breadth cap so a dense lorebook cannot flood the budget
+    graph_hop_decay: float = 0.5  # score multiplier applied per hop beyond the first
     max_chunks_per_entry: int = 3
     match_whole_words: bool = False
     direct_base_score: float = 1.0

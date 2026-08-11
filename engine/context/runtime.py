@@ -79,7 +79,6 @@ TOKEN_ECONOMY_PRESETS = {
     "moderate": {
         "compact_narration_system": True,
         "max_history_turns": 5,
-        "memory_context_max_tokens": 300,
         "memory_top_k": 5,
         "rag_top_k": 3,
         "rag_max_chars": 1200,
@@ -91,6 +90,7 @@ TOKEN_ECONOMY_PRESETS = {
         "max_state_chars": 2000,
         "narration_max_tokens": 768,
         "decision_max_tokens": 512,
+        "memory_broaden_once": True,
     },
     "aggressive": {
         "skip_validation_llm": True,
@@ -107,6 +107,7 @@ TOKEN_ECONOMY_PRESETS = {
         "item_text_max_chars": 280,
         "narration_max_tokens": 640,
         "decision_max_tokens": 384,
+        "memory_broaden_once": True,
     },
 }
 
@@ -261,8 +262,11 @@ def _compile_system_prompt(tier: str, user_char: str, protocol_key: str) -> str:
     pov_block = (lib.get("pov_alignment") or {}).get("content", "").strip()
     if pov_block:
         parts.insert(1, pov_block)
-    example_block = (lib.get("example") or {}).get("content", "").strip()
-    if protocol_key in ("combat", "dramatic", "social") and example_block:
+    # Style demo must match the active protocol - a kinetic example on a social
+    # turn both wastes budget and pulls the narrator toward action prose.
+    example_key = "example_social" if protocol_key == "social" else "example"
+    example_block = (lib.get(example_key) or {}).get("content", "").strip()
+    if example_block:
         parts.append(example_block)
     parts.append(_output_contract_narration())
     return "\n".join(parts)
@@ -1404,6 +1408,19 @@ def build_decision_prompt(context, user_input):
 
     history_block = _build_decision_history_block(context, user_cn)
 
+    ooc_note = str(context.get("_player_ooc") or "").strip()
+    player_directive_block = ""
+    if ooc_note:
+        from engine.user_input_segments import _escape_xml_text as _esc_ooc
+
+        player_directive_block = (
+            "<player_directive>\n"
+            "PRIORITY: Obey this out-of-character instruction when planning NPC beats. "
+            "It is not in-world dialogue.\n"
+            f"{_esc_ooc(ooc_note)}\n"
+            "</player_directive>\n\n"
+        )
+
     return f"""<scene>
 {context["scene"]}
 </scene>
@@ -1413,7 +1430,7 @@ def build_decision_prompt(context, user_input):
 {format_user_action_for_prompt(user_cn, user_input)}
 </user_action>
 
-<social_map>
+{player_directive_block}<social_map>
 {social_map}
 </social_map>
 
@@ -1432,6 +1449,7 @@ def build_decision_prompt(context, user_input):
 - PROGRESSION: Do not repeat 'approaching' or 'closing in' for multiple turns. If an NPC was 'closing in' last turn, they MUST land their strike or perform their technique this turn.
 - BEAT (required): One plain-language note for the narrator — what this NPC should communicate and why given the situation (tone, subtext, stakes). No quoted lines, no dialogue field.
 - ANTI-LOOP: Read <recent_history> when present. Do not repeat the same physical action or rhetorical beat from a prior turn.
+- If <player_directive> is present, obey it when assigning who acts / speaks this turn.
 - Output ONLY raw JSON matching this structure:
 {json_template}
 """
@@ -1762,12 +1780,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
                 if existing_rag is None or int(existing_rag) > wf_rag:
                     te["rag_max_chars"] = wf_rag
             if waterfall.memory_budget > 0:
-                wf_mem = int(waterfall.memory_budget)
-                te["memory_context_max_chars"] = wf_mem
-                wf_tok = max(1, wf_mem // 4)
-                existing_tok = te.get("memory_context_max_tokens")
-                if existing_tok is None or int(existing_tok) > wf_tok:
-                    te["memory_context_max_tokens"] = wf_tok
+                te["memory_context_max_chars"] = int(waterfall.memory_budget)
             context["token_economy"] = te
         except Exception as ex:
             waterfall = None
@@ -1827,7 +1840,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
 
     mechanics_block = ""
 
-    # --- Retrieval (RAG + NCE + dialogue bank) ---
+    # --- Episodic memory first (donate unused budget to NCE via reallocate) ---
     world_text = ""
     retrieval_query = retrieval_plan["primary_query"]
     user_char = get_active_character(context, context.get("user_character", ""))
@@ -1857,9 +1870,182 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     if _existing_dlg_cap is None or int(_existing_dlg_cap) > _wf_dlg_cap:
         _dialogue_economy["dialogue_bank_max_chars"] = _wf_dlg_cap
 
+    _mem_session = (context.get("memory_session_id") or "").strip()
+    _mem_k = te.get("memory_top_k")
+    _mem_k_i = int(_mem_k) if _mem_k is not None else 5
+
+    _mem_hits: list = []
+    _mem_broaden_dbg: dict = {}
+    _injectable: dict = {}
+    if not bool(context.get("memory_isolated")):
+        from engine.memory_retrieval import (
+            broaden_memory_query,
+            filter_episodic_hits_for_prompt,
+            retrieve_memory_context,
+        )
+        from engine.memory_store import resolve_memory_event_id
+
+        _mem_sid_int = resolve_memory_event_id(context)
+        _active_names = [c.get("name") for c in active_sorted if c.get("name")] or None
+        _mem_query = retrieval_plan["memory_query"]
+
+        _mem_hits = retrieve_memory_context(
+            query=_mem_query,
+            session_id=_mem_sid_int,
+            active_entity_names=_active_names,
+            limit_per_source=_mem_k_i,
+            total_limit=max(_mem_k_i, 5),
+            include_graph=False,
+            config=getattr(state, "config", None),
+        )
+
+        _injectable = filter_episodic_hits_for_prompt(_mem_hits)
+        if te.get("memory_broaden_once") and not _injectable:
+            _broad_q = broaden_memory_query(retrieval_plan)
+            if _broad_q and _broad_q != str(_mem_query or "").strip():
+                _hit_count_before = len(_mem_hits)
+                _second = retrieve_memory_context(
+                    query=_broad_q,
+                    session_id=_mem_sid_int,
+                    active_entity_names=_active_names,
+                    limit_per_source=_mem_k_i,
+                    total_limit=max(_mem_k_i, 5),
+                    include_graph=False,
+                    config=getattr(state, "config", None),
+                )
+                _second_injectable = filter_episodic_hits_for_prompt(_second)
+                _mem_broaden_dbg = {
+                    "broadened": True,
+                    "broaden_reason": "empty_after_filter",
+                    "query_preview_before": str(_mem_query or "")[:160],
+                    "query_preview_after": str(_broad_q or "")[:160],
+                    "hit_count_before": _hit_count_before,
+                }
+                if _second_injectable:
+                    _mem_hits = _second
+                    _injectable = _second_injectable
+
+    if _injectable:
+        _epi_lines = [
+            f"- Turn {turn_no}: {_injectable[turn_no]['content'][:220]}"
+            for turn_no in sorted(_injectable.keys())
+        ]
+        memory_block = "<memory_context>\n[EPISODIC]\n" + "\n".join(_epi_lines) + "\n</memory_context>\n"
+    else:
+        memory_block = ""
+
+    _mem_char_cap = te.get("memory_context_max_chars")
+    if _mem_char_cap is not None and (memory_block or "").strip():
+        memory_block = _clamp_plain_text(memory_block, int(_mem_char_cap))
+
+    mech_proc_extra = ""
+    mem_dbg = {
+        "mode": "hybrid",
+        "session_id": _mem_session,
+        "query_preview": str(
+            (_mem_broaden_dbg.get("query_preview_after") if _mem_broaden_dbg.get("broadened") else None)
+            or retrieval_plan.get("memory_query")
+            or ""
+        )[:160],
+        "hit_count": len(_mem_hits),
+        "bm25_hits": len(_mem_hits),  # legacy key kept for older diagnostics consumers
+        "hits": [
+            {
+                "id": r.get("id"),
+                "turn_number": r.get("turn_number"),
+                "type": r.get("type"),
+                "source": r.get("source"),
+                "snippet": str(r.get("content") or "").strip().replace("\n", " ")[:180],
+            }
+            for r in _mem_hits[:12]
+            if str(r.get("content") or "").strip()
+        ],
+    }
+    if _mem_broaden_dbg:
+        mem_dbg.update(_mem_broaden_dbg)
+    context["_last_memory_retrieval_debug"] = mem_dbg
+    if (mech_proc_extra or "").strip():
+        mechanics_block = (mechanics_block or "").rstrip() + "\n\n" + mech_proc_extra.strip()
+
+    # Donate unused memory budget into NCE before packing lore.
+    if waterfall is not None:
+        try:
+            from engine.prompt_budget import reallocate_unused
+
+            reallocate_unused(
+                waterfall,
+                nce_used=0,
+                memory_used=len(memory_block or ""),
+                favor="nce",
+            )
+            if waterfall.memory_budget > 0:
+                te["memory_context_max_chars"] = int(waterfall.memory_budget)
+            context["token_economy"] = te
+            context["_last_waterfall_debug"] = waterfall.to_debug()
+        except Exception as ex:
+            context["_waterfall_realloc_error"] = str(ex)
+
+    recall_block = ""
+    recall_limit = int(te.get("recall_top_k") or 3)
+    # Gate session recall: only fill gaps when injectable episodic is thin.
+    if _mem_session and recall_limit > 0 and len(_injectable) < 2:
+        recall_hits = search_session_turns(
+            _mem_session, retrieval_plan["recall_query"], limit=recall_limit
+        )
+        context["_last_recall_debug"] = {
+            "session_id": _mem_session,
+            "query_preview": str(retrieval_plan.get("recall_query") or "")[:160],
+            "hit_count": len(recall_hits),
+            "hits": len(recall_hits),  # legacy count key
+            "limit": recall_limit,
+            "selected": [
+                {
+                    "turn_number": int(r.get("turn_no") or 0),
+                    "snippet": str(r.get("snippet") or "").replace("\n", " ").strip()[:180],
+                }
+                for r in recall_hits
+                if str(r.get("snippet") or "").strip()
+            ],
+        }
+        if recall_hits:
+            recall_lines = []
+            for r in recall_hits:
+                turn_no = int(r.get("turn_no") or 0)
+                snippet = str(r.get("snippet") or "").replace("\n", " ").strip()
+                if snippet:
+                    recall_lines.append(f"- Turn {turn_no}: {snippet[:260]}")
+            if recall_lines:
+                recall_block = (
+                    "<recall_context>\n[SESSION_RECALL]\n"
+                    + "\n".join(recall_lines)
+                    + "\n</recall_context>\n"
+                )
+    else:
+        context["_last_recall_debug"] = {
+            "session_id": _mem_session,
+            "query_preview": str(retrieval_plan.get("recall_query") or "")[:160],
+            "hit_count": 0,
+            "hits": 0,
+            "limit": recall_limit,
+            "selected": [],
+            "skipped": True,
+            "reason": (
+                "no_session"
+                if not _mem_session
+                else ("recall_disabled" if recall_limit <= 0 else "episodic_sufficient")
+            ),
+        }
+
+    _pb_tick("memory_ms")
+
+    # --- Retrieval (RAG + NCE + dialogue bank) ---
     rag_k = te.get("rag_top_k")
     rag_mc = te.get("rag_max_chars")
     nce_budget_chars = int(waterfall.nce_budget) if waterfall and waterfall.nce_budget > 0 else None
+    # NCE packs by estimated tokens, the waterfall allocates characters.
+    from engine.prompt_budget import chars_to_tokens
+
+    nce_budget_tokens = chars_to_tokens(nce_budget_chars)
     if hasattr(state, "run_retrieval_bundle"):
         try:
             retrieval_bundle = state.run_retrieval_bundle(
@@ -1875,7 +2061,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
                 scene=context.get("scene") or "",
                 extras=retrieval_plan["nce_extras"],
                 active_state=context.get("nce_active") or [],
-                nce_budget_chars=nce_budget_chars,
+                nce_budget_tokens=nce_budget_tokens,
                 forced_entry_ids=forced_nce_ids or None,
                 muted_entry_ids=muted_nce_ids or None,
             )
@@ -1889,31 +2075,49 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             }
             context["_last_nce_debug"] = {"path": "nce", "error": str(ex)}
     else:
+        # Legacy / partial state managers: every lane is optional here, so a
+        # missing method degrades that lane instead of killing the turn.
+        def _lane(method_name: str, default, **kwargs):
+            fn = getattr(state, method_name, None)
+            if not callable(fn):
+                return default
+            try:
+                return fn(**kwargs)
+            except Exception as ex:
+                context.setdefault("_retrieval_lane_errors", {})[method_name] = str(ex)
+                return default
+
         retrieval_bundle = {
-            "retrieved": state.retrieve_knowledge(
-                retrieval_query,
-                allowed_for_user,
+            "retrieved": _lane(
+                "retrieve_knowledge",
+                [],
+                query_text=retrieval_query,
+                allowed_techniques=allowed_for_user,
                 top_k=int(rag_k) if rag_k is not None else None,
                 max_chars=int(rag_mc) if rag_mc is not None else None,
             ),
-            "retrieval_debug": state.get_retrieval_debug() if hasattr(state, "get_retrieval_debug") else {},
-            "nce_result": state.run_lore_context(
+            "retrieval_debug": _lane("get_retrieval_debug", {}),
+            "nce_result": _lane(
+                "run_lore_context",
+                None,
                 history=context.get("history") or [],
                 scene=context.get("scene") or "",
                 extras=retrieval_plan["nce_extras"],
                 active_state=context.get("nce_active") or [],
-                max_token_budget=nce_budget_chars,
+                max_token_budget=nce_budget_tokens,
                 forced_entry_ids=forced_nce_ids or None,
                 muted_entry_ids=muted_nce_ids or None,
             ),
-            "exchanges": state.select_dialogue_exchanges(
+            "exchanges": _lane(
+                "select_dialogue_exchanges",
+                [],
                 active_ids=active_npc_ids,
                 state=inferred_state,
                 tier=selected_tier,
                 query_text=retrieval_query,
                 economy=_dialogue_economy,
             ),
-            "dialogue_debug": state.get_dialogue_bank_debug() if hasattr(state, "get_dialogue_bank_debug") else {},
+            "dialogue_debug": _lane("get_dialogue_bank_debug", {}),
         }
 
     retrieved = retrieval_bundle.get("retrieved") or []
@@ -1980,6 +2184,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     if _nce_result is not None:
         _nce_debug = dict(getattr(_nce_result, "debug", {}) or {})
         _nce_debug["budget_chars"] = nce_budget_chars
+        _nce_debug["budget_tokens"] = nce_budget_tokens
         context["_last_nce_debug"] = _nce_debug
         if getattr(_nce_result, "world_block", "").strip():
             world_text = _nce_result.world_block.strip()
@@ -1996,90 +2201,6 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     if wrmc_i is not None and (world_text or "").strip():
         world_text = _clamp_plain_text(world_text, wrmc_i)
 
-    _mem_session = (context.get("memory_session_id") or "").strip()
-    _mem_tok = te.get("memory_context_max_tokens")
-    _mem_tok_i = int(_mem_tok) if _mem_tok is not None else 300
-    _mem_k = te.get("memory_top_k")
-    _mem_k_i = int(_mem_k) if _mem_k is not None else 5
-
-    _mem_hits: list = []
-    if not bool(context.get("memory_isolated")):
-        from engine.memory_retrieval import retrieve_memory_context
-        from engine.memory_store import resolve_memory_event_id
-
-        _mem_sid_int = resolve_memory_event_id(context)
-        _active_names = [c.get("name") for c in active_sorted if c.get("name")] or None
-
-        _mem_hits = retrieve_memory_context(
-            query=retrieval_plan["memory_query"],
-            session_id=_mem_sid_int,
-            active_entity_names=_active_names,
-            limit_per_source=_mem_k_i,
-            total_limit=max(_mem_k_i, 5),
-            include_graph=False,
-            config=getattr(state, "config", None),
-        )
-
-    if _mem_hits:
-        _by_turn: dict[int, dict] = {}
-        for r in _mem_hits:
-            if str(r.get("source") or "") == "graph":
-                continue
-            if str(r.get("type") or "").strip().lower() not in {"", "turn", "action"}:
-                continue
-            turn_no = int(r.get("turn_number") or 0)
-            if turn_no <= 0:
-                continue
-            content = str(r.get("content") or "").strip().replace("\n", " ")
-            if not content or content.endswith("(No narration block returned.)"):
-                continue
-            prev = _by_turn.get(turn_no)
-            rid = int(r.get("id") or 0)
-            prev_id = int((prev or {}).get("id") or 0)
-            if prev is None or rid >= prev_id:
-                _by_turn[turn_no] = {**r, "content": content}
-        _epi_lines = [
-            f"- Turn {turn_no}: {_by_turn[turn_no]['content'][:220]}"
-            for turn_no in sorted(_by_turn.keys())
-        ]
-        memory_block = "<memory_context>\n[EPISODIC]\n" + "\n".join(_epi_lines) + "\n</memory_context>\n"
-    else:
-        memory_block = ""
-
-    _mem_char_cap = te.get("memory_context_max_chars")
-    if _mem_char_cap is not None and (memory_block or "").strip():
-        memory_block = _clamp_plain_text(memory_block, int(_mem_char_cap))
-
-    mech_proc_extra = ""
-    mem_dbg = {"mode": "bm25", "session_id": _mem_session, "bm25_hits": len(_mem_hits)}
-    context["_last_memory_retrieval_debug"] = mem_dbg
-    if (mech_proc_extra or "").strip():
-        mechanics_block = (mechanics_block or "").rstrip() + "\n\n" + mech_proc_extra.strip()
-
-    recall_block = ""
-    recall_limit = int(te.get("recall_top_k") or 3)
-    recall_hits = (
-        search_session_turns(_mem_session, retrieval_plan["recall_query"], limit=recall_limit)
-        if _mem_session and recall_limit > 0
-        else []
-    )
-    context["_last_recall_debug"] = {
-        "session_id": _mem_session,
-        "query": retrieval_plan["recall_query"],
-        "hits": len(recall_hits),
-        "limit": recall_limit,
-    }
-    if recall_hits:
-        recall_lines = []
-        for r in recall_hits:
-            turn_no = int(r.get("turn_no") or 0)
-            snippet = str(r.get("snippet") or "").replace("\n", " ").strip()
-            if snippet:
-                recall_lines.append(f"- Turn {turn_no}: {snippet[:260]}")
-        if recall_lines:
-            recall_block = "<recall_context>\n[SESSION_RECALL]\n" + "\n".join(recall_lines) + "\n</recall_context>\n"
-
-    _pb_tick("memory_ms")
     # --- Tier 2: ensemble dialogue examples (chemistry bank) -----------------
     context["_last_dialogue_bank_debug"] = dialogue_debug
 
@@ -2278,6 +2399,25 @@ user_character={user_cn}
         else format_user_action_for_prompt(user_cn, user_input)
     )
 
+    ooc_note = str(context.get("_player_ooc") or "").strip()
+    player_directive_block = ""
+    player_directive_rule = ""
+    if ooc_note:
+        from engine.user_input_segments import _escape_xml_text as _esc_ooc
+
+        player_directive_block = (
+            "<player_directive>\n"
+            "PRIORITY: Obey this out-of-character instruction from the player. "
+            "It is not spoken in-world and must not appear as character dialogue. "
+            "Apply it when resolving this turn.\n"
+            f"{_esc_ooc(ooc_note)}\n"
+            "</player_directive>\n"
+        )
+        player_directive_rule = (
+            "0a. PLAYER_DIRECTIVE: Follow <player_directive> absolutely for this turn "
+            "(stronger than NPC initiative or habitual scene habits).\n"
+        )
+
     deterministic_state = _build_deterministic_state_block(context)
     active_relations = _build_active_relations_block(context)
 
@@ -2345,14 +2485,14 @@ rp_style={rp_style}
 <user_action>
 {user_action_block}
 </user_action>
-
+{player_directive_block}
 {voice_reference_block}{resolved_block}{ensemble_block}
 
 {solo_scene_block}[DIRECTIVE: RESOLVE STATE]
 ALLOWED TO ACT/SPEAK: {npc_string}
 FORBIDDEN TO ACT/SPEAK: {user_cn}
 
-{critical_directive}{opening_guidance_rule}{regen_directive}{continuation_directive}{pacing_directive}{npc_dialogue_rule}{prose_variety_rule}{intent_follow_rule if (npc_decisions and not solo_scene) else ''}
+{player_directive_rule}{critical_directive}{opening_guidance_rule}{regen_directive}{continuation_directive}{pacing_directive}{npc_dialogue_rule}{prose_variety_rule}{intent_follow_rule if (npc_decisions and not solo_scene) else ''}
 3. **Gear lock:** Use only props listed in each NPC's **Inventory** and **Appearance** (and innate techniques). Do not invent carried items; do not copy mistaken props from <history> if they contradict Inventory or Appearance.
 4. Follow <style_constraints> — physical evidence over abstract clichés (LAW_5 prose rules apply).
 5. Style intent: {style_hint}

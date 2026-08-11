@@ -123,6 +123,9 @@ class FtsIndex:
         """
         For each entry_id pull top `per_entry_limit` chunks. Returns
         [(chunk_id, entry_id, positive_bm25_score)].
+
+        Single batched FTS MATCH + ``entry_id IN (...)``, then per-entry
+        top-k kept in Python (avoids N round-trips).
         """
         if not entry_ids:
             return []
@@ -130,25 +133,40 @@ class FtsIndex:
         if not sanitized:
             return []
 
-        out: List[Tuple[str, str, float]] = []
+        # Preserve call order for stable fallbacks; de-dupe for SQL IN.
+        unique_ids: List[str] = []
+        seen: set[str] = set()
+        for eid in entry_ids:
+            if eid in seen:
+                continue
+            seen.add(eid)
+            unique_ids.append(eid)
+
+        per_entry_limit = max(1, int(per_entry_limit))
+        placeholders = ",".join("?" for _ in unique_ids)
         try:
             with self._lock:
-                for eid in entry_ids:
-                    rows = self.conn.execute(
-                        """
-                        SELECT chunk_id, entry_id, bm25(chunks_fts) AS rank
-                        FROM chunks_fts
-                        WHERE chunks_fts MATCH ?
-                          AND entry_id = ?
-                        ORDER BY rank
-                        LIMIT ?
-                        """,
-                        (sanitized, eid, per_entry_limit),
-                    ).fetchall()
-                    for cid, e_id, rank in rows:
-                        out.append((cid, e_id, _bm25_to_positive(rank)))
+                rows = self.conn.execute(
+                    f"""
+                    SELECT chunk_id, entry_id, bm25(chunks_fts) AS rank
+                    FROM chunks_fts
+                    WHERE chunks_fts MATCH ?
+                      AND entry_id IN ({placeholders})
+                    ORDER BY rank
+                    """,
+                    (sanitized, *unique_ids),
+                ).fetchall()
         except sqlite3.OperationalError:
             return []
+
+        counts: dict[str, int] = {}
+        out: List[Tuple[str, str, float]] = []
+        for cid, e_id, rank in rows:
+            n = counts.get(e_id, 0)
+            if n >= per_entry_limit:
+                continue
+            counts[e_id] = n + 1
+            out.append((cid, e_id, _bm25_to_positive(rank)))
         return out
 
     def close(self) -> None:

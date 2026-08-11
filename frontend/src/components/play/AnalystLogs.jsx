@@ -2,70 +2,40 @@ import { useState } from 'react';
 import { collectRawModelOutput } from '../../utils/dialoguePlaceholders';
 import { API_BASE } from '../../utils/apiBase';
 import PulledContextPanel from './PulledContextPanel';
+import { shouldShowCombatVitals } from '../../utils/combatVitals';
 
-const STAGE_LABELS = {
-    referee: 'Referee',
-    intent: 'Intent',
-    narrator: 'Narrator',
-    analyst: 'Analyst',
-};
+function budgetRows(waterfall) {
+    if (!waterfall || typeof waterfall !== 'object') return [];
+    return [
+        { key: 'nce', label: 'NCE', value: waterfall.nce_budget },
+        { key: 'memory', label: 'Memory', value: waterfall.memory_budget },
+        { key: 'tech', label: 'Tech', value: waterfall.technique_budget },
+        { key: 'cap', label: 'Cap', value: waterfall.total_cap },
+    ].filter((row) => row.value != null && row.value !== '');
+}
 
-function formatDprSummary(diagnostics) {
+function formatBudgetNum(n) {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return String(n);
+    return Math.round(v).toLocaleString();
+}
+
+function resolveCombat(diagnostics, extractions) {
+    const fromExt = [...extractions].reverse().find((e) => e?.type === 'combat_state');
+    if (fromExt && typeof fromExt.combat_active === 'boolean') {
+        return fromExt.combat_active ? 'On' : 'Off';
+    }
     const dpr = diagnostics?.dpr;
-    if (!dpr || typeof dpr !== 'object') return null;
-    const mode = dpr.mode === 'combat' ? 'Combat' : 'Social';
-    const npcs = Number(dpr.npc_count ?? 0);
-    const active = dpr.combat_active ? 'yes' : 'no';
-    const tech = dpr.is_combat_move ? ' · technique used' : '';
-    return `${mode} · ${npcs} NPC${npcs === 1 ? '' : 's'} · combat_active=${active}${tech}`;
-}
-
-function formatStageChips(diagnostics) {
-    const stages = diagnostics?.llm_stages;
-    if (!stages || typeof stages !== 'object') return [];
-    const skip = {
-        referee: diagnostics?.referee_skip,
-        intent: diagnostics?.intent_skip,
-        analyst: diagnostics?.analyst_skip,
-    };
-    return Object.entries(STAGE_LABELS).map(([key, label]) => {
-        const ran = stages[key] === true;
-        const reason = String(skip[key]?.reason || 'skipped').replace(/^dpr_/, '');
-        return {
-            key,
-            label,
-            ran,
-            detail: ran ? 'ran' : reason,
-        };
-    });
-}
-
-function formatTimingSummary(diagnostics) {
-    const t = diagnostics?.stage_timing_ms;
-    if (!t || typeof t !== 'object') return null;
-    const total = t.total_ms ?? t.narration_ms;
-    const narrator = t.narrator_llm_ms;
-    const parts = [];
-    if (total != null) parts.push(`${total}ms total`);
-    if (narrator != null) parts.push(`narrator ${narrator}ms`);
-    const deferred = diagnostics?.analyst_pipeline?.deferred;
-    if (deferred) parts.push('analyst background');
-    return parts.length ? parts.join(' · ') : null;
-}
-
-function formatTokenSummary(diagnostics) {
-    const tok = diagnostics?.turn_tokens || diagnostics?.token_totals_this_turn;
-    if (!tok || typeof tok !== 'object') return null;
-    const total = tok.total ?? ((tok.prompt || 0) + (tok.completion || 0));
-    if (!total) return null;
-    return `${total} tokens this turn`;
+    if (dpr && typeof dpr.combat_active === 'boolean') {
+        return dpr.combat_active ? 'On' : 'Off';
+    }
+    return null;
 }
 
 function formatExtractionLine(ext) {
     const t = ext?.type;
     if (t === 'combat_state') {
-        const on = ext.combat_active ? 'ON' : 'OFF';
-        return `Combat ${on}${ext.evidence ? ` — ${ext.evidence}` : ''}`;
+        return `Combat ${ext.combat_active ? 'On' : 'Off'}`;
     }
     if (t === 'vitals_delta') {
         return `${ext.entity}: ${ext.impact_severity || 'hit'}${ext.condition_applied ? ` (${ext.condition_applied})` : ''}`;
@@ -88,7 +58,27 @@ function formatExtractionLine(ext) {
     return JSON.stringify(ext);
 }
 
-export default function AnalystLogs({ diagnostics }) {
+/** Internal analyst flags are not user-facing copy. */
+function isInternalFlag(flag) {
+    const f = String(flag || '').trim().toLowerCase();
+    if (!f) return true;
+    return (
+        f === 'sandbox_only'
+        || f === 'success'
+        || f === 'ok'
+        || f === 'committed'
+        || f.startsWith('sandbox')
+        || f.includes('validator')
+        || f.includes('bypass')
+    );
+}
+
+export default function AnalystLogs({
+    diagnostics,
+    characters = [],
+    worldName = '',
+    onOpenStudioCharacter,
+}) {
     const [reverted, setReverted] = useState({});
     const [reverting, setReverting] = useState({});
 
@@ -98,19 +88,18 @@ export default function AnalystLogs({ diagnostics }) {
 
     const pipeline = diagnostics.analyst_pipeline || {};
     const extractions = Array.isArray(pipeline.extractions) ? pipeline.extractions : [];
-    const agendas = diagnostics.agenda_tick || [];
-    const dprSummary = formatDprSummary(diagnostics);
-    const stageChips = formatStageChips(diagnostics);
-    const timing = formatTimingSummary(diagnostics);
-    const tokens = formatTokenSummary(diagnostics);
+    const agendas = Array.isArray(diagnostics.agenda_tick) ? diagnostics.agenda_tick : [];
+    const combat = resolveCombat(diagnostics, extractions);
+    const budget = budgetRows(diagnostics.waterfall);
     const rawDump = collectRawModelOutput(diagnostics);
     const promptBlocks = diagnostics.prompt_blocks && typeof diagnostics.prompt_blocks === 'object'
         ? Object.entries(diagnostics.prompt_blocks).filter(([, v]) => v != null && String(v).trim())
         : [];
     const analystPending = pipeline.deferred && pipeline.status !== 'completed';
-    const analystStatus = analystPending
-        ? 'Background…'
-        : (pipeline.status || (extractions.length ? 'Done' : 'Idle'));
+    const showVitals = shouldShowCombatVitals(diagnostics);
+
+    const stateUpdates = extractions.filter((ext) => ext?.type !== 'combat_state');
+    const combatFromUpdates = extractions.filter((ext) => ext?.type === 'combat_state');
 
     const handleRevert = async (ext, idx) => {
         const key = `${idx}`;
@@ -136,46 +125,53 @@ export default function AnalystLogs({ diagnostics }) {
 
     return (
         <div className="analyst-logs analyst-logs--simple">
-            <section className="diag-summary">
-                {dprSummary ? <div className="diag-summary__mode">{dprSummary}</div> : null}
-                {stageChips.length ? (
-                    <div className="diag-summary__stages">
-                        {stageChips.map((chip) => (
-                            <span
-                                key={chip.key}
-                                className={`diag-chip ${chip.ran ? 'diag-chip--on' : 'diag-chip--off'}`}
-                                title={chip.detail}
-                            >
-                                {chip.label}
-                                <span className="diag-chip__sub">{chip.ran ? '✓' : '—'}</span>
-                            </span>
-                        ))}
-                    </div>
-                ) : null}
-                {(timing || tokens) ? (
-                    <div className="diag-summary__meta">
-                        {[timing, tokens].filter(Boolean).join(' · ')}
+            <section className="diag-status-strip">
+                <div className="diag-kv">
+                    <span className="diag-kv__label">Combat</span>
+                    <span className={`diag-kv__value ${combat === 'On' ? 'is-on' : ''}`}>
+                        {combat || '—'}
+                    </span>
+                </div>
+                {budget.length ? (
+                    <div className="diag-budget">
+                        <div className="diag-budget__label">Budget</div>
+                        <div className="diag-budget__grid">
+                            {budget.map((row) => (
+                                <div key={row.key} className="diag-budget__cell">
+                                    <span className="diag-budget__name">{row.label}</span>
+                                    <span className="diag-budget__num">{formatBudgetNum(row.value)}</span>
+                                </div>
+                            ))}
+                        </div>
                     </div>
                 ) : null}
                 {diagnostics.waterfall_error ? (
-                    <div className="diag-summary__warn">Budget: {String(diagnostics.waterfall_error)}</div>
+                    <div className="diag-summary__warn">{String(diagnostics.waterfall_error)}</div>
                 ) : null}
             </section>
 
             <section className="analyst-section">
                 <header className="analyst-header">
                     <span className="analyst-title">State updates</span>
-                    <span className={`analyst-status ${analystPending ? 'status-skip' : 'status-ok'}`}>
-                        {analystStatus}
-                    </span>
+                    {analystPending ? (
+                        <span className="analyst-status status-skip">Background…</span>
+                    ) : null}
+                    {pipeline?.validate_retry?.attempted ? (
+                        <span className="analyst-status status-skip">Validate retry</span>
+                    ) : null}
                 </header>
-                {extractions.length === 0 ? (
+                {combatFromUpdates.length === 0 && stateUpdates.length === 0 ? (
                     <div className="analyst-muted">
-                        {analystPending ? 'Analyst running in background…' : 'No state changes extracted.'}
+                        {analystPending ? 'Analyst running in background…' : 'No state changes.'}
                     </div>
                 ) : (
                     <ul className="diag-extraction-list">
-                        {extractions.map((ext, idx) => {
+                        {combatFromUpdates.map((ext, idx) => (
+                            <li key={`combat-${idx}`} className="diag-extraction-row">
+                                <span className="diag-extraction-text">{formatExtractionLine(ext)}</span>
+                            </li>
+                        ))}
+                        {stateUpdates.map((ext, idx) => {
                             const key = `${idx}`;
                             const revertedRow = reverted[key];
                             const canRevert = ext.committed && !revertedRow
@@ -183,11 +179,10 @@ export default function AnalystLogs({ diagnostics }) {
                             return (
                                 <li
                                     key={key}
-                                    className={`diag-extraction-row ${ext.committed ? 'committed' : 'flagged'} ${revertedRow ? 'reverted' : ''}`}
+                                    className={`diag-extraction-row ${revertedRow ? 'reverted' : ''}`}
                                 >
-                                    <span className="diag-extraction-type">{ext.type || 'change'}</span>
                                     <span className="diag-extraction-text">{formatExtractionLine(ext)}</span>
-                                    {ext.flag ? (
+                                    {ext.flag && !isInternalFlag(ext.flag) ? (
                                         <span className="diag-extraction-flag">{ext.flag}</span>
                                     ) : null}
                                     {canRevert ? (
@@ -208,12 +203,18 @@ export default function AnalystLogs({ diagnostics }) {
                 )}
             </section>
 
-            <PulledContextPanel diagnostics={diagnostics} />
+            <PulledContextPanel
+                diagnostics={diagnostics}
+                characters={characters}
+                worldName={worldName}
+                onOpenStudioCharacter={onOpenStudioCharacter}
+                showVitals={showVitals}
+            />
 
             {agendas.length > 0 ? (
                 <section className="analyst-section">
                     <header className="analyst-header">
-                        <span className="analyst-title">NPC agendas</span>
+                        <span className="analyst-title">Agendas</span>
                     </header>
                     <ul className="diag-agenda-list">
                         {agendas.map((ag, idx) => (
@@ -227,26 +228,28 @@ export default function AnalystLogs({ diagnostics }) {
                 </section>
             ) : null}
 
-            <details className="diag-details">
-                <summary>Raw model output</summary>
-                {!rawDump.trim() ? (
-                    <div className="analyst-muted">No raw output stored.</div>
-                ) : (
-                    <pre className="raw-model-output__body raw-model-output__body--wing">{rawDump}</pre>
-                )}
-            </details>
-
-            {promptBlocks.length > 0 ? (
+            {(rawDump.trim() || promptBlocks.length > 0) ? (
                 <details className="diag-details">
-                    <summary>Prompt sections ({promptBlocks.length})</summary>
-                    <div className="diag-prompt-blocks">
-                        {promptBlocks.map(([key, value]) => (
-                            <details key={key} className="diag-prompt-block">
-                                <summary>{String(key).replace(/_/g, ' ')}</summary>
-                                <pre className="raw-model-output__stage">{String(value)}</pre>
-                            </details>
-                        ))}
-                    </div>
+                    <summary>Developer details</summary>
+                    {rawDump.trim() ? (
+                        <details className="diag-details">
+                            <summary>Raw model output</summary>
+                            <pre className="raw-model-output__body raw-model-output__body--wing">{rawDump}</pre>
+                        </details>
+                    ) : null}
+                    {promptBlocks.length > 0 ? (
+                        <details className="diag-details">
+                            <summary>Prompt sections ({promptBlocks.length})</summary>
+                            <div className="diag-prompt-blocks">
+                                {promptBlocks.map(([key, value]) => (
+                                    <details key={key} className="diag-prompt-block">
+                                        <summary>{String(key).replace(/_/g, ' ')}</summary>
+                                        <pre className="raw-model-output__stage">{String(value)}</pre>
+                                    </details>
+                                ))}
+                            </div>
+                        </details>
+                    ) : null}
                 </details>
             ) : null}
         </div>

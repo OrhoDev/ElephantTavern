@@ -940,9 +940,6 @@ function HomeScreen({
                             </GhostButton>
                         </div>
                         <section className="et-home-deploy-section">
-                            <p className="et-home-deploy-hint">
-                                Pick a persona to configure world mechanics in Studio before you play.
-                            </p>
                             {(catalog.library_personas || []).length ? (
                                 <div className="et-home-deploy-npc-list">
                                     {(catalog.library_personas || []).map((p) => (

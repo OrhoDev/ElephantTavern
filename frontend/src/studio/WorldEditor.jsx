@@ -1598,7 +1598,7 @@ export default function WorldEditor({
 
     return (
         <div className="et-studio-editor et-studio-editor--world">
-            <div className="et-studio-editor__col et-studio-editor__col--seed">
+            <div className="et-studio-editor__col et-studio-editor__col--seed" data-et-tour="studio-world-seed">
                 <NarrativeSeed
                     label="World prose"
                     value={seed}
@@ -1892,13 +1892,7 @@ export default function WorldEditor({
                             </div>
                         </section>
                         <section className="et-studio-section et-studio-section--schema">
-                                {!lore ? (
-                                    <p className="et-studio-muted et-studio-field__hint">Enable Lore layer in the right panel before schema fields show up in play</p>
-                                ) : null}
                                 {schemaBanner ? <StudioBanner variant="warn">{schemaBanner}</StudioBanner> : null}
-                                <p className="et-studio-muted et-studio-field__hint">
-                                    Define fields for this world here, each character gets values under World fields
-                                </p>
                                 <SchemaEditor
                                     rows={schemaRows}
                                     onChange={(r) => { setSchemaRows(r); onDirtyChange?.(true); }}
@@ -1910,8 +1904,8 @@ export default function WorldEditor({
                     </>
                 ) : null}
             </div>
-            <div className="et-studio-editor__col et-studio-editor__col--fields">
-                <div className="et-studio-editor__head">
+            <div className="et-studio-editor__col et-studio-editor__col--fields" data-et-tour="studio-world-fields">
+                <div className="et-studio-editor__head" data-et-tour="studio-world-toolbar">
                     <h2 className="et-studio-h2">World</h2>
                     {!isNewWorld ? (
                         <div className="et-studio-editor__head-actions">
@@ -2036,7 +2030,6 @@ export default function WorldEditor({
                         {isNewWorld ? (
                             <label className="et-studio-field">
                                 <span className="et-studio-field__l">World id</span>
-                                <span className="et-studio-field__hint">e.g. my_story</span>
                                 <input
                                     type="text"
                                     className="et-studio-input"
@@ -2151,11 +2144,7 @@ export default function WorldEditor({
                                 error={entityJsonErr}
                                 placeholder={WORLD_JSON_EXAMPLES.world_lore}
                             />
-                        ) : (
-                            <p className="et-studio-muted et-studio-field__hint">
-                                Optional. NCE keys for proper nouns — e.g. &quot;ember market&quot; when you don&apos;t have a matching section id.
-                            </p>
-                        )}
+                        ) : null}
                     </StudioPanelGroup>
                 ) : null}
 
@@ -2171,11 +2160,7 @@ export default function WorldEditor({
                             error={examplesJsonErr}
                             placeholder={WORLD_JSON_EXAMPLES.examples}
                         />
-                    ) : (
-                        <p className="et-studio-muted et-studio-field__hint">
-                            Optional narrator tier few-shots. Per-character voice lives in each character&apos;s <strong>Example dialogue</strong>.
-                        </p>
-                    )}
+                    ) : null}
                 </StudioPanelGroup>
 
                         <div className="et-studio-danger-zone">

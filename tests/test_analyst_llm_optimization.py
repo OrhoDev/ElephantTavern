@@ -4,36 +4,11 @@ from engine.analyst import execute_analyst_pipeline, run_bulk_validator
 from engine.pipeline import _should_skip_analyst
 
 
-def test_analyst_not_skipped_on_social_dpr_path():
-    diagnostics = {
-        "fast_path": {"eligible": True, "reason": "fast_path_eligible"},
-        "intent_skip": {"skipped": True, "reason": "dpr_social_mode"},
-        "classifier": {"state_relevant": False, "confidence": 1.0, "skipped": True},
-    }
-    skip, reason = _should_skip_analyst(
-        diagnostics,
-        {},
-        tier="tier3",
-        is_combat=False,
-        music_mood="downtime",
-    )
+def test_analyst_not_skipped_by_pipeline_heuristics():
+    """Social/fast-path turns still reach the analyst; it self-gates internally."""
+    skip, reason = _should_skip_analyst({"analyst": True})
     assert skip is False
-    assert reason == "dpr_analyst_enabled"
-
-
-def test_should_not_skip_analyst_on_combat():
-    diagnostics = {
-        "fast_path": {"eligible": True},
-        "intent_skip": {"skipped": True},
-    }
-    skip, _ = _should_skip_analyst(
-        diagnostics,
-        {},
-        tier="tier3",
-        is_combat=True,
-        music_mood="downtime",
-    )
-    assert skip is False
+    assert reason == "analyst_enabled"
 
 
 def test_analyst_one_extractor_plus_one_bulk_validator():

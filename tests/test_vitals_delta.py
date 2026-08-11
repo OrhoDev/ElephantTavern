@@ -93,6 +93,32 @@ def test_ghost_not_skipped_when_different_kind():
     assert should_skip_ghost_command("/stat ce -10 maki", applied) is False
 
 
+def test_untracked_hp_is_reported_not_silently_dropped():
+    """Damage against a character with no hp stat must not vanish unnoticed."""
+    ch = {"name": "Kaelen", "state": {"stats": {"ce": 30}, "conditions": []}}
+    delta = {"entity": "Kaelen", "impact_severity": "medium", "ce_delta": -10}
+
+    changed, kinds = apply_vitals_delta(ch, delta, {})
+
+    assert changed
+    assert kinds == {"ce"}
+    assert delta["unapplied_kinds"] == ["hp"]
+
+
+def test_ce_delta_does_not_fabricate_an_energy_pool():
+    """A character with no energy stat should not gain one from a ce_delta."""
+    ch = {"name": "Kaelen", "state": {"stats": {"hp": 100}, "conditions": []}}
+    delta = {"entity": "Kaelen", "impact_severity": "none", "ce_delta": -10}
+
+    changed, kinds = apply_vitals_delta(ch, delta, {})
+
+    assert changed is False
+    assert kinds == set()
+    assert "energy" not in ch["state"]["stats"]
+    assert "ce" not in ch["state"]["stats"]
+    assert delta["unapplied_kinds"] == ["ce"]
+
+
 def test_default_damage_tiers():
     tiers = damage_tiers_from_context({})
     assert tiers["minor"] == 5

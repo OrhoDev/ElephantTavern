@@ -1,6 +1,11 @@
 """Example dialogue reaches narrator and NPC decision prompts."""
 
-from engine.authoring import character_example_dialogue_for_prompt, expand_dialogue_placeholders
+from engine.authoring import (
+    build_npc_voice_reference_block,
+    character_example_dialogue_for_prompt,
+    character_voice_cues_for_intent,
+    expand_dialogue_placeholders,
+)
 from engine.context import _char_to_narrator_block, build_decision_prompt
 
 
@@ -88,7 +93,28 @@ def test_world_fields_omitted_when_lore_off():
     assert "Special Grade" not in block
 
 
-def test_example_dialogue_in_narrator_block():
+def test_example_dialogue_in_player_narrator_block():
+    """The session player's own card examples stay inline in their profile."""
+    char = {
+        "name": "player",
+        "appearance": "Tall.",
+        "mes_example": '{{char}}: "Flat delivery."',
+        "state": {"stats": {"hp": 10, "max_hp": 10, "energy": 10, "max_energy": 10}},
+    }
+    ctx = {
+        "user_character": "player",
+        "characters": [char],
+        "use_inventory": True,
+        "rp_style": "balanced",
+        "state_manager": type("SM", (), {"world_name": "test"})(),
+    }
+    block = _char_to_narrator_block(char, turn_count=0, context=ctx)
+    assert "Example dialogue" in block
+    assert "Flat delivery" in block
+
+
+def test_npc_examples_go_to_voice_reference_not_profile():
+    """NPC card examples live in <voice_reference>, not the per-NPC profile block."""
     char = {
         "name": "Test NPC",
         "appearance": "Tall.",
@@ -103,8 +129,11 @@ def test_example_dialogue_in_narrator_block():
         "state_manager": type("SM", (), {"world_name": "test"})(),
     }
     block = _char_to_narrator_block(char, turn_count=0, context=ctx)
-    assert "Example dialogue" in block
-    assert "Flat delivery" in block
+    assert "Example dialogue" not in block
+
+    voice = build_npc_voice_reference_block([char], user="player", world="test")
+    assert "<voice_reference>" in voice
+    assert "Flat delivery" in voice
 
 
 def test_dialogue_templates_list_coerced():
@@ -121,26 +150,29 @@ def test_dialogue_templates_list_coerced():
     assert "not ash on your collar" in out
 
 
-def test_example_dialogue_in_npc_decision():
+def test_npc_decision_gets_voice_cues_not_verbatim_examples():
+    """Planning stage gets non-quotable cues; verbatim lines are narrator-only."""
+    rival = {
+        "name": "Rival",
+        "goals": ["Win"],
+        "psychology_and_rp": "Proud",
+        "combat_behavior": "Aggressive",
+        "speech_style": "Clipped, mocking.",
+        "mes_example": '{{char}}: "You call that a punch?"',
+        "state": {"stats": {"hp": 10, "max_hp": 10}, "relationships": {}},
+    }
     ctx = {
         "scene": "Alley",
         "user_character": "player",
         "characters": [
-            {
-                "name": "player",
-                "state": {"stats": {"hp": 10, "max_hp": 10}},
-            },
-            {
-                "name": "Rival",
-                "goals": ["Win"],
-                "psychology_and_rp": "Proud",
-                "combat_behavior": "Aggressive",
-                "mes_example": '{{char}}: "You call that a punch?"',
-                "state": {"stats": {"hp": 10, "max_hp": 10}, "relationships": {}},
-            },
+            {"name": "player", "state": {"stats": {"hp": 10, "max_hp": 10}}},
+            rival,
         ],
         "state_manager": type("SM", (), {"world_name": "test", "config": {}})(),
     }
     prompt = build_decision_prompt(ctx, "I swing at Rival")
-    assert "Example dialogue" in prompt
-    assert "You call that a punch" in prompt
+    assert "You call that a punch" not in prompt
+    assert "Clipped, mocking." in prompt
+
+    cues = character_voice_cues_for_intent(rival, user="player", world="test")
+    assert "card examples are for the narrator only" in cues

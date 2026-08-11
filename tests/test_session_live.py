@@ -54,7 +54,14 @@ def test_session_live_pending_analyst_and_diagnostics():
             "turn": 1,
             "diagnostics": {
                 "analyst_pipeline": {"deferred": True, "reason": "queued_background"},
-                "memory_retrieval": {"bm25_hits": 2, "mode": "bm25"},
+                "memory_retrieval": {
+                    "bm25_hits": 2,
+                    "hit_count": 2,
+                    "mode": "hybrid",
+                    "hits": [{"id": 1, "turn_number": 1, "source": "bm25", "snippet": "Hero entered the chapel."}],
+                },
+                "recall": {"hit_count": 1, "selected": [{"turn_number": 1, "snippet": "Earlier: doors sealed."}]},
+                "waterfall": {"total_cap": 24000, "nce_budget": 4000, "memory_budget": 1200},
                 "nce": {"intent_forced": ["ash_veil"]},
             },
         },
@@ -66,6 +73,8 @@ def test_session_live_pending_analyst_and_diagnostics():
     assert body["play_profile"] == "casual"
     assert len(body["characters"]) == 1
     assert body["turn_diagnostics"]["memory_retrieval"]["bm25_hits"] == 2
+    assert body["turn_diagnostics"]["memory_retrieval"]["hits"][0]["snippet"].startswith("Hero entered")
+    assert body["turn_diagnostics"]["waterfall"]["nce_budget"] == 4000
     assert body["analyst"]["status"] == "pending"
 
 

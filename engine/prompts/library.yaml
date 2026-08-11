@@ -93,6 +93,18 @@ example:
     }
     </example_output>
 
+example_social:
+  content: |
+    <example_output>
+    {
+      "narration": "Kim did not look up from the snare she was tightening. The drum key turned twice, a quarter turn, twice again. [[D1:Kim]] Across the practice space Stephen stopped coiling the cable and let the loop hang from his hand. [[D2:Stephen]] The radiator knocked once and settled, and Kim finally set the key down on the floor tom.",
+      "dialogue": [
+        {"id": "D1", "speaker": "Kim", "text": "You said eight. It's nine."},
+        {"id": "D2", "speaker": "Stephen", "text": "I said around eight."}
+      ]
+    }
+    </example_output>
+
 style:
   content: |
     <style_constraints>

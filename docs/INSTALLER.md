@@ -139,4 +139,4 @@ v1 opens the system browser against `127.0.0.1:8000`. That keeps the download sm
 
 ### Product tour (fresh install)
 
-On first launch the UI runs a skippable spotlight tour. Click the dim overlay (or → / Enter) to advance; ← goes back; Esc / Skip exits. Completion: `localStorage` `et_product_tour_v3=done`. **?** in the top-right nav opens contextual guides (Home = app tour, Studio = Studio guide, Settings = Models guide). Studio restores the last edited entry, or opens the first character/world if none.
+On first launch the UI runs a skippable spotlight tour. Click the dim overlay (or → / Enter) to advance; ← goes back; Esc / Skip exits. Completion: `localStorage` `et_product_tour_v3=done`. **?** in the top-right nav opens contextual guides (Home = app tour, Studio = Studio guide, Settings = Models guide). Studio restores the last edited entry, or opens the first character/world if none. Written Studio walkthrough: [STUDIO_GUIDE.md](./STUDIO_GUIDE.md).

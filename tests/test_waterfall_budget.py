@@ -11,10 +11,26 @@ import unittest
 from engine.prompt_budget import (
     WaterfallSettings,
     allocate,
+    chars_to_tokens,
     measure_tier1,
     measure_tier1_for_waterfall,
     reallocate_unused,
 )
+
+
+class TestBudgetUnits(unittest.TestCase):
+    """Waterfall lanes are measured in characters; NCE packs by estimated tokens."""
+
+    def test_chars_to_tokens_matches_the_nce_estimator(self):
+        from engine.nce.compiler import _estimate_tokens
+
+        text = "x" * 2000
+        self.assertEqual(chars_to_tokens(2000), _estimate_tokens(text))
+
+    def test_chars_to_tokens_passthrough_and_floor(self):
+        self.assertIsNone(chars_to_tokens(None))
+        self.assertEqual(chars_to_tokens(0), 1)
+        self.assertEqual(chars_to_tokens(4000), 1000)
 
 
 class TestWaterfallBudget(unittest.TestCase):

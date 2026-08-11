@@ -1,4 +1,4 @@
-﻿"""
+"""
 Lane M (Mechanics) retriever - FTS5/BM25 over technique descriptions.
 
 Replaces the Ollama-backed HybridRetriever for techniques. Worlds rarely have
@@ -210,6 +210,7 @@ class TechniqueRetriever:
                     "title": d.get("title"),
                     "source_type": d.get("source_type"),
                     "score": round(float(d.get("score", 0.0)), 4),
+                    "snippet": str(d.get("text") or "").strip().replace("\n", " ")[:180],
                 }
                 for d in selected
             ],

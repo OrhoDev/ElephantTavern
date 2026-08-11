@@ -5,9 +5,11 @@ from pydantic import BaseModel, Field, ValidationError
 from engine.analyst_attributes import (
     MAX_ATTRIBUTE_CHANGES_PER_TURN,
     cap_extractions,
+    inventory_precondition_conflict,
     is_allowed_analyst_attribute,
     is_location_value_sane,
     requires_validator_llm,
+    snap_inventory_key,
 )
 from engine.ese_apply import apply_ese_ops
 from engine.memory_store import (
@@ -16,6 +18,7 @@ from engine.memory_store import (
     get_active_attributes,
     log_event,
     get_active_relations,
+    get_non_character_entities,
     resolve_entity_attributes_for_context,
 )
 
@@ -40,10 +43,16 @@ _PLACEHOLDER_ENTITY_NAMES = frozenset({
 })
 
 
-def _contains_placeholder_entity(*names: Any) -> bool:
+def _contains_placeholder_entity(*names: Any, known: Optional[frozenset] = None) -> bool:
+    """True when a name is template boilerplate rather than a real entity.
+
+    A blocklisted token is still legitimate when it is the actual name of an
+    entity in this scene (a character genuinely called "Player"), so `known`
+    overrides the blocklist.
+    """
     for raw in names:
         token = str(raw or "").strip().lower()
-        if token in _PLACEHOLDER_ENTITY_NAMES:
+        if token in _PLACEHOLDER_ENTITY_NAMES and token not in (known or frozenset()):
             return True
     return False
 
@@ -303,8 +312,14 @@ def _validate_change_item(norm: dict) -> Optional[ExtractionChange]:
     return None
 
 
-def parse_analyst_extraction(response: str) -> List[Dict[str, Any]]:
-    """Parse extractor JSON with alias normalization; keep valid items only."""
+def parse_analyst_extraction(
+    response: str, known_entities: Optional[List[str]] = None
+) -> List[Dict[str, Any]]:
+    """Parse extractor JSON with alias normalization; keep valid items only.
+
+    `known_entities` are the real names in play this turn; they exempt a name
+    from the template-placeholder blocklist.
+    """
     try:
         raw = json.loads(_clean_json(response))
     except (json.JSONDecodeError, ValueError):
@@ -314,21 +329,29 @@ def parse_analyst_extraction(response: str) -> List[Dict[str, Any]]:
     if not isinstance(changes, list):
         return []
 
+    known = frozenset(
+        str(n).strip().lower() for n in (known_entities or []) if str(n or "").strip()
+    )
+
     parsed: List[Dict[str, Any]] = []
     for item in changes:
         norm = _normalize_change_item(item)
         if not norm:
             continue
         if norm.get("type") == "relation" and _contains_placeholder_entity(
-            norm.get("subject"), norm.get("object")
+            norm.get("subject"), norm.get("object"), known=known
         ):
             continue
-        if norm.get("type") == "attribute" and _contains_placeholder_entity(norm.get("entity")):
+        if norm.get("type") == "attribute" and _contains_placeholder_entity(
+            norm.get("entity"), known=known
+        ):
             continue
-        if norm.get("type") == "vitals_delta" and _contains_placeholder_entity(norm.get("entity")):
+        if norm.get("type") == "vitals_delta" and _contains_placeholder_entity(
+            norm.get("entity"), known=known
+        ):
             continue
         if norm.get("type") in {"spawn_entity", "despawn_entity"} and _contains_placeholder_entity(
-            norm.get("entity_id")
+            norm.get("entity_id"), known=known
         ):
             continue
         if norm.get("type") == "milestone" and _milestone_uses_template_names(str(norm.get("content") or "")):
@@ -352,6 +375,21 @@ def parse_analyst_extraction(response: str) -> List[Dict[str, Any]]:
                     continue
         parsed.append(row)
     return cap_extractions(parsed)
+
+
+_LEADING_ARTICLE = re.compile(r"^(the|a|an)\s+", re.IGNORECASE)
+
+
+def _entity_named_in_text(name: str, text_lower: str) -> bool:
+    """Whether prose refers to an entity, tolerating articles and modifiers.
+
+    "The Vault" must match "the heavy vault door", so the bare noun is matched
+    on word boundaries rather than requiring the full display name verbatim.
+    """
+    candidate = _LEADING_ARTICLE.sub("", str(name or "").strip()).strip().lower()
+    if len(candidate) < 3:
+        return False
+    return re.search(rf"\b{re.escape(candidate)}\b", text_lower) is not None
 
 
 def resolve_entity(name: str, char_entities: Dict[int, str]) -> Optional[int]:
@@ -460,6 +498,8 @@ def run_extractor(
     intent_plan: str = "",
     extraction_mode: str = "combat",
     world_roster: Optional[List[str]] = None,
+    scene_objects: Optional[List[str]] = None,
+    retry_feedback: str = "",
 ) -> List[Dict[str, Any]]:
     system = (
         "You are a state extraction analyst. Return ONLY a valid JSON object matching the requested schema.\n"
@@ -501,6 +541,18 @@ def run_extractor(
   evidence: short quote from narrator prose (optional but preferred).
 """
 
+    object_line = ""
+    if scene_objects:
+        object_line = (
+            f"\nSCENE OBJECTS / PLACES (named in this message): {', '.join(scene_objects)}.\n"
+            "These may take attribute changes too — use status.condition for their state "
+            "(e.g. \"sealed\", \"locked\", \"shattered\", \"burning\").\n"
+            "Extract a change for them when the prose alters them, not merely mentions them.\n"
+            "Object and place changes are IN ADDITION to character changes — a turn where "
+            "someone moves into a room AND seals it yields two changes, one per entity. "
+            "Never emit the object change instead of the character change.\n"
+        )
+
     witness_line = ""
     if witnesses:
         witness_line = (
@@ -514,6 +566,14 @@ def run_extractor(
     intent_block = ""
     if (intent_plan or "").strip():
         intent_block = f"\nIntent plan (causal blueprint — validate prose against this):\n{intent_plan.strip()}\n"
+
+    retry_block = ""
+    if (retry_feedback or "").strip():
+        retry_block = (
+            "\nCORRECTIVE RETRY — a prior extraction was rejected as contradiction. "
+            "Re-extract carefully. Drop or fix the contradicted items; do not repeat the same bad deltas.\n"
+            f"{retry_feedback.strip()}\n"
+        )
 
     mode = str(extraction_mode or "combat").strip().lower()
     social_turn = mode == "social"
@@ -545,7 +605,9 @@ Otherwise omit vitals_delta entirely.
         example_changes = """[
     {{"type": "combat_state", "combat_active": true, "evidence": "Kim's drumstick caught him in the ribs.", "confidence": 0.9}},
     {{"type": "vitals_delta", "entity": "Ren Carver", "impact_severity": "medium", "ce_delta": -15, "condition_applied": "none", "condition_removed": "none", "confidence": 0.9}},
-    {{"type": "attribute", "entity": "Ren Carver", "attribute": "status.mood", "old_value": "calm", "new_value": "hostile", "confidence": 0.9}}
+    {{"type": "attribute", "entity": "Ren Carver", "attribute": "status.mood", "old_value": "calm", "new_value": "hostile", "confidence": 0.9}},
+    {{"type": "attribute", "entity": "Ren Carver", "attribute": "inventory.bone_charm", "old_value": true, "new_value": false, "confidence": 0.9}},
+    {{"type": "relation", "subject": "Ren Carver", "predicate": "hostile_toward", "object": "Jordan Reed", "strength": 0.8, "valence": "negative", "confidence": 0.85}}
   ]"""
 
     type_literals = (
@@ -577,6 +639,14 @@ ALLOWLISTED ATTRIBUTE KEYS ONLY (max {MAX_ATTRIBUTE_CHANGES_PER_TURN} attribute 
 - knowledge.<topic> - short fact learned this turn
 - technique.<technique_id>.level - integer skill level when explicitly stated
 
+ALWAYS extract these when the prose states them outright, even alongside a mood change:
+- picking up / taking / receiving an item -> inventory.<item_id> new_value true
+- dropping / losing / handing over / destroying an item -> inventory.<item_id> new_value false
+- an explicit declaration of trust, betrayal, hatred, or allegiance between two named characters -> a "relation" change (not just status.mood)
+
+Reuse an existing key from Known Schema verbatim when one already covers the same thing —
+never coin a variant (no "inventory.gold_coins" when "inventory.gold" is on record).
+
 DO NOT extract micro-narration: posture, jaw, neck, hands, eyes, weapon grip, tension, or similar prose detail.
 DO NOT invent entity names not in the message. Use names exactly as spoken in the text.
 CRITICAL: The JSON example below uses fictional names (Ren Carver, Jordan Reed) only to show shape.
@@ -584,10 +654,10 @@ Your output MUST use real names from the scene roster and message — never copy
 If nothing durable changed, return {{"changes": []}}.
 
 Prefer 0-2 attribute changes on banter turns. Use relations for social shifts when appropriate.
-{roster_line}{world_line}{witness_line}
+{roster_line}{world_line}{object_line}{witness_line}
 Known Schema:
 {schema_info}
-{intent_block}
+{intent_block}{retry_block}
 Message: {message}
 
 Return JSON object with a single key "changes":
@@ -596,7 +666,17 @@ Return JSON object with a single key "changes":
 }}"""
 
     response, _, _, _ = ask_fn(prompt, system, temperature=0.2, max_tokens=512)
-    parsed = parse_analyst_extraction(response)
+    known_entities = [
+        *(roster or []),
+        *(world_roster or []),
+        *(witnesses or []),
+        *(scene_objects or []),
+    ]
+    try:
+        known_entities.extend(json.loads(relevant_db_state).keys())
+    except (json.JSONDecodeError, ValueError, AttributeError, TypeError):
+        pass
+    parsed = parse_analyst_extraction(response, known_entities=known_entities)
     if not parsed:
         import logging
         logging.getLogger(__name__).warning(
@@ -610,12 +690,12 @@ def run_validator(extraction: Dict[str, Any], current_db_state: Dict[str, Any], 
     return results.get(0, "ambiguous")
 
 
-def run_bulk_validator(
+def run_bulk_validator_detailed(
     indexed_extractions: List[tuple[int, Dict[str, Any]]],
     current_db_state: Dict[str, Any],
     ask_fn: Callable,
-) -> Dict[int, str]:
-    """Validate many extractions in one LLM call. Returns {index: status}."""
+) -> Dict[int, Dict[str, str]]:
+    """Validate many extractions in one LLM call. Returns {index: {status, reason}}."""
     if not indexed_extractions:
         return {}
 
@@ -649,7 +729,7 @@ Return JSON ONLY:
     try:
         data = json.loads(_clean_json(response))
         raw_list = data.get("validations") or data.get("results") or []
-        out: Dict[int, str] = {}
+        out: Dict[int, Dict[str, str]] = {}
         for item in raw_list:
             if not isinstance(item, dict):
                 continue
@@ -659,10 +739,21 @@ Return JSON ONLY:
             status = str(item.get("status") or "ambiguous").strip().lower()
             if status not in {"clean", "contradiction", "ambiguous"}:
                 status = "ambiguous"
-            out[int(idx)] = status
+            reason = str(item.get("reason") or "").strip()[:240]
+            out[int(idx)] = {"status": status, "reason": reason}
         return out
     except (json.JSONDecodeError, TypeError, ValueError):
-        return {idx: "ambiguous" for idx, _ in indexed_extractions}
+        return {idx: {"status": "ambiguous", "reason": ""} for idx, _ in indexed_extractions}
+
+
+def run_bulk_validator(
+    indexed_extractions: List[tuple[int, Dict[str, Any]]],
+    current_db_state: Dict[str, Any],
+    ask_fn: Callable,
+) -> Dict[int, str]:
+    """Validate many extractions in one LLM call. Returns {index: status}."""
+    detailed = run_bulk_validator_detailed(indexed_extractions, current_db_state, ask_fn)
+    return {idx: str(row.get("status") or "ambiguous") for idx, row in detailed.items()}
 
 
 def _build_dm_firewall(context: Dict[str, Any]) -> Optional[set]:
@@ -757,6 +848,19 @@ def execute_analyst_pipeline(
         if sid:
             char_entities[sid] = scene
 
+    # Places and objects can hold state too, but only when the prose actually
+    # names them this turn — never resolved globally, for the same reason the
+    # unscoped character lookup was removed (see the relation handler).
+    scene_object_entities: Dict[int, str] = {}
+    if dm_firewall is None:
+        message_lower = str(message or "").lower()
+        for obj_name, obj_id in get_non_character_entities().items():
+            if obj_id in char_entities:
+                continue
+            if _entity_named_in_text(str(obj_name), message_lower):
+                scene_object_entities[obj_id] = obj_name
+    target_entities: Dict[int, str] = {**char_entities, **scene_object_entities}
+
     world_roster: List[str] = []
     sm = context.get("state_manager")
     if sm is not None:
@@ -779,10 +883,12 @@ def execute_analyst_pipeline(
             world_roster.append(key_s)
         world_roster.sort(key=str.lower)
 
-    if char_entities:
-        bulk_attrs = resolve_entity_attributes_for_context(list(char_entities.keys()), context)
-        for eid, name in char_entities.items():
+    if target_entities:
+        bulk_attrs = resolve_entity_attributes_for_context(list(target_entities.keys()), context)
+        for eid, name in target_entities.items():
             db_state[name] = bulk_attrs.get(eid, {})
+
+    scene_objects = sorted(scene_object_entities.values(), key=str.lower)
 
     extractions = run_extractor(
         message,
@@ -793,8 +899,11 @@ def execute_analyst_pipeline(
         intent_plan=intent_plan,
         extraction_mode=str(context.get("_dpr_mode") or "combat").strip().lower(),
         world_roster=world_roster,
+        scene_objects=scene_objects,
     )
-    extractions = filter_extractions_by_witnesses(extractions, turn_witnesses)
+    extractions = filter_extractions_by_witnesses(
+        extractions, turn_witnesses, exempt_entities=scene_objects
+    )
 
     # Keep at most one combat_state; prefer highest confidence.
     combat_states = [e for e in extractions if e.get("type") == "combat_state"]
@@ -828,26 +937,113 @@ def execute_analyst_pipeline(
     vitals_applied: Dict[str, set] = {}
 
     social_mode = str(context.get("_dpr_mode") or "combat").strip().lower() == "social"
+    te = context.get("token_economy") if isinstance(context.get("token_economy"), dict) else {}
 
-    bypassed_indices: set[int] = set()
-    validation_targets: List[tuple[int, Dict[str, Any]]] = []
-    for idx, ext in enumerate(extractions):
-        ext_type = ext.get("type", "attribute")
-        if ext_type in {"milestone", "lore_invalidate", "combat_state", "spawn_entity", "despawn_entity"}:
-            continue
-        if _physical_validator_bypass(ext):
-            bypassed_indices.add(idx)
-            _apply_physical_validator_bypass(extractions[idx])
-            continue
-        if _skip_validator_llm(ext, dm_firewall, social_mode=social_mode):
-            continue
-        validation_targets.append((idx, ext))
+    def _dedupe_combat_state(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        cs = [e for e in rows if e.get("type") == "combat_state"]
+        if len(cs) <= 1:
+            return rows
+        cs.sort(key=lambda x: float(x.get("confidence") or 0), reverse=True)
+        keep = cs[0]
+        out = [e for e in rows if e.get("type") != "combat_state"]
+        out.insert(0, keep)
+        return out
 
-    validation_map = (
-        run_bulk_validator(validation_targets, db_state, validator_fn)
+    def _build_validation_targets(rows: List[Dict[str, Any]]):
+        bypassed: set[int] = set()
+        targets: List[tuple[int, Dict[str, Any]]] = []
+        for idx, ext in enumerate(rows):
+            ext_type = ext.get("type", "attribute")
+            if ext_type in {"milestone", "lore_invalidate", "combat_state", "spawn_entity", "despawn_entity"}:
+                continue
+            if _physical_validator_bypass(ext):
+                bypassed.add(idx)
+                _apply_physical_validator_bypass(rows[idx])
+                continue
+            if _skip_validator_llm(ext, dm_firewall, social_mode=social_mode):
+                continue
+            targets.append((idx, ext))
+        return bypassed, targets
+
+    bypassed_indices, validation_targets = _build_validation_targets(extractions)
+    validation_detailed = (
+        run_bulk_validator_detailed(validation_targets, db_state, validator_fn)
         if validation_targets
         else {}
     )
+    validation_map = {
+        idx: str(row.get("status") or "ambiguous") for idx, row in validation_detailed.items()
+    }
+
+    validate_retry_info: Dict[str, Any] = {"attempted": False}
+    if te.get("analyst_validate_retry") and validation_targets:
+        contradicted = [
+            (idx, ext, validation_detailed.get(idx) or {})
+            for idx, ext in validation_targets
+            if str((validation_detailed.get(idx) or {}).get("status") or "") == "contradiction"
+        ]
+        if contradicted:
+            feedback_lines = []
+            for idx, ext, detail in contradicted[:8]:
+                reason = str(detail.get("reason") or "").strip() or "contradiction"
+                feedback_lines.append(
+                    f"- rejected id={idx} type={ext.get('type')} entity={ext.get('entity') or ext.get('subject') or '?'}: {reason}"
+                )
+            retry_feedback = "Rejected extractions:\n" + "\n".join(feedback_lines)
+            first_contradiction_count = len(contradicted)
+            extractions = run_extractor(
+                message,
+                json.dumps(db_state),
+                ask_fn,
+                roster=chars,
+                witnesses=turn_witnesses,
+                intent_plan=intent_plan,
+                extraction_mode=str(context.get("_dpr_mode") or "combat").strip().lower(),
+                world_roster=world_roster,
+                scene_objects=scene_objects,
+                retry_feedback=retry_feedback,
+            )
+            extractions = filter_extractions_by_witnesses(
+                extractions, turn_witnesses, exempt_entities=scene_objects
+            )
+            extractions = _dedupe_combat_state(extractions)
+            if not extractions:
+                validate_retry_info = {
+                    "attempted": True,
+                    "triggered_by": ["contradiction"],
+                    "first_contradiction_count": first_contradiction_count,
+                    "final_validated_count": 0,
+                    "empty_after_retry": True,
+                }
+                return {
+                    "status": "skipped",
+                    "reason": "Extractor returned no durable changes after validate retry.",
+                    "classification": {
+                        "state_relevant": False,
+                        "confidence": 0.95,
+                        "categories": [],
+                        "source": "extractor",
+                    },
+                    "validate_retry": validate_retry_info,
+                }
+            classification["state_relevant"] = True
+            bypassed_indices, validation_targets = _build_validation_targets(extractions)
+            validation_detailed = (
+                run_bulk_validator_detailed(validation_targets, db_state, validator_fn)
+                if validation_targets
+                else {}
+            )
+            validation_map = {
+                idx: str(row.get("status") or "ambiguous")
+                for idx, row in validation_detailed.items()
+            }
+            validate_retry_info = {
+                "attempted": True,
+                "triggered_by": ["contradiction"],
+                "first_contradiction_count": first_contradiction_count,
+                "final_validated_count": len(validation_targets),
+            }
+
     default_validation = "ambiguous"
 
     def validation_status_for(idx: int, ext: Dict[str, Any]) -> str:
@@ -1128,6 +1324,24 @@ def execute_analyst_pipeline(
             if not entity_name or not attribute:
                 return None
 
+            entity_state = db_state.get(str(entity_name)) or {}
+            snapped = snap_inventory_key(str(attribute), entity_state.keys())
+            if snapped != attribute:
+                ext["attribute_as_extracted"] = attribute
+                ext["attribute"] = snapped
+                attribute = snapped
+
+            conflict = inventory_precondition_conflict(
+                str(attribute), ext.get("old_value"), entity_state.get(attribute), new_val
+            )
+            if conflict:
+                ext["committed"] = False
+                ext["flag"] = "contradiction"
+                ext["validation_status"] = "contradiction"
+                ext["contradiction_reason"] = conflict
+                results.append(ext)
+                return None
+
             if not is_allowed_analyst_attribute(attribute):
                 ext["committed"] = False
                 ext["flag"] = "disallowed_key"
@@ -1141,8 +1355,9 @@ def execute_analyst_pipeline(
                 return None
                 
             # Scene-scoped resolution only — see relation handler above for why the unscoped
-            # get_entity_id_by_name fallback was removed.
-            eid = resolve_entity(entity_name, char_entities)
+            # get_entity_id_by_name fallback was removed. Includes places/objects the
+            # message named this turn.
+            eid = resolve_entity(entity_name, target_entities)
 
             if dm_firewall is not None and _firewall_blocks(entity_name, dm_firewall):
                 ext["committed"] = False
@@ -1213,4 +1428,5 @@ def execute_analyst_pipeline(
             "validator_called": bool(validation_targets),
             "validated_count": len(validation_targets),
         },
+        "validate_retry": validate_retry_info,
     }

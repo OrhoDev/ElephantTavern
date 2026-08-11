@@ -74,7 +74,7 @@ Character DM mode uses a private sandbox (`dm_<id>`). Ensure `memory_isolated: T
 
 `engine/context/runtime.py` handles the Token Economy preset (`off`, `moderate`, `aggressive`), which controls token budgeting. 
 
-A waterfall allocation system (`engine/prompt_budget.py`) calculates budgets for NCE, RAG, and memory lanes. RAG and memory are constrained by `rag_max_chars` and `memory_context_max_tokens` respectively.
+A waterfall allocation system (`engine/prompt_budget.py`) calculates budgets for NCE, RAG, and memory lanes. RAG and memory are constrained by `rag_max_chars` and `memory_context_max_chars` respectively. Episodic memory runs before NCE so any unused memory budget is donated to the NCE lane via `reallocate_unused`.
 
 ---
 

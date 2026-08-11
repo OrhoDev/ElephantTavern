@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import CustomSelect from '../ui/CustomSelect';
 import GhostButton from '../ui/GhostButton';
+import WingSection from './WingSection';
 
 import { API_BASE } from '../../utils/apiBase';
 import { chapterNumberFromTurn, getChapterName } from '../../utils/chapterNames';
@@ -194,6 +195,7 @@ export default function SessionCustomization({
 
     return (
         <div className="wing-custom-stack">
+            <WingSection title="Scene & time" defaultOpen>
             <section className="wing-custom-section">
                 <div className="hud-audio-label">Scene</div>
                 <input
@@ -306,13 +308,10 @@ export default function SessionCustomization({
                     </GhostButton>
                 </div>
             </section>
+            </WingSection>
 
+            <WingSection title="Atmosphere">
             <section className="wing-custom-section">
-                <div className="hud-audio-label">Atmosphere</div>
-                <p className="wing-custom-hint">
-                    Weather and temperature are injected into the narrator prompt each turn. Narration length steers
-                    how verbose scenes are written.
-                </p>
                 <div className="wing-custom-row wing-custom-row--stack">
                     <input
                         className="wing-search wing-custom-input"
@@ -352,7 +351,9 @@ export default function SessionCustomization({
                     </GhostButton>
                 </div>
             </section>
+            </WingSection>
 
+            <WingSection title="Presentation">
             <section className="wing-custom-section">
                 <div className="hud-audio-label">Narration length</div>
                 <CustomSelect
@@ -403,6 +404,7 @@ export default function SessionCustomization({
                     </label>
                 </div>
             </section>
+            </WingSection>
 
         </div>
     );

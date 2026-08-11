@@ -6,10 +6,17 @@ import { getStreamNarrationEnabled } from '../utils/playStreaming';
 import { buildPlayTurnStatusLines } from '../components/play/PlayTurnStatus';
 import { normalizeTurn, withActiveDraftApplied } from '../utils/turnDrafts';
 import { initFetchSignal } from '../utils/initFetchSignal';
+import { isOocSlashCommand } from '../utils/ooc';
 import { useSavedSessionsApi } from './useSavedSessionsApi';
 import { useTimelineOps } from './useTimelineOps';
 
 import { API_BASE } from '../utils/apiBase';
+
+function isMechanicalSlashCommand(text) {
+    const t = String(text || '').trim();
+    if (!t.startsWith('/')) return false;
+    return !isOocSlashCommand(t);
+}
 
 export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {}) {
     const [turns, setTurns] = useState([]);
@@ -256,7 +263,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             if (data.chrono) setChronoState(data.chrono);
             if (data.session_prefs) setSessionPrefs(data.session_prefs);
             if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
-            const isCommand = !turnIsContinuation && cur.startsWith('/');
+            const isCommand = !turnIsContinuation && isMechanicalSlashCommand(cur);
             if (!normalizedTurn.user_input && !isCommand && !turnIsContinuation) normalizedTurn.user_input = cur;
             if (turnIsContinuation) {
                 normalizedTurn.user_input = '';

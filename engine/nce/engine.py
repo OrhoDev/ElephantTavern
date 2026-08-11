@@ -1,4 +1,4 @@
-﻿"""
+"""
 NceEngine - public façade. Owns the compiled catalog + FTS5 index and runs
 one R&I turn against a scan buffer.
 
@@ -173,8 +173,11 @@ class NceEngine:
         for fid in intent_forced:
             direct_hits.setdefault(fid, cfg.direct_base_score * float(intent_boost_multiplier or 1.0))
 
-        # 3. Graph expansion - pull 1-hop neighbours of direct hits
-        graph_hit_ids = self._graph_expand(direct_hits.keys(), exclude=set(direct_hits.keys()), muted=muted_set)
+        # 3. Graph expansion - walk neighbours of direct hits up to max_graph_depth
+        graph_factors = self._graph_expand(
+            direct_hits.keys(), exclude=set(direct_hits.keys()), muted=muted_set
+        )
+        graph_hit_ids = set(graph_factors)
 
         # 4. Constants - always seeded as direct-hit baseline so authors get
         #    predictable canon even when nothing keyword-fires.
@@ -183,7 +186,7 @@ class NceEngine:
         # 5. Pick chunks for every active entry
         new_actives = self._select_chunks(
             direct_ids=set(direct_hits.keys()) | constant_ids,
-            graph_ids=graph_hit_ids,
+            graph_factors=graph_factors,
             query=query,
             cfg=cfg,
             intent_forced=intent_forced,
@@ -210,6 +213,8 @@ class NceEngine:
             "groups_resolved_to": sorted(gated_ids),
             "direct_hits": list(direct_hits.keys()),
             "graph_hits": sorted(graph_hit_ids),
+            "graph_factors": {k: round(v, 3) for k, v in sorted(graph_factors.items())},
+            "max_graph_depth": cfg.max_graph_depth,
             "selected": [
                 {
                     "chunk_id": ac.chunk_id,
@@ -220,6 +225,7 @@ class NceEngine:
                     "salience": round(ac.salience, 3),
                     "hit_type": ac.hit_type,
                     "turns_since_trigger": ac.turns_since_trigger,
+                    "snippet": str(ac.text or "").strip().replace("\n", " ")[:200],
                 }
                 for ac in budgeted
             ],
@@ -248,41 +254,80 @@ class NceEngine:
                 out[eid] = score
         return out
 
-    def _graph_expand(self, seed_ids: Iterable[str], exclude: set, muted: set | None = None) -> set:
-        if self.config.max_graph_depth <= 0:
-            return set()
+    def _graph_expand(
+        self, seed_ids: Iterable[str], exclude: set, muted: set | None = None
+    ) -> Dict[str, float]:
+        """Breadth-first neighbour walk. Returns ``{entry_id: path_factor}``.
+
+        The factor is the product of the edge weights along the best path,
+        attenuated by ``graph_hop_decay`` for every hop past the first, so a
+        distant association contributes less than an immediate one. Traversal
+        stops when a path can no longer clear ``min_salience`` or when
+        ``max_graph_nodes`` entries have been collected.
+        """
+        cfg = self.config
+        max_depth = int(cfg.max_graph_depth)
+        if max_depth <= 0:
+            return {}
+
         muted = muted or set()
-        out: set = set()
-        for sid in seed_ids:
-            if sid in muted:
-                continue
-            node = self.graph.get(sid)
-            if not node:
-                continue
-            for edge in node.edges:
-                if edge.target_id in exclude:
+        node_cap = max(0, int(cfg.max_graph_nodes))
+        out: Dict[str, float] = {}
+        seen: set = set(exclude) | set(muted)
+        frontier: List[tuple[str, float]] = [
+            (sid, 1.0) for sid in seed_ids if sid not in muted
+        ]
+
+        for depth in range(1, max_depth + 1):
+            if not frontier or (node_cap and len(out) >= node_cap):
+                break
+            hop_scale = cfg.graph_hop_decay ** (depth - 1)
+            next_frontier: Dict[str, float] = {}
+
+            for sid, carried in frontier:
+                node = self.graph.get(sid)
+                if not node:
                     continue
-                if edge.target_id in muted:
-                    continue
-                if edge.target_id not in self._entries_by_id:
-                    continue
-                tgt = self._entries_by_id[edge.target_id]
-                if not tgt.enabled:
-                    continue
-                out.add(edge.target_id)
+                for edge in node.edges:
+                    tid = edge.target_id
+                    if tid in seen or tid in muted:
+                        continue
+                    entry = self._entries_by_id.get(tid)
+                    if entry is None or not entry.enabled:
+                        continue
+                    factor = carried * float(edge.weight or 0.0) * hop_scale
+                    if factor <= 0 or cfg.graph_base_score * factor < cfg.min_salience:
+                        continue
+                    if factor > next_frontier.get(tid, 0.0):
+                        next_frontier[tid] = factor
+
+            if not next_frontier:
+                break
+
+            # Strongest associations first, so the breadth cap keeps the best.
+            for tid, factor in sorted(
+                next_frontier.items(), key=lambda kv: kv[1], reverse=True
+            ):
+                if node_cap and len(out) >= node_cap:
+                    break
+                out[tid] = factor
+                seen.add(tid)
+
+            frontier = [(tid, out[tid]) for tid in next_frontier if tid in out]
+
         return out
 
     def _select_chunks(
         self,
         direct_ids: set,
-        graph_ids: set,
+        graph_factors: Dict[str, float],
         query: str,
         cfg: NceConfig,
         intent_forced: Iterable[str] | None = None,
         intent_boost_multiplier: float = 1.25,
     ) -> List[ActiveChunk]:
         active: List[ActiveChunk] = []
-        all_ids = list(direct_ids | graph_ids)
+        all_ids = list(direct_ids | set(graph_factors))
         if not all_ids:
             return active
         forced_set = {str(x) for x in (intent_forced or []) if str(x).strip()}
@@ -291,18 +336,33 @@ class NceEngine:
             query, all_ids, per_entry_limit=max(1, cfg.max_chunks_per_entry)
         )
         chunks_by_entry: Dict[str, List] = {}
+        entry_best_bm25: Dict[str, float] = {}
         for cid, eid, score in ranked_chunks:
-            chunks_by_entry.setdefault(eid, []).append((cid, score))
+            score_f = float(score or 0.0)
+            chunks_by_entry.setdefault(eid, []).append((cid, score_f))
+            prev = entry_best_bm25.get(eid, 0.0)
+            if score_f > prev:
+                entry_best_bm25[eid] = score_f
+        max_bm25 = max(entry_best_bm25.values()) if entry_best_bm25 else 0.0
 
         for eid in all_ids:
-            base = cfg.direct_base_score if eid in direct_ids else cfg.graph_base_score
-            hit_type = "direct" if eid in direct_ids else "graph"
+            if eid in direct_ids:
+                base = cfg.direct_base_score
+                hit_type = "direct"
+            else:
+                base = cfg.graph_base_score * float(graph_factors.get(eid, 1.0))
+                hit_type = "graph"
             if eid in forced_set:
                 base = max(base, cfg.direct_base_score * float(intent_boost_multiplier or 1.0))
                 hit_type = "intent"
             entry = self._entries_by_id.get(eid)
             if entry and entry.constant and eid in direct_ids and eid not in forced_set:
                 hit_type = "constant"
+                base = max(base, float(cfg.constant_base_score))
+
+            # Fold normalized entry BM25 into base so FTS ranking affects packing.
+            if max_bm25 > 0 and eid in entry_best_bm25:
+                base = base + 0.2 * (entry_best_bm25[eid] / max_bm25)
 
             picked = chunks_by_entry.get(eid) or []
             if not picked:
@@ -413,13 +473,19 @@ class NceEngine:
         return kept, dropped
 
     def _tier_split(self, actives: List[ActiveChunk]) -> Dict[str, List[ActiveChunk]]:
+        # Thresholds track direct_base_score so lowering the scoring scale does
+        # not silently empty the immediate tier.
+        scale = float(self.config.direct_base_score) or 1.0
+        immediate_at = 0.8 * scale
+        context_at = 0.4 * scale
+
         immediate: List[ActiveChunk] = []
         context: List[ActiveChunk] = []
         background: List[ActiveChunk] = []
         for ac in actives:
-            if ac.salience > 0.8:
+            if ac.salience > immediate_at:
                 immediate.append(ac)
-            elif ac.salience >= 0.4:
+            elif ac.salience >= context_at:
                 context.append(ac)
             else:
                 background.append(ac)

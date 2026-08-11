@@ -176,17 +176,16 @@ def _apply_dpr_to_context(tc: "TurnContextState") -> Dict[str, Any]:
 
 # --- Stage skip predicates ---
 
-def _should_skip_analyst(
-    diagnostics: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-    *,
-    tier: str = "",
-    is_combat: bool = False,
-    music_mood: str = "downtime",
-) -> tuple[bool, str]:
-    """Analyst runs async on every turn unless systems.analyst is off (handled in post-turn)."""
-    _ = (diagnostics, context, tier, is_combat, music_mood)
-    return False, "dpr_analyst_enabled"
+def _should_skip_analyst(systems: Optional[Dict[str, Any]]) -> tuple[bool, str]:
+    """Analyst runs every turn; only the systems toggle turns it off.
+
+    Cost gating lives inside `execute_analyst_pipeline` (fast path + classifier),
+    not here - the pipeline cannot know whether an LLM call is needed until the
+    extractor has looked at the turn.
+    """
+    if (systems or {}).get("analyst") is False:
+        return True, "systems_analyst_off"
+    return False, "analyst_enabled"
 
 
 def _should_skip_referee(
@@ -209,7 +208,12 @@ def _should_skip_referee(
         return True, "dpr_social_mode"
 
     if not (hard_rules_block or "").strip():
-        world_rules_str = _build_referee_world_context(tc.state, tc.context["scene"], tc.user_input)
+        # Only reachable once the cheap gates above have passed; the result is
+        # cached so the referee prompt does not rebuild it.
+        world_rules_str = _build_referee_world_context(
+            tc.state, tc.context["scene"], tc.user_input
+        )
+        tc.referee_world_rules_str = world_rules_str
         if not (world_rules_str or "").strip() or world_rules_str.strip() == "{}":
             return True, "no_rules_defined"
     return False, "rules_present"
@@ -287,6 +291,15 @@ class TurnContextState:
 
     #: Pre-loaded once per turn; shared across all stages to avoid repeated DB reads.
     routing_config: Optional[Dict[str, Any]] = field(default=None)
+
+    #: Original player line before OOC extraction (for UI / diagnostics).
+    raw_user_input: str = ""
+    #: Out-of-character directive for this turn (empty if none).
+    ooc_directive: str = ""
+
+    #: Referee world-rules JSON (NCE). Built at most once per turn and shared
+    #: between the skip check and the referee prompt.
+    referee_world_rules_str: Optional[str] = None
 
 
 def _rules_world_entity_id(tc: TurnContextState) -> Optional[int]:
@@ -381,6 +394,24 @@ class TurnPipeline:
             validate=validate,
             routing_config=routing_config,
         )
+        self._apply_player_ooc()
+
+    def _apply_player_ooc(self) -> None:
+        """Strip OOC from the IC line; stash directive for prompt injection."""
+        from engine.ooc import split_player_ooc
+
+        tc = self.tc
+        raw = str(tc.user_input or "")
+        tc.raw_user_input = raw
+        ic, ooc = split_player_ooc(raw)
+        if ooc:
+            tc.user_input = ic
+            tc.ooc_directive = ooc
+            tc.context["_player_ooc"] = ooc
+            tc.diagnostics["player_ooc"] = ooc
+        else:
+            tc.ooc_directive = ""
+            tc.context.pop("_player_ooc", None)
 
     async def _emit_stream_event(self, event_type: str, **payload) -> None:
         if self.stream_events is None:
@@ -604,9 +635,13 @@ class TurnPipeline:
 
     async def _stage_preflight_commands(self):
         tc = self.tc
-        if tc.user_input.startswith("/"):
+        from engine.ooc import is_ooc_slash_command
+
+        raw = str(tc.raw_user_input or tc.user_input or "")
+        # /ooc is a narration directive, not a mechanical command turn.
+        if raw.startswith("/") and not is_ooc_slash_command(raw):
             cmd_events = []
-            handle_command(tc.user_input, tc.context, cmd_events)
+            handle_command(raw, tc.context, cmd_events)
             panels = list(cmd_events) if cmd_events else [{"type": "system", "text": "Command executed (no output)."}]
             tc.result = {
                 "scene": tc.context["scene"],
@@ -617,7 +652,7 @@ class TurnPipeline:
                 "session_prefs": tc.context.get("session_prefs", {}),
                 "diagnostics": {
                     "command_mode": True,
-                    "command_input": tc.user_input,
+                    "command_input": raw,
                     "turn_count_before": tc.context.get("turn_count", 0),
                 },
             }
@@ -701,16 +736,22 @@ class TurnPipeline:
             raw_verdict = "VALID"
             val_prompt = ""
             v_p, v_c = 0, 0
+            world_rules_str = "{}"
         else:
             raw_verdict = ""
             val_prompt = ""
             v_p, v_c = 0, 0
+            world_rules_str = tc.referee_world_rules_str
+            if world_rules_str is None:
+                world_rules_str = _build_referee_world_context(
+                    tc.state, tc.context["scene"], tc.user_input
+                )
+                tc.referee_world_rules_str = world_rules_str
         tc.context["system"] = prepend_style_reference(
             compile_system_prompt(tc.tier, user_character_label_for_prompt(tc.context), tc.context, te),
             tc.context.get("style_sample") or "",
         )
 
-        world_rules_str = _build_referee_world_context(tc.state, tc.context["scene"], tc.user_input)
         tc.diagnostics.update({
             "command_mode": False,
             "user_input": tc.user_input,
@@ -729,7 +770,7 @@ class TurnPipeline:
                 "skip_validation_llm": bool(te.get("skip_validation_llm")),
                 "compact_narration_system": bool(te.get("compact_narration_system")),
             },
-            "_referee_world_rules_str": world_rules_str,
+            "_referee_world_rules_str": world_rules_str if not skip_ref else None,
             "_referee_hard_rules_block": hard_rules_block,
         })
         if tc.sampling:
@@ -1027,6 +1068,7 @@ class TurnPipeline:
             "immediate_lore": _extract_tag_block(np, "immediate_lore"),
         }
         tc.diagnostics["memory_retrieval"] = tc.context.get("_last_memory_retrieval_debug", {})
+        tc.diagnostics["recall"] = tc.context.get("_last_recall_debug", {})
         tc.diagnostics["waterfall"] = tc.context.get("_last_waterfall_debug", {})
         if tc.context.get("_waterfall_error"):
             tc.diagnostics["waterfall_error"] = tc.context["_waterfall_error"]
@@ -1149,7 +1191,11 @@ class TurnPipeline:
         if is_continuation_turn(tc.context):
             tc.panels = []
         else:
-            tc.panels = [{"type": "user_action", "text": f"{player_label}: {tc.user_input}"}]
+            display_line = tc.user_input.strip() if str(tc.user_input or "").strip() else "(OOC only)"
+            ua = {"type": "user_action", "text": f"{player_label}: {display_line}"}
+            if tc.ooc_directive:
+                ua["ooc"] = tc.ooc_directive
+            tc.panels = [ua]
 
         from engine.narration_panels import narration_to_panels, segments_to_panels
 
@@ -1224,15 +1270,7 @@ class TurnPipeline:
         is_character_dm = str(tc.context.get("chat_mode") or "").lower() == "character_dm"
         run_sandbox_only_analyst = mem_isolated and is_character_dm
 
-        skip_analyst, analyst_reason = _should_skip_analyst(
-            tc.diagnostics,
-            tc.context,
-            tier=tc.tier,
-            is_combat=tc.is_combat,
-            music_mood=tc.music_mood,
-        )
-        if systems.get("analyst") is False:
-            skip_analyst, analyst_reason = True, "systems_analyst_off"
+        skip_analyst, analyst_reason = _should_skip_analyst(systems)
         tc.diagnostics["analyst_skip"] = {"skipped": skip_analyst, "reason": analyst_reason}
         ref_skip = (tc.diagnostics.get("referee_skip") or {}).get("skipped", False)
         intent_skip = (tc.diagnostics.get("intent_skip") or {}).get("skipped", True)
@@ -1421,12 +1459,19 @@ class TurnPipeline:
 
             from engine.turn_history import ingest_player_turn
             from engine.continuation import is_continuation_turn
+            from engine.ooc import is_ooc_slash_command
 
+            raw_in = str(self.tc.raw_user_input or self.tc.user_input or "")
+            mech_cmd = raw_in.startswith("/") and not is_ooc_slash_command(raw_in)
             if (
-                not str(self.tc.user_input or "").startswith("/")
+                not mech_cmd
                 and not is_continuation_turn(self.tc.context)
+                and str(self.tc.user_input or "").strip()
             ):
                 self.tc.diagnostics["player_turn_ingest"] = ingest_player_turn(self.tc.user_input)
+            elif self.tc.ooc_directive and not str(self.tc.user_input or "").strip():
+                # OOC-only turn: no IC history row (directive is prompt-only).
+                self.tc.diagnostics["player_turn_ingest"] = {"role": "player", "content": "", "ooc_only": True}
 
             fast_path, fast_reason = _is_fast_path_eligible(self.tc.user_input)
             self.tc.diagnostics["fast_path"] = {"eligible": fast_path, "reason": fast_reason}

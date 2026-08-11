@@ -16,15 +16,16 @@ export default function NarrativeSeed({
     children,
 }) {
     const defaultPlaceholder = 'Paste a lore dump (wiki, notes)…';
-    const defaultHint = 'Paste your world prose, run Architect, then accept suggestions on the left and save when the right panel looks right';
-    const defaultBlockedHint = 'Create the world first using the panel on the right, then run Architect on your prose';
+    const statusHint = !canRunArchitect
+        ? (blockedHint || 'Create the world first, then run Architect.')
+        : (hint || null);
 
     return (
         <section className="et-studio-seed et-studio-section et-studio-section--flush">
             <h3 className="et-studio-h3">{label}</h3>
-            <p className="et-studio-muted et-studio-field__hint">
-                {!canRunArchitect ? (blockedHint || defaultBlockedHint) : (hint || defaultHint)}
-            </p>
+            {statusHint ? (
+                <p className="et-studio-muted et-studio-field__hint">{statusHint}</p>
+            ) : null}
             <textarea
                 className="et-studio-textarea et-studio-textarea--seed"
                 value={value}
@@ -45,7 +46,9 @@ export default function NarrativeSeed({
                         <EtInlineSpinner />
                         {busyLabel}
                     </>
-                ) : runLabel}
+                ) : (
+                    runLabel
+                )}
             </PrimaryButton>
             {children}
         </section>

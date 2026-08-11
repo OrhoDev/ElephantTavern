@@ -1,0 +1,23 @@
+---
+description: ElephantTavern UI design system — consistent controls, less clutter
+globs: frontend/**/*.{jsx,css,md}
+alwaysApply: false
+---
+
+# UI design system
+
+When changing frontend UI, follow `frontend/docs/CSS_CONVENTIONS.md`.
+
+## Must
+
+- Dropdowns: `CustomSelect` only — never add native `<select>` for app chrome.
+- Borders: section separators only; no per-row / per-field hairlines in lists or settings tables.
+- Copy: no instructional / explainer paragraphs in product UI; use short labels, placeholders, or `title`. No internal filler (`sandbox_only`, raw `success`, uppercase type eyebrows, opaque ids).
+- Accordions: leading `.et-select-arrow` chevron; never place a chevron beside a value so it looks like a dropdown.
+- Buttons / inputs: reuse `GhostButton`, `PrimaryButton`, and existing recessed input classes.
+
+## Prefer
+
+- Spacing over lines for visual separation.
+- Hover / selected background tokens (`--state-hover-bg`, `--state-selected-bg`) for list pickers.
+- Fixing shared components or CSS conventions over one-off local styles.

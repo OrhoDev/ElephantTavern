@@ -45,6 +45,34 @@ def test_allows_technique_level_key():
     assert len(parsed) == 1
 
 
+def test_snap_inventory_key_collapses_invented_variants():
+    from engine.analyst_attributes import snap_inventory_key
+
+    existing = ["inventory.gold", "status.mood"]
+    assert snap_inventory_key("inventory.gold_coins", existing) == "inventory.gold"
+    assert snap_inventory_key("inventory.gold", existing) == "inventory.gold"
+    # Unrelated items are left alone.
+    assert snap_inventory_key("inventory.iron_key", existing) == "inventory.iron_key"
+    # Non-inventory keys are never touched.
+    assert snap_inventory_key("status.mood", existing) == "status.mood"
+
+
+def test_inventory_precondition_flags_false_premise_and_negatives():
+    from engine.analyst_attributes import inventory_precondition_conflict
+
+    # Model asserts a count that contradicts the record.
+    assert inventory_precondition_conflict("inventory.gold", 1000, 15, 0)
+    # A counted resource asserted as a plain boolean.
+    assert inventory_precondition_conflict("inventory.gold", True, 15, False)
+    # Counts may not go negative.
+    assert inventory_precondition_conflict("inventory.gold", 15, 15, -985)
+    # Clean cases stay clean.
+    assert inventory_precondition_conflict("inventory.gold", 15, 15, 5) is None
+    assert inventory_precondition_conflict("inventory.gold", "none", 15, 5) is None
+    assert inventory_precondition_conflict("inventory.iron_key", True, None, False) is None
+    assert inventory_precondition_conflict("status.mood", "calm", "angry", "sad") is None
+
+
 def test_cap_extractions_limits_attributes():
     changes = [
         {"type": "attribute", "entity": "A", "attribute": "status.mood", "new_value": "a", "confidence": 0.5},

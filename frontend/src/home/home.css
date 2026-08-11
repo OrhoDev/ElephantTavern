@@ -1204,10 +1204,10 @@
       flex-direction: column;
       align-items: flex-start;
       gap: 0.15rem;
-      padding: 0.55rem 0.65rem;
+      padding: 0.5rem 0.35rem;
       border-radius: var(--radius);
-      border: 1px solid var(--border) /* TODO: token */;
-      background: rgba(0, 0, 0, 0.35) /* TODO: token */;
+      border: none;
+      background: transparent;
       color: inherit;
       font: inherit;
       cursor: pointer;
@@ -1215,12 +1215,10 @@
 
   .et-home-deploy-row:hover {
       background: var(--state-hover-bg);
-      border-color: var(--border-active);
   }
 
   .et-home-deploy-row.is-selected {
-      border-color: var(--accent, #c9a227);
-      background: rgba(201, 162, 39, 0.12);
+      background: var(--state-selected-bg);
   }
 
   .et-home-deploy-row__main {
@@ -1255,8 +1253,8 @@
       min-width: 7.5rem;
       padding: 0.55rem 0.6rem;
       border-radius: var(--radius);
-      border: 1px solid var(--border) /* TODO: token */;
-      background: rgba(0, 0, 0, 0.4) /* TODO: token */;
+      border: none;
+      background: transparent;
       color: inherit;
       font: inherit;
       cursor: pointer;
@@ -1265,7 +1263,10 @@
 
   .et-home-deploy-gallery-card:hover {
       background: var(--state-hover-bg);
-      border-color: var(--border-active);
+  }
+
+  .et-home-deploy-gallery-card.is-selected {
+      background: var(--state-selected-bg);
   }
 
   .et-home-deploy-gallery-card__name {
@@ -1458,15 +1459,20 @@
       grid-template-columns: 28px 1fr 16px;
       align-items: center;
       gap: 0.5rem;
-      border: 1px solid var(--border);
-      border-left: 1px solid var(--border);
+      border: none;
       border-radius: var(--radius);
-      padding: 0.35rem 0.45rem;
+      padding: 0.4rem 0.35rem;
       text-align: left;
+      background: transparent;
+  }
+
+  .et-home-deploy-npc-row.et-btn--ghost:hover:not(:disabled) {
+      background: var(--state-hover-bg);
   }
 
   .et-home-deploy-npc-row.et-btn--ghost.is-selected {
       color: var(--text);
+      background: var(--state-selected-bg);
   }
 
   .et-home-deploy-loc-row.et-btn--ghost {
@@ -1475,14 +1481,20 @@
       grid-template-columns: minmax(0, 1fr) 16px;
       align-items: center;
       gap: 0.5rem;
-      border: 1px solid var(--border);
+      border: none;
       border-radius: var(--radius);
-      padding: 0.35rem 0.45rem;
+      padding: 0.4rem 0.35rem;
       text-align: left;
+      background: transparent;
+  }
+
+  .et-home-deploy-loc-row.et-btn--ghost:hover:not(:disabled) {
+      background: var(--state-hover-bg);
   }
 
   .et-home-deploy-loc-row.et-btn--ghost.is-selected {
       color: var(--text);
+      background: var(--state-selected-bg);
   }
 
   .et-home-deploy-loc-text {

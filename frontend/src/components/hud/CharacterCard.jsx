@@ -40,10 +40,10 @@ export default function CharacterCard({
     godMode,
     userCharacterName,
     personaId = '',
-    /** Compact roster / player card: name, portrait, bars, cooldowns, inventory */
+    /** Compact roster / player card: name, portrait, bars, cooldowns, inventory, status */
     compact = false,
     worldName = '',
-    showInventory = false,
+    showInventory = true,
     showEmptyInventory = false,
     showPreview = true,
     showLocation = true,
@@ -229,14 +229,18 @@ export default function CharacterCard({
                 <p className="cc-inv-empty wing-muted">No items</p>
             )}
 
-            {!isCompact && showStatusEffects && (
-                <div className="cc-section">
-                    <span className="cc-section-label">Status</span>
+            {showStatusEffects && (seEntries.length > 0 || !isCompact) && (
+                <div className={`cc-section ${isCompact ? 'cc-section--compact' : ''}`}>
+                    {!isCompact && <span className="cc-section-label">Status</span>}
                     {seEntries.length > 0 ? (
-                        <div className="cc-status-list">
+                        <div className={`cc-status-list ${isCompact ? 'cc-status-list--compact' : ''}`}>
                             {seEntries.map(([effect, turns]) => (
                                 <span key={effect} className="cc-status-badge">
-                                    {effect} <em>{turns} turns</em>
+                                    {effect}{' '}
+                                    <em>
+                                        {turns}
+                                        {isCompact ? ' tr' : ' turns'}
+                                    </em>
                                 </span>
                             ))}
                         </div>

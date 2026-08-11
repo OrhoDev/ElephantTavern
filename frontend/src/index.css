@@ -98,7 +98,7 @@
   --play-accent-soft: hsla(var(--hue-accent), var(--sat-accent), var(--lit-accent), 0.1);
   --play-fg: var(--text);
   --play-fg-dim: var(--text-secondary);
-  --play-chat-max: min(calc(100vw - 100px), max(22rem, calc(100vw - 740px)));
+  --play-chat-max: min(calc(100vw - 140px), max(22rem, calc(100vw - 740px)));
   --play-tab-h: 40px;
   --term-border: var(--border);
   --term-fg: var(--text);

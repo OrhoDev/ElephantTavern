@@ -20,7 +20,7 @@ import {
 } from './utils/characterPayload';
 import { emptyStartingScenarioRow } from './utils/startingScenarios';
 import StudioPanelGroup from './components/StudioPanelGroup';
-import EditingContextSelect, { formatWorldLabel } from './components/EditingContextSelect';
+import EditingContextSelect from './components/EditingContextSelect';
 import { STUDIO_TOOLBAR_BTN_CLASS } from './utils/studioToolbarButton';
 import { useNotifications } from '../context/NotificationContext';
 
@@ -739,16 +739,6 @@ export default function CharacterEditor({
                             allWorlds={allWorlds}
                             locked={lockEditingContext}
                         />
-                        {editingContext !== 'standalone' ? (
-                            <StudioBanner variant="info" className="et-studio-context-hint">
-                                <strong>{formatWorldLabel(editingContext)}</strong>
-                                {' — '}
-                                {isPersona
-                                    ? 'Identity saves to library; mechanics save as a world patch.'
-                                    : 'Edits save as a local patch; the global library card stays unchanged.'}
-                                {linkMode === 'override' ? ' Full world override.' : ''}
-                            </StudioBanner>
-                        ) : null}
                     </div>
                 ) : null}
                 <NarrativeSeed
@@ -758,7 +748,6 @@ export default function CharacterEditor({
                     onRunArchitect={runArchitect}
                     architectBusy={architectBusy}
                     placeholder="Paste character notes, dialogue samples, or a wiki entry…"
-                    hint="Paste character prose. Architect fills appearance, voice, background, dialogue, and relationships — not inventory or techniques."
                 >
                     {architectBanner ? <StudioBanner variant="ok">{architectBanner}</StudioBanner> : null}
                     {architectErr ? <StudioBanner variant="err">{architectErr}</StudioBanner> : null}
@@ -993,7 +982,7 @@ export default function CharacterEditor({
                 </section>
             </div>
             <div className="et-studio-editor__col et-studio-editor__col--fields">
-                <div className="et-studio-editor__head">
+                <div className="et-studio-editor__head" data-et-tour="studio-char-toolbar">
                     <h2 className="et-studio-h2">Character</h2>
                     <div className="et-studio-editor__head-actions">
                         <GhostButton
@@ -1094,7 +1083,7 @@ export default function CharacterEditor({
                         />
                     </div>
                 ) : (
-                <>
+                <div data-et-tour="studio-char-panels">
                 <StudioPanelGroup title="Identity" flush>
                 <PortraitUpload
                     apiBase={apiBase}
@@ -1136,7 +1125,13 @@ export default function CharacterEditor({
                     />
                 </div>
                         {isPersona && editingContext === 'standalone' ? (
-                            <label className="et-studio-field et-studio-field--checkbox">
+                            <label
+                                className="et-studio-field et-studio-field--checkbox"
+                                title="Used when starting a world without picking a persona. Only one default at a time."
+                            >
+                                <span className="et-studio-field__l">
+                                    Default persona for quick play
+                                </span>
                                 <input
                                     type="checkbox"
                                     checked={char.default_persona === true}
@@ -1145,12 +1140,6 @@ export default function CharacterEditor({
                                         default_persona: e.target.checked,
                                     }))}
                                 />
-                                <span className="et-studio-field__l">
-                                    Default persona for quick play
-                                </span>
-                                <span className="et-studio-field__hint">
-                                    Used when starting a world without picking a persona. Only one default at a time.
-                                </span>
                             </label>
                         ) : null}
                 </StudioPanelGroup>
@@ -1284,7 +1273,7 @@ export default function CharacterEditor({
                     </StudioPanelGroup>
                 ) : null}
 
-                </>
+                </div>
                 )}
 
                 {!isNew && charId ? (

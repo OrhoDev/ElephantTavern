@@ -611,21 +611,22 @@ export default function DeploymentPanel({
         onValueChange,
         textInputId,
         label,
-        placeholder = 'Where are you physically? (optional — defaults to open scene)',
+        placeholder = 'Location (optional)',
         showFreeText = true,
     }) => {
-        const freeTextLabel = label || (structuredLocations.length > 0 ? 'Write your own' : 'Location');
+        const freeTextLabel = label || (structuredLocations.length > 0 ? 'Custom location' : 'Location');
         return (
         <>
             {structuredLocations.length > 0 ? (
                 <>
-                    <h4 className="et-home-deploy-subhead">Pick a location</h4>
+                    <h4 className="et-home-deploy-subhead">Location</h4>
                     <input
                         type="text"
                         className="et-home-deploy-search"
-                        placeholder="Search locations…"
+                        placeholder="Search…"
                         value={locationQuery}
                         onChange={(e) => setLocationQuery(e.target.value)}
+                        aria-label="Search locations"
                     />
                     <div className="et-home-deploy-list-scroll et-home-deploy-list-scroll--npc">
                         <div className="et-home-deploy-npc-list">
@@ -645,10 +646,10 @@ export default function DeploymentPanel({
                                         <span className="et-home-deploy-loc-text">
                                             <span className="et-home-deploy-npc-name">{loc.name}</span>
                                             {loc.parent ? (
-                                                <span className="et-home-deploy-row__sub">in {loc.parent}</span>
+                                                <span className="et-home-deploy-row__sub">{loc.parent}</span>
                                             ) : null}
                                         </span>
-                                        <span className={`et-home-deploy-check ${active ? 'is-on' : ''}`} />
+                                        <span className={`et-home-deploy-check ${active ? 'is-on' : ''}`} aria-hidden />
                                     </GhostButton>
                                 );
                             })}
@@ -682,16 +683,15 @@ export default function DeploymentPanel({
         fieldId,
         presets = [],
         loading = false,
-        emptyHint = 'No presets yet — write your own below, or leave blank for a freeform opening.',
-        placeholder = 'How should the story open? Tone, stakes, what is happening — not a script.',
+        placeholder = 'Opening tone and stakes…',
     }) => (
         <>
             {loading ? (
-                <p className="et-home-deploy-hint">Loading starting scenarios…</p>
+                <p className="et-home-deploy-hint">Loading scenarios…</p>
             ) : null}
             {presets.length ? (
                 <>
-                    <h4 className="et-home-deploy-subhead">Pick a scenario</h4>
+                    <h4 className="et-home-deploy-subhead">Scenario</h4>
                     <div className="et-home-deploy-list-scroll et-home-deploy-list-scroll--npc">
                         <div className="et-home-deploy-list">
                             {presets.map((preset, i) => {
@@ -719,22 +719,19 @@ export default function DeploymentPanel({
                                 onMouseDown={(e) => e.preventDefault()}
                                 onClick={() => setSelectedScenarioKey('custom')}
                             >
-                                <span className="et-home-deploy-row__main">Write your own</span>
-                                <span className="et-home-deploy-row__sub">Custom opening guidance, or leave blank</span>
+                                <span className="et-home-deploy-row__main">Custom</span>
                             </GhostButton>
                         </div>
                     </div>
                 </>
-            ) : !loading ? (
-                <p className="et-home-deploy-hint">{emptyHint}</p>
             ) : null}
             <label className="et-home-deploy-scene-label" htmlFor={fieldId}>
-                Starting scenario <span className="et-home-deploy-optional">(optional)</span>
+                {presets.length ? 'Custom scenario' : 'Scenario'}
             </label>
             <textarea
                 id={fieldId}
                 className="et-home-deploy-search et-home-deploy-scene-input et-home-deploy-scenario-textarea"
-                rows={4}
+                rows={3}
                 value={startingScenario}
                 onChange={(e) => {
                     setSelectedScenarioKey('custom');
@@ -751,8 +748,7 @@ export default function DeploymentPanel({
                 fieldId,
                 presets: characterScenarios,
                 loading: scenariosLoading,
-                emptyHint: `No presets for ${charLabel(persona)} yet — add them in Studio → Characters → Starting scenarios.`,
-                placeholder: 'How should the conversation open? Tone, stakes, relationship dynamic — not a script.',
+                placeholder: 'Opening tone and relationship…',
             })}
             {renderLocationFields({
                 value: location,
@@ -760,7 +756,7 @@ export default function DeploymentPanel({
                 textInputId: 'et-deploy-location',
             })}
             <label className="et-home-deploy-scene-label" htmlFor="et-deploy-chapter-name">
-                Chapter 1 title (optional)
+                Chapter title
             </label>
             <input
                 id="et-deploy-chapter-name"
@@ -768,7 +764,7 @@ export default function DeploymentPanel({
                 className="et-home-deploy-search et-home-deploy-scene-input"
                 value={chapterName}
                 onChange={(e) => setChapterName(e.target.value)}
-                placeholder="e.g. The crossing"
+                placeholder="Chapter 1"
             />
         </>
     );
@@ -806,11 +802,6 @@ export default function DeploymentPanel({
                         Simulation
                     </label>
                 </div>
-                <p className="et-home-deploy-hint">
-                    {playProfile === PROFILE_CASUAL
-                        ? 'Default flagship — fast turns with memory, NCE lore, and background state updates.'
-                        : 'Author lab — full deployment grid; semantic referenced entities available (warm cache first).'}
-                </p>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem', marginTop: '0.4rem' }}>
                 <label><input type="checkbox" checked={!!systems.inventory} onChange={() => toggleSystem('inventory')} /> Inventory</label>
@@ -953,9 +944,6 @@ export default function DeploymentPanel({
                                                     );
                                                 }) : (
                                                     <div className="et-home-deploy-empty-state">
-                                                        <p className="et-home-deploy-persona-hint">
-                                                            No personas yet — create one, or switch to <strong>World character</strong> to play as cast NPC.
-                                                        </p>
                                                         <label className="et-home-deploy-scene-label" htmlFor="et-deploy-inline-persona">
                                                             Your name
                                                         </label>
@@ -997,10 +985,7 @@ export default function DeploymentPanel({
                                     </>
                                 ) : (
                                     <>
-                                        <h4 className="et-home-deploy-subhead">Play as a world character</h4>
-                                        <p className="et-home-deploy-persona-hint">
-                                            Pick a cast member as your PC. They won&apos;t appear as an NPC in scene.
-                                        </p>
+                                        <h4 className="et-home-deploy-subhead">Play as</h4>
                                 <input
                                     type="text"
                                     className="et-home-deploy-search"
@@ -1039,9 +1024,7 @@ export default function DeploymentPanel({
                                                 </GhostButton>
                                             );
                                                 }) : (
-                                                    <p className="et-home-deploy-persona-hint">
-                                                        No characters linked to this world yet. Add cast in Studio.
-                                                    </p>
+                                                    <p className="et-home-deploy-persona-hint">No characters yet.</p>
                                                 )}
                                     </div>
                                 </div>
@@ -1137,16 +1120,15 @@ export default function DeploymentPanel({
                                 {renderScenarioFields({
                                     fieldId: 'et-deploy-world-scenario',
                                     presets: worldScenarioPresets,
-                                    emptyHint: 'No presets for this world yet — add them in Studio → World → Starting scenarios.',
                                 })}
                                 {renderLocationFields({
                                     value: scene,
                                     onValueChange: setScene,
                                     textInputId: 'et-deploy-scene',
-                                    placeholder: 'Where does the story begin?',
+                                    placeholder: 'Where does it begin?',
                                 })}
                                 <label className="et-home-deploy-scene-label" htmlFor="et-deploy-world-chapter-name">
-                                    Chapter 1 title (optional)
+                                    Chapter title
                                 </label>
                                 <input
                                     id="et-deploy-world-chapter-name"
@@ -1154,7 +1136,7 @@ export default function DeploymentPanel({
                                     className="et-home-deploy-search et-home-deploy-scene-input"
                                     value={chapterName}
                                     onChange={(e) => setChapterName(e.target.value)}
-                                    placeholder="e.g. Arrival"
+                                    placeholder="Chapter 1"
                                 />
                                 <div className="et-home-deploy-actions">
                                     <GhostButton type="button" onClick={goWorldBackFromLocation}>
@@ -1242,9 +1224,7 @@ export default function DeploymentPanel({
                                     </>
                                 ) : (
                                     <div className="et-home-deploy-empty-state">
-                                        <p className="et-home-deploy-persona-hint">
-                                            No saved personas yet.
-                                        </p>
+                                        <p className="et-home-deploy-persona-hint">No personas yet.</p>
                                         <GhostButton
                                             type="button"
                                             className="et-home-deploy-studio-link"
@@ -1253,7 +1233,7 @@ export default function DeploymentPanel({
                                                 onClose();
                                             }}
                                         >
-                                            Create persona in Studio →
+                                            Create persona →
                                         </GhostButton>
                                     </div>
                                 )}
@@ -1295,9 +1275,6 @@ export default function DeploymentPanel({
                         ) : (
                             <section className="et-home-deploy-section">
                                 <h3 className="et-home-deploy-section__label">Step 4: Character DM name</h3>
-                                <p className="et-home-deploy-hint">
-                                    Name this RP for your session list — not the opening scene.
-                                </p>
                                 <label className="et-home-deploy-scene-label" htmlFor="et-deploy-dm-name">
                                     Character DM name
                                 </label>

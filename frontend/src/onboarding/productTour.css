@@ -78,7 +78,23 @@
   gap: 0.5rem;
 }
 
-.et-tour__skip {
+/* Match Next button box so Skip doesn't float above the row */
+.et-tour__actions > .et-btn,
+.et-tour__nav > .et-btn {
+  min-height: 2.35rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  margin: 0;
+  line-height: 1.2;
+}
+
+.et-tour__skip.et-btn {
   font-size: 0.85rem;
   color: var(--muted, #999);
+  padding: 0.5rem 0.75rem;
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }

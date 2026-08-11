@@ -36,9 +36,6 @@ export function SettingsView({
                         ]}
                     />
                 </div>
-                <p className="et-hint et-settings-pref-strip__hint">
-                    Font, Smart BGM, and god mode live in Chat drawers. Use ? for the Models guide.
-                </p>
             </div>
             <ModelSettings apiBase={apiBase} />
         </div>

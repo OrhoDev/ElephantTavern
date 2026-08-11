@@ -13,20 +13,24 @@ function measureTarget(selectorKey, { full = false } = {}) {
     const el = document.querySelector(`[data-et-tour="${selectorKey}"]`);
     if (!el) return null;
     try {
-        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        // Center so tall panels (sidebar, editor columns) fit the hole.
+        el.scrollIntoView({ block: 'center', inline: 'nearest' });
     } catch {
         /* ignore */
     }
     const r = el.getBoundingClientRect();
     if (r.width < 2 && r.height < 2) return null;
-    const top = Math.max(0, r.top - PAD);
-    const left = Math.max(0, r.left - PAD);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const top = Math.max(PAD, Math.min(r.top - PAD, vh - PAD * 2));
+    const left = Math.max(PAD, Math.min(r.left - PAD, vw - PAD * 2));
     const rawW = r.width + PAD * 2;
     const rawH = r.height + PAD * 2;
-    const maxHoleW = full ? rawW : Math.min(rawW, Math.floor(window.innerWidth * 0.92));
-    const maxHoleH = full ? rawH : Math.min(rawH, Math.floor(window.innerHeight * 0.45));
-    const width = Math.min(window.innerWidth - left, maxHoleW);
-    const height = Math.min(window.innerHeight - top, maxHoleH);
+    // Prefer the real element size. Soft caps only for huge targets without fullTarget.
+    const softMaxW = full ? vw : Math.floor(vw * 0.94);
+    const softMaxH = full ? vh : Math.floor(vh * 0.88);
+    const width = Math.max(24, Math.min(rawW, softMaxW, vw - left - PAD));
+    const height = Math.max(24, Math.min(rawH, softMaxH, vh - top - PAD));
     return {
         top,
         left,
@@ -95,9 +99,12 @@ export default function ProductTour({
 
         const run = async () => {
             if (step.view && typeof onNavigateRef.current === 'function') {
-                await onNavigateRef.current(step.view);
+                await onNavigateRef.current(step.view, step);
             }
             if (cancelled) return;
+
+            // Give Studio openTarget / section switches a beat to mount anchors.
+            const startDelay = step.studioFocus || step.openTarget ? 80 : 0;
 
             const tryMeasure = (attempt = 0) => {
                 if (cancelled) return;
@@ -109,13 +116,27 @@ export default function ProductTour({
                 setRect(next);
                 if (!next && attempt < MEASURE_ATTEMPTS) {
                     timer = window.setTimeout(() => tryMeasure(attempt + 1), MEASURE_GAP_MS);
+                } else if (next && attempt === 0 && (step.studioFocus || step.openTarget)) {
+                    // Remeasure once after layout settles for focus switches.
+                    timer = window.setTimeout(() => {
+                        if (cancelled) return;
+                        setRect(measureTarget(step.target, opts));
+                    }, 120);
                 }
             };
 
-            requestAnimationFrame(() => {
-                if (cancelled) return;
-                requestAnimationFrame(() => tryMeasure(0));
-            });
+            const kick = () => {
+                requestAnimationFrame(() => {
+                    if (cancelled) return;
+                    requestAnimationFrame(() => tryMeasure(0));
+                });
+            };
+
+            if (startDelay) {
+                timer = window.setTimeout(kick, startDelay);
+            } else {
+                kick();
+            }
         };
 
         void run();

@@ -1,4 +1,4 @@
-﻿import { useRef } from 'react';
+import { useRef } from 'react';
 import GhostButton from '../ui/GhostButton';
 import CustomSelect from '../ui/CustomSelect';
 import {
@@ -153,9 +153,7 @@ export default function AdvancedPanel({
                                                     Remove
                                                 </GhostButton>
                                             </>
-                                        ) : (
-                                            <span className="et-hint">woff, ttf, otf — 4 MB max</span>
-                                        )}
+                                        ) : null}
                                     </div>
                                 </div>
                             ) : null}
@@ -191,9 +189,6 @@ export default function AdvancedPanel({
                                     >
                                         Replay product tour
                                     </GhostButton>
-                                    <p className="et-hint" style={{ marginTop: '0.4rem' }}>
-                                        Spotlight walkthrough of Home, nav, and Settings. Studio and Models use ? in the top-right nav.
-                                    </p>
                                 </div>
                             ) : null}
                         </div>

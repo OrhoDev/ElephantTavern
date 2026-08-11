@@ -99,11 +99,12 @@ class TestCardIngestor(unittest.TestCase):
         }
         out = ingest_card(card, self.world)
         self.assertEqual(out["char_id"], "unit")
-        chars_path = self.wdir / "characters.json"
-        self.assertTrue(chars_path.is_file())
-        data = json.loads(chars_path.read_text(encoding="utf-8"))
-        self.assertIn("unit", data)
-        self.assertEqual(data["unit"]["name"], "Unit")
+        # Per-file character storage (worlds/<id>/characters/<cid>.json).
+        char_path = self.wdir / "characters" / "unit.json"
+        self.assertTrue(char_path.is_file())
+        data = json.loads(char_path.read_text(encoding="utf-8"))
+        self.assertEqual(data["name"], "Unit")
+        self.assertTrue(data.get("is_override"))
 
     def test_ingest_v2_card_book_preserves_st_fields(self):
         card = {

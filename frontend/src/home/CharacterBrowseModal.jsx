@@ -76,7 +76,7 @@ export default function CharacterBrowseModal({
                 />
                 <div className="et-home-browse-grid">
                     {filtered.length === 0 ? (
-                        <p className="et-home-deploy-hint">No characters match. Import a card or create one in Studio.</p>
+                        <p className="et-home-deploy-hint">No characters match.</p>
                     ) : (
                         filtered.map((p) => {
                             const portrait = catalogPersonaImageUrl(p, apiBase);

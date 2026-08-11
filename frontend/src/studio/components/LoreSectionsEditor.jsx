@@ -130,9 +130,6 @@ export default function LoreSectionsEditor({
                 />
             ) : (
                 <>
-                    <p className="et-studio-muted et-studio-field__hint">
-                        One topic per section, section id becomes the key in world.json (like <code>factions</code>), text can be prose or lists
-                    </p>
                     <details className="et-studio-schema-example">
                         <summary className="et-studio-muted et-studio-schema-example__summary">Example</summary>
                         <pre className="et-studio-lore-example">{`Section id: factions

@@ -1,6 +1,5 @@
 from types import SimpleNamespace
 
-import engine.context as ctx_mod
 from engine.context import build_prompt, create_context
 
 
@@ -53,9 +52,13 @@ def test_recall_context_injected_from_session_search(monkeypatch):
     context = _base_context(state)
 
     monkeypatch.setattr(
-        ctx_mod,
-        "search_session_turns",
+        "engine.context.runtime.search_session_turns",
         lambda *_args, **_kwargs: [{"turn_no": 4, "snippet": "Found [amulet] under the altar."}],
+    )
+    # Keep injectable episodic thin so recall gate still runs (< 2 hits).
+    monkeypatch.setattr(
+        "engine.memory_retrieval.retrieve_memory_context",
+        lambda **_kwargs: [],
     )
 
     prompt = build_prompt(context, "I inspect the altar", npc_decisions="")
@@ -63,6 +66,46 @@ def test_recall_context_injected_from_session_search(monkeypatch):
     assert "<recall_context>" in prompt
     assert "Turn 4" in prompt
     assert "amulet" in prompt
+    assert context.get("_last_recall_debug", {}).get("skipped") is not True
+
+
+def test_recall_skipped_when_episodic_sufficient(monkeypatch):
+    state = _StubState()
+    context = _base_context(state)
+    calls = {"n": 0}
+
+    def _fake_search(*_a, **_k):
+        calls["n"] += 1
+        return [{"turn_no": 9, "snippet": "should not inject"}]
+
+    monkeypatch.setattr("engine.context.runtime.search_session_turns", _fake_search)
+    monkeypatch.setattr(
+        "engine.memory_retrieval.retrieve_memory_context",
+        lambda **_kwargs: [
+            {
+                "id": 1,
+                "turn_number": 2,
+                "type": "turn",
+                "source": "bm25",
+                "content": "User: hi. Narrator: hello.",
+            },
+            {
+                "id": 2,
+                "turn_number": 3,
+                "type": "turn",
+                "source": "bm25",
+                "content": "User: again. Narrator: again.",
+            },
+        ],
+    )
+
+    prompt = build_prompt(context, "I inspect the altar", npc_decisions="")
+
+    assert calls["n"] == 0
+    assert "<recall_context>" not in prompt
+    dbg = context.get("_last_recall_debug") or {}
+    assert dbg.get("skipped") is True
+    assert dbg.get("reason") == "episodic_sufficient"
 
 
 def test_nce_world_and_immediate_lore_are_injected():

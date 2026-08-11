@@ -310,7 +310,7 @@ class StateManager:
         scene="",
         extras=None,
         active_state=None,
-        nce_budget_chars=None,
+        nce_budget_tokens=None,
         forced_entry_ids=None,
         muted_entry_ids=None,
     ):
@@ -333,7 +333,7 @@ class StateManager:
             scene=scene or "",
             extras=extras or [],
             active_state=active_state or [],
-            max_token_budget=nce_budget_chars,
+            max_token_budget=nce_budget_tokens,
             forced_entry_ids=forced_entry_ids,
             muted_entry_ids=muted_entry_ids,
         )

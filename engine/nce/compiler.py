@@ -231,8 +231,15 @@ def _build_adjacency(entries: List[LoreEntry]) -> Dict[str, GraphNode]:
         for tgt, toks in targets:
             if tgt.id == src.id:
                 continue
-            if any(tok in body for tok in toks):
-                nodes[src.id].edges.append(GraphEdge(target_id=tgt.id, weight=1.0))
+            matched = sum(1 for tok in toks if tok in body)
+            if not matched:
+                continue
+            # An entry that names its neighbour several ways is more strongly
+            # related than one with a single passing mention. Multi-hop walks
+            # multiply these, so the floor stays high enough that a two-hop
+            # path is still reachable.
+            weight = min(1.0, 0.7 + 0.15 * (matched - 1))
+            nodes[src.id].edges.append(GraphEdge(target_id=tgt.id, weight=weight))
     return nodes
 
 

@@ -18,15 +18,18 @@ def sync_character_relationship_fields(char: Dict[str, Any]) -> Dict[str, Any]:
     """
     Keep ``relationship_triples`` and ``state.relationships`` aligned.
     Triples win when both are present; otherwise derive one from the other.
+
+    Never fabricates an empty ``state``: world entries can be pure link stubs
+    (``{"_link": "<id>"}``) and adding keys to them breaks stub detection.
     """
     if not isinstance(char, dict):
         return char
-    state = char.setdefault("state", {})
-    if not isinstance(state, dict):
+    state = char.get("state")
+    if "state" in char and not isinstance(state, dict):
         state = {}
         char["state"] = state
     triples = char.get("relationship_triples")
-    rels = state.get("relationships")
+    rels = state.get("relationships") if isinstance(state, dict) else None
     if isinstance(triples, list) and triples:
         rel_map: Dict[str, str] = {}
         for t in triples:
@@ -37,6 +40,9 @@ def sync_character_relationship_fields(char: Dict[str, Any]) -> Dict[str, Any]:
             if obj and pred:
                 rel_map[obj] = pred
         if rel_map:
+            if not isinstance(state, dict):
+                state = {}
+                char["state"] = state
             state["relationships"] = rel_map
     elif isinstance(rels, dict) and rels:
         char["relationship_triples"] = [
@@ -132,6 +138,22 @@ def resolve_link_target(entry: Optional[Dict[str, Any]], char_id: str) -> str:
     return ""
 
 
+def _significant_entry_keys(entry: Dict[str, Any]) -> Set[str]:
+    """Keys carrying real content, ignoring ``_link`` and empty placeholders.
+
+    Loaders normalize entries (e.g. adding ``state``), so stub detection must
+    look at content rather than raw key count.
+    """
+    out: Set[str] = set()
+    for key, val in entry.items():
+        if key == "_link":
+            continue
+        if val is None or val == "" or val == {} or val == []:
+            continue
+        out.add(key)
+    return out
+
+
 def is_world_stub_entry(entry: Any) -> bool:
     if not isinstance(entry, dict):
         return False
@@ -142,13 +164,12 @@ def is_world_stub_entry(entry: Any) -> bool:
     if isinstance(entry.get("_patch"), dict) and entry["_patch"]:
         return False
     link = entry.get("_link")
-    if link is True and len(entry) <= 2:
+    significant = _significant_entry_keys(entry)
+    if link is True and len(significant) <= 1:
         return True
-    if isinstance(link, str) and link.strip() and set(entry.keys()) <= {"_link"}:
+    if isinstance(link, str) and link.strip() and not significant:
         return True
-    if len(entry) == 0:
-        return True
-    return False
+    return not significant and not link
 
 
 def is_patch_link_entry(entry: Any) -> bool:

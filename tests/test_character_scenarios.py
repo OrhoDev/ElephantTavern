@@ -32,21 +32,12 @@ def test_normalize_starting_scenarios_legacy_only():
     assert rows == [{"title": "Default", "scenario": "Alone at the station."}]
 
 
-def test_should_skip_analyst_runs_after_fast_path_user_classifier():
-    diag = {"classifier": {"state_relevant": False, "confidence": 1.0, "skipped": True}}
-    skip, reason = _should_skip_analyst(diag, tier="tier2", is_combat=False)
-    assert skip is False
-    assert reason == "user_fast_path_only"
+def test_analyst_runs_unless_systems_toggle_off():
+    """Cost gating moved inside the analyst; the pipeline only honors the toggle."""
+    assert _should_skip_analyst({}) == (False, "analyst_enabled")
+    assert _should_skip_analyst({"analyst": True}) == (False, "analyst_enabled")
+    assert _should_skip_analyst(None) == (False, "analyst_enabled")
 
 
-def test_should_skip_analyst_tier2_without_classifier_runs_analyst():
-    skip, reason = _should_skip_analyst({}, tier="tier2", is_combat=False)
-    assert skip is False
-    assert reason == "no_classifier_result"
-
-
-def test_should_skip_analyst_combat_never_skips():
-    diag = {"classifier": {"state_relevant": False, "confidence": 1.0}}
-    skip, reason = _should_skip_analyst(diag, tier="tier3", is_combat=True)
-    assert skip is False
-    assert reason == "combat_move"
+def test_analyst_skipped_when_systems_analyst_off():
+    assert _should_skip_analyst({"analyst": False}) == (True, "systems_analyst_off")

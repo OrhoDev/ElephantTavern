@@ -118,10 +118,13 @@ Type `/` at the start of your message to issue a system command. Press space aft
 
 | Command | Effect |
 |---------|--------|
+| `/ooc <instruction>` | Force a narrator/intent directive for **this turn** (not spoken in-world). Same as `(OOC: …)` or `[[ooc: …]]` inline. |
 | `/good` | Record positive feedback on the last narration (used to steer future turns) |
 | `/bad <optional note>` | Record negative feedback; note is used to steer away from patterns |
 | `/save` | Force-save the current session (happens automatically each turn) |
 | `/help` | Show all available commands and their syntax |
+
+**OOC / force instruction:** Mix with your action, e.g. `*I wait.* (OOC: Don't give Ramona a reply this turn)`, or send `/ooc …` alone. The note is injected as a hard player directive for that turn only and is not stored as in-character memory.
 
 ---
 

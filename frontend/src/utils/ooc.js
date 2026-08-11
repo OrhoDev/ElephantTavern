@@ -1,0 +1,72 @@
+/**
+ * Out-of-character player directives (OOC).
+ * Mirrors engine/ooc.py — keep patterns in sync.
+ */
+
+const PAREN_OOC_RE = /\(\s*ooc\s*:\s*([^)]+?)\)/gi;
+const BRACKET_OOC_RE = /\[\[\s*ooc\s*:\s*(.+?)\]\]/gi;
+const SLASH_LINE_RE = /^\s*\/ooc(?:\s+(.*))?$/i;
+const SLASH_INLINE_RE = /^(.*?)\s+\/ooc(?:\s+(.*))?$/i;
+const SLASH_ONLY_RE = /^\/ooc(?:\s+([\s\S]*))?$/i;
+
+/**
+ * @param {string} raw
+ * @returns {{ ic: string, ooc: string }}
+ */
+export function splitPlayerOoc(raw) {
+    let text = String(raw || '');
+    if (!text.trim()) return { ic: '', ooc: '' };
+
+    const chunks = [];
+
+    text = text.replace(PAREN_OOC_RE, (_, note) => {
+        const n = String(note || '').trim();
+        if (n) chunks.push(n);
+        return ' ';
+    });
+    text = text.replace(BRACKET_OOC_RE, (_, note) => {
+        const n = String(note || '').trim();
+        if (n) chunks.push(n);
+        return ' ';
+    });
+
+    const stripped = text.trim();
+    const only = stripped.match(SLASH_ONLY_RE);
+    if (only) {
+        const note = String(only[1] || '').trim();
+        if (note) chunks.push(note);
+        return { ic: '', ooc: chunks.join(' ').trim() };
+    }
+
+    const kept = [];
+    for (const line of text.split('\n')) {
+        const lineMatch = line.match(SLASH_LINE_RE);
+        if (lineMatch) {
+            const note = String(lineMatch[1] || '').trim();
+            if (note) chunks.push(note);
+            continue;
+        }
+        const inline = line.match(SLASH_INLINE_RE);
+        if (inline && String(inline[1] || '').trim()) {
+            kept.push(inline[1].replace(/\s+$/, ''));
+            const note = String(inline[2] || '').trim();
+            if (note) chunks.push(note);
+            continue;
+        }
+        kept.push(line);
+    }
+
+    const ic = kept
+        .join('\n')
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .replace(/[ \t]{2,}/g, ' ')
+        .trim();
+    return { ic, ooc: chunks.join(' ').trim() };
+}
+
+export function isOocSlashCommand(raw) {
+    const t = String(raw || '').trim();
+    if (!t) return false;
+    return t.split(/\s+/, 1)[0].toLowerCase() === '/ooc';
+}

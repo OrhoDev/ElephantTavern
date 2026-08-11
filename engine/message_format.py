@@ -17,6 +17,7 @@ Player lines in <user_action> use plaintext markup OR structured tags:
 - Asterisks *...* = character action or physical beat (not spoken).
 - Plain unmarked prose = player narration (scene framing, description).
 When structured, <user_action> contains <player_narration>, <player_thought>, <player_dialogue>, and <player_action> children — honor each role; do not speak player_thought aloud; do not invent dialogue beyond player_dialogue.
+Out-of-character notes appear in <player_directive> (never in-world speech). Obey them for this turn.
 Do not wrap an entire mixed message in one outer pair of quotes.
 Player name-tags in history and <user_action> use the active display label (never the generic word "User").
 </message_format>
@@ -71,10 +72,19 @@ def format_analyst_turn_message(
 
 
 def format_user_action_for_prompt(speaker: str, raw: str) -> str:
-    """Embed the player's message; structured tags when markup is present."""
+    """Embed the player's IC message; structured tags when markup is present.
+
+    OOC is stripped here defensively; the pipeline also extracts it into
+    ``context["_player_ooc"]`` for ``<player_directive>``.
+    """
+    from engine.ooc import format_ooc_user_action_placeholder, split_player_ooc
+
     who = (speaker or "Player").strip() or "Player"
-    body = user_body_for_play(raw, who)
+    ic, ooc = split_player_ooc(raw)
+    body = user_body_for_play(ic, who)
     if not body:
+        if ooc:
+            return format_ooc_user_action_placeholder(who)
         return f"{who}: (no input)"
 
     segments = parse_user_input_segments(body)

@@ -36,7 +36,7 @@ export default function EditingContextSelect({
     ];
 
     return (
-        <div className={['et-studio-field', 'et-editing-context-field', className].filter(Boolean).join(' ')}>
+        <div className={['et-studio-field', 'et-editing-context-field', className].filter(Boolean).join(' ')} data-et-tour="studio-editing-context">
             <span className="et-studio-field__l">
                 Editing context
                 {locked ? (

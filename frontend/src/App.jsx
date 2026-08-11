@@ -734,18 +734,6 @@ function AppContent() {
         setSessionLabel('');
     }, [_hookNewSimulation]);
 
-    const requestNewChat = async () => {
-        const ok = await modalConfirm({
-            title: 'Reset session?',
-            message: 'Clear this run and return to setup?',
-            confirmText: 'Reset',
-            type: 'danger'
-        });
-        if (ok) {
-            newSimulation();
-        }
-    };
-
     const showGlobalNav = bootstrapDone && !serverUnreachable;
     const hasResumableChat = savedSessions.some((s) => Boolean(s?.session_id));
     const canOpenChat = isSetup || hasResumableChat;
@@ -913,6 +901,35 @@ function AppContent() {
     const endTour = () => {
         setTourPack(null);
     };
+
+    /** Tour-aware navigation: switch screen, then optionally focus a Studio entry. */
+    const navigateTour = useCallback(async (view, step) => {
+        await navigateView(view);
+        if (view !== 'STUDIO' || !step?.studioFocus) return;
+        const focus = step.studioFocus;
+        if (focus === 'character') {
+            const c = (studioCharacters || [])[0];
+            if (c?.char_id) {
+                setStudioOpenTarget({
+                    type: 'character',
+                    worldId: c.world_id || 'standalone',
+                    charId: c.char_id,
+                });
+            } else {
+                setStudioOpenTarget({ type: 'section', section: 'characters' });
+            }
+            return;
+        }
+        if (focus === 'world') {
+            const w = (studioWorlds || []).find((id) => id && id !== 'standalone');
+            if (w) setStudioOpenTarget({ type: 'world', worldId: w });
+            else setStudioOpenTarget({ type: 'section', section: 'worlds' });
+            return;
+        }
+        if (['characters', 'worlds', 'techniques', 'items', 'tracks'].includes(focus)) {
+            setStudioOpenTarget({ type: 'section', section: focus });
+        }
+    }, [navigateView, studioCharacters, studioWorlds]);
 
     const screenHelp =
         navActiveView === 'STUDIO'
@@ -1110,7 +1127,7 @@ function AppContent() {
                         active
                         steps={tourPack.steps}
                         persistDone={tourPack.persist}
-                        onNavigate={navigateView}
+                        onNavigate={navigateTour}
                         onComplete={endTour}
                     />
                 ) : null}
@@ -1250,9 +1267,17 @@ function AppContent() {
                             rightWingTab={rightWingTab}
                             setRightWingOpen={setRightWingOpen}
                             setRightWingTab={setRightWingTab}
-                            onNewChat={requestNewChat}
                             onOpenModelSettings={() => {
                                 setNavActiveView('SETTINGS');
+                            }}
+                            onOpenStudioCharacter={async ({ worldId, charId }) => {
+                                if (!charId) return;
+                                await navigateView('STUDIO');
+                                setStudioOpenTarget({
+                                    type: 'character',
+                                    worldId: worldId || worldName || 'standalone',
+                                    charId,
+                                });
                             }}
                             playBackgroundDataUrl={playBackgroundDataUrl}
                             setPlayBackgroundDataUrl={setPlayBackgroundDataUrl}
@@ -1349,7 +1374,7 @@ function AppContent() {
                     active
                     steps={tourPack.steps}
                     persistDone={tourPack.persist}
-                    onNavigate={navigateView}
+                    onNavigate={navigateTour}
                     onComplete={endTour}
                 />
             ) : null}

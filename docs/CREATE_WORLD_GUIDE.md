@@ -2,7 +2,7 @@
 
 Step-by-step guide for building a playable ElephantTavern world: lore, characters, techniques, items, and how to load it into the app.
 
-**Related docs:** field reference → [DATA_GUIDE.md](./DATA_GUIDE.md) | quality tips → [AUTHORING_GUIDE.md](./AUTHORING_GUIDE.md) | playing → [USER_GUIDE.md](./USER_GUIDE.md) | **full exemplar data** → [PERFECT_WORLD_GUIDE.md](./PERFECT_WORLD_GUIDE.md)
+**Related docs:** field reference → [DATA_GUIDE.md](./DATA_GUIDE.md) | quality tips → [AUTHORING_GUIDE.md](./AUTHORING_GUIDE.md) | playing → [USER_GUIDE.md](./USER_GUIDE.md) | Studio UI → [STUDIO_GUIDE.md](./STUDIO_GUIDE.md) | **full exemplar data** → [PERFECT_WORLD_GUIDE.md](./PERFECT_WORLD_GUIDE.md)
 
 **Reference world on disk:** `worlds/ashfall_crossing/` — full exemplar (see [PERFECT_WORLD_GUIDE.md](./PERFECT_WORLD_GUIDE.md)). `library/characters/` and `library/techniques.json` also hold live examples; `worlds/jjk/` is no longer a full reference pack.
 
@@ -15,9 +15,11 @@ Step-by-step guide for building a playable ElephantTavern world: lore, character
 3. **Techniques / Items** - create in library tabs; saving a character with grants **auto-adds** missing ids to the world allow-list (or use lint **Add to world** one-click fixes).
 4. **Characters → Standalone → New** (or Import card) - appearance, speech, combat, grants → portrait → Save.
 5. **World → Link library character…** for each cast member.
-6. **Ready to play?** strip at top of World editor → **Play this world** (Quick Play from Home) or **Home → Play** on the world card.
+6. **Lint** in the World editor (integrity + one-click fixes) → Save → **Home → Play** on the world card.
 
 Hand-editing JSON is optional; Studio and disk use the same files (see § [Studio vs JSON files](#studio-vs-json-files)).
+
+In-app: Studio **?** opens a guided tour; longer write-up → [STUDIO_GUIDE.md](./STUDIO_GUIDE.md).
 
 **First-time players:** use Home **Try demo** on **Ashfall Crossing** (Jordan Reed persona) before authoring your own world.
 

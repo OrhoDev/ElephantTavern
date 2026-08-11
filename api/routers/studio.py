@@ -733,8 +733,12 @@ def studio_world_settings(body: StudioWorldSettingsBody):
                 sm[key] = body.system_math[key]
         cfg["system_math"] = sm
     if isinstance(body.nce, dict):
+        from engine.nce.models import NceConfig
+
         nce = dict(cfg.get("nce") or {})
-        for key in ("enabled", "scan_depth", "max_token_budget", "decay_rate"):
+        # Derived from the dataclass so a new tuning knob is editable the moment
+        # it exists, rather than silently frozen at its default.
+        for key in NceConfig.__dataclass_fields__:
             if key in body.nce:
                 nce[key] = body.nce[key]
         cfg["nce"] = nce

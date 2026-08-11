@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import { EtRow, EtRowItem, EtRowList } from '../../components/ui/EtRow';
 import { Icons } from '../../components/ui/Icons';
@@ -42,9 +42,6 @@ export default function RelationshipList({
             <h3 className="et-studio-h3">Relationships</h3>
             <p className="et-studio-muted et-studio-muted--tight">
                 Subject: {subjectName || '-'}
-            </p>
-            <p className="et-studio-muted et-rel-hint">
-                Role &amp; stance compile to play edges. Backstory is optional prose — injected in play only when both characters share a scene.
             </p>
 
             {suggestionChips?.length ? (

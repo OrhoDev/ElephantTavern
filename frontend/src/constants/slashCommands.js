@@ -6,6 +6,7 @@ export const SLASH_COMMANDS = [
     { command: '/condition', description: 'Apply status', syntax: '/condition "effect" duration character' },
     { command: '/remove', description: 'Remove from scene', syntax: '/remove character' },
     { command: '/dead', description: 'Remove (alias)', syntax: '/dead character' },
+    { command: '/ooc', description: 'Force narrator instruction (this turn)', syntax: '/ooc your instruction' },
     { command: '/good', description: 'Mark narration good', syntax: '/good optional note' },
     { command: '/bad', description: 'Mark narration bad', syntax: '/bad optional note' },
     { command: '/give', description: 'Give item', syntax: '/give "Character Name" "Item name"' },

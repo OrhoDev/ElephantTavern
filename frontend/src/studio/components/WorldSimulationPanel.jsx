@@ -232,7 +232,6 @@ export default function WorldSimulationPanel({
                         placeholder="magic, mana, the air shimmers"
                         onChange={(e) => set({ forbiddenWords: e.target.value })}
                     />
-                    <span className="et-studio-field__hint">Separate with commas</span>
                 </label>
         </>
     );
@@ -289,9 +288,6 @@ export default function WorldSimulationPanel({
                             </label>
                         </div>
                     </div>
-                    <p className="et-studio-muted et-studio-field__hint">
-                        Technique names match trigger words, cost drains energy, CD is turns until reuse, empty triggers = catch-all tier
-                    </p>
                     <div className="et-studio-tier-list">
                         <div className="et-studio-tier-list__columns" aria-hidden>
                             <span>Tier name</span>
