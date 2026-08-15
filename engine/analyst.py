@@ -1,6 +1,6 @@
 import json
 import re
-from typing import Any, Callable, Dict, List, Tuple, Union, Literal, Optional
+from typing import Any, Callable, Dict, List, Union, Literal, Optional
 from pydantic import BaseModel, Field, ValidationError
 from engine.analyst_attributes import (
     MAX_ATTRIBUTE_CHANGES_PER_TURN,
@@ -15,9 +15,7 @@ from engine.ese_apply import apply_ese_ops
 from engine.memory_store import (
     create_entity,
     get_entity_id_by_name,
-    get_active_attributes,
     log_event,
-    get_active_relations,
     get_non_character_entities,
     resolve_entity_attributes_for_context,
 )
@@ -423,26 +421,6 @@ def calculate_relation_valence(trust_score: float) -> str:
     else:
         return 'neutral'
 
-def run_classifier(message: str, brief_context: str, ask_fn: Callable) -> Dict[str, Any]:
-    system = "You are a fast, highly accurate classification system. Return ONLY valid JSON."
-    prompt = f"""Determine if this message changes OR describes any world state:
-- Physical state (health, location, inventory, status)
-- Combat vitals (hits, damage, healing, KO, technique energy cost) — category "combat_vitals"
-- Relational state (trust, alliance, hostility)
-- Knowledge state (character learns something)
-- Condition statements (e.g., 'I am healthy', 'The room is empty') - these are relevant for consistency checks.
-
-Message: {message}
-Current context: {brief_context}
-
-Return JSON: {{"state_relevant": bool, "confidence": float, "categories": ["list"]}}"""
-
-    response, _, _, _ = ask_fn(prompt, system, temperature=0.1, max_tokens=100)
-    try:
-        data = json.loads(_clean_json(response))
-        return data
-    except json.JSONDecodeError:
-        return {"state_relevant": True, "confidence": 0.5, "categories": []}  # Fallback
 
 def _skip_validator_llm(ext: Dict[str, Any], dm_firewall: Optional[set], *, social_mode: bool = False) -> bool:
     """Skip per-extraction validator LLM when prose-first DM or already confident."""
@@ -647,6 +625,10 @@ ALWAYS extract these when the prose states them outright, even alongside a mood 
 Reuse an existing key from Known Schema verbatim when one already covers the same thing —
 never coin a variant (no "inventory.gold_coins" when "inventory.gold" is on record).
 
+inventory.<item_id> and condition names must name an item/status that already exists in this
+world (an existing key, or an item/status the prose names as authored gear). An id nothing was
+authored for is discarded, so do not invent one for improvised props or made-up afflictions.
+
 DO NOT extract micro-narration: posture, jaw, neck, hands, eyes, weapon grip, tension, or similar prose detail.
 DO NOT invent entity names not in the message. Use names exactly as spoken in the text.
 CRITICAL: The JSON example below uses fictional names (Ren Carver, Jordan Reed) only to show shape.
@@ -683,11 +665,6 @@ Return JSON object with a single key "changes":
             "Extraction validation failed: no valid changes after normalization"
         )
     return parsed
-
-def run_validator(extraction: Dict[str, Any], current_db_state: Dict[str, Any], ask_fn: Callable) -> str:
-    """Validate a single extraction. Prefer run_bulk_validator when validating multiple items."""
-    results = run_bulk_validator([(0, extraction)], current_db_state, ask_fn)
-    return results.get(0, "ambiguous")
 
 
 def run_bulk_validator_detailed(

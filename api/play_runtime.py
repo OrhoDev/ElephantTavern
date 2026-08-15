@@ -375,26 +375,48 @@ def persist_turn_from_data(
     sid = autosave_game_session_turn_log()
     payload = public_turn_payload(turn_entry)
     payload = enrich_turn_payload(payload, sid)
-    try:
-        from engine.memory_replay import maybe_write_checkpoint
-
-        maybe_write_checkpoint(GAME_SESSION["context"])
-    except Exception as ex:
-        print(f"[memory] checkpoint: {ex}")
     if deferred_payload:
+        # The checkpoint must include the analyst's writes for this turn. Replay skips the
+        # ledger at or below the checkpoint turn, so checkpointing before the deferred
+        # analyst commits would drop its effects permanently.
         launch_deferred_analyst(
             deferred_payload=deferred_payload,
             context_snapshot=deepcopy_context(GAME_SESSION["context"]),
             turn_no=int(payload.get("turn") or payload.get("turn_count") or 0),
         )
+    else:
+        write_turn_checkpoint(GAME_SESSION["context"])
     return payload
+
+
+def write_turn_checkpoint(context: Dict[str, Any]) -> bool:
+    """Write an interval checkpoint once every writer for the turn has committed."""
+    try:
+        from engine.memory_replay import maybe_write_checkpoint
+
+        return bool(maybe_write_checkpoint(context))
+    except Exception as ex:
+        print(f"[memory] checkpoint: {ex}")
+        return False
 
 
 _persist_turn_from_data = persist_turn_from_data
 
 
 def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: Dict[str, Any], turn_no: int) -> None:
+    launch_session_id = GAME_SESSION.get("session_id")
+    launch_memory_sid = str(context_snapshot.get("memory_session_id") or "")
+
+    def _still_same_session(live_ctx: Any) -> bool:
+        """Guard against the session being swapped or rewound while the analyst ran."""
+        if not isinstance(live_ctx, dict):
+            return False
+        if GAME_SESSION.get("session_id") != launch_session_id:
+            return False
+        return str(live_ctx.get("memory_session_id") or "") == launch_memory_sid
+
     def _worker():
+        checkpoint_ctx = None
         try:
             from engine.analyst import execute_analyst_pipeline
             from engine.agenda_manager import tick_agendas
@@ -453,7 +475,8 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
 
             live_ctx = GAME_SESSION.get("context")
             state_merged = False
-            if isinstance(live_ctx, dict):
+            if _still_same_session(live_ctx):
+                checkpoint_ctx = live_ctx
                 state_merged = merge_character_roster_from_snapshot(
                     live_ctx,
                     context_snapshot,
@@ -476,8 +499,8 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                                     session_id=live_ctx.get("memory_session_id"),
                                     turn_number=int(turn_no),
                                 )
-                            except Exception:
-                                pass
+                            except Exception as ex:
+                                print(f"[analyst] deferred push_state_to_db: {ex}")
                     try:
                         autosave_game_session_turn_log()
                     except Exception as ex:
@@ -504,6 +527,9 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                         drafts[idx]["diagnostics"] = copy.deepcopy(latest_diag)
         except Exception as ex:
             print(f"[analyst] deferred worker failed: {ex}")
+        finally:
+            if checkpoint_ctx is not None and _still_same_session(checkpoint_ctx):
+                write_turn_checkpoint(checkpoint_ctx)
 
     threading.Thread(target=_worker, daemon=True).start()
 

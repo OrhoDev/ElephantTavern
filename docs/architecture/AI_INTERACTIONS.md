@@ -1,0 +1,495 @@
+# AI Interaction Architecture
+
+Last verified against the working tree: 2026-08-15.
+
+This document maps every major LLM role, prompt/retrieval path, structured-output
+contract, and the boundary between model proposals and deterministic state.
+
+## Design model
+
+ElephantTavern uses a multi-stage turn rather than asking one model to act as planner,
+rules engine, memory, and narrator. This is the correct architecture for a simulation:
+
+- Referee: validate proposed action against mechanics and hard rules.
+- NPC intent: coordinate non-player behavior when needed.
+- Narrator: render the permitted outcome as structured prose/dialogue.
+- Analyst: extract durable state changes after narration.
+- Classifier/validator: cheaply validate or gate selected analyst work.
+- Architect/summarizer/embedder: support authoring and memory operations.
+
+Each task has an independent fallback chain in `engine/_model_config.py`. Routing
+overrides are stored in SQLite and exposed through settings.
+
+## Live turn sequence
+
+### 1. Previous-turn finalization
+
+Before accepting a new action, `/api/turn` commits the prior provisional narration to
+role-tagged history and episodic memory. Regeneration replaces a draft rather than
+creating multiple canonical memories.
+
+Primary code:
+
+- `api/routers/play.py`
+- `engine/context/runtime.py:507-620`
+
+### 2. Preflight and deterministic mechanics
+
+Slash commands can exit without an LLM. The pipeline normalizes player/OOC input and
+applies technique permission, energy, cooldown, and status checks in Python.
+
+Primary code:
+
+- `engine/pipeline/__init__.py:689-783`
+- `engine/technique_mechanics.py`
+- `engine/status_mechanics.py`
+- `engine/inventory.py`
+- `engine/vitals_apply.py`
+
+Player and NPC technique use share one commit path,
+`engine/technique_mechanics.py::commit_technique_use`: unlock, prerequisite technique,
+blocking status, cooldown, then energy. Nothing is charged when a use is refused. The
+player receives the refusal as a turn error; a refused NPC use is stripped from the
+intent plan (`_apply_npc_technique_rules`) and reported in
+`diagnostics.npc_technique_rejections`, so the narrator never dramatizes a move the
+mechanics rejected and the NPC never pays for one.
+
+Neither path fabricates an energy pool: a character with no `stats.energy` is not
+given one in order to be charged.
+
+### 2b. Occupancy encounters
+
+`engine/encounter.py::try_schedule_encounter` runs after preflight and before any
+narrator prompt is built. Occupancy fires on a *site* change, not every room change:
+the site is the root of the `locations.json` parent tree (a leaf with no parent is
+its own site; sibling rooms share the parent). Belonging walks that tree, so a
+character in North Corner counts at Ember Market. Matching occupants are moved onto
+the active roster, then `context["pending_encounter"]` is set. `build_prompt` renders
+that as an `<encounter>` block plus rule `0b` in the user turn frame (never the
+cached system prompt), telling the narrator to write an arrival that is already true
+and to introduce nobody else. The flag is cleared in `_stage_post_turn_sync`.
+
+Code decides both who and whether: `combat_active` blocks arrivals, a cooldown paces
+them, at most two arrive per change, and `systems.encounters` can turn the whole
+mechanism off (default off for Character DM). Walking Kitchen → Living Room is
+`same_site` and does not spawn. There is no room-adjacency graph.
+
+### 3. DPR and stage gating
+
+The deterministic DPR heuristic classifies a turn as social or combat and records a
+fast-path hint. It controls whether referee and intent calls are eligible.
+
+Current behavior:
+
+- Social DPR skips referee validation.
+- Social DPR skips NPC intent.
+- Combat intent runs only when at least two active NPCs need coordination.
+- Analyst runs unless the systems toggle disables it; the fast-path flag does not
+  directly prevent extraction.
+
+See `engine/pipeline/__init__.py:230-305`.
+
+### 4. Referee and NPC intent
+
+Eligible calls run concurrently through `_stage_parallel_referee_intent`.
+
+The referee receives:
+
+- Player action.
+- Compact world/rules context.
+- Scene.
+- Available player techniques.
+- Database hard rules.
+
+Expected output is `VALID`, `INVALID_RULE`, or `INVALID_MECHANIC`. Hard-rule
+violations block the turn; mechanical invalidity is preserved for downstream
+narration.
+
+The NPC-intent call receives:
+
+- Scene and bounded history.
+- Player action and OOC directive.
+- Social map and NPC goals/psychology.
+- Available NPC techniques.
+- Voice cues.
+- Witness-scoped episodic memories.
+- Combat state.
+
+It returns one JSON plan with an environment event and per-NPC action/beat/target.
+Dialogue emitted by this stage is removed; the narrator owns final dialogue.
+
+### 5. Retrieval plan and prompt assembly
+
+`engine/context/runtime.py::build_prompt` applies token settings, builds deterministic
+state, fans out retrieval lanes, and assembles tagged narrator input.
+
+The prompt includes:
+
+- Stable system kernel, protocols, style, and output contract from YAML.
+- World lore and rules.
+- Character profiles and active deterministic state.
+- Active relations and social map.
+- Scene, atmosphere, chronology, inventory, and session snapshot.
+- Permission-gated techniques.
+- NCE lore.
+- Episodic memory and session recall.
+- Referenced/off-scene entity summaries.
+- Feedback and pinned memory.
+- Recent role-tagged history.
+- Player action and OOC directive.
+- Resolved NPC intent.
+- Voice references and dialogue examples.
+
+The prompt order intentionally places relatively stable material before volatile
+turn data to improve provider prefix-cache reuse.
+
+### 6. Structured narration
+
+The narrator receives a roster-aware JSON Schema built by
+`engine/narration_panels/schemas.py`. The document contains:
+
+- `narration`: prose containing `[[Dn:Speaker]]` dialogue markers.
+- `dialogue`: rows containing marker ID, speaker, and text.
+
+`engine/llm_router/structured_output.py`:
+
+1. Determines a capability tier.
+2. Uses synchronous forced structured output when incremental structure is not
+   supported.
+3. Otherwise streams provider output through an incremental marker/dialogue parser.
+4. Parses and repairs the final raw response.
+5. Validates the local document.
+6. Splices narration and dialogue into UI panels.
+
+Incremental parsing plus final repair/validation does not imply provider-enforced
+schema during streaming. At this verification, Anthropic and Ollama streaming paths
+do not forward the narrator schema even though their synchronous paths can enforce a
+tool/schema format.
+
+Legacy prose/XML/beats parsing remains as compatibility fallback.
+
+### 7. Post-turn and analyst
+
+After valid narration, the pipeline advances state and prepares a deferred analyst
+payload. The API appends/autosaves the provisional turn and launches a daemon worker.
+
+The analyst receives:
+
+- Player input.
+- Final narration.
+- NPC-intent plan.
+- Scene/world roster and witnesses.
+- Existing scoped database attributes.
+
+It proposes typed changes such as vitals, attributes, relations, milestones, combat
+state, and roster changes. Python resolves entities, applies confidence/allowlist
+rules, validates changes, and dispatches committed operations through ESE.
+
+The analyst is a judge and a witness, not an author. Its remit is soft state (mood,
+relations, knowledge, milestones) plus confirmation of physical changes to entities
+that already exist. Concretely:
+
+- `inventory.<item_id>` is applied by `add_item` / `remove_item` against the session
+  item catalog. An unresolvable id is dropped along with its SQLite flag
+  (`flag: item_not_in_catalog`); it never mints a live stack.
+- `condition_applied` / `condition_removed` are applied by `apply_status_to_character`
+  and `remove_status_from_character`, so effects carry authored mechanics. An
+  unauthored effect is dropped and reported in `unapplied_kinds`.
+- `spawn_entity` confirms an authored arrival the prose already shows. Proactive
+  arrivals belong to occupancy encounters, which run before narration.
+
+The extractor prompt states this constraint, but enforcement is in Python: a catalog
+must resolve or the change does not happen.
+
+The frontend polls `/api/session/live` because analyst changes may arrive after
+narration is visible.
+
+## Model routing
+
+`engine/llm_router/` supports:
+
+- Task-specific chains.
+- Provider/model fallback.
+- Sync and streaming requests.
+- Per-provider cooldowns.
+- Capability tiers.
+- Structured narration helpers.
+- Diagnostics and route reporting.
+
+Provider adapters:
+
+- `engine/engine_anthropic.py`
+- `engine/engine_openai.py`
+- `engine/engine_gemini.py`
+- `engine/engine_groq.py`
+- `engine/engine_local.py` for Ollama
+- `engine/engine_openai_compat.py`
+
+The router uses direct HTTP/provider adapters rather than official OpenAI or Anthropic
+SDK dependencies. This reduces SDK coupling but makes capability parity, schema
+translation, usage accounting, and API evolution the project's responsibility.
+
+### Required routing contract
+
+A fallback is valid only if it satisfies the same stage contract:
+
+- Strict schema/tool capability.
+- Context limit.
+- Streaming behavior.
+- Required quality/eval threshold.
+- Privacy/locality policy.
+- Token and finish-reason accounting.
+
+Provider name or “OpenAI-compatible” is not enough. Maintain a capability registry by
+exact model revision and verify it with conformance tests.
+
+## Retrieval lanes
+
+### NCE lore
+
+`engine/nce/` compiles lore into FTS, detects activation, expands related entries,
+applies decay/gravity/session overrides, and packs the result to a budget. NCE is
+world lore retrieval, not episodic play memory.
+
+### Techniques
+
+`engine/technique_retrieval.py` uses deterministic FTS/BM25 and permission filters.
+Retrieved technique text is constrained by what the actor is actually allowed to
+use. This is a strong anti-hallucination boundary.
+
+### Episodic memory
+
+`engine/memory_retrieval.py` searches event BM25 first and only uses semantic search
+to fill empty slots. It applies session, witness, recency, and memory-isolation
+constraints in relevant paths.
+
+This is efficient but leaves ranking quality on the table. A modern comparison should
+benchmark:
+
+- Lexical only.
+- Vector only.
+- Current lexical-first fill.
+- Rank-fused lexical/vector.
+- Rank-fused plus bounded reranker.
+
+Do not replace FTS with vectors. Exact names, IDs, item terms, and chronology benefit
+from lexical retrieval.
+
+### Session recall
+
+When episodic retrieval is thin, `session_turns`/FTS supplies prior user/narration
+recall from persisted turn text.
+
+### Referenced entities
+
+`engine/referenced_entities.py` detects relevant off-scene names and injects bounded
+blurbs. Prompt constraints forbid these entities from acting or speaking.
+
+### Dialogue bank
+
+`engine/dialogue_bank.py` selects examples for character voice. Examples affect style
+but are not simulation facts.
+
+## Prompt budget and caching
+
+The waterfall allocator measures scene, current action, NPC decisions, and bounded
+history, then allocates selected retrieval lane budgets. Because profiles,
+deterministic state, relations, history, voice references, and directives are appended
+after allocation, `build_prompt` applies a second and authoritative guard to the complete
+assembled narrator prompt.
+
+`engine.prompt_budget.hard_cap_prompt` makes `prompt_total_max_chars` a true character
+ceiling. It preserves the stable manifest/world prefix and the `<turn_frame>` containing
+the current action and directives, replacing lower-priority middle context with an
+explicit omission marker. Even a pathologically small configured cap cannot produce an
+oversized prompt. Diagnostics under `prompt_budget` report original/final lengths,
+omitted characters, estimated final tokens, truncation strategy, and reason.
+
+Remaining improvements:
+
+- Reserve response and provider-overhead capacity at the provider-chain level.
+- Track provider cache-read/cache-write tokens and time-to-first-token.
+- Version system prompts, schemas, and examples.
+
+Prompt caching across OpenAI, Anthropic, Gemini, and local vLLM-style runtimes depends
+on stable prefixes. Keep stable instructions, schemas, tools, and examples first;
+place state, retrieval, timestamps, request IDs, and user action last.
+
+## Structured output assessment
+
+The project is directionally current: major providers now support schema-constrained
+output, and ElephantTavern already has a central narrator schema, local validation,
+repair, and provider capability tiers.
+
+The structured-output guarantee for a streaming call is the *weakest* tier among the
+providers that call can actually reach, not the primary's. `stream_structured_narration`
+resolves it through `_reachable_tier`, which walks the routing chain, drops providers the
+router would skip, and reduces the rest with `capabilities.weakest_tier`. Without this,
+a Groq-primary chain with an Anthropic fallback would point an incremental JSON parser at
+a provider that emits prose. Any provider on the incremental path must also forward the
+caller's schema in its `ask_stream`, the way the synchronous path does.
+
+Gaps to audit:
+
+- Local validation is weaker than the provider schema in places.
+- Marker IDs are not proven unique or one-to-one with dialogue rows.
+- Truncated streaming output cannot safely restart on another provider after visible
+  chunks have been emitted.
+- Unknown fields and semantic state constraints need strict local validation.
+
+JSON-schema validity proves syntax, not domain correctness. Entity existence,
+permissions, stale state revision, allowed transitions, and causal consistency remain
+Python responsibilities.
+
+## Referee assessment
+
+The referee is asked three questions and only one of them needs a model.
+
+**Deterministic, in Python.** Technique permission, technique requirements, cooldown, and
+energy are enforced by `_stage_combat_math` before any referee call. Those gates only fire
+once an action matches a known technique, so `engine/code_referee.py` covers the case they
+miss: a character who cannot act at all attempting a non-technique action. It reuses the
+status catalog's own `block_techniques` mechanic rather than inventing a second notion of
+"cannot act", runs on every turn, honours `systems.rules_validation`, and returns a
+hard-rule-shaped payload so the block renders through `_build_rule_blocked_turn` before
+narration and before any state mutation.
+
+**Relevance-gated, in Python.** Each natural-language hard rule is compiled once at
+authoring time into a trigger vocabulary (`engine/rule_compiler.py`), persisted on the
+`rules` row. On the turn path, `collect_hard_rules` fetches the scene's rules,
+`select_triggered_rules` keeps only those whose vocabulary appears in the action, and
+`format_hard_rules_block` renders just those into the prompt. Diagnostics record the
+active/triggered/uncompiled counts under `hard_rule_gate`.
+
+The gate is fail-safe by construction: an uncompiled rule always matches, compilation
+falls back to the rule's own content words when no provider is reachable, and editing a
+rule drops its stale triggers. It may only ever narrow the referee's work for rules it has
+actually read.
+
+**Interpreted, by the model.** Whether a triggered rule is genuinely violated, and whether
+a named ability exists in no catalog at all. `_should_skip_referee` now treats a triggered
+rule as outranking every cost gate including DPR social mode, closing the fail-open path
+where social turns skipped hard rules entirely. A social turn with no triggered rule still
+skips, so no call was added to the common path.
+
+An unusable referee response no longer reads as a pass. `parse_referee_verdict` returns
+`UNVERIFIED_VERDICT` for empty output and for router failure markers, and
+`TurnPipeline._resolve_unverified_referee` decides policy: block the turn when the world
+has active hard rules, otherwise continue and record `referee_unverified` in diagnostics.
+
+The audit should classify rules:
+
+- Deterministic rules that Python can validate without an LLM.
+- LLM-interpreted hard rules that must fail closed when relevant.
+- Advisory narrative constraints that may degrade gracefully.
+
+Do not make every social turn expensive merely to compensate for an imprecise gate.
+Instead, run cheap deterministic relevance checks and require fail-closed behavior
+for applicable hard rules.
+
+## Analyst and state quality
+
+Strengths:
+
+- Separate post-narration extraction role.
+- Scene-scoped entity resolution.
+- Witness and DM isolation.
+- Attribute allowlists and confidence thresholds.
+- Validation and ESE audit records.
+- Ghost-command reconciliation avoids selected duplicate vitals application.
+
+The analyst fast gate is functional but opt-in. `systems.analyst_fast_path` defaults to
+false in every play profile and existing save, so social and non-combat turns continue to
+run the analyst normally. When explicitly enabled, only turns accepted by the existing
+short, action-free `_is_fast_path_eligible` heuristic skip before extractor work.
+Diagnostics report `opt_in_fast_path`, and the master `systems.analyst` toggle remains
+authoritative. Ineligible turns clear the context marker so eligibility cannot leak from
+a prior trivial turn.
+
+Risks:
+
+- Deferred persistence happens before stale-snapshot rejection.
+- The extraction, state writes, ledger, and live merge are not one atomic transition.
+- Narration is a lossy source for authoritative mechanics; deterministic preflight
+  outcomes should not need to be re-extracted by an LLM.
+
+Long-term, the narrator should describe a committed deterministic outcome. The
+analyst should remain for genuinely semantic discoveries, relationships, and lore,
+not reconstruct mechanics already known to Python.
+
+That shrink is already partly done: item grants, status effects, technique costs, and
+scene occupancy are Python decisions. What the analyst still owns is interpretation —
+what the prose means — and confirmation that an authored entity changed.
+
+## Observability
+
+Current diagnostics capture:
+
+- System toggles and chat mode.
+- Stage timings.
+- Routes and provider fallbacks.
+- Raw prompts/responses.
+- Retrieval plans and selected context.
+- Token counts.
+- Parsed documents and analyst output.
+- Occupancy outcome (`diagnostics.encounter`) and refused NPC technique uses
+  (`diagnostics.npc_technique_rejections`).
+
+This is strong debugging infrastructure but raw content is written to disk and printed
+by default. Private roleplay, OOC instructions, and world content need explicit
+retention and redaction policy.
+
+Target one trace per immutable turn ID with child spans for:
+
+- Context assembly.
+- Each retrieval lane.
+- Every model attempt.
+- Structured parsing/repair.
+- Domain validation.
+- State commit.
+- Narration stream.
+- Deferred work.
+
+Use an internal telemetry adapter; OpenTelemetry GenAI conventions are useful but
+still evolving.
+
+## AI evaluation requirements
+
+Do not evaluate only prose preference. Maintain versioned, representative fixtures
+for:
+
+- Referee hard-rule relevance and verdict accuracy.
+- NPC intent legality and epistemic isolation.
+- Narrator schema and semantic consistency.
+- Analyst precision/recall per operation type.
+- Retrieval Recall@K, MRR/nDCG, metadata isolation, and grounding.
+- Prompt-injection resistance in lore, memories, cards, and imported worlds.
+- Provider capability conformance and fallback parity.
+- Full turn durability and idempotency.
+
+Track at least:
+
+- Schema-valid and domain-valid rates.
+- Repair, refusal, truncation, and fallback rates.
+- Unsupported-claim and contradiction rates.
+- Retrieval recall and witness/scope violations.
+- p50/p95 latency and time-to-first-token.
+- Input/output/cache tokens and cost per completed turn.
+- State divergence after reload, rewind, and branch.
+
+Model, prompt, schema, retrieval, and tool changes must rerun their stage-specific eval
+gates before becoming defaults.
+
+## Security boundary
+
+Treat player input, imported cards/worlds, retrieved lore, episodic memories, tool
+results, and model output as untrusted data. RAG does not prevent indirect prompt
+injection.
+
+- Keep retrieved data in clearly delimited data sections.
+- Never grant models direct SQL/filesystem mutation.
+- Validate every proposed operation independently.
+- Record provenance, scope, revision, and trust for durable memory.
+- Do not promote model-generated summaries into facts without policy.
+- Never expose secrets in prompts, traces, or frontend payloads.
+- Keep local services loopback-bound by default.

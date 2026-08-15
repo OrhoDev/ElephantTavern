@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import copy
-from typing import Any, Dict, Optional
+import threading
+from collections import OrderedDict
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, Optional
 
 from engine.state_manager import StateManager
 
@@ -11,6 +14,80 @@ from api.validators import default_world_slug as _default_world_slug
 GAME_SESSION: Dict[str, Any] = {}
 
 GLOBAL_STATUS: Dict[str, Any] = {"groq": "ACTIVE", "reset_time": ""}
+
+# One process-global session means two overlapping mutations interleave reads and writes
+# on the same context dict, so the loser silently overwrites the winner. The guard admits
+# one mutation at a time and rejects the rest rather than queueing them: a queued second
+# turn would have been composed against state the player never saw.
+_MUTATION_GUARD = threading.Lock()
+_ACTIVE_MUTATION: Optional[str] = None
+
+# Bounded because it lives for the process lifetime; only recent retries need to hit.
+_MAX_REMEMBERED_REQUESTS = 32
+
+
+class SessionBusyError(RuntimeError):
+    """Raised when a session mutation is attempted while another is in flight."""
+
+    def __init__(self, active_operation: Optional[str]) -> None:
+        self.active_operation = active_operation or "another operation"
+        super().__init__(f"Session is busy with {self.active_operation}")
+
+
+def acquire_session_mutation(operation: str) -> None:
+    """Claim exclusive access to the live session, or raise SessionBusyError."""
+    global _ACTIVE_MUTATION
+    if not _MUTATION_GUARD.acquire(blocking=False):
+        raise SessionBusyError(_ACTIVE_MUTATION)
+    _ACTIVE_MUTATION = operation
+
+
+def release_session_mutation() -> None:
+    global _ACTIVE_MUTATION
+    if _MUTATION_GUARD.locked():
+        _ACTIVE_MUTATION = None
+        _MUTATION_GUARD.release()
+
+
+@contextmanager
+def session_mutation(operation: str) -> Iterator[None]:
+    acquire_session_mutation(operation)
+    try:
+        yield
+    finally:
+        release_session_mutation()
+
+
+def _request_cache() -> "OrderedDict[str, Dict[str, Any]]":
+    cache = GAME_SESSION.get("_completed_requests")
+    if not isinstance(cache, OrderedDict):
+        cache = OrderedDict()
+        GAME_SESSION["_completed_requests"] = cache
+    return cache
+
+
+def recall_completed_request(request_id: str) -> Optional[Dict[str, Any]]:
+    """
+    Return the stored result of an already-applied request.
+
+    A turn is not a safe operation to repeat: a client retry after a dropped connection
+    would advance the turn counter and re-apply mechanics a second time.
+    """
+    key = str(request_id or "").strip()
+    if not key:
+        return None
+    return _request_cache().get(key)
+
+
+def remember_completed_request(request_id: str, payload: Dict[str, Any]) -> None:
+    key = str(request_id or "").strip()
+    if not key:
+        return
+    cache = _request_cache()
+    cache[key] = payload
+    cache.move_to_end(key)
+    while len(cache) > _MAX_REMEMBERED_REQUESTS:
+        cache.popitem(last=False)
 
 
 def get_groq_api_key_override() -> Optional[str]:
@@ -34,10 +111,6 @@ def sync_ui_prefs_into_context() -> None:
     ctx["inference"] = base
     if "groq_api_key_override" in GAME_SESSION:
         ctx["groq_api_key_override"] = GAME_SESSION["groq_api_key_override"]
-
-
-# Backward-compatible alias used across legacy imports.
-_sync_ui_prefs_into_context = sync_ui_prefs_into_context
 
 
 def _context_has_valid_state_manager(ctx: Dict[str, Any]) -> bool:
@@ -110,7 +183,3 @@ def deepcopy_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
         out["standalone"] = True
         out["state_manager"].world_rules = {}
     return out
-
-
-# Backward-compatible alias used across legacy imports.
-_deepcopy_context = deepcopy_context

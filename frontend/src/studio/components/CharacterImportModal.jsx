@@ -181,9 +181,13 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
                                 type="file"
                                 accept=".png,.json,image/png,application/json"
                                 disabled={busy}
+                                className="et-studio-hidden-input"
                                 onChange={(e) => onPickFile(e.target.files?.[0] || null)}
                             />
-                            <span>{file ? file.name : 'PNG or JSON'}</span>
+                            <span className="et-studio-import-drop__title">
+                                {file ? file.name : 'Upload PNG or JSON card'}
+                            </span>
+                            <span className="et-studio-import-drop__hint">Click to choose a file</span>
                         </label>
                         {cardErr ? <p className="et-studio-import-err">{cardErr}</p> : null}
                         {preview ? (

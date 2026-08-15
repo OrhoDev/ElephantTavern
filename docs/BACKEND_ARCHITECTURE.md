@@ -835,9 +835,11 @@ Skipped when `memory_isolated=True` or `systems.memory=False`.
 
 `[3] ACTIVE RELATIONS` from `get_active_relations(memory_session_id)` — deterministic, not BM25.
 
-### Deprecated
+### Single writer
 
-`memory_router.run_post_turn_memory()` — not called; analyst replaced tiered LLM memory extraction.
+The analyst stage is the only episodic write path. `memory_router` retains just
+`resolve_memory_router_tier` and `resolve_memory_embeddings_enabled`; its tiered LLM
+writer was removed rather than left uncalled.
 
 ---
 

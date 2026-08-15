@@ -1,4 +1,4 @@
-﻿"""
+"""
 Tests for per-chat character DM sandboxes (`engine/dm_sandbox.py`).
 
 We monkeypatch the worlds folder onto a temp directory so every test starts
@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from engine import authoring as authoring_mod
+from engine import catalog_resolve
 from engine import character_storage as cs
 from engine import dm_sandbox
 from engine.studio import library_manager
@@ -26,6 +27,7 @@ def isolated_worlds(tmp_path, monkeypatch):
     worlds.mkdir(parents=True, exist_ok=True)
 
     monkeypatch.setattr(authoring_mod, "WORLDS_DIR", worlds)
+    monkeypatch.setattr(catalog_resolve, "WORLDS_DIR", worlds)
     monkeypatch.setattr(cs, "WORLDS_DIR", worlds)
     monkeypatch.setattr(dm_sandbox, "WORLDS_DIR", worlds)
     monkeypatch.setattr(library_manager, "WORLDS_DIR", worlds)
@@ -59,6 +61,16 @@ def isolated_worlds(tmp_path, monkeypatch):
     jjk.mkdir()
     (jjk / "config.json").write_text("{}", encoding="utf-8")
     (jjk / "characters.json").write_text("{}", encoding="utf-8")
+    (jjk / "techniques.json").write_text(
+        json.dumps(
+            {
+                "Heavenly Restriction": {"description": "No cursed energy, monstrous body."},
+                "Cursed Tools": {"description": "Fights with cursed weaponry."},
+                "Domain Expansion": {"description": "Not Maki's - must not follow her."},
+            }
+        ),
+        encoding="utf-8",
+    )
 
     # Standalone library scaffold so list_studio_characters() doesn't fail.
     standalone = worlds / "standalone"
@@ -92,15 +104,28 @@ def test_provision_creates_isolated_sandbox(isolated_worlds):
 
     forked = json.loads((root / "characters" / "maki.json").read_text(encoding="utf-8"))
     assert forked.get("is_override") is True
-    # World-mechanical fields are stripped from the fork.
-    assert "base_techniques" not in forked
-    assert "unlocked_techniques" not in forked.get("state", {})
+    # The character's own kit travels with them into the sandbox.
+    assert forked["base_techniques"] == ["Heavenly Restriction"]
+    assert forked["state"]["unlocked_techniques"] == ["Cursed Tools"]
     # Personality survives the fork so the character still feels right.
     assert forked["name"] == "Maki Zenin"
 
     meta = json.loads((root / "meta.json").read_text(encoding="utf-8"))
     assert meta["chat_mode"] == "character_dm"
     assert meta["forked_from"] == {"world_id": "jjk", "char_key": "maki"}
+
+
+def test_sandbox_seeds_only_the_characters_own_techniques(isolated_worlds):
+    wid = dm_sandbox.provision_dm_sandbox("jjk", "maki")["world_id"]
+    root = isolated_worlds / wid
+
+    techs = json.loads((root / "techniques.json").read_text(encoding="utf-8"))
+    assert set(techs) == {"Heavenly Restriction", "Cursed Tools"}
+    assert "monstrous body" in techs["Heavenly Restriction"]["description"]
+
+    cfg = json.loads((root / "config.json").read_text(encoding="utf-8"))
+    assert sorted(cfg["techniques"]) == ["Cursed Tools", "Heavenly Restriction"]
+    assert cfg["items"] == []
 
 
 def test_each_provision_gets_a_fresh_sandbox(isolated_worlds):

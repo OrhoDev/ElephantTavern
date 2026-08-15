@@ -835,8 +835,6 @@ def _world_fields_prompt_lines(character: dict, context: dict) -> list:
     if sm is None:
         return []
     cfg = getattr(sm, "config", None) or {}
-    if cfg.get("lore") is not True:
-        return []
     wf = character.get("world_fields")
     if not isinstance(wf, dict) or not wf:
         return []
@@ -2418,6 +2416,19 @@ user_character={user_cn}
             "(stronger than NPC initiative or habitual scene habits).\n"
         )
 
+    # An occupancy encounter has already put the arrival on the roster; the
+    # narrator is told to dramatize a fact, never to choose who shows up.
+    from engine.encounter import pending_encounter_directive
+
+    encounter_note = pending_encounter_directive(context)
+    encounter_block = f"<encounter>\n{encounter_note}\n</encounter>\n" if encounter_note else ""
+    encounter_rule = (
+        "0b. ENCOUNTER: Write the arrival named in <encounter> this turn. "
+        "Introduce only those characters.\n"
+        if encounter_note
+        else ""
+    )
+
     deterministic_state = _build_deterministic_state_block(context)
     active_relations = _build_active_relations_block(context)
 
@@ -2448,7 +2459,7 @@ user_character={user_cn}
     _pb_ms["total_ms"] = int((time.monotonic() - _pb_t0) * 1000)
     context["_prompt_build_ms"] = _pb_ms
 
-    return f"""{manifest}[1] STATIC WORLD STATE (KV-cached)
+    assembled_prompt = f"""{manifest}[1] STATIC WORLD STATE (KV-cached)
 {world_text}
 
 [2] DYNAMIC ENTITY STATE
@@ -2485,14 +2496,14 @@ rp_style={rp_style}
 <user_action>
 {user_action_block}
 </user_action>
-{player_directive_block}
+{player_directive_block}{encounter_block}
 {voice_reference_block}{resolved_block}{ensemble_block}
 
 {solo_scene_block}[DIRECTIVE: RESOLVE STATE]
 ALLOWED TO ACT/SPEAK: {npc_string}
 FORBIDDEN TO ACT/SPEAK: {user_cn}
 
-{player_directive_rule}{critical_directive}{opening_guidance_rule}{regen_directive}{continuation_directive}{pacing_directive}{npc_dialogue_rule}{prose_variety_rule}{intent_follow_rule if (npc_decisions and not solo_scene) else ''}
+{player_directive_rule}{encounter_rule}{critical_directive}{opening_guidance_rule}{regen_directive}{continuation_directive}{pacing_directive}{npc_dialogue_rule}{prose_variety_rule}{intent_follow_rule if (npc_decisions and not solo_scene) else ''}
 3. **Gear lock:** Use only props listed in each NPC's **Inventory** and **Appearance** (and innate techniques). Do not invent carried items; do not copy mistaken props from <history> if they contradict Inventory or Appearance.
 4. Follow <style_constraints> — physical evidence over abstract clichés (LAW_5 prose rules apply).
 5. Style intent: {style_hint}
@@ -2501,3 +2512,17 @@ FORBIDDEN TO ACT/SPEAK: {user_cn}
 Start immediately with story prose — no XML tags.
 </turn_frame>
 """
+    from engine.prompt_budget import estimate_tokens, hard_cap_prompt
+
+    prompt_cap = max(
+        1,
+        int(getattr(_budget, "prompt_total_max_chars", 24000) or 24000),
+    )
+    final_prompt, hard_cap_debug = hard_cap_prompt(assembled_prompt, prompt_cap)
+    hard_cap_debug["estimated_tokens"] = estimate_tokens(final_prompt)
+    context["_last_prompt_budget_debug"] = hard_cap_debug
+    if waterfall is not None:
+        waterfall_debug = dict(context.get("_last_waterfall_debug") or {})
+        waterfall_debug["final_prompt"] = dict(hard_cap_debug)
+        context["_last_waterfall_debug"] = waterfall_debug
+    return final_prompt

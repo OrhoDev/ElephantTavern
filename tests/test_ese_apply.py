@@ -96,6 +96,43 @@ class TestApplyEseOps(unittest.TestCase):
         self.assertEqual(rows[0]["value"], "annoyed")
 
     @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_player_location_move_drags_the_scene(self, mock_bulk, mock_log):
+        changes = [
+            {
+                "type": "attribute",
+                "entity": "Maki Zenin",
+                "attribute": "location.current",
+                "new_value": "Rooftop",
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 7,
+            }
+        ]
+        apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
+        self.assertEqual(self.context["scene"], "Rooftop")
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_npc_location_move_leaves_the_scene_alone(self, mock_bulk, mock_log):
+        gojo = _char(name="Gojo Satoru")
+        gojo["character_id"] = "gojo"
+        self.context["characters"].append(gojo)
+        changes = [
+            {
+                "type": "attribute",
+                "entity": "Gojo Satoru",
+                "attribute": "location.current",
+                "new_value": "Rooftop",
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 8,
+            }
+        ]
+        apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
+        self.assertEqual(self.context["scene"], "Training hall")
+
+    @patch("engine.ese_apply.log_event")
     @patch("engine.ese_apply.bulk_set_relations")
     def test_relation_routed_to_bulk_set_relations(self, mock_bulk_rel, mock_log):
         changes = [
@@ -121,6 +158,72 @@ class TestApplyEseOps(unittest.TestCase):
         mock_bulk_rel.assert_called_once()
         row = mock_bulk_rel.call_args[0][0][0]
         self.assertEqual(row["predicate"], "hostile_toward")
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_catalog_item_pickup_lands_in_live_inventory(self, mock_bulk, mock_log):
+        self.sm.items_catalog = {
+            "bone-charm": {"id": "bone-charm", "name": "Bone charm", "stackable": True},
+        }
+        changes = [
+            {
+                "type": "attribute",
+                "entity": "Maki Zenin",
+                "attribute": "inventory.bone_charm",
+                "new_value": True,
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 7,
+            }
+        ]
+        apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
+        inv = self.maki["state"]["inventory"]
+        self.assertEqual([it["id"] for it in inv], ["bone-charm"])
+        self.assertTrue(changes[0]["committed"])
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_catalog_item_drop_removes_stack(self, mock_bulk, mock_log):
+        self.sm.items_catalog = {
+            "bone-charm": {"id": "bone-charm", "name": "Bone charm", "stackable": True},
+        }
+        self.maki["state"]["inventory"] = [{"id": "bone-charm", "name": "Bone charm", "qty": 1}]
+        changes = [
+            {
+                "type": "attribute",
+                "entity": "Maki Zenin",
+                "attribute": "inventory.bone_charm",
+                "new_value": False,
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 7,
+            }
+        ]
+        apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
+        self.assertEqual(self.maki["state"]["inventory"], [])
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_unauthored_item_is_dropped_entirely(self, mock_bulk, mock_log):
+        self.sm.items_catalog = {
+            "bone-charm": {"id": "bone-charm", "name": "Bone charm"},
+        }
+        changes = [
+            {
+                "type": "attribute",
+                "entity": "Maki Zenin",
+                "attribute": "inventory.invented_sword",
+                "new_value": True,
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 7,
+            }
+        ]
+        apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
+        self.assertFalse(changes[0]["committed"])
+        self.assertEqual(changes[0]["flag"], "item_not_in_catalog")
+        self.assertEqual(self.maki["state"].get("inventory") or [], [])
+        mock_bulk.assert_not_called()
 
     def test_derive_combat_active_social_banter_off(self):
         applied = [

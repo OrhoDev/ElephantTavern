@@ -25,6 +25,8 @@ import CustomSelect from '../ui/CustomSelect';
 import InteractiveItem from '../ui/InteractiveItem';
 import { Icons } from '../ui/Icons';
 import { SPRING_SNAPPY } from '../../springs';
+import { shouldShowCombatVitals } from '../../utils/combatVitals';
+import { resolveSpeakerKey } from '../../utils/dialogueDisplay';
 import { characterMatchesUserToken, isPlayerCharacter } from '../../utils/userDisplayName';
 import { isCharacterDmSession } from '../../utils/streamNarration';
 import { loadStreamNarrationPref, saveStreamNarrationPref } from '../../utils/playStreaming';
@@ -32,7 +34,6 @@ import { loadChronoClockFormat, persistChronoClockFormat, PROSE_SIZES } from '..
 import { persistDirectStatPref } from './AdvancedPanel';
 
 import { API_BASE } from '../../utils/apiBase';
-import { shouldShowCombatVitals } from '../../utils/combatVitals';
 
 const RAIL_ICON = 25;
 const DRAWER_WIDTH = 320;
@@ -110,7 +111,15 @@ function LoreEntryBody({ text }) {
 
 const CHRONO_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top', clockFormat = '12', onClockFormatChange }) {
+function ChronoLiveBlock({
+    chronoState,
+    scene,
+    sessionPrefs,
+    placement = 'top',
+    clockFormat = '12',
+    onClockFormatChange,
+    turnCount = null,
+}) {
     const ch = chronoState || {};
     const day = Number(ch.day) || 1;
     const minutes = Math.max(0, Math.min(24 * 60 - 1, Number(ch.minutes) || 0));
@@ -121,14 +130,14 @@ function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top', 
     const use24 = clockFormat === '24';
     const hh = use24 ? String(h24).padStart(2, '0') : String(h12).padStart(2, '0');
     const mmStr = String(mm).padStart(2, '0');
-    const clock = `${hh}:${mmStr}`;
+    const clock = use24 ? `${hh}:${mmStr}` : `${hh}:${mmStr} ${isPm ? 'PM' : 'AM'}`;
     const startWeekday = Math.max(0, Math.min(6, Number(ch.start_weekday) || 0));
     const dowIndex = (startWeekday + Math.max(1, day) - 1) % 7;
     const weather = sessionPrefs?.weather?.trim() || '';
     const temp = sessionPrefs?.temp?.trim() || '';
-    const showWeatherGrid = Boolean(weather || temp);
-    const toggleClockFormat = () => {
-        const next = use24 ? '12' : '24';
+    const showTurn = turnCount != null && Number.isFinite(Number(turnCount));
+    const setClockFormat = (next) => {
+        if (next !== '12' && next !== '24') return;
         persistChronoClockFormat(next);
         onClockFormatChange?.(next);
     };
@@ -142,16 +151,6 @@ function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top', 
                 ))}
             </div>
             <div className="wing-chrono-digital-main">
-                {!use24 ? (
-                    <div className="wing-chrono-ampm" aria-hidden>
-                        <span className={!isPm ? 'is-active' : 'is-dim'}>AM</span>
-                        <span className={isPm ? 'is-active' : 'is-dim'}>PM</span>
-                    </div>
-                ) : (
-                    <div className="wing-chrono-ampm wing-chrono-ampm--24" aria-hidden>
-                        <span className="is-active">24h</span>
-                    </div>
-                )}
                 <div className="wing-chrono-digital-face" role="timer" aria-label={`In-world time ${clock}`}>
                     <span className="wing-chrono-digital-digits">{hh}</span>
                     <span className="wing-chrono-digital-colon" aria-hidden>
@@ -159,40 +158,66 @@ function ChronoLiveBlock({ chronoState, scene, sessionPrefs, placement = 'top', 
                         <span className="wing-chrono-digital-colon-dot" />
                     </span>
                     <span className="wing-chrono-digital-digits">{mmStr}</span>
+                    {!use24 ? (
+                        <span className="wing-chrono-meridiem" aria-hidden>
+                            {isPm ? 'PM' : 'AM'}
+                        </span>
+                    ) : null}
                 </div>
-                <GhostButton
-                    type="button"
-                    className="wing-chrono-format-toggle"
-                    onClick={toggleClockFormat}
-                    title={use24 ? 'Switch to 12-hour clock' : 'Switch to 24-hour clock'}
-                    aria-label={use24 ? 'Switch to 12-hour clock' : 'Switch to 24-hour clock'}
+                <div
+                    className="wing-chrono-format-switch"
+                    role="group"
+                    aria-label="Clock format"
                 >
-                    {use24 ? '12h' : '24h'}
-                </GhostButton>
-                <div className="wing-chrono-day-badge" title="In-world day count">
-                    <span className="wing-chrono-day-badge-lbl">Day</span>
-                    <span className="wing-chrono-day-badge-num">{day}</span>
+                    <GhostButton
+                        type="button"
+                        className={`wing-chrono-format-opt${!use24 ? ' is-active' : ''}`}
+                        onClick={() => setClockFormat('12')}
+                        aria-pressed={!use24}
+                        title="12-hour clock"
+                    >
+                        12
+                    </GhostButton>
+                    <GhostButton
+                        type="button"
+                        className={`wing-chrono-format-opt${use24 ? ' is-active' : ''}`}
+                        onClick={() => setClockFormat('24')}
+                        aria-pressed={use24}
+                        title="24-hour clock"
+                    >
+                        24
+                    </GhostButton>
+                </div>
+                <div className="wing-chrono-meta-col">
+                    <div className="wing-chrono-day-badge" title="In-world day count">
+                        <span className="wing-chrono-day-badge-lbl">Day</span>
+                        <span className="wing-chrono-day-badge-num">{day}</span>
+                    </div>
+                    {showTurn ? (
+                        <div className="wing-chrono-day-badge" title="Turns this session">
+                            <span className="wing-chrono-day-badge-lbl">Turn</span>
+                            <span className="wing-chrono-day-badge-num">{Number(turnCount)}</span>
+                        </div>
+                    ) : null}
                 </div>
             </div>
-            {showWeatherGrid ? (
-                <div className="wing-chrono-grid">
-                    {weather ? (
-                        <div className="wing-chrono-cell">
-                            <span className="wing-chrono-lbl">Weather</span>
-                            <span className="wing-chrono-val">{weather}</span>
-                        </div>
-                    ) : null}
-                    {temp ? (
-                        <div className="wing-chrono-cell">
-                            <span className="wing-chrono-lbl">Temp</span>
-                            <span className="wing-chrono-val">{temp}</span>
-                        </div>
-                    ) : null}
+            <div className="wing-chrono-facts">
+                <div className="wing-chrono-cell">
+                    <span className="wing-chrono-lbl">Location</span>
+                    <span className="wing-chrono-val">{scene?.trim() ? scene : '—'}</span>
                 </div>
-            ) : null}
-            <div className="wing-chrono-location">
-                <span className="wing-chrono-location-lbl">Location</span>
-                <span className="wing-chrono-location-val">{scene?.trim() ? scene : '-'}</span>
+                <div className="wing-chrono-cell">
+                    <span className="wing-chrono-lbl">Weather</span>
+                    <span className={`wing-chrono-val${!weather ? ' wing-chrono-placeholder' : ''}`}>
+                        {weather || '—'}
+                    </span>
+                </div>
+                {temp ? (
+                    <div className="wing-chrono-cell">
+                        <span className="wing-chrono-lbl">Temp</span>
+                        <span className="wing-chrono-val">{temp}</span>
+                    </div>
+                ) : null}
             </div>
             {sessionPrefs?.narration_verbosity && sessionPrefs.narration_verbosity !== 'normal' ? (
                 <div className="wing-chrono-verbosity">
@@ -349,10 +374,47 @@ function PlayChatChrome({
                   return res;
               })();
 
-    // Compact scene/You cards: HP/energy only during combat or a combat move.
-    // Detail panels and direct-stat edit keep meters so you can still inspect/edit.
-    const showCombatVitals = shouldShowCombatVitals(diagnostics) || !!directStatEdit;
-    const cardResources = showCombatVitals ? fallbackResources : [];
+    // Always keep meters mounted so layout does not jump; dim when full + out of combat.
+    const cardResources = fallbackResources;
+
+    const activeSpeakerKey = useMemo(() => {
+        if (!Array.isArray(turns) || turns.length === 0) return '';
+        const last = turns[turns.length - 1];
+        if (!last) return '';
+        if (last.role === 'user') {
+            const playerName = String(userChar || '').trim();
+            if (playerName) return resolveSpeakerKey(playerName, characters) || playerName.toLowerCase();
+            return '';
+        }
+        const panels = Array.isArray(last.panels) ? last.panels : [];
+        for (let i = panels.length - 1; i >= 0; i -= 1) {
+            const p = panels[i];
+            const type = String(p?.type || '').toLowerCase();
+            if (type !== 'dialogue' && type !== 'thought') continue;
+            const key = resolveSpeakerKey(p?.speaker, characters);
+            if (key) return key;
+        }
+        return '';
+    }, [turns, characters, userChar]);
+
+    const cardIsActiveSpeaker = useCallback(
+        (c) => {
+            if (!activeSpeakerKey || !c) return false;
+            const nameKey = resolveSpeakerKey(c.name, characters);
+            if (nameKey && nameKey === activeSpeakerKey) return true;
+            if (
+                characterMatchesUserToken(c, userChar)
+                || isPlayerCharacter(c, { userToken: userChar, personaId })
+            ) {
+                const playerKey = resolveSpeakerKey(userChar, characters) || String(userChar || '').trim().toLowerCase();
+                return Boolean(playerKey && playerKey === activeSpeakerKey);
+            }
+            return false;
+        },
+        [activeSpeakerKey, characters, userChar, personaId],
+    );
+
+    const vitalsForceBright = shouldShowCombatVitals(diagnostics) || !!directStatEdit;
 
     const [loreEntries, setLoreEntries] = useState([]);
     const [lorePeopleQuery, setLorePeopleQuery] = useState('');
@@ -433,6 +495,7 @@ function PlayChatChrome({
     }, [characters, isCharacterDm, personaId, playerOpts, dmTargetId]);
 
     const chapterTurns = Math.max(1, Number(sessionPrefs?.chapter_turns) || 20);
+    const chaptersEnabled = sessionPrefs?.chapters_enabled === true;
 
     const rosterWithoutPlayer = useMemo(() => {
         const rows = characters || [];
@@ -621,7 +684,7 @@ function PlayChatChrome({
     return (
         <div className="play-workspace">
             <aside className="play-rail play-rail--left glass specular-edge" aria-label="Story wing">
-                <RailIcon label="Scene roster" shortLabel="Scene" active={leftWingOpen && leftWingTab === 'social'} onClick={() => selectLeft('social')}>
+                <RailIcon label="Cast in scene" shortLabel="Cast" active={leftWingOpen && leftWingTab === 'social'} onClick={() => selectLeft('social')}>
                     <UsersThree size={RAIL_ICON} aria-hidden />
                 </RailIcon>
                 <RailIcon
@@ -675,7 +738,7 @@ function PlayChatChrome({
                     <div className="play-drawer-inner">
                         <header className="play-drawer-head">
                             <h2 className="play-drawer-title">
-                                {leftWingTab === 'social' && 'Scene'}
+                                {leftWingTab === 'social' && 'Cast'}
                                 {leftWingTab === 'atlas' && 'People, lore & setting'}
                                 {leftWingTab === 'ambiance' && 'Customization'}
                                 {leftWingTab === 'hard-rules' && 'Hard rules'}
@@ -687,20 +750,15 @@ function PlayChatChrome({
                                     <CharacterDetailPanel
                                         {...charDetailProps}
                                         onBack={closeCharacterDetail}
-                                        backLabel="← Scene"
+                                        backLabel="← Cast"
                                     />
                                 ) : (
                                 <>
-                                    <div className="wing-scene-strip">
-                                        <span className="wing-scene-lbl">Scene</span>
-                                        <span className="wing-scene-val">{scene || '-'}</span>
-                                        {showTurnCounter ? (
-                                            <span className="wing-turn-pill" title="Total turns this session">
-                                                T{turnCount}
-                                            </span>
-                                        ) : null}
-                                        {isDemoMode && <span className="hud-demo-pill">demo</span>}
-                                    </div>
+                                    {isDemoMode ? (
+                                        <div className="wing-cast-tools">
+                                            <span className="hud-demo-pill">demo</span>
+                                        </div>
+                                    ) : null}
                                     <div className="wing-char-stack">
                                         {sceneRoster.length === 0 && (
                                             <p className="hud-no-chars">No one in scene.</p>
@@ -724,6 +782,8 @@ function PlayChatChrome({
                                                 personaId={personaId}
                                                 systemMath={worldConfig?.system_math}
                                                 compact
+                                                vitalsForceBright={vitalsForceBright}
+                                                isActiveSpeaker={cardIsActiveSpeaker(c)}
                                                 onSelect={(c) => openCharacterDetail(c, 'left')}
                                             />
                                         ))}
@@ -990,7 +1050,7 @@ function PlayChatChrome({
                             <h2 className="play-drawer-title">
                                 {rightWingTab === 'history' && 'History'}
                                 {rightWingTab === 'settings' && 'Sampling'}
-                                {rightWingTab === 'vitals' && 'Character & inventory'}
+                                {rightWingTab === 'vitals' && 'You'}
                                 {rightWingTab === 'memory' && 'Diagnostics'}
                             </h2>
                         </header>
@@ -1157,9 +1217,10 @@ function PlayChatChrome({
                                     />
                                 ) : (
                                 <>
+                                    <div className="wing-vitals-stack">
                                     {!player && <p className="wing-muted">No player character in scene.</p>}
                                     {player && (
-                                        <>
+                                        <div className="wing-vitals-card">
                                             <CharacterCard
                                                 character={player}
                                                 worldName={worldName}
@@ -1167,8 +1228,10 @@ function PlayChatChrome({
                                                 showCooldowns={showCooldowns}
                                                 showStatusEffects={showStatusEffects}
                                                 showInventory
+                                                showEmptyInventory
+                                                showEmptyStatus
                                                 showPreview={false}
-                                                showLocation
+                                                showLocation={false}
                                                 sceneLocation={scene}
                                                 inventoryMaxVisible={8}
                                                 index={0}
@@ -1178,28 +1241,32 @@ function PlayChatChrome({
                                                 personaId={personaId}
                                                 systemMath={worldConfig?.system_math}
                                                 compact
+                                                vitalsForceBright={vitalsForceBright}
+                                                isActiveSpeaker={cardIsActiveSpeaker(player)}
                                                 onSelect={(c) => openCharacterDetail(c, 'right')}
                                             />
-                                        </>
+                                        </div>
                                     )}
-                                    {showTurnCounter ? (
-                                        <>
-                                            <div className="wing-subhead wing-subhead--sp">Chapter & time</div>
+                                    <ChronoLiveBlock
+                                        chronoState={chronoState}
+                                        scene={scene}
+                                        sessionPrefs={sessionPrefs}
+                                        placement="top"
+                                        clockFormat={chronoClockFormat}
+                                        onClockFormatChange={setChronoClockFormat}
+                                        turnCount={!chaptersEnabled && showTurnCounter ? turnCount : null}
+                                    />
+                                    {chaptersEnabled ? (
+                                        <div className="wing-vitals-meta">
+                                            <div className="wing-subhead">Chapters</div>
                                             <TurnTracker
                                                 turnCount={turnCount}
                                                 chapterTurns={chapterTurns}
                                                 chapterNames={sessionPrefs?.chapter_names}
                                             />
-                                        </>
+                                        </div>
                                     ) : null}
-                                    <ChronoLiveBlock
-                                        chronoState={chronoState}
-                                        scene={scene}
-                                        sessionPrefs={sessionPrefs}
-                                        placement="footer"
-                                        clockFormat={chronoClockFormat}
-                                        onClockFormatChange={setChronoClockFormat}
-                                    />
+                                    </div>
                                 </>
                                 )
                             )}

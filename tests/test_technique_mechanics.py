@@ -1,0 +1,231 @@
+"""Technique mechanics — catalog energy cost / cooldown overrides ability_tiers."""
+
+from __future__ import annotations
+
+from engine.technique_mechanics import (
+    calculate_technique_cost,
+    commit_technique_use,
+    cost_from_ability_tiers,
+    lookup_technique_entry,
+    mechanics_from_entry,
+    normalize_mechanics,
+    technique_use_blocker,
+)
+
+_CATALOG = {
+    "ember-lance": {
+        "id": "ember-lance",
+        "name": "Ember Lance",
+        "mechanics": {"energy_cost": 20, "cooldown": 2},
+    },
+    "gated-strike": {
+        "id": "gated-strike",
+        "name": "Gated Strike",
+        "mechanics": {"energy_cost": 5, "requires_technique": "ember-lance"},
+    },
+}
+
+
+def _actor(name="Rook", energy=50, techniques=("ember-lance",)):
+    return {
+        "name": name,
+        "base_techniques": list(techniques),
+        "state": {
+            "stats": {"hp": 100, "max_hp": 100, "energy": energy, "max_energy": 50},
+            "cooldowns": {},
+            "status_effects": {},
+            "conditions": [],
+        },
+    }
+
+
+def test_normalize_mechanics_safe_defaults():
+    m = normalize_mechanics(None)
+    assert m["energy_cost"] == 0
+    assert m["cooldown"] == 0
+    assert m["applies_status"] == ""
+
+
+def test_normalize_mechanics_clamps_and_status():
+    m = normalize_mechanics({
+        "energy_cost": -5,
+        "cooldown": 150,
+        "applies_status": "  Bleeding  ",
+        "requires_technique": " Ember Lance ",
+    })
+    assert m["energy_cost"] == 0
+    assert m["cooldown"] == 99
+    assert m["applies_status"] == "Bleeding"
+    assert m["requires_technique"] == "Ember Lance"
+
+
+def test_requirement_blocker():
+    from engine.technique_mechanics import technique_requirement_blocker
+
+    catalog = {
+        "ember-lance": {
+            "id": "ember-lance",
+            "name": "Ember Lance",
+            "mechanics": {
+                "energy_cost": 10,
+                "cooldown": 0,
+                "requires_technique": "smoke-step",
+            },
+        },
+        "smoke-step": {"id": "smoke-step", "name": "Smoke Step"},
+    }
+    locked = {"name": "Mira", "base_techniques": ["ember-lance"], "state": {}}
+    assert technique_requirement_blocker("ember-lance", locked, catalog) == "Smoke Step"
+    ready = {"name": "Mira", "base_techniques": ["ember-lance", "smoke-step"], "state": {}}
+    assert technique_requirement_blocker("ember-lance", ready, catalog) is None
+
+
+
+def test_mechanics_from_entry_requires_dict():
+    assert mechanics_from_entry(None) is None
+    assert mechanics_from_entry({"name": "X"}) is None
+    assert mechanics_from_entry({"mechanics": {"energy_cost": 12}})["energy_cost"] == 12
+
+
+def test_catalog_cost_beats_ability_tiers():
+    catalog = {
+        "ember-lance": {
+            "id": "ember-lance",
+            "name": "Ember Lance",
+            "mechanics": {"energy_cost": 22, "cooldown": 3, "applies_status": ""},
+        }
+    }
+    config = {
+        "system_math": {
+            "ability_tiers": [
+                {"triggers": ["ember"], "cost": 5, "cooldown": 1},
+            ]
+        }
+    }
+    cost, cd = calculate_technique_cost("ember-lance", None, config, catalog=catalog)
+    assert cost == 22
+    assert cd == 3
+    # Display name match
+    cost2, cd2 = calculate_technique_cost("Ember Lance", None, config, catalog=catalog)
+    assert (cost2, cd2) == (22, 3)
+
+
+def test_legacy_tiers_when_no_mechanics():
+    catalog = {
+        "smoke-step": {
+            "id": "smoke-step",
+            "name": "Smoke Step",
+            "description": "Dash",
+        }
+    }
+    config = {
+        "system_math": {
+            "ability_tiers": [
+                {"triggers": ["smoke"], "cost": 8, "cooldown": 2},
+            ]
+        }
+    }
+    cost, cd = calculate_technique_cost("smoke-step", None, config, catalog=catalog)
+    assert cost == 8
+    assert cd == 2
+    assert cost_from_ability_tiers("smoke dash", config) == (8, 2)
+
+
+def test_trait_multiplier_still_applies():
+    catalog = {
+        "flare": {
+            "id": "flare",
+            "name": "Flare",
+            "mechanics": {"energy_cost": 10, "cooldown": 0},
+        }
+    }
+    config = {
+        "system_math": {
+            "trait_overrides": {
+                "efficient-caster": {"energy_multiplier": 0.5},
+            }
+        }
+    }
+    char = {"base_techniques": ["flare", "efficient-caster"], "state": {}}
+    cost, cd = calculate_technique_cost("flare", char, config, catalog=catalog)
+    assert cost == 5
+    assert cd == 0
+
+
+def test_commit_charges_energy_and_cooldown():
+    actor = _actor()
+    ok, blocker = commit_technique_use(actor, "ember-lance", {}, catalog=_CATALOG)
+    assert ok and blocker is None
+    assert actor["state"]["stats"]["energy"] == 30
+    assert actor["state"]["cooldowns"]["ember-lance"] == 2
+
+
+def test_commit_refuses_on_cooldown_without_charging():
+    actor = _actor()
+    actor["state"]["cooldowns"]["ember-lance"] = 1
+    ok, blocker = commit_technique_use(actor, "ember-lance", {}, catalog=_CATALOG)
+    assert not ok
+    assert "cooldown" in blocker
+    assert actor["state"]["stats"]["energy"] == 50
+
+
+def test_commit_refuses_when_status_blocks_action():
+    actor = _actor()
+    actor["state"]["status_effects"] = {"Stunned": 2}
+    ok, blocker = commit_technique_use(actor, "ember-lance", {}, catalog=_CATALOG)
+    assert not ok
+    assert "cannot act" in blocker
+    assert actor["state"]["stats"]["energy"] == 50
+
+
+def test_commit_refuses_without_energy():
+    actor = _actor(energy=5)
+    ok, blocker = commit_technique_use(actor, "ember-lance", {}, catalog=_CATALOG)
+    assert not ok
+    assert actor["state"]["stats"]["energy"] == 5
+
+
+def test_commit_refuses_unknown_and_gated_techniques():
+    stranger = _actor(techniques=())
+    ok, blocker = commit_technique_use(stranger, "ember-lance", {}, catalog=_CATALOG)
+    assert not ok
+    assert "has not unlocked" in blocker
+
+    gated = _actor(techniques=("gated-strike",))
+    assert technique_use_blocker(gated, "gated-strike", {}, catalog=_CATALOG) is not None
+    ok, _ = commit_technique_use(gated, "gated-strike", {}, catalog=_CATALOG)
+    assert not ok
+    assert gated["state"]["stats"]["energy"] == 50
+
+
+def test_commit_does_not_fabricate_an_energy_pool():
+    actor = _actor()
+    actor["state"]["stats"] = {"hp": 100}
+    ok, _ = commit_technique_use(actor, "ember-lance", {}, catalog=_CATALOG)
+    assert ok
+    assert "energy" not in actor["state"]["stats"]
+    assert actor["state"]["cooldowns"]["ember-lance"] == 2
+
+
+def test_lookup_by_name(tmp_path, monkeypatch):
+    import engine.library_ops as ops
+
+    monkeypatch.setattr(ops, "TECHNIQUES_FILE", tmp_path / "techniques.json")
+    monkeypatch.setattr(ops, "TECHNIQUES_MEDIA_DIR", tmp_path / "techniques")
+    ops.TECHNIQUES_FILE.write_text("{}", encoding="utf-8")
+    ops.TECHNIQUES_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+
+    created = ops.create_technique({
+        "name": "Ash Veil",
+        "description": "Smoke screen",
+        "mechanics": {"energy_cost": 15, "cooldown": 1, "applies_status": "Blinded"},
+    })
+    assert created["mechanics"]["energy_cost"] == 15
+    assert created["mechanics"]["applies_status"] == "Blinded"
+
+    found = lookup_technique_entry("Ash Veil")
+    assert found and found["id"] == created["id"]
+
+    ops.update_technique(created["id"], {"mechanics": None})
+    cleared = ops.get_technique(created["id"])
+    assert "mechanics" not in cleared

@@ -1,20 +1,4 @@
 {
-  "aaaa": {
-    "id": "aaaa",
-    "name": "aaaa",
-    "description": "",
-    "prompt_blurb": "",
-    "tags": [],
-    "slot": "",
-    "effects": "",
-    "attributes": {},
-    "stackable": false,
-    "default_qty": 1,
-    "used_by": [
-      "1"
-    ],
-    "image": "/api/library/items/aaaa/icon"
-  },
   "subspace-messenger-bag": {
     "id": "subspace-messenger-bag",
     "name": "Subspace Messenger Bag",

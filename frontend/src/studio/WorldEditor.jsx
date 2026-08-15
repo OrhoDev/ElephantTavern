@@ -89,7 +89,7 @@ export default function WorldEditor({
     const [seed, setSeed] = useState('');
     const [displayName, setDisplayName] = useState('');
     const [mechanics, setMechanics] = useState(false);
-    const [lore, setLore] = useState(false);
+    const [lore, setLore] = useState(true);
     const [schemaRows, setSchemaRows] = useState([]);
     const [techniques, setTechniques] = useState({});
     const [techniqueIds, setTechniqueIds] = useState([]);
@@ -125,7 +125,6 @@ export default function WorldEditor({
     const [scenarioRows, setScenarioRows] = useState([]);
     const [lintIssues, setLintIssues] = useState([]);
     const [lintBusy, setLintBusy] = useState(false);
-    const [hasNceIndex, setHasNceIndex] = useState(false);
     const [worldLoreData, setWorldLoreData] = useState({});
     const [examplesData, setExamplesData] = useState({});
     const [techniquePatches, setTechniquePatches] = useState({});
@@ -185,13 +184,12 @@ export default function WorldEditor({
         const d = await r.json();
         setDisplayName(d.config?.world_name || worldId);
         setMechanics(d.config?.mechanics === true);
-        setLore(d.config?.lore === true);
+        setLore(true);
         setSchemaRows(Array.isArray(d.config?.character_schema) ? d.config.character_schema : []);
         setTechniques(d.techniques && typeof d.techniques === 'object' ? d.techniques : {});
         setSeed(worldSeedFromRules(d.world_rules));
         setTracks(Array.isArray(d.tracks) ? d.tracks : []);
         setCoverImage(d.cover_image || '');
-        setHasNceIndex(Boolean(d.has_nce_index));
         setIntroMessage(typeof d.world_rules?.intro_message === 'string' ? d.world_rules.intro_message : '');
         setWorldCharIds(Array.isArray(d.characters) ? d.characters : []);
         setTechniqueIds(d.technique_ids || []);
@@ -547,7 +545,7 @@ export default function WorldEditor({
         if (!worldId) return false;
 
         const activeMechanics = draft.enableMechanics ?? mechanics;
-        const activeLore = draft.lore ?? lore;
+        const activeLore = true;
         const activeTechniquePatches = draft.techniquePatches ?? techniquePatches;
         const activeItemPatches = draft.itemPatches ?? itemPatches;
         const activePendingTechniqueCatalog = draft.pendingTechniqueCatalog ?? pendingTechniqueCatalog;
@@ -884,7 +882,6 @@ export default function WorldEditor({
             setMechanics(true);
             mechanicsRef.current = true;
         }
-        setHasNceIndex(true);
         onDirtyChange?.(false);
         if (!silent) {
             const pendingCount = pendingArchitectSections.length
@@ -893,7 +890,7 @@ export default function WorldEditor({
                 + itemSuggest.length;
             if (pendingCount > 0) {
                 notify?.(
-                    `World saved. ${pendingCount} Architect suggestion(s) still pending — accept or dismiss each when ready.`,
+                    `World saved. ${pendingCount} suggestion(s) still pending — accept or dismiss each when ready.`,
                     'info',
                 );
             } else {
@@ -963,12 +960,6 @@ export default function WorldEditor({
         }
 
         const missing = [];
-        const loreOn = draft.lore ?? lore;
-        const sections = draft.loreSections ?? loreSections;
-        if (!loreOn) missing.push('lore');
-        if (loreOn && !hasNceIndex && !(Array.isArray(sections) && sections.length)) {
-            missing.push('lore sections (for NCE)');
-        }
         if (!inWorldChars.length) missing.push('cast (at least one character)');
         if (missing.length) {
             const okIncomplete = await modalConfirm({
@@ -1103,10 +1094,10 @@ export default function WorldEditor({
             const d = await res.json();
             const filled = fillFormFromAnalystResponse(d);
             if (!filled.length) {
-                notify?.('Architect returned no extractable content. Try a longer seed or check your API key.', 'warning');
+                notify?.('No extractable content generated. Try a longer seed or check your API key.', 'warning');
             } else {
                 notify?.(
-                    `Architect: ${filled.join(', ')}. Review suggestions, then click Save World when ready.`,
+                    `Generated ${filled.join(', ')}. Review suggestions, then click Save World when ready.`,
                     'success',
                 );
             }
@@ -1136,7 +1127,7 @@ export default function WorldEditor({
         await fetch(`${base}/api/studio/world/config`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ world_id: worldId, mechanics: nextMech, lore: nextLore }),
+            body: JSON.stringify({ world_id: worldId, mechanics: nextMech, lore: true }),
         });
         if (draft.intro_message) {
             const introRes = await fetch(`${base}/api/studio/world/save`, {
@@ -1492,7 +1483,7 @@ export default function WorldEditor({
         const snap = {
             world_name: displayName || undefined,
             mechanics,
-            lore,
+            lore: true,
             ...patch,
         };
         const schema = schemaRows.filter((r) => String(r.name || '').trim());
@@ -1600,7 +1591,8 @@ export default function WorldEditor({
         <div className="et-studio-editor et-studio-editor--world">
             <div className="et-studio-editor__col et-studio-editor__col--seed" data-et-tour="studio-world-seed">
                 <NarrativeSeed
-                    label="World prose"
+                    generateWhat="world"
+                    defaultOpen
                     value={seed}
                     onChange={(v) => {
                         setSeed(v);
@@ -1610,6 +1602,7 @@ export default function WorldEditor({
                     architectBusy={architectBusy}
                     canRunArchitect={!!worldId}
                     placeholder="Paste your entire world premise: wiki dump, notes, or prose..."
+                    blockedHint="Create the world first, then generate the world."
                 >
                     {worldId ? (
                         <ArchitectJsonImportBar items={architectJsonItems} />
@@ -2080,13 +2073,8 @@ export default function WorldEditor({
                     sim={simulation}
                     onChange={(next) => { setSimulation(next); onDirtyChange?.(true); }}
                     showMechanics={mechanics}
-                    showLore={lore}
                     onMechanicsChange={(v) => {
                         setMechanics(v);
-                        onDirtyChange?.(true);
-                    }}
-                    onLoreChange={(v) => {
-                        setLore(v);
                         onDirtyChange?.(true);
                     }}
                 />
@@ -2107,36 +2095,29 @@ export default function WorldEditor({
                     }}
                 />
 
-                {lore ? (
-                    <LocationsEditor
-                        locations={locationRows}
-                        onChange={(rows) => { setLocationRows(rows); onDirtyChange?.(true); }}
-                    />
-                ) : null}
+                <LocationsEditor
+                    locations={locationRows}
+                    onChange={(rows) => { setLocationRows(rows); onDirtyChange?.(true); }}
+                />
 
-                {lore ? (
-                    <ScenariosEditor
-                        scenarios={scenarioRows}
-                        onChange={(rows) => { setScenarioRows(rows); onDirtyChange?.(true); }}
-                    />
-                ) : null}
+                <ScenariosEditor
+                    scenarios={scenarioRows}
+                    onChange={(rows) => { setScenarioRows(rows); onDirtyChange?.(true); }}
+                />
 
-                {lore ? (
-                    <LoreSectionsEditor
-                        sections={loreSections}
-                        onChange={(rows) => { setLoreSections(rows); onDirtyChange?.(true); }}
-                        onJsonModeChange={(active) => {
-                            loreSectionsJsonModeRef.current = active;
-                        }}
-                    />
-                ) : null}
+                <LoreSectionsEditor
+                    sections={loreSections}
+                    onChange={(rows) => { setLoreSections(rows); onDirtyChange?.(true); }}
+                    onJsonModeChange={(active) => {
+                        loreSectionsJsonModeRef.current = active;
+                    }}
+                />
 
-                {lore ? (
-                    <StudioPanelGroup
-                        title="Entity triggers"
-                        defaultOpen={false}
-                        actions={<JsonToggleButton active={entityJsonMode} onClick={() => { void toggleEntityJson(); }} title="world_lore.json" />}
-                    >
+                <StudioPanelGroup
+                    title="Entity triggers"
+                    defaultOpen={false}
+                    actions={<JsonToggleButton active={entityJsonMode} onClick={() => { void toggleEntityJson(); }} title="world_lore.json" />}
+                >
                         {entityJsonMode ? (
                             <JsonEditorPane
                                 value={entityJsonText}
@@ -2146,7 +2127,6 @@ export default function WorldEditor({
                             />
                         ) : null}
                     </StudioPanelGroup>
-                ) : null}
 
                 <StudioPanelGroup
                     title="Narrator examples"

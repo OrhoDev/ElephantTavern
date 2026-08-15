@@ -70,7 +70,9 @@ class StateManager:
         self.world_path = ROOT_DIR / "worlds" / world_name
         
         self.characters = self._load_characters()
-        self.techniques = self._load_techniques()
+        raw_techs = resolve_techniques_catalog(self.world_name)
+        self.techniques_catalog = raw_techs if isinstance(raw_techs, dict) else {}
+        self.techniques = _normalize_techniques_dict(self.techniques_catalog)
         self.items_catalog = resolve_items_catalog(self.world_name)
         wr = self._load_json("world.json")
         if not isinstance(wr, dict):
@@ -141,7 +143,9 @@ class StateManager:
 
     def _load_techniques(self) -> dict:
         """Resolve techniques (library + per-world overrides, or legacy world file)."""
-        return _normalize_techniques_dict(resolve_techniques_catalog(self.world_name))
+        raw = resolve_techniques_catalog(self.world_name)
+        self.techniques_catalog = raw if isinstance(raw, dict) else {}
+        return _normalize_techniques_dict(self.techniques_catalog)
 
     def _merge_lorebooks_into_world_rules(self, world_rules: dict) -> dict:
         """

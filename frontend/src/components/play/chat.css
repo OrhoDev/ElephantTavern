@@ -2508,15 +2508,15 @@
   }
 
   .app-shell--play .turn-tracker {
-      border-bottom: 1px solid var(--term-border);
-      padding: 0.55rem 0.75rem;
-      margin-bottom: 0.5rem;
+      border-bottom: none;
+      padding: 0;
+      margin-bottom: 0;
   }
 
   .app-shell--play .turn-tracker--compact {
       border-bottom: none;
-      padding: 0 0 0.65rem;
-      margin-bottom: 0.35rem;
+      padding: 0 0 0.35rem;
+      margin-bottom: 0;
   }
 
   .app-shell--play .tt-compact-head {
@@ -2796,11 +2796,46 @@
   }
 
   .app-shell--play .char-card.char-card--compact {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 0.55rem 0.6rem 0.5rem;
+      background: transparent;
+      border: none;
+      border-radius: 0;
+      padding: 0;
       overflow: visible;
+  }
+
+  .app-shell--play .wing-vitals-card .char-card.char-card--compact {
+      background: transparent;
+      border: none;
+      border-radius: 0;
+      padding: 0.35rem 0;
+      box-shadow: none;
+  }
+
+  .app-shell--play .wing-char-stack .char-card.char-card--compact {
+      background: transparent;
+      border: none;
+      border-radius: 0;
+      padding: 0.35rem 0;
+  }
+
+  /* Only the meter track dims — and only for that specific full bar. */
+  .app-shell--play .seg-track.seg-track--dim {
+      opacity: 0.35;
+      transition: opacity 0.25s ease;
+  }
+
+  .app-shell--play .seg-wrap--dim:hover .seg-track.seg-track--dim,
+  .app-shell--play .seg-wrap--dim:focus-within .seg-track.seg-track--dim {
+      opacity: 0.8;
+  }
+
+  .app-shell--play .seg-track:not(.seg-track--dim) {
+      opacity: 1;
+      transition: opacity 0.2s ease;
+  }
+
+  .app-shell--play .seg-cell.is-on {
+      border-radius: 1px;
   }
 
   .app-shell--play .char-card.char-card--selectable {
@@ -2811,6 +2846,13 @@
   .app-shell--play .char-card.char-card--selectable:hover {
       border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
       background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  }
+
+  .app-shell--play .wing-char-stack .char-card.char-card--selectable:hover,
+  .app-shell--play .wing-vitals-card .char-card.char-card--selectable:hover {
+      border-color: transparent;
+      background: color-mix(in srgb, var(--accent) 6%, transparent);
+      border-radius: var(--radius);
   }
 
   .app-shell--play .char-card.char-card--selectable:focus-visible {
@@ -3141,9 +3183,9 @@
   }
 
   .app-shell--play .cc-inv-block {
-      margin-top: 0.2rem;
-      padding-top: 0.35rem;
-      border-top: 1px solid var(--border);
+      margin-top: 0.55rem;
+      padding-top: 0.45rem;
+      border-top: none;
       overflow: visible;
   }
 
@@ -3206,14 +3248,8 @@
       border-style: dashed;
   }
 
-  .app-shell--play .cc-inv-slot-initial {
-      font-family: var(--font-ui);
-      font-size: 0.55rem;
-      font-weight: 600;
-      letter-spacing: 0.01em;
-      color: var(--text-secondary);
-      text-transform: none;
-      user-select: none;
+  .app-shell--play .cc-inv-slot-initial[hidden] {
+      display: none !important;
   }
 
   .app-shell--play .cc-inv-slot-img {
@@ -3221,6 +3257,15 @@
       height: 68%;
       object-fit: contain;
       display: block;
+  }
+
+  .app-shell--play .cc-inv-slot-glyph {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      color: var(--text-secondary);
   }
 
   .app-shell--play .cc-inv-slot-badge {
@@ -3241,10 +3286,27 @@
       border-radius: 2px;
   }
 
+  .app-shell--play .cc-status-block {
+      border-top: none;
+  }
+
+  .app-shell--play .cc-status-slot-tile {
+      border-color: color-mix(in srgb, #e55 35%, var(--border));
+      background: color-mix(in srgb, #e55 8%, var(--btn-bg));
+  }
+
+  .app-shell--play .cc-status-slot-tile .cc-inv-slot-initial {
+      color: color-mix(in srgb, #f88 70%, var(--text-secondary));
+  }
+
+  .app-shell--play .cc-status-slot .cc-inv-slot-badge {
+      border-color: color-mix(in srgb, #e55 45%, var(--border-active));
+  }
+
   .app-shell--play .cc-inv-empty {
-      margin: 0.15rem 0 0;
-      padding-top: 0.3rem;
-      border-top: 1px solid var(--border);
+      margin: 0.1rem 0 0;
+      padding-top: 0;
+      border-top: none;
       font-family: var(--font-ui);
       font-size: 0.65rem;
       color: var(--text-muted);

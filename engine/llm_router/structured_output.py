@@ -9,6 +9,7 @@ from typing import Any, Callable, Dict, List, Optional
 from engine.llm_router.capabilities import (
     resolve_tier,
     tier_supports_incremental_stream,
+    weakest_tier,
 )
 from engine.narration_panels.few_shot import narration_few_shot_from_world
 from engine.narration_panels.formatters import format_narration_document_as_legacy_text
@@ -34,10 +35,6 @@ def narrator_structured_kwargs(active_roster: List[dict]) -> Dict[str, Any]:
     }
 
 
-# Legacy alias
-narrator_beats_kwargs = narrator_structured_kwargs
-
-
 def parse_narration_response(
     raw: str,
     *,
@@ -49,10 +46,6 @@ def parse_narration_response(
         if text and not text.startswith("API Error"):
             logger.warning("narration_parse_failed: could not parse narrator JSON")
     return doc
-
-
-# Legacy alias
-parse_beats_response = parse_narration_response
 
 
 def narration_few_shot_from_world_entry(
@@ -70,8 +63,30 @@ def narration_few_shot_from_world_entry(
     )
 
 
-# Legacy alias
-narration_beats_few_shot = narration_few_shot_from_world_entry
+def _reachable_tier(
+    chain: Any,
+    provider: Optional[str],
+    model: Optional[str],
+    kwargs: Dict[str, Any],
+):
+    """
+    Structured-output guarantee for a streaming call, across every provider it may reach.
+
+    The router silently falls through the chain on failure, so the tier must be the
+    weakest of the reachable providers rather than the primary's. Resolving it from the
+    primary (or worse, from the previous call's route) lets an incremental JSON parser be
+    pointed at a fallback provider that was never sent the schema.
+    """
+    from engine.llm_router import _provider_available
+
+    if provider:
+        return resolve_tier(provider, model or "")
+
+    assignments = list(getattr(chain, "assignments", None) or [])
+    reachable = [a for a in assignments if _provider_available(a.provider, kwargs)]
+    if not reachable:
+        reachable = assignments
+    return weakest_tier(resolve_tier(a.provider, a.model) for a in reachable)
 
 
 async def stream_structured_narration(
@@ -91,24 +106,16 @@ async def stream_structured_narration(
     Stream marker-spliced narrator JSON.
     Returns (document, raw_json_text).
     """
-    from engine.llm_router import ask_stream, ask_sync, get_last_llm_route, get_routing_config
+    from engine.llm_router import ask_stream, ask_sync, get_routing_config
 
     merged = {**kwargs, **narrator_structured_kwargs(active_roster)}
     if diagnostics is not None:
         merged["diagnostics"] = diagnostics
 
-    route = get_last_llm_route() or {}
-    prov = provider or route.get("provider") or ""
-    mdl = model or route.get("model") or ""
     if routing_config is None:
         routing_config = get_routing_config()
     chain = routing_config.get(task)
-    if chain and chain.assignments:
-        primary = chain.assignments[0]
-        prov = prov or primary.provider
-        mdl = mdl or primary.model
-
-    tier = resolve_tier(prov, mdl)
+    tier = _reachable_tier(chain, provider, model, merged)
 
     async def _dispatch(event: StreamEvent) -> None:
         if on_event is None:
@@ -174,32 +181,6 @@ async def stream_structured_narration(
             else:
                 doc = validated
     return doc, raw
-
-
-# Legacy alias
-stream_structured_beats = stream_structured_narration
-
-
-def request_structured_output(
-    *,
-    task: str,
-    prompt: str,
-    system: str,
-    active_roster: List[dict],
-    routing_config: Optional[dict] = None,
-    **kwargs,
-) -> tuple[Optional[Dict[str, Any]], str]:
-    from engine.llm_router import ask_sync, get_routing_config
-
-    merged = {**kwargs, **narrator_structured_kwargs(active_roster)}
-    content, _p, _c, _s = ask_sync(
-        task,
-        prompt,
-        system=system,
-        routing_config=routing_config or get_routing_config(),
-        **merged,
-    )
-    return parse_narration_response(content, active_roster=active_roster), content
 
 
 def document_to_legacy_text(doc: Optional[dict]) -> str:

@@ -1,4 +1,4 @@
-﻿"""
+"""
 Per-chat Character DM sandboxes.
 
 A sandbox is a private throwaway world (`worlds/dm_<id>/`) that backs a single
@@ -51,19 +51,84 @@ def _load_source_card(source_world: str, char_id: str) -> Dict[str, Any]:
 
 
 def _fork_character(src_card: Dict[str, Any]) -> Dict[str, Any]:
-    """Strip world-coupled fields so the forked card stands alone in the sandbox."""
+    """Strip transient combat state; the character's own kit travels with them."""
     forked = dict(src_card)
     forked.pop("is_override", None)
-    # Techniques are world-mechanical - sandbox starts without them.
-    forked.pop("base_techniques", None)
     state = forked.get("state")
     if isinstance(state, dict):
         new_state = dict(state)
-        new_state.pop("unlocked_techniques", None)
         new_state.pop("cooldowns", None)
         new_state.pop("status_effects", None)
         forked["state"] = new_state
     return forked
+
+
+def _card_technique_ids(card: Dict[str, Any]) -> List[str]:
+    state = card.get("state") if isinstance(card.get("state"), dict) else {}
+    raw = list(card.get("base_techniques") or []) + list(state.get("unlocked_techniques") or [])
+    return _dedupe_ids(raw)
+
+
+def _card_item_ids(card: Dict[str, Any]) -> List[str]:
+    state = card.get("state") if isinstance(card.get("state"), dict) else {}
+    raw: List[Any] = []
+    for entry in state.get("inventory") or []:
+        if isinstance(entry, dict):
+            raw.append(entry.get("id") or entry.get("name"))
+        else:
+            raw.append(entry)
+    return _dedupe_ids(raw)
+
+
+def _dedupe_ids(values: List[Any]) -> List[str]:
+    out: List[str] = []
+    seen = set()
+    for val in values:
+        key = str(val or "").strip()
+        if not key or key.lower() in seen:
+            continue
+        seen.add(key.lower())
+        out.append(key)
+    return out
+
+
+def _seed_sandbox_catalogs(
+    source_world: str,
+    card: Dict[str, Any],
+) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    """Resolve the card's technique/item ids against the source world catalogs.
+
+    Without this the sandbox indexes an empty catalog and technique retrieval
+    reports ``no_documents_indexed`` for a character who plainly has a kit.
+    """
+    from engine.catalog_resolve import resolve_items_catalog, resolve_techniques_catalog
+
+    def _pick(catalog: Dict[str, Any], wanted: List[str]) -> Dict[str, Any]:
+        by_id = {str(k).strip().lower(): v for k, v in (catalog or {}).items()}
+        by_name = {
+            str((v or {}).get("name") or "").strip().lower(): v
+            for v in (catalog or {}).values()
+            if isinstance(v, dict)
+        }
+        out: Dict[str, Any] = {}
+        for ref in wanted:
+            key = ref.strip().lower()
+            entry = by_id.get(key) or by_name.get(key)
+            if not isinstance(entry, dict):
+                continue
+            eid = str(entry.get("id") or ref).strip()
+            out[eid] = dict(entry)
+        return out
+
+    try:
+        techniques = _pick(resolve_techniques_catalog(source_world), _card_technique_ids(card))
+    except Exception:
+        techniques = {}
+    try:
+        items = _pick(resolve_items_catalog(source_world), _card_item_ids(card))
+    except Exception:
+        items = {}
+    return techniques, items
 
 
 def _write_json(path: Path, data: Any) -> None:
@@ -72,10 +137,17 @@ def _write_json(path: Path, data: Any) -> None:
         json.dump(data, f, indent=2, ensure_ascii=False)
 
 
-def _sandbox_config(target_name: str) -> Dict[str, Any]:
+def _sandbox_config(
+    target_name: str,
+    *,
+    technique_ids: Optional[List[str]] = None,
+    item_ids: Optional[List[str]] = None,
+) -> Dict[str, Any]:
     """Minimal config for a DM sandbox: lore-only, no mechanics, neutral narrator."""
     label = (target_name or "Character").strip() or "Character"
     return {
+        "techniques": list(technique_ids or []),
+        "items": list(item_ids or []),
         "world_name": f"DM: {label}",
         "system_directive": (
             "Private one-on-one chat. The world emerges from the conversation; "
@@ -142,14 +214,22 @@ def provision_dm_sandbox(
     root = sandbox_path(wid)
     root.mkdir(parents=True, exist_ok=True)
 
-    _write_json(root / "config.json", _sandbox_config(target_name))
+    techniques, items = _seed_sandbox_catalogs(src_w, forked)
+    _write_json(
+        root / "config.json",
+        _sandbox_config(
+            target_name,
+            technique_ids=sorted(techniques),
+            item_ids=sorted(items),
+        ),
+    )
     _write_json(root / "world.json", {"setting": "", "sections": {}})
     char_dir = root / "characters"
     char_dir.mkdir(parents=True, exist_ok=True)
     forked["is_override"] = True
     _write_json(char_dir / f"{char_key}.json", forked)
-    _write_json(root / "techniques.json", {})
-    _write_json(root / "items.json", {})
+    _write_json(root / "techniques.json", techniques)
+    _write_json(root / "items.json", items)
     _write_json(root / "examples.json", {})
     _write_json(
         root / "meta.json",

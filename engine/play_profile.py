@@ -18,7 +18,11 @@ _CASUAL_SYSTEMS: Dict[str, bool] = {
     "npc_intent": True,
     "rules_validation": True,
     "analyst": True,
+    # Opt-in: skips the analyst only for short, action-free turns.
+    "analyst_fast_path": False,
     "memory": True,
+    # Occupancy arrivals: authored cast already placed at a location.
+    "encounters": True,
     "referenced_entities": True,
     "referenced_entities_semantic": False,
 }
@@ -28,9 +32,11 @@ _SIMULATION_SYSTEMS: Dict[str, bool] = {
     "referenced_entities_semantic": False,
 }
 
-# Character DM: isolated sandbox — Lane R off (no shared catalog blurbs).
+# Character DM: isolated sandbox — Lane R off (no shared catalog blurbs), and no
+# occupancy arrivals: the sandbox roster is the persona and the target NPC only.
 _DM_SYSTEMS: Dict[str, bool] = {
     **_CASUAL_SYSTEMS,
+    "encounters": False,
     "referenced_entities": False,
     "referenced_entities_semantic": False,
 }
@@ -83,8 +89,10 @@ def merge_systems(
 def apply_play_profile_to_context(
     context: Dict[str, Any],
     profile: Optional[str],
-    *,
-    character_dm: bool = False,
 ) -> None:
-    """Stamp play_profile on context for diagnostics and UI."""
-    context["play_profile"] = normalize_play_profile(profile if not character_dm else PROFILE_CASUAL)
+    """Stamp play_profile on context for diagnostics and UI.
+
+    Character DM shapes *systems* through ``_DM_SYSTEMS``; the profile the player
+    picked is still reported as-is so diagnostics do not lie about the session.
+    """
+    context["play_profile"] = normalize_play_profile(profile)

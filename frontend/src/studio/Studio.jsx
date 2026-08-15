@@ -6,9 +6,11 @@ import CharacterEditor from './CharacterEditor';
 import WorldEditor from './WorldEditor';
 import TechniqueLibrary from './TechniqueLibrary';
 import ItemLibrary from './ItemLibrary';
+import StatusLibrary from './StatusLibrary';
 import TrackLibrary from './TrackLibrary';
 import TechniqueModal from './components/TechniqueModal';
 import ItemModal from './components/ItemModal';
+import StatusModal from './components/StatusModal';
 import TrackModal from './components/TrackModal';
 import CharacterImportModal from './components/CharacterImportModal';
 import DeploymentPanel from '../home/DeploymentPanel';
@@ -448,6 +450,16 @@ function Studio({
         });
     };
 
+    const onNewStatus = () => {
+        void guard(() => {
+            setSection('status');
+            setModalTarget({ type: 'status', existing: null });
+            setSelectedKey(null);
+            setWorldPick(null);
+            setCharPick(null);
+        });
+    };
+
     const openCharacterDeploy = useCallback(({ worldId, charId, charName, portrait }) => {
         const wid = String(worldId || 'standalone').trim().toLowerCase();
         const key = String(charId || '').trim().toLowerCase();
@@ -555,6 +567,14 @@ function Studio({
             setModalTarget({ type, existing, linkContext: targetWorld ? { worldId: targetWorld } : null });
         };
         main = <ItemLibrary apiBase={apiBase} onOpenModal={(t, existing) => handleOpenParams(t, existing)} onRefreshToken={refreshToken} />;
+    } else if (section === 'status') {
+        main = (
+            <StatusLibrary
+                apiBase={apiBase}
+                onOpenModal={(t, existing) => setModalTarget({ type: t, existing })}
+                onRefreshToken={refreshToken}
+            />
+        );
     } else if (section === 'tracks') {
         const handleOpenParams = (type, existing = null) => {
             const targetWorld = worlds.find((w) => w !== 'standalone') || worlds[0] || null;
@@ -566,6 +586,7 @@ function Studio({
     return (
         <div className="et-studio" data-et-tour="studio-shell">
             <StudioSidebar
+                apiBase={apiBase}
                 section={section}
                 onSection={(s) =>
                     void guard(() => {
@@ -585,7 +606,33 @@ function Studio({
                 onNewWorld={onStartNewWorld}
                 onNewTechnique={onNewTechnique}
                 onNewItem={onNewItem}
+                onNewStatus={onNewStatus}
                 onNewTrack={onNewTrack}
+                refreshToken={refreshToken}
+                onOpenLibraryItem={(type, existing) => {
+                    void guard(() => {
+                        const sectionMap = {
+                            technique: 'techniques',
+                            item: 'items',
+                            status: 'status',
+                            track: 'tracks',
+                        };
+                        setSection(sectionMap[type] || 'techniques');
+                        setSelectedKey(existing?.id ? `lib:${existing.id}` : null);
+                        setWorldPick(null);
+                        setCharPick(null);
+                        const targetWorld =
+                            (preferredWorldId && worlds.includes(preferredWorldId) ? preferredWorldId : null) ||
+                            worlds.find((w) => w !== 'standalone') ||
+                            worlds[0] ||
+                            null;
+                        setModalTarget({
+                            type,
+                            existing,
+                            linkContext: targetWorld ? { worldId: targetWorld } : null,
+                        });
+                    });
+                }}
             />
             <main className="et-studio-main" data-et-tour="studio-main">{main}</main>
 
@@ -625,6 +672,15 @@ function Studio({
                     existing={modalTarget.existing}
                     linkContext={modalTarget.linkContext}
                     allWorlds={worlds}
+                    onClose={() => setModalTarget(null)}
+                    onCreated={() => setRefreshToken((n) => n + 1)}
+                />
+            )}
+            {modalTarget?.type === 'status' && (
+                <StatusModal
+                    key={modalTarget.existing?.id || 'new'}
+                    apiBase={apiBase}
+                    existing={modalTarget.existing}
                     onClose={() => setModalTarget(null)}
                     onCreated={() => setRefreshToken((n) => n + 1)}
                 />

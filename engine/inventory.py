@@ -10,6 +10,7 @@ Character inventory: canonical loadout + runtime state.
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 ItemInput = Union[str, Dict[str, Any]]
@@ -32,7 +33,7 @@ def normalize_item(raw: ItemInput) -> Dict[str, Any]:
     except (TypeError, ValueError):
         q = 1
     item: Dict[str, Any] = {"id": iid, "name": name, "qty": max(0, q)}
-    for k in ("tags", "slot", "notes", "image", "library_id", "effects"):
+    for k in ("tags", "slot", "notes", "image", "library_id", "effects", "icon_name", "description"):
         if k in raw and raw[k] is not None:
             item[k] = raw[k]
     return item
@@ -57,6 +58,65 @@ def lookup_catalog_entry(catalog: Catalog, spec: str) -> Optional[Dict[str, Any]
     return None
 
 
+def _loose_key(value: Any) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(value or "").lower())
+
+
+def resolve_catalog_item_key(catalog: Catalog, spec: str) -> Optional[str]:
+    """Catalog id for ``spec``, or None when no authored item matches.
+
+    Tolerates slug drift between an analyst key (``ember_salt_vial``) and the
+    authored id (``ember-salt-vial``); it never invents an id.
+    """
+    if not catalog:
+        return None
+    entry = lookup_catalog_entry(catalog, str(spec or ""))
+    if entry:
+        return str(entry.get("id") or spec).strip() or None
+    needle = _loose_key(spec)
+    if not needle:
+        return None
+    for iid, cand in catalog.items():
+        if not isinstance(cand, dict):
+            continue
+        if _loose_key(cand.get("id") or iid) == needle or _loose_key(cand.get("name")) == needle:
+            return str(cand.get("id") or iid).strip() or None
+    return None
+
+
+def item_is_stackable(item: Dict[str, Any], catalog: Catalog = None) -> bool:
+    """Authored ``stackable`` flag for an item instance (default True)."""
+    if isinstance(item, dict) and item.get("stackable") is not None:
+        return bool(item.get("stackable"))
+    spec = ""
+    if isinstance(item, dict):
+        spec = str(item.get("library_id") or item.get("id") or item.get("name") or "")
+    entry = lookup_catalog_entry(catalog, spec) if catalog else None
+    if entry and entry.get("stackable") is not None:
+        return bool(entry.get("stackable"))
+    return True
+
+
+def item_qty(char: Dict[str, Any], spec: str) -> int:
+    """Total units of ``spec`` (id or name) held in runtime inventory."""
+    inv = ((char or {}).get("state") or {}).get("inventory") or []
+    if not isinstance(inv, list):
+        return 0
+    needle = _loose_key(spec)
+    if not needle:
+        return 0
+    total = 0
+    for entry in inv:
+        if not isinstance(entry, dict):
+            continue
+        if needle in (_loose_key(entry.get("id")), _loose_key(entry.get("name"))):
+            try:
+                total += int(entry.get("qty", 1))
+            except (TypeError, ValueError):
+                total += 1
+    return total
+
+
 def item_prompt_blurb(entry: Optional[Dict[str, Any]]) -> str:
     if not entry or not isinstance(entry, dict):
         return ""
@@ -78,9 +138,14 @@ def merge_catalog_into_item(inst: Dict[str, Any], lib: Dict[str, Any]) -> Dict[s
         out["id"] = lib_id
     if lib.get("name"):
         out["name"] = lib["name"]
-    for k in ("tags", "slot", "effects", "image", "description"):
+    for k in ("tags", "slot", "effects", "description"):
         if lib.get(k) is not None and k not in out:
             out[k] = lib[k]
+    # Prefer the catalog image whenever authors set one (keeps session inventory fresh).
+    if lib.get("image"):
+        out["image"] = lib["image"]
+    if lib.get("icon_name"):
+        out["icon_name"] = lib["icon_name"]
     notes = (lib.get("effects") or lib.get("description") or "").strip()
     if notes and not out.get("notes"):
         blurb = item_prompt_blurb(lib)
@@ -110,11 +175,21 @@ def default_inventory_list(char: Dict[str, Any], catalog: Catalog = None) -> Lis
 
 
 def ensure_state_inventory(char: Dict[str, Any], catalog: Catalog = None) -> None:
-    """Ensure ``char['state']['inventory']`` exists; seed from top-level ``inventory`` once."""
+    """Ensure ``char['state']['inventory']`` exists; seed from top-level ``inventory`` once.
+
+    When a catalog is available, re-merge catalog fields (especially ``image``) onto
+    existing runtime rows so HUD icons stay in sync after Studio uploads.
+    """
     st = char.setdefault("state", {})
-    if "inventory" in st:
+    if "inventory" not in st:
+        st["inventory"] = copy.deepcopy(default_inventory_list(char, catalog))
         return
-    st["inventory"] = copy.deepcopy(default_inventory_list(char, catalog))
+    if not catalog:
+        return
+    raw = st.get("inventory")
+    if not isinstance(raw, list):
+        return
+    st["inventory"] = [resolve_item_input(x, catalog) for x in raw]
 
 
 def add_item(
@@ -127,11 +202,14 @@ def add_item(
     """
     Append or stack-merge an item into ``char['state']['inventory']``.
     Stacks match on normalized ``id`` when ``merge_by_id`` is True.
+
+    An item authored ``stackable: false`` is kept as separate instances so a
+    unique weapon or quest key never collapses into a counted pile.
     """
     ensure_state_inventory(char, catalog)
     it = resolve_item_input(item, catalog)
     inv: List[Dict[str, Any]] = char["state"]["inventory"]
-    if merge_by_id:
+    if merge_by_id and item_is_stackable(it, catalog):
         iid = it.get("id")
         for existing in inv:
             if existing.get("id") == iid:

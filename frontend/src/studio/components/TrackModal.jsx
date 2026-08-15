@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
+import useBackdropClose from '../../hooks/useBackdropClose';
+import StudioFileButton from './StudioFileButton';
 
 export default function TrackModal({ apiBase, existing, onClose, onCreated }) {
     const base = apiBase.replace(/\/$/, '');
@@ -13,7 +15,8 @@ export default function TrackModal({ apiBase, existing, onClose, onCreated }) {
     const [previewUrl, setPreviewUrl] = useState(null);
     const audioRef = useRef(null);
     const [isPlaying, setIsPlaying] = useState(false);
-    const overlayRef = useRef(null);
+    const { ref: overlayRef, onMouseDown: onOverlayMouseDown, onClick: onOverlayClick } =
+        useBackdropClose(onClose);
 
     useEffect(() => {
         const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
@@ -25,8 +28,7 @@ export default function TrackModal({ apiBase, existing, onClose, onCreated }) {
         };
     }, [onClose, previewUrl]);
 
-    const onFileChange = (e) => {
-        const f = e.target.files?.[0];
+    const onPickFile = (f) => {
         if (!f) return;
         setFile(f);
         if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -87,9 +89,10 @@ export default function TrackModal({ apiBase, existing, onClose, onCreated }) {
         <div
             ref={overlayRef}
             className="et-modal-overlay"
-            onClick={(e) => { if (e.target === overlayRef.current) onClose?.(); }}
+            onMouseDown={onOverlayMouseDown}
+            onClick={onOverlayClick}
         >
-            <div className="et-modal">
+            <div className="et-modal et-modal--wide">
                 <div className="et-modal-content">
                     <h3 className="et-modal-title">{isEdit ? 'Edit track' : 'New track'}</h3>
                     {error && <div className="et-studio-banner et-studio-banner--err">{error}</div>}
@@ -104,15 +107,15 @@ export default function TrackModal({ apiBase, existing, onClose, onCreated }) {
                         />
                     </label>
                     {!isEdit && (
-                        <label className="et-modal-field">
+                        <div className="et-modal-field">
                             <span className="et-studio-field__l">Audio file *</span>
-                            <input
-                                type="file"
+                            <StudioFileButton
                                 accept=".mp3,.ogg,.wav,.flac,audio/*"
-                                className="et-studio-input"
-                                onChange={onFileChange}
+                                label="Upload audio"
+                                fileName={file?.name || ''}
+                                onPick={onPickFile}
                             />
-                        </label>
+                        </div>
                     )}
                     {previewUrl && (
                         <div className="mb-4">
@@ -131,7 +134,7 @@ export default function TrackModal({ apiBase, existing, onClose, onCreated }) {
                             type="text"
                             className="et-studio-input"
                             value={tags}
-    placeholder="Tags..."
+                            placeholder="combat, calm, tension…"
                             onChange={(e) => setTags(e.target.value)}
                         />
                     </label>
@@ -143,7 +146,7 @@ export default function TrackModal({ apiBase, existing, onClose, onCreated }) {
                     <PrimaryButton
                         type="button"
                         className="et-studio-btn et-studio-btn--primary"
-                        disabled={!name.trim() || busy}
+                        disabled={!name.trim() || busy || (!isEdit && !file)}
                         onClick={submit}
                     >
                         {busy ? 'Saving…' : isEdit ? 'Save changes' : 'Create track'}

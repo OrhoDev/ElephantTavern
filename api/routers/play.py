@@ -27,7 +27,16 @@ from api.play_runtime import (
     _sanitize_turn_log_for_persistence,
     launch_deferred_analyst,
 )
-from api.state import GAME_SESSION, sync_ui_prefs_into_context, deepcopy_context
+from api.state import (
+    GAME_SESSION,
+    SessionBusyError,
+    acquire_session_mutation,
+    deepcopy_context,
+    recall_completed_request,
+    release_session_mutation,
+    remember_completed_request,
+    sync_ui_prefs_into_context,
+)
 from engine.context import get_active_character, save_session
 
 router = APIRouter(tags=["play"])
@@ -37,6 +46,7 @@ class TurnRequest(BaseModel):
     user_input: str = ""
     stream: bool = False
     continuation: bool = False
+    request_id: str = ""
 
 
 class TurnRegenerateRequest(BaseModel):
@@ -158,6 +168,36 @@ async def play_turn(req: TurnRequest):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
 
+    cached = recall_completed_request(req.request_id)
+    if cached is not None:
+        if req.stream:
+            return StreamingResponse(
+                _replay_completed_turn(cached), media_type="application/x-ndjson"
+            )
+        return cached
+
+    try:
+        acquire_session_mutation("a turn")
+    except SessionBusyError as ex:
+        raise HTTPException(status_code=409, detail=str(ex))
+    release_here = True
+    try:
+        response = await _play_turn_locked(req)
+        if req.stream:
+            # The response generator has not run yet; it owns the guard from here and
+            # releases it once the turn is persisted.
+            release_here = False
+        return response
+    finally:
+        if release_here:
+            release_session_mutation()
+
+
+async def _replay_completed_turn(payload: Dict[str, Any]):
+    yield json.dumps({"type": "sync_complete", **payload}, ensure_ascii=False) + "\n"
+
+
+async def _play_turn_locked(req: TurnRequest):
     if GAME_SESSION.get("studio_dirty"):
         try:
             from engine.studio.world_authoring import reload_game_session_state_from_disk
@@ -191,12 +231,15 @@ async def play_turn(req: TurnRequest):
     if not req.stream:
         pipeline = TurnPipeline(user_input, ctx, defer_analyst=True)
         turn_data = await pipeline.run()
-        return _persist_turn_from_data(
+        payload = _persist_turn_from_data(
             user_input,
             turn_data,
             pre_turn_context,
             continuation=continuation,
         )
+        if "error" not in payload:
+            remember_completed_request(req.request_id, payload)
+        return payload
 
     queue: asyncio.Queue = asyncio.Queue()
     pipeline = TurnPipeline(
@@ -232,12 +275,14 @@ async def play_turn(req: TurnRequest):
                     if "error" in payload:
                         yield json.dumps({"type": "error", **payload}, ensure_ascii=False) + "\n"
                     else:
+                        remember_completed_request(req.request_id, payload)
                         yield json.dumps({"type": "sync_complete", **payload}, ensure_ascii=False) + "\n"
                     break
                 yield json.dumps(item, ensure_ascii=False) + "\n"
         finally:
             if not producer.done():
                 await producer
+            release_session_mutation()
 
     return StreamingResponse(_event_stream(), media_type="application/x-ndjson")
 

@@ -44,7 +44,9 @@ export default function LocationsEditor({ locations, onChange }) {
             <h3 className="et-studio-h3">Structured locations</h3>
             <p className="et-studio-muted et-studio-muted--tight">
                 Named places with optional parent groupings (e.g. Kitchen inside an apartment).
-                Synced to play memory for multi-room snapshots and phone-call context.
+                Parent is the site: occupancy treats sibling rooms as the same place, and
+                someone placed in a child room counts as being at the parent. Synced to play
+                memory for multi-room snapshots and phone-call context.
             </p>
 
             <div ref={scrollRef} className="et-studio-nav-scroll et-studio-nav-scroll--in-pane">

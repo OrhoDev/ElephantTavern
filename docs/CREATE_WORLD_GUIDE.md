@@ -527,7 +527,7 @@ Used for **ensemble chemistry** when those characters share a scene - not the sa
 
 ### Before first play (recommended)
 
-1. Studio → World → **Your persona in this world** → pick your library persona (one per world).
+1. Studio → World → **Your personas in this world** → pick a library persona (add as many as you like).
 2. Click **Edit** (pencil) → **CharacterEditor** opens with **Editing context** locked to this world → set techniques, inventory, vitals, world fields, goals → **Save** (split-save: mind → library, mechanics → world patch).
 3. Or Home → world card → **Set up character** → same CharacterEditor flow before deploy.
 
@@ -659,7 +659,7 @@ Use this when typing into Studio **by hand** instead of pasting whole JSON block
 | `system_directive` | World editor → **Simulation** → System directive | |
 | `narrator_style` | World editor → **Simulation** → Narrator style | |
 | `mechanics` | World editor → **Mechanics layer** checkbox | |
-| `lore` | World editor → **Lore layer** checkbox | |
+| `lore` | Always on; leave lore sections empty if unused | |
 | `forbidden_words` | World editor → **Simulation** → Forbidden words | One phrase per line |
 | `terminology.magic_system` | **Simulation** → Magic label | |
 | `terminology.ultimate_move` | **Simulation** → Ultimate label | |

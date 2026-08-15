@@ -1,4 +1,4 @@
-﻿"""
+"""
 Hard user-defined rules: Referee prompt injection and verdict parsing.
 """
 
@@ -83,30 +83,55 @@ User Action: {_escape_xml_text(user_action)}"""
     )
 
 
-def _build_referee_rules_block(world_id: int | None, active_character_ids: List[int]) -> str:
+def collect_hard_rules(
+    world_id: int | None, active_character_ids: List[int]
+) -> List[Dict[str, Any]]:
     """
-    Build HARD RULES text for <hard_rules>. World rules first, then per-character rules.
-    world_id=None skips world bucket (standalone / character-only session).
+    Active hard-rule rows for this scene, world bucket first, then per character.
+
+    Returned as rows rather than text so the relevance gate can filter them before they
+    are formatted into a prompt. world_id=None skips the world bucket (standalone or
+    character-only session).
     """
-    lines: List[str] = []
+    rows: List[Dict[str, Any]] = []
 
     if world_id is not None:
-        world_rules = get_active_rules("world", world_id)
-        if world_rules:
-            lines.append("WORLD RULES (absolute - cannot be violated under any circumstance):")
-            for r in world_rules:
-                lines.append(f"  - {r['rule_text']}")
+        for r in get_active_rules("world", world_id):
+            rows.append({**r, "bucket": "world", "bucket_label": ""})
 
     for cid in active_character_ids:
         char_rules = get_active_rules("character", cid)
-        if char_rules:
-            nm = get_entity_name(cid) or f"ENTITY_{cid}"
-            lines.append(f"\nRULES FOR {nm.upper()}:")
-            for r in char_rules:
-                lines.append(f"  - {r['rule_text']}")
+        if not char_rules:
+            continue
+        nm = get_entity_name(cid) or f"ENTITY_{cid}"
+        for r in char_rules:
+            rows.append({**r, "bucket": "character", "bucket_label": nm})
 
-    if not lines:
+    return rows
+
+
+def format_hard_rules_block(rules: List[Dict[str, Any]]) -> str:
+    """Render selected hard-rule rows into the <hard_rules> payload."""
+    if not rules:
         return ""
+
+    lines: List[str] = []
+    world_rules = [r for r in rules if r.get("bucket") != "character"]
+    if world_rules:
+        lines.append("WORLD RULES (absolute - cannot be violated under any circumstance):")
+        for r in world_rules:
+            lines.append(f"  - {r['rule_text']}")
+
+    by_character: Dict[str, List[Dict[str, Any]]] = {}
+    for r in rules:
+        if r.get("bucket") != "character":
+            continue
+        by_character.setdefault(str(r.get("bucket_label") or "?"), []).append(r)
+
+    for name, char_rules in by_character.items():
+        lines.append(f"\nRULES FOR {name.upper()}:")
+        for r in char_rules:
+            lines.append(f"  - {r['rule_text']}")
 
     body = "\n".join(lines)
     return (
@@ -115,14 +140,36 @@ def _build_referee_rules_block(world_id: int | None, active_character_ids: List[
     )
 
 
+def _build_referee_rules_block(world_id: int | None, active_character_ids: List[int]) -> str:
+    """Unfiltered hard-rules block. Prefer collect + gate + format on the turn path."""
+    return format_hard_rules_block(collect_hard_rules(world_id, active_character_ids))
+
+
+UNVERIFIED_VERDICT = "UNVERIFIED"
+
+_ROUTER_FAILURE_MARKERS = (
+    "api error:",
+    "[all providers failed",
+    "[routing error",
+    "[llm error",
+)
+
+
 def parse_referee_verdict(raw: str) -> Tuple[str, Optional[Dict[str, Any]]]:
     """
     Parse model output into (stored_verdict_string, rule_violation_payload_or_None).
     Mechanical failures keep legacy 'INVALID:' prefix preserved in verdict for downstream narration.
+
+    An empty or router-failure response is NOT a pass. It returns UNVERIFIED_VERDICT so the
+    caller can decide policy; treating it as VALID would let hard rules lapse whenever the
+    referee provider is down.
     """
     t = (raw or "").strip()
     if not t:
-        return "VALID", None
+        return UNVERIFIED_VERDICT, None
+    low = t.lstrip().lower()
+    if any(low.startswith(marker) for marker in _ROUTER_FAILURE_MARKERS):
+        return UNVERIFIED_VERDICT, None
     lines = t.splitlines()
     first = (lines[0] or "").strip().upper()
 

@@ -130,6 +130,7 @@ export default function SessionCustomization({
     };
 
     const p = prefs || {};
+    const chaptersEnabled = Boolean(sessionPrefs?.chapters_enabled ?? p.chapters_enabled);
     const chapterSaved = Number(sessionPrefs?.chapter_turns ?? p.chapter_turns) || 20;
     const chapterNames = sessionPrefs?.chapter_names ?? p.chapter_names ?? {};
     const currentChapterNum = useMemo(
@@ -178,14 +179,22 @@ export default function SessionCustomization({
     const applyChapterPacing = () => {
         const n = Math.max(1, Math.min(500, parseInt(String(chapterTurnsDraft), 10) || 20));
         setChapterTurnsDraft(n);
-        pushPatch({ chapter_turns: n }, { immediate: true });
+        pushPatch({ chapter_turns: n, chapters_enabled: true }, { immediate: true });
     };
 
     const applyChapterName = () => {
         pushPatch(
-            { chapter_number: currentChapterNum, chapter_name: chapterNameDraft },
+            {
+                chapter_number: currentChapterNum,
+                chapter_name: chapterNameDraft,
+                chapters_enabled: true,
+            },
             { immediate: true },
         );
+    };
+
+    const toggleChapters = (enabled) => {
+        pushPatch({ chapters_enabled: Boolean(enabled) }, { immediate: true });
     };
 
     const applyCustomMinutes = () => {
@@ -252,6 +261,23 @@ export default function SessionCustomization({
             </section>
 
             <section className="wing-custom-section">
+                <div className="hud-audio-label">Chapters</div>
+                <label className="wing-custom-check">
+                    <input
+                        type="checkbox"
+                        checked={chaptersEnabled}
+                        onChange={(e) => toggleChapters(e.target.checked)}
+                    />
+                    <span>Track chapters in this chat</span>
+                </label>
+                <p className="wing-muted" style={{ marginTop: '0.35rem', fontSize: '0.72rem' }}>
+                    Off by default. When on, you can name the current chapter and set how many turns until the next one.
+                </p>
+            </section>
+
+            {chaptersEnabled ? (
+                <>
+            <section className="wing-custom-section">
                 <div className="hud-audio-label">Chapter {currentChapterNum} title</div>
                 <input
                     className="wing-search wing-custom-input"
@@ -263,7 +289,7 @@ export default function SessionCustomization({
                             applyChapterName();
                         }
                     }}
-                    placeholder="Optional chapter name"
+                    placeholder="Name this chapter"
                     aria-label={`Chapter ${currentChapterNum} name`}
                 />
                 <div className="wing-custom-row">
@@ -279,7 +305,7 @@ export default function SessionCustomization({
             </section>
 
             <section className="wing-custom-section">
-                <div className="hud-audio-label">Chapter pacing</div>
+                <div className="hud-audio-label">Turns until next chapter</div>
                 <div className="wing-custom-row">
                     <input
                         type="number"
@@ -308,6 +334,8 @@ export default function SessionCustomization({
                     </GhostButton>
                 </div>
             </section>
+                </>
+            ) : null}
             </WingSection>
 
             <WingSection title="Atmosphere">

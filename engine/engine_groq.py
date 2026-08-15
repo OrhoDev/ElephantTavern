@@ -1,3 +1,4 @@
+import re
 import requests
 import time
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type, retry_if_result
@@ -7,14 +8,128 @@ from engine.keys import get_key
 
 TEMPERATURE = 0.4
 
+# Groq's per-minute token bucket refills in well under a second, so a burst of
+# parallel stages (referee + intent + analyst) can trip 429 and recover almost
+# immediately. Waiting the advertised window beats dropping the call.
+MAX_RATE_LIMIT_WAIT = 30.0
+
+_DURATION_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(ms|s|m|h)", re.IGNORECASE)
+_DURATION_UNITS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
+
+
+def _parse_duration(text):
+    """Parse Groq reset windows such as '1ms', '370ms', '6s', '1m30s'."""
+    if not text:
+        return None
+    matches = _DURATION_RE.findall(str(text))
+    if not matches:
+        try:
+            return float(text)
+        except (TypeError, ValueError):
+            return None
+    return sum(float(amount) * _DURATION_UNITS[unit.lower()] for amount, unit in matches)
+
+
+_TRY_AGAIN_RE = re.compile(r"try again in ([0-9hms.\s]+)", re.IGNORECASE)
+
+
+def rate_limit_delay(response):
+    """Seconds to wait before retrying a 429.
+
+    Prefers the window the API states outright, because a daily-quota 429 leaves
+    the per-minute headers reading full and would otherwise look instantly
+    retriable.
+    """
+    if response is None:
+        return None
+    headers = response.headers
+    explicit = _parse_duration(headers.get("retry-after"))
+    if explicit is not None:
+        return explicit
+    stated = _TRY_AGAIN_RE.search(_rate_limit_message(response))
+    if stated:
+        parsed = _parse_duration(stated.group(1))
+        if parsed is not None:
+            return parsed
+    windows = [
+        _parse_duration(headers.get("x-ratelimit-reset-tokens")),
+        _parse_duration(headers.get("x-ratelimit-reset-requests")),
+    ]
+    windows = [w for w in windows if w is not None]
+    return max(windows) if windows else None
+
+
+def _rate_limit_message(response):
+    """Groq's own explanation. Distinguishes an oversized request from a throttle."""
+    try:
+        body = response.json()
+    except Exception:
+        return ""
+    if isinstance(body, dict):
+        err = body.get("error")
+        if isinstance(err, dict):
+            return str(err.get("message") or "").strip()
+        if err:
+            return str(err).strip()
+    return ""
+
+
+def _rate_limit_detail(response):
+    """Which quota is exhausted, so a 429 is not misread as a 1ms hiccup."""
+    headers = getattr(response, "headers", {}) or {}
+    parts = []
+    for kind in ("tokens", "requests"):
+        remaining = headers.get(f"x-ratelimit-remaining-{kind}")
+        limit = headers.get(f"x-ratelimit-limit-{kind}")
+        reset = headers.get(f"x-ratelimit-reset-{kind}")
+        if remaining is None and limit is None:
+            continue
+        parts.append(f"{kind}: {remaining}/{limit} left, resets in {reset}")
+    detail = "; ".join(parts) if parts else "no rate-limit headers returned"
+    message = _rate_limit_message(response)
+    return f"{message} [{detail}]" if message else detail
+
+
+def is_oversized_request(response):
+    """Groq answers 429 for a prompt bigger than the whole per-minute allowance.
+
+    The buckets still read full because nothing was consumed, so this looks like
+    a throttle but never clears. Only a smaller prompt fixes it.
+    """
+    if getattr(response, "status_code", None) != 429:
+        return False
+    return "request too large" in _rate_limit_message(response).lower()
+
+
 def _is_retriable_response(response):
-    """Returns True if the response status code is a 5xx error."""
-    if response is None: return False
+    """Retry transient upstream failures and throttling that clears on its own."""
+    if response is None:
+        return False
+    if response.status_code == 429:
+        if is_oversized_request(response):
+            return False
+        # Only worth retrying if the quota actually refills soon.
+        delay = rate_limit_delay(response)
+        return delay is not None and delay <= MAX_RATE_LIMIT_WAIT
     return response.status_code in [502, 503, 504]
 
+
+def _wait_before_retry(retry_state):
+    """Honour the server's advertised reset window; back off otherwise."""
+    outcome = retry_state.outcome
+    if outcome is not None and not outcome.failed:
+        response = outcome.result()
+        if getattr(response, "status_code", None) == 429:
+            delay = rate_limit_delay(response)
+            if delay is not None:
+                # Small cushion so we land after the bucket has actually refilled.
+                return min(delay + 0.25, MAX_RATE_LIMIT_WAIT)
+    return wait_exponential(multiplier=1, min=2, max=10)(retry_state)
+
+
 @retry(
-    stop=stop_after_attempt(3),
-    wait=wait_exponential(multiplier=1, min=2, max=10),
+    stop=stop_after_attempt(4),
+    wait=_wait_before_retry,
     retry=(retry_if_exception_type(requests.exceptions.RequestException) | retry_if_result(_is_retriable_response)),
     reraise=True
 )
@@ -93,9 +208,9 @@ def ask(
         response = _do_ask_request(url, headers, payload)
         
         if response.status_code == 429:
-            reset_tokens = response.headers.get("x-ratelimit-reset-tokens", "unknown")
-            print(f"\n[GROQ] [WARN] RATE LIMIT REACHED. Reset in {reset_tokens}")
-            return f"ERROR: Rate Limit. Resets in {reset_tokens}.", 0, 0, reset_tokens
+            detail = _rate_limit_detail(response)
+            print(f"\n[GROQ] [WARN] RATE LIMIT. {detail}")
+            return f"ERROR: Rate Limit. {detail}", 0, 0, detail
             
         if response.status_code == 400 and schema:
             try:
@@ -201,11 +316,21 @@ async def ask_stream(
             return requests.post(url, headers=headers, json=payload, stream=True, timeout=30)
             
         response = await asyncio.to_thread(_get_stream)
-        
+
+        for _ in range(3):
+            if response.status_code != 429:
+                break
+            delay = rate_limit_delay(response)
+            if delay is None or delay > MAX_RATE_LIMIT_WAIT:
+                break
+            response.close()
+            await asyncio.sleep(min(delay + 0.25, MAX_RATE_LIMIT_WAIT))
+            response = await asyncio.to_thread(_get_stream)
+
         if response.status_code == 429:
-            reset_tokens = response.headers.get("x-ratelimit-reset-tokens", "unknown")
-            print(f"\n[GROQ] [WARN] RATE LIMIT REACHED. Reset in {reset_tokens}")
-            yield f"API Error: Rate Limit. Resets in {reset_tokens}."
+            detail = _rate_limit_detail(response)
+            print(f"\n[GROQ] [WARN] RATE LIMIT. {detail}")
+            yield f"API Error: Rate Limit. {detail}"
             return
 
         if response.status_code == 400 and schema:

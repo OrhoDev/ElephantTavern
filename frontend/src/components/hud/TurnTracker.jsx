@@ -9,11 +9,12 @@ export default function TurnTracker({
     const span = Math.max(1, Number(chapterTurns) || 20);
     const chapterNum = chapterNumberFromTurn(turnCount, span);
     const turnInChapter = (turnCount % span) + 1;
+    const turnsLeft = Math.max(0, span - turnInChapter + 1);
     const pct = Math.min(100, (turnInChapter / span) * 100);
     const chapterName = getChapterName(chapterNames, chapterNum);
     const title = chapterName
-        ? `Chapter ${chapterNum}: ${chapterName}, turn ${turnInChapter} of ${span}`
-        : `Chapter ${chapterNum}, turn ${turnInChapter} of ${span}`;
+        ? `Chapter ${chapterNum}: ${chapterName} — ${turnsLeft} turn${turnsLeft === 1 ? '' : 's'} until next`
+        : `Chapter ${chapterNum} — ${turnsLeft} turn${turnsLeft === 1 ? '' : 's'} until next`;
 
     if (compact) {
         return (
@@ -47,12 +48,15 @@ export default function TurnTracker({
                 </span>
             </div>
             <div className="tt-row tt-row--sub">
-                <span className="tt-label">In chapter</span>
+                <span className="tt-label">Until next</span>
                 <span className="tt-value tt-value--sub">
                     {turnInChapter} / {span}
                 </span>
             </div>
-            <div className="tt-progress-track" aria-label={`Chapter progress ${turnInChapter} of ${span}`}>
+            <div
+                className="tt-progress-track"
+                aria-label={`Progress toward next chapter ${turnInChapter} of ${span}`}
+            >
                 <div className="tt-progress-fill" style={{ width: `${pct}%` }} />
             </div>
         </div>

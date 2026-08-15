@@ -160,6 +160,103 @@ def _derive_combat_active(
     return None
 
 
+def _possession_target_qty(new_value: Any, current_qty: int) -> int:
+    """Units the character should hold after an ``inventory.<id>`` flag change."""
+    if isinstance(new_value, bool):
+        return max(current_qty, 1) if new_value else 0
+    if isinstance(new_value, (int, float)):
+        return max(0, int(new_value))
+    text = str(new_value or "").strip().lower()
+    if text in ("false", "no", "none", "null", "gone", "lost", "dropped", "0", ""):
+        return 0
+    try:
+        return max(0, int(float(text)))
+    except ValueError:
+        return max(current_qty, 1)
+
+
+def _apply_inventory_attribute(
+    change: Dict[str, Any],
+    attribute: str,
+    context: Dict[str, Any],
+    turn_events: Optional[List[Dict[str, Any]]],
+) -> bool:
+    """Route an analyst ``inventory.<id>`` flag into the live inventory.
+
+    Returns False when no authored catalog item matches, so the caller can drop
+    the change instead of recording possession of an item that does not exist.
+    """
+    from engine.context import get_active_character
+    from engine.inventory import (
+        add_item,
+        item_qty,
+        remove_item,
+        resolve_catalog_item_key,
+    )
+
+    token = attribute.split(".", 1)[1].strip() if "." in attribute else ""
+    if not token:
+        return False
+
+    sm = context.get("state_manager")
+    catalog = getattr(sm, "items_catalog", None) or {}
+    if not catalog:
+        # Nothing authored to check against, so authorship cannot be enforced:
+        # keep the durable possession flag but never fabricate a live stack.
+        return True
+    item_id = resolve_catalog_item_key(catalog, token)
+    if not item_id:
+        return False
+    change["item_id"] = item_id
+
+    target = get_active_character(context, str(change.get("entity") or ""))
+    if not target:
+        # Off-scene character: keep the durable possession flag, no live stack.
+        return True
+
+    current = item_qty(target, item_id)
+    wanted = _possession_target_qty(change.get("new_value"), current)
+    if wanted == current:
+        return True
+
+    entry = catalog.get(item_id) if isinstance(catalog, dict) else None
+    label = str((entry or {}).get("name") or item_id)
+    who = str(target.get("name") or change.get("entity") or "Someone")
+
+    if wanted > current:
+        add_item(target, {"id": item_id, "qty": wanted - current}, catalog=catalog)
+        text = f"{who} obtained {label}."
+    else:
+        remove_item(target, item_id, current - wanted)
+        text = f"{who} no longer carries {label}."
+    if turn_events is not None:
+        turn_events.append({"type": "system", "text": text})
+    return True
+
+
+def _sync_scene_to_player_location(
+    context: Dict[str, Any],
+    entity_name: Any,
+    new_location: str,
+) -> None:
+    """Follow the session player's move with ``context['scene']``.
+
+    Only the player drags the scene: an NPC walking out must not relocate it.
+    """
+    name = str(entity_name or "").strip()
+    if not name:
+        return
+    from engine.context import get_active_character
+    from engine.context.runtime import is_session_player
+
+    char = get_active_character(context, name)
+    if not char or not is_session_player(char, context):
+        return
+    if str(context.get("scene") or "").strip().lower() == new_location.lower():
+        return
+    context["scene"] = new_location
+
+
 def apply_ese_ops(
     changes: List[Dict[str, Any]],
     context: Dict[str, Any],
@@ -212,6 +309,12 @@ def apply_ese_ops(
             attribute = str(change.get("attribute") or change.get("key") or "").strip()
             if not is_allowed_analyst_attribute(attribute):
                 continue
+            if attribute.lower().startswith("inventory.") and not _apply_inventory_attribute(
+                change, attribute, context, turn_events
+            ):
+                change["committed"] = False
+                change["flag"] = "item_not_in_catalog"
+                continue
             eid = change.get("_entity_id") or change.get("entity_id")
             if not eid:
                 entity_name = change.get("entity")
@@ -241,6 +344,8 @@ def apply_ese_ops(
                     "turn_number": turn_no,
                 }
             )
+            if attribute == "location.current" and isinstance(new_val, str) and new_val.strip():
+                _sync_scene_to_player_location(context, change.get("entity"), new_val.strip())
             applied_ops.append(change)
             continue
 

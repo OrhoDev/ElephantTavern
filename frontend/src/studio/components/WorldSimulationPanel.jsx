@@ -87,9 +87,7 @@ export function WorldLoreLayersPanel({
     sim,
     onChange,
     showMechanics,
-    showLore,
     onMechanicsChange,
-    onLoreChange,
 }) {
     const set = (patch) => onChange({ ...sim, ...patch });
 
@@ -104,37 +102,25 @@ export function WorldLoreLayersPanel({
                     />
                     Mechanics layer
                 </label>
-                <label className="et-studio-check">
-                    <input
-                        type="checkbox"
-                        checked={!!showLore}
-                        onChange={(e) => onLoreChange?.(e.target.checked)}
-                    />
-                    Lore layer
+            </div>
+            <label className="et-studio-check">
+                <input type="checkbox" checked={!!sim.nceEnabled} onChange={(e) => set({ nceEnabled: e.target.checked })} />
+                Enable lore retrieval
+            </label>
+            <div className="et-studio-terminology-row">
+                <label className="et-studio-field">
+                    <span className="et-studio-field__l">Scan depth</span>
+                    <input className="et-studio-input et-studio-input--narrow" type="number" min={1} max={20} value={sim.nceScanDepth} onChange={(e) => set({ nceScanDepth: e.target.value })} />
+                </label>
+                <label className="et-studio-field">
+                    <span className="et-studio-field__l">Token budget</span>
+                    <input className="et-studio-input et-studio-input--narrow" type="number" min={200} max={8000} value={sim.nceMaxBudget} onChange={(e) => set({ nceMaxBudget: e.target.value })} />
+                </label>
+                <label className="et-studio-field">
+                    <span className="et-studio-field__l">Decay rate</span>
+                    <input className="et-studio-input et-studio-input--narrow" type="number" min={0} max={1} step={0.05} value={sim.nceDecay} onChange={(e) => set({ nceDecay: e.target.value })} />
                 </label>
             </div>
-            {showLore ? (
-                <>
-                    <label className="et-studio-check">
-                        <input type="checkbox" checked={!!sim.nceEnabled} onChange={(e) => set({ nceEnabled: e.target.checked })} />
-                        Enable lore retrieval
-                    </label>
-                    <div className="et-studio-terminology-row">
-                        <label className="et-studio-field">
-                            <span className="et-studio-field__l">Scan depth</span>
-                            <input className="et-studio-input et-studio-input--narrow" type="number" min={1} max={20} value={sim.nceScanDepth} onChange={(e) => set({ nceScanDepth: e.target.value })} />
-                        </label>
-                        <label className="et-studio-field">
-                            <span className="et-studio-field__l">Token budget</span>
-                            <input className="et-studio-input et-studio-input--narrow" type="number" min={200} max={8000} value={sim.nceMaxBudget} onChange={(e) => set({ nceMaxBudget: e.target.value })} />
-                        </label>
-                        <label className="et-studio-field">
-                            <span className="et-studio-field__l">Decay rate</span>
-                            <input className="et-studio-input et-studio-input--narrow" type="number" min={0} max={1} step={0.05} value={sim.nceDecay} onChange={(e) => set({ nceDecay: e.target.value })} />
-                        </label>
-                    </div>
-                </>
-            ) : null}
         </StudioPanelGroup>
     );
 }
@@ -254,39 +240,37 @@ export default function WorldSimulationPanel({
 
             {showMechanics ? (
                 <StudioPanelGroup title="Combat" defaultOpen={false}>
-                    <div className="et-studio-combat-fields">
-                        <div className="et-studio-combat-fields__row">
-                            <label className="et-studio-field">
-                                <span className="et-studio-field__l">Magic label</span>
-                                <input className="et-studio-input" value={sim.terminology?.magic_system || ''} onChange={(e) => setTerm('magic_system', e.target.value)} />
-                            </label>
-                            <label className="et-studio-field">
-                                <span className="et-studio-field__l">Ultimate label</span>
-                                <input className="et-studio-input" value={sim.terminology?.ultimate_move || ''} onChange={(e) => setTerm('ultimate_move', e.target.value)} />
-                            </label>
-                            <label className="et-studio-field">
-                                <span className="et-studio-field__l">Energy label</span>
-                                <input className="et-studio-input" value={sim.terminology?.energy || ''} onChange={(e) => setTerm('energy', e.target.value)} />
-                            </label>
-                        </div>
-                        <div className="et-studio-combat-fields__row">
-                            <label className="et-studio-field">
-                                <span className="et-studio-field__l">Health stat</span>
-                                <input className="et-studio-input" value={sim.healthStat} onChange={(e) => set({ healthStat: e.target.value })} />
-                            </label>
-                            <label className="et-studio-field">
-                                <span className="et-studio-field__l">Energy stat</span>
-                                <input className="et-studio-input" value={sim.energyStat} onChange={(e) => set({ energyStat: e.target.value })} />
-                            </label>
-                            <label className="et-studio-field">
-                                <span className="et-studio-field__l">Base max HP</span>
-                                <input className="et-studio-input et-studio-input--narrow" type="number" value={sim.baseMaxHealth} onChange={(e) => set({ baseMaxHealth: e.target.value })} />
-                            </label>
-                            <label className="et-studio-field">
-                                <span className="et-studio-field__l">Base max energy</span>
-                                <input className="et-studio-input et-studio-input--narrow" type="number" value={sim.baseMaxEnergy} onChange={(e) => set({ baseMaxEnergy: e.target.value })} />
-                            </label>
-                        </div>
+                    <div className="et-studio-terminology-row">
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">Magic label</span>
+                            <input className="et-studio-input" value={sim.terminology?.magic_system || ''} onChange={(e) => setTerm('magic_system', e.target.value)} />
+                        </label>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">Ultimate label</span>
+                            <input className="et-studio-input" value={sim.terminology?.ultimate_move || ''} onChange={(e) => setTerm('ultimate_move', e.target.value)} />
+                        </label>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">Energy label</span>
+                            <input className="et-studio-input" value={sim.terminology?.energy || ''} onChange={(e) => setTerm('energy', e.target.value)} />
+                        </label>
+                    </div>
+                    <div className="et-studio-terminology-row">
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">Health stat</span>
+                            <input className="et-studio-input" value={sim.healthStat} onChange={(e) => set({ healthStat: e.target.value })} />
+                        </label>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">Energy stat</span>
+                            <input className="et-studio-input" value={sim.energyStat} onChange={(e) => set({ energyStat: e.target.value })} />
+                        </label>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">Base max HP</span>
+                            <input className="et-studio-input et-studio-input--narrow" type="number" value={sim.baseMaxHealth} onChange={(e) => set({ baseMaxHealth: e.target.value })} />
+                        </label>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">Base max energy</span>
+                            <input className="et-studio-input et-studio-input--narrow" type="number" value={sim.baseMaxEnergy} onChange={(e) => set({ baseMaxEnergy: e.target.value })} />
+                        </label>
                     </div>
                     <div className="et-studio-tier-list">
                         <div className="et-studio-tier-list__columns" aria-hidden>

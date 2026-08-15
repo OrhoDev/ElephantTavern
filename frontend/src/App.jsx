@@ -206,6 +206,10 @@ function AppContent() {
             prevTurnForChapterRef.current = null;
             return;
         }
+        if (sessionPrefs?.chapters_enabled !== true) {
+            prevTurnForChapterRef.current = turnCount;
+            return;
+        }
         const span = Math.max(1, Number(sessionPrefs?.chapter_turns) || 20);
         const chapter = chapterNumberFromTurn(turnCount, span);
         const prevTurn = prevTurnForChapterRef.current;
@@ -221,7 +225,14 @@ function AppContent() {
             }
         }
         prevTurnForChapterRef.current = turnCount;
-    }, [turnCount, sessionPrefs?.chapter_turns, sessionPrefs?.chapter_names, isSetup, notify]);
+    }, [
+        turnCount,
+        sessionPrefs?.chapter_turns,
+        sessionPrefs?.chapter_names,
+        sessionPrefs?.chapters_enabled,
+        isSetup,
+        notify,
+    ]);
 
     useEffect(() => {
         if (!bootstrapDone || serverUnreachable || !health?.has_any_backend) return;

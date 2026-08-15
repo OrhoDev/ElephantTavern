@@ -7,7 +7,7 @@ const PAREN_OOC_RE = /\(\s*ooc\s*:\s*([^)]+?)\)/gi;
 const BRACKET_OOC_RE = /\[\[\s*ooc\s*:\s*(.+?)\]\]/gi;
 const SLASH_LINE_RE = /^\s*\/ooc(?:\s+(.*))?$/i;
 const SLASH_INLINE_RE = /^(.*?)\s+\/ooc(?:\s+(.*))?$/i;
-const SLASH_ONLY_RE = /^\/ooc(?:\s+([\s\S]*))?$/i;
+const SLASH_ONLY_RE = /^\/ooc(?:\s+(.*))?$/i;
 
 /**
  * @param {string} raw
@@ -31,7 +31,9 @@ export function splitPlayerOoc(raw) {
     });
 
     const stripped = text.trim();
-    const only = stripped.match(SLASH_ONLY_RE);
+    // Only a single-line message can be OOC-only; when more lines follow the
+    // directive they are in-character and must survive the split.
+    const only = stripped.includes('\n') ? null : stripped.match(SLASH_ONLY_RE);
     if (only) {
         const note = String(only[1] || '').trim();
         if (note) chunks.push(note);

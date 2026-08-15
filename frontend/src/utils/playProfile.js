@@ -10,7 +10,9 @@ export const CASUAL_SYSTEMS = {
     npc_intent: true,
     rules_validation: true,
     analyst: true,
+    analyst_fast_path: false,
     memory: true,
+    encounters: true,
     referenced_entities: true,
     referenced_entities_semantic: false,
 };
@@ -21,9 +23,10 @@ export const SIMULATION_SYSTEMS = {
     referenced_entities_semantic: false,
 };
 
-/** Character DM sandbox — no shared Lane R catalog. */
+/** Character DM sandbox — no shared Lane R catalog, no occupancy arrivals. */
 export const DM_SYSTEMS = {
     ...CASUAL_SYSTEMS,
+    encounters: false,
     referenced_entities: false,
     referenced_entities_semantic: false,
 };

@@ -97,17 +97,3 @@ def on_stream_event(
         return True
 
     return False
-
-
-# Legacy aliases
-def beat_to_panel(beat: dict) -> Dict[str, Any]:
-    beat_type = str(beat.get("type") or "narration").strip()
-    if beat_type in ("action", "thought"):
-        return segment_to_panel({"type": "narration", "text": str(beat.get("text") or "").strip()})
-    return segment_to_panel(beat)
-
-
-def beats_to_panels(beats: List[dict]) -> List[Dict[str, Any]]:
-    from engine.narration_panels.splice import beats_to_segments
-
-    return segments_to_panels(beats_to_segments(beats))

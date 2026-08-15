@@ -4,6 +4,11 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from engine.combat_state import sync_incapacitation_from_hp
+from engine.status_mechanics import (
+    apply_status_to_character,
+    remove_status_from_character,
+    status_is_known,
+)
 
 DEFAULT_DAMAGE_TIERS = {
     "minor": 5,
@@ -134,15 +139,16 @@ def apply_vitals_delta(
         else:
             unapplied.add("ce")
 
-    conditions: List[str] = list(st.get("conditions") or [])
-    if cond_rem and cond_rem in conditions:
-        conditions = [c for c in conditions if c != cond_rem]
-        st["conditions"] = conditions
+    # Conditions run through the status catalog so an analyst-reported effect gets
+    # real ticks and blockers, not a bare label. An unauthored effect is dropped.
+    if cond_rem and remove_status_from_character(character, cond_rem):
         applied.add("condition")
-    if cond_add and cond_add not in conditions:
-        conditions.append(cond_add)
-        st["conditions"] = conditions
-        applied.add("condition")
+    if cond_add:
+        if status_is_known(cond_add):
+            apply_status_to_character(character, cond_add)
+            applied.add("condition")
+        else:
+            unapplied.add("condition")
 
     if unapplied:
         delta["unapplied_kinds"] = sorted(unapplied)

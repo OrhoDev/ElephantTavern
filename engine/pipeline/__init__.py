@@ -4,7 +4,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from datetime import datetime
 
 from engine.context import (add_to_pinned, add_to_history,
@@ -34,8 +34,13 @@ from engine.memory_store import (
 )
 from engine.hard_rules import (
     _build_referee_rules_block, parse_referee_verdict,
-    REF_VALIDATE_SYSTEM, compose_validate_prompt,
+    REF_VALIDATE_SYSTEM, compose_validate_prompt, UNVERIFIED_VERDICT,
+    collect_hard_rules, format_hard_rules_block,
 )
+from engine.rule_compiler import (
+    backfill_uncompiled, select_triggered_rules, uncompiled_rule_ids,
+)
+from engine import code_referee
 from engine.agenda_manager import tick_agendas
 from engine.state_manager import StateManager
 from engine.model_config import get_routing_config
@@ -107,7 +112,7 @@ def _extract_narration_from_response(response: str) -> tuple[str, dict]:
 
 from engine.chat import (clean_json_output, extract_json_object, _extract_tag_block,
                          _extract_section_after,
-                        is_combat_move, is_technique_allowed, calculate_tech_cost,
+                        is_combat_move,
                         _build_referee_world_context, _parse_quoted_target_payload,
                         get_engine, handle_command, normalize_sys_command)
 
@@ -149,21 +154,74 @@ def _active_npc_roster(context: Dict[str, Any]) -> List[Dict[str, Any]]:
     ]
 
 
+_KINETIC_VERB_RE = re.compile(
+    r"\b("
+    r"punch(?:es|ed|ing)?|sucker[- ]punch(?:es|ed|ing)?|jab(?:s|bed|bing)?|uppercut(?:s|ting)?"
+    r"|kick(?:s|ed|ing)?|stomp(?:s|ed|ing)?|knee(?:s|d|ing)?|headbutt(?:s|ed|ing)?"
+    r"|strike(?:s|ing)?|struck|hit(?:s|ting)?|smack(?:s|ed|ing)?|clobber(?:s|ed|ing)?"
+    r"|pummel(?:s|led|ling|ed|ing)?|batter(?:s|ed|ing)?|bludgeon(?:s|ed|ing)?"
+    r"|stab(?:s|bed|bing)?|slash(?:es|ed|ing)?|slice(?:s|d|ing)?|hack(?:s|ed|ing)?"
+    r"|impale(?:s|d|ing)?|skewer(?:s|ed|ing)?|cleave(?:s|d|ing)?|gut(?:s|ted|ting)?"
+    r"|shoot(?:s|ing)?|shot|open(?:s|ed)? fire|pistol[- ]whip(?:s|ped|ping)?"
+    r"|lunge(?:s|d|ing)?|tackle(?:s|d|ing)?|grapple(?:s|d|ing)?|wrestle(?:s|d|ing)?"
+    r"|shove(?:s|d|ing)?|choke(?:s|d|ing)?|strangle(?:s|d|ing)?|throttle(?:s|d|ing)?"
+    r"|bite(?:s|ing)?|bit|claw(?:s|ed|ing)?|maul(?:s|ed|ing)?|hurl(?:s|ed|ing)?"
+    r"|parry(?:ing)?|parries|parried|block(?:s|ed|ing)? (?:the|his|her|their|it)"
+    r"|dodge(?:s|d|ing)?|disarm(?:s|ed|ing)?|knock(?:s|ed|ing)? (?:him|her|them|it) (?:out|down|back)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+# "I drive my elbow into his ribs" — the verb alone is harmless, the payload is not.
+_KINETIC_PAYLOAD_RE = re.compile(
+    r"\b(drive|drives|drove|driving|dig|digs|dug|ram|rams|rammed|slam|slams|slammed"
+    r"|smash|smashes|smashed|sink|sinks|sank|bury|buries|buried|plant|plants|planted|swing|swings|swung)\b"
+    r"[^.!?]{0,40}"
+    r"\b(elbow|knee|fist|fists|head|shoulder|boot|heel|blade|knife|sword|dagger|axe|spear|bat|claws?|teeth)\b",
+    re.IGNORECASE,
+)
+
+# Hypotheticals, threats and reminiscence describe violence without doing it.
+_COMBAT_HEDGE_RE = re.compile(
+    r"\b(could|would|should|might|may|if|unless|maybe|perhaps|almost|nearly"
+    r"|instead of|rather than|wants? to|wanted to|about to|going to|plans? to|planned to"
+    r"|thinking about|threatens?|threatened|threatening|imagine[sd]?|pretend(?:s|ed)?"
+    r"|remember(?:s|ed|ing)?|used to|last time|back when|dreamt|dreamed)\b",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_active_combat(user_input: str) -> bool:
+    """True when the player's own line is a kinetic act, not talk about one."""
+    text = str(user_input or "")
+    if not text.strip():
+        return False
+    # Spoken lines are talk; only the surrounding action counts.
+    text = re.sub(r"[\"\u201c\u00ab][^\"\u201d\u00bb]*[\"\u201d\u00bb]", " ", text)
+    text = text.replace("*", " ")
+    if not text.strip() or _COMBAT_HEDGE_RE.search(text):
+        return False
+    return bool(_KINETIC_VERB_RE.search(text) or _KINETIC_PAYLOAD_RE.search(text))
+
+
 def resolve_dpr(tc: "TurnContextState") -> Dict[str, Any]:
     """
-    Social mode: no active combat session flag and no named technique this turn.
-    Combat mode: context.combat_active (analyst-set) OR named technique (is_combat_move).
+    Social mode: no active combat session flag, no named technique, no kinetic act.
+    Combat mode: context.combat_active (analyst-set, so it lags a turn behind) OR a
+    named technique OR the player's line reads as a physical attack this turn.
     """
     npc_count = len(_active_npc_roster(tc.context))
     combat_active = bool(tc.context.get("combat_active"))
     is_named_technique = bool(tc.is_combat)
-    mode = "combat" if (combat_active or is_named_technique) else "social"
+    kinetic = _looks_like_active_combat(tc.user_input)
+    mode = "combat" if (combat_active or is_named_technique or kinetic) else "social"
     return {
         "mode": mode,
         "tier": "tier2" if mode == "combat" else "tier3",
         "npc_count": npc_count,
         "is_combat_move": is_named_technique,
         "combat_active": combat_active,
+        "kinetic_input": kinetic,
     }
 
 
@@ -176,15 +234,23 @@ def _apply_dpr_to_context(tc: "TurnContextState") -> Dict[str, Any]:
 
 # --- Stage skip predicates ---
 
-def _should_skip_analyst(systems: Optional[Dict[str, Any]]) -> tuple[bool, str]:
-    """Analyst runs every turn; only the systems toggle turns it off.
+def _should_skip_analyst(
+    systems: Optional[Dict[str, Any]],
+    *,
+    fast_path_eligible: bool = False,
+) -> tuple[bool, str]:
+    """
+    Decide whether to run the analyst.
 
-    Cost gating lives inside `execute_analyst_pipeline` (fast path + classifier),
-    not here - the pipeline cannot know whether an LLM call is needed until the
-    extractor has looked at the turn.
+    The analyst remains on by default, including social and non-combat turns. The cheap
+    fast-path heuristic becomes a real gate only when ``systems.analyst_fast_path`` is
+    explicitly enabled. This makes the optimization functional without silently changing
+    extraction coverage for existing saves or normal play profiles.
     """
     if (systems or {}).get("analyst") is False:
         return True, "systems_analyst_off"
+    if (systems or {}).get("analyst_fast_path") is True and fast_path_eligible:
+        return True, "opt_in_fast_path"
     return False, "analyst_enabled"
 
 
@@ -203,19 +269,24 @@ def _should_skip_referee(
     if te.get("skip_validation_llm"):
         return True, "token_economy_skip"
 
+    if (hard_rules_block or "").strip():
+        # A rule the action plausibly touches outranks every cost gate below, including
+        # social mode. Skipping here is how hard rules stop being hard on the most common
+        # turn type, and the relevance gate already made this case rare.
+        return False, "hard_rule_triggered"
+
     dpr = tc.diagnostics.get("dpr") or {}
     if dpr.get("mode") == "social":
         return True, "dpr_social_mode"
 
-    if not (hard_rules_block or "").strip():
-        # Only reachable once the cheap gates above have passed; the result is
-        # cached so the referee prompt does not rebuild it.
-        world_rules_str = _build_referee_world_context(
-            tc.state, tc.context["scene"], tc.user_input
-        )
-        tc.referee_world_rules_str = world_rules_str
-        if not (world_rules_str or "").strip() or world_rules_str.strip() == "{}":
-            return True, "no_rules_defined"
+    # Only reachable once the cheap gates above have passed; the result is
+    # cached so the referee prompt does not rebuild it.
+    world_rules_str = _build_referee_world_context(
+        tc.state, tc.context["scene"], tc.user_input
+    )
+    tc.referee_world_rules_str = world_rules_str
+    if not (world_rules_str or "").strip() or world_rules_str.strip() == "{}":
+        return True, "no_rules_defined"
     return False, "rules_present"
 
 
@@ -660,9 +731,6 @@ class TurnPipeline:
 
     async def _stage_combat_math(self):
         tc = self.tc
-        math_cfg = tc.state.config.get("system_math", {})
-        e_name = math_cfg.get("energy_stat", "MP")
-
         is_combat, tech_name = is_combat_move(tc.user_input, tc.context)
         tc.is_combat = is_combat
         tc.tech_name = tech_name
@@ -678,32 +746,32 @@ class TurnPipeline:
                 tc.result = {"error": f"Character '{tc.context['user_character']}' not found in scene."}
                 tc.early_exit = True; return
                 
-            if not is_technique_allowed(tech_name, active_char):
-                tc.result = {"error": f"ACCESS DENIED. {active_char['name']} has not unlocked '{tech_name}'."}
+            from engine.technique_mechanics import commit_technique_use
+
+            ok, blocker = commit_technique_use(
+                active_char,
+                tech_name,
+                tc.state.config,
+                catalog=getattr(tc.state, "techniques_catalog", None),
+                turn_events=tc.turn_events,
+            )
+            if not ok:
+                tc.result = {"error": blocker}
                 tc.early_exit = True; return
 
-            cost, cd = calculate_tech_cost(tech_name, active_char, tc.state.config)
-            cooldowns = active_char["state"].setdefault("cooldowns", {})
-            stats = active_char["state"].setdefault("stats", {"energy": 0})
-            current_statuses = active_char["state"].get("status_effects", {})
-            blockers = ["stunned", "burnout", "paralyzed", "unconscious", "frozen", "incapacitated"]
-            active_blockers = [s for s in current_statuses if s.lower() in blockers]
+    async def _stage_occupancy_encounter(self):
+        """Put authored occupants of this place on the roster before narration."""
+        tc = self.tc
+        from engine.encounter import try_schedule_encounter
 
-            if active_blockers:
-                tc.result = {"error": f"ACCESS DENIED. {active_char['name']} is {active_blockers[0]} and cannot act."}
-                tc.early_exit = True; return
-
-            if cooldowns.get(tech_name, 0) > 0:
-                tc.result = {"error": f"ACCESS DENIED. '{tech_name}' is on cooldown for {cooldowns[tech_name]} more turns."}
-                tc.early_exit = True; return
-                
-            if stats["energy"] < cost:
-                tc.result = {"error": f"ACCESS DENIED. '{tech_name}' requires {cost} {e_name}. You only have {stats['energy']}."}
-                tc.early_exit = True; return
-                
-            stats["energy"] -= cost
-            if cd > 0:
-                cooldowns[tech_name] = cd
+        try:
+            outcome = try_schedule_encounter(tc.context)
+        except Exception as exc:
+            logger.warning("[encounter] occupancy check failed: %s", exc)
+            return
+        tc.diagnostics["encounter"] = outcome
+        for name in (outcome.get("names") or []) if outcome.get("applied") else []:
+            tc.turn_events.append({"type": "system", "text": f"{name} is here."})
 
     async def _prep_validation_context(self) -> tuple[bool, str]:
         """Sync prep for referee/intent (no LLM). Returns (skip_referee, reason)."""
@@ -718,10 +786,29 @@ class TurnPipeline:
         else:
             tc.user_tech_summary = "None"
 
+        code_block = code_referee.evaluate(tc.context, user_char_val)
+        if code_block:
+            tc.rule_violation = code_block
+            tc.verdict = code_block.get("reason") or "blocked"
+            tc.diagnostics["code_referee"] = code_block
+            tc.result = self._build_rule_blocked_turn()
+            tc.early_exit = True
+            return True, "code_referee_block"
+
         te = tc.context.get("token_economy") or {}
         world_eid = _rules_world_entity_id(tc)
         char_entity_ids = _rules_character_entity_ids(tc)
-        hard_rules_block = _build_referee_rules_block(world_eid, char_entity_ids)
+        all_hard_rules = collect_hard_rules(world_eid, char_entity_ids)
+        # Only rules whose compiled vocabulary appears in the action reach the referee.
+        # Uncompiled rules always match, so the gate can never skip a rule it has not read.
+        triggered_rules = select_triggered_rules(all_hard_rules, tc.user_input)
+        backfill_uncompiled(all_hard_rules)
+        hard_rules_block = format_hard_rules_block(triggered_rules)
+        tc.diagnostics["hard_rule_gate"] = {
+            "active": len(all_hard_rules),
+            "triggered": len(triggered_rules),
+            "uncompiled": len(uncompiled_rule_ids(all_hard_rules)),
+        }
 
         tc.tier = _apply_dpr_to_context(tc)["tier"]
         if tc.is_combat:
@@ -777,6 +864,31 @@ class TurnPipeline:
             tc.diagnostics["sampling"] = dict(tc.sampling)
         return skip_ref, ref_reason
 
+    def _resolve_unverified_referee(
+        self, hard_rules_block: str
+    ) -> Tuple[str, Optional[Dict[str, Any]]]:
+        """
+        Decide what an unusable referee response means.
+
+        With hard rules active the turn is blocked: silently passing would let a world's
+        rules lapse exactly when the referee is unreachable. Without hard rules the
+        referee only judges mechanical plausibility, so play continues and the gap is
+        recorded in diagnostics instead.
+        """
+        tc = self.tc
+        tc.diagnostics["referee_unverified"] = True
+        if not (hard_rules_block or "").strip():
+            return "VALID", None
+        return UNVERIFIED_VERDICT, {
+            "blocked": True,
+            "reason": "referee_unavailable",
+            "rule": "",
+            "message": (
+                "The rules referee could not be reached, and this world has active hard "
+                "rules. The action was not resolved. Try again in a moment."
+            ),
+        }
+
     async def _referee_llm_only(self) -> None:
         """Referee LLM call only (after _prep_validation_context)."""
         tc = self.tc
@@ -801,6 +913,8 @@ class TurnPipeline:
         )
         tc.diagnostics["referee_llm_ms"] = int((time.monotonic() - t0) * 1000)
         stor, rv = parse_referee_verdict(raw_verdict)
+        if stor == UNVERIFIED_VERDICT:
+            stor, rv = self._resolve_unverified_referee(hard_rules_block)
         tc.verdict = stor
         tc.rule_violation = rv
         tc.turn_p_tokens += v_p
@@ -890,27 +1004,8 @@ class TurnPipeline:
                     raise ValueError("empty intent json")
                 normalize_intent_plan(parsed)
                 tc.parsed_decisions = parsed
+                self._apply_npc_technique_rules(parsed)
                 tc.npc_decisions = format_npc_decisions_for_narrator(parsed)
-
-                for npc_name, decision in parsed.items():
-                    if npc_name == "environment_event":
-                        continue
-                    npc_char = get_active_character(tc.context, npc_name)
-                    if npc_char and "action" in decision:
-                        npc_is_combat, npc_tech = is_combat_move(decision["action"], tc.context)
-                        if npc_is_combat and npc_tech:
-                            cost, cd = calculate_tech_cost(npc_tech, npc_char, tc.state.config)
-                            npc_stats = npc_char.get("state", {}).get("stats")
-                            if npc_stats is not None and "energy" in npc_stats:
-                                npc_stats["energy"] = max(0, npc_stats["energy"] - cost)
-                                if cd > 0:
-                                    npc_char["state"].setdefault("cooldowns", {})[npc_tech] = cd
-                            else:
-                                logger.warning(
-                                    "[pipeline] NPC %r has no stats.energy — not deducting for %r",
-                                    npc_name,
-                                    npc_tech,
-                                )
             except Exception:
                 tc.turn_events.append({"type": "system", "text": "SYSTEM WARNING: Decision Engine malformed. Defaulting to passive."})
                 tc.npc_decisions = "NPCs hold their positions and observe."
@@ -919,6 +1014,53 @@ class TurnPipeline:
         tc.diagnostics["npc_decisions_raw"] = tc.npc_decisions_raw
         tc.diagnostics["npc_decisions_parsed"] = tc.parsed_decisions
         tc.diagnostics["intent_llm_ms"] = int((time.monotonic() - t0) * 1000)
+
+    def _apply_npc_technique_rules(self, parsed: dict) -> None:
+        """Charge planned NPC technique uses under the player's rules.
+
+        A use the NPC may not make is replaced with a hold instead of being
+        silently paid for, so the narrator never dramatizes a move the
+        mechanics refused.
+        """
+        tc = self.tc
+        from engine.technique_mechanics import commit_technique_use
+
+        catalog = getattr(tc.state, "techniques_catalog", None)
+        rejected: List[Dict[str, str]] = []
+
+        for npc_name, decision in (parsed or {}).items():
+            if npc_name == "environment_event" or not isinstance(decision, dict):
+                continue
+            action = str(decision.get("action") or "").strip()
+            if not action:
+                continue
+            npc_char = get_active_character(tc.context, npc_name)
+            if not npc_char:
+                continue
+            npc_is_combat, npc_tech = is_combat_move(action, tc.context)
+            if not npc_is_combat or not npc_tech:
+                continue
+
+            ok, blocker = commit_technique_use(
+                npc_char,
+                npc_tech,
+                tc.state.config,
+                catalog=catalog,
+                turn_events=tc.turn_events,
+            )
+            if ok:
+                continue
+
+            decision["action"] = "holds position, unable to follow through"
+            decision["blocked_technique"] = npc_tech
+            rejected.append({
+                "npc": str(npc_name),
+                "technique": str(npc_tech),
+                "reason": str(blocker or "blocked"),
+            })
+
+        if rejected:
+            tc.diagnostics["npc_technique_rejections"] = rejected
 
     async def _stage_sync_math(self):
         tc = self.tc
@@ -1070,6 +1212,7 @@ class TurnPipeline:
         tc.diagnostics["memory_retrieval"] = tc.context.get("_last_memory_retrieval_debug", {})
         tc.diagnostics["recall"] = tc.context.get("_last_recall_debug", {})
         tc.diagnostics["waterfall"] = tc.context.get("_last_waterfall_debug", {})
+        tc.diagnostics["prompt_budget"] = tc.context.get("_last_prompt_budget_debug", {})
         if tc.context.get("_waterfall_error"):
             tc.diagnostics["waterfall_error"] = tc.context["_waterfall_error"]
 
@@ -1172,6 +1315,10 @@ class TurnPipeline:
 
     async def _stage_post_turn_sync(self):
         tc = self.tc
+        from engine.encounter import clear_pending_encounter
+
+        # The arrival has been narrated; the directive must not repeat next turn.
+        clear_pending_encounter(tc.context)
         t_sync = time.monotonic()
         await self._stage_sync_math()
         tc.diagnostics["sync_math_ms"] = int((time.monotonic() - t_sync) * 1000)
@@ -1191,8 +1338,11 @@ class TurnPipeline:
         if is_continuation_turn(tc.context):
             tc.panels = []
         else:
-            display_line = tc.user_input.strip() if str(tc.user_input or "").strip() else "(OOC only)"
-            ua = {"type": "user_action", "text": f"{player_label}: {display_line}"}
+            display_line = str(tc.user_input or "").strip()
+            # An OOC-only turn carries no in-character body; the renderers label
+            # it from the `ooc` field instead of a sentinel inside the text.
+            text = f"{player_label}: {display_line}" if display_line else f"{player_label}:"
+            ua = {"type": "user_action", "text": text}
             if tc.ooc_directive:
                 ua["ooc"] = tc.ooc_directive
             tc.panels = [ua]
@@ -1270,7 +1420,13 @@ class TurnPipeline:
         is_character_dm = str(tc.context.get("chat_mode") or "").lower() == "character_dm"
         run_sandbox_only_analyst = mem_isolated and is_character_dm
 
-        skip_analyst, analyst_reason = _should_skip_analyst(systems)
+        fast_path_eligible = bool(
+            (tc.diagnostics.get("fast_path") or {}).get("eligible")
+        )
+        skip_analyst, analyst_reason = _should_skip_analyst(
+            systems,
+            fast_path_eligible=fast_path_eligible,
+        )
         tc.diagnostics["analyst_skip"] = {"skipped": skip_analyst, "reason": analyst_reason}
         ref_skip = (tc.diagnostics.get("referee_skip") or {}).get("skipped", False)
         intent_skip = (tc.diagnostics.get("intent_skip") or {}).get("skipped", True)
@@ -1396,12 +1552,11 @@ class TurnPipeline:
                 if cds[tech] <= 0: del cds[tech]
 
             statuses = char["state"].get("status_effects", {})
-            for effect in list(statuses.keys()):
-                dot_effects = {"bleeding": 5, "poisoned": 10, "burning": 15}
-                if effect.lower() in dot_effects:
-                    char["state"]["stats"]["hp"] -= dot_effects[effect.lower()]
-                statuses[effect] -= 1
-                if statuses[effect] <= 0: del statuses[effect]
+            from engine.status_mechanics import tick_character_statuses
+            if isinstance(statuses, dict) and statuses:
+                tick_events = tick_character_statuses(char)
+                for text in tick_events:
+                    tc.turn_events.append({"type": "system", "text": text})
             
             if push_state_to_db and not mem_isolated:
                 await asyncio.to_thread(
@@ -1485,6 +1640,10 @@ class TurnPipeline:
                     "reason": fast_reason,
                 }
                 self.tc.context["_fast_path"] = {"eligible": True, "reason": fast_reason}
+            else:
+                # Context survives across turns. Never let a previous trivial turn make
+                # referenced-entity retrieval or analyst gating treat this turn as fast.
+                self.tc.context.pop("_fast_path", None)
 
             t0 = time.monotonic()
             await self._stage_combat_math()
@@ -1492,6 +1651,10 @@ class TurnPipeline:
             if self.tc.early_exit:
                 self.tc.diagnostics["stage_timing_ms"] = stage_timing_ms
                 return self.tc.result
+
+            t0 = time.monotonic()
+            await self._stage_occupancy_encounter()
+            stage_timing_ms["encounter_ms"] = int((time.monotonic() - t0) * 1000)
 
             t0 = time.monotonic()
             await self._prep_validation_context()

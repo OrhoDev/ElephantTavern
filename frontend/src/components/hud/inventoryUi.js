@@ -1,6 +1,8 @@
 /** Shared inventory display helpers for HUD cards. */
 
 import { joinMeta } from '../../utils/inlineText';
+import { API_BASE } from '../../utils/apiBase';
+import { resolveMediaUrl } from '../../utils/mediaUrl';
 
 function humanizeSlug(raw) {
     const s = String(raw || '').trim();
@@ -38,10 +40,21 @@ export function inventoryItemImageUrl(it) {
     if (!it || typeof it !== 'object') return null;
     const keys = ['image', 'img', 'icon', 'portrait', 'image_url', 'thumbnail', 'sprite', 'url'];
     for (const k of keys) {
-        const v = it[k];
-        if (typeof v === 'string' && /^https?:\/\//i.test(v.trim())) return v.trim();
+        const raw = it[k];
+        // Skip non-URL glyph/name values — real media paths only.
+        if (typeof raw === 'string' && raw.trim() && !/[/\\.]/.test(raw) && !raw.includes(':')) {
+            continue;
+        }
+        const resolved = resolveMediaUrl(raw, API_BASE);
+        if (resolved) return resolved;
     }
-    return null;
+    // Don't probe library icon URL when a glyph is set — avoids 404 flash.
+    if (String(it.icon_name || '').trim()) return null;
+    const id = String(it.library_id || it.id || '').trim();
+    if (!id) return null;
+    const slug = id.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '');
+    if (!slug) return null;
+    return resolveMediaUrl(`/api/library/items/${encodeURIComponent(slug)}/icon`, API_BASE);
 }
 
 export function normalizeInventoryList(character) {

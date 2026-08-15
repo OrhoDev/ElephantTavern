@@ -20,6 +20,7 @@ def test_casual_flagship_systems():
     systems = base_systems_for_profile(PROFILE_CASUAL)
     assert systems["memory"] is True
     assert systems["analyst"] is True
+    assert systems["analyst_fast_path"] is False
     assert systems["referenced_entities"] is True
     assert systems["referenced_entities_semantic"] is False
 
@@ -31,8 +32,12 @@ def test_character_dm_disables_lane_r():
 
 
 def test_merge_systems_respects_overrides():
-    merged = merge_systems(PROFILE_CASUAL, {"memory": False})
+    merged = merge_systems(
+        PROFILE_CASUAL,
+        {"memory": False, "analyst_fast_path": True},
+    )
     assert merged["memory"] is False
+    assert merged["analyst_fast_path"] is True
     assert merged["referenced_entities"] is True
 
 

@@ -7,7 +7,7 @@ import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from engine.memory_modes import is_event_sourced_context
 
@@ -16,9 +16,24 @@ logger = logging.getLogger(__name__)
 CHECKPOINT_SCHEMA_VERSION = 1
 ESE_OPS_FORMAT_VERSION = 1
 
-DEFAULT_CHECKPOINT_INTERVAL = 50
+# Checkpoints are dense because the ESE ledger does not carry every deterministic
+# mechanic (energy, cooldowns, statuses, inventory, clock). Reconstructing a turn between
+# checkpoints therefore loses whatever the ledger omits, while a checkpoint is an exact
+# snapshot. Writing one per turn makes recent rewind exact by construction instead of
+# depending on every mutation site remembering to emit a replay command.
+DEFAULT_CHECKPOINT_INTERVAL = 1
 HIGH_LOAD_CHECKPOINT_INTERVAL = 20
 LOAD_COUNT_SHRINK_THRESHOLD = 10
+
+# Retention bands, counted back from the newest checkpointed turn. Rewind demand is
+# recency-biased: exact granularity near the play head, coarsening with age. Thinning an
+# old band does not lose the session, it only returns those turns to checkpoint+replay
+# reconstruction, which is what every turn used to get.
+DENSE_RETENTION_TURNS = 50
+MEDIUM_RETENTION_TURNS = 250
+MEDIUM_RETENTION_STRIDE = 10
+SPARSE_RETENTION_STRIDE = 50
+PRUNE_EVERY_TURNS = 10
 
 CHECKPOINT_STATE_KEYS = (
     "characters",
@@ -97,8 +112,11 @@ def get_checkpoint_interval(session_event_id: int) -> int:
         interval = int(stats.get("checkpoint_interval") or DEFAULT_CHECKPOINT_INTERVAL)
         load_count = int(stats.get("load_count") or 0)
         if load_count > LOAD_COUNT_SHRINK_THRESHOLD:
-            return min(interval, HIGH_LOAD_CHECKPOINT_INTERVAL)
-        return max(10, interval)
+            interval = min(interval, HIGH_LOAD_CHECKPOINT_INTERVAL)
+        # A stored interval may only make checkpoints denser, never sparser. Saves written
+        # before dense checkpointing hold 50 here; clamping upgrades them in place instead
+        # of needing a migration over existing engine.db files.
+        return max(1, min(interval, DEFAULT_CHECKPOINT_INTERVAL))
     finally:
         conn.close()
 
@@ -201,6 +219,54 @@ def write_checkpoint(context: Dict[str, Any], *, turn_number: Optional[int] = No
         return int(cur.lastrowid or 0)
 
 
+def checkpoint_turns_to_keep(turns: List[int]) -> Set[int]:
+    """
+    Retention decision for one session's checkpoint turns, newest-relative.
+
+    The oldest checkpoint is always kept: it is the base every replay starts from, so
+    dropping it would force a full-history reconstruction with no anchor.
+    """
+    present = sorted({int(t) for t in turns if int(t) > 0})
+    if not present:
+        return set()
+
+    latest = present[-1]
+    keep = {present[0], latest}
+    for turn in present:
+        age = latest - turn
+        if age <= DENSE_RETENTION_TURNS:
+            keep.add(turn)
+        elif age <= MEDIUM_RETENTION_TURNS:
+            if turn % MEDIUM_RETENTION_STRIDE == 0:
+                keep.add(turn)
+        elif turn % SPARSE_RETENTION_STRIDE == 0:
+            keep.add(turn)
+    return keep
+
+
+def prune_checkpoints(session_event_id: int) -> int:
+    """Apply the retention bands to one session. Returns how many rows were removed."""
+    from engine.memory_store import memory_transaction
+
+    with memory_transaction() as conn:
+        rows = conn.execute(
+            "SELECT turn_number FROM checkpoints WHERE session_id = ?",
+            (session_event_id,),
+        ).fetchall()
+        present = [int(r["turn_number"]) for r in rows]
+        if not present:
+            return 0
+        keep = checkpoint_turns_to_keep(present)
+        drop = [t for t in present if t not in keep]
+        if not drop:
+            return 0
+        conn.executemany(
+            "DELETE FROM checkpoints WHERE session_id = ? AND turn_number = ?",
+            [(session_event_id, t) for t in drop],
+        )
+        return len(drop)
+
+
 def maybe_write_checkpoint(context: Dict[str, Any]) -> bool:
     if not is_event_sourced_context(context):
         return False
@@ -214,6 +280,12 @@ def maybe_write_checkpoint(context: Dict[str, Any]) -> bool:
     if turn_no % interval != 0:
         return False
     write_checkpoint(context, turn_number=turn_no)
+    if turn_no % PRUNE_EVERY_TURNS == 0:
+        try:
+            prune_checkpoints(session_event_id)
+        except Exception as ex:
+            # Retention is an optimization; a failure here must not fail the turn.
+            logger.warning("checkpoint prune skipped for session %s: %s", session_event_id, ex)
     return True
 
 

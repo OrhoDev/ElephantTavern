@@ -65,6 +65,28 @@ def library_portraits_dir() -> Path:
     return d
 
 
+def remove_existing_technique_icon_variants(technique_id: str) -> None:
+    """Delete old icon files for a library technique across supported extensions."""
+    from engine.library_ops import technique_icon_dir
+
+    tid = (technique_id or "").strip()
+    if not tid:
+        return
+    try:
+        root = technique_icon_dir(tid)
+    except ValueError:
+        return
+    if not root.is_dir():
+        return
+    for ext in PORTRAIT_EXTS:
+        p = root / f"icon{ext}"
+        try:
+            if p.is_file():
+                p.unlink()
+        except OSError:
+            continue
+
+
 def remove_existing_item_icon_variants(item_id: str) -> None:
     """Delete old icon files for a library item across supported extensions."""
     from engine.library_ops import item_icon_dir
@@ -73,6 +95,28 @@ def remove_existing_item_icon_variants(item_id: str) -> None:
     if not iid:
         return
     root = item_icon_dir(iid)
+    if not root.is_dir():
+        return
+    for ext in PORTRAIT_EXTS:
+        p = root / f"icon{ext}"
+        try:
+            if p.is_file():
+                p.unlink()
+        except OSError:
+            continue
+
+
+def remove_existing_status_icon_variants(status_id: str) -> None:
+    """Delete old icon files for a status effect across supported extensions."""
+    from engine.library_ops import status_icon_dir
+
+    sid = (status_id or "").strip()
+    if not sid:
+        return
+    try:
+        root = status_icon_dir(sid)
+    except ValueError:
+        return
     if not root.is_dir():
         return
     for ext in PORTRAIT_EXTS:

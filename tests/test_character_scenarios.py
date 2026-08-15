@@ -33,11 +33,33 @@ def test_normalize_starting_scenarios_legacy_only():
 
 
 def test_analyst_runs_unless_systems_toggle_off():
-    """Cost gating moved inside the analyst; the pipeline only honors the toggle."""
+    """The fast gate is opt-in; existing/default sessions still run every turn."""
     assert _should_skip_analyst({}) == (False, "analyst_enabled")
     assert _should_skip_analyst({"analyst": True}) == (False, "analyst_enabled")
     assert _should_skip_analyst(None) == (False, "analyst_enabled")
+    assert _should_skip_analyst(
+        {"analyst": True},
+        fast_path_eligible=True,
+    ) == (False, "analyst_enabled")
 
 
 def test_analyst_skipped_when_systems_analyst_off():
     assert _should_skip_analyst({"analyst": False}) == (True, "systems_analyst_off")
+
+
+def test_analyst_fast_path_gate_is_functional_and_opt_in():
+    assert _should_skip_analyst(
+        {"analyst": True, "analyst_fast_path": True},
+        fast_path_eligible=True,
+    ) == (True, "opt_in_fast_path")
+    assert _should_skip_analyst(
+        {"analyst": True, "analyst_fast_path": True},
+        fast_path_eligible=False,
+    ) == (False, "analyst_enabled")
+
+
+def test_explicit_analyst_off_wins_over_fast_path():
+    assert _should_skip_analyst(
+        {"analyst": False, "analyst_fast_path": True},
+        fast_path_eligible=True,
+    ) == (True, "systems_analyst_off")

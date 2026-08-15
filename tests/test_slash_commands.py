@@ -1,0 +1,83 @@
+"""Slash-command behaviours that the live QA gauntlet caught drifting."""
+
+import unittest
+from unittest.mock import patch
+
+from engine.chat import handle_command
+from engine.context import create_context
+from engine.state_manager import StateManager
+
+
+def _char(name="Maki Zenin", char_id="maki"):
+    return {
+        "name": name,
+        "character_id": char_id,
+        "state": {
+            "stats": {"hp": 100, "max_hp": 100, "ce": 50, "max_energy": 100},
+            "conditions": [],
+            "cooldowns": {},
+        },
+    }
+
+
+class TestSlashCommands(unittest.TestCase):
+    def setUp(self):
+        self.sm = StateManager(world_name="standalone")
+        self.maki = _char()
+        self.context = create_context(
+            state_manager=self.sm,
+            characters=[self.maki],
+            user_character="maki",
+            scene="Training hall",
+            mode="api",
+        )
+
+    def test_help_lists_commands(self):
+        events = []
+        handle_command("/help", self.context, events)
+        self.assertEqual(len(events), 1)
+        text = events[0]["text"]
+        for cmd in ("/damage", "/inv", "/condition", "/weather", "/chapter"):
+            self.assertIn(cmd, text)
+
+    def test_condition_dual_writes_status_and_conditions(self):
+        events = []
+        handle_command('/condition "Stunned" 2 Maki', self.context, events)
+        state = self.maki["state"]
+        self.assertEqual(state["status_effects"]["Stunned"], 2)
+        self.assertIn("Stunned", state["conditions"])
+
+    def test_condition_does_not_duplicate_existing_condition(self):
+        self.maki["state"]["conditions"].append("stunned")
+        handle_command('/condition "Stunned" 2 Maki', self.context, [])
+        self.assertEqual(self.maki["state"]["conditions"], ["stunned"])
+
+    def test_location_reseeds_roster_locations(self):
+        with patch("engine.session_state.seed_session_roster_locations") as mock_seed:
+            handle_command("/location Market square", self.context, [])
+        self.assertEqual(self.context["scene"], "Market square")
+        mock_seed.assert_called_once_with(self.context)
+
+    def test_encounter_reports_when_nobody_is_placed_here(self):
+        events = []
+        handle_command("/encounter", self.context, events)
+        self.assertEqual(len(events), 1)
+        self.assertIn("Nobody is invented", events[0]["text"])
+        self.assertEqual(len(self.context["characters"]), 1)
+
+    def test_encounter_forces_the_authored_local_into_the_scene(self):
+        self.sm.characters["gate_warden"] = {
+            "character_id": "gate_warden",
+            "name": "Gate Warden",
+            "location": "Training hall",
+            "state": {"stats": {"hp": 40, "max_hp": 40}},
+        }
+        events = []
+        handle_command("/encounter", self.context, events)
+        names = [c["name"] for c in self.context["characters"]]
+        self.assertIn("Gate Warden", names)
+        self.assertIn("Gate Warden", events[0]["text"])
+
+
+if __name__ == "__main__":
+    unittest.main()

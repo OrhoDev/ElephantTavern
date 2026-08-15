@@ -4,11 +4,20 @@ from engine.analyst import execute_analyst_pipeline, run_bulk_validator
 from engine.pipeline import _should_skip_analyst
 
 
-def test_analyst_not_skipped_by_pipeline_heuristics():
-    """Social/fast-path turns still reach the analyst; it self-gates internally."""
+def test_analyst_not_skipped_by_default():
+    """Social/fast-path turns still reach the analyst unless the gate is opted into."""
     skip, reason = _should_skip_analyst({"analyst": True})
     assert skip is False
     assert reason == "analyst_enabled"
+
+
+def test_opt_in_fast_path_skips_before_extractor():
+    skip, reason = _should_skip_analyst(
+        {"analyst": True, "analyst_fast_path": True},
+        fast_path_eligible=True,
+    )
+    assert skip is True
+    assert reason == "opt_in_fast_path"
 
 
 def test_analyst_one_extractor_plus_one_bulk_validator():

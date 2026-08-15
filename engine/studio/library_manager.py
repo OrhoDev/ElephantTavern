@@ -496,15 +496,9 @@ def provision_persona_world_instance(world_id: str, persona_id: str) -> Dict[str
     if not isinstance(persona, dict) or str(persona.get("type") or "").strip().lower() != "persona":
         raise ValueError(f"'{pid}' is not a persona")
 
-    from engine.player_instance import list_persona_instances_for_world
-
-    existing_instances = list_persona_instances_for_world(wid)
-    occupied = [str(row.get("char_id") or "").strip() for row in existing_instances if str(row.get("char_id") or "").strip()]
-    if occupied and pid not in occupied:
-        raise ValueError(
-            "This world already has a player persona. Remove it before adding another."
-        )
-
+    # A world may hold any number of persona instances. A persona is just a
+    # character the player controls, and separate chats in the same world can
+    # each pick a different one.
     entry = cs.load_world_entry(wid, pid)
     existing_patch: Dict[str, Any] = {}
     if isinstance(entry, dict):

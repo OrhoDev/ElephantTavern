@@ -22,6 +22,7 @@ export default function MangaPage({
     startChapter,
     chapterNames = null,
     chapterTurns = 20,
+    chaptersEnabled = false,
     characters = [],
     isLatestTurn = false,
     messageEdit = null,
@@ -39,9 +40,11 @@ export default function MangaPage({
 
     const span = Math.max(1, Number(chapterTurns) || 20);
     const chN = Math.floor(idx / span) + 1;
-    const isChStart = idx % span === 0;
-    const currentChName = getChapterName(chapterNames, chN)
-        || ((chN === 1 && startChapter) ? String(startChapter).trim() : '');
+    const isChStart = chaptersEnabled && idx % span === 0;
+    const currentChName = chaptersEnabled
+        ? (getChapterName(chapterNames, chN)
+            || ((chN === 1 && startChapter) ? String(startChapter).trim() : ''))
+        : '';
 
     let userActionText = turn.user_input || '';
     let rawPanels = [];
@@ -100,12 +103,18 @@ export default function MangaPage({
             )}
             <div className="page-header">
                 <div className="header-left">
-                    <span className="pg-ch">CH.{chN}</span>
-                    {currentChName && <span className="pg-ch-name">: {currentChName}</span>}
+                    {chaptersEnabled ? (
+                        <>
+                            <span className="pg-ch">CH.{chN}</span>
+                            {currentChName && <span className="pg-ch-name">: {currentChName}</span>}
+                        </>
+                    ) : null}
                 </div>
                 <div className="header-right" style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                    <span className="pg-s">{scene}</span>
-                    <span className="pg-n">{String(idx + 1).padStart(2, '0')}</span>
+                    {scene ? <span className="pg-s">{scene}</span> : null}
+                    <span className="pg-n" title={`Turn ${idx + 1}`}>
+                        {String(idx + 1).padStart(2, '0')}
+                    </span>
                     {showHeadActions ? (
                         <div className="rt-play-msg__head-actions">
                             {(onCopyMessage || onDeleteTurn) ? (

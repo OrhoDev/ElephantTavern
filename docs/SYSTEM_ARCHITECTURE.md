@@ -781,9 +781,12 @@ Also written by **analyst** (`log_event` type `analyst_extraction`, milestones).
 
 `context["important"]` → `<pinned_memory>` (user `/pin` commands).
 
-### Deprecated path
+### Single writer
 
-`memory_router.run_post_turn_memory()` - tiered LLM memory extraction. **Not called** from play pipeline; analyst replaced it.
+The analyst stage in `engine.pipeline` is the only episodic write path. The tiered
+LLM writer that once lived in `memory_router` was removed; `memory_router` now only
+resolves the extraction tier and whether embeddings are available. A second writer
+in the play loop races the event log, so route new memory needs through the analyst.
 
 ---
 
@@ -1114,7 +1117,7 @@ Honest status as of June 2026:
 | Event loop blocked by SQLite in pipeline | `asyncio.to_thread` for `push_state_to_db` / `advance_world_time` |
 | Case-sensitive entity lookup | `COLLATE NOCASE` / `lower(name)` bulk lookup |
 | Waterfall memory/RAG caps ignored | `technique_budget` → `rag_max_chars`; `memory_budget` → memory block caps |
-| Relation validator bypass | `run_validator` invokes LLM for `relation` extractions |
+| Relation validator bypass | `run_bulk_validator` invokes LLM for `relation` extractions |
 
 Narrator slim-down (`world_update` removal, analyst vitals as primary path) is described in §5 (turn pipeline) and §20 (analyst pipeline).
 

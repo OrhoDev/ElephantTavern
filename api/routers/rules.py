@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from api.state import GAME_SESSION
+from engine.rule_compiler import compile_rule_in_background
 
 router = APIRouter(tags=["rules"])
 
@@ -159,6 +160,9 @@ def create_rule_route(payload: RuleCreatePayload):
         return JSONResponse({"error": "rule_text must be under 300 characters"}, status_code=400)
 
     rid = add_rule(scope, sid, txt)
+    # Compiled off the request path: until it lands the relevance gate treats the rule as
+    # always-relevant, so enforcement is never weaker than before compilation.
+    compile_rule_in_background(rid, txt)
     return {"id": rid, "status": "created"}
 
 @router.put("/rules/{rule_id}")
@@ -171,6 +175,7 @@ def edit_rule_route(rule_id: int, payload: RuleEditPayload):
     if len(txt) > 300:
         return JSONResponse({"error": "rule_text must be under 300 characters"}, status_code=400)
     update_rule(rule_id, txt)
+    compile_rule_in_background(rule_id, txt)
     return {"status": "updated"}
 
 @router.delete("/rules/{rule_id}")

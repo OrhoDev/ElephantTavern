@@ -1,0 +1,28 @@
+---
+description: Persistence, replay, identity, and deterministic-state invariants
+globs: "{engine/memory*.py,engine/session*.py,engine/ese_apply.py,engine/inventory.py,engine/vitals_apply.py,engine/status_mechanics.py,engine/technique_mechanics.py,api/state.py,api/play_runtime.py,api/routers/session.py}"
+alwaysApply: false
+---
+
+# Database and state changes
+
+Read `docs/architecture/DATABASE_AND_STATE.md`.
+
+- Declare whether changed data is authored baseline, canonical session state,
+  canonical event/command, derived index, or operational metadata.
+- Use the integer memory-event identity inside scoped memory/state tables; normalize
+  string save IDs at the boundary.
+- Keep model/network work outside SQLite write transactions.
+- Apply one validated state transition atomically before publishing live/cache state.
+- Every retryable side effect needs an idempotency key.
+- Replay must reproduce inventory, vitals, energy, cooldowns, statuses, scene,
+  combat, chronology, and relations—not only analyst deltas.
+- Publish checkpoints only after every included writer commits; prefer an ordered
+  event/commit watermark over turn number alone.
+- Scope authored entity identity by world and dynamic state by session/branch.
+- Deferred work must verify immutable session ID, turn ID, and generation before any
+  database or live-state mutation.
+- Deleting or rewinding canonical events must clean FTS, embedding, vector, and cache
+  projections.
+- Preserve Character DM isolation.
+- Add migration and replay-equivalence tests for schema/state changes.

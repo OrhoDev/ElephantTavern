@@ -8,8 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-import threading
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional
 
 from engine.memory_store import get_db_connection
 
@@ -561,65 +560,6 @@ def query_relations_recursive(
         return [dict(r) for r in rows]
     except Exception as e:
         logger.warning(f"Recursive graph query failed: {e}")
-        return []
-    finally:
-        conn.close()
-
-
-def query_relations_two_hop(
-    start_entity: str,
-    first_predicate: str,
-    second_predicate: str,
-    limit: int = 10,
-) -> list[dict]:
-    """Deprecated: fixed two-hop join. Prefer query_relations_recursive()."""
-    chains = query_relations_recursive(start_entity, limit_depth=2, max_rows=limit)
-    out = []
-    for row in chains:
-        if row.get("depth") != 2:
-            continue
-        parts = str(row.get("chain") or "").split(" --")
-        if len(parts) < 3:
-            continue
-        out.append({
-            "start": row.get("start_name"),
-            "intermediate": parts[1].split("--> ")[-1] if len(parts) > 1 else "",
-            "end": row.get("end_name"),
-            "first_strength": row.get("compounded_strength"),
-            "second_strength": row.get("compounded_strength"),
-        })
-        if len(out) >= limit:
-            break
-    if out:
-        return out
-    conn = get_db_connection()
-    try:
-        rows = conn.execute(
-            """
-            SELECT
-                e1.name  AS start,
-                e2.name  AS intermediate,
-                e3.name  AS end,
-                r1.strength AS first_strength,
-                r2.strength AS second_strength
-            FROM relations r1
-            JOIN entities e1 ON r1.subject_id = e1.id
-            JOIN entities e2 ON r1.object_id  = e2.id
-            JOIN relations r2 ON r2.subject_id = e2.id
-            JOIN entities e3 ON r2.object_id  = e3.id
-            WHERE e1.name = ?
-              AND r1.predicate = ?
-              AND r2.predicate = ?
-              AND r1.superseded_by IS NULL
-              AND r2.superseded_by IS NULL
-            ORDER BY (r1.strength * r2.strength) DESC
-            LIMIT ?
-            """,
-            (start_entity, first_predicate, second_predicate, limit),
-        ).fetchall()
-        return [dict(r) for r in rows]
-    except Exception as e:
-        logger.warning(f"Two-hop graph query failed: {e}")
         return []
     finally:
         conn.close()

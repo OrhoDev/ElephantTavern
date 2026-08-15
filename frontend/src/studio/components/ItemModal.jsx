@@ -1,29 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
-import { Icons } from '../../components/ui/Icons';
+import EtInlineSpinner from '../../components/ui/EtInlineSpinner';
+import useBackdropClose from '../../hooks/useBackdropClose';
+import CraftEntityHeader from './CraftEntityHeader';
 import EditingContextSelect from './EditingContextSelect';
 import StudioBanner from './StudioBanner';
-import NarrativeSeed from './NarrativeSeed';
+import StudioTagsField from './StudioTagsField';
+import StudioSuggestInput from './StudioSuggestInput';
 
-function attrsFromObject(obj) {
-    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
-        return [{ key: '', value: '' }];
-    }
-    const entries = Object.entries(obj);
-    if (!entries.length) return [{ key: '', value: '' }];
-    return entries.map(([key, value]) => ({ key, value: String(value ?? '') }));
-}
-
-function attrsToObject(rows) {
-    const out = {};
-    for (const { key, value } of rows) {
-        const k = key.trim();
-        if (!k) continue;
-        out[k] = value.trim();
-    }
-    return out;
-}
+const SLOT_SUGGESTIONS = [
+    'weapon', 'armor', 'accessory', 'consumable', 'key', 'misc', 'tool', 'material',
+];
 
 function toDisplayUrl(apiBase, raw) {
     if (!raw) return '';
@@ -45,6 +33,7 @@ function libraryItemFields(existing) {
             : {},
         stackable: existing?.stackable !== false,
         default_qty: existing?.default_qty ?? 1,
+        icon_name: existing?.icon_name || '',
     };
 }
 
@@ -70,6 +59,9 @@ function diffItemPatch(library, form) {
     if (Number(form.default_qty) !== Number(library.default_qty)) {
         patch.default_qty = form.default_qty;
     }
+    if (String(form.icon_name || '') !== String(library.icon_name || '')) {
+        patch.icon_name = form.icon_name || '';
+    }
     return patch;
 }
 
@@ -87,22 +79,30 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
     const [slot, setSlot] = useState(existing?.slot || '');
     const [effects, setEffects] = useState(existing?.effects || '');
     const [tags, setTags] = useState((existing?.tags || []).join(', '));
-    const [attrRows, setAttrRows] = useState(() => attrsFromObject(existing?.attributes));
     const [stackable, setStackable] = useState(existing?.stackable !== false);
     const [defaultCount, setDefaultCount] = useState(String(existing?.default_qty ?? 1));
     const [imageUrl, setImageUrl] = useState(existing?.image || '');
+    const [iconName, setIconName] = useState(existing?.icon_name || '');
     const [previewSrc, setPreviewSrc] = useState('');
     const [iconBusy, setIconBusy] = useState(false);
     const [iconError, setIconError] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [seed, setSeed] = useState('');
+    const [aiMode, setAiMode] = useState(false);
     const [architectBusy, setArchitectBusy] = useState(false);
     const [architectErr, setArchitectErr] = useState('');
     const [architectBanner, setArchitectBanner] = useState('');
-    const overlayRef = useRef(null);
+    const [tagSuggestions, setTagSuggestions] = useState([]);
+    const [slotSuggestions, setSlotSuggestions] = useState(SLOT_SUGGESTIONS);
+    const { ref: overlayRef, onMouseDown: onOverlayMouseDown, onClick: onOverlayClick } =
+        useBackdropClose(onClose);
     const pendingIconRef = useRef(null);
     const blobUrlRef = useRef(null);
+    // Preserved for backwards compat — attributes are not authored in UI (unused at runtime).
+    const attributesRef = useRef(
+        existing?.attributes && typeof existing.attributes === 'object' ? { ...existing.attributes } : {},
+    );
 
     const applyFormFields = useCallback((fields) => {
         setName(fields.name || '');
@@ -111,9 +111,12 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
         setSlot(fields.slot || '');
         setEffects(fields.effects || '');
         setTags((fields.tags || []).join(', '));
-        setAttrRows(attrsFromObject(fields.attributes));
+        attributesRef.current = fields.attributes && typeof fields.attributes === 'object'
+            ? { ...fields.attributes }
+            : {};
         setStackable(fields.stackable !== false);
         setDefaultCount(String(fields.default_qty ?? 1));
+        setIconName(fields.icon_name || '');
     }, []);
 
     const loadContextFields = useCallback(async (ctx) => {
@@ -141,6 +144,7 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
                 attributes: patch.attributes ?? lib.attributes,
                 stackable: patch.stackable ?? lib.stackable,
                 default_qty: patch.default_qty ?? lib.default_qty,
+                icon_name: lib.icon_name || '',
             });
         } catch {
             applyFormFields(lib);
@@ -168,6 +172,7 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
             setPreviewSrc('');
             setImageUrl('');
         }
+        setIconName(existing?.icon_name || '');
         pendingIconRef.current = null;
         return () => {
             if (blobUrlRef.current) {
@@ -176,6 +181,30 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
             }
         };
     }, [base, existing?.id, existing?.image]);
+
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            try {
+                const r = await fetch(`${base}/api/library/items`);
+                if (!r.ok || cancelled) return;
+                const items = await r.json();
+                const tags = [];
+                const slots = [...SLOT_SUGGESTIONS];
+                for (const it of Array.isArray(items) ? items : []) {
+                    if (it?.slot) slots.push(String(it.slot));
+                    for (const tag of it?.tags || []) {
+                        if (tag) tags.push(String(tag));
+                    }
+                }
+                if (!cancelled) {
+                    setTagSuggestions([...new Set(tags.map((t) => t.trim()).filter(Boolean))]);
+                    setSlotSuggestions([...new Set(slots.map((t) => t.trim()).filter(Boolean))]);
+                }
+            } catch { /* */ }
+        })();
+        return () => { cancelled = true; };
+    }, [base]);
 
     const uploadIcon = async (itemId, file) => {
         const fd = new FormData();
@@ -191,11 +220,10 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
         return busted;
     };
 
-    const handleIconChange = async (e) => {
-        const file = e.target.files?.[0];
-        e.target.value = '';
+    const handleIconFile = async (file) => {
         if (!file) return;
         setIconError('');
+        setIconName('');
         pendingIconRef.current = file;
         if (blobUrlRef.current) {
             URL.revokeObjectURL(blobUrlRef.current);
@@ -216,10 +244,59 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
             pendingIconRef.current = null;
             setImageUrl(busted);
             setPreviewSrc(toDisplayUrl(base, busted));
+            // Persist glyph clear when switching to a real image.
+            await fetch(`${base}/api/library/items/${encodeURIComponent(existing.id)}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ icon_name: '' }),
+            });
         } catch (err) {
             setIconError(String(err.message || err));
         }
         setIconBusy(false);
+    };
+
+    const handlePickLibraryIcon = async (id) => {
+        setIconError('');
+        pendingIconRef.current = null;
+        if (blobUrlRef.current) {
+            URL.revokeObjectURL(blobUrlRef.current);
+            blobUrlRef.current = null;
+        }
+        setIconName(id);
+        setImageUrl('');
+        setPreviewSrc('');
+        if (!isEdit || !existing?.id) return;
+        setIconBusy(true);
+        try {
+            await fetch(`${base}/api/library/items/${encodeURIComponent(existing.id)}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ icon_name: id }),
+            });
+        } catch (err) {
+            setIconError(String(err.message || err));
+        }
+        setIconBusy(false);
+    };
+
+    const handleClearArt = async () => {
+        pendingIconRef.current = null;
+        if (blobUrlRef.current) {
+            URL.revokeObjectURL(blobUrlRef.current);
+            blobUrlRef.current = null;
+        }
+        setIconName('');
+        setImageUrl('');
+        setPreviewSrc('');
+        if (!isEdit || !existing?.id) return;
+        try {
+            await fetch(`${base}/api/library/items/${encodeURIComponent(existing.id)}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ icon_name: '' }),
+            });
+        } catch { /* */ }
     };
 
     const handleContextChange = (ctx) => {
@@ -239,9 +316,9 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
     };
 
     const runArchitect = async () => {
-        const prose = seed.trim() || description.trim();
+        const prose = seed.trim();
         if (!prose) {
-            setArchitectErr('Paste item prose in the seed box or fill Description first.');
+            setArchitectErr('Paste notes first.');
             return;
         }
         setArchitectErr('');
@@ -254,20 +331,21 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
                 body: JSON.stringify({ description: prose }),
             });
             if (!res.ok) {
-                setArchitectErr((await res.text()) || 'Architect failed');
+                setArchitectErr((await res.text()) || 'Generation failed');
                 return;
             }
             const data = await res.json();
             mergeArchitect(data);
-            const filled = ['name', 'description', 'prompt_blurb', 'slot', 'effects'].filter(
-                (k) => data?.[k] && String(data[k]).trim(),
+            setAiMode(false);
+            const filled = ['name', 'description', 'prompt_blurb', 'slot', 'effects', 'tags'].filter(
+                (k) => data?.[k] && (Array.isArray(data[k]) ? data[k].length : String(data[k]).trim()),
             );
             setArchitectBanner(
                 filled.length
-                    ? `Architect filled ${filled.join(', ')}. Review below and save.`
-                    : 'Architect returned no fields. Try a longer description or check your API key.',
+                    ? `Filled ${filled.join(', ')}.`
+                    : 'Nothing generated — try longer notes.',
             );
-            setTimeout(() => setArchitectBanner(''), 5000);
+            setTimeout(() => setArchitectBanner(''), 4000);
         } catch (e) {
             setArchitectErr(String(e));
         } finally {
@@ -289,9 +367,10 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
                     slot,
                     effects,
                     tags: tagList,
-                    attributes: attrsToObject(attrRows),
+                    attributes: attributesRef.current,
                     stackable,
                     default_qty: count,
+                    icon_name: iconName,
                 });
                 const r = await fetch(`${base}/api/studio/world/item-patches`, {
                     method: 'POST',
@@ -320,9 +399,10 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
                 slot,
                 effects,
                 tags: tagList,
-                attributes: attrsToObject(attrRows),
+                attributes: attributesRef.current,
                 stackable,
                 default_qty: count,
+                icon_name: iconName,
             };
             if (isEdit) {
                 r = await fetch(`${base}/api/library/items/${encodeURIComponent(existing.id)}`, {
@@ -385,7 +465,8 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
         <div
             ref={overlayRef}
             className="et-modal-overlay"
-            onClick={(e) => { if (e.target === overlayRef.current) onClose?.(); }}
+            onMouseDown={onOverlayMouseDown}
+            onClick={onOverlayClick}
         >
             <div className="et-modal et-modal--wide">
                 <div className="et-modal-content">
@@ -402,66 +483,92 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
                     ) : null}
                     {error && <div className="et-studio-banner et-studio-banner--err">{error}</div>}
 
-                    <NarrativeSeed
-                        label="Item prose"
-                        value={seed}
-                        onChange={setSeed}
-                        onRunArchitect={runArchitect}
-                        architectBusy={architectBusy}
-                        canRunArchitect={Boolean(seed.trim() || description.trim())}
-                        placeholder="Paste item lore, gear notes, or a wiki excerpt…"
-                        blockedHint="Add prose or a Description first."
-                    >
-                        {architectBanner ? <StudioBanner variant="ok">{architectBanner}</StudioBanner> : null}
-                        {architectErr ? <StudioBanner variant="err">{architectErr}</StudioBanner> : null}
-                    </NarrativeSeed>
+                    <CraftEntityHeader
+                        kind="item"
+                        title={name}
+                        description={description || promptBlurb}
+                        facts={[
+                            { label: 'Slot', value: slot },
+                            { label: 'Effects', value: effects },
+                            { label: 'Tags', value: tags },
+                        ]}
+                        imageSrc={previewSrc || toDisplayUrl(base, imageUrl)}
+                        iconName={iconName}
+                        busy={iconBusy}
+                        onPickFile={handleIconFile}
+                        onPickIcon={handlePickLibraryIcon}
+                        onClearArt={handleClearArt}
+                    />
+                    {iconError ? (
+                        <div className="et-studio-banner et-studio-banner--err">{iconError}</div>
+                    ) : null}
 
-                    <div className="et-modal-grid">
-                        <label className="et-modal-field">
-                            <span className="et-studio-field__l">Name</span>
-                            <input
-                                type="text"
-                                className="et-studio-input"
-                                value={name}
-                                onChange={(e) => setName(e.target.value)}
-                                disabled={isWorldContext}
-                                autoFocus={!isWorldContext}
-                            />
-                        </label>
-                        <label className="et-modal-field">
-                            <span className="et-studio-field__l">Slot</span>
-                            <input
-                                type="text"
-                                className="et-studio-input"
+                    <label className="et-modal-field">
+                        <span className="et-studio-field__l">Name:</span>
+                        <input
+                            type="text"
+                            className="et-studio-input"
+                            value={name}
+                            onChange={(e) => setName(e.target.value)}
+                            disabled={isWorldContext}
+                            autoFocus={!isWorldContext}
+                        />
+                    </label>
+
+                    <div className="et-mech-flat">
+                        <div className="et-mech-flat__row">
+                            <span className="et-mech-flat__label">Slot:</span>
+                            <StudioSuggestInput
                                 value={slot}
+                                onChange={setSlot}
+                                suggestions={slotSuggestions}
                                 placeholder="weapon"
-                                onChange={(e) => setSlot(e.target.value)}
+                                aria-label="Slot"
                             />
-                        </label>
+                        </div>
+                        <div className="et-mech-flat__row">
+                            <span className="et-mech-flat__label">Tags:</span>
+                            <StudioTagsField
+                                value={tags}
+                                onChange={setTags}
+                                suggestions={tagSuggestions}
+                                placeholder="cursed, weapon…"
+                            />
+                        </div>
+                        <div className="et-mech-flat__row">
+                            <span className="et-mech-flat__label">Count:</span>
+                            <input
+                                type="number"
+                                min={1}
+                                className="et-studio-input et-mech-flat__num"
+                                value={defaultCount}
+                                onChange={(e) => setDefaultCount(e.target.value)}
+                                aria-label="Starting count"
+                            />
+                            <label className="et-studio-check-inline">
+                                <input
+                                    type="checkbox"
+                                    checked={stackable}
+                                    onChange={(e) => setStackable(e.target.checked)}
+                                />
+                                <span>Stackable</span>
+                            </label>
+                        </div>
                     </div>
 
                     <label className="et-modal-field">
-                        <span className="et-studio-field__l">AI hint</span>
+                        <span className="et-studio-field__l">Narrator hint:</span>
                         <textarea
                             className="et-studio-textarea"
                             rows={2}
                             value={promptBlurb}
+                            placeholder="Short line when this item is carried"
                             onChange={(e) => setPromptBlurb(e.target.value)}
                         />
                     </label>
 
                     <label className="et-modal-field">
-                        <span className="et-studio-field__l">Description</span>
-                        <textarea
-                            className="et-studio-textarea"
-                            rows={4}
-                            value={description}
-                            onChange={(e) => setDescription(e.target.value)}
-                        />
-                    </label>
-
-                    <label className="et-modal-field">
-                        <span className="et-studio-field__l">Effects</span>
+                        <span className="et-studio-field__l">Effects:</span>
                         <textarea
                             className="et-studio-textarea"
                             rows={2}
@@ -471,107 +578,60 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
                     </label>
 
                     <div className="et-modal-field">
-                        <span className="et-studio-field__l">Attributes</span>
-                        <ul className="et-attr-rows">
-                            {attrRows.map((row, idx) => (
-                                <li key={idx} className="et-attr-row">
-                                    <input
-                                        type="text"
-                                        className="et-studio-input"
-                                        placeholder="Name"
-                                        value={row.key}
-                                        onChange={(e) => {
-                                            const next = [...attrRows];
-                                            next[idx] = { ...next[idx], key: e.target.value };
-                                            setAttrRows(next);
-                                        }}
-                                    />
-                                    <input
-                                        type="text"
-                                        className="et-studio-input"
-                                        placeholder="Value"
-                                        value={row.value}
-                                        onChange={(e) => {
-                                            const next = [...attrRows];
-                                            next[idx] = { ...next[idx], value: e.target.value };
-                                            setAttrRows(next);
-                                        }}
-                                    />
+                        <div className="et-studio-desc-head">
+                            <span className="et-studio-field__l">Description:</span>
+                            <label className="et-studio-check-inline">
+                                <input
+                                    type="checkbox"
+                                    checked={aiMode}
+                                    onChange={(e) => {
+                                        setAiMode(e.target.checked);
+                                        setArchitectErr('');
+                                    }}
+                                />
+                                <span>Generate with AI</span>
+                            </label>
+                        </div>
+                        {aiMode ? (
+                            <>
+                                <textarea
+                                    className="et-studio-textarea"
+                                    rows={4}
+                                    value={seed}
+                                    placeholder="Paste item lore or notes — Generate fills the description"
+                                    onChange={(e) => setSeed(e.target.value)}
+                                    autoFocus
+                                />
+                                <div className="et-mech-flat__row" style={{ marginTop: '0.45rem' }}>
                                     <GhostButton
                                         type="button"
-                                        className="et-icon-action et-icon-action--remove"
-                                        title="Remove attribute"
-                                        aria-label="Remove attribute"
-                                        onClick={() => setAttrRows((rows) => rows.filter((_, i) => i !== idx))}
+                                        className="et-studio-btn et-studio-btn--sm"
+                                        disabled={architectBusy || !seed.trim()}
+                                        onClick={runArchitect}
+                                        aria-busy={architectBusy || undefined}
                                     >
-                                        <Icons.Trash aria-hidden />
+                                        {architectBusy ? (
+                                            <>
+                                                <EtInlineSpinner />
+                                                Generating…
+                                            </>
+                                        ) : (
+                                            'Generate'
+                                        )}
                                     </GhostButton>
-                                </li>
-                            ))}
-                        </ul>
-                        <GhostButton
-                            type="button"
-                            className="et-studio-btn et-studio-btn--sm"
-                            onClick={() => setAttrRows((rows) => [...rows, { key: '', value: '' }])}
-                        >
-                            Add attribute
-                        </GhostButton>
-                    </div>
-
-                    <div className="et-modal-row-split">
-                        <label className="et-modal-field">
-                            <span className="et-studio-field__l">Tags</span>
-                            <input
-                                type="text"
-                                className="et-studio-input"
-                                value={tags}
-                                placeholder="cursed, weapon"
-                                onChange={(e) => setTags(e.target.value)}
+                                </div>
+                                {architectBanner ? <StudioBanner variant="ok">{architectBanner}</StudioBanner> : null}
+                                {architectErr ? <StudioBanner variant="err">{architectErr}</StudioBanner> : null}
+                            </>
+                        ) : (
+                            <textarea
+                                className="et-studio-textarea"
+                                rows={4}
+                                value={description}
+                                placeholder="What the item is and does in play"
+                                onChange={(e) => setDescription(e.target.value)}
                             />
-                        </label>
-                        <label className="et-modal-field">
-                            <span className="et-studio-field__l">Starting count</span>
-                            <input
-                                type="number"
-                                min={1}
-                                className="et-studio-input"
-                                value={defaultCount}
-                                onChange={(e) => setDefaultCount(e.target.value)}
-                            />
-                        </label>
-                    </div>
-
-                    <label className="et-studio-check-inline">
-                        <input
-                            type="checkbox"
-                            checked={stackable}
-                            onChange={(e) => setStackable(e.target.checked)}
-                        />
-                        <span className="et-studio-field__l">Stackable</span>
-                    </label>
-
-                    <div className="et-modal-field et-item-icon-field">
-                        <span className="et-studio-field__l">Icon</span>
-                        <input
-                            type="file"
-                            accept="image/*"
-                            className="et-studio-input"
-                            disabled={iconBusy || isWorldContext}
-                            onChange={handleIconChange}
-                        />
-                        {iconError ? (
-                            <div className="et-studio-banner et-studio-banner--err">{iconError}</div>
-                        ) : null}
-                        {previewSrc ? (
-                            <img
-                                src={previewSrc}
-                                alt=""
-                                className="et-item-modal-preview"
-                            />
-                        ) : null}
-                        {iconBusy ? (
-                            <span className="et-studio-muted">Uploading…</span>
-                        ) : null}
+                        )}
                     </div>
                 </div>
                 <div className="et-modal-footer">

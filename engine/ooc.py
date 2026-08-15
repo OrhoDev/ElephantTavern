@@ -23,7 +23,7 @@ _BRACKET_OOC_RE = re.compile(
 
 _SLASH_LINE_RE = re.compile(r"^\s*/ooc(?:\s+(.*))?$", re.IGNORECASE)
 _SLASH_INLINE_RE = re.compile(r"^(.*?)\s+/ooc(?:\s+(.*))?$", re.IGNORECASE)
-_SLASH_ONLY_RE = re.compile(r"^/ooc(?:\s+(.*))?$", re.IGNORECASE | re.DOTALL)
+_SLASH_ONLY_RE = re.compile(r"^/ooc(?:\s+(.*))?$", re.IGNORECASE)
 
 
 def is_ooc_slash_command(raw: str) -> bool:
@@ -59,7 +59,9 @@ def split_player_ooc(raw: str) -> Tuple[str, str]:
     text = _BRACKET_OOC_RE.sub(_collect, text)
 
     stripped = text.strip()
-    only = _SLASH_ONLY_RE.match(stripped)
+    # Only a single-line message can be OOC-only; when more lines follow the
+    # directive they are in-character and must survive the split.
+    only = _SLASH_ONLY_RE.match(stripped) if "\n" not in stripped else None
     if only:
         note = str(only.group(1) or "").strip()
         if note:

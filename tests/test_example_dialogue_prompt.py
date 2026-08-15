@@ -75,7 +75,8 @@ def test_world_fields_in_narrator_when_lore_on():
     assert "**Clan:** Zenin" in block
 
 
-def test_world_fields_omitted_when_lore_off():
+def test_world_fields_inject_when_lore_flag_is_off():
+    """Lore is always available; the config flag must not hide authored identity."""
     char = {
         "name": "Maki",
         "appearance": "Tall.",
@@ -87,10 +88,39 @@ def test_world_fields_omitted_when_lore_off():
         "user_character": "player",
         "characters": [char],
         "use_inventory": False,
+        "state_manager": type(
+            "SM",
+            (),
+            {
+                "world_name": "jjk",
+                "config": {
+                    "lore": False,
+                    "character_schema": [{"name": "curse_grade", "type": "enum"}],
+                },
+            },
+        )(),
+    }
+    block = _char_to_narrator_block(char, turn_count=1, context=ctx)
+    assert "**Curse Grade:** Special Grade" in block
+
+
+def test_world_fields_omitted_when_empty():
+    char = {
+        "name": "Maki",
+        "appearance": "Tall.",
+        "world_fields": {"curse_grade": ""},
+        "base_techniques": [],
+        "state": {"stats": {"hp": 10, "max_hp": 10, "energy": 10, "max_energy": 10}},
+    }
+    ctx = {
+        "user_character": "player",
+        "characters": [char],
+        "use_inventory": False,
         "state_manager": type("SM", (), {"world_name": "jjk", "config": {"lore": False, "mechanics": True}})(),
     }
     block = _char_to_narrator_block(char, turn_count=1, context=ctx)
     assert "Special Grade" not in block
+    assert "Curse Grade" not in block
 
 
 def test_example_dialogue_in_player_narrator_block():

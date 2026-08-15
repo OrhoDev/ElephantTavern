@@ -1,6 +1,7 @@
 export const SLASH_COMMANDS = [
     { command: '/help', description: 'All commands', syntax: '/help' },
     { command: '/spawn', description: 'Spawn character', syntax: '/spawn "CharacterName"' },
+    { command: '/encounter', description: 'Force occupancy check (debug)', syntax: '/encounter optional hint' },
     { command: '/damage', description: 'Damage', syntax: '/damage amount character' },
     { command: '/heal', description: 'Heal', syntax: '/heal amount character' },
     { command: '/condition', description: 'Apply status', syntax: '/condition "effect" duration character' },

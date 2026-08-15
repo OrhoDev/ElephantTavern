@@ -7,8 +7,15 @@ import {
     inventoryItemTooltip,
     normalizeInventoryList,
 } from './inventoryUi';
+import {
+    statusEffectImageUrl,
+    statusEffectInitial,
+    statusEffectTooltip,
+    normalizeStatusEffects,
+} from '../../utils/statusUi';
 import { resolvePortraitUrl } from '../../utils/portraitUrl';
 import { API_BASE } from '../../utils/apiBase';
+import { LibraryGlyph } from '../../utils/libraryIcons';
 
 export function statsForDisplay(character, systemMath) {
     const raw = character?.state?.stats;
@@ -37,6 +44,7 @@ export function SegmentedMeter({
     onCommit,
     godMode,
     dense,
+    dimmed = false,
 }) {
     const safeMax = Math.max(1, Number(max || 1));
     const now = Math.max(0, Math.min(safeMax, Number(current || 0)));
@@ -73,7 +81,7 @@ export function SegmentedMeter({
     };
 
     return (
-        <div className={`seg-wrap ${dense ? 'seg-wrap--dense' : ''}`}>
+        <div className={`seg-wrap ${dense ? 'seg-wrap--dense' : ''}${dimmed ? ' seg-wrap--dim' : ''}`}>
             <div className="seg-head">
                 <span className="seg-label">{label}</span>
                 {editing && godMode ? (
@@ -103,7 +111,7 @@ export function SegmentedMeter({
                     </span>
                 )}
             </div>
-            <div className={`seg-track ${dense ? `seg-track--${nSeg}` : ''}`}>
+            <div className={`seg-track ${dense ? `seg-track--${nSeg}` : ''}${dimmed ? ' seg-track--dim' : ''}`}>
                 {Array.from({ length: nSeg }).map((_, idx) => {
                     const threshold = ((idx + 1) / nSeg) * safeMax;
                     const filled = displayValue >= threshold;
@@ -112,7 +120,20 @@ export function SegmentedMeter({
                         <span
                             key={`${label}-${idx}`}
                             className={`seg-cell ${filled ? 'is-on' : ''} ${phantom ? 'is-phantom' : ''}`}
-                            style={filled ? { backgroundColor: color } : undefined}
+                            style={
+                                filled
+                                    ? {
+                                          backgroundColor: color,
+                                          backgroundImage: `linear-gradient(
+                                              135deg,
+                                              color-mix(in srgb, ${color} 72%, #000) 0%,
+                                              ${color} 48%,
+                                              color-mix(in srgb, ${color} 78%, #fff) 100%
+                                          )`,
+                                          boxShadow: `0 0 6px color-mix(in srgb, ${color} 45%, transparent)`,
+                                      }
+                                    : undefined
+                            }
                         />
                     );
                 })}
@@ -137,6 +158,7 @@ export function InventoryGrid({ items, maxVisible = 12, emptyLabel = 'No items' 
                 const tip = inventoryItemTooltip(it);
                 const key = it?.id || `${tip}-${q}`;
                 const img = inventoryItemImageUrl(it);
+                const glyph = !img ? String(it?.icon_name || '').trim() : '';
                 return (
                     <ItemHoverTip key={key} item={it} ariaLabel={tip} className="cc-inv-slot">
                         <div className="cc-inv-slot-tile">
@@ -147,16 +169,90 @@ export function InventoryGrid({ items, maxVisible = 12, emptyLabel = 'No items' 
                                     className="cc-inv-slot-img"
                                     onError={(e) => {
                                         e.currentTarget.style.display = 'none';
+                                        const fallback = e.currentTarget.nextElementSibling;
+                                        if (fallback) fallback.hidden = false;
                                     }}
                                 />
-                            ) : (
-                                <span className="cc-inv-slot-initial" aria-hidden>
-                                    {inventoryItemInitial(it)}
+                            ) : glyph ? (
+                                <span className="cc-inv-slot-glyph" aria-hidden>
+                                    <LibraryGlyph iconName={glyph} size={18} />
                                 </span>
-                            )}
+                            ) : null}
+                            <span
+                                className="cc-inv-slot-initial"
+                                aria-hidden
+                                hidden={Boolean(img || glyph)}
+                            >
+                                {inventoryItemInitial(it)}
+                            </span>
                             {q > 1 ? (
                                 <span className="cc-inv-slot-badge" aria-hidden>
                                     {q}
+                                </span>
+                            ) : null}
+                        </div>
+                    </ItemHoverTip>
+                );
+            })}
+            {extra > 0 ? (
+                <ItemHoverTip items={hidden} className="cc-inv-slot cc-inv-slot--more">
+                    <div className="cc-inv-slot-tile cc-inv-slot-tile--more">
+                        <span className="cc-inv-slot-initial" aria-hidden>
+                            +{extra}
+                        </span>
+                    </div>
+                </ItemHoverTip>
+            ) : null}
+        </div>
+    );
+}
+
+export function StatusEffectsGrid({ items, maxVisible = 12, emptyLabel = 'None' }) {
+    const list = Array.isArray(items) ? items : [];
+    if (!list.length) {
+        if (!emptyLabel) return null;
+        return <p className="wing-char-detail__muted">{emptyLabel}</p>;
+    }
+    const visible = list.slice(0, maxVisible);
+    const hidden = list.slice(maxVisible);
+    const extra = hidden.length;
+    return (
+        <div className="cc-inv-grid cc-status-grid wing-char-detail__inv" role="list" aria-label="Status effects">
+            {visible.map((it) => {
+                const turns = Number(it?.turns ?? it?.qty ?? 0) || 0;
+                const tip = statusEffectTooltip(it);
+                const key = it?.id || tip;
+                const img = statusEffectImageUrl(it);
+                const glyph = !img ? String(it?.icon_name || '').trim() : '';
+                return (
+                    <ItemHoverTip key={key} item={it} ariaLabel={tip} className="cc-inv-slot cc-status-slot">
+                        <div className="cc-inv-slot-tile cc-status-slot-tile">
+                            {img ? (
+                                <img
+                                    src={img}
+                                    alt=""
+                                    className="cc-inv-slot-img"
+                                    onError={(e) => {
+                                        e.currentTarget.style.display = 'none';
+                                        const fallback = e.currentTarget.nextElementSibling;
+                                        if (fallback) fallback.hidden = false;
+                                    }}
+                                />
+                            ) : glyph ? (
+                                <span className="cc-inv-slot-glyph" aria-hidden>
+                                    <LibraryGlyph iconName={glyph} size={18} />
+                                </span>
+                            ) : null}
+                            <span
+                                className="cc-inv-slot-initial"
+                                aria-hidden
+                                hidden={Boolean(img || glyph)}
+                            >
+                                {statusEffectInitial(it)}
+                            </span>
+                            {turns > 0 ? (
+                                <span className="cc-inv-slot-badge" aria-hidden>
+                                    {turns}
                                 </span>
                             ) : null}
                         </div>
@@ -208,6 +304,7 @@ export function useCharacterSheet(character, systemMath) {
     const stats = statsForDisplay(character, systemMath);
     const cooldowns = character?.state?.cooldowns || {};
     const statusEffects = character?.state?.status_effects || {};
+    const statusList = normalizeStatusEffects(statusEffects);
     const invList = normalizeInventoryList(character);
-    return { stats, cooldowns, statusEffects, invList };
+    return { stats, cooldowns, statusEffects, statusList, invList };
 }

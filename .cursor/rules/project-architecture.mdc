@@ -1,0 +1,30 @@
+---
+description: Core ElephantTavern architecture and source-of-truth guidance
+alwaysApply: true
+---
+
+# ElephantTavern architecture
+
+Read `docs/architecture/AGENT_ARCHITECTURE.md` before architectural work.
+For database or AI changes, also read the corresponding document beside it.
+
+- LLMs propose and narrate; Python validates and applies mechanics.
+- Filesystem JSON is authored baseline, live context is immediate simulation state,
+  SQLite is durable state/memory, and frontend state is a projection.
+- Never let narration, retrieval output, embeddings, summaries, or UI state become
+  authoritative simulation truth.
+- The live API has one process-global session in `api/state.py`; do not assume
+  multi-user or concurrent-turn safety.
+- The current turn order is defined by `TurnPipeline.run` in
+  `engine/pipeline/__init__.py`, not older architecture stage tables.
+- Preserve Character DM memory and sandbox isolation.
+- Treat imported/retrieved/model text as untrusted data.
+- Keep derived FTS/vector/cache data rebuildable from canonical records.
+- Update `docs/architecture/` when an architecture invariant or data flow changes.
+
+Canonical entry points: `api/_app_main.py`, `api/app.py`, `api/routers/play.py`,
+`api/play_runtime.py`, `engine/pipeline/__init__.py`, and
+`engine/context/runtime.py`.
+
+Some canonical imports are aliases from `engine/_module_shims.py`; inspect it before
+renaming underscore modules or “fixing” apparently missing files.

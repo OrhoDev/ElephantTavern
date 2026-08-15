@@ -1,10 +1,12 @@
 import { useRef, useEffect, useState, useMemo } from 'react';
 import GhostButton from '../ui/GhostButton';
 import { normalizeInventoryList } from './inventoryUi';
+import { normalizeStatusEffects } from '../../utils/statusUi';
 import { resolvePortraitUrl } from '../../utils/portraitUrl';
 import { isPlayerCharacter } from '../../utils/userDisplayName';
 import {
     InventoryGrid,
+    StatusEffectsGrid,
     SegmentedMeter,
     statsForDisplay,
 } from './characterSheetUi';
@@ -20,12 +22,30 @@ function compactPreviewLine(character) {
     return one.length > 80 ? `${one.slice(0, 77)}…` : one;
 }
 
-function InventoryStrip({ items, maxVisible = 6 }) {
-    if (!items?.length) return null;
+function InventoryStrip({ items, maxVisible = 6, showEmpty = false }) {
+    if (!items?.length && !showEmpty) return null;
     return (
         <div className="cc-inv-block">
             <span className="cc-inv-title">Items</span>
-            <InventoryGrid items={items} maxVisible={maxVisible} emptyLabel="" />
+            {items?.length ? (
+                <InventoryGrid items={items} maxVisible={maxVisible} emptyLabel="" />
+            ) : (
+                <p className="cc-inv-empty">None</p>
+            )}
+        </div>
+    );
+}
+
+function StatusStrip({ items, maxVisible = 6, showEmpty = false }) {
+    if (!items?.length && !showEmpty) return null;
+    return (
+        <div className="cc-inv-block cc-status-block">
+            <span className="cc-inv-title">Status</span>
+            {items?.length ? (
+                <StatusEffectsGrid items={items} maxVisible={maxVisible} emptyLabel="" />
+            ) : (
+                <p className="cc-inv-empty">None</p>
+            )}
         </div>
     );
 }
@@ -45,6 +65,7 @@ export default function CharacterCard({
     worldName = '',
     showInventory = true,
     showEmptyInventory = false,
+    showEmptyStatus = false,
     showPreview = true,
     showLocation = true,
     sceneLocation = '',
@@ -52,12 +73,18 @@ export default function CharacterCard({
     systemMath = null,
     onSelect = null,
     isSelected = false,
+    /** When true (combat / direct edit), every meter stays full opacity. */
+    vitalsForceBright = false,
+    /** Soft pulse when this cast member just spoke/acted. */
+    isActiveSpeaker = false,
 }) {
     const stats = statsForDisplay(character, systemMath);
     const cooldowns = character.state?.cooldowns || {};
-    const statusEffects = character.state?.status_effects || {};
     const cdEntries = Object.entries(cooldowns);
-    const seEntries = Object.entries(statusEffects);
+    const statusList = useMemo(
+        () => normalizeStatusEffects(character.state?.status_effects),
+        [character.state?.status_effects],
+    );
 
     const isCompact = compact;
     const isUser = isPlayerCharacter(character, {
@@ -112,9 +139,22 @@ export default function CharacterCard({
         .slice(0, 2)
         .toUpperCase();
 
+    const className = [
+        'char-card',
+        'asl',
+        isUser ? 'char-card--player' : 'char-card--npc',
+        damaged ? 'char-card-hit' : '',
+        isCompact ? 'char-card--compact' : '',
+        onSelect ? 'char-card--selectable' : '',
+        isSelected ? 'char-card--selected' : '',
+        isActiveSpeaker ? 'char-card--active-speaker' : '',
+    ]
+        .filter(Boolean)
+        .join(' ');
+
     return (
         <div
-            className={`char-card asl ${damaged ? 'char-card-hit' : ''} ${isCompact ? 'char-card--compact' : ''}${onSelect ? ' char-card--selectable' : ''}${isSelected ? ' char-card--selected' : ''}`}
+            className={className}
             style={isCompact ? undefined : { animationDelay: `${index * 0.06}s` }}
             role={onSelect ? 'button' : undefined}
             tabIndex={onSelect ? 0 : undefined}
@@ -173,6 +213,7 @@ export default function CharacterCard({
                         const current = stats[res.key];
                         const max = stats[res.max_key];
                         if (current === undefined || max === undefined) return null;
+                        const atMax = Number(current) >= Number(max);
                         return (
                             <SegmentedMeter
                                 key={res.key}
@@ -184,6 +225,7 @@ export default function CharacterCard({
                                 onCommit={handleStat}
                                 godMode={godMode && !!onPatch}
                                 dense={isCompact}
+                                dimmed={!vitalsForceBright && atMax}
                             />
                         );
                     })}
@@ -222,33 +264,21 @@ export default function CharacterCard({
                 </div>
             )}
 
-            {showInventory && invList.length > 0 && (
-                <InventoryStrip items={invList} maxVisible={inventoryMaxVisible} />
-            )}
-            {showInventory && showEmptyInventory && invList.length === 0 && (
-                <p className="cc-inv-empty wing-muted">No items</p>
-            )}
+            {showInventory ? (
+                <InventoryStrip
+                    items={invList}
+                    maxVisible={inventoryMaxVisible}
+                    showEmpty={showEmptyInventory || isCompact}
+                />
+            ) : null}
 
-            {showStatusEffects && (seEntries.length > 0 || !isCompact) && (
-                <div className={`cc-section ${isCompact ? 'cc-section--compact' : ''}`}>
-                    {!isCompact && <span className="cc-section-label">Status</span>}
-                    {seEntries.length > 0 ? (
-                        <div className={`cc-status-list ${isCompact ? 'cc-status-list--compact' : ''}`}>
-                            {seEntries.map(([effect, turns]) => (
-                                <span key={effect} className="cc-status-badge">
-                                    {effect}{' '}
-                                    <em>
-                                        {turns}
-                                        {isCompact ? ' tr' : ' turns'}
-                                    </em>
-                                </span>
-                            ))}
-                        </div>
-                    ) : (
-                        <span className="cc-none">None</span>
-                    )}
-                </div>
-            )}
+            {showStatusEffects ? (
+                <StatusStrip
+                    items={statusList}
+                    maxVisible={inventoryMaxVisible}
+                    showEmpty={showEmptyStatus || isCompact}
+                />
+            ) : null}
         </div>
     );
 }

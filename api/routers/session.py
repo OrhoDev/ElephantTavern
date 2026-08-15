@@ -167,6 +167,7 @@ def session_live() -> Dict[str, Any]:
 
 def _default_session_prefs() -> Dict[str, Any]:
     return {
+        "chapters_enabled": False,
         "chapter_turns": 20,
         "chapter_names": {},
         "weather": "",
@@ -185,6 +186,7 @@ def _play_prefs_from_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
         "day": int(ch.get("day", 1)),
         "minutes": int(ch.get("minutes", 0)),
         "start_weekday": int(ch.get("start_weekday", 0)) % 7,
+        "chapters_enabled": bool(sp.get("chapters_enabled", False)),
         "chapter_turns": max(1, int(sp.get("chapter_turns", 20) or 20)),
         "chapter_names": chapter_names_from_prefs(sp),
         "weather": str(sp.get("weather") or ""),
@@ -217,8 +219,15 @@ def _apply_play_prefs_patch(ctx: Dict[str, Any], body: SessionPlayPrefsBody) -> 
         ctx["session_prefs"] = sp
     if body.chapter_turns is not None:
         sp["chapter_turns"] = max(1, min(500, int(body.chapter_turns)))
+    if body.chapters_enabled is not None:
+        sp["chapters_enabled"] = bool(body.chapters_enabled)
+        # Naming a chapter at deploy/init implies the feature is on.
+        if body.chapters_enabled:
+            sp.setdefault("chapter_turns", 20)
     if body.chapter_number is not None and body.chapter_name is not None:
         set_chapter_name(sp, int(body.chapter_number), str(body.chapter_name))
+        if str(body.chapter_name or "").strip():
+            sp["chapters_enabled"] = True
     if body.weather is not None:
         sp["weather"] = str(body.weather).strip()[:120]
     if body.temp is not None:
@@ -242,6 +251,7 @@ class InitRequest(BaseModel):
     scene: str
     starting_scenario: Optional[str] = None
     session_label: Optional[str] = None
+    chapters_enabled: Optional[bool] = None
     start_chapter_name: Optional[str] = None
     chapter_names: Optional[Dict[str, str]] = None
     token_economy_preset: Optional[str] = None
@@ -276,6 +286,7 @@ class SessionPlayPrefsBody(BaseModel):
     scene: Optional[str] = None
     chrono_enabled: Optional[bool] = None
     minutes_per_turn: Optional[int] = None
+    chapters_enabled: Optional[bool] = None
     chapter_turns: Optional[int] = None
     chapter_number: Optional[int] = None
     chapter_name: Optional[str] = None
@@ -521,11 +532,7 @@ def init_game(req: InitRequest):
         use_inventory=bool(systems.get("inventory", True)),
     )
     GAME_SESSION["context"]["systems"] = systems
-    apply_play_profile_to_context(
-        GAME_SESSION["context"],
-        req.play_profile,
-        character_dm=is_character_dm,
-    )
+    apply_play_profile_to_context(GAME_SESSION["context"], req.play_profile)
     sp = GAME_SESSION["context"].setdefault("session_prefs", _default_session_prefs())
     if not isinstance(sp, dict):
         sp = _default_session_prefs()
@@ -535,6 +542,13 @@ def init_game(req: InitRequest):
         start_chapter_name=req.start_chapter_name,
         chapter_names=req.chapter_names,
     )
+    if req.chapters_enabled is not None:
+        sp["chapters_enabled"] = bool(req.chapters_enabled)
+    elif str(req.start_chapter_name or "").strip() or chapter_names_from_prefs(sp):
+        # Opting into a chapter title at launch enables the feature.
+        sp["chapters_enabled"] = True
+    else:
+        sp.setdefault("chapters_enabled", False)
     if standalone_mode:
         GAME_SESSION["context"]["standalone"] = True
         GAME_SESSION["context"]["standalone_world_context"] = (

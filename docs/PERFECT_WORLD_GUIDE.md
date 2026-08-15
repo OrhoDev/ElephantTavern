@@ -215,7 +215,7 @@ Every block below is intentional. Omit blocks you don’t need (e.g. `tracks: []
 | `system_math` + `ui_config` | Slash commands + HUD labels match prompts |
 | `nce` | Tuned after defaults — slightly deeper scan for keyword-rich setting |
 | `rag` | Session memory embeddings when memory is on in Deploy |
-| `character_schema` | Lore layer injects per-character **world identity** fields |
+| `character_schema` | Per-character **world identity** fields on the character card |
 | `techniques` / `items` / `tracks` | Allow-lists — must match library ids exactly |
 
 **Hard rules** (referee, always-on constraints) are **not** in `config.json`. Add in Studio → World → **Hard rules** (stored in SQLite `rules` table, scope `world`).
@@ -571,7 +571,7 @@ Add `ren_carver`, `guild_officer_kesh` the same way (shorter cards are fine for 
 
 ### Persona in this world
 
-Library persona (`type: "persona"`) — mind only. Mechanics live in the world instance patch. **One persona per world.**
+Library persona (`type: "persona"`) — mind only. Mechanics live in the world instance patch. **A world may hold any number of personas**, each with its own patch; a chat picks one at deploy.
 
 `library/characters/jordan_reed.json`:
 

@@ -68,9 +68,9 @@ export const TASK_GUIDE = {
         when: 'Background / session maintenance.',
     },
     architect: {
-        label: 'Architect',
+        label: 'Generate with AI',
         user:
-            'Studio helper — turns pasted character or world text into structured JSON.',
+            'Studio helper — turns pasted character or world text into structured fields.',
         technical:
             'Authoring and import flows in Studio; not used during live chat turns.',
         when: 'World/character import in Studio only.',

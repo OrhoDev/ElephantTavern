@@ -2,6 +2,7 @@ import SceneSocialWeb from './SceneSocialWeb';
 import {
     CharacterPortrait,
     InventoryGrid,
+    StatusEffectsGrid,
     SegmentedMeter,
     useCharacterSheet,
 } from '../hud/characterSheetUi';
@@ -42,9 +43,8 @@ export default function CharacterDetailContent({
     variant = 'panel',
 }) {
     if (!character) return null;
-    const { stats, cooldowns, statusEffects, invList } = useCharacterSheet(character, systemMath);
+    const { stats, cooldowns, statusList, invList } = useCharacterSheet(character, systemMath);
     const cdEntries = Object.entries(cooldowns || {});
-    const seEntries = Object.entries(statusEffects || {});
     const godMode = !!directStatEdit && !!patchCharacter;
 
     const handleStat = (key, value) => {
@@ -121,15 +121,8 @@ export default function CharacterDetailContent({
 
             {showStatusEffects ? (
                 <DetailSection title="Status">
-                    {seEntries.length > 0 ? (
-                        <ul className="wing-char-detail__list">
-                            {seEntries.map(([effect, turns]) => (
-                                <li key={effect}>
-                                    <span>{effect}</span>
-                                    <span className="wing-char-detail__meta">{turns} turns</span>
-                                </li>
-                            ))}
-                        </ul>
+                    {statusList.length > 0 ? (
+                        <StatusEffectsGrid items={statusList} maxVisible={24} emptyLabel="" />
                     ) : (
                         <p className="wing-char-detail__muted">None</p>
                     )}

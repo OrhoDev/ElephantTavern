@@ -5,9 +5,12 @@ from __future__ import annotations
 import pytest
 
 from engine.location_context import (
+    belongs_at_site,
+    build_location_index,
     build_session_snapshot_text,
     collect_scene_character_locations,
     off_scene_location_clause,
+    site_key,
 )
 from engine.memory_store import (
     create_entity,
@@ -75,6 +78,33 @@ def test_collect_scene_character_locations():
 def test_off_scene_location_clause():
     assert "at Costco" in off_scene_location_clause("Costco")
     assert off_scene_location_clause(None) == " (not in scene; reference only)"
+
+
+def test_site_key_walks_to_the_parent_root():
+    index = build_location_index([
+        {"id": "apartment", "name": "The Apartment", "parent": ""},
+        {"id": "kitchen", "name": "Kitchen", "parent": "The Apartment"},
+        {"id": "living-room", "name": "Living Room", "parent": "The Apartment"},
+        {"id": "ember_market", "name": "Ember Market", "parent": ""},
+        {"id": "ember_market_north", "name": "North Corner (Ember Market)", "parent": "Ember Market"},
+    ])
+    assert site_key("Kitchen", index) == site_key("Living Room", index)
+    assert site_key("Kitchen", index) == site_key("The Apartment", index)
+    assert site_key("North Corner (Ember Market)", index) == site_key("ember_market", index)
+    assert site_key("Kitchen", index) != site_key("Ember Market", index)
+    assert site_key("Salt Pier", index) == "saltpier"
+
+
+def test_belongs_at_site_is_containment_not_exact_match():
+    index = build_location_index([
+        {"id": "apartment", "name": "The Apartment", "parent": ""},
+        {"id": "kitchen", "name": "Kitchen", "parent": "The Apartment"},
+        {"id": "living-room", "name": "Living Room", "parent": "The Apartment"},
+    ])
+    assert belongs_at_site("Living Room", "Kitchen", index)
+    assert belongs_at_site("The Apartment", "Kitchen", index)
+    assert belongs_at_site("Kitchen", "The Apartment", index)
+    assert not belongs_at_site("Ash Flats", "Kitchen", index)
 
 
 def test_get_location_parent_map_from_db(tmp_path, monkeypatch):

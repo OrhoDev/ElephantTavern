@@ -124,6 +124,9 @@ export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken 
                                 <EtRow
                                     size="sm"
                                     clickable={deleteConfirm?.id !== t.id}
+                                    lead={t.image ? (
+                                        <img src={`${base}${t.image}`} alt="" className="et-row__thumb" />
+                                    ) : null}
                                     onClick={() => {
                                         if (deleteConfirm?.id !== t.id) onOpenModal?.('technique', t);
                                     }}

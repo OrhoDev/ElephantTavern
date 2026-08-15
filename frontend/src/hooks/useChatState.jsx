@@ -31,7 +31,11 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
     const [lastDiagnostics, setLastDiagnostics] = useState(null);
     const [playTurnStatusLines, setPlayTurnStatusLines] = useState([]);
     const [chronoState, setChronoState] = useState(null);
-    const [sessionPrefs, setSessionPrefs] = useState({ chapter_turns: 20, chapter_names: {} });
+    const [sessionPrefs, setSessionPrefs] = useState({
+        chapters_enabled: false,
+        chapter_turns: 20,
+        chapter_names: {},
+    });
     const [globalInventory, setGlobalInventory] = useState([]);
 
     const [sessionId, setSessionId] = useState(null);
@@ -322,6 +326,10 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             applySmartMusic(data);
         };
 
+        // Shared across the stream attempt and its non-streaming retry: a stream that
+        // dies after the server persisted the turn must not apply that turn twice.
+        const requestId = (crypto.randomUUID?.() ?? `turn-${Date.now()}-${Math.random()}`);
+
         const runTurnRequest = async (useStream) => {
             const res = await fetch(`${API_BASE}/api/turn`, {
                 method: 'POST',
@@ -330,12 +338,15 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                     user_input: cur,
                     stream: !!useStream,
                     continuation: isContinuation,
+                    request_id: requestId,
                 }),
                 signal: AbortSignal.timeout(180000),
             });
             if (!res.ok) {
                 const errBody = await res.json().catch(() => ({}));
-                throw new Error(errBody.detail || errBody.error || `HTTP ${res.status}`);
+                const failure = new Error(errBody.detail || errBody.error || `HTTP ${res.status}`);
+                failure.busy = res.status === 409;
+                throw failure;
             }
             if (!useStream || !res.body?.getReader) {
                 applyCompletedTurn(await res.json());
@@ -419,17 +430,20 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             if (wantStream) {
                 try {
                     await runTurnRequest(true);
-                } catch (_streamErr) {
+                } catch (streamErr) {
+                    if (streamErr?.busy) throw streamErr;
                     await runTurnRequest(false);
                 }
             } else {
                 await runTurnRequest(false);
             }
-        } catch (_err) {
+        } catch (err) {
             setTurns((prev) => {
                 const errTurn = {
                     isError: true,
-                    text: "Couldn't reach the API. Is npm start running?",
+                    text: err?.busy
+                        ? 'That turn is still resolving. Wait for it to finish before sending another.'
+                        : "Couldn't reach the API. Is npm start running?",
                     user_input: isContinuation ? '' : cur,
                     continuation: isContinuation,
                 };
@@ -590,6 +604,9 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                     ...(overrides.standalone ? { standalone: true } : {}),
                     ...(overrides.start_chapter_name
                         ? { start_chapter_name: String(overrides.start_chapter_name).trim() }
+                        : {}),
+                    ...(overrides.chapters_enabled != null
+                        ? { chapters_enabled: Boolean(overrides.chapters_enabled) }
                         : {}),
                     ...(overrides.chapter_names && typeof overrides.chapter_names === 'object'
                         ? { chapter_names: overrides.chapter_names }

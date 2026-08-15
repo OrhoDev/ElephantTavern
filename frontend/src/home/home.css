@@ -454,11 +454,11 @@
   }
 
   .et-home-shelf__title {
-      font-size: 9px;
-      font-weight: 600;
+      font-size: 1.05rem;
+      font-weight: 700;
       text-transform: none;
-      letter-spacing: 0.8px;
-      color: var(--text-muted);
+      letter-spacing: 0.01em;
+      color: var(--text-primary);
       margin-bottom: 0;
   }
 
@@ -1074,57 +1074,45 @@
   }
 
   .et-home-deploy-subhead {
-      margin: 0 0 0.35rem;
-      font-size: 0.78rem;
-      font-weight: 600;
+      display: block;
+      margin: 0 0 0.45rem;
+      font-size: 0.95rem;
+      font-weight: 700;
       letter-spacing: 0.01em;
       text-transform: none;
-      color: var(--text-muted);
+      color: var(--text-primary);
+  }
+
+  .et-home-deploy-subhead:not(:first-child) {
+      margin-top: 1.1rem;
   }
 
   .et-home-deploy-subhead--npcs {
       margin-top: 1.1rem;
-      padding-top: 0.85rem;
-      border-top: 1px solid var(--border);
+  }
+
+  .et-home-deploy-check {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      margin: 0.85rem 0 0.35rem;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      cursor: pointer;
+      user-select: none;
+  }
+
+  .et-home-deploy-check input {
+      margin: 0;
   }
 
   .et-home-deploy-list-scroll--pc {
       margin-bottom: 0.25rem;
   }
 
-  .et-home-deploy-section__label {
-      font-size: 0.65rem;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      text-transform: capitalize;
-      color: rgba(255, 255, 255, 0.45) /* TODO: token */;
-      margin: 0 0 0.5rem;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 0.35rem 0.75rem;
-  }
-
-  .et-home-deploy-section__aside {
-      font-size: 0.6rem;
-      font-weight: 600;
-      letter-spacing: 0.02em;
-      text-transform: none;
-      color: rgba(255, 255, 255, 0.38) /* TODO: token */;
-  }
-
   .et-home-deploy-character-dm-explainer {
       margin-top: -0.2rem;
-  }
-
-  .et-home-deploy-scene-label {
-      display: block;
-      font-size: 0.78rem;
-      font-weight: 600;
-      color: var(--text-secondary);
-      margin-bottom: 0.35rem;
-      text-transform: none;
   }
 
   .et-home-deploy-optional {
@@ -1141,10 +1129,6 @@
       resize: vertical;
       min-height: 5.5rem;
       display: block;
-  }
-
-  .et-home-deploy-subhead--scenario {
-      margin-top: 1rem;
   }
 
   .et-home-deploy-review {

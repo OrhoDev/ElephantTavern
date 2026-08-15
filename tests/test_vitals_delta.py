@@ -64,9 +64,11 @@ def test_apply_vitals_delta_fatal_defeated():
 
 
 def test_apply_vitals_delta_condition_add_remove():
+    """A catalog status lands as a real effect, not just a condition label."""
     ch = _char()
     ch["state"]["conditions"] = ["Stunned"]
-    apply_vitals_delta(
+    ch["state"]["status_effects"] = {"Stunned": 1}
+    changed, kinds = apply_vitals_delta(
         ch,
         {
             "entity": "Maki",
@@ -77,8 +79,30 @@ def test_apply_vitals_delta_condition_add_remove():
         },
         {},
     )
-    assert "bleeding" in ch["state"]["conditions"]
-    assert "Stunned" not in ch["state"]["conditions"]
+    conditions = [str(c).lower() for c in ch["state"]["conditions"]]
+    statuses = {str(k).lower() for k in ch["state"]["status_effects"]}
+    assert changed and "condition" in kinds
+    assert "bleeding" in conditions
+    assert "bleeding" in statuses
+    assert "stunned" not in conditions
+    assert "stunned" not in statuses
+
+
+def test_unauthored_condition_is_dropped():
+    """An invented affliction must not become a label with no mechanics."""
+    ch = _char()
+    delta = {
+        "entity": "Maki",
+        "impact_severity": "none",
+        "ce_delta": 0,
+        "condition_applied": "hexed by the moon",
+    }
+    changed, kinds = apply_vitals_delta(ch, delta, {})
+
+    assert not changed
+    assert "condition" not in kinds
+    assert ch["state"]["conditions"] == []
+    assert delta["unapplied_kinds"] == ["condition"]
 
 
 def test_ghost_dedup_when_analyst_applied_hp():

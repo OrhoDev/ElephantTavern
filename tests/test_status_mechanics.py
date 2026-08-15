@@ -1,0 +1,143 @@
+"""Status mechanics — catalog-driven ticks / blockers."""
+
+from __future__ import annotations
+
+from engine.status_mechanics import (
+    apply_status_to_character,
+    normalize_mechanics,
+    resolve_mechanics,
+    status_blocks_techniques,
+    tick_character_statuses,
+)
+
+
+def test_normalize_mechanics_safe_defaults():
+    m = normalize_mechanics(None)
+    assert m["block_techniques"] is False
+    assert m["tick"] is None
+    assert m["auto_expire"] is True
+    assert m["duration_default"] == 3
+
+
+def test_normalize_mechanics_tick_and_until_cleared():
+    m = normalize_mechanics({
+        "block_techniques": True,
+        "tick": {"mode": "lose", "amount": 7, "stat": "energy"},
+        "auto_expire": False,
+        "duration_default": 99,
+    })
+    assert m["block_techniques"] is True
+    assert m["tick"] == {"mode": "lose", "amount": 7, "stat": "energy"}
+    assert m["auto_expire"] is False
+    assert m["duration_default"] is None
+
+
+def test_legacy_blocker_and_dot(monkeypatch):
+    import engine.status_mechanics as sm
+
+    monkeypatch.setattr(sm, "lookup_status_entry", lambda _k: None)
+    assert resolve_mechanics("Stunned")["block_techniques"] is True
+    assert resolve_mechanics("poisoned")["tick"]["amount"] == 10
+    assert status_blocks_techniques({"Stunned": 2}) == "Stunned"
+    assert status_blocks_techniques({"Bleeding": 2}) is None
+
+
+def test_tick_character_applies_dot_and_expires(tmp_path, monkeypatch):
+    import engine.library_ops as ops
+    import engine.status_mechanics as sm
+
+    monkeypatch.setattr(ops, "STATUS_FILE", tmp_path / "status.json")
+    monkeypatch.setattr(ops, "STATUS_MEDIA_DIR", tmp_path / "status")
+    ops.STATUS_FILE.write_text("{}", encoding="utf-8")
+    ops.STATUS_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+
+    created = ops.create_status_effect({
+        "name": "Ash Lung",
+        "description": "Cough",
+        "mechanics": {
+            "block_techniques": False,
+            "tick": {"mode": "lose", "amount": 4, "stat": "hp"},
+            "duration_default": 2,
+            "auto_expire": True,
+        },
+    })
+    assert created["mechanics"]["tick"]["amount"] == 4
+
+    char = {
+        "name": "Mira",
+        "state": {
+            "stats": {"hp": 40, "max_hp": 40, "energy": 10, "max_energy": 10},
+            "status_effects": {},
+            "conditions": [],
+        },
+    }
+    key, turns = apply_status_to_character(char, "Ash Lung")
+    assert key == "Ash Lung"
+    assert turns == 2
+    assert char["state"]["status_effects"]["Ash Lung"] == 2
+
+    tick_character_statuses(char)
+    assert char["state"]["stats"]["hp"] == 36
+    assert char["state"]["status_effects"]["Ash Lung"] == 1
+
+    tick_character_statuses(char)
+    assert char["state"]["stats"]["hp"] == 32
+    assert "Ash Lung" not in char["state"]["status_effects"]
+
+
+def test_catalog_blocker_and_adjust(tmp_path, monkeypatch):
+    import engine.library_ops as ops
+
+    monkeypatch.setattr(ops, "STATUS_FILE", tmp_path / "status.json")
+    monkeypatch.setattr(ops, "STATUS_MEDIA_DIR", tmp_path / "status")
+    ops.STATUS_FILE.write_text("{}", encoding="utf-8")
+    ops.STATUS_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+
+    ops.create_status_effect({
+        "name": "Locked Aura",
+        "mechanics": {
+            "block_techniques": True,
+            "adjust": {"stat": "energy", "delta": -3},
+            "auto_expire": True,
+            "duration_default": 1,
+        },
+    })
+
+    char = {
+        "name": "Ren",
+        "state": {
+            "stats": {"hp": 20, "max_hp": 20, "energy": 10, "max_energy": 10},
+            "status_effects": {},
+            "conditions": [],
+        },
+    }
+    apply_status_to_character(char, "Locked Aura")
+    assert char["state"]["stats"]["energy"] == 7
+    assert status_blocks_techniques(char["state"]["status_effects"]) == "Locked Aura"
+
+    tick_character_statuses(char)
+    assert "Locked Aura" not in char["state"]["status_effects"]
+    assert char["state"]["stats"]["energy"] == 10  # adjust reversed on expiry
+
+
+def test_until_cleared_does_not_expire(tmp_path, monkeypatch):
+    import engine.library_ops as ops
+
+    monkeypatch.setattr(ops, "STATUS_FILE", tmp_path / "status.json")
+    monkeypatch.setattr(ops, "STATUS_MEDIA_DIR", tmp_path / "status")
+    ops.STATUS_FILE.write_text("{}", encoding="utf-8")
+    ops.STATUS_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+
+    ops.create_status_effect({
+        "name": "Cursed Mark",
+        "mechanics": {"auto_expire": False, "block_techniques": False},
+    })
+    char = {
+        "name": "A",
+        "state": {"stats": {"hp": 10, "max_hp": 10}, "status_effects": {}, "conditions": []},
+    }
+    _, turns = apply_status_to_character(char, "Cursed Mark", duration=5)
+    assert turns == -1
+    tick_character_statuses(char)
+    tick_character_statuses(char)
+    assert char["state"]["status_effects"]["Cursed Mark"] == -1

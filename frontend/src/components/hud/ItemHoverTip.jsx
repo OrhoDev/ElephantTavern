@@ -1,15 +1,21 @@
 import { useState, useLayoutEffect, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { inventoryItemHoverContent } from './inventoryUi';
+import { statusEffectHoverContent } from '../../utils/statusUi';
 
 const HOVER_CLOSE_MS = 200;
+
+function hoverContentFor(it) {
+    if (it?.kind === 'status') return statusEffectHoverContent(it);
+    return inventoryItemHoverContent(it);
+}
 
 function ItemHoverBlocks({ items }) {
     const list = Array.isArray(items) ? items.filter(Boolean) : [];
     if (!list.length) return null;
 
     return list.map((it, index) => {
-        const { title, description } = inventoryItemHoverContent(it);
+        const { title, description } = hoverContentFor(it);
         const key = it?.id || `${title}-${index}`;
         return (
             <div key={key} className={index > 0 ? 'gp-item-block' : undefined}>
@@ -32,7 +38,7 @@ export default function ItemHoverTip({ item, items, children, className = '', ar
         ariaLabel ||
         resolvedItems
             .map((it) => {
-                const { title, description } = inventoryItemHoverContent(it);
+                const { title, description } = hoverContentFor(it);
                 return description ? `${title} — ${description}` : title;
             })
             .join('; ');

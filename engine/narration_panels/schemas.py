@@ -52,11 +52,6 @@ def build_narration_schema(active_roster: List[dict]) -> Dict[str, Any]:
     }
 
 
-def build_beats_schema(active_roster: List[dict]) -> Dict[str, Any]:
-    """Deprecated alias — use build_narration_schema."""
-    return build_narration_schema(active_roster)
-
-
 def allowed_speakers(active_roster: List[dict]) -> Set[str]:
     return set(_roster_names(active_roster)) | {"Narrator"}
 

@@ -144,7 +144,7 @@ export default function ArchitectPendingPanel({
         <section className="et-studio-section et-studio-architect-pending">
             <div className="et-studio-architect-pending__header">
                 <div>
-                    <h3 className="et-studio-h3 et-studio-architect-pending__title">Architect suggestions</h3>
+                    <h3 className="et-studio-h3 et-studio-architect-pending__title">Generated suggestions</h3>
                     {pendingCount > 0 ? (
                         <p className="et-studio-muted et-studio-architect-pending__subtitle">
                             {pendingCount}

@@ -6,7 +6,7 @@ import { SPRING_SNAPPY } from '../../springs';
 
 const ITEMS = [
     { creationType: 'character', label: 'Character' },
-    { creationType: 'persona', label: 'New persona' },
+    { creationType: 'persona', label: 'Persona' },
     { creationType: 'world', label: 'World' },
     { creationType: 'technique', label: 'Technique' },
     { creationType: 'track', label: 'Track' },

@@ -58,11 +58,44 @@ def test_cannot_link_persona_via_link_api(isolated_persona):
         library_manager.link_character_to_world("camp", "player_one")
 
 
-def test_only_one_persona_per_world(isolated_persona):
+def test_a_world_holds_several_personas(isolated_persona):
+    """Separate chats in one world can each play a different persona."""
     cs.save_library_character("player_two", {"type": "persona", "name": "Alt", "personality": "Quiet."})
     library_manager.provision_persona_world_instance("camp", "player_one")
-    with pytest.raises(ValueError, match="already has a player persona"):
-        library_manager.provision_persona_world_instance("camp", "player_two")
+    library_manager.provision_persona_world_instance("camp", "player_two")
+
+    from engine.player_instance import list_persona_instances_for_world
+
+    assert [row["char_id"] for row in list_persona_instances_for_world("camp")] == [
+        "player_two",
+        "player_one",
+    ]
+    for pid in ("player_one", "player_two"):
+        assert (isolated_persona / "worlds" / "camp" / "characters" / f"{pid}.json").is_file()
+
+
+def test_each_persona_keeps_its_own_world_mechanics(isolated_persona):
+    """Instances must not share a patch — one persona's stats can't leak to another."""
+    cs.save_library_character("player_two", {"type": "persona", "name": "Alt", "personality": "Quiet."})
+    library_manager.provision_persona_world_instance("camp", "player_one")
+    library_manager.provision_persona_world_instance("camp", "player_two")
+
+    library_manager.save_studio_character(
+        "camp",
+        "player_one",
+        {
+            "type": "persona",
+            "name": "You",
+            "personality": "Curious.",
+            "state": {"stats": {"hp": 42, "max_hp": 100, "energy": 100, "max_energy": 100}},
+        },
+    )
+
+    one = library_manager.load_character("camp", "player_one")
+    two = library_manager.load_character("camp", "player_two")
+    assert one["state"]["stats"]["hp"] == 42
+    assert two["state"]["stats"]["hp"] == 100
+    assert two["name"] == "Alt"
 
 
 def test_unlink_persona_instance_removes_world_entry(isolated_persona):

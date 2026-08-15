@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
@@ -17,6 +18,8 @@ class LibraryTechniqueBody(BaseModel):
     cost: str = ""
     requirements: str = ""
     tags: List[str] = []
+    icon_name: str = ""
+    mechanics: Optional[dict] = None
 
 class LibraryTechniquePatchBody(BaseModel):
     name: Optional[str] = None
@@ -24,6 +27,8 @@ class LibraryTechniquePatchBody(BaseModel):
     cost: Optional[str] = None
     requirements: Optional[str] = None
     tags: Optional[List[str]] = None
+    icon_name: Optional[str] = None
+    mechanics: Optional[dict] = None
 
 class LibraryLinkBody(BaseModel):
     world_id: Optional[str] = None
@@ -63,7 +68,8 @@ def library_update_technique(technique_id: str, body: LibraryTechniquePatchBody)
 
     prev = get_technique(technique_id) or {}
     try:
-        out = update_technique(technique_id, body.model_dump(exclude_none=True))
+        # exclude_unset so explicit mechanics: null can clear authored combat numbers
+        out = update_technique(technique_id, body.model_dump(exclude_unset=True))
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
     used = list(set((prev.get("used_by") or []) + (out.get("used_by") or [])))
@@ -82,6 +88,52 @@ def library_delete_technique(technique_id: str, force: bool = False):
         raise HTTPException(status_code=404, detail=str(e))
     mark_library_dirty_for_used_by(GAME_SESSION, prev.get("used_by") or [])
     return out
+
+
+@router.post("/library/techniques/{technique_id}/icon")
+async def library_post_technique_icon(
+    technique_id: str,
+    file: UploadFile = File(...),
+):
+    from engine.library_ops import save_technique_icon
+
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Empty file")
+    try:
+        url = save_technique_icon(technique_id, data, file.filename or "")
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    ts = int(time.time_ns())
+    return {"status": "uploaded", "image": f"{url}?t={ts}"}
+
+
+@router.get("/library/techniques/{technique_id}/icon")
+def library_get_technique_icon(technique_id: str):
+    from engine.library_ops import find_technique_icon_path
+
+    p = find_technique_icon_path(technique_id)
+    if not p:
+        raise HTTPException(status_code=404, detail="Icon not found")
+    ext = p.suffix.lower()
+    media = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+    }.get(ext, "application/octet-stream")
+    return FileResponse(
+        str(p),
+        media_type=media,
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
 
 @router.post("/library/techniques/{technique_id}/link")
 def library_link_technique(technique_id: str, body: LibraryLinkBody):
@@ -140,6 +192,7 @@ class LibraryItemBody(BaseModel):
     attributes: Dict[str, Any] = {}
     stackable: bool = True
     default_qty: int = 1
+    icon_name: str = ""
 
 class LibraryItemPatchBody(BaseModel):
     name: Optional[str] = None
@@ -151,6 +204,7 @@ class LibraryItemPatchBody(BaseModel):
     attributes: Optional[Dict[str, Any]] = None
     stackable: Optional[bool] = None
     default_qty: Optional[int] = None
+    icon_name: Optional[str] = None
 
 @router.get("/library/items")
 def library_list_items():
@@ -285,6 +339,105 @@ def library_get_item_icon(item_id: str):
             "Expires": "0",
         },
     )
+
+
+@router.post("/library/status/{status_id}/icon")
+async def library_post_status_icon(
+    status_id: str,
+    file: UploadFile = File(...),
+):
+    from engine.library_ops import save_status_icon
+
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Empty file")
+    try:
+        url = save_status_icon(status_id, data, file.filename or "")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    ts = int(time.time_ns())
+    return {"status": "uploaded", "image": f"{url}?t={ts}"}
+
+
+@router.get("/library/status/{status_id}/icon")
+def library_get_status_icon(status_id: str):
+    from engine.library_ops import find_status_icon_path
+
+    p = find_status_icon_path(status_id)
+    if not p:
+        raise HTTPException(status_code=404, detail="Icon not found")
+    ext = p.suffix.lower()
+    media = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+    }.get(ext, "application/octet-stream")
+    return FileResponse(
+        str(p),
+        media_type=media,
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
+
+
+class LibraryStatusBody(BaseModel):
+    id: Optional[str] = None
+    name: str
+    description: str = ""
+    tags: List[str] = []
+    icon_name: str = ""
+    mechanics: Optional[dict] = None
+
+
+class LibraryStatusPatchBody(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    tags: Optional[List[str]] = None
+    icon_name: Optional[str] = None
+    mechanics: Optional[dict] = None
+
+
+@router.get("/library/status")
+def library_list_status():
+    from engine.library_ops import list_status_effects
+
+    return list_status_effects()
+
+
+@router.post("/library/status")
+def library_create_status(body: LibraryStatusBody):
+    from engine.library_ops import create_status_effect
+
+    try:
+        return create_status_effect(body.model_dump())
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.patch("/library/status/{status_id}")
+def library_update_status(status_id: str, body: LibraryStatusPatchBody):
+    from engine.library_ops import update_status_effect
+
+    try:
+        return update_status_effect(status_id, body.model_dump(exclude_none=True))
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+@router.delete("/library/status/{status_id}")
+def library_delete_status(status_id: str):
+    from engine.library_ops import delete_status_effect
+
+    try:
+        return delete_status_effect(status_id)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
 
 @router.get("/library/tracks")
 def library_list_tracks():

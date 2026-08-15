@@ -34,16 +34,6 @@ class DialogueFilledEvent:
 StreamEvent = Union[NarrationTextEvent, MarkerEvent, DialogueFilledEvent]
 
 
-@dataclass
-class BeatEvent:
-    """Legacy alias kept for imports during migration."""
-
-    beat: dict
-    index: int
-    valid: bool
-    error: str | None = None
-
-
 class DialogueItemStreamParser:
     """Bracket-depth scanner for flat objects inside the dialogue array."""
 
@@ -265,17 +255,3 @@ class NarrationDialogueStreamParser:
         if isinstance(doc, dict) and "narration" in doc:
             return doc
         return None
-
-
-class BeatStreamParser(NarrationDialogueStreamParser):
-    """Backward-compat name."""
-
-    @property
-    def beat_count(self) -> int:
-        return self.dialogue_count
-
-    def reconcile_finalize(self) -> List[dict]:
-        doc = self.finalize_document()
-        if doc and isinstance(doc.get("dialogue"), list):
-            return doc["dialogue"]
-        return []

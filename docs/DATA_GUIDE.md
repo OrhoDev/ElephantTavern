@@ -1,4 +1,4 @@
-﻿# ElephantTavern - Data Authoring Guide
+# ElephantTavern - Data Authoring Guide
 
 How to write **good** characters, worlds, techniques, and items - in **Studio** or **JSON**. This complements [USER_GUIDE.md](./USER_GUIDE.md) (how to use the app). For a **step-by-step first world**, start with [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md). For a **copy-paste ideal bundle** (`config.json`, `world.json`, cast stubs), see [WORLD_BUNDLE_REFERENCE.md](./WORLD_BUNDLE_REFERENCE.md). For a **fully populated exemplar** with every optional layer filled and NCE tuning explained, see [PERFECT_WORLD_GUIDE.md](./PERFECT_WORLD_GUIDE.md).
 
@@ -109,7 +109,7 @@ worlds/
 **World editor:**
 
 - **Link library character…** — NPC cast stubs (personas cannot be linked here).
-- **Your persona in this world** — one player slot; provision + edit via CharacterEditor pencil icon.
+- **Your personas in this world** — provision any number; edit each via CharacterEditor pencil icon.
 - No **Player template** section (removed); set persona mechanics in CharacterEditor.
 
 **APIs:** `POST /api/studio/character/save`, `/link`, `/unlink`, `/delete`, `/promote`; `POST /api/studio/persona/provision`; `GET /api/studio/world/{id}/persona-instances`; GET `/api/studio/character` and `/api/studio/characters`.
@@ -403,7 +403,7 @@ When a persona enters a campaign world, the engine provisions `worlds/<world>/ch
 
 - **Mind** (personality, speech, appearance) always loads from `library/characters/<persona_id>.json`.
 - **Mechanics** live in the world patch only (`base_techniques`, `inventory`, `world_fields`, `goals`, `state.stats`, etc.). On first provision, vitals default from `system_math`; techniques/goals start empty until you edit them.
-- **One persona per world** — a campaign has a single player slot. Add via Studio → World → **Your persona in this world**; remove before swapping to another library persona.
+- **Any number of personas per world** — a persona is just a character you play, so a world can hold several and different chats in that world can each pick a different one. Add via Studio → World → **Your personas in this world**.
 - **Studio save (split-save):** editing a persona in **world context** writes mind → library, mechanics → world patch. **Global Template** context edits the library card only (mechanics stripped on save).
 - Edit mechanics in **CharacterEditor** (pencil on the persona row) with **Editing context** set to that world, or Home → **Set up character** before deploy.
 - At play init, **persona play:** `user_character` and `persona_id` both set to the library persona id — mind from library, mechanics from the world patch. **World character play:** `user_character` is a cast id; no `persona_id` — you play that NPC as-is (stats, techniques, inventory). Personas and cast PCs are separate; there is no mind/body overlay.
@@ -436,7 +436,7 @@ When a persona enters a campaign world, the engine provisions `worlds/<world>/ch
 **Optional but powerful:**
 
 - `forbidden_words` - Clichés to ban (see JJK example: “the air shimmers”).
-- `character_schema` - Per-character **setting identity** when `lore: true` (e.g. `curse_grade`, `clan`, `rank`) - not combat mechanics. Define in Studio → World → enable **Lore layer** → **Character schema** → **Save schema**; fill per card under **World fields**. Values inject into `<active_entities>` narrator profiles as `**Curse Grade:** …` while Lore is on.
+- `character_schema` - Per-character **setting identity** (e.g. `curse_grade`, `clan`, `rank`) - not combat mechanics. Define in Studio → World → **Character schema**; fill per card under **World fields**. Values inject into `<active_entities>` narrator profiles as `**Curse Grade:** …`. Empty schema is valid.
 - `rag` / `nce` - Retrieval tuning. **Defaults are relaxed for normal play**; use `system_runtime.token_economy: "moderate"` or `"aggressive"` only for free-tier API limits.
 - `rag.embedding_provider` - `auto` (default: OpenAI key → Gemini key → Ollama), or `ollama` / `openai` / `gemini`.
 - `rag.embedding_model` - e.g. `nomic-embed-text`, `text-embedding-3-small`, `text-embedding-004`.
@@ -804,7 +804,7 @@ Explicit **Deployment / Setup toggles** (`systems.inventory`, `systems.technique
 - [ ] Provisioned in target world (**Your persona in this world**)
 - [ ] Mechanics set in CharacterEditor (world context): vitals, techniques, inventory, goals
 - [ ] Technique/item IDs exist in library and world link lists
-- [ ] Only one persona in that world (remove old slot before swapping)
+- [ ] Each persona you intend to play in that world is provisioned (a world may hold several)
 
 ### Before publishing a character
 

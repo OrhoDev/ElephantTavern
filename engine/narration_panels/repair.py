@@ -102,93 +102,6 @@ def _beats_to_narration_document(beats: List[dict]) -> Dict[str, Any]:
     return {"narration": "".join(narration_parts).strip(), "dialogue": dialogue}
 
 
-def parse_beats_with_repair(
-    raw: str,
-    *,
-    active_roster: Optional[list] = None,
-) -> Optional[List[dict]]:
-    """Legacy API — returns beats list from old or converted documents."""
-    doc = parse_narration_with_repair(raw, active_roster=active_roster)
-    if doc is None:
-        text = str(raw or "").strip()
-        try:
-            parsed = json.loads(text)
-            beats, err = validate_beats_document(parsed, active_roster=active_roster)
-            if not err:
-                return beats
-        except json.JSONDecodeError:
-            pass
-        return _parse_pseudo_beats_document(text, active_roster=active_roster)
-
-    from engine.narration_panels.splice import splice_narration_and_dialogue
-
-    return splice_narration_and_dialogue(doc["narration"], doc["dialogue"])
-
-
-def _parse_pseudo_beat_block(block: str, *, roster_names: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
-    beat: Dict[str, Any] = {}
-    type_m = re.search(
-        r"type\.?\s*:\s*(narration|action|dialogue|thought)\.?",
-        block,
-        re.IGNORECASE,
-    )
-    if not type_m:
-        return None
-    beat_type = type_m.group(1).lower()
-    beat["type"] = beat_type
-
-    speaker_m = re.search(r"speaker\.?\s*:\s*(.+?)(?:\s*,\s*text\.|\s*$)", block, re.IGNORECASE | re.DOTALL)
-    if speaker_m:
-        speaker = speaker_m.group(1).strip().strip('"').strip("'").rstrip(".").strip()
-        if speaker:
-            beat["speaker"] = speaker
-
-    text_m = re.search(r"text\.?\s*:\s*(.+)", block, re.IGNORECASE | re.DOTALL)
-    if not text_m:
-        return None
-    text_val = text_m.group(1).strip()
-    text_val = re.sub(r"\s*,\s*$", "", text_val).strip()
-    if not text_val:
-        return None
-    beat["text"] = text_val
-
-    if beat_type != "narration" and not beat.get("speaker") and roster_names:
-        for name in sorted(roster_names, key=len, reverse=True):
-            if text_val.lower().startswith(name.lower()):
-                beat["speaker"] = name
-                break
-
-    return beat
-
-
-def _parse_pseudo_beats_document(text: str, *, active_roster: Optional[list] = None) -> Optional[List[dict]]:
-    roster_names = []
-    for row in active_roster or []:
-        if isinstance(row, dict):
-            nm = str(row.get("name") or "").strip()
-            if nm:
-                roster_names.append(nm)
-
-    blocks = _BEAT_BLOCK_RE.findall(text)
-    if not blocks:
-        return None
-
-    beats: List[dict] = []
-    for block in blocks:
-        if "type" not in block.lower():
-            continue
-        beat = _parse_pseudo_beat_block(block, roster_names=roster_names)
-        if beat:
-            beats.append(beat)
-
-    if not beats:
-        return None
-    validated, err = validate_beats_document({"beats": beats}, active_roster=active_roster)
-    if err:
-        return None
-    return validated
-
-
 def extract_narration_text_fallback(raw: str) -> str:
     """Last-resort display text from malformed structured output."""
     doc = parse_narration_with_repair(raw)
@@ -209,8 +122,3 @@ def extract_narration_text_fallback(raw: str) -> str:
     if narr_m:
         return narr_m.group(1).replace("\\n", "\n").replace('\\"', '"')
     return "\n\n".join(texts)
-
-
-# Legacy alias
-extract_beats_text_fallback = extract_narration_text_fallback
-repair_beats_json_text = repair_narration_json_text

@@ -14,7 +14,7 @@ a real tokenizer is a one-line change inside `_estimate`.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, asdict
-from typing import Any, Dict, Iterable
+from typing import Any, Dict, Iterable, Tuple
 
 # ---------------------------------------------------------------------------
 # Accurate token estimation - tiktoken when available, char-count fallback.
@@ -53,6 +53,96 @@ def chars_to_tokens(chars: int | None) -> int | None:
     if chars is None:
         return None
     return max(1, int(chars) // 4)
+
+
+_HARD_CAP_MARKER = "\n[... lower-priority context omitted by hard prompt cap ...]\n"
+
+
+def hard_cap_prompt(
+    prompt: str,
+    max_chars: int,
+    *,
+    critical_tail_marker: str = "<turn_frame>",
+    prefix_share: float = 0.35,
+) -> Tuple[str, Dict[str, Any]]:
+    """
+    Enforce an exact character ceiling on the final assembled narrator prompt.
+
+    The waterfall allocator only controls selected retrieval lanes; character profiles,
+    deterministic state, relations, history, voice references, and directives are added
+    later. This final guard therefore runs after assembly.
+
+    When truncation is required, retain both ends: the stable manifest/world prefix and
+    the volatile turn frame containing the current action and directives. The middle is
+    lower-priority historical/retrieval context. If the configured cap is too small even
+    for that strategy, the result is still capped rather than being sent oversized.
+    """
+    text = str(prompt or "")
+    try:
+        cap = max(0, int(max_chars))
+    except (TypeError, ValueError):
+        cap = 0
+
+    debug: Dict[str, Any] = {
+        "cap_chars": cap,
+        "original_chars": len(text),
+        "final_chars": len(text),
+        "truncated": False,
+        "strategy": "none",
+        "reason": "within_cap",
+        "omitted_chars": 0,
+    }
+    if cap <= 0 or len(text) <= cap:
+        return text, debug
+
+    marker = _HARD_CAP_MARKER
+    if cap <= len(marker):
+        capped = text[-cap:] if cap else ""
+        debug.update(
+            final_chars=len(capped),
+            truncated=True,
+            strategy="critical_tail_only",
+            reason="assembled_prompt_exceeded_cap",
+            omitted_chars=len(text) - len(capped),
+        )
+        return capped, debug
+
+    tail_at = text.find(critical_tail_marker)
+    if tail_at < 0:
+        # Unknown prompt format: preserve both the contract prefix and newest context.
+        tail_at = len(text)
+    prefix = text[:tail_at]
+    critical_tail = text[tail_at:]
+    available = cap - len(marker)
+
+    if len(critical_tail) >= available:
+        # Keep the beginning of the turn frame (which contains user_action) and its final
+        # instruction. This pathological branch is only reachable with a cap smaller than
+        # the engine's mandatory turn contract.
+        left = max(1, available * 3 // 4)
+        right = max(0, available - left)
+        capped = critical_tail[:left] + marker + (critical_tail[-right:] if right else "")
+        capped = capped[:cap]
+        strategy = "turn_frame_split"
+    else:
+        prefix_budget = available - len(critical_tail)
+        first = min(len(prefix), max(0, int(prefix_budget * prefix_share)))
+        last = max(0, prefix_budget - first)
+        prefix_kept = prefix[:first]
+        if last:
+            prefix_kept += prefix[-last:]
+        capped = prefix_kept + marker + critical_tail
+        capped = capped[:cap]
+        strategy = "prefix_and_turn_frame"
+
+    debug.update(
+        final_chars=len(capped),
+        truncated=True,
+        strategy=strategy,
+        reason="assembled_prompt_exceeded_cap",
+        omitted_chars=len(text) - len(capped),
+    )
+    return capped, debug
 
 
 @dataclass

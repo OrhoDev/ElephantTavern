@@ -39,15 +39,27 @@ def _tc(
     return tc
 
 
-def test_social_turn_skips_referee_and_intent():
+def test_social_turn_skips_referee_when_no_rule_is_triggered():
     tc = _tc("Hey Kim, want to go to Costco?")
     assert tc.diagnostics["dpr"]["mode"] == "social"
-    skip_ref, ref_reason = _should_skip_referee(tc, "No flying.")
+    skip_ref, ref_reason = _should_skip_referee(tc, "")
     skip_intent, intent_reason = _should_skip_intent(tc)
     assert skip_ref is True
     assert ref_reason == "dpr_social_mode"
     assert skip_intent is True
     assert intent_reason == "dpr_social_mode"
+
+
+def test_social_turn_still_runs_referee_for_a_triggered_rule():
+    """
+    Social mode is a cost gate, not a rules exemption. The relevance gate upstream has
+    already decided this action touches a hard rule, so the referee must run.
+    """
+    tc = _tc("Hey Kim, want to go to Costco?")
+    assert tc.diagnostics["dpr"]["mode"] == "social"
+    skip_ref, ref_reason = _should_skip_referee(tc, "No flying.")
+    assert skip_ref is False
+    assert ref_reason == "hard_rule_triggered"
 
 
 def test_talking_about_fighting_stays_social_without_combat_active():
@@ -56,6 +68,25 @@ def test_talking_about_fighting_stays_social_without_combat_active():
     skip_intent, reason = _should_skip_intent(tc)
     assert skip_intent is True
     assert reason == "dpr_social_mode"
+
+
+def test_kinetic_input_forces_combat_before_analyst_flags_it():
+    tc = _tc("I drive my elbow into his ribs.")
+    assert tc.diagnostics["dpr"]["mode"] == "combat"
+    assert tc.diagnostics["dpr"]["kinetic_input"] is True
+    skip_ref, reason = _should_skip_referee(tc, "Characters cannot fly.")
+    assert skip_ref is False
+    assert reason != "dpr_social_mode"
+
+
+def test_threat_in_dialogue_stays_social():
+    tc = _tc('"I will punch you," I say, not moving.')
+    assert tc.diagnostics["dpr"]["mode"] == "social"
+
+
+def test_plain_attack_is_kinetic():
+    tc = _tc("*I punch the guard in the throat.*")
+    assert tc.diagnostics["dpr"]["mode"] == "combat"
 
 
 def test_combat_active_enables_combat_gear():
@@ -94,11 +125,11 @@ def test_combat_referee_runs_when_hard_rules_present():
     tc = _tc("Kim attacks.", combat_active=True)
     skip_ref, reason = _should_skip_referee(tc, "Characters cannot fly.")
     assert skip_ref is False
-    assert reason == "rules_present"
+    assert reason == "hard_rule_triggered"
 
 
-def test_analyst_never_skipped_by_dpr_heuristics():
-    """DPR gates referee/intent only - the analyst is never skipped by mode."""
+def test_analyst_not_skipped_by_dpr_mode_without_opt_in():
+    """DPR mode alone never skips the analyst."""
     skip, reason = _should_skip_analyst({"npc_intent": False, "rules_validation": False})
     assert skip is False
     assert reason == "analyst_enabled"

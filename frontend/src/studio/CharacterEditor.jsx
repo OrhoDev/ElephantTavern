@@ -123,7 +123,7 @@ export default function CharacterEditor({
 
     const isPersona = String(char.type || '').toLowerCase() === 'persona';
     const isGlobalContext = editingContext === 'standalone';
-    const [liveConfig, setLiveConfig] = useState({ lore: false, character_schema: [] });
+    const [liveConfig, setLiveConfig] = useState({ character_schema: [] });
 
     useEffect(() => {
         let cancelled = false;
@@ -133,12 +133,11 @@ export default function CharacterEditor({
                 const cfg = r.ok ? await r.json() : {};
                 if (!cancelled) {
                     setLiveConfig({
-                        lore: cfg.lore === true,
                         character_schema: Array.isArray(cfg.character_schema) ? cfg.character_schema : [],
                     });
                 }
             } catch {
-                if (!cancelled) setLiveConfig({ lore: false, character_schema: [] });
+                if (!cancelled) setLiveConfig({ character_schema: [] });
             }
         })();
         return () => {
@@ -147,9 +146,8 @@ export default function CharacterEditor({
     }, [base, editingContext]);
 
     const schemaDefs = useMemo(() => {
-        const loreOn = liveConfig.lore === true;
         const rows = liveConfig.character_schema || [];
-        return loreOn && rows.length ? rows : [];
+        return rows.length ? rows : [];
     }, [liveConfig]);
 
     const loadForContext = useCallback(async (ctx) => {
@@ -334,12 +332,12 @@ export default function CharacterEditor({
             });
             if (!res.ok) {
                 const t = await res.text();
-                setArchitectErr(t || 'Architect failed');
+                setArchitectErr(t || 'Generation failed');
                 return;
             }
             const data = await res.json();
             mergeArchitect(data);
-            setArchitectBanner('Architect complete. Review the fields on the right, then save.');
+            setArchitectBanner('Generation complete. Review the fields on the right, then save.');
             setTimeout(() => setArchitectBanner(''), 5000);
         } catch (e) {
             setArchitectErr(String(e));
@@ -742,7 +740,8 @@ export default function CharacterEditor({
                     </div>
                 ) : null}
                 <NarrativeSeed
-                    label="Narrative seed"
+                    generateWhat="character"
+                    defaultOpen
                     value={seed}
                     onChange={setSeed}
                     onRunArchitect={runArchitect}
@@ -1126,12 +1125,9 @@ export default function CharacterEditor({
                 </div>
                         {isPersona && editingContext === 'standalone' ? (
                             <label
-                                className="et-studio-field et-studio-field--checkbox"
+                                className="et-studio-check-inline"
                                 title="Used when starting a world without picking a persona. Only one default at a time."
                             >
-                                <span className="et-studio-field__l">
-                                    Default persona for quick play
-                                </span>
                                 <input
                                     type="checkbox"
                                     checked={char.default_persona === true}
@@ -1140,6 +1136,7 @@ export default function CharacterEditor({
                                         default_persona: e.target.checked,
                                     }))}
                                 />
+                                <span>Default persona for quick play</span>
                             </label>
                         ) : null}
                 </StudioPanelGroup>

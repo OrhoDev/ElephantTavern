@@ -224,7 +224,7 @@ World-only override (delta), not a full re-author:
 }
 ```
 
-Mind stays in `library/characters/jack_doyle.json`; mechanics live in `_patch` only. **One persona per world.**
+Mind stays in `library/characters/jack_doyle.json`; mechanics live in `_patch` only. **A world may hold any number of personas**, one file each.
 
 ---
 

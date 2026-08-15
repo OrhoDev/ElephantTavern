@@ -110,17 +110,31 @@ def _extract_section_after(text, header):
 def is_combat_move(user_input, context):
     state = context["state_manager"]
     clean_input = re.sub(r'[*.,!?]', '', user_input.lower()).strip()
+    catalog = getattr(state, "techniques_catalog", None) or {}
+
+    # id -> searchable labels (id + display name)
+    labels = []
+    tech_keys = list(getattr(state, "techniques", {}) or {})
+    for tid in tech_keys:
+        labels.append((tid, tid))
+        entry = catalog.get(tid) if isinstance(catalog, dict) else None
+        if isinstance(entry, dict):
+            disp = str(entry.get("name") or "").strip()
+            if disp and disp.lower() != str(tid).lower():
+                labels.append((tid, disp))
 
     quoted_match = re.search(r'"([^"]+)"', user_input)
     if quoted_match:
-        extracted_tech = quoted_match.group(1).strip().lower()
-        for tech_name in state.techniques.keys():
-            if tech_name.lower() == extracted_tech:
-                return True, tech_name
+        extracted = quoted_match.group(1).strip().lower()
+        for tid, label in labels:
+            if label.lower() == extracted:
+                return True, tid
 
-    for tech_name in state.techniques.keys():
-        if tech_name.lower() in clean_input:
-            return True, tech_name
+    # Longer labels first so "ember lance" wins over "ember"
+    labels_sorted = sorted(labels, key=lambda pair: len(pair[1]), reverse=True)
+    for tid, label in labels_sorted:
+        if label.lower() and label.lower() in clean_input:
+            return True, tid
 
     return False, None
 
@@ -132,32 +146,9 @@ def is_technique_allowed(tech_name, character):
     all_allowed = base_techniques + unlocked_techniques
     return any(tech.lower() == tech_name.lower() for tech in all_allowed)
 
-def calculate_tech_cost(tech_name, character, config):
-    math_cfg = config.get("system_math", {})
-    tiers = math_cfg.get("ability_tiers",[])
-    
-    cost, cd = 0, 0
-    lower_tech = tech_name.lower()
-  
-    for tier in tiers:
-        triggers = tier.get("triggers",[])
-        if not triggers or "" in triggers: 
-            cost = tier.get("cost", 10)
-            cd = tier.get("cooldown", 0)
-            break
-        if any(t.lower() in lower_tech for t in triggers):
-            cost = tier.get("cost", 10)
-            cd = tier.get("cooldown", 0)
-            break
-            
-    all_techs = character.get("base_techniques",[]) + character.get("state", {}).get("unlocked_techniques",[])
-    overrides = math_cfg.get("trait_overrides", {})
-    multiplier = 1.0
-    for tech in all_techs:
-        if tech in overrides:
-            multiplier *= overrides[tech].get("energy_multiplier", 1.0)
-            
-    return int(cost * multiplier), cd
+def calculate_tech_cost(tech_name, character, config, catalog=None):
+    from engine.technique_mechanics import calculate_technique_cost
+    return calculate_technique_cost(tech_name, character, config, catalog=catalog)
 
 
 def _build_referee_world_context(state, scene, user_input, budget_chars: int = 800) -> str:
@@ -337,6 +328,36 @@ def normalize_sys_command(raw: str) -> str:
     return f"/stat ce {sign}{delta_val} {target}"
 
 
+# Kept in sync with frontend/src/constants/slashCommands.js — only list what
+# handle_command (or the OOC pre-pass) actually implements.
+_HELP_LINES = [
+    "/help - this list",
+    "/spawn \"CharacterName\" - bring a character into the scene",
+    "/encounter [hint] - force the occupancy check for this location (debug)",
+    "/damage amount character - subtract HP",
+    "/heal amount character - restore HP",
+    "/stat ce +5 character - adjust a secondary stat",
+    "/condition \"effect\" duration character - apply a status effect",
+    "/remove character - remove from scene",
+    "/dead character - drop to 0 HP and remove from scene",
+    "/ooc your instruction - narrator directive for this turn only",
+    "/good optional note - save this narration as liked style",
+    "/bad optional note - save this narration as disliked style",
+    "/give \"Character Name\" \"Item name\" - add an item",
+    "/take \"Character Name\" item_id_or_name - remove an item",
+    "/inv [CharacterName] - list inventory",
+    "/ginv - list global inventory",
+    "/gadd \"Item name\" - add a global item",
+    "/guse \"Item name\" - consume a global item",
+    "/time 14:30 - set the world clock",
+    "/day 3 - set the in-world day",
+    "/weekday fri - set the weekday anchor",
+    "/location Market square - set the scene location (alias /scene, /loc)",
+    "/weather light rain - set weather (empty clears)",
+    "/chapter 20 - turns per chapter",
+]
+
+
 def handle_command(cmd_input, context, turn_events=None):
     """Processes commands and optionally appends UI events"""
     state = context["state_manager"]
@@ -344,7 +365,13 @@ def handle_command(cmd_input, context, turn_events=None):
     command = parts[0]
     rest = parts[1].strip() if len(parts) > 1 else ""
 
-    if command in ["/damage", "/heal"]:
+    if command in ("/help", "/commands", "/?"):
+        if turn_events is not None:
+            turn_events.append({
+                "type": "system",
+                "text": "Commands:\n" + "\n".join(_HELP_LINES),
+            })
+    elif command in ["/damage", "/heal"]:
         math_parts = rest.split(" ", 1)
         if len(math_parts) == 2:
             try:
@@ -414,6 +441,30 @@ def handle_command(cmd_input, context, turn_events=None):
                 context["characters"].append(char)
             if turn_events is not None:
                 turn_events.append({"type": "system", "text": f"Summoned {char['name']}."})
+    elif command == "/encounter":
+        from engine.encounter import force_encounter
+
+        outcome = force_encounter(context, rest.strip().strip('"'))
+        if turn_events is not None:
+            if outcome.get("applied"):
+                who = ", ".join(outcome.get("names") or [])
+                turn_events.append({
+                    "type": "system",
+                    "text": f"Encounter: {who} is here.",
+                })
+            elif outcome.get("reason") == "no_authored_occupants":
+                turn_events.append({
+                    "type": "system",
+                    "text": (
+                        f"No authored character is placed at {outcome.get('location')}. "
+                        "Nobody is invented."
+                    ),
+                })
+            else:
+                turn_events.append({
+                    "type": "system",
+                    "text": f"Encounter skipped ({outcome.get('reason')}).",
+                })
     elif command in ["/remove", "/dead"]:
         raw = rest.strip()
         if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
@@ -475,8 +526,16 @@ def handle_command(cmd_input, context, turn_events=None):
             effect_name, duration, target_name = match.group(1), int(match.group(2)), match.group(3)
             target = get_active_character(context, target_name)
             if target:
-                target["state"].setdefault("status_effects", {})[effect_name] = duration
-                if turn_events is not None: turn_events.append({"type": "system", "text": f"{target['name']} afflicted with {effect_name} ({duration}T)"})
+                from engine.status_mechanics import apply_status_to_character
+                stored, turns = apply_status_to_character(
+                    target, effect_name, duration=duration,
+                )
+                turn_label = "until cleared" if turns < 0 else f"{turns}T"
+                if turn_events is not None:
+                    turn_events.append({
+                        "type": "system",
+                        "text": f"{target['name']} afflicted with {stored} ({turn_label})",
+                    })
     elif command == "/good":
         snap = context.get("_feedback_snapshot") or {}
         ui = snap.get("user_input") or ""
@@ -683,6 +742,14 @@ def handle_command(cmd_input, context, turn_events=None):
                 turn_events.append({"type": "system", "text": "Usage: /location Market square"})
         else:
             context["scene"] = label
+            # Keep per-character location.current in step with the scene, or the
+            # analyst's next read still sees everyone at the old place.
+            try:
+                from engine.session_state import seed_session_roster_locations
+
+                seed_session_roster_locations(context)
+            except Exception:
+                pass
             if turn_events is not None:
                 turn_events.append({"type": "system", "text": f"Scene location set to {label}."})
     elif command == "/weekday":

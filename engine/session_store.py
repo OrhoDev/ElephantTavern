@@ -8,13 +8,15 @@ FTS5 indexes user_input + narration for fast history search (not full-text scan 
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 from datetime import datetime
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from engine.paths import data_root
+
+logger = logging.getLogger(__name__)
 
 ROOT = data_root()
 DB_PATH = ROOT / "saves" / "engine.db"
@@ -495,28 +497,6 @@ def list_sessions_meta() -> List[Dict[str, Any]]:
         conn.close()
 
 
-def truncate_session_turns(session_id: str, max_turn: int) -> None:
-    """Remove indexed turn rows and FTS entries after ``max_turn`` (inclusive keep)."""
-    sid = str(session_id or "").strip()
-    if not sid:
-        return
-    max_turn = int(max_turn)
-    conn = _connect()
-    try:
-        _ensure_schema(conn)
-        conn.execute(
-            "DELETE FROM session_turns WHERE session_id = ? AND turn_no > ?",
-            (sid, max_turn),
-        )
-        conn.execute(
-            "DELETE FROM turns_fts WHERE session_id = ? AND turn_no > ?",
-            (sid, max_turn),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-
-
 def replace_session_turn_index(session_id: str, turn_log: List[Dict[str, Any]]) -> None:
     """
     Rebuild session_turns + turns_fts from a truncated turn_log after rewind.
@@ -584,18 +564,21 @@ def delete_session(session_id: str) -> bool:
         sandbox_world_id = ""
         try:
             cur = conn.execute(
-                "SELECT meta_json FROM save_sessions WHERE session_id = ?",
+                "SELECT metadata_json FROM save_sessions WHERE session_id = ?",
                 (sid,),
             )
             row = cur.fetchone()
-            if row and row["meta_json"]:
-                meta = json.loads(row["meta_json"])
+            if row and row["metadata_json"]:
+                meta = json.loads(row["metadata_json"])
                 sandbox_world_id = str(meta.get("sandbox_world_id") or "").strip().lower()
                 if not sandbox_world_id:
                     w = str(meta.get("world") or "").strip().lower()
                     if w.startswith("dm_"):
                         sandbox_world_id = w
-        except Exception:
+        except Exception as ex:
+            # A failure here orphans the dm_* world directory on disk, so it must
+            # stay visible rather than silently degrading to "no sandbox".
+            logger.warning("delete_session: could not resolve sandbox world for %r: %s", sid, ex)
             sandbox_world_id = ""
 
         try:

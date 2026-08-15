@@ -1214,3 +1214,48 @@ Extract item data. Return JSON only:
             out[k] = str(v).strip()
     out["tags"] = _coerce_string_tags(parsed.get("tags"))
     return out
+
+
+def run_status_analyst(description: str, *, api_key_override: Optional[str] = None) -> Dict[str, Any]:
+    """Extract structured status-effect fields from a free-text description."""
+    tier = resolve_studio_tier(api_key_override)
+    empty: Dict[str, Any] = {
+        "name": "",
+        "description": "",
+        "tags": [],
+    }
+    if tier == "C":
+        return empty
+
+    system = """You are a status-effect extraction system for a roleplay engine.
+Return JSON only, no markdown fences, no commentary.
+Keep description short (flavor for hover tips), not a full character bio."""
+
+    user = f'''Given this status effect description:
+"{(description or "")[:6000]}"
+
+Extract status data. Return JSON only:
+{{
+  "name": "...",
+  "description": "Short flavor of how it feels / looks in play",
+  "tags": ["..."]
+}}'''
+
+    raw = _ask_architect(
+        system,
+        user[:4000],
+        max_tokens=400 if tier == "A" else 320,
+        api_key_override=api_key_override,
+    )
+
+    parsed = _parse_json_response(raw)
+    if not parsed:
+        return empty
+
+    out = dict(empty)
+    for k in ("name", "description"):
+        v = parsed.get(k)
+        if v is not None and str(v).strip():
+            out[k] = str(v).strip()
+    out["tags"] = _coerce_string_tags(parsed.get("tags"))
+    return out

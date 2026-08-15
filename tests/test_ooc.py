@@ -40,6 +40,16 @@ def test_inline_slash_ooc():
     assert ooc == "Ignore Ramona this turn"
 
 
+def test_leading_slash_ooc_line_keeps_following_ic():
+    ic, ooc = split_player_ooc(
+        "/ooc keep this short\nI ask Mira about the ledger.\n\"Where is it?\""
+    )
+    assert ooc == "keep this short"
+    assert "I ask Mira about the ledger." in ic
+    assert '"Where is it?"' in ic
+    assert "/ooc" not in ic
+
+
 def test_damage_slash_not_ooc():
     assert not is_ooc_slash_command("/damage 10 Maki")
     ic, ooc = split_player_ooc("/damage 10 Maki")

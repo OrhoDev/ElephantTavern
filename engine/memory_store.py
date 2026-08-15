@@ -8,8 +8,7 @@ import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
-from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import logging
 
 logger = logging.getLogger(__name__)
@@ -286,6 +285,20 @@ def ensure_schema() -> None:
                 WHERE active = TRUE;
         """)
         conn.commit()
+
+        # Compiled trigger vocabulary for the referee relevance gate. Additive columns so
+        # existing engine.db files keep working; a NULL trigger set means "not yet
+        # compiled", which the gate treats as always-relevant.
+        for _col, _ddl in (
+            ("trigger_terms_json", "TEXT"),
+            ("compiled_at", "INTEGER"),
+            ("compile_source", "TEXT"),
+        ):
+            try:
+                conn.execute(f"ALTER TABLE rules ADD COLUMN {_col} {_ddl}")
+                conn.commit()
+            except sqlite3.OperationalError:
+                pass
 
         # sqlite-vec virtual table requires the extension to be loaded.
         if _SQLITE_VEC_AVAILABLE and _sqlite_vec is not None:
@@ -862,7 +875,7 @@ def get_active_rules(scope: str, scope_id: int) -> List[Dict[str, Any]]:
     try:
         rows = conn.execute(
             """
-            SELECT id, scope, scope_id, rule_text
+            SELECT id, scope, scope_id, rule_text, trigger_terms_json, compiled_at, compile_source
             FROM rules
             WHERE scope = ? AND scope_id = ? AND active = TRUE
             ORDER BY id ASC
@@ -870,6 +883,43 @@ def get_active_rules(scope: str, scope_id: int) -> List[Dict[str, Any]]:
             (scope, scope_id),
         ).fetchall()
         return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def set_rule_triggers(rule_id: int, terms: List[str], *, source: str) -> None:
+    """Persist the compiled trigger vocabulary for a rule."""
+    ensure_schema()
+    cleaned = sorted({str(t).strip().lower() for t in (terms or []) if str(t).strip()})
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            """
+            UPDATE rules
+            SET trigger_terms_json = ?, compiled_at = unixepoch(), compile_source = ?
+            WHERE id = ?
+            """,
+            (json.dumps(cleaned), str(source or "")[:40], int(rule_id)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def clear_rule_triggers(rule_id: int) -> None:
+    """Drop a rule's compiled triggers so the gate treats it as always-relevant again."""
+    ensure_schema()
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            """
+            UPDATE rules
+            SET trigger_terms_json = NULL, compiled_at = NULL, compile_source = NULL
+            WHERE id = ?
+            """,
+            (int(rule_id),),
+        )
+        conn.commit()
     finally:
         conn.close()
 
@@ -896,9 +946,13 @@ def update_rule(rule_id: int, rule_text: str) -> None:
     ensure_schema()
     conn = get_db_connection()
     try:
+        # Editing the text invalidates the compiled triggers; leaving stale ones would let
+        # the gate skip the referee for a rule that now says something else.
         conn.execute(
             """
-            UPDATE rules SET rule_text = ?, updated_at = unixepoch()
+            UPDATE rules
+            SET rule_text = ?, updated_at = unixepoch(),
+                trigger_terms_json = NULL, compiled_at = NULL, compile_source = NULL
             WHERE id = ?
             """,
             (rule_text.strip(), rule_id),
@@ -1152,6 +1206,25 @@ def normalize_memory_event_id(session_ref: Any, context: Optional[dict] = None) 
         n = int(raw)
         return n if n > 0 else 1
     return _stable_event_id_from_string(raw)
+
+
+def coerce_scoped_session_id(session_ref: Any) -> Optional[int]:
+    """
+    Normalize a caller-supplied session reference to the integer used by scoped tables.
+
+    Returns None for an absent reference so unscoped writes stay unscoped, instead of
+    collapsing onto session 1 the way normalize_memory_event_id does.
+    """
+    if session_ref is None:
+        return None
+    if isinstance(session_ref, bool):
+        return None
+    if isinstance(session_ref, int):
+        return session_ref if session_ref > 0 else None
+    raw = str(session_ref).strip()
+    if not raw:
+        return None
+    return normalize_memory_event_id(raw)
 
 
 def _memory_tier_for_event(
@@ -1410,16 +1483,20 @@ def bootstrap_world_to_db(world_name: str, world_data: Dict[str, Any], character
     if all_char_attrs:
         bulk_set_attributes(all_char_attrs)
 
-def push_state_to_db(character: Dict[str, Any], session_id: Optional[int] = None, turn_number: Optional[int] = None):
+def push_state_to_db(character: Dict[str, Any], session_id: Any = None, turn_number: Optional[int] = None):
     """
     Push engine-modified state (like DoT damage or cooldowns) to the DB.
     Uses bulk_set_attributes for atomic single-transaction commit.
+
+    Callers pass either the integer scoped id or the raw string memory_session_id, so the
+    reference is normalized here rather than at each call site.
     """
     name = character.get("name")
     eid = get_entity_id_by_name(name)
     if not eid:
         return
 
+    session_id = coerce_scoped_session_id(session_id)
     changes = []
     stats = character.get("state", {}).get("stats", {})
     for sk, sv in stats.items():
@@ -1489,104 +1566,6 @@ def get_active_relations(session_id: Optional[Any] = None, context: Optional[dic
             params = (sid,)
         cur = conn.execute(query, params) if params else conn.execute(query)
         return [dict(r) for r in cur.fetchall()]
-    finally:
-        conn.close()
-
-def rollback_session_memory(session_id: str, max_turn: int, context: Optional[dict] = None) -> None:
-    """
-    Drop episodic events and analyst attribute rows recorded after ``max_turn``.
-    Repairs attribute heads when the current row for a key was deleted.
-    """
-    sid = normalize_memory_event_id(session_id, context)
-    max_turn = int(max_turn)
-    ensure_schema()
-    conn = _connect()
-    try:
-        cur = conn.execute(
-            "SELECT id FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) > ?",
-            (sid, max_turn),
-        )
-        doomed_event_ids = [int(r["id"]) for r in cur.fetchall()]
-        conn.execute(
-            "DELETE FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) > ?",
-            (sid, max_turn),
-        )
-        if doomed_event_ids:
-            placeholders = ",".join("?" * len(doomed_event_ids))
-            conn.execute(f"DELETE FROM events_fts WHERE rowid IN ({placeholders})", doomed_event_ids)
-            try:
-                conn.execute(
-                    f"DELETE FROM event_embeddings WHERE event_id IN ({placeholders})",
-                    doomed_event_ids,
-                )
-            except Exception:
-                pass
-        conn.execute(
-            "DELETE FROM checkpoints WHERE session_id = ? AND turn_number > ?",
-            (sid, max_turn),
-        )
-        cur = conn.execute(
-            """
-            SELECT id, entity_id, key
-            FROM attributes
-            WHERE session_id = ? AND COALESCE(turn_number, 0) > ?
-            """,
-            (sid, max_turn),
-        )
-        doomed = [dict(r) for r in cur.fetchall()]
-        if doomed:
-            doomed_ids = [r["id"] for r in doomed]
-            placeholders = ",".join("?" * len(doomed_ids))
-            conn.execute(
-                f"UPDATE attributes SET superseded_by = NULL WHERE superseded_by IN ({placeholders})",
-                doomed_ids,
-            )
-            conn.execute(
-                f"DELETE FROM attributes WHERE id IN ({placeholders})",
-                doomed_ids,
-            )
-            for row in doomed:
-                cur2 = conn.execute(
-                    """
-                    SELECT id FROM attributes
-                    WHERE entity_id = ? AND key = ? AND superseded_by IS NULL
-                      AND (session_id IS NULL OR session_id = ?)
-                      AND COALESCE(turn_number, 0) <= ?
-                    ORDER BY id DESC LIMIT 1
-                    """,
-                    (row["entity_id"], row["key"], sid, max_turn),
-                )
-                if cur2.fetchone() is None:
-                    cur3 = conn.execute(
-                        """
-                        SELECT id FROM attributes
-                        WHERE entity_id = ? AND key = ?
-                          AND COALESCE(turn_number, 0) <= ?
-                        ORDER BY id DESC LIMIT 1
-                        """,
-                        (row["entity_id"], row["key"], max_turn),
-                    )
-                    pick = cur3.fetchone()
-                    if pick:
-                        conn.execute(
-                            "UPDATE attributes SET superseded_by = NULL WHERE id = ?",
-                            (pick["id"],),
-                        )
-        cur_ev = conn.execute(
-            "SELECT MAX(created_at) AS ts FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) = ?",
-            (sid, max_turn),
-        )
-        row_ev = cur_ev.fetchone()
-        cutoff = row_ev["ts"] if row_ev and row_ev["ts"] is not None else None
-        if cutoff is not None:
-            conn.execute(
-                "DELETE FROM relations WHERE session_id = ? AND created_at > ?",
-                (sid, cutoff),
-            )
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
     finally:
         conn.close()
 

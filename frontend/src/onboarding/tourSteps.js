@@ -175,7 +175,7 @@ export const STUDIO_GUIDE_STEPS = [
     {
         id: 'studio-char-form',
         title: 'Character form',
-        body: 'Identity, Appearance, Voice, Background, and Dialogue are collapsible panels. Architect can fill prose from a pasted seed. Save writes the character JSON.',
+        body: 'Identity, Appearance, Voice, Background, and Dialogue are collapsible panels. Use Generate with AI from a pasted seed to fill prose. Save writes the character JSON.',
         target: 'studio-char-panels',
         view: 'STUDIO',
         studioFocus: 'character',
@@ -205,7 +205,7 @@ export const STUDIO_GUIDE_STEPS = [
     {
         id: 'studio-world-seed',
         title: 'World prose and cast',
-        body: 'Left column: paste a premise for Architect, link library characters into cast, then attach techniques, items, and tracks when Mechanics is on.',
+        body: 'Left column: paste a premise and Generate with AI, link library characters into cast, then attach techniques, items, and tracks when Mechanics is on.',
         target: 'studio-world-seed',
         view: 'STUDIO',
         studioFocus: 'world',

@@ -179,6 +179,10 @@ class StudioAnalystItemBody(BaseModel):
     description: str = ""
 
 
+class StudioAnalystStatusBody(BaseModel):
+    description: str = ""
+
+
 class StudioProvisionAssetsBody(BaseModel):
     world_id: str
     techniques: List[Dict[str, Any]] = []
@@ -1092,6 +1096,15 @@ def studio_analyst_item(body: StudioAnalystItemBody):
 
     api_key = _studio_groq_override()
     return run_item_analyst(body.description or "", api_key_override=api_key)
+
+
+@router.post("/analyst/status")
+def studio_analyst_status(body: StudioAnalystStatusBody):
+    """Use AI to extract structured status-effect fields from a description."""
+    from engine.studio_analyst import run_status_analyst
+
+    api_key = _studio_groq_override()
+    return run_status_analyst(body.description or "", api_key_override=api_key)
 
 
 @router.post("/provision_assets")

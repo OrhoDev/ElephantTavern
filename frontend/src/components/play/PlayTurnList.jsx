@@ -97,6 +97,7 @@ export default function PlayTurnList({
                     <MangaPage
                         {...sharedProps}
                         chapterTurns={Math.max(1, Number(sessionPrefs?.chapter_turns) || 20)}
+                        chaptersEnabled={sessionPrefs?.chapters_enabled === true}
                         scene={scene}
                         chapterNames={sessionPrefs?.chapter_names}
                         startChapter={startChapter}

@@ -35,14 +35,29 @@ def test_systems_off_skip_referee_and_intent():
     assert intent_reason == "systems_npc_intent_off"
 
 
-def test_social_turn_skips_referee_even_with_hard_rules():
+def test_social_turn_skips_referee_when_no_rule_is_triggered():
     tc = _tc({"rules_validation": True, "npc_intent": True}, user_input="hello there friend")
-    skip_ref, ref_reason = _should_skip_referee(tc, "hard rule text")
+    skip_ref, ref_reason = _should_skip_referee(tc, "")
     skip_intent, intent_reason = _should_skip_intent(tc)
     assert skip_ref is True
     assert skip_intent is True
     assert ref_reason == "dpr_social_mode"
     assert intent_reason == "dpr_social_mode"
+
+
+def test_social_turn_does_not_exempt_a_triggered_hard_rule():
+    tc = _tc({"rules_validation": True, "npc_intent": True}, user_input="hello there friend")
+    skip_ref, ref_reason = _should_skip_referee(tc, "hard rule text")
+    assert skip_ref is False
+    assert ref_reason == "hard_rule_triggered"
+
+
+def test_rules_validation_off_still_beats_a_triggered_rule():
+    """Turning rule enforcement off must remain absolute, not partially enforced."""
+    tc = _tc({"rules_validation": False, "npc_intent": True}, user_input="hello there friend")
+    skip_ref, ref_reason = _should_skip_referee(tc, "hard rule text")
+    assert skip_ref is True
+    assert ref_reason == "systems_rules_validation_off"
 
 
 def test_combat_active_enables_referee_and_intent_with_two_npcs():
@@ -59,5 +74,5 @@ def test_combat_active_enables_referee_and_intent_with_two_npcs():
     skip_intent, intent_reason = _should_skip_intent(tc)
     assert skip_ref is False
     assert skip_intent is False
-    assert ref_reason == "rules_present"
+    assert ref_reason == "hard_rule_triggered"
     assert "2_active_npcs" in intent_reason

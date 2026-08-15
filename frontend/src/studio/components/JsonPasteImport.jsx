@@ -43,7 +43,7 @@ export function JsonEditorPane({
 }
 
 /**
- * config.json / world.json imports under Run Architect.
+ * config.json / world.json imports under Generate with AI.
  * Buttons stay in one row; editor opens below without shifting layout.
  */
 export function ArchitectJsonImportBar({ items, rows = 12 }) {
