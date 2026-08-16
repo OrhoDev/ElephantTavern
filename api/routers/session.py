@@ -5,10 +5,11 @@ import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from api.deps import get_game_context
+from api.localhost_guard import require_localhost
 from api.init_runtime import (
     _default_session_label_for_init,
     _derive_bootstrap_messages,
@@ -791,7 +792,9 @@ def get_session_ui_prefs():
 
 
 @router.post("/session_ui_prefs")
-def post_session_ui_prefs(body: SessionUIPrefsBody):
+def post_session_ui_prefs(body: SessionUIPrefsBody, request: Request):
+    if body.groq_api_key is not None:
+        require_localhost(request)
     if body.inference is not None:
         cur = dict(GAME_SESSION.get("inference") or {})
         patch = body.inference.model_dump(exclude_none=True)

@@ -5,17 +5,10 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from api.localhost_guard import require_localhost
 from api.state import GLOBAL_STATUS
 
 router = APIRouter(tags=["settings"])
-
-
-def _require_localhost(request: Request) -> None:
-    """Key/admin mutations are localhost-only (single-user desktop app)."""
-    client = getattr(request, "client", None)
-    host = getattr(client, "host", None) if client else None
-    if host not in ("127.0.0.1", "::1", "localhost"):
-        raise HTTPException(status_code=403, detail="Localhost only")
 
 
 @router.get("/api_status")
@@ -30,7 +23,7 @@ async def trigger_backfill(request: Request):
     Trigger a one-shot background pass that generates embeddings for all events
     that don't have one yet. Safe to call multiple times. Progress in server logs.
     """
-    _require_localhost(request)
+    require_localhost(request)
     import threading
     from engine.memory_retrieval import backfill_embeddings
     thread = threading.Thread(target=backfill_embeddings, daemon=True)
@@ -124,8 +117,9 @@ def get_model_settings():
 
 
 @router.post("/settings/models/apply-free-tier")
-def apply_free_tier_models():
+def apply_free_tier_models(request: Request):
     """Apply ElephantTavern free-tier provider priority to all pipeline tasks."""
+    require_localhost(request)
     from engine.model_config import apply_free_tier_routing_preset, build_free_tier_routing
 
     tasks = apply_free_tier_routing_preset()
@@ -137,8 +131,9 @@ def apply_free_tier_models():
 
 
 @router.post("/settings/models/{task}/reset")
-def reset_task_model(task: str):
+def reset_task_model(task: str, request: Request):
     """Reset a task's model config to the compiled default."""
+    require_localhost(request)
     from engine.model_config import DEFAULT_ROUTING, _ensure_model_config_table, _get_db
     if task not in DEFAULT_ROUTING:
         return JSONResponse({"error": f"Unknown task '{task}'"}, status_code=400)
@@ -156,8 +151,9 @@ def reset_task_model(task: str):
 
 
 @router.post("/settings/models/{task}")
-def update_task_model(task: str, payload: dict):
+def update_task_model(task: str, payload: dict, request: Request):
     """Update the model assignment for a specific task."""
+    require_localhost(request)
     from engine.model_config import (
         DEFAULT_ROUTING, ModelAssignment, FallbackChain, save_task_config
     )
@@ -175,14 +171,14 @@ def update_task_model(task: str, payload: dict):
 @router.get("/keys")
 async def get_key_status_route(request: Request):
     """Return masked status of all configured keys."""
-    _require_localhost(request)
+    require_localhost(request)
     from engine.keys import get_all_key_status
     return get_all_key_status()
 
 @router.post("/keys/{key_name}")
 async def update_key_route(key_name: str, payload: dict, request: Request):
     """Set or update an API key."""
-    _require_localhost(request)
+    require_localhost(request)
     from engine.keys import MANAGED_KEYS, set_key
 
     if key_name not in MANAGED_KEYS:
@@ -201,7 +197,7 @@ async def update_key_route(key_name: str, payload: dict, request: Request):
 @router.delete("/keys/{key_name}")
 async def delete_key_route(key_name: str, request: Request):
     """Clear an API key."""
-    _require_localhost(request)
+    require_localhost(request)
     from engine.keys import MANAGED_KEYS, clear_key
 
     if key_name not in MANAGED_KEYS:
@@ -213,14 +209,14 @@ async def delete_key_route(key_name: str, request: Request):
 @router.post("/keys/test/all")
 async def test_all_providers_route(request: Request):
     """Test all providers concurrently."""
-    _require_localhost(request)
+    require_localhost(request)
     from engine.provider_tests import test_all
     return await test_all()
 
 @router.post("/keys/test/{provider}")
 async def test_provider_route(provider: str, request: Request):
     """Test connection to a specific provider."""
-    _require_localhost(request)
+    require_localhost(request)
     from engine.provider_tests import (
         test_anthropic,
         test_cerebras,
@@ -268,8 +264,9 @@ def get_budget_settings():
     }
 
 @router.post("/settings/budget")
-def update_budget_settings(payload: dict):
+def update_budget_settings(payload: dict, request: Request):
     """Update token budget config."""
+    require_localhost(request)
     from engine.model_config import TokenBudgetConfig, save_budget_config
     import dataclasses
     known = {f.name for f in dataclasses.fields(TokenBudgetConfig)}
@@ -293,8 +290,9 @@ def get_embedding_settings():
     }
 
 @router.post("/settings/embedding")
-def update_embedding_settings(payload: dict):
+def update_embedding_settings(payload: dict, request: Request):
     """Update global embedding provider settings."""
+    require_localhost(request)
     from engine.model_config import EmbeddingConfig, save_embedding_config
     try:
         from engine.model_config import _normalize_embedding_provider_model

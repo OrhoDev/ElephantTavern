@@ -49,6 +49,7 @@ def build_hiddenimports() -> list[str]:
         "tiktoken_ext",
         "tiktoken_ext.openai_public",
         "sqlite_vec",
+        "qrcode",
         "google.genai",
         "multipart",
         "python_multipart",

@@ -59,7 +59,7 @@ export const TOUR_STEPS = [
     {
         id: 'home-worlds',
         title: 'Worlds',
-        body: 'World packs with lore and cast. Ashfall Crossing is included as a demo you can open right away. New world opens Studio.',
+        body: 'World packs with lore and cast. Ashfall Crossing is included as a playable world. New world opens Studio. First-time installs also seed a Crossing Gate chat under Recent.',
         target: 'home-worlds',
         view: 'HOME',
         placement: 'auto',

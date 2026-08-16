@@ -112,6 +112,8 @@ def build_home_resume_snapshot() -> Optional[Dict[str, Any]]:
         return None
     data = load_session(sid)
     title = (top.get("label") or top.get("scene") or "Untitled run").strip() or "Untitled run"
+    from engine.demo_session import session_is_demo
+
     if not data:
         tc = int(top.get("turn_log_count") or 0)
         return {
@@ -127,6 +129,7 @@ def build_home_resume_snapshot() -> Optional[Dict[str, Any]]:
                 "VITALS_HP": "-",
                 "TURN_COUNT": str(tc),
             },
+            "demo": session_is_demo(top, sid),
         }
     meta = data.get("metadata") or {}
     readout = _resume_readout_from_session(data)
@@ -150,6 +153,7 @@ def build_home_resume_snapshot() -> Optional[Dict[str, Any]]:
         "updated_at": meta.get("updated_at") or top.get("updated_at") or "",
         "turn_count": tc,
         "readout": readout,
+        "demo": session_is_demo(meta, sid),
     }
     for key in (
         "chat_mode",
@@ -242,18 +246,13 @@ def build_home_catalog() -> Dict[str, Any]:
         lore_n = _count_lore_entries(wdir)
 
         cover_url = world_cover_api_url(wid)
-        featured = bool(cfg.get("featured")) or wid == "ashfall_crossing"
-        demo_persona_id = str(cfg.get("demo_persona_id") or "").strip().lower() or (
-            "jordan_reed" if wid == "ashfall_crossing" else ""
-        )
+        demo_persona_id = str(cfg.get("demo_persona_id") or "").strip().lower()
         intro_message = ""
         default_scene = ""
         wjson = _load_json(wdir / "world.json") or {}
         if isinstance(wjson, dict):
             intro_message = str(wjson.get("intro_message") or "").strip()
         default_scene = str(cfg.get("default_scene") or wjson.get("default_scene") or "").strip()
-        if not default_scene and wid == "ashfall_crossing":
-            default_scene = "Crossing Gate"
 
         from engine.studio.world_authoring import load_locations, load_scenarios
 
@@ -276,7 +275,6 @@ def build_home_catalog() -> Dict[str, Any]:
                 "lore_entry_count": lore_n,
                 "entity_count": char_n,
                 "cover_image": cover_url,
-                "featured": featured,
                 "demo_persona_id": demo_persona_id or None,
                 "intro_message": intro_message or None,
                 "default_scene": default_scene or None,

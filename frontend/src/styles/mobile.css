@@ -1,0 +1,141 @@
+/* Full-engine phone layout. Same SPA + same local server as desktop.
+   Serverless Mobile Mode (frontend/src/simple) is a separate emergency path. */
+
+:root {
+    --vv-height: 100dvh;
+    --kb-inset: 0px;
+}
+
+.play-drawer-backdrop {
+    display: none;
+}
+
+.play-drawer-close,
+.play-drawer-close.et-btn--ghost {
+    display: none;
+    flex-shrink: 0;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    align-items: center;
+    justify-content: center;
+}
+
+@media (max-width: 900px) {
+  html,
+  body,
+  #root {
+      height: 100%;
+      height: var(--vv-height, 100dvh);
+      max-height: var(--vv-height, 100dvh);
+  }
+
+  .et-global-nav {
+      top: auto;
+      bottom: 0;
+      border-bottom: none;
+      border-top: 1px solid var(--border);
+      height: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px));
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      z-index: 5000;
+  }
+
+  .et-global-nav__help {
+      right: max(0.5rem, env(safe-area-inset-right, 0px));
+  }
+
+  .et-global-nav__tabs .et-btn.et-global-nav__tab,
+  .et-global-nav__tabs .et-btn.et-global-nav__forge,
+  .et-global-nav__help {
+      min-width: 44px;
+      min-height: 44px;
+  }
+
+  .app-shell--setup.et-has-global-nav {
+      padding-top: 0;
+      padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px));
+      min-height: 100dvh;
+      min-height: var(--vv-height, 100dvh);
+  }
+
+  .app-shell--play.et-has-global-nav {
+      padding-top: 0;
+      padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px) + var(--kb-inset, 0px));
+  }
+
+  .app-shell--play .et-play-nav-fill {
+      padding-top: 0;
+      padding-bottom: 0;
+  }
+
+  .et-nav-view {
+      min-height: calc(var(--vv-height, 100dvh) - var(--nav-height) - env(safe-area-inset-bottom, 0px));
+  }
+
+  .app-shell--setup .et-settings-advanced,
+  .app-shell--play .et-settings-advanced {
+      max-height: calc(var(--vv-height, 100dvh) - var(--nav-height) - env(safe-area-inset-bottom, 0px));
+  }
+
+  .app-shell--play {
+      height: var(--vv-height, 100dvh);
+      min-height: var(--vv-height, 100dvh);
+      max-height: var(--vv-height, 100dvh);
+      --play-chat-max: min(calc(100vw - 8px), 100%);
+      padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px) + var(--kb-inset, 0px));
+  }
+
+  .play-workspace {
+      --play-rail-w: 44px;
+  }
+
+  .play-rail {
+      width: var(--play-rail-w, 44px);
+      min-width: var(--play-rail-w, 44px);
+  }
+
+  .play-drawer-backdrop {
+      display: block;
+      position: absolute;
+      inset: 0;
+      z-index: 70;
+      margin: 0;
+      padding: 0;
+      border: none;
+      background: rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+  }
+
+  .play-drawer--dock-left,
+  .play-drawer--dock-right {
+      left: 0;
+      right: 0;
+      top: 0;
+      bottom: 0;
+      width: auto;
+      z-index: 80;
+      border-radius: 0;
+  }
+
+  .play-drawer-close,
+  .play-drawer-close.et-btn--ghost {
+      display: inline-flex;
+  }
+
+  .play-rail-icon__tip {
+      display: none;
+  }
+
+  .app-shell--play .input-form .input-field,
+  .app-shell--play .play-input-send {
+      min-height: 44px;
+  }
+
+  .et-home-wrap {
+      padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+      padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+  }
+}

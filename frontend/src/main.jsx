@@ -6,9 +6,13 @@ import './styles/reset.css'
 import './styles/animations.css'
 import './styles/layout.css'
 import './styles/components.css'
+import './styles/mobile.css'
 import './index.css'
 import App from './App.jsx'
 import { NotificationProvider } from './context/NotificationContext.jsx'
+import { installApiFetchGuard } from './utils/pairToken.js'
+
+installApiFetchGuard()
 
 createRoot(document.getElementById('root')).render(
   <NotificationProvider>

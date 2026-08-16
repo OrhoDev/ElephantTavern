@@ -107,6 +107,7 @@ def save_session(context, session_id=None, label=None, turn_log=None):
         "fork_turn_number",
         "branch_point_turn",
         "is_branch",
+        "demo",
     ):
         val = context.get(key)
         if val is not None and val != "":

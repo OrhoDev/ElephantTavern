@@ -1,14 +1,48 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1', ':ffff:127.0.0.1'])
+
+function peerIsLoopback(addr) {
+  const raw = String(addr || '').trim().toLowerCase()
+  if (LOOPBACK.has(raw)) return true
+  return raw.startsWith('::ffff:') && LOOPBACK.has(raw.slice(7))
+}
+
+function localhostOnlyApi() {
+  const prefixes = ['/api/keys', '/api/admin']
+  return {
+    name: 'et-localhost-only-api',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const path = String(req.url || '').split('?')[0]
+        if (!prefixes.some((p) => path === p || path.startsWith(`${p}/`))) {
+          next()
+          return
+        }
+        if (peerIsLoopback(req.socket?.remoteAddress)) {
+          next()
+          return
+        }
+        res.statusCode = 403
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify({ detail: 'Localhost only' }))
+      })
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), localhostOnlyApi()],
   server: {
+    // LAN phones hit Vite; /api is proxied to loopback uvicorn. Do not bind the API to 0.0.0.0.
+    host: true,
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
+        xfwd: true,
       },
     },
   },

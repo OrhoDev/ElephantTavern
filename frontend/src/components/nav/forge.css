@@ -314,11 +314,11 @@
       flex-wrap: wrap;
       align-items: flex-end;
       gap: 0.85rem 1.25rem;
-      padding: 1rem 1.5rem 0.85rem;
+      padding: 1rem 1.5rem 0.15rem;
       max-width: 56rem;
       width: 100%;
       margin: 0 auto;
-      border-bottom: 1px solid var(--border);
+      border-bottom: none;
   }
 
   .et-settings-pref-strip__label {

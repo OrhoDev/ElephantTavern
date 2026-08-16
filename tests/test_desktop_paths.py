@@ -58,3 +58,26 @@ def test_create_app_mounts_spa_when_dist_present(monkeypatch, tmp_path):
     paths = {getattr(r, "path", None) for r in app.routes}
     assert "/" in paths
     assert any(getattr(r, "path", "") == "/{full_path:path}" for r in app.routes)
+
+
+def test_desktop_disables_openapi(monkeypatch, tmp_path):
+    monkeypatch.setenv("ELEPHANTTAVERN_DESKTOP", "1")
+    monkeypatch.setenv("ELEPHANTTAVERN_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(
+        "engine.paths.frontend_dist_dir",
+        lambda: tmp_path / "missing-dist",
+    )
+
+    import importlib.util
+
+    app_py = Path(__file__).resolve().parent.parent / "api" / "app.py"
+    spec = importlib.util.spec_from_file_location("et_api_app_desktop_openapi", app_py)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    app = mod.create_app()
+    paths = {getattr(r, "path", None) for r in app.routes}
+    assert "/docs" not in paths
+    assert "/redoc" not in paths
+    assert "/openapi.json" not in paths

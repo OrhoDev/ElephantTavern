@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, useState } from 'react';
 import { loadDirectStatPref } from '../components/play/AdvancedPanel';
+import { isPlayNarrow } from '../utils/playNarrow';
 import {
     loadCustomFont,
     loadFontMode,
@@ -25,9 +26,9 @@ export function PlayPreferencesProvider({ children }) {
     const [smartBgm, setSmartBgm] = useState(() => loadSmartBgm());
     const [smartBgmAutoplay, setSmartBgmAutoplay] = useState(() => loadSmartBgmAutoplay());
     const [musicMeta, setMusicMeta] = useState({});
-    const [leftWingOpen, setLeftWingOpen] = useState(true);
+    const [leftWingOpen, setLeftWingOpen] = useState(() => !isPlayNarrow());
     const [leftWingTab, setLeftWingTab] = useState('social');
-    const [rightWingOpen, setRightWingOpen] = useState(true);
+    const [rightWingOpen, setRightWingOpen] = useState(() => !isPlayNarrow());
     const [rightWingTab, setRightWingTab] = useState('vitals');
     const [playTopTab, setPlayTopTab] = useState('chat');
     const [directStatEdit, setDirectStatEdit] = useState(() => loadDirectStatPref());

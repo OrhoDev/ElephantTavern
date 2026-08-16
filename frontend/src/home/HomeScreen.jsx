@@ -137,7 +137,10 @@ function renderSessionCardInfo(chat) {
     return (
         <div className="et-home-card__info">
             <span className="et-home-card__title">{chat.title}</span>
-            <span className="et-home-card__meta">{displayWorldSlug(chat.world)}</span>
+            <span className="et-home-card__meta">
+                {displayWorldSlug(chat.world)}
+                {chat.demo ? ' · Demo' : ''}
+            </span>
         </div>
     );
 }
@@ -315,12 +318,10 @@ function HomeScreen({
     const mruW = readMru(LS_MRU_WORLDS);
     const mruP = readMru(LS_MRU_PERSONAS);
 
-    const sortedWorlds = useMemo(() => {
-        const mruSorted = sortWorldsByMru(catalog.worlds, mruW);
-        const featured = mruSorted.filter((w) => w.featured);
-        const rest = mruSorted.filter((w) => !w.featured);
-        return [...featured, ...rest];
-    }, [catalog.worlds, mruW]);
+    const sortedWorlds = useMemo(
+        () => sortWorldsByMru(catalog.worlds, mruW),
+        [catalog.worlds, mruW],
+    );
     const sortedPersonas = useMemo(
         () => sortPersonasByMru(catalog.personas, mruP),
         [catalog.personas, mruP],
@@ -559,6 +560,7 @@ function HomeScreen({
                 turn_count: s?.turn_log_count ?? s?.turn_count ?? 0,
                 is_branch: Boolean(s?.is_branch),
                 branch_point_turn: s?.branch_point_turn ?? null,
+                demo: Boolean(s?.demo) || sid === 'demo_ashfall_crossing',
             });
             if (out.length >= 24) break;
         }
@@ -790,7 +792,7 @@ function HomeScreen({
                                         <HomeCardButton
                                             key={w.id}
                                             type="button"
-                                            className={`et-home-card et-home-card--world${w.featured ? ' et-home-card--featured' : ''}`}
+                                            className="et-home-card et-home-card--world"
                                             disabled={loading}
                                             onClick={() => openWorldDeploy(w)}
                                         >
@@ -800,9 +802,6 @@ function HomeScreen({
                                                     ) : (
                                                         <div className="et-home-card__monogram">{monogram}</div>
                                                     )}
-                                                    {w.featured ? (
-                                                        <span className="et-home-card__badge">Try demo</span>
-                                                    ) : null}
                                                 </div>
                                                 <div className="et-home-card__info">
                                                     <span className="et-home-card__title">{w.display_name}</span>

@@ -603,6 +603,12 @@ def delete_session(session_id: str) -> bool:
                 legacy_path.unlink()
             except OSError:
                 pass
+        try:
+            from engine.demo_session import note_demo_deleted
+
+            note_demo_deleted(sid)
+        except Exception:
+            pass
         if sandbox_world_id:
             try:
                 from engine.dm_sandbox import delete_dm_sandbox

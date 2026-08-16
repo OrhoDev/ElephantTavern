@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
+import os
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
@@ -14,6 +16,7 @@ from api.routers import (
     health,
     import_cards,
     library,
+    pair,
     play,
     rules,
     session,
@@ -21,6 +24,7 @@ from api.routers import (
     studio,
     universe,
 )
+from api.pairing_gate import PairingMiddleware
 from engine.keys import get_key, get_ollama_base_url, load_keys
 from engine.paths import ensure_data_layout, frontend_dist_dir
 
@@ -69,6 +73,12 @@ def _run_startup() -> None:
             _mc.close()
     except Exception as ex:
         print(f"[memory] schema init: {ex}")
+    try:
+        from engine.demo_session import seed_demo_session_if_needed
+
+        seed_demo_session_if_needed()
+    except Exception as ex:
+        print(f"[sessions] Demo seed skipped: {ex}")
 
     _check_key_configuration()
 
@@ -124,9 +134,6 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 _SPA_SKIP_PREFIXES = (
     "api/",
-    "docs",
-    "redoc",
-    "openapi.json",
 )
 
 
@@ -164,8 +171,19 @@ def _mount_frontend(app: FastAPI) -> None:
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(lifespan=lifespan)
+    desktop = (os.environ.get("ELEPHANTTAVERN_DESKTOP") or "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    app = FastAPI(
+        lifespan=lifespan,
+        docs_url=None if desktop else "/docs",
+        redoc_url=None if desktop else "/redoc",
+        openapi_url=None if desktop else "/openapi.json",
+    )
 
+    app.add_middleware(PairingMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
 
     app.add_middleware(
@@ -181,10 +199,11 @@ def create_app() -> FastAPI:
         ],
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "Authorization", "X-Requested-With"],
+            allow_headers=["Content-Type", "Authorization", "X-Requested-With", "X-ET-Pair-Token"],
     )
 
     app.include_router(health.router, prefix="/api")
+    app.include_router(pair.router, prefix="/api")
     app.include_router(session.router, prefix="/api")
     app.include_router(play.router, prefix="/api")
     app.include_router(catalog.router, prefix="/api")

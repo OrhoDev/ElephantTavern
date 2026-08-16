@@ -3061,10 +3061,6 @@
     padding: 0.15rem 0.1rem;
 }
 
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
-    color: var(--text);
-}
-
 .cc-inv-slot-glyph {
     display: inline-flex;
     align-items: center;
@@ -3073,4 +3069,99 @@
     height: 100%;
     color: var(--text-secondary);
 }
+
+.et-studio-nav-open,
+.et-studio-nav-close,
+.et-studio-nav-backdrop {
+    display: none;
+}
+
+@media (max-width: 900px) {
+  .et-studio {
+      position: relative;
+      flex-direction: column;
+  }
+
+  .et-studio-nav-open {
+      display: inline-flex;
+      align-items: center;
+      align-self: flex-start;
+      min-height: 44px;
+      margin: 0.5rem 0.75rem 0;
+      padding: 0.35rem 0.7rem;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      cursor: pointer;
+      z-index: 2;
+  }
+
+  .et-studio-nav-close {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      margin: 0 0 0.35rem;
+      padding: 0.35rem 0.7rem;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      cursor: pointer;
+      flex-shrink: 0;
+  }
+
+  .et-studio-sidebar {
+      display: none;
+      position: fixed;
+      inset: 0 auto 0 0;
+      width: min(20rem, 92vw);
+      z-index: 80;
+      background: var(--bg);
+  }
+
+  .et-studio.is-nav-open .et-studio-sidebar {
+      display: flex;
+  }
+
+  .et-studio.is-nav-open .et-studio-nav-backdrop {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      margin: 0;
+      padding: 0;
+      border: none;
+      background: rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+  }
+
+  .et-studio-main {
+      min-width: 0;
+      width: 100%;
+  }
+
+  .et-studio-nav-section__add {
+      opacity: 1;
+      width: 44px;
+      height: 44px;
+  }
+
+  .et-studio-editor--world {
+      flex-wrap: wrap;
+  }
+
+  .et-studio-editor__col--seed,
+  .et-studio-editor__col--fields {
+      min-width: 0;
+      flex: 1 1 100%;
+  }
+
+  .et-studio-editor--world .et-studio-editor__col--fields {
+      border-left: none;
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+  }
+}
+
 

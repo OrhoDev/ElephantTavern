@@ -35,9 +35,13 @@ are not relevant. Legacy `casual` / `simulation` values load as the same systems
 **Deploy** is content setup (persona or world character, cast, location, optional scenario, systems). Character Deploy still folds testing overrides under Advanced; world Deploy shows Systems on the last step. Character DM is a sandbox topology: inventory,
 techniques, and rules stay on; occupancy and semantic/shared Lane R stay off.
 
-**Talk** is the character action and **Play** is the world action. Character cards one-click Talk and omit `starting_scenario`. World cards open Deploy. Only an explicit scenario pick in Deploy sends `starting_scenario`. **Mobile Mode**
-is a separate reduced serverless path (`frontend/src/simple/`) and is not full-engine
-parity — including card import, which stays on a simpler PNG parser there.
+**Talk** is the character action and **Play** is the world action. Character cards one-click Talk and omit `starting_scenario`. World cards open Deploy. Only an explicit scenario pick in Deploy sends `starting_scenario`.
+
+**Phone / LAN:** Desktop builds bind `0.0.0.0:8000` and serve the same SPA. The PC browser still opens `http://127.0.0.1:8000`. Settings → Phone mints a short-lived claim code and a QR of that claim URL (not a durable device token). Unpaired LAN clients get 403 on protected `/api/*` (`api/pairing_gate.py`); loopback is exempt. After claim, the phone sends `Authorization: Bearer` or cookie `et_pair`. Pairing never grants key, model, budget, or embedding writes — those stay localhost-only (`api/localhost_guard.py`). Vite-proxied phones are not localhost: the guard honors `X-Forwarded-For` / `X-Real-IP`, and Vite still refuses `/api/keys` and `/api/admin` from non-loopback peers. Packaged Windows Setup adds inbound allow **ElephantTavern Phone Access** for `ElephantTavern.exe` TCP 8000 on the **Private** profile; never disable Windows Firewall. `/api/lan` `listening` is a same-machine TCP probe and cannot see firewall or phone routing. `npm start` keeps uvicorn on loopback and uses Vite's LAN listener (`frontend/vite.config.js` `server.host`); a Node inbound Block drops the phone even when `listening` is true. `--host 127.0.0.1` on the desktop launcher disables phone reachability. Packaged desktop (`ELEPHANTTAVERN_DESKTOP=1`) disables `/docs`, `/redoc`, and `/openapi.json`.
+
+**Serverless Mobile Mode** (`frontend/src/simple/`) is an emergency reduced path when the backend is down. Browser BYOK (IndexedDB + `anthropic-dangerous-direct-browser-access`) is weaker than server keys and is not the supported mobile story.
+
+Fresh installs seed one authored chat `demo_ashfall_crossing` (Jordan Reed at Crossing Gate) via `engine/demo_session.py` at API startup. Deleting it writes `saves/.skip_demo_ashfall_crossing` so it is not recreated. Ashfall Crossing is a normal world pack, not a Home "Try demo" badge. The seed never assigns `GAME_SESSION`.
 
 The core design principle is sound and current: separate probabilistic generation
 from deterministic state. The main architectural challenge is that state authority is

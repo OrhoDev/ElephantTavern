@@ -1,6 +1,7 @@
 import React, { useState, useRef, useMemo } from 'react';
 import { useSimpleChatState } from './hooks/useSimpleChatState';
 import { NCELiteEngine } from './utils/nceLite';
+import { useVisualViewportInsets } from '../hooks/useVisualViewportInsets';
 import SimplePlayChat from './components/SimplePlayChat';
 import SimpleShelf from './components/SimpleShelf';
 import SimpleSettings from './components/SimpleSettings';
@@ -14,6 +15,7 @@ import './simple-mode.css';
  * Uses a bottom navigation bar with inline SVG icons (no emojis).
  */
 export default function SimpleModeApp({ onExitSimpleMode }) {
+    useVisualViewportInsets();
     const {
         cards,
         sessions,

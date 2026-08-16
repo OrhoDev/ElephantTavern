@@ -301,19 +301,19 @@ export default function CharacterEditor({
             const wf = data.world_fields;
             if (wf && typeof wf === 'object' && !Array.isArray(wf)) {
                 if (!emptyOnly || !next.world_fields || !Object.keys(next.world_fields).length) {
-                    next.world_fields = { ...wf };
+                next.world_fields = { ...wf };
                 }
             }
             next._base = keepBase;
             return next;
         });
         if (!emptyOnly) {
-            const rel = data.suggested_relationships;
-            setRelSuggestions(
-                Array.isArray(rel)
-                    ? rel.map((r) => ({ predicate: r.predicate || '', object: r.object || '' }))
-                    : [],
-            );
+        const rel = data.suggested_relationships;
+        setRelSuggestions(
+            Array.isArray(rel)
+                ? rel.map((r) => ({ predicate: r.predicate || '', object: r.object || '' }))
+                : [],
+        );
         }
     };
 
@@ -1225,7 +1225,7 @@ export default function CharacterEditor({
                                     }))}
                                 />
                                 <span>Default persona</span>
-                            </label>
+                </label>
                         ) : null}
                 </StudioPanelGroup>
 
@@ -1284,16 +1284,16 @@ export default function CharacterEditor({
                         onChange={(e) => setChar((c) => ({ ...c, first_message: e.target.value }))}
                     />
                 </label>
-                        <label className="et-studio-field">
-                            <span className="et-studio-field__l">Example dialogue</span>
-                            <textarea
-                                className="et-studio-textarea"
-                                rows={6}
-                                value={char.mes_example}
+                <label className="et-studio-field">
+                    <span className="et-studio-field__l">Example dialogue</span>
+                    <textarea
+                        className="et-studio-textarea"
+                        rows={6}
+                        value={char.mes_example}
                                 placeholder={'{{char}}: "Line."\n{{user}}: "Reply."'}
-                                onChange={(e) => setChar((c) => ({ ...c, mes_example: e.target.value }))}
-                            />
-                        </label>
+                        onChange={(e) => setChar((c) => ({ ...c, mes_example: e.target.value }))}
+                    />
+                </label>
                 </StudioPanelGroup>
 
                 {!isGlobalContext ? (
@@ -1310,23 +1310,23 @@ export default function CharacterEditor({
                     </StudioPanelGroup>
                 ) : null}
 
-                </div>
+                                        </div>
                 )}
 
                 {!isNew && charId ? (
                     <div className="et-studio-danger-zone">
                         {editingContext !== 'standalone' ? (
-                        <GhostButton
-                            type="button"
+                                            <GhostButton
+                                                type="button"
                                 className="et-studio-btn mb-2"
                                 disabled={promoteBusy}
                                 onClick={() => void handlePromoteToLibrary()}
                             >
                                 {promoteBusy ? 'Promoting…' : 'Promote to library'}
-                            </GhostButton>
-                        ) : null}
-                        <GhostButton
-                            type="button"
+                                            </GhostButton>
+                            ) : null}
+                                <GhostButton
+                                    type="button"
                             className="et-studio-btn et-studio-btn--danger et-btn--danger"
                             onClick={() => void handleDeleteCharacter()}
                         >

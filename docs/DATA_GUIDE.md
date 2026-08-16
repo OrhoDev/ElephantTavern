@@ -332,7 +332,7 @@ confirms replace. Card-native fields are preserved; ElephantTavern-only gaps
 placeholder copy. Alternate greetings become optional `starting_scenarios`. Character
 books land in `worlds/<id>/lorebooks/` and are copied into Character DM sandboxes.
 Studio can **Fill missing fields with AI** after import; that merge only writes empty
-fields and never invents technique/item catalog links. **Mobile Mode** uses a reduced
+fields and never invents technique/item catalog links. **Serverless Mobile Mode** uses a reduced
 PNG parser and does not claim this parity.
 
 ### Example (minimal but solid)

@@ -21,7 +21,7 @@ Hand-editing JSON is optional; Studio and disk use the same files (see § [Studi
 
 In-app: Studio **?** opens a guided tour; longer write-up → [STUDIO_GUIDE.md](./STUDIO_GUIDE.md).
 
-**First-time players:** use Home **Try demo** on **Ashfall Crossing** (Jordan Reed persona) before authoring your own world.
+**First-time players:** open the seeded **Crossing Gate** chat on Home (Jordan Reed at the gate) before authoring your own world.
 
 ---
 

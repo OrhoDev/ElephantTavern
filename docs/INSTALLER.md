@@ -1,6 +1,6 @@
 # Desktop installers (Windows / macOS)
 
-ElephantTavern ships self-contained desktop builds: a packaged Python engine that serves the production UI from the same origin (`http://127.0.0.1:8000`). No Node.js or Vite is required at runtime.
+ElephantTavern ships self-contained desktop builds: a packaged Python engine that serves the production UI from the same origin (`http://127.0.0.1:8000` in the PC browser). The engine listens on all interfaces (`0.0.0.0:8000`) so a phone on the same Wi-Fi can open it after pairing. No Node.js or Vite is required at runtime.
 
 ## End users
 
@@ -9,6 +9,7 @@ ElephantTavern ships self-contained desktop builds: a packaged Python engine tha
    - **macOS:** `ElephantTavern-*-arm64.dmg` (Apple Silicon) or `*-x64.dmg` (Intel)
 2. Install / open the app. Your browser should open automatically.
 3. Open **Settings → Models & Cost → API Keys** and add at least one provider key (or point at Ollama).
+4. **Phone:** Settings → **Phone**, same Wi-Fi, scan the QR to **pair**. Setup may prompt UAC once to add Windows Firewall rule **ElephantTavern Phone Access** (inbound allow for `ElephantTavern.exe`, TCP **8000**, **Private** profile only). Do **not** turn Windows Firewall off. The portable `.zip` does not add this rule — allow the exe on Private networks if the phone cannot connect.
 
 ### Data location
 
@@ -22,6 +23,22 @@ Writable data (saves, `.env`, worlds, library) lives outside the install tree so
 Fresh installs seed **Ashfall Crossing** only (demo world). Your personal repo worlds are not copied into the installer.
 
 Override with env var `ELEPHANTTAVERN_DATA_DIR` if needed.
+
+### Phone access and Windows Firewall
+
+Never disable Windows Firewall. The Windows **Setup.exe** adds (and uninstall removes) rule **ElephantTavern Phone Access**:
+
+- Program: `{app}\ElephantTavern.exe`
+- Inbound TCP local port **8000**
+- Profile: **Private** only
+
+Per-user installs request elevation once (`runas`) for that `netsh` call. If you cancel UAC, the phone may be blocked until you reinstall or allow ElephantTavern on Private networks in Windows Security.
+
+**Portable zip** does not run Inno Setup, so it does not create the rule. Allow `ElephantTavern.exe` on Private yourself, or use Setup.exe.
+
+There is **no** shipped firewall allow for `node.exe`. That matters only for `npm start` (Vite on :5173).
+
+Packaged builds set `ELEPHANTTAVERN_DESKTOP=1`, which turns off FastAPI `/docs`, `/redoc`, and `/openapi.json`.
 
 ### SmartScreen / Gatekeeper
 
@@ -47,7 +64,9 @@ npm start   # API :8000 + Vite :5173
 ```bash
 npm run build --prefix frontend
 python desktop/run_desktop.py --no-browser
-# open http://127.0.0.1:8000
+# PC browser: http://127.0.0.1:8000
+# Phone: Settings → Phone (scan QR to pair), or http://<lan-ip>:8000/?pair=CODE
+# Loopback only: python desktop/run_desktop.py --host 127.0.0.1
 ```
 
 ### Full packaged build
@@ -133,7 +152,7 @@ Pushing a `v*` tag also builds and attaches artifacts to a GitHub Release.
 
 ### Desktop shell (browser vs Tauri)
 
-v1 opens the system browser against `127.0.0.1:8000`. That keeps the download small (no Chromium). Closing the tab does **not** stop the engine — end `ElephantTavern.exe` in Task Manager when you’re done.
+v1 opens the system browser against `127.0.0.1:8000`. The process listens on `0.0.0.0:8000` so Settings → Phone can hand a **pairing** QR to a device on the same Wi-Fi. Unpaired LAN clients cannot use the API. Closing the tab does **not** stop the engine — end `ElephantTavern.exe` in Task Manager when you’re done.
 
 **Tauri** (system WebView + Python sidecar) is a good next step if you want a real app window and “close window = quit.” It’s not overkill for a shipped product; it’s deferred until the first-run UX is solid. Not Electron — Tauri is much lighter.
 

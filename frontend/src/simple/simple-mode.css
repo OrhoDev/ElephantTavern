@@ -31,12 +31,13 @@
     display: flex;
     flex-direction: column;
     height: 100vh;
-    height: 100dvh;
+    height: var(--vv-height, 100dvh);
     width: 100vw;
     background: var(--sm-bg-deep);
     color: var(--sm-text);
     font-family: var(--sm-font);
     overflow: hidden;
+    padding-bottom: var(--kb-inset, 0px);
 }
 
 .sm-shell__content {

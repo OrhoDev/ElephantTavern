@@ -1,4 +1,5 @@
 import ModelSettings from '../components/ModelSettings';
+import PhoneAccess from '../components/PhoneAccess';
 import CustomSelect from '../components/ui/CustomSelect';
 import PrimaryButton from '../components/ui/PrimaryButton';
 
@@ -23,6 +24,7 @@ export function SettingsView({
 }) {
     return (
         <div className="et-nav-view et-settings-advanced">
+            <PhoneAccess apiBase={apiBase} />
             <div className="et-settings-pref-strip">
                 <div className="et-settings-pref-strip__label">
                     Token budget preset

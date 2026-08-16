@@ -35,9 +35,9 @@ copy .env.example .env   # Windows
 npm start
 ```
 
-Open **http://localhost:5173**. API listens on **http://127.0.0.1:8000**.
+Open **http://localhost:5173**. API listens on **http://127.0.0.1:8000**. On a phone: Settings → **Phone**, same Wi-Fi, scan the QR to **pair**. Keys stay on the PC. Do not turn Windows Firewall off.
 
-**Fastest first play:** Home → **Try demo** on **Ashfall Crossing**, or import a SillyTavern PNG/JSON card for a one-on-one Character DM chat.
+**Fastest first play:** Home → **Crossing Gate** (seeded demo chat), or import a SillyTavern PNG/JSON card for a one-on-one Character DM chat.
 
 **Settings tip:** Settings → Models → **Apply free-tier stack** if you are on Groq / free OpenAI-compat providers.
 

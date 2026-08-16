@@ -1,7 +1,7 @@
 {
     "name": "ElephantTavern",
     "short_name": "ET",
-    "description": "AI Roleplay Simulation Engine — Simple Mode",
+    "description": "Local AI roleplay simulation engine",
     "start_url": "/",
     "display": "standalone",
     "background_color": "#0f172a",

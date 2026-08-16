@@ -1,8 +1,9 @@
 """
 Desktop launcher for ElephantTavern.
 
-Starts uvicorn on 127.0.0.1:8000, serves the API + built frontend, and opens
-the default browser. Used unpackaged for smoke tests and as the PyInstaller entry.
+Starts uvicorn (default 0.0.0.0:8000 so a phone on the same Wi-Fi can open the
+app), serves the API + built frontend, and opens the system browser on loopback.
+Used unpackaged for smoke tests and as the PyInstaller entry.
 
 Frozen Windows builds are windowed (no console). Logs go to
 ``%APPDATA%/ElephantTavern/logs/desktop.log``.
@@ -108,7 +109,12 @@ def _setup_desktop_logging(data: Path) -> Path | None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="ElephantTavern desktop launcher")
-    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument(
+        "--host",
+        default="0.0.0.0",
+        help="Bind address. Default 0.0.0.0 so a phone on the same Wi-Fi can open the app. "
+        "Use 127.0.0.1 to stay on this computer only.",
+    )
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument(
@@ -150,11 +156,15 @@ def main(argv: list[str] | None = None) -> int:
 
     load_keys()
 
+    os.environ["ELEPHANTTAVERN_DESKTOP"] = "1"
+    os.environ["ELEPHANTTAVERN_LISTEN_HOST"] = str(args.host)
+    os.environ["ELEPHANTTAVERN_LISTEN_PORT"] = str(args.port)
+
     import uvicorn
     from api.app import create_app
 
     app = create_app()
-    url = f"http://{args.host}:{args.port}"
+    browser_url = f"http://127.0.0.1:{args.port}"
 
     def _open_browser() -> None:
         import urllib.request
@@ -162,27 +172,34 @@ def main(argv: list[str] | None = None) -> int:
         deadline = time.time() + 30
         while time.time() < deadline:
             try:
-                with urllib.request.urlopen(url + "/api/health", timeout=1) as resp:
+                with urllib.request.urlopen(browser_url + "/api/health", timeout=1) as resp:
                     if 200 <= getattr(resp, "status", 200) < 500:
                         break
             except Exception:
                 time.sleep(0.25)
         try:
-            webbrowser.open(url)
+            webbrowser.open(browser_url)
         except Exception as ex:
             print(f"[desktop] Could not open browser: {ex}")
-            print(f"[desktop] Open {url} manually.")
+            print(f"[desktop] Open {browser_url} manually.")
 
     if not args.no_browser:
         threading.Thread(target=_open_browser, daemon=True).start()
 
-    print(f"[desktop] ElephantTavern listening on {url}")
+    print(f"[desktop] ElephantTavern listening on {args.host}:{args.port}")
+    print(f"[desktop] This computer: {browser_url}")
+    try:
+        from engine.lan_access import lan_ipv4_addresses
+
+        for ip in lan_ipv4_addresses():
+            print(f"[desktop] Phone (same Wi-Fi): http://{ip}:{args.port}")
+    except Exception:
+        pass
     if getattr(sys, "frozen", False):
         print("[desktop] Windowed mode — engine keeps running after you close the browser tab.")
         print("[desktop] Stop it from Task Manager (ElephantTavern.exe) when finished.")
     else:
         print("[desktop] Press Ctrl+C to stop.")
-    os.environ["ELEPHANTTAVERN_DESKTOP"] = "1"
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 

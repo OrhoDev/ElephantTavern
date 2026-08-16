@@ -1,0 +1,179 @@
+/* Shares the geometry of .et-ms-root / .et-settings-pref-strip so the Settings
+   page keeps one gutter and one content width. */
+.et-phone-access {
+    max-width: 56rem;
+    width: 100%;
+    margin: 0 auto;
+    padding: 1rem 1.5rem 0.95rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.et-phone-access > .et-ms-panel {
+    margin-top: 0;
+    padding: 0;
+    border-top: none;
+}
+
+.et-phone-access__lead {
+    margin: 0 0 0.15rem;
+    font-size: 0.92rem;
+    color: var(--text-secondary, var(--text-muted));
+}
+
+.et-phone-access__row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 1rem;
+}
+
+.et-phone-access__qr {
+    width: 200px;
+    height: 200px;
+    border-radius: var(--radius);
+    background: #fff;
+}
+
+.et-phone-access__qr.is-stale {
+    opacity: 0.4;
+}
+
+.et-phone-access__body {
+    min-width: 0;
+    max-width: 28rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.et-phone-access__url {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.et-phone-access__input {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+}
+
+.et-phone-access__copy.et-btn {
+    flex-shrink: 0;
+    font-size: 0.78rem;
+    padding: 0.4rem 0.7rem;
+}
+
+.et-phone-access__new.et-btn {
+    align-self: center;
+    margin-top: 0.1rem;
+    padding: 0.4rem 1rem;
+    font-size: 0.78rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.et-phone-access__body .et-ms-keys-hint {
+    margin: 0;
+}
+
+.et-phone-access__devices {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.et-phone-access__devices li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.82rem;
+    color: var(--text-muted);
+}
+
+.et-phone-access__code {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 1.65rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    line-height: 1.2;
+    color: var(--text);
+}
+
+.et-phone-access__ttl {
+    width: 100%;
+    height: 3px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--text) 12%, transparent);
+    overflow: hidden;
+}
+
+.et-phone-access__ttl-fill {
+    height: 100%;
+    width: 100%;
+    transform-origin: left center;
+    background: var(--accent);
+    animation-name: et-phone-ttl-drain;
+    animation-timing-function: linear;
+    animation-fill-mode: forwards;
+}
+
+@keyframes et-phone-ttl-drain {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .et-phone-access__ttl-fill {
+        animation: none;
+        transform: scaleX(1);
+    }
+}
+
+.et-pair-gate {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100dvh;
+    padding: 1.25rem;
+}
+
+.et-pair-gate__panel {
+    max-width: 22rem;
+    width: 100%;
+}
+
+.et-pair-gate__form {
+    display: flex;
+    gap: 0.4rem;
+    margin: 0.75rem 0;
+}
+
+.et-pair-gate__input {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--font-mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+@media (max-width: 700px) {
+    .et-phone-access {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+
+    .et-phone-access__row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .et-phone-access__input {
+        max-width: none;
+    }
+}

@@ -4,8 +4,9 @@ import os
 from typing import Any, Dict
 
 import requests
-from fastapi import APIRouter
+from fastapi import APIRouter, Query, Request
 
+from api.localhost_guard import require_localhost
 from api.state import GAME_SESSION, has_groq_session_override
 from engine.keys import get_key, get_ollama_base_url
 
@@ -83,3 +84,13 @@ def api_health() -> Dict[str, Any]:
         "message": message,
         "desktop": (os.environ.get("ELEPHANTTAVERN_DESKTOP") or "").strip() in ("1", "true", "yes"),
     }
+
+
+@router.get("/lan")
+def api_lan(request: Request, port: int = Query(default=0, ge=0, le=65535)) -> Dict[str, Any]:
+    """Private LAN URLs for Settings → Phone. Localhost only; keys stay on this machine."""
+    require_localhost(request)
+    from engine.lan_access import lan_access_payload
+
+    page_port = port if port > 0 else None
+    return lan_access_payload(page_port=page_port)

@@ -1981,20 +1981,6 @@
       border-radius: var(--radius);
   }
 
-  .et-home-card--featured .et-home-card__badge {
-      position: absolute;
-      top: 0.35rem;
-      left: 0.35rem;
-      font-size: 0.58rem;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      padding: 0.15rem 0.4rem;
-      border-radius: 4px;
-      background: rgba(255, 200, 80, 0.92);
-      color: #1a1208;
-  }
-
   .et-home-card--world .et-home-card__body {
       position: relative;
   }

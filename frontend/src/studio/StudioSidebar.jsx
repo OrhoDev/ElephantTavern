@@ -145,6 +145,7 @@ export default function StudioSidebar({
     onNewTrack,
     onOpenLibraryItem,
     refreshToken = 0,
+    onCloseNav,
 }) {
     const base = String(apiBase || '').replace(/\/$/, '');
     const [characterSearch, setCharacterSearch] = useState('');
@@ -248,6 +249,11 @@ export default function StudioSidebar({
 
     return (
         <aside className="et-studio-sidebar" data-et-tour="studio-sidebar">
+            {onCloseNav ? (
+                <button type="button" className="et-studio-nav-close" onClick={onCloseNav}>
+                    Close
+                </button>
+            ) : null}
             <nav className="et-studio-nav" data-et-tour="studio-actions">
                 <NavSection
                     id="characters"

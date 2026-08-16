@@ -27,12 +27,12 @@
 2. Open the browser to the frontend URL.
 3. **Talk:** click a character card. If a persona or saved player name exists, chat starts immediately. If the name gate cannot be satisfied, Deploy opens so you can set a name.
 4. **Play:** click a world card to open Deploy. Pick a persona or a world character, NPCs, place, optional scenario, then Play.
-5. **Try demo:** Fresh installs show **Ashfall Crossing**. Click the world card to open Deploy.
+5. **Demo chat:** Fresh installs show **Crossing Gate** under Latest / Recent. Open it to play Ashfall Crossing as Jordan Reed. Ashfall remains a normal world on the Worlds shelf.
 6. Type your action in the input box and press **Enter**.
 
 Full-engine play is one adaptive session: memory, lore, inventory, and techniques stay available and only incur work when the turn needs them. World Deploy shows **Systems** on the last step. Character Deploy keeps testing overrides under **Advanced**. Character Talk never auto-picks a starting scenario; world Play only sends one if you pick it in Deploy.
 
-**Mobile Mode** (the former Simple Mode) is a separate reduced serverless path for phones or when the backend is down. It is not Studio-grade card import or full-engine play.
+**Phone:** Settings → **Phone** (same Wi-Fi). Scan the QR or open the pairing link, then **Pair** if the code is not in the URL. Only paired phones can play, load saves, or use Studio. Keys, model, and budget changes stay on the computer. Windows Setup may ask once (UAC) to allow ElephantTavern on **Private** networks — do not turn Windows Firewall off. **Serverless / browser-only mode** is only for when the backend is down and stores keys in the browser — prefer the QR.
 
 ---
 
@@ -49,8 +49,15 @@ One-on-one conversation with a single character in an isolated sandbox. Inventor
 
 Key difference: analyst extractions stay inside the sandbox — they do not touch the shared world database.
 
-### Mobile Mode
-Browser-only, reduced engine. Separate from full-engine Talk/Play.
+### Mobile / phone
+Settings → **Phone**: QR of a short-lived **pairing** URL (same Wi-Fi). Desktop installs listen on the LAN; `npm start` uses Vite's LAN URL. After you scan, the phone claims a device token; unpaired devices on the network cannot call play, saves, or Studio. Keys stay on the PC. Drawers become full-screen overlays under 900px.
+
+**Listening** in that panel means this computer accepted a TCP connection to the advertised address. It does **not** mean a phone can reach it — Windows Firewall, Public vs Private network, or a Block on `node.exe` (dev) can still drop the phone. If listening is true but the phone fails, allow ElephantTavern (or Node, for `npm start` only) on **Private** networks. Never disable the firewall.
+
+If the panel says nothing is answering, the server is still bound to loopback: restart it (dev servers must be restarted after a `vite.config.js` change) or start the desktop app instead of `--host 127.0.0.1`.
+
+### Serverless (backend down)
+Browser-only reduced engine. Keys are stored in IndexedDB on that device and are visible to the page. Not Studio-grade card import or full-engine play. Use only if the backend cannot run.
 
 ### Standalone Mode
 No world loaded. Scene, characters, and rules are provided entirely by the session init. Used for testing or custom one-offs.
@@ -313,7 +320,10 @@ Feedback is per-world and accumulates across sessions.
 | NPC keeps repeating the same action | History loop in intent prompt | Use `/bad loop` to flag it |
 | "No narration block returned." / empty turn error | Model returned empty or failed output | Click **Regenerate**; check API keys / cooldowns in Settings; empty turns are no longer committed as fake narration |
 | Session memory seems to forget past events | FTS index may be inconsistent | Stop server, run `python -m engine.memory_store rebuild_fts`, restart |
-| Analyst extractions show `firewalled` | DM firewall blocked an entity name | Expected behavior in Character DM mode |
+| Phone shows “Pair this phone” | Device is on LAN without a pairing token | Scan Settings → Phone on the PC, or paste the code |
+| Phone loads then APIs fail / 403 | Token missing, expired, or revoked | New code on the PC, scan again; revoke unused devices in Settings → Phone |
+| Phone cannot open the QR URL | Firewall / Public Wi-Fi / loopback bind | Keep Windows Firewall on. Allow ElephantTavern on **Private** (installer rule `ElephantTavern Phone Access`). Dev: allow Node.js Private. Same Wi-Fi, not guest/AP isolation. Desktop must not use `--host 127.0.0.1` |
+| Settings says listening but phone fails | Local TCP probe cannot see firewall | Same as above — `listening` is not “phone reachable” |
 | Model returns garbage in streaming mode | Provider streaming misconfiguration | Try again; switch narrator provider or disable stream fallback in dev tools |
 
 ---

@@ -8,6 +8,7 @@ import {
     Palette,
     UsersThree,
     Wrench,
+    X,
 } from '@phosphor-icons/react';
 import { useSpring, animated } from '@react-spring/web';
 import { useCallback, useEffect, useMemo, useRef, useState, memo } from 'react';
@@ -32,6 +33,7 @@ import { isCharacterDmSession } from '../../utils/streamNarration';
 import { loadStreamNarrationPref, saveStreamNarrationPref } from '../../utils/playStreaming';
 import { loadChronoClockFormat, persistChronoClockFormat, PROSE_SIZES } from '../../utils/playPreferences';
 import { persistDirectStatPref } from './AdvancedPanel';
+import { isPlayNarrow, PLAY_NARROW_MQ } from '../../utils/playNarrow';
 
 import { API_BASE } from '../../utils/apiBase';
 
@@ -296,6 +298,20 @@ function PlayChatChrome({
     const bgFileRef = useRef(null);
     const trackSelectOptions = useMemo(() => playTrackSelectOptions(tracks), [tracks]);
     const [chronoClockFormat, setChronoClockFormat] = useState(() => loadChronoClockFormat());
+    const [narrowPlay, setNarrowPlay] = useState(() => isPlayNarrow());
+
+    useEffect(() => {
+        const mq = window.matchMedia(PLAY_NARROW_MQ);
+        const onChange = () => setNarrowPlay(mq.matches);
+        onChange();
+        mq.addEventListener('change', onChange);
+        return () => mq.removeEventListener('change', onChange);
+    }, []);
+
+    const closePlayDrawers = useCallback(() => {
+        setLeftWingOpen(false);
+        setRightWingOpen(false);
+    }, [setLeftWingOpen, setRightWingOpen]);
 
     const selectLeft = (tab) => {
         if (leftWingOpen && leftWingTab === tab) {
@@ -333,14 +349,17 @@ function PlayChatChrome({
         return () => window.removeEventListener('resize', onResize);
     }, [leftWingOpen, rightWingOpen, setLeftWingOpen, setRightWingOpen]);
 
+    const leftClosedX = narrowPlay ? '-100vw' : `-${DRAWER_WIDTH}px`;
+    const rightClosedX = narrowPlay ? '100vw' : `${DRAWER_WIDTH}px`;
+
     const leftDrawerSpring = useSpring({
-        transform: leftWingOpen ? 'translateX(0px)' : 'translateX(-320px)',
+        transform: leftWingOpen ? 'translateX(0px)' : `translateX(${leftClosedX})`,
         opacity: leftWingOpen ? 1 : 0,
         config: SPRING_SNAPPY,
     });
 
     const rightDrawerSpring = useSpring({
-        transform: rightWingOpen ? 'translateX(0px)' : 'translateX(320px)',
+        transform: rightWingOpen ? 'translateX(0px)' : `translateX(${rightClosedX})`,
         opacity: rightWingOpen ? 1 : 0,
         config: SPRING_SNAPPY,
     });
@@ -727,6 +746,15 @@ function PlayChatChrome({
                 </RailIcon>
             </aside>
 
+            {(leftWingOpen || rightWingOpen) ? (
+                <button
+                    type="button"
+                    className="play-drawer-backdrop"
+                    aria-label="Close panel"
+                    onClick={closePlayDrawers}
+                />
+            ) : null}
+
             <animated.aside
                 className="play-drawer play-drawer--dock-left glass specular-edge"
                 aria-hidden={!leftWingOpen}
@@ -743,6 +771,14 @@ function PlayChatChrome({
                                 {leftWingTab === 'ambiance' && 'Customization'}
                                 {leftWingTab === 'hard-rules' && 'Hard rules'}
                             </h2>
+                            <GhostButton
+                                type="button"
+                                className="play-drawer-close"
+                                aria-label="Close panel"
+                                onClick={closePlayDrawers}
+                            >
+                                <X size={20} aria-hidden />
+                            </GhostButton>
                         </header>
                         <div className="play-drawer-body">
                             {leftWingTab === 'social' && (
@@ -1053,6 +1089,14 @@ function PlayChatChrome({
                                 {rightWingTab === 'vitals' && 'You'}
                                 {rightWingTab === 'memory' && 'Diagnostics'}
                             </h2>
+                            <GhostButton
+                                type="button"
+                                className="play-drawer-close"
+                                aria-label="Close panel"
+                                onClick={closePlayDrawers}
+                            >
+                                <X size={20} aria-hidden />
+                            </GhostButton>
                         </header>
                         <div className="play-drawer-body">
                             {rightWingTab === 'history' && (() => {

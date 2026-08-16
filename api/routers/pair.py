@@ -1,0 +1,105 @@
+"""Phone pairing endpoints."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, Optional
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from api.localhost_guard import require_localhost
+from api.pairing_gate import request_is_paired, request_is_pairing_exempt
+from engine.lan_access import lan_access_payload, qr_svg_data_uri
+from engine.pairing import (
+    claim_code,
+    list_devices,
+    mint_claim_code,
+    revoke_device,
+    rotate_all,
+)
+
+router = APIRouter(tags=["pair"])
+
+_PAIR_COOKIE = "et_pair"
+_COOKIE_MAX_AGE = 60 * 60 * 24 * 400
+
+
+class ClaimBody(BaseModel):
+    code: str = ""
+
+
+class PairCodeBody(BaseModel):
+    page_port: Optional[int] = None
+
+
+def _claim_url(base: str, code: str) -> str:
+    root = str(base or "").rstrip("/")
+    if not root:
+        return f"?pair={code}"
+    return f"{root}/?pair={code}"
+
+
+@router.get("/pair/status")
+def pair_status(request: Request) -> Dict[str, Any]:
+    localhost = request_is_pairing_exempt(request)
+    paired = request_is_paired(request)
+    return {
+        "localhost": localhost,
+        "paired": paired,
+        "pairing_required": not localhost and not paired,
+    }
+
+
+@router.post("/pair/claim")
+def pair_claim(body: ClaimBody):
+    result = claim_code(body.code)
+    if not result:
+        raise HTTPException(status_code=403, detail="Invalid or expired pairing code")
+    response = JSONResponse(result)
+    response.set_cookie(
+        key=_PAIR_COOKIE,
+        value=result["device_token"],
+        max_age=_COOKIE_MAX_AGE,
+        httponly=False,
+        samesite="lax",
+        path="/",
+    )
+    return response
+
+
+@router.post("/pair/code")
+def pair_mint_code(request: Request, body: PairCodeBody | None = None):
+    require_localhost(request)
+    minted = mint_claim_code()
+    page_port = int(body.page_port) if body and body.page_port else None
+    lan = lan_access_payload(page_port=page_port)
+    claim_url = _claim_url(str(lan.get("primary_url") or ""), minted["code"])
+    return {
+        **minted,
+        "claim_url": claim_url,
+        "qr_data_uri": qr_svg_data_uri(claim_url) if claim_url else "",
+        "listening": lan.get("listening"),
+        "primary_url": lan.get("primary_url"),
+    }
+
+
+@router.get("/pair/devices")
+def pair_devices(request: Request):
+    require_localhost(request)
+    return {"devices": list_devices()}
+
+
+@router.delete("/pair/devices/{device_id}")
+def pair_revoke(device_id: str, request: Request):
+    require_localhost(request)
+    if not revoke_device(device_id):
+        raise HTTPException(status_code=404, detail="Unknown device")
+    return {"status": "revoked", "id": device_id}
+
+
+@router.post("/pair/rotate")
+def pair_rotate(request: Request):
+    require_localhost(request)
+    n = rotate_all()
+    return {"status": "rotated", "revoked": n}

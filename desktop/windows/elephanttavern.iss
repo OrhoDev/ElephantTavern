@@ -37,6 +37,7 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
 #if Defined ENABLE_SIGNING
 SignTool=signtool
 SignedUninstaller=yes
@@ -57,3 +58,59 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+const
+  FirewallRuleName = 'ElephantTavern Phone Access';
+
+function FirewallProgramPath: String;
+begin
+  Result := ExpandConstant('{app}\{#MyAppExeName}');
+end;
+
+procedure RemoveFirewallRule;
+var
+  ResultCode: Integer;
+  Args: String;
+begin
+  Args := 'advfirewall firewall delete rule name="' + FirewallRuleName + '"';
+  if IsAdminInstallMode then
+    Exec(ExpandConstant('{sys}\netsh.exe'), Args, '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+  else
+    ShellExec('runas', ExpandConstant('{sys}\netsh.exe'), Args, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+procedure AddFirewallRule;
+var
+  ResultCode: Integer;
+  AddArgs, Combined: String;
+begin
+  AddArgs := 'advfirewall firewall add rule name="' + FirewallRuleName +
+    '" dir=in action=allow enable=yes program="' + FirewallProgramPath +
+    '" protocol=TCP localport=8000 profile=private';
+  if IsAdminInstallMode then
+  begin
+    Exec(ExpandConstant('{sys}\netsh.exe'),
+      'advfirewall firewall delete rule name="' + FirewallRuleName + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec(ExpandConstant('{sys}\netsh.exe'), AddArgs, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end
+  else
+  begin
+    Combined := '/c netsh advfirewall firewall delete rule name="' + FirewallRuleName +
+      '" & netsh ' + AddArgs;
+    ShellExec('runas', ExpandConstant('{sys}\cmd.exe'), Combined, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    AddFirewallRule;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    RemoveFirewallRule;
+end;

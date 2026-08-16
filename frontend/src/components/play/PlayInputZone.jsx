@@ -119,6 +119,13 @@ export default function PlayInputZone({
                     autoComplete="off"
                     rows={MIN_ROWS}
                     className="input-field input-field--grow"
+                    onFocus={(e) => {
+                        try {
+                            e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                        } catch {
+                            /* ignore */
+                        }
+                    }}
                 />
                 <PrimaryButton
                     className="play-input-send"

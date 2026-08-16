@@ -51,6 +51,7 @@ function Studio({
     const [focusTracksToken, _setFocusTracksToken] = useState(0);
     const [modalTarget, setModalTarget] = useState(null);
     const [refreshToken, setRefreshToken] = useState(0);
+    const [navOpen, setNavOpen] = useState(false);
     const [characterImportOpen, setCharacterImportOpen] = useState(false);
     const [characterImportWorld, setCharacterImportWorld] = useState('standalone');
     const [characterDeploy, setCharacterDeploy] = useState(null);
@@ -584,9 +585,25 @@ function Studio({
     }
 
     return (
-        <div className="et-studio" data-et-tour="studio-shell">
+        <div className={`et-studio${navOpen ? ' is-nav-open' : ''}`} data-et-tour="studio-shell">
+            <button
+                type="button"
+                className="et-studio-nav-open"
+                onClick={() => setNavOpen(true)}
+            >
+                Browse
+            </button>
+            {navOpen ? (
+                <button
+                    type="button"
+                    className="et-studio-nav-backdrop"
+                    aria-label="Close studio list"
+                    onClick={() => setNavOpen(false)}
+                />
+            ) : null}
             <StudioSidebar
                 apiBase={apiBase}
+                onCloseNav={() => setNavOpen(false)}
                 section={section}
                 onSection={(s) =>
                     void guard(() => {
@@ -599,15 +616,42 @@ function Studio({
                 characterScope={characterScope}
                 onCharacterScope={setCharacterScope}
                 selectedKey={selectedKey}
-                onSelectCharacter={(wid, cid, isNew) => onSelectCharacter(wid, cid, isNew)}
-                onSelectWorld={onSelectWorld}
-                onNewCharacter={onNewCharacter}
-                onNewPersona={onNewPersona}
-                onNewWorld={onStartNewWorld}
-                onNewTechnique={onNewTechnique}
-                onNewItem={onNewItem}
-                onNewStatus={onNewStatus}
-                onNewTrack={onNewTrack}
+                onSelectCharacter={(wid, cid, isNew) => {
+                    onSelectCharacter(wid, cid, isNew);
+                    setNavOpen(false);
+                }}
+                onSelectWorld={(wid) => {
+                    onSelectWorld(wid);
+                    setNavOpen(false);
+                }}
+                onNewCharacter={() => {
+                    onNewCharacter();
+                    setNavOpen(false);
+                }}
+                onNewPersona={() => {
+                    onNewPersona();
+                    setNavOpen(false);
+                }}
+                onNewWorld={() => {
+                    onStartNewWorld();
+                    setNavOpen(false);
+                }}
+                onNewTechnique={() => {
+                    onNewTechnique();
+                    setNavOpen(false);
+                }}
+                onNewItem={() => {
+                    onNewItem();
+                    setNavOpen(false);
+                }}
+                onNewStatus={() => {
+                    onNewStatus();
+                    setNavOpen(false);
+                }}
+                onNewTrack={() => {
+                    onNewTrack();
+                    setNavOpen(false);
+                }}
                 refreshToken={refreshToken}
                 onOpenLibraryItem={(type, existing) => {
                     void guard(() => {
@@ -631,6 +675,7 @@ function Studio({
                             existing,
                             linkContext: targetWorld ? { worldId: targetWorld } : null,
                         });
+                        setNavOpen(false);
                     });
                 }}
             />

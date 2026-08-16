@@ -185,6 +185,13 @@ export default function SimplePlayChat({ activeSession, settings, cards, onAddTu
                     <textarea 
                         ref={inputRef}
                         className="sm-play__textarea"
+                        onFocus={(e) => {
+                            try {
+                                e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                            } catch {
+                                /* ignore */
+                            }
+                        }}
                         rows="2"
                         placeholder="Type your action..."
                         value={input}

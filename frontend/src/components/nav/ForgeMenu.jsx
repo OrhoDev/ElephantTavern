@@ -32,10 +32,15 @@ export default function ForgeMenu({ open, anchorRef, onClose, onPick }) {
         wrap.style.top = `${r.bottom + margin}px`;
         const menuRect = menu.getBoundingClientRect();
         const menuWidth = menuRect.width || 192;
+        const menuHeight = menuRect.height || wrap.offsetHeight || 160;
         const pad = 12;
         const centeredLeft = r.left + r.width / 2 - menuWidth / 2;
         const clampedLeft = Math.max(pad, Math.min(centeredLeft, window.innerWidth - pad - menuWidth));
         wrap.style.left = `${Math.round(clampedLeft)}px`;
+        const spaceBelow = window.innerHeight - r.bottom;
+        if (spaceBelow < menuHeight + margin + pad) {
+            wrap.style.top = `${Math.max(pad, r.top - menuHeight - margin)}px`;
+        }
     }, [open, anchorRef]);
 
     useEffect(() => {

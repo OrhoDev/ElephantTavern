@@ -88,6 +88,12 @@ and `_last_*` debug blobs. `_pending_turn` is kept. Persisted turn-log drafts st
 diagnostics summaries remain. Load recreates `StateManager` from the persisted world
 and overlays persisted context fields.
 
+Startup (`api/app.py::_run_startup`) seeds `demo_ashfall_crossing` once when that
+row is missing and `saves/.skip_demo_ashfall_crossing` is absent
+(`engine/demo_session.py`). The seed builds a real Ashfall context through
+`create_context` and `save_session`; it does not mutate `GAME_SESSION`. Deleting
+that session writes the skip marker.
+
 ## Deterministic and memory schema
 
 `engine/memory_schema.py::ensure_schema` (via the `memory_store` barrel) owns a mixed

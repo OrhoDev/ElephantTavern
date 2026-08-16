@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
 import { BrowserRouter, useLocation, useNavigate } from 'react-router-dom';
 import { BootstrapProvider, useBootstrap } from './context/BootstrapProvider';
 import { usePlay } from './context/PlayProvider';
@@ -38,19 +38,23 @@ import GhostButton from './components/ui/GhostButton';
 import PrimaryButton from './components/ui/PrimaryButton';
 import { Icons } from './components/ui/Icons';
 import { findCharacterByName } from './components/CharacterHoverTip';
-import SimpleModeApp from './simple/SimpleModeApp';
+import PairClaimGate from './components/PairClaimGate';
 import { useNotifications } from './context/NotificationContext';
 import PlayInputZone from './components/play/PlayInputZone';
 import JumpToBottomFab from './components/play/JumpToBottomFab';
 import { API_BASE } from './utils/apiBase';
+import { useVisualViewportInsets } from './hooks/useVisualViewportInsets';
 import { buildQuickDeployOverrides, persistQuickDeployPrefs } from './utils/quickDeployWorld';
 import { PROFILE_ADAPTIVE, savePlayProfile } from './utils/playProfile';
+
+const SimpleModeApp = lazy(() => import('./simple/SimpleModeApp'));
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
 const LS_ET_WORLD_SELECTED = 'ET_WORLD_SELECTED';
 
 
 
 function AppContent() {
+    useVisualViewportInsets();
     const { notify, confirm: modalConfirm, prompt: modalPrompt } = useNotifications();
     const {
         roster, setRoster,
@@ -148,6 +152,9 @@ function AppContent() {
         setIsSimpleMode(false);
         localStorage.setItem('ET_IS_SIMPLE_MODE', 'false');
     };
+
+    const packagedSameOrigin = Boolean(import.meta.env.PROD) && !API_BASE;
+    const showEmergencyMode = !packagedSameOrigin;
     const {
         health,
         serverUnreachable,
@@ -158,6 +165,11 @@ function AppContent() {
     } = useBootstrap();
     const navigate = useNavigate();
     const location = useLocation();
+
+    useEffect(() => {
+        if (!isSimpleMode || !bootstrapDone || serverUnreachable) return;
+        exitSimpleMode();
+    }, [isSimpleMode, bootstrapDone, serverUnreachable]);
 
     useEffect(() => {
         if (!userChar || userCharLabel) return;
@@ -999,7 +1011,17 @@ function AppContent() {
         navActiveView === 'STUDIO' ? 'studio' : navActiveView === 'SETTINGS' ? 'settings' : 'home';
 
     if (isSimpleMode) {
-        return <SimpleModeApp onExitSimpleMode={exitSimpleMode} />;
+        return (
+            <Suspense
+                fallback={
+                    <div className="app-shell app-shell--setup" data-ambient="home">
+                        <div className="et-bootstrap-loading">Loading browser-only mode…</div>
+                    </div>
+                }
+            >
+                <SimpleModeApp onExitSimpleMode={exitSimpleMode} />
+            </Suspense>
+        );
     }
 
     if (!isSetup) {
@@ -1020,12 +1042,18 @@ function AppContent() {
                             <code className="et-backend-gate__code">ElephantTavern</code>, run:{' '}
                             <code className="et-backend-gate__code">npm start</code>
                         </p>
+                        <p>
+                            On a phone, start the engine on the PC first, then open Settings → Phone
+                            and scan the QR. Keys stay on the computer.
+                        </p>
                         <PrimaryButton type="button" className="setup-btn" onClick={() => loadHealth()}>
                             Retry
                         </PrimaryButton>
+                        {showEmergencyMode ? (
                         <GhostButton type="button" className="setup-btn" style={{marginTop: '1rem', backgroundColor: '#334155', color: '#cbd5e1'}} onClick={enterSimpleMode}>
-                            Play in Mobile Mode (Serverless)
+                            Emergency: browser-only (keys on this device)
                         </GhostButton>
+                        ) : null}
                     </div>
                                         </div>
             );
@@ -1389,14 +1417,16 @@ function AppContent() {
 
 export default function App() {
     return (
-        <BootstrapProvider>
-            <BrowserRouter>
-                <SessionProvider>
-                    <AppPlayShell>
-                        <AppContent />
-                    </AppPlayShell>
-                </SessionProvider>
-            </BrowserRouter>
-        </BootstrapProvider>
+        <PairClaimGate>
+            <BootstrapProvider>
+                <BrowserRouter>
+                    <SessionProvider>
+                        <AppPlayShell>
+                            <AppContent />
+                        </AppPlayShell>
+                    </SessionProvider>
+                </BrowserRouter>
+            </BootstrapProvider>
+        </PairClaimGate>
     );
 }

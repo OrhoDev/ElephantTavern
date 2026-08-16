@@ -7,6 +7,10 @@
 
 export async function extractCharaFromPNG(fileOrBlob) {
     const arrayBuffer = await fileOrBlob.arrayBuffer();
+    const MAX_BYTES = 8 * 1024 * 1024;
+    if (arrayBuffer.byteLength > MAX_BYTES) {
+        throw new Error('PNG is too large for browser-only import (8 MB max).');
+    }
     const dataView = new DataView(arrayBuffer);
 
     // PNG Signature: 89 50 4E 47 0D 0A 1A 0A
@@ -20,10 +24,15 @@ export async function extractCharaFromPNG(fileOrBlob) {
     let offset = 8;
     const decoder = new TextDecoder('utf-8');
 
-    while (offset < dataView.byteLength) {
-        // Chunk Length (4 bytes)
+    while (offset + 12 <= dataView.byteLength) {
         const length = dataView.getUint32(offset);
         offset += 4;
+        if (offset + 4 + length + 4 > dataView.byteLength) {
+            throw new Error('Truncated PNG chunk');
+        }
+        if (length > MAX_BYTES) {
+            throw new Error('PNG chunk is too large');
+        }
 
         // Chunk Type (4 bytes)
         const typeBytes = new Uint8Array(arrayBuffer, offset, 4);
