@@ -28,8 +28,7 @@ def reset_test_db():
 def test_scalability():
     print("--- 1. SCALABILITY TEST (The Tavern Flood) ---")
     reset_test_db()
-    
-    # 1. Entity creation
+
     start = time.time()
     entity_count = 1000
     for i in range(entity_count):
@@ -37,7 +36,6 @@ def test_scalability():
     end = time.time()
     print(f"Created {entity_count} entities in {end-start:.2f}s ({((end-start)/entity_count)*1000:.2f}ms/each)")
 
-    # 2. Bulk Attribute Injection
     eids = [i+1 for i in range(entity_count)]
     attribute_count = 10000
     attributes = []
@@ -56,7 +54,6 @@ def test_scalability():
     end = time.time()
     print(f"Injected {attribute_count} attributes in {end-start:.2f}s ({((end-start)/attribute_count)*1000:.2f}ms/each)")
 
-    # 3. Bulk Fetching
     target_eids = random.sample(eids, 100)
     start = time.time()
     res = get_active_attributes_bulk(target_eids)
@@ -69,23 +66,19 @@ def test_scalability():
 def test_retrieval_precision():
     print("\n--- 2. RETRIEVAL PRECISION (The Needle in a Haystack) ---")
     reset_test_db()
-    
-    # Setup noise
+
     session_id = "precision_test"
     noise_count = 200
     for i in range(noise_count):
         log_event(session_id, i, "action", f"Noise event number {i}. The weather is {random.choice(['sunny', 'rainy', 'cold'])}.")
-    
-    # The Needle
+
     needle_turn = 105
     needle_content = "The secret code for the vault is 4-8-15-16-23-42. Keep it safe."
     log_event(session_id, needle_turn, "dialogue", needle_content)
-    
-    # Add more noise after
+
     for i in range(noise_count, noise_count + 100):
         log_event(session_id, i, "action", f"Additional noise after the secret was told. Turn {i}.")
 
-    # Retrieval
     print("Querying for: 'What was that vault code?'")
     start = time.time()
     # We call retrieve_memory_context but we also want to see the internal scores
@@ -116,8 +109,7 @@ def test_consistency_and_atomicity():
     reset_test_db()
     
     eid = create_entity("TestNPC", "character")
-    
-    # Test versioning
+
     print("Testing attribute versioning...")
     for i in range(5):
         bulk_set_attributes([{"entity_id": eid, "key": "vitals.hp", "value": 100 - i, "value_type": "int"}])
@@ -128,7 +120,6 @@ def test_consistency_and_atomicity():
     else:
         print(f"FAILURE: Expected 96, got {attrs.get('vitals.hp')}")
 
-    # Test Atomicity
     print("Testing transaction atomicity (simulating crash)...")
     try:
         # We manually inject a fail condition by passing bad data in the middle of a list

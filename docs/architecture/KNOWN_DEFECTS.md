@@ -1,29 +1,38 @@
 # Verified Defect Register
 
-Verified against the working tree on 2026-08-15 by direct code inspection.
-Every entry below was confirmed in source, not inferred from documentation.
+D1–D12 were inspected in source on 2026-08-15. The **remediation table** below is the
+current status. The twelve narrative bodies after the table are **historical**: they
+describe the defects as they existed at inspection time, with pre-fix line citations.
+Do not treat those bodies as live bugs.
+
+The 2026-08-16 audit (`AUDIT_2026-08-16.md`) covered layers D1–D12 never reached.
+That audit's accepted remediation shipped the same day: world-scoped entity identity,
+session-scoped `vitals.*`, coerce-at-write, a block-aware user-message hard cap, and
+related persistence/hygiene work. The 248 TEXT `session_id` rows were **not** migrated;
+local play data was wiped except authored `worlds/ashfall_crossing/`. See the status
+note on the audit register.
 
 Severity reflects impact on simulation truth (the product's core promise), not
 crash frequency. A defect that silently corrupts state ranks above one that throws.
 
-Status legend: **CONFIRMED** (reproducible from code path) /
-**PARTIAL** (real, but narrower than first suspected).
+Status legend (historical, for the 2026-08-15 inspection): **CONFIRMED** /
+**PARTIAL**.
 
-## Remediation status — 2026-08-15
+## Remediation status — 2026-08-15 (D1–D12) / 2026-08-16 (A1–A16)
 
 | Defect | State | Where the fix lives |
 | --- | --- | --- |
 | D1 checkpoint before analyst commit | Fixed | `api/play_runtime.py` — `write_turn_checkpoint`, deferred worker |
 | D2 mechanics absent from ledger | Fixed by dense checkpoints | `engine/memory_replay.py` — retention bands |
-| D3 string session IDs in scoped tables | Fixed | `engine/memory_store.py` — `coerce_scoped_session_id` |
+| D3 string session IDs in scoped tables | Fixed (coerce-at-write; TEXT rows wiped, not migrated) | `engine/memory_identity.py` — `coerce_scoped_session_id` |
 | D4 hard rules skipped on social turns | Fixed | `engine/rule_compiler.py`, `engine/code_referee.py`, `engine/pipeline/__init__.py` |
 | D5 referee fails open | Fixed | `engine/hard_rules.py`, `engine/pipeline/__init__.py` |
-| D6 streaming drops the JSON schema | Fixed | `engine/engine_local.py`, `engine/engine_openai_compat.py` |
+| D6 streaming drops the JSON schema | Fixed | `engine/engine_local.py`, `engine/engine_openai_compat.py`, `engine/engine_anthropic.py` |
 | D7 tier resolved from the primary | Fixed | `engine/llm_router/{capabilities,structured_output}.py` |
 | D8 no concurrency guard | Fixed | `api/state.py` — `session_mutation`, `api/routers/play.py` |
 | D9 turn submission not idempotent | Fixed | `api/state.py` request recall, `frontend/src/hooks/useChatState.jsx` |
 | D10 deletion reads a missing column | Fixed | `engine/session_store.py` |
-| D11 prompt budget is not a cap | Fixed | `engine/_prompt_budget.py`, `engine/context/runtime.py` |
+| D11 prompt budget is not a cap | Fixed (block-aware user-message ceiling) | `engine/_prompt_budget.py`, `engine/context/runtime.py` |
 | D12 analyst fast path does not gate | Fixed, opt-in | `engine/pipeline/__init__.py`, play-profile system toggle |
 
 Regressions for the closed defects are in `tests/test_defect_regressions.py`,
@@ -75,16 +84,16 @@ it remains the LLM referee's job.
 ### How D11 and D12 were resolved
 
 **D11 — final assembly owns the hard cap.** The waterfall remains useful for allocating
-retrieval lanes, but it cannot prove the final request fits because profiles, state,
+retrieval lanes, but it cannot prove the final user message fits because profiles, state,
 relations, history, voice examples, and directives are appended later. `build_prompt`
-now runs the complete assembled narrator prompt through
+now runs the complete assembled narrator **user** message through
 `engine.prompt_budget.hard_cap_prompt` immediately before returning it. The configured
-`prompt_total_max_chars` is therefore an actual ceiling, not an allocation suggestion.
+`prompt_total_max_chars` is the user-message ceiling, not system+user. The system prompt
+is a separate request field and is not counted here.
 
-When truncation is required the cap preserves both ends: the stable manifest/world
-prefix, and the complete `<turn_frame>` containing the current player action and
-directives. Lower-priority middle context is replaced with an explicit omission marker.
-Pathologically small caps still cannot produce an oversized request. Diagnostics report
+When truncation is required the cap cuts on block/tag boundaries. It keeps
+`<turn_frame>` intact and prefers `[2] DYNAMIC ENTITY STATE`, relations,
+`<active_entities>`, and `<logic_constraints>` over `<history>`. Diagnostics report
 the cap, original/final lengths, omitted characters, estimated tokens, and strategy under
 `prompt_budget`.
 
@@ -98,6 +107,11 @@ The per-turn `_fast_path` context marker is also cleared on ineligible turns; pr
 trivial prior turn could leave stale eligibility visible to later retrieval logic.
 
 ---
+
+## Historical defect narratives (2026-08-15)
+
+The sections D1–D12 below are the original inspection write-ups. They stay for
+provenance. Current behavior is the remediation table plus `AUDIT_2026-08-16.md`.
 
 ## D1. Same-turn analyst state is lost on replay — CONFIRMED, critical
 

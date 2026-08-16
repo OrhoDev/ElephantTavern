@@ -40,8 +40,6 @@ def _is_safe_item_id(item_id: str) -> bool:
     return bool(_SAFE_ITEM_ID_RE.match(str(item_id or "").strip()))
 
 
-# ── helpers ────────────────────────────────────────────────────────────────
-
 def slugify_id(name: str) -> str:
     """Turn a display name into a kebab-case ID."""
     s = (name or "").strip().lower()
@@ -73,8 +71,6 @@ def _write_meta(data: dict) -> None:
     _write_json(META_FILE, data)
 
 
-# ── scaffold ───────────────────────────────────────────────────────────────
-
 def ensure_library() -> None:
     """Create the library directory scaffold if it doesn't exist."""
     LIBRARY_DIR.mkdir(parents=True, exist_ok=True)
@@ -91,8 +87,6 @@ def ensure_library() -> None:
     STATUS_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
     TECHNIQUES_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
-
-# ── world / character config helpers ───────────────────────────────────────
 
 def _load_world_config(world_id: str) -> dict:
     p = WORLDS_DIR / world_id / "config.json"
@@ -128,10 +122,6 @@ def _save_characters_file(world_id: str, data: dict) -> None:
         else:
             cs.save_library_character(str(char_id), c)
 
-
-# ═══════════════════════════════════════════════════════════════════════════
-# TECHNIQUES
-# ═══════════════════════════════════════════════════════════════════════════
 
 def _load_all_techniques() -> dict:
     return _read_json(TECHNIQUES_FILE)
@@ -235,7 +225,6 @@ def create_technique(data: dict) -> dict:
         raise ValueError("Technique name is required")
     tid = data.get("id") or slugify_id(name)
     all_t = _load_all_techniques()
-    # Ensure unique ID
     base_id = tid
     counter = 2
     while tid in all_t:
@@ -335,7 +324,6 @@ def link_technique(technique_id: str, world_id: Optional[str] = None,
     used_by = list(entry.get("used_by") or [])
 
     if world_id:
-        # Add to world config
         cfg = _load_world_config(world_id)
         refs = list(cfg.get("techniques") or [])
         if technique_id not in refs:
@@ -346,7 +334,6 @@ def link_technique(technique_id: str, world_id: Optional[str] = None,
             used_by.append(world_id)
 
     if char_id and char_world:
-        # Add to character's base_techniques
         chars = _load_characters_file(char_world)
         c = chars.get(char_id)
         if c and isinstance(c, dict):
@@ -398,7 +385,6 @@ def unlink_technique(technique_id: str, world_id: Optional[str] = None,
                 c["base_techniques"] = bt
                 chars[char_id] = c
                 _save_characters_file(char_world, chars)
-        # Check if world still uses this technique at all
         cfg = _load_world_config(char_world)
         world_refs = list(cfg.get("techniques") or [])
         char_still = _world_still_uses_technique(char_world, technique_id)
@@ -461,10 +447,6 @@ def _remove_technique_ref_from_all_characters(technique_id: str) -> None:
         if changed:
             _write_json(cp, chars)
 
-
-# ═══════════════════════════════════════════════════════════════════════════
-# ITEMS
-# ═══════════════════════════════════════════════════════════════════════════
 
 def _load_all_items() -> dict:
     return _read_json(ITEMS_FILE)
@@ -981,10 +963,6 @@ def delete_status_effect(status_id: str) -> dict:
     return {"deleted": True, "id": sid}
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# TRACKS
-# ═══════════════════════════════════════════════════════════════════════════
-
 def _load_all_tracks() -> dict:
     return _read_json(TRACKS_META_FILE)
 
@@ -1021,7 +999,6 @@ def create_track(name: str, file_bytes: bytes, filename: str, tags: List[str]) -
     if not file_bytes:
         raise ValueError("Audio file is required")
 
-    # Sanitize filename
     safe_name = re.sub(r"[^a-zA-Z0-9._-]+", "_", filename).strip("._-")
     if not safe_name:
         safe_name = "track.mp3"
@@ -1037,7 +1014,6 @@ def create_track(name: str, file_bytes: bytes, filename: str, tags: List[str]) -
         tid = f"{base_id}-{counter}"
         counter += 1
 
-    # Ensure unique filename
     dest = TRACKS_DIR / safe_name
     if dest.exists():
         stem = Path(safe_name).stem
@@ -1089,11 +1065,9 @@ def delete_track(track_id: str, force: bool = False) -> dict:
             "used_by": used_by,
             "message": f"Used by {len(used_by)} world(s). Unlink first or force delete.",
         }
-    # Remove references
     if used_by:
         for ref in used_by:
             _remove_track_ref_from_world(ref, track_id)
-    # Delete audio file
     audio_file = entry.get("file")
     if audio_file:
         fp = TRACKS_DIR / audio_file
@@ -1161,10 +1135,6 @@ def _remove_track_ref_from_world(world_id: str, track_id: str) -> None:
         cfg["tracks"] = refs
         _save_world_config(world_id, cfg)
 
-
-# ═══════════════════════════════════════════════════════════════════════════
-# BULK IMPORT / LINK
-# ═══════════════════════════════════════════════════════════════════════════
 
 def _normalize_import_entries(parsed: Any) -> Dict[str, Dict[str, Any]]:
     """Accept on-disk object maps or arrays of entries with id/name."""
@@ -1418,10 +1388,6 @@ def bulk_link_characters(world_id: str, char_keys: List[str]) -> Dict[str, Any]:
     return {"linked": linked, "errors": errors, "count": len(linked)}
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# MIGRATION
-# ═══════════════════════════════════════════════════════════════════════════
-
 def run_library_migration() -> bool:
     """
     One-time migration: moves world-scoped techniques and tracks into the
@@ -1445,7 +1411,6 @@ def run_library_migration() -> bool:
             continue
         world_id = wdir.name
 
-        # ── migrate techniques ──────────────────────────────────────
         tech_path = wdir / "techniques.json"
         if tech_path.is_file():
             try:
@@ -1458,7 +1423,6 @@ def run_library_migration() -> bool:
                 technique_ids: List[str] = []
                 for tech_name, tech_val in old_tech.items():
                     tid = slugify_id(tech_name)
-                    # Deduplicate ID
                     base_id = tid
                     counter = 2
                     while tid in all_techniques:
@@ -1476,7 +1440,6 @@ def run_library_migration() -> bool:
                             ub.append(world_id)
                             all_techniques[tid]["used_by"] = ub
                     else:
-                        # Create new entry
                         desc = ""
                         cost = ""
                         requirements = ""
@@ -1498,19 +1461,16 @@ def run_library_migration() -> bool:
                         }
                     technique_ids.append(tid)
 
-                # Write reference list into config
                 cfg = _load_world_config(world_id)
                 cfg["techniques"] = technique_ids
                 _save_world_config(world_id, cfg)
 
-                # Backup old file
                 bak = tech_path.with_suffix(".json.bak")
                 try:
                     tech_path.rename(bak)
                 except OSError:
                     pass
 
-        # ── migrate character base_techniques to IDs ────────────────
         chars_path = wdir / "characters.json"
         if chars_path.is_file():
             try:
@@ -1528,7 +1488,6 @@ def run_library_migration() -> bool:
                         new_bt = []
                         for t_name in bt:
                             sid = slugify_id(str(t_name))
-                            # Find matching library ID
                             matched = None
                             for lib_id, lib_entry in all_techniques.items():
                                 if lib_id == sid or lib_entry.get("name", "").lower() == str(t_name).lower():
@@ -1541,7 +1500,6 @@ def run_library_migration() -> bool:
                 if changed:
                     _write_json(chars_path, chars)
 
-        # ── migrate tracks ──────────────────────────────────────────
         tracks_dir = wdir / "tracks"
         if tracks_dir.is_dir():
             old_meta_path = tracks_dir / "metadata.json"
@@ -1562,7 +1520,6 @@ def run_library_migration() -> bool:
                 if fpath.suffix.lower() not in TRACK_AUDIO_EXT:
                     continue
 
-                # Copy file to library
                 dest = TRACKS_DIR / fpath.name
                 if not dest.exists():
                     try:

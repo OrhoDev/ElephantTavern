@@ -8,9 +8,9 @@ from engine.memory_store import create_entity, set_relation
 
 
 def _seed_chain():
-    kim = create_entity("Kim Pine", "character")
-    stephen = create_entity("Stephen Stills", "character")
-    scott = create_entity("Scott Pilgrim", "character")
+    kim = create_entity("Kim Pine", "character", world_id="test")
+    stephen = create_entity("Stephen Stills", "character", world_id="test")
+    scott = create_entity("Scott Pilgrim", "character", world_id="test")
     set_relation(kim, "bandmate", stephen, strength=0.8, valence="positive")
     set_relation(stephen, "knows", scott, strength=0.6, valence="neutral")
     return kim, stephen, scott
@@ -25,8 +25,8 @@ def test_recursive_cte_finds_multi_hop_chain():
 
 
 def test_recursive_cte_excludes_superseded_edges():
-    kim = create_entity("Kim Pine", "character")
-    scott = create_entity("Scott Pilgrim", "character")
+    kim = create_entity("Kim Pine", "character", world_id="test")
+    scott = create_entity("Scott Pilgrim", "character", world_id="test")
     set_relation(kim, "rival", scott, strength=0.9, valence="negative")
     conn = ms._connect()
     try:

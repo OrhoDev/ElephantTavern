@@ -23,6 +23,8 @@ export default function PlayMessagePencil({
     enabled,
     busy,
     turn,
+    characters = [],
+    userCharacterName = '',
     canonUserInput = '',
     userOverrideRef,
     onRegenerateUser,
@@ -59,7 +61,10 @@ export default function PlayMessagePencil({
     }, [userDraft, onRegenerateUser, close, busy]);
 
     const handleAiSave = useCallback(async () => {
-        const panels = plainToPanels(aiDraft);
+        const panels = plainToPanels(aiDraft, {
+            characters,
+            userCharacterName,
+        });
         if (!panels.length) return;
         await onPatchAiPanels?.({ panels });
         close();

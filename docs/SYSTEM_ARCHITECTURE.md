@@ -260,7 +260,7 @@ Set at **`POST /api/init`** via `systems` (Setup advanced panel or Deployment ch
 | `analyst` | Post-turn analyst (`systems_analyst_off`) |
 | `memory` | Memory retrieval + analyst persistence |
 
-**Character DM** defaults mechanics off (`inventory`, `techniques`, `rules_validation`) but keeps the planning loop on (`npc_intent`, `analyst`, `memory`) unless the init request sends explicit `systems` overrides.
+**Character DM** keeps inventory, techniques, and rules validation on. Occupancy and referenced entities stay off (sandbox isolation). Explicit `systems` overrides from Deploy still apply.
 
 Turn **diagnostics** include `systems`, `llm_stages`, per-stage skip reasons, and `provider/model` on each LLM call in `llm_raw_responses`.
 
@@ -687,13 +687,13 @@ After `</active_entities>`, before `<logic_constraints>`:
 | Flag | World play default | Character DM |
 |------|-------------------|--------------|
 | `referenced_entities` | `true` | `false` |
-| `referenced_entities_semantic` | `true` (fail-soft) | `false` |
+| `referenced_entities_semantic` | `false` | `false` |
 
 ### Diagnostics
 
 - `context["_last_referenced_entities_debug"]` - matches, sources, chars used, drops by cap
 - Pipeline: `diagnostics.referenced_entities`, `prompt_blocks.referenced_entities`
-- UI: DeploymentPanel checkboxes; AnalystLogs Lane R summary
+- UI: Deploy Systems / Advanced checkboxes; AnalystLogs Lane R summary
 
 ### Relation to other lanes
 

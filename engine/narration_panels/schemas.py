@@ -56,6 +56,80 @@ def allowed_speakers(active_roster: List[dict]) -> Set[str]:
     return set(_roster_names(active_roster)) | {"Narrator"}
 
 
+def resolve_roster_speaker(name: str, active_roster: Optional[List[dict]] = None) -> Optional[str]:
+    """Return the canonical roster name, or None if the speaker is not on the roster."""
+    raw = str(name or "").strip()
+    if not raw:
+        return None
+    allowed = allowed_speakers(active_roster or [])
+    if raw in allowed:
+        return raw
+    low = raw.lower()
+    for candidate in allowed:
+        if candidate.lower() == low:
+            return candidate
+    return None
+
+
+_PATCH_PANEL_TYPES = frozenset({
+    "narration",
+    "explanation",
+    "dialogue",
+    "thought",
+    "impact",
+    "exclamation",
+    "system",
+    "sys_event",
+    "user_action",
+    "action",
+    "status",
+})
+_SPEAKER_PANEL_TYPES = frozenset({"dialogue", "thought"})
+
+
+def validate_patched_panels(
+    panels: Any,
+    *,
+    active_roster: Optional[List[dict]] = None,
+) -> tuple[Optional[List[dict]], Optional[str]]:
+    """Reject empty or unknown-speaker panel lists before they become canon."""
+    if not isinstance(panels, list) or not panels:
+        return None, "panels must be a non-empty list"
+    out: List[dict] = []
+    has_text = False
+    for i, panel in enumerate(panels):
+        if not isinstance(panel, dict):
+            return None, f"panels[{i}] is not an object"
+        ptype = str(panel.get("type") or "narration").strip() or "narration"
+        if ptype not in _PATCH_PANEL_TYPES:
+            return None, f"panels[{i}]: unsupported type {ptype!r}"
+        text = str(panel.get("text") or "").strip()
+        if text:
+            has_text = True
+        speaker = str(panel.get("speaker") or "").strip()
+        if ptype in _SPEAKER_PANEL_TYPES and speaker:
+            resolved = resolve_roster_speaker(speaker, active_roster)
+            if resolved is None:
+                return None, f"speaker {speaker!r} not on active roster"
+            speaker = resolved
+        elif ptype in _SPEAKER_PANEL_TYPES and not speaker:
+            # Unattributed dialogue is allowed; do not invent a speaker.
+            pass
+        elif speaker and ptype not in _SPEAKER_PANEL_TYPES:
+            speaker = ""
+        row = dict(panel)
+        row["type"] = ptype
+        row["text"] = str(panel.get("text") or "")
+        if speaker:
+            row["speaker"] = speaker
+        else:
+            row.pop("speaker", None)
+        out.append(row)
+    if not has_text:
+        return None, "panels must contain narration text"
+    return out, None
+
+
 def validate_dialogue_row(row: dict, *, active_roster: Optional[List[dict]] = None) -> Optional[str]:
     if not isinstance(row, dict):
         return "dialogue row is not an object"

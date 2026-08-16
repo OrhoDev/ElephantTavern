@@ -20,6 +20,24 @@ rules engine, memory, and narrator. This is the correct architecture for a simul
 Each task has an independent fallback chain in `engine/_model_config.py`. Routing
 overrides are stored in SQLite and exposed through settings.
 
+Play is **adaptive by default** (`play_profile=adaptive`; legacy `casual`/`simulation`
+normalize to the same systems). Enabled systems still skip LLM work when the turn
+does not need them: social DPR skips referee/intent, occupancy only runs on a
+qualifying world site change, and Character DM keeps Lane R / encounters off as
+sandbox isolation rather than a lighter quality mode. Optional starting scenarios are
+init-only narrator guidance and are never auto-applied on Talk/Play.
+
+## Architect seed ingest
+
+Studio Architect (`engine/studio_analyst.py`) extracts character and world fields from a
+seed string, clipped at 14,000 characters. `POST /api/studio/analyst/seed-fetch`
+(`engine/studio/seed_fetch.py`) can resolve up to three `https://` links in that seed
+into article text — MediaWiki extracts for Wikipedia/Fandom, otherwise HTML stripped to
+article/main. The expanded text is written back into the seed so the author can trim it.
+Architect is not called until Generate runs on a seed with no remaining fetchable URLs.
+Fetched pages are untrusted import data, not a wiki crawl: https only, public hosts,
+size cap, no private or loopback targets. A failed fetch leaves the URL in the seed.
+
 ## Live turn sequence
 
 ### 1. Previous-turn finalization
@@ -53,6 +71,12 @@ player receives the refusal as a turn error; a refused NPC use is stripped from 
 intent plan (`_apply_npc_technique_rules`) and reported in
 `diagnostics.npc_technique_rejections`, so the narrator never dramatizes a move the
 mechanics rejected and the NPC never pays for one.
+
+Named techniques match when the player writes the catalog name (word boundaries, not
+substrings) or prefixes the turn with `/use TechniqueName`. Mundane kinetic acts
+(punch, kick, slap, shove) are not techniques: they skip `commit_technique_use` and
+still may deal damage through narrator `/damage` bands. Do not author a Slap/Punch
+card for everyday hits.
 
 Neither path fabricates an energy pool: a character with no `stats.energy` is not
 given one in order to be charged.
@@ -296,13 +320,14 @@ The waterfall allocator measures scene, current action, NPC decisions, and bound
 history, then allocates selected retrieval lane budgets. Because profiles,
 deterministic state, relations, history, voice references, and directives are appended
 after allocation, `build_prompt` applies a second and authoritative guard to the complete
-assembled narrator prompt.
+assembled narrator **user** message.
 
-`engine.prompt_budget.hard_cap_prompt` makes `prompt_total_max_chars` a true character
-ceiling. It preserves the stable manifest/world prefix and the `<turn_frame>` containing
-the current action and directives, replacing lower-priority middle context with an
-explicit omission marker. Even a pathologically small configured cap cannot produce an
-oversized prompt. Diagnostics under `prompt_budget` report original/final lengths,
+`engine.prompt_budget.hard_cap_prompt` enforces `prompt_total_max_chars` as a ceiling
+on the assembled narrator **user** message. The system prompt is a separate request
+field and is not counted. When truncation is required, cuts land on block/tag
+boundaries so tags stay balanced. `<turn_frame>` is kept intact; `[2] DYNAMIC ENTITY
+STATE`, relations, `<active_entities>`, and `<logic_constraints>` outrank
+`<history>`. Diagnostics under `prompt_budget` report original/final lengths,
 omitted characters, estimated final tokens, truncation strategy, and reason.
 
 Remaining improvements:

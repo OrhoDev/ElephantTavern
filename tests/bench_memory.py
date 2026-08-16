@@ -94,15 +94,13 @@ def run_benchmark(args):
             "mode": "api"
         }
 
-        # Setup entities
         if "setup_entities" in scenario:
             for ent in scenario["setup_entities"]:
                 eid = create_entity(ent["name"], ent["type"])
                 ctx["characters"].append({"name": ent["name"], "state": {"stats": {"hp": 100, "energy": 100}}})
                 for k, v in ent.get("attrs", {}).items():
                     set_attribute(eid, k, v, "int" if isinstance(v, int) else "text", "system")
-        
-        # Setup agendas
+
         if "setup_agendas" in scenario:
             conn = _connect()
             for a in scenario["setup_agendas"]:
@@ -116,8 +114,7 @@ def run_benchmark(args):
             results[cat] = {"count": 0, "extracted": 0, "retained": {l: 0 for l in levels}}
             
         results[cat]["count"] += 1
-        
-        # Run setup turns
+
         for turn in scenario["setup_turns"]:
             ctx["event_log"].append({"detail": f"Turn: {turn}"})
             execute_analyst_pipeline(turn, ctx, ask_fn)
@@ -133,7 +130,6 @@ def run_benchmark(args):
                 extracted_ok = False
             conn.close()
         else:
-            # Default to checking first character's attributes
             char_name = scenario.get("setup_entities", [{"name": "Player"}])[0]["name"]
             eid = get_entity_id_by_name(char_name)
             attrs = get_active_attributes(eid)

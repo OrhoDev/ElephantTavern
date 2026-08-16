@@ -179,6 +179,35 @@ def _sandbox_config(
     }
 
 
+def _copy_character_lorebook(src_w: str, char_key: str, dest_w: str) -> bool:
+    """Copy an imported character_book into the DM sandbox and recompile NCE."""
+    from engine.card_ingestor import _recompile_nce_index
+
+    cid = str(char_key or "").strip()
+    if not cid:
+        return False
+    candidates = [
+        WORLDS_DIR / str(src_w or "").strip().lower() / "lorebooks" / f"{cid}.json",
+        WORLDS_DIR / "standalone" / "lorebooks" / f"{cid}.json",
+    ]
+    src_path = next((p for p in candidates if p.is_file()), None)
+    if src_path is None:
+        return False
+    dest_dir = WORLDS_DIR / dest_w / "lorebooks"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest_path = dest_dir / f"{cid}.json"
+    shutil.copy2(src_path, dest_path)
+    try:
+        data = json.loads(dest_path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            data["character_key"] = cid
+            dest_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+    _recompile_nce_index(dest_w)
+    return True
+
+
 def provision_dm_sandbox(
     source_world_id: str,
     target_char_id: str,
@@ -239,6 +268,7 @@ def provision_dm_sandbox(
             "created_at": datetime.now().isoformat(),
         },
     )
+    _copy_character_lorebook(src_w, char_key, wid)
 
     return {"world_id": wid, "char_key": char_key, "target_name": target_name}
 

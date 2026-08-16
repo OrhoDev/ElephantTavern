@@ -167,7 +167,6 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
     music_meta = load_music_metadata_file(world_id)
     cover_image = world_cover_api_url(world_id)
 
-    # Resolve track IDs from config
     track_ids = cfg.get("tracks")
 
     from engine.catalog_patches import read_item_patches, read_technique_patches
@@ -798,7 +797,7 @@ def load_locations(world_id: str) -> List[Dict[str, str]]:
     return []
 
 
-def sync_world_locations_to_db(locations: List[Dict[str, str]]) -> int:
+def sync_world_locations_to_db(locations: List[Dict[str, str]], *, world_id: str) -> int:
     """Upsert location entities + parent/description attributes for narrator spatial context."""
     from engine.memory_store import create_entity, ensure_schema, set_attribute
 
@@ -808,7 +807,7 @@ def sync_world_locations_to_db(locations: List[Dict[str, str]]) -> int:
         name = str(loc.get("name") or "").strip()
         if not name:
             continue
-        eid = create_entity(name, "location")
+        eid = create_entity(name, "location", world_id=world_id)
         parent = str(loc.get("parent") or "").strip()
         if parent:
             set_attribute(eid, "location.parent", parent, "text", source="studio")
@@ -825,7 +824,7 @@ def save_locations(world_id: str, locations: List[Dict[str, Any]]) -> List[Dict[
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump({"locations": rows}, f, indent=2, ensure_ascii=False)
-    sync_world_locations_to_db(rows)
+    sync_world_locations_to_db(rows, world_id=world_id)
     return rows
 
 

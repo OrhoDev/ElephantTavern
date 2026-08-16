@@ -46,8 +46,8 @@ Worlds live in `worlds/<world_id>/`. A bundle consists of:
 
 ### `config.json`
 Defines the simulation rules, UI elements, and terminology.
-* `system_directive`: Core instructions (e.g., "You are a dark fantasy simulation...").
-* `narrator_style`: Directives for prose style.
+* `system_directive`: Narrator orders — simulation contract and prose voice (e.g., "You are a dark fantasy simulation...").
+* `narrator_style`: Legacy. Folded into `system_directive` at play time.
 * `system_math`: Defines the resource labels (e.g., "HP", "Mana") and max values.
 * `nce`: Configures the Narrative Context Engine's token budget and decay rate.
 * `techniques` / `items`: ID lists linking library entries into this world.
@@ -70,9 +70,9 @@ Global definitions live in `library/techniques.json` and `library/items.json`. W
 ## 3. Character DM Sandbox
 
 When opening a character in "DM Chat" from the Studio, ElephantTavern creates a throwaway world called `dm_<id>`.
-* **Forking:** The character's lore fields are copied, but `base_techniques`, `unlocked_techniques`, `cooldowns`, and `status_effects` are stripped.
+* **Forking:** The character card, kit, and lorebook are copied into `dm_<id>`. Occupancy and shared Lane R stay off.
 * **Lore Accumulation:** The Analyst runs on DM chats, but facts are written to the sandbox's `world.json` `sections` map (keys like `t12_lore_0`), *not* the global database.
-* **No Combat:** Hard rules and combat mechanics are disabled in DM mode.
+* **Isolation, not a lighter mode:** Inventory, techniques, and rules stay on unless you turn them off under character Deploy → Advanced.
 
 ---
 

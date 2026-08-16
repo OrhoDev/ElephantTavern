@@ -14,7 +14,11 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional
 
-from engine.memory_store import get_entity_ids_by_names, resolve_entity_attributes_for_context
+from engine.memory_store import (
+    get_entity_ids_by_names,
+    resolve_entity_attributes_for_context,
+    world_id_from_context,
+)
 
 
 def loose_location_key(value: Any) -> str:
@@ -152,8 +156,11 @@ def build_roster_location_map(state, context: Optional[dict] = None) -> Dict[str
             names.append(name)
     if not names:
         return {}
-
-    name_to_eid = get_entity_ids_by_names(names)
+    try:
+        world_id = world_id_from_context(context)
+    except ValueError:
+        return {}
+    name_to_eid = get_entity_ids_by_names(names, world_id=world_id)
     bulk = (
         resolve_entity_attributes_for_context(list(name_to_eid.values()), context)
         if name_to_eid

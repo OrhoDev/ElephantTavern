@@ -1,4 +1,4 @@
-import { CASUAL_SYSTEMS, PROFILE_CASUAL } from './playProfile';
+import { ADAPTIVE_SYSTEMS, PROFILE_ADAPTIVE } from './playProfile';
 import {
     buildWorldLaunchOverrides,
     defaultSceneForWorld,
@@ -34,8 +34,8 @@ export function buildQuickDeployOverrides({
             pcWorldCharId,
             npcKeys,
             scene,
-            playProfile: PROFILE_CASUAL,
-            systems: { ...CASUAL_SYSTEMS },
+            playProfile: PROFILE_ADAPTIVE,
+            systems: { ...ADAPTIVE_SYSTEMS },
         });
     }
 
@@ -49,8 +49,8 @@ export function buildQuickDeployOverrides({
         personaId,
         npcKeys,
         scene,
-        playProfile: PROFILE_CASUAL,
-        systems: { ...CASUAL_SYSTEMS },
+        playProfile: PROFILE_ADAPTIVE,
+        systems: { ...ADAPTIVE_SYSTEMS },
     });
 }
 
@@ -68,6 +68,8 @@ export function persistQuickDeployPrefs(world, overrides, { npcKeys } = {}) {
             personaId: null,
             scene: sanitizeSceneLabel(overrides.scene, world) || overrides.scene,
             npcKeys: npcKeys || overrides.characters?.filter((c) => c !== pcKey) || [],
+            startingScenario: '',
+            startingScenarioKey: 'custom',
         });
         return;
     }
@@ -79,5 +81,7 @@ export function persistQuickDeployPrefs(world, overrides, { npcKeys } = {}) {
         shellKey: null,
         scene: sanitizeSceneLabel(overrides.scene, world) || overrides.scene,
         npcKeys: npcKeys || overrides.characters?.filter((c) => c !== personaId) || [],
+        startingScenario: '',
+        startingScenarioKey: 'custom',
     });
 }

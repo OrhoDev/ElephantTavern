@@ -94,18 +94,18 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
     );
     const baseState = base.state && typeof base.state === 'object' ? { ...base.state } : {};
     const charState = c.state && typeof c.state === 'object' ? { ...c.state } : {};
-    const appearance = String(c.appearance || c.background || '').trim() || 'Not specified.';
-    const personality = String(c.personality || '').trim() || 'Not specified.';
-    const psychology = String(c.psychology_and_rp || c.personality || '').trim() || 'Not specified.';
+    const appearance = String(c.appearance || '').trim();
+    const personality = String(c.personality || '').trim();
+    const psychology = String(c.psychology_and_rp || c.personality || '').trim();
 
     const body = {
         ...base,
         type: isPersona ? 'persona' : (c.type || base.type || 'character'),
         name: String(c.name || '').trim(),
-        appearance,
-        personality,
-        psychology_and_rp: psychology,
-        speech_style: String(c.speech_style || '').trim() || 'Natural speech.',
+        appearance: appearance || undefined,
+        personality: personality || undefined,
+        psychology_and_rp: psychology || undefined,
+        speech_style: String(c.speech_style || '').trim() || undefined,
         combat_behavior: String(c.combat_behavior || base.combat_behavior || '').trim() || undefined,
         portrait: c.portrait || base.portrait,
         base_techniques: Array.isArray(c.base_techniques) ? c.base_techniques : [],

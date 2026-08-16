@@ -91,7 +91,6 @@ class FtsIndex:
                 )
             self.conn.commit()
 
-    # ---------------------------------------------------------------- queries
 
     def query_entries(self, query: str, limit: int = 12) -> List[Tuple[str, float]]:
         """Return [(entry_id, positive_bm25_score)] ranked best-first."""

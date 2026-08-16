@@ -18,19 +18,19 @@ from engine.memory_store import (
 
 def test_create_entity_idempotent():
     name = "Remediation Idempotent Entity"
-    id1 = create_entity(name, "character")
-    id2 = create_entity(name, "character")
+    id1 = create_entity(name, "character", world_id="test")
+    id2 = create_entity(name, "character", world_id="test")
     assert id1 == id2
     assert id1 > 0
 
 
 def test_create_entity_case_insensitive_lookup():
-    eid = create_entity("CaseTest NPC", "character")
-    assert get_entity_id_by_name("casetest npc") == eid
+    eid = create_entity("CaseTest NPC", "character", world_id="test")
+    assert get_entity_id_by_name("casetest npc", world_id="test") == eid
 
 
 def test_set_attribute_no_duplicate_active_rows():
-    eid = create_entity("Dup Attr Test", "character")
+    eid = create_entity("Dup Attr Test", "character", world_id="test")
     set_attribute(eid, "status.mood", "calm", "str")
     set_attribute(eid, "status.mood", "hostile", "str")
     attrs = get_active_attributes(eid)

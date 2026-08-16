@@ -67,3 +67,36 @@ def test_zero_cap_retains_legacy_unlimited_semantics():
 
     assert capped == prompt
     assert debug["truncated"] is False
+
+
+def _assembled_prompt() -> str:
+    return (
+        "<context_manifest>\nworld=ashfall_crossing\n</context_manifest>\n"
+        "[1] STATIC WORLD STATE\nThe caldera glows.\n"
+        "[2] DYNAMIC ENTITY STATE\nJordan Reed: [vitals] hp=40, energy=12\n"
+        "[3] ACTIVE RELATIONS\nJordan Reed -> Mira Ashford: wary\n"
+        "<active_entities>\nJordan Reed — weary courier\n</active_entities>\n"
+        "<logic_constraints>\nemember-lance requires line of sight\n</logic_constraints>\n"
+        "<history>\n" + ("old turn prose\n" * 4_000) + "</history>\n"
+        "<turn_frame>\n"
+        "<user_action>\nI open the sealed door.\n</user_action>\n"
+        "[DIRECTIVE: RESOLVE STATE]\n"
+        "Start immediately with story prose.\n"
+        "</turn_frame>\n"
+    )
+
+
+def test_hard_cap_preserves_deterministic_state_over_history():
+    prompt = _assembled_prompt()
+    capped, debug = hard_cap_prompt(prompt, 2_200)
+
+    assert debug["truncated"] is True
+    assert "[2] DYNAMIC ENTITY STATE" in capped
+    assert "hp=40" in capped
+    assert "<logic_constraints>" in capped
+    assert "</logic_constraints>" in capped
+    assert "<active_entities>" in capped
+    assert "</active_entities>" in capped
+    assert "I open the sealed door." in capped
+    assert capped.count("<active_entities>") == capped.count("</active_entities>")
+    assert capped.count("<logic_constraints>") == capped.count("</logic_constraints>")

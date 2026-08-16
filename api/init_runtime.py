@@ -168,7 +168,19 @@ def sanitize_characters_for_client(
     location_by_eid: Dict[int, Dict[str, Any]] = {}
     if not memory_isolated and tagged:
         names = [str(r.get("name") or "").strip() for r in tagged if isinstance(r, dict) and r.get("name")]
-        name_to_eid = get_entity_ids_by_names(names) if names else {}
+        entity_world = ""
+        if play_context:
+            from engine.memory_store import world_id_from_context as _world_id_from_context
+
+            try:
+                entity_world = _world_id_from_context(play_context)
+            except ValueError:
+                entity_world = ""
+        if not entity_world:
+            entity_world = str(world_id or "").strip()
+        name_to_eid = (
+            get_entity_ids_by_names(names, world_id=entity_world) if names and entity_world else {}
+        )
         if name_to_eid:
             location_by_eid = resolve_entity_attributes_for_context(
                 list(name_to_eid.values()),
@@ -240,7 +252,7 @@ def _inject_persona_bootstrap(context: Dict[str, Any], persona: Dict[str, Any]) 
     appearance = str(persona.get("appearance") or "").strip()
     keywords = "source:persona"
     try:
-        from engine.memory_store import insert_episodic, insert_semantic
+        from engine.memory_store import insert_episodic, insert_semantic, world_id_from_context
     except Exception:
         return
 
@@ -254,7 +266,9 @@ def _inject_persona_bootstrap(context: Dict[str, Any], persona: Dict[str, Any]) 
         if not obj:
             continue
         try:
-            insert_semantic(sid, subj, pred, obj, turn_number, keywords=keywords)
+            insert_semantic(
+                sid, subj, pred, obj, turn_number, keywords=keywords, world_id=world_id_from_context(context)
+            )
         except Exception as ex:
             print(f"[persona] semantic bootstrap skipped: {ex}")
 

@@ -1,6 +1,5 @@
 ﻿import { Icons } from '../../components/ui/Icons';
 
-// Portrait - file upload or imported card art
 function sanitizedPortraitRaw(raw) {
     const s = String(raw || '').trim();
     if (!s || /via\.placeholder\.com|placehold\.co/i.test(s)) return '';

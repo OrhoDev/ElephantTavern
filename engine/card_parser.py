@@ -175,7 +175,7 @@ def merge_description_to_appearance_background(description: str) -> tuple[str, s
     """Split long description: first paragraph → appearance, rest → background."""
     d = (description or "").strip()
     if not d:
-        return "Not specified.", ""
+        return "", ""
     parts = [p.strip() for p in d.split("\n\n") if p.strip()]
     if not parts:
         return d[:2000], ""

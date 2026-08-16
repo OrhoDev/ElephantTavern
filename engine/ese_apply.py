@@ -12,6 +12,7 @@ from engine.memory_store import (
     create_entity,
     get_entity_id_by_name,
     log_event,
+    world_id_from_context,
 )
 from engine.vitals_apply import apply_vitals_delta, severity_to_hp_delta, should_skip_ghost_command
 
@@ -82,16 +83,20 @@ def _vitals_signals_combat(change: Dict[str, Any], context: Dict[str, Any]) -> b
 
 
 def _resolve_session_entity_id(context: Dict[str, Any]) -> Optional[int]:
+    try:
+        world_id = world_id_from_context(context)
+    except ValueError:
+        return None
     scene = str(context.get("scene") or "").strip()
     if scene:
-        eid = get_entity_id_by_name(scene)
+        eid = get_entity_id_by_name(scene, world_id=world_id)
         if eid:
             return eid
-        return create_entity(scene, "location")
+        return create_entity(scene, "location", world_id=world_id)
     sm = context.get("state_manager")
     world_name = getattr(sm, "world_name", None) if sm is not None else None
     if world_name:
-        eid = get_entity_id_by_name(str(world_name))
+        eid = get_entity_id_by_name(str(world_name), world_id=world_id)
         if eid:
             return eid
     return None
@@ -318,7 +323,7 @@ def apply_ese_ops(
             eid = change.get("_entity_id") or change.get("entity_id")
             if not eid:
                 entity_name = change.get("entity")
-                eid = get_entity_id_by_name(str(entity_name or ""))
+                eid = get_entity_id_by_name(str(entity_name or ""), world_id=world_id_from_context(context))
             if not eid:
                 continue
             new_val = change.get("new_value")
@@ -424,6 +429,7 @@ def apply_ese_ops(
                         spawned_char,
                         session_id=session_id,
                         turn_number=turn_no,
+                        world_id=world_id_from_context(context),
                     )
                 log_event(
                     session_id=session_id,

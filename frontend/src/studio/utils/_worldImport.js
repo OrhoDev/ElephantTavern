@@ -2,6 +2,19 @@
 
 import { entriesObjectFromJson } from './jsonBulk';
 
+/** Merge legacy `system_directive` + `narrator_style` into one narrator-orders string. */
+export function joinNarratorBrief(directive, style) {
+    const parts = [];
+    const seen = new Set();
+    for (const raw of [directive, style]) {
+        const text = String(raw || '').trim();
+        if (!text || seen.has(text)) continue;
+        seen.add(text);
+        parts.push(text);
+    }
+    return parts.join('\n\n');
+}
+
 export function normalizeCharacterSchemaRows(raw) {
     if (Array.isArray(raw)) {
         return raw
@@ -589,8 +602,8 @@ export function applyWorldDraftToSimulation(currentSim, draft) {
     const term = draft.terminology || {};
     return {
         ...currentSim,
-        systemDirective: draft.system_directive || currentSim.systemDirective,
-        narratorStyle: draft.narrator_style || currentSim.narratorStyle,
+        systemDirective: joinNarratorBrief(draft.system_directive, draft.narrator_style)
+            || currentSim.systemDirective,
         forbiddenWords: draft.forbidden_words?.length
             ? draft.forbidden_words.map((x) => String(x).trim()).filter(Boolean).join(', ')
             : currentSim.forbiddenWords,
@@ -686,8 +699,8 @@ export async function postWorldJsonLayer(base, layer, worldId, data) {
 export const WORLD_JSON_EXAMPLES = {
     config: `{
   "world_name": "My World",
-  "system_directive": "You simulate this world. Track HP, energy, inventory, and consequences.",
-  "narrator_style": "Grounded sensory prose. Short sentences under pressure.",
+  "system_directive": "You simulate this world. Track HP, energy, inventory, and consequences. Grounded sensory prose. Short sentences under pressure.",
+  "narrator_style": "",
   "mechanics": true,
   "lore": true,
   "terminology": {

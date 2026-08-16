@@ -108,7 +108,6 @@ def sync_character_progression(world_name: str, characters: list, session_id: st
         state = char.get("state", {})
         overrides = universe["character_overrides"].setdefault(key, {})
 
-        # Track unlocked techniques
         unlocked = state.get("unlocked_techniques", [])
         existing = overrides.get("unlocked_techniques", [])
         new_techs = [t for t in unlocked if t not in existing]
@@ -122,13 +121,11 @@ def sync_character_progression(world_name: str, characters: list, session_id: st
             universe["dead_characters"].append(key)
             synced.setdefault(key, []).append("Marked as defeated")
 
-        # Track form changes
         form = state.get("form", "base")
         if form != "base" and form != overrides.get("form"):
             overrides["form"] = form
             synced.setdefault(key, []).append(f"Form: {form}")
 
-        # Track relationship updates
         rels = state.get("relationships", {})
         if rels:
             universe["relationship_updates"][key] = rels
@@ -151,17 +148,14 @@ def apply_universe_to_character(world_name: str, char_data: dict) -> dict:
 
     state = char_data.setdefault("state", {})
 
-    # Merge unlocked techniques
     base_unlocked = state.get("unlocked_techniques", [])
     universe_unlocked = overrides.get("unlocked_techniques", [])
     merged = list(set(base_unlocked + universe_unlocked))
     state["unlocked_techniques"] = merged
 
-    # Apply form override
     if "form" in overrides:
         state["form"] = overrides["form"]
 
-    # Apply relationship updates
     rel_updates = universe.get("relationship_updates", {}).get(key, {})
     if rel_updates:
         state.setdefault("relationships", {}).update(rel_updates)

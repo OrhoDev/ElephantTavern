@@ -49,6 +49,7 @@ CHECKPOINT_STATE_KEYS = (
     "user_character_label",
     "persona_id",
     "event_log",
+    "_pending_turn",
 )
 
 
@@ -75,7 +76,13 @@ def load_checkpoint_into_context(state: Dict[str, Any], context: Dict[str, Any])
         return
     for key in CHECKPOINT_STATE_KEYS:
         if key in state:
-            context[key] = copy.deepcopy(state[key])
+            value = copy.deepcopy(state[key])
+            if key == "_pending_turn" and not value:
+                context.pop("_pending_turn", None)
+            else:
+                context[key] = value
+        elif key == "_pending_turn":
+            context.pop("_pending_turn", None)
 
 
 def normalize_memory_event_id(session_ref: Any, context: Optional[Dict[str, Any]] = None) -> int:
@@ -327,6 +334,12 @@ def purge_session_memory_after_turn(session_event_id: int, target_turn: int) -> 
                 )
             except Exception:
                 pass
+            try:
+                from engine.memory_store import _delete_event_vec_rows
+
+                _delete_event_vec_rows(conn, doomed_ids)
+            except Exception:
+                pass
         conn.execute(
             """
             DELETE FROM attributes
@@ -411,7 +424,12 @@ def replay_events(
     persist: bool = True,
 ) -> Dict[str, Any]:
     from engine.ese_apply import apply_ese_ops
-    from engine.memory_store import ensure_memory_event_id, memory_transaction, push_state_to_db
+    from engine.memory_store import (
+        ensure_memory_event_id,
+        memory_transaction,
+        push_state_to_db,
+        world_id_from_context,
+    )
 
     session_id = ensure_memory_event_id(context)
     turn_no = int(context.get("turn_count") or 0)
@@ -434,7 +452,12 @@ def replay_events(
         for char in context.get("characters") or []:
             if isinstance(char, dict):
                 try:
-                    push_state_to_db(char, session_id=session_id, turn_number=turn_no)
+                    push_state_to_db(
+                        char,
+                        session_id=session_id,
+                        turn_number=turn_no,
+                        world_id=world_id_from_context(context),
+                    )
                 except Exception as ex:
                     logger.debug("push_state_to_db after replay: %s", ex)
     return {"applied_ops": applied_total, "event_count": len(events)}

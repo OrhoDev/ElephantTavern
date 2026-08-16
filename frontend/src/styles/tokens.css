@@ -1,7 +1,6 @@
 /* Design tokens — spacing and z-index ladder (load before typography/layout). */
 
 :root {
-  /* Spacing scale */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;

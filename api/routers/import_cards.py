@@ -55,7 +55,7 @@ async def import_character_card(
     from engine.card_parser import PNG_SIGNATURE, CardParseError
     from engine.studio.studio_character_import import import_sillytavern_card_bytes
 
-    _ = _form_bool(overwrite)  # reserved for legacy clients - studio import allocates unique ids
+    replace_existing = _form_bool(overwrite)
     raw = await file.read()
     if not raw:
         raise HTTPException(status_code=400, detail="Empty upload - choose a PNG or JSON card file.")
@@ -93,7 +93,7 @@ async def import_character_card(
     wid = _import_resolve_world_id(world_id)
     cid = (char_id or "").strip().lower() or None
     try:
-        out = import_sillytavern_card_bytes(raw, wid, char_id=cid)
+        out = import_sillytavern_card_bytes(raw, wid, char_id=cid, overwrite=replace_existing)
     except CardParseError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -106,6 +106,9 @@ async def import_character_card(
         "name": out["name"],
         "source": out["source"],
         "review_required": out.get("review_required", False),
+        "collision_policy": out.get("collision_policy") or "created",
+        "empty_et_fields": out.get("empty_et_fields") or [],
+        "lore_count": out.get("lore_count") or 0,
         "character": out["character"],
         "warnings": out.get("warnings") or [],
     }
@@ -169,7 +172,10 @@ def import_plaintext_character(body: ImportPlaintextBody):
     }
 
 @router.post("/import/preview")
-async def import_character_preview(file: UploadFile = File(...)):
+async def import_character_preview(
+    file: UploadFile = File(...),
+    world_id: Optional[str] = Form(None),
+):
     """Parse a card file without writing; for UI confirmation before import."""
     from engine.card_ingestor import preview_card
     from engine.card_parser import CardParseError
@@ -178,7 +184,7 @@ async def import_character_preview(file: UploadFile = File(...)):
     if not raw:
         raise HTTPException(status_code=400, detail="Empty upload - choose a PNG or JSON card file.")
     try:
-        return preview_card(raw)
+        return preview_card(raw, world_id=world_id)
     except CardParseError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

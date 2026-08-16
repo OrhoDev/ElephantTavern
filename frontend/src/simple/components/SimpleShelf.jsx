@@ -96,7 +96,7 @@ export default function SimpleShelf({ cards, sessions, onImportCard, onStartSess
                 {sessions.length > 0 && (
                     <button 
                         onClick={() => {
-                            if (window.confirm('Delete all simple mode sessions?')) {
+                            if (window.confirm('Delete all Mobile Mode sessions?')) {
                                 onClearSessions();
                             }
                         }}

@@ -62,7 +62,6 @@ class NceEngine:
         self.fts = FtsIndex()
         self.fts.populate(entries, chunks)
 
-    # ------------------------------------------------------------- factories
 
     @classmethod
     def load(cls, world_path: Path, world_config: Dict[str, Any] | None = None) -> "NceEngine":
@@ -97,7 +96,6 @@ class NceEngine:
         entries, chunks, graph = deserialize_entries(payload)
         return cls(world_path, entries, chunks, graph, cfg)
 
-    # ----------------------------------------------------------------- turn
 
     def run_turn(
         self,
@@ -244,7 +242,6 @@ class NceEngine:
             next_active=[_serialise_active(ac) for ac in budgeted],
         )
 
-    # ------------------------------------------------------------- internals
 
     def _direct_hits(self, query: str, allowed: set, cfg: NceConfig) -> Dict[str, float]:
         ranked = self.fts.query_entries(query, limit=max(8, len(allowed)))
@@ -491,7 +488,6 @@ class NceEngine:
                 background.append(ac)
         return {"immediate": immediate, "context": context, "background": background}
 
-    # --------------------------------------------------------------- output
 
     def _assemble(
         self,
@@ -531,7 +527,6 @@ class NceEngine:
             lines.append(f"[{title}] {ac.text.strip()}")
         return "\n".join(lines)
 
-    # ---------------------------------------------------------- fallback API
 
     def constants_only_fallback(self, max_chars: int = 800) -> str:
         """

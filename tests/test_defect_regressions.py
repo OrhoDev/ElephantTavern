@@ -96,14 +96,15 @@ def test_push_state_to_db_scopes_string_session_ids():
     """
     from engine.memory_store import _connect, create_entity, push_state_to_db
 
-    create_entity("Scoped Hero", "character")
-    eid = get_entity_id_by_name("Scoped Hero")
+    create_entity("Scoped Hero", "character", world_id="test")
+    eid = get_entity_id_by_name("Scoped Hero", world_id="test")
     raw_session = "sess-scoped-write"
 
     push_state_to_db(
         {"name": "Scoped Hero", "state": {"stats": {"hp": 42}}},
         session_id=raw_session,
         turn_number=3,
+        world_id="test",
     )
 
     conn = _connect()
@@ -122,10 +123,10 @@ def test_push_state_to_db_scopes_string_session_ids():
 def test_push_state_to_db_leaves_unscoped_writes_unscoped():
     from engine.memory_store import _connect, create_entity, push_state_to_db
 
-    create_entity("Unscoped Hero", "character")
-    eid = get_entity_id_by_name("Unscoped Hero")
+    create_entity("Unscoped Hero", "character", world_id="test")
+    eid = get_entity_id_by_name("Unscoped Hero", world_id="test")
 
-    push_state_to_db({"name": "Unscoped Hero", "state": {"stats": {"hp": 7}}})
+    push_state_to_db({"name": "Unscoped Hero", "state": {"stats": {"hp": 7}}}, world_id="test")
 
     conn = _connect()
     try:
@@ -237,6 +238,7 @@ def test_unreachable_fallbacks_do_not_downgrade_the_guarantee(monkeypatch):
     [
         ("engine.engine_local", "ollama_format_payload"),
         ("engine.engine_openai_compat", "apply_openai_compatible_schema"),
+        ("engine.engine_anthropic", "pop_json_schema_kwargs"),
     ],
 )
 def test_streaming_providers_forward_the_json_schema(module_name, builder):
@@ -389,6 +391,39 @@ def test_deferred_analyst_does_not_checkpoint_into_a_swapped_session(monkeypatch
     threads[0]()
 
     assert checkpointed == []
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+
+
+def test_deferred_analyst_aborts_before_pipeline_if_session_already_swapped(monkeypatch):
+    import api.play_runtime as pr
+    from api.state import GAME_SESSION
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    GAME_SESSION["context"] = {"turn_count": 5, "memory_session_id": "sess-other", "characters": []}
+    GAME_SESSION["session_id"] = "save-2"
+    GAME_SESSION["turn_log"] = []
+
+    called = []
+    monkeypatch.setattr(
+        "engine.analyst.execute_analyst_pipeline",
+        lambda *a, **k: called.append("pipeline") or {"extractions": []},
+    )
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: called.append("checkpoint"))
+
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+
+    pr.launch_deferred_analyst(
+        deferred_payload={"message": "x", "memory_session_id": "sess-cp"},
+        context_snapshot={"memory_session_id": "sess-cp", "characters": []},
+        turn_no=5,
+    )
+    threads[0]()
+
+    assert called == []
 
     GAME_SESSION.clear()
     GAME_SESSION.update(saved)

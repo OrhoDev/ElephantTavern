@@ -12,6 +12,7 @@ from engine.memory_replay import (
     fetch_ese_events,
     find_checkpoint,
     hydrate_event_sourced_session,
+    hydrate_event_sourced_session,
     maybe_write_checkpoint,
     purge_session_memory_after_turn,
     replay_session_to_context,
@@ -46,6 +47,7 @@ def _ctx(session_id: str = "sess-replay", *, turn: int = 0) -> dict:
         "nce_active": [],
         "nce_muted_entries": {},
         "event_log": [],
+        "world": "test",
     }
     enable_event_sourced_mode(ctx)
     return ctx
@@ -141,3 +143,32 @@ def test_maybe_write_checkpoint_interval(mem_db, monkeypatch):
     assert find_checkpoint(sid, 50) is not None
     ctx["turn_count"] = 51
     assert maybe_write_checkpoint(ctx) is False
+
+
+def test_pending_turn_survives_event_sourced_hydrate(mem_db):
+    ctx = _ctx("pending-sess", turn=3)
+    ctx["_pending_turn"] = {
+        "user_input": "open the door",
+        "narration": "The door yields.",
+        "turn_number": 3,
+    }
+    seed_event_sourced_session(ctx, turn_number=0)
+    write_checkpoint(ctx, turn_number=3)
+
+    fresh = _ctx("pending-sess", turn=3)
+    assert "_pending_turn" not in fresh
+    hydrate_event_sourced_session(fresh, save_session_id="pending-sess", target_turn=3)
+    pending = fresh.get("_pending_turn") or {}
+    assert pending.get("narration") == "The door yields."
+    assert pending.get("user_input") == "open the door"
+
+
+def test_hydrate_without_pending_clears_stale_pending(mem_db):
+    ctx = _ctx("clear-pending", turn=2)
+    seed_event_sourced_session(ctx, turn_number=0)
+    write_checkpoint(ctx, turn_number=2)
+
+    fresh = _ctx("clear-pending", turn=2)
+    fresh["_pending_turn"] = {"narration": "stale"}
+    hydrate_event_sourced_session(fresh, save_session_id="clear-pending", target_turn=2)
+    assert not fresh.get("_pending_turn")

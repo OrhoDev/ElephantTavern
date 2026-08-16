@@ -2,8 +2,8 @@
   "world_name": "Standalone",
   "system_directive": "Standalone characters not bound to a specific world.",
   "narrator_style": "Clear, adaptable narrator.",
-  "mechanics": true,
-  "lore": true,
+  "mechanics": false,
+  "lore": false,
   "forbidden_words": [],
   "terminology": {
     "magic_system": "Abilities",

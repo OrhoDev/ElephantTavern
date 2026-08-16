@@ -25,6 +25,10 @@ class StudioAnalystWorldBody(BaseModel):
     world_id: str
 
 
+class StudioSeedFetchBody(BaseModel):
+    seed: str = ""
+
+
 class StudioWorldConfigBody(BaseModel):
     world_id: str
     mechanics: bool = False
@@ -206,9 +210,15 @@ def _persist_studio_relationship_semantics(character: Dict[str, Any]) -> None:
     if not isinstance(triples, list):
         return
     try:
-        from engine.memory_store import insert_semantic, upsert_relationship_memo
+        from engine.memory_store import (
+            insert_semantic,
+            upsert_relationship_memo,
+            world_id_from_context,
+        )
     except ImportError:
         from memory_store import insert_semantic, upsert_relationship_memo  # type: ignore
+
+        world_id_from_context = None  # type: ignore
 
     tn = int(ctx.get("turn_count", 0) or 0)
     mem_sid: Optional[int] = None
@@ -219,6 +229,11 @@ def _persist_studio_relationship_semantics(character: Dict[str, Any]) -> None:
     except Exception:
         mem_sid = None
 
+    try:
+        world_id = world_id_from_context(ctx) if world_id_from_context else "standalone"
+    except Exception:
+        world_id = str(ctx.get("world") or "standalone")
+
     for t in triples:
         if not isinstance(t, dict):
             continue
@@ -226,12 +241,12 @@ def _persist_studio_relationship_semantics(character: Dict[str, Any]) -> None:
         obj = str(t.get("object") or "").strip()
         if pred and obj:
             try:
-                insert_semantic(sid, name, pred, obj, tn, keywords="source:studio")
+                insert_semantic(sid, name, pred, obj, tn, keywords="source:studio", world_id=world_id)
             except Exception as ex:
                 print(f"[studio] semantic triple: {ex}")
         backstory = str(t.get("context") or t.get("memo") or "").strip()
         try:
-            upsert_relationship_memo(name, obj, backstory, session_id=mem_sid)
+            upsert_relationship_memo(name, obj, backstory, session_id=mem_sid, world_id=world_id)
         except Exception as ex:
             print(f"[studio] relationship backstory: {ex}")
 
@@ -527,6 +542,14 @@ def studio_character_standalone_clone(body: StudioCharacterStandaloneCloneBody):
     return {"status": "ok", **out}
 
 
+@router.post("/analyst/seed-fetch")
+def studio_analyst_seed_fetch(body: StudioSeedFetchBody):
+    """Resolve https links in an Architect seed into article text. Does not call an LLM."""
+    from engine.studio.seed_fetch import expand_seed_urls
+
+    return expand_seed_urls(body.seed or "")
+
+
 @router.post("/analyst/character")
 def studio_analyst_character(body: StudioAnalystCharacterBody):
     from engine.studio_analyst import run_character_analyst
@@ -661,7 +684,6 @@ async def studio_post_world_cover(
     if len(raw) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="File too large (max 10 MB)")
     wd = world_cover_dir(w)
-    # Clear old covers
     for old in wd.iterdir():
         if old.is_file():
             try:

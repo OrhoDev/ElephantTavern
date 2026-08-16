@@ -647,7 +647,7 @@ def _fallback_world_draft(seed: str) -> Dict[str, Any]:
             _clean_text(seed_clean[:900], max_len=900),
             max_len=900,
         ),
-        "narrator_style": "Match the tone and genre of the source prose; keep pacing vivid but clear.",
+        "narrator_style": "",
         "forbidden_words": [],
         "terminology": {
             "magic_system": "",
@@ -989,8 +989,8 @@ Extract a full world package. Return JSON only:
   "world_draft": {{
     "suggested_world_name": "Short display title for the world",
     "intro_message": "One-sentence session opener in second person or neutral.",
-    "system_directive": "What the engine simulates and must track (combat math, stats, tone).",
-    "narrator_style": "How the narrator should write (genre, pacing, SFX, cynicism).",
+    "system_directive": "Narrator orders: what the engine simulates and must track, plus how to write (genre, pacing, voice).",
+    "narrator_style": "",
     "forbidden_words": ["magic", "mana"],
     "terminology": {{
       "magic_system": "In-world label for powers (e.g. Video Game Physics)",

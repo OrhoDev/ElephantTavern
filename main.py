@@ -50,6 +50,9 @@ def boot_sequence():
         scene=scene,
         mode=mode
     )
+    from engine.memory_modes import enable_event_sourced_mode
+
+    enable_event_sourced_mode(context)
     
     print("\n")
     chat(context)

@@ -82,7 +82,6 @@ def get_world_lore(world: str = ""):
     chars_path = os.path.join(
         str(_PROJECT_ROOT), "worlds", world, "characters.json"
     )
-    # Load global library for fallback
     lib_path = os.path.join(str(_PROJECT_ROOT), "library", "characters.json")
     library = {}
     if os.path.isfile(lib_path):
@@ -101,8 +100,7 @@ def get_world_lore(world: str = ""):
             for key, cdata in roster.items():
                 if not isinstance(cdata, dict):
                     continue
-                
-                # Merge with library if cdata is sparse
+
                 lib_data = library.get(key, {})
                 full_data = {**lib_data, **cdata}
                 

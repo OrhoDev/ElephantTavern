@@ -54,10 +54,6 @@ def _chunk_entry(entry: LoreEntry) -> List[LoreChunk]:
     return chunks
 
 
-# ---------------------------------------------------------------------------
-# Source loaders
-# ---------------------------------------------------------------------------
-
 def _coerce_keys(raw: Any) -> List[str]:
     if raw is None:
         return []
@@ -207,17 +203,12 @@ def _load_world_lore_bundle(world_path: Path) -> List[LoreEntry]:
     return out
 
 
-# ---------------------------------------------------------------------------
-# Adjacency graph
-# ---------------------------------------------------------------------------
-
 def _build_adjacency(entries: List[LoreEntry]) -> Dict[str, GraphNode]:
     """Edge A -> B when A's content contains any of B's keys or B's title."""
     nodes: Dict[str, GraphNode] = {e.id: GraphNode(entry_id=e.id) for e in entries}
     if not entries:
         return nodes
 
-    # Build search tokens for each candidate target
     targets: List[Tuple[LoreEntry, List[str]]] = []
     for e in entries:
         toks = list({t.lower() for t in (e.keys or []) + [e.title] if t and len(t) >= 3})
@@ -242,10 +233,6 @@ def _build_adjacency(entries: List[LoreEntry]) -> Dict[str, GraphNode]:
             nodes[src.id].edges.append(GraphEdge(target_id=tgt.id, weight=weight))
     return nodes
 
-
-# ---------------------------------------------------------------------------
-# Compile + persist
-# ---------------------------------------------------------------------------
 
 def _gather_lore_mtime(world_path: Path) -> float:
     """Highest mtime across all lore source files (for staleness check)."""

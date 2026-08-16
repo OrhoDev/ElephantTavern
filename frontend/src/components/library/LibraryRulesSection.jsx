@@ -3,7 +3,6 @@ import GhostButton from '../ui/GhostButton';
 import { EtRow, EtRowItem, EtRowList } from '../ui/EtRow';
 import { Icons } from '../ui/Icons';
 
-// Scoped hard-rules editor
 export default function LibraryRulesSection({ apiBase, title = 'Rules', scope, scopeKey }) {
     const base = useMemo(() => String(apiBase || '').replace(/\/$/, ''), [apiBase]);
     const [scopeId, setScopeId] = useState(null);
@@ -100,16 +99,18 @@ export default function LibraryRulesSection({ apiBase, title = 'Rules', scope, s
 
     if (!String(scopeKey || '').trim()) return null;
 
+    const head = String(title || '').trim();
+
     return (
         <div className="et-library-rules">
-            <div className="et-library-rules__head">{title}</div>
-            <div className="et-library-rules__hr" />
+            {head ? <div className="et-library-rules__head">{head}</div> : null}
             {scopeId == null ? (
                 <p className="wing-muted et-library-rules__hint">
                     Save first.
                 </p>
             ) : (
                 <>
+                    {rules.length ? (
                     <EtRowList className="et-library-rules__list">
                         {rules.map((r) =>
                             editingId === r.id ? (
@@ -184,11 +185,11 @@ export default function LibraryRulesSection({ apiBase, title = 'Rules', scope, s
                             ),
                         )}
                     </EtRowList>
-                    <div className="et-library-rules__hr" />
+                    ) : null}
                     <div className="et-library-rules__add">
                         <textarea
                             className="et-library-rules__draft"
-                            placeholder="Add declarative constraint…"
+                            placeholder="Add a rule…"
                             value={draft}
                             maxLength={300}
                             onChange={(e) => setDraft(e.target.value)}

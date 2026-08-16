@@ -18,6 +18,7 @@ from engine.memory_store import (
     log_event,
     get_non_character_entities,
     resolve_entity_attributes_for_context,
+    world_id_from_context,
 )
 
 def _clean_json(text: str) -> str:
@@ -485,7 +486,6 @@ def run_extractor(
         "You MUST resolve entity names to the actual character names present in the scene roster and message."
     )
     
-    # Extract keys from relevant_db_state to provide as a 'Known Schema'
     try:
         db_data = json.loads(relevant_db_state)
         schema_info = ""
@@ -808,6 +808,10 @@ def execute_analyst_pipeline(
     session_id = resolve_memory_event_id(context)
     turn_number = context.get("turn_count", 0)
     dm_firewall = _build_dm_firewall(context)
+    try:
+        world_id = world_id_from_context(context)
+    except ValueError:
+        world_id = "isolated"
 
     scene = context.get("scene", "")
     chars = [c["name"] for c in context.get("characters", [])]
@@ -817,11 +821,11 @@ def execute_analyst_pipeline(
     db_state = {}
     char_entities = {}
     for c in chars:
-        eid = get_entity_id_by_name(c)
+        eid = get_entity_id_by_name(c, world_id=world_id)
         if eid:
             char_entities[eid] = c
     if scene and dm_firewall is None:
-        sid = get_entity_id_by_name(scene)
+        sid = get_entity_id_by_name(scene, world_id=world_id)
         if sid:
             char_entities[sid] = scene
 
@@ -831,7 +835,7 @@ def execute_analyst_pipeline(
     scene_object_entities: Dict[int, str] = {}
     if dm_firewall is None:
         message_lower = str(message or "").lower()
-        for obj_name, obj_id in get_non_character_entities().items():
+        for obj_name, obj_id in get_non_character_entities(world_id=world_id).items():
             if obj_id in char_entities:
                 continue
             if _entity_named_in_text(str(obj_name), message_lower):
@@ -1224,12 +1228,12 @@ def execute_analyst_pipeline(
 
             if not subj_id:
                 if confidence >= 0.90:
-                    subj_id = create_entity(subject_name, 'character')
+                    subj_id = create_entity(subject_name, 'character', world_id=world_id)
                     results.append({"type": "system", "text": f"DYNAMICS: Auto-registered subject: {subject_name}"})
             
             if not obj_id:
                 if confidence >= 0.90:
-                    obj_id = create_entity(object_name, 'character')
+                    obj_id = create_entity(object_name, 'character', world_id=world_id)
                     results.append({"type": "system", "text": f"DYNAMICS: Auto-registered object: {object_name}"})
 
             if not subj_id or not obj_id:
@@ -1344,7 +1348,7 @@ def execute_analyst_pipeline(
 
             if not eid:
                 if confidence >= 0.90:
-                    eid = create_entity(entity_name, 'character')
+                    eid = create_entity(entity_name, 'character', world_id=world_id)
                     results.append({"type": "system", "text": f"DYNAMICS: Auto-registered entity: {entity_name}"})
                 else:
                     return None

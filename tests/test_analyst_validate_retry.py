@@ -25,7 +25,7 @@ def _run(ask_fn, te):
         "_turn_witnesses": ["Maki"],
     }
 
-    def fake_eid(name):
+    def fake_eid(name, world_id=None):
         n = str(name or "").strip().lower()
         if n == "maki":
             return 42

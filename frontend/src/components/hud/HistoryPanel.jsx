@@ -1,7 +1,6 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { buildMemoryFacts } from '../../utils/memoryFacts';
 
-// History drawer
 export default function HistoryPanel({
     isOpen,
     turnLog,

@@ -1,0 +1,243 @@
+"""Session save/load/list/delete — durable play documents."""
+
+from __future__ import annotations
+
+import json
+from typing import Optional
+
+from engine.paths import data_root
+from engine.session_store import (
+    add_narration_feedback,
+    coerce_session_world_slug,
+    delete_legacy_json_file,
+    delete_session as db_delete_session,
+    list_sessions_meta,
+    load_legacy_json_file,
+    load_session as db_load_session,
+    persist_session,
+)
+
+BASE = data_root()
+SAVES_DIR = BASE / "saves"
+SAVES_DIR.mkdir(parents=True, exist_ok=True)
+
+def _generate_session_id(world, scene, label=None):
+    from datetime import datetime
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    if label:
+        safe_label = "".join(c if c.isalnum() or c in "_ -" else "" for c in label).strip().replace(" ", "_")[:30]
+        return f"{world}_{safe_label}_{ts}"
+    safe_scene = "".join(c if c.isalnum() or c in "_ -" else "" for c in scene).strip().replace(" ", "_")[:20]
+    return f"{world}_{safe_scene}_{ts}"
+
+_SAVE_DROP_KEYS = frozenset({
+    "state_manager",
+    "system",
+    "_fast_path",
+    "_dpr_mode",
+    "_parsed_intent",
+    "_prompt_build_ms",
+    "_nce_forced_entry_ids",
+    "_turn_witnesses",
+    "_feedback_snapshot",
+    "_budget_suppress_inactive_memos",
+    "_waterfall_error",
+    "_waterfall_realloc_error",
+    "_force_narration_few_shot",
+    "_narration_brevity_reprime",
+    "_rehydrate_world",
+})
+
+
+def _context_for_persistence(context) -> dict:
+    """Session JSON: simulation state plus ``_pending_turn``, without prompt dumps."""
+    if not isinstance(context, dict):
+        return {}
+    out = {}
+    for key, value in context.items():
+        if key in _SAVE_DROP_KEYS:
+            continue
+        if key.startswith("_last_"):
+            continue
+        out[key] = value
+    return out
+
+
+def save_session(context, session_id=None, label=None, turn_log=None):
+    from datetime import datetime
+    
+    if not session_id:
+        session_id = _generate_session_id(
+            context.get("state_manager", {}).world_name if hasattr(context.get("state_manager"), "world_name") else "unknown",
+            context.get("scene", "untitled"),
+            label
+        )
+    
+    save_data = _context_for_persistence(context)
+
+    sm = context.get("state_manager")
+    world_name = "unknown"
+    if sm is not None and hasattr(sm, "world_name"):
+        wn = getattr(sm, "world_name", None)
+        if isinstance(wn, str) and wn.strip():
+            world_name = wn.strip()
+    world_name = coerce_session_world_slug(world_name, context=context, session_id=str(session_id))
+
+    meta = {
+        "session_id": session_id,
+        "world": world_name,
+        "scene": context.get("scene", ""),
+        "user_character": context.get("user_character", ""),
+        "user_character_label": str(context.get("user_character_label") or "").strip(),
+        "turn_count": context.get("turn_count", 0),
+        "label": label or context.get("scene", "Untitled"),
+        "created_at": datetime.now().isoformat(),
+        "updated_at": datetime.now().isoformat(),
+        "mode": context.get("mode", "api"),
+    }
+    for key in (
+        "chat_mode",
+        "target_character_id",
+        "target_character_name",
+        "target_world_id",
+        "sandbox_world_id",
+        "source_world_id",
+        "memory_mode",
+        "parent_session_id",
+        "fork_turn_number",
+        "branch_point_turn",
+        "is_branch",
+    ):
+        val = context.get(key)
+        if val is not None and val != "":
+            meta[key] = val
+    mem_eid = context.get("memory_event_id")
+    if mem_eid is not None:
+        meta["memory_event_id"] = mem_eid
+
+    session = {
+        "metadata": meta,
+        "context": save_data,
+        "turn_log": turn_log or []
+    }
+
+    old = db_load_session(session_id) if session_id else None
+    if not old:
+        old = load_legacy_json_file(session_id) if session_id else None
+    if old and (old.get("metadata") or {}).get("created_at"):
+        session["metadata"]["created_at"] = old["metadata"]["created_at"]
+
+    persist_session(session)
+    return session_id
+
+
+def load_session(session_id):
+    data = db_load_session(session_id)
+    if data is not None:
+        return data
+    return load_legacy_json_file(session_id)
+
+
+def list_sessions():
+    """Merge SQLite sessions with any legacy JSON not yet imported (import runs on API startup)."""
+    by_id = {}
+    for meta in list_sessions_meta():
+        sid = meta.get("session_id")
+        if sid:
+            by_id[sid] = meta
+    for fp in sorted(SAVES_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            with open(fp, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            sid = (data.get("metadata") or {}).get("session_id")
+            if not sid or sid in by_id:
+                continue
+            meta = data.get("metadata", {})
+            meta["turn_log_count"] = len(data.get("turn_log", []))
+            meta.setdefault("session_id", sid)
+            meta["world"] = coerce_session_world_slug(
+                meta.get("world"),
+                context=data.get("context") or {},
+                session_id=sid,
+            )
+            by_id[sid] = meta
+        except Exception:
+            continue
+    return sorted(
+        by_id.values(),
+        key=lambda m: m.get("updated_at") or m.get("created_at") or "",
+        reverse=True,
+    )
+
+
+def delete_session(session_id):
+    had_json = (SAVES_DIR / f"{session_id}.json").is_file()
+    ok = db_delete_session(session_id)
+    delete_legacy_json_file(session_id)
+    return ok or had_json
+
+
+_SESSION_LABEL_MAX = 200
+
+
+def patch_session_metadata(session_id: str, *, label: Optional[str]) -> bool:
+    """Update stored session metadata (e.g. display label) without an active GAME_SESSION."""
+    import engine.context as ctx_mod
+
+    sid = str(session_id or "").strip()
+    if not sid:
+        return False
+    data = ctx_mod.load_session(sid)
+    if not data:
+        return False
+    meta = dict(data.get("metadata") or {})
+    meta.setdefault("session_id", sid)
+    t = str(label).strip()
+    if t:
+        meta["label"] = t[:_SESSION_LABEL_MAX]
+    else:
+        meta.pop("label", None)
+    ctx = data.get("context")
+    tl = data.get("turn_log")
+    ctx_mod.persist_session(
+        {
+            "metadata": meta,
+            "context": ctx if isinstance(ctx, dict) else {},
+            "turn_log": tl if isinstance(tl, list) else [],
+        },
+        bump_updated_at=False,
+    )
+    return True
+
+
+def export_session(session_id):
+    """Package a saved session for download/export."""
+    data = load_session(session_id)
+    if not data:
+        return None
+    data["export_info"] = {
+        "exported_at": __import__("datetime").datetime.now().isoformat(),
+        "engine": "ElephantTavern",
+        "format_version": "1.1",
+        "storage": "sqlite",
+    }
+    return data
+
+
+def import_session(session_data):
+    """Import a previously exported session. Returns the session_id."""
+    meta = session_data.get("metadata", {})
+    session_id = meta.get("session_id")
+    if not session_id:
+        from datetime import datetime
+        session_id = f"imported_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+        meta["session_id"] = session_id
+        session_data["metadata"] = meta
+    session_data.pop("export_info", None)
+    persist_session(session_data)
+    return session_id
+
+
+def record_narration_feedback(world: str, sentiment: str, user_input: str, narration: str, note: str = "") -> int:
+    """Persist /good or /bad preference (not model training - prompt steering only)."""
+    return add_narration_feedback(world, sentiment, user_input, narration, note)

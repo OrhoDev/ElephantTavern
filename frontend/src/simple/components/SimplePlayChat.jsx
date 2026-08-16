@@ -3,7 +3,7 @@ import { buildSimplePrompt } from '../utils/simplePromptBuilder';
 import { streamCloudAPI } from '../utils/apiClient';
 
 /**
- * SimplePlayChat — The core chat view for Simple Mode.
+ * SimplePlayChat — The core chat view for Mobile Mode.
  * 
  * Receives an nceLite engine instance from SimpleModeApp so lore state
  * persists across tab switches. Runs scanAndActivate + applyDecay on
@@ -29,12 +29,10 @@ export default function SimplePlayChat({ activeSession, settings, cards, onAddTu
         scrollToBottom();
     }, [activeSession?.turn_log, partialNarration]);
 
-    // Focus input on mount
     useEffect(() => {
         inputRef.current?.focus();
     }, []);
 
-    // Derive active lore snapshot for the drawer
     const activeLoreSnapshot = useMemo(() => {
         if (!nceLite) return [];
         return nceLite.getActiveLoreSnapshot();
@@ -48,7 +46,6 @@ export default function SimplePlayChat({ activeSession, settings, cards, onAddTu
         setIsGenerating(true);
         setPartialNarration('');
 
-        // --- NCE-Lite: Scan the user input + last assistant message for lore triggers ---
         let nceTiers = { background: [], context: [], immediate: [] };
         if (nceLite) {
             setStatusToast('Scanning lore context...');
@@ -63,7 +60,6 @@ export default function SimplePlayChat({ activeSession, settings, cards, onAddTu
             nceTiers = nceLite.getGravityTiers();
         }
 
-        // --- Build prompt ---
         setStatusToast('Building prompt...');
         const messages = buildSimplePrompt({
             characterCard: character,
@@ -105,7 +101,6 @@ export default function SimplePlayChat({ activeSession, settings, cards, onAddTu
                 }
             });
 
-            // Commit turn with NCE snapshot
             const nceSnapshot = nceLite ? nceLite.getActiveLoreSnapshot() : [];
             await onAddTurn({
                 user_input: userInput,

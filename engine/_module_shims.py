@@ -51,7 +51,8 @@ def install() -> None:
     _alias("engine.provider_tests", provider_tests)
 
     import engine.context.runtime as ctx
-    _alias("engine.context", ctx, force=True)
+    # Keep the package as the public barrel (`engine/context/__init__.py`).
+    # Do not force-alias `engine.context` to the runtime module.
     _alias("engine.context.runtime", ctx, force=True)
 
     try:

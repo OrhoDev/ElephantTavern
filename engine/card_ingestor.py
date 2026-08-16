@@ -77,6 +77,17 @@ def _provenance_from_envelope(envelope: Dict[str, Any], raw_card: Dict[str, Any]
     return "character_card_unknown"
 
 
+def empty_et_fields(char: Dict[str, Any]) -> List[str]:
+    """ElephantTavern-only fields left blank after a standards import."""
+    missing: List[str] = []
+    for key in ("speech_style", "combat_behavior", "appearance", "personality"):
+        if not str(char.get(key) or "").strip():
+            missing.append(key)
+    if not char.get("goals"):
+        missing.append("goals")
+    return missing
+
+
 def map_card_to_engine_character(norm: Dict[str, Any], warnings: List[str]) -> Dict[str, Any]:
     """Build ElephantTavern characters.json entry from normalized card fields."""
     envelope = norm.get("_envelope") or {}
@@ -85,7 +96,7 @@ def map_card_to_engine_character(norm: Dict[str, Any], warnings: List[str]) -> D
     name = (norm.get("name") or "").strip()
     description = norm.get("description") or ""
     appearance, background_extra = merge_description_to_appearance_background(description)
-    personality = (norm.get("personality") or "Not specified.").strip()
+    personality = (norm.get("personality") or "").strip()
     scenario = (norm.get("scenario") or "").strip()
     first_mes = norm.get("first_mes") or norm.get("first_message") or ""
     mes_example = norm.get("mes_example") or ""
@@ -100,11 +111,11 @@ def map_card_to_engine_character(norm: Dict[str, Any], warnings: List[str]) -> D
     char: Dict[str, Any] = {
         "name": name,
         "appearance": appearance,
-        "background": (background_extra or description or "").strip() or "Imported from character card.",
+        "background": (background_extra or description or "").strip(),
         "personality": personality,
         "psychology_and_rp": personality,
-        "speech_style": "Natural speech.",
-        "combat_behavior": "Reacts to context.",
+        "speech_style": "",
+        "combat_behavior": "",
         "scenario": scenario,
         "first_message": normalize_opening_message(str(first_mes).strip()),
         "example_dialogue": str(mes_example).strip(),
@@ -113,7 +124,7 @@ def map_card_to_engine_character(norm: Dict[str, Any], warnings: List[str]) -> D
         "tags": [str(t) for t in tags][:50],
         "creator": creator,
         "character_version": char_ver,
-        "goals": ["Engage with the scene"],
+        "goals": [],
         "enemies": [],
         "base_techniques": [],
         "inventory": [],
@@ -128,12 +139,25 @@ def map_card_to_engine_character(norm: Dict[str, Any], warnings: List[str]) -> D
         },
     }
 
-    # Alternate greetings → optional note in background
     alts = norm.get("alternate_greetings")
-    if isinstance(alts, list) and alts:
-        extra = "\n\nAlternate greetings:\n" + "\n---\n".join(str(a) for a in alts[:8] if a)
-        char["background"] = (char["background"] + extra).strip()[:12000]
-        warnings.append(f"Merged {len(alts)} alternate greeting(s) into background")
+    starting_scenarios: List[Dict[str, str]] = []
+    if isinstance(alts, list):
+        for i, alt in enumerate(alts):
+            text = str(alt or "").strip()
+            if not text:
+                continue
+            starting_scenarios.append({"title": f"Greeting {i + 1}", "scenario": text})
+    if starting_scenarios:
+        char["starting_scenarios"] = starting_scenarios
+        warnings.append(
+            f"Mapped {len(starting_scenarios)} alternate greeting(s) to starting scenarios"
+        )
+
+    missing = empty_et_fields(char)
+    if missing:
+        warnings.append(
+            "Left ElephantTavern-only fields empty: " + ", ".join(missing)
+        )
 
     if char_ver:
         char["card_version"] = char_ver
@@ -303,7 +327,6 @@ def ingest_card(
 
     char = map_card_to_engine_character(norm, warnings)
 
-    # Lorebook
     entries: List[Dict[str, Any]] = []
     try:
         cb = norm.get("character_book")
@@ -316,7 +339,6 @@ def ingest_card(
         warnings.append(f"Lorebook skipped due to error: {ex}")
         char["has_lorebook"] = False
 
-    # V3 assets
     assets = norm.get("assets")
     if isinstance(assets, list) and assets:
         found_icon = False
@@ -333,7 +355,6 @@ def ingest_card(
         if found_icon:
             warnings.append("V3 main icon uses embedded PNG file as avatar")
 
-    # Avatar from source PNG
     if png_bytes:
         rel = _save_avatar_png(world_id, cid, png_bytes)
         char["portrait"] = rel
@@ -417,20 +438,44 @@ Use {{{{user}}}} and {{{{char}}}} as placeholders in mes_example.'''
         raise err from e
 
 
-def preview_card(source: Union[bytes, str, dict]) -> Dict[str, Any]:
+def preview_card(source: Union[bytes, str, dict], world_id: Optional[str] = None) -> Dict[str, Any]:
     """Parse and return preview dict without writing files."""
     summary = parser_preview_keys(source)
     norm = parse_card_source(source)
+    warnings: List[str] = []
+    mapped = map_card_to_engine_character(norm, warnings)
+    cb = norm.get("character_book")
+    lore_count = 0
+    if isinstance(cb, dict) and isinstance(cb.get("entries"), list):
+        lore_count = len([e for e in cb["entries"] if isinstance(e, dict)])
+    alts = norm.get("alternate_greetings")
+    alt_count = len(alts) if isinstance(alts, list) else 0
+    png = isinstance(source, bytes) and source.startswith(PNG_SIGNATURE)
+    planned_id = slugify((norm.get("name") or "").strip()) or "character"
+    collision = False
+    if world_id:
+        from engine.studio.studio_character_import import _used_char_keys_world
+
+        collision = planned_id in _used_char_keys_world(world_id)
     data_preview = {
         "name": norm.get("name"),
         "appearance_hint": (norm.get("description") or "")[:300],
         "personality": (norm.get("personality") or "")[:400],
         "scenario": (norm.get("scenario") or "")[:400],
-        "first_mes": (norm.get("first_mes") or "")[:400],
+        "first_mes": (norm.get("first_mes") or mapped.get("first_message") or "")[:400],
         "tags": norm.get("tags") or [],
         "has_character_book": bool(norm.get("character_book")),
+        "lore_count": lore_count,
+        "alternate_greeting_count": alt_count,
+        "has_portrait": png,
         "spec": summary.get("spec"),
         "spec_version": summary.get("spec_version"),
+        "planned_char_id": planned_id,
+        "collision": collision,
+        "empty_et_fields": empty_et_fields(mapped),
+        "mapped_appearance": (mapped.get("appearance") or "")[:240],
+        "mapped_background": (mapped.get("background") or "")[:240],
+        "warnings": warnings,
     }
     raw = norm.get("_raw_card")
     if isinstance(raw, dict) and len(json.dumps(raw)) > 24000:

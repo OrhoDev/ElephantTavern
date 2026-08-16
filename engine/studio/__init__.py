@@ -1,1 +1,1 @@
-# Studio Operations Package
+"""Studio authoring operations."""

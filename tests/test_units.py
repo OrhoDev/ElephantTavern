@@ -7,12 +7,10 @@ from engine.analyst import (
 from engine.context import advance_chrono, _clamp_plain_text
 
 def test_is_valid_attribute_key():
-    # Valid
     assert is_valid_attribute_key("vitals.health") is True
     assert is_valid_attribute_key("inventory.has_sword") is True
     assert is_valid_attribute_key("status.is_poisoned") is True
-    
-    # Invalid
+
     assert is_valid_attribute_key("health") is False  # Missing category
     assert is_valid_attribute_key("vitals.health.max") is False  # Too many parts (per our regex)
     assert is_valid_attribute_key("vitals-health") is False
@@ -35,7 +33,6 @@ def test_calculate_relation_valence():
     assert calculate_relation_valence(-0.9) == 'hostile'
 
 def test_advance_chrono():
-    # Baseline clock
     ctx = {
         "chrono": {
             "enabled": True,
@@ -64,11 +61,9 @@ def test_advance_chrono():
 def test_clamp_plain_text():
     text = "A" * 100
     
-    # No clamping
     assert _clamp_plain_text(text, None) == text
     assert _clamp_plain_text(text, 200) == text
     
-    # Clamping
     clamped = _clamp_plain_text(text, 50)
     assert len(clamped) <= 50
     assert "[… truncated …]" in clamped

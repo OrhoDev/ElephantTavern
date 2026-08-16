@@ -2,6 +2,7 @@ import GhostButton from '../../components/ui/GhostButton';
 import { joinMeta } from '../../utils/inlineText';
 import { EtRow, EtRowItem, EtRowLine, EtRowList } from '../../components/ui/EtRow';
 import { Icons } from '../../components/ui/Icons';
+import { joinNarratorBrief } from '../utils/_worldImport';
 
 function sectionLabel(key) {
     return String(key || '')
@@ -121,11 +122,14 @@ export default function ArchitectPendingPanel({
     acceptBusy = false,
     formFilled = false,
 }) {
+    const narratorOrders = joinNarratorBrief(
+        worldDraft?.system_directive,
+        worldDraft?.narrator_style,
+    );
     const hasDraft = Boolean(
         worldDraft
         && (
-            worldDraft.system_directive
-            || worldDraft.narrator_style
+            narratorOrders
             || worldDraft.intro_message
             || (worldDraft.forbidden_words && worldDraft.forbidden_words.length)
             || Object.values(worldDraft.terminology || {}).some(Boolean)
@@ -166,12 +170,6 @@ export default function ArchitectPendingPanel({
                 ) : null}
             </div>
 
-            {formFilled && hasDraft ? (
-                <p className="et-studio-muted et-studio-architect-pending__filled">
-                    The right panel was filled from your prose. Skim it and save when ready.
-                </p>
-            ) : null}
-
             {hasDraft && !formFilled ? (
                 <div className="et-studio-architect-pending__block">
                     <h3 className="et-studio-h3 et-studio-architect-pending__label">
@@ -186,18 +184,11 @@ export default function ArchitectPendingPanel({
                                 <span className="et-studio-muted">{previewText(worldDraft.intro_message, 80)}</span>
                             </li>
                         ) : null}
-                        {worldDraft.system_directive ? (
+                        {narratorOrders ? (
                             <li>
-                                <code className="et-studio-code">system_directive</code>
+                                <code className="et-studio-code">narrator orders</code>
                                 {': '}
-                                <span className="et-studio-muted">{previewText(worldDraft.system_directive)}</span>
-                            </li>
-                        ) : null}
-                        {worldDraft.narrator_style ? (
-                            <li>
-                                <code className="et-studio-code">narrator_style</code>
-                                {': '}
-                                <span className="et-studio-muted">{previewText(worldDraft.narrator_style)}</span>
+                                <span className="et-studio-muted">{previewText(narratorOrders)}</span>
                             </li>
                         ) : null}
                         {Object.entries(worldDraft.terminology || {}).filter(([, v]) => v).map(([k, v]) => (

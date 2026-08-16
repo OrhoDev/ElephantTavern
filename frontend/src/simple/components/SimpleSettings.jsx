@@ -36,7 +36,7 @@ export default function SimpleSettings({ settings, onSaveSettings, onToggleMode 
             <div className="sm-settings__section">
                 <div className="sm-settings__section-title">API Provider Configuration</div>
                 <p className="sm-settings__section-desc">
-                    Simple Mode connects directly to cloud LLM APIs from your browser. 
+                    Mobile Mode connects directly to cloud LLM APIs from your browser. 
                     Your API keys are stored locally on this device and are never sent to any third-party server 
                     besides the official LLM endpoints.
                 </p>
@@ -111,8 +111,8 @@ export default function SimpleSettings({ settings, onSaveSettings, onToggleMode 
             </div>
             
             <div className="sm-settings__footer">
-                ElephantTavern Simple Mode<br/>
-                Serverless &middot; Local-First &middot; Bring Your Own Key
+                ElephantTavern Mobile Mode<br/>
+                Reduced serverless path &middot; Local-First &middot; Bring Your Own Key
             </div>
         </div>
     );

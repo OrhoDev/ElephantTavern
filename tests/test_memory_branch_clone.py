@@ -23,7 +23,7 @@ def test_clone_session_memory_upto_events_and_attributes(mem_db):
     conn = sqlite3.connect(str(mem_db))
     conn.row_factory = sqlite3.Row
     ts = int(datetime.now().timestamp())
-    conn.execute("INSERT INTO entities (id, name, type, active, created_at, updated_at) VALUES (1, 'Hero', 'character', 1, ?, ?)", (ts, ts))
+    conn.execute("INSERT INTO entities (id, name, type, active, created_at, updated_at, world_id) VALUES (1, 'Hero', 'character', 1, ?, ?, 'test')", (ts, ts))
     conn.execute(
         """INSERT INTO events (session_id, turn_number, type, content, created_at)
            VALUES (?, 1, 'action', 'said hi', ?)""",

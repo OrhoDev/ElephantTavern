@@ -70,7 +70,7 @@ def test_conjoin_keeps_body_mechanics_and_mind_voice():
 
 
 def test_conjoin_player_persona_on_roster_updates_active_chars():
-    state = StateManager(world_name="jjk")
+    state = StateManager(world_name="ashfall_crossing")
     body = {
         "character_id": "yuji",
         "name": "Yuji Itadori",

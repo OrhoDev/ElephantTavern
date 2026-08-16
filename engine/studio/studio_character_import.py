@@ -19,7 +19,6 @@ from engine.card_ingestor import (
 )
 from engine.card_parser import CardParseError, PNG_SIGNATURE, read_character_card_png
 from engine.studio.library_manager import (
-    library_characters_path,
     link_character_to_world,
     save_studio_character,
 )
@@ -85,25 +84,10 @@ def normalize_card(raw: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def card_to_character(normalized: Dict[str, Any]) -> Dict[str, Any]:
-    """Map normalized card fields → high-level Studio import structure (merged into engine char)."""
-    background_parts = []
-    if normalized["description"]:
-        background_parts.append(normalized["description"])
-    if normalized["personality"]:
-        background_parts.append(f"Personality: {normalized['personality']}")
-    speaking_style = ""
-    ex = normalized["example_dialogue"]
-    if ex:
-        speaking_style = (
-            "Derived from example dialogue - review and edit as needed. "
-            f"Sample: {ex[:200]}"
-        )
+    """Map normalized card fields → Studio import extras (does not invent ET-only copy)."""
     return {
         "name": normalized["name"],
         "type": "character",
-        "background": "\n\n".join(background_parts),
-        "personality": normalized["personality"] or (normalized["description"][:500] if normalized["description"] else ""),
-        "speaking_style": speaking_style,
         "first_message": normalized["first_message"],
         "source": f"Imported from SillyTavern {normalized['source_format']}",
         "import_notes": normalized["creator_notes"],
@@ -148,7 +132,7 @@ def import_character_to_db(
     eid = 0
     if nm:
         try:
-            resolved = get_entity_id_by_name(nm)
+            resolved = get_entity_id_by_name(nm, world_id=wid)
             if resolved is not None:
                 eid = int(resolved)
                 if src:
@@ -167,26 +151,12 @@ def import_character_to_db(
 
 
 def _used_char_keys_world(world_id: str) -> Set[str]:
-    keys: Set[str] = set()
-    lib = library_characters_path()
-    if lib.is_file():
-        try:
-            with open(lib, "r", encoding="utf-8") as f:
-                d = json.load(f)
-            if isinstance(d, dict):
-                keys.update(d.keys())
-        except Exception:
-            pass
+    from engine import character_storage as cs
+
+    keys: Set[str] = {str(k).strip().lower() for k in cs.list_library_character_ids() if str(k).strip()}
     wid = (world_id or "").strip().lower()
-    wp = WORLDS_DIR / wid / "characters.json"
-    if wp.is_file():
-        try:
-            with open(wp, "r", encoding="utf-8") as f:
-                d = json.load(f)
-            if isinstance(d, dict):
-                keys.update(d.keys())
-        except Exception:
-            pass
+    if wid and wid != "standalone":
+        keys.update(str(k).strip().lower() for k in cs.list_world_character_ids(wid) if str(k).strip())
     return keys
 
 
@@ -228,10 +198,15 @@ def import_sillytavern_card_bytes(
     world_id: str,
     *,
     char_id: Optional[str] = None,
+    overwrite: bool = False,
 ) -> Dict[str, Any]:
     """
     Parse PNG/JSON card, map to engine character, persist via Studio + optional lorebook + PNG portrait.
+
+    Collision policy: duplicate (allocate a unique id) unless ``overwrite`` is true,
+    in which case the existing library record is replaced.
     """
+    from engine.card_ingestor import empty_et_fields
     from engine.card_parser import parse_card_source
     from engine.studio.world_authoring import ensure_standalone_world
 
@@ -249,12 +224,10 @@ def import_sillytavern_card_bytes(
 
     char = map_card_to_engine_character(norm, warnings)
     extras = card_to_character(flat)
-    char["speech_style"] = extras.get("speaking_style") or char.get("speech_style") or "Natural speech."
-    if extras.get("background"):
-        char["background"] = extras["background"]
-    if extras.get("personality"):
-        char["personality"] = extras["personality"]
-    char["psychology_and_rp"] = char.get("personality") or "Not specified."
+    if extras.get("tags") and not char.get("tags"):
+        char["tags"] = extras["tags"]
+    if extras.get("type"):
+        char["type"] = extras["type"]
 
     spec = str(envelope.get("spec") or raw_card.get("spec") or flat.get("source_format") or "V2")
     src_line = f"Imported from SillyTavern {spec}"
@@ -264,30 +237,44 @@ def import_sillytavern_card_bytes(
     if notes:
         char["import_notes"] = notes
         char["meta_import_notes"] = notes
-    char["import_review_recommended"] = bool(notes)
 
     name = (char.get("name") or "").strip()
     if not name:
         raise CardParseError("Character name not found in card")
 
-    cid = (char_id or "").strip().lower() or allocate_unique_char_key(wid, name)
-    if not validate_world_slug(cid):
-        cid = allocate_unique_char_key(wid, name)
-
     used = _used_char_keys_world(wid)
-    if cid in used:
-        cid = allocate_unique_char_key(wid, name)
+    requested = (char_id or "").strip().lower()
+    collision_policy = "created"
+    if overwrite:
+        cid = requested or slugify(name)
+        if not validate_world_slug(cid):
+            cid = allocate_unique_char_key(wid, name)
+        elif cid in used:
+            collision_policy = "replace"
+    else:
+        if requested and validate_world_slug(requested) and requested not in used:
+            cid = requested
+        else:
+            hint = requested if requested and validate_world_slug(requested) else name
+            if slugify(hint) in used:
+                collision_policy = "duplicate"
+            cid = allocate_unique_char_key(wid, hint)
 
-    # Lorebook
+    empty_fields = empty_et_fields(char)
+    lore_entries: List[Dict[str, Any]] = []
     try:
-        cb = norm.get("character_book")
-        entries = _parse_character_book_entries(cb, warnings)
-        if entries:
-            _write_lorebook(wid, cid, entries)
+        lore_entries = _parse_character_book_entries(norm.get("character_book"), warnings)
+        if lore_entries:
+            _write_lorebook(wid, cid, lore_entries)
             char["has_lorebook"] = True
     except Exception as ex:
         warnings.append(f"Lorebook skipped: {ex}")
         char["has_lorebook"] = False
+
+    review_required = bool(notes) or bool(warnings) or bool(empty_fields)
+    char["import_review_recommended"] = review_required
+    char["import_warnings"] = list(warnings)
+    char["import_empty_fields"] = empty_fields
 
     if png_bytes:
         _write_card_portrait_png(wid, cid, png_bytes)
@@ -297,7 +284,7 @@ def import_sillytavern_card_bytes(
         "name": name,
         "source": src_line,
         "import_notes": notes,
-        "import_review_recommended": bool(notes),
+        "import_review_recommended": review_required,
     }
     is_world = wid != "standalone"
     eid = import_character_to_db(
@@ -314,7 +301,10 @@ def import_sillytavern_card_bytes(
         "warnings": warnings,
         "entity_id": eid,
         "source": src_line,
-        "review_required": bool(notes),
+        "review_required": review_required,
+        "collision_policy": collision_policy,
+        "empty_et_fields": empty_fields,
+        "lore_count": len(lore_entries),
         "name": name,
     }
 

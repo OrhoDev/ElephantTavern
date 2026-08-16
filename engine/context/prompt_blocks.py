@@ -1,0 +1,439 @@
+"""Prompt block builders used by build_prompt / build_decision_prompt."""
+
+from __future__ import annotations
+
+from engine.agenda_manager import get_active_agendas
+from engine.analyst_attributes import filter_attributes_for_prompt
+from engine.inventory import format_inventory_for_prompt
+from engine.memory_store import (
+    get_active_relations,
+    get_entity_ids_by_names,
+    get_entity_voice,
+    resolve_entity_attributes_for_context,
+    world_id_from_context,
+)
+from engine.relationship_context import (
+    format_edge_with_backstory,
+    resolve_relationship_backstory,
+)
+
+def _humanize_schema_field_name(name: str) -> str:
+    return str(name or "").replace("_", " ").strip().title() or str(name)
+
+
+def _format_world_field_value(val) -> str:
+    if val is None or val == "":
+        return ""
+    if isinstance(val, list):
+        return ", ".join(str(x).strip() for x in val if str(x).strip())
+    return str(val).strip()
+
+
+def _world_fields_prompt_lines(character: dict, context: dict) -> list:
+    """Inject character_schema values - setting identity (lore layer), not combat mechanics."""
+    sm = context.get("state_manager")
+    if sm is None:
+        return []
+    cfg = getattr(sm, "config", None) or {}
+    wf = character.get("world_fields")
+    if not isinstance(wf, dict) or not wf:
+        return []
+    schema = cfg.get("character_schema") or []
+    ordered_keys: list[str] = []
+    seen: set[str] = set()
+    for row in schema:
+        if isinstance(row, dict):
+            nm = str(row.get("name") or "").strip()
+            if nm and nm not in seen:
+                ordered_keys.append(nm)
+                seen.add(nm)
+    for k in wf:
+        ks = str(k).strip()
+        if ks and ks not in seen:
+            ordered_keys.append(ks)
+            seen.add(ks)
+    lines: list[str] = []
+    for key in ordered_keys:
+        val = _format_world_field_value(wf.get(key))
+        if not val:
+            continue
+        lines.append(f"**{_humanize_schema_field_name(key)}:** {val}")
+    return lines
+
+
+def _char_to_narrator_block(
+    character,
+    turn_count: int = 0,
+    context=None,
+    force_pruned: bool = False,
+    entity_attrs: dict | None = None,
+):
+    from engine.context.runtime import is_session_player, user_character_label_for_prompt
+    from engine.combat_state import format_vitals_line
+    from engine.catalog_patches import format_technique_id_list
+
+    attrs = entity_attrs if isinstance(entity_attrs, dict) else {}
+    base_techniques = format_technique_id_list(character.get("base_techniques") or [], attrs)
+    unlocked_techniques = format_technique_id_list(
+        character.get("state", {}).get("unlocked_techniques") or [],
+        attrs,
+    )
+
+    ctx = context or {}
+    vitals_line = format_vitals_line(character, ctx)
+    user = user_character_label_for_prompt(ctx)
+    world = ""
+    sm = ctx.get("state_manager")
+    if sm is not None and hasattr(sm, "world_name"):
+        world = sm.world_name or ""
+
+    profile_bits = []
+    for label, fld in (
+        ("Gender", "gender"),
+        ("Height", "height"),
+        ("Species", "species"),
+        ("Eyes", "eye_color"),
+        ("Favorite food", "fav_food"),
+    ):
+        v = character.get(fld)
+        if v is not None and str(v).strip():
+            profile_bits.append(f"**{label}:** {v}")
+
+    from engine.authoring import character_example_dialogue_for_prompt, expand_dialogue_placeholders
+
+    char_name = str(character.get("name") or "")
+
+    def _expand_profile_text(text: str) -> str:
+        raw = str(text or "").strip()
+        if not raw:
+            return ""
+        return expand_dialogue_placeholders(raw, user=user, character_name=char_name, world=world)
+
+    char_name_lower = str(character.get("name") or "").lower()
+    _recently_spoke = False
+    if turn_count > 0 and char_name_lower:
+        recent_hist = (ctx.get("history") or [])[-8:]
+        for offset, h_line in enumerate(recent_hist):
+            idx = max(0, len(ctx.get("history") or []) - len(recent_hist)) + offset
+            from engine.turn_history import history_entry_content
+
+            if char_name_lower in history_entry_content(h_line, index=idx).lower():
+                _recently_spoke = True
+                break
+
+    use_full_example = (turn_count == 0 and not force_pruned) or not _recently_spoke
+
+    example_full = character_example_dialogue_for_prompt(
+        character,
+        user=user,
+        world=world,
+        max_chars=900,
+    )
+    example_block_full = ""
+    example_block_pruned = ""
+    if example_full:
+        example_block_full = (
+            "\n**Example dialogue (voice reference - do not copy verbatim):**\n"
+            f"{example_full}\n"
+        )
+    if not use_full_example:
+        anchor = character_example_dialogue_for_prompt(
+            character,
+            user=user,
+            world=world,
+            voice_anchor_only=True,
+        )
+        if anchor:
+            example_block_pruned = f"\n**Voice:** {anchor}\n"
+
+    extra = ("\n" + "\n".join(profile_bits)) if profile_bits else ""
+    world_field_lines = _world_fields_prompt_lines(character, ctx)
+
+    systems = ctx.get("systems") or {}
+    use_inventory = bool(ctx.get("use_inventory", True))
+    inventory_enabled = use_inventory and systems.get("inventory", True) is not False
+    inv_full = (
+        format_inventory_for_prompt(character.get("state", {}).get("inventory") or [], max_chars=320)
+        if inventory_enabled
+        else "suppressed (inventory system disabled)"
+    )
+    inv_pruned = (
+        format_inventory_for_prompt(character.get("state", {}).get("inventory") or [], max_chars=200)
+        if inventory_enabled
+        else "suppressed (inventory system disabled)"
+    )
+
+    is_npc_profile = not is_session_player(character, ctx)
+
+    if turn_count == 0 and not force_pruned:
+        lines = [f"## {character['name']}{extra}"]
+        if vitals_line:
+            lines.append(vitals_line)
+        appearance = _expand_profile_text(character.get('appearance', ''))
+        if appearance:
+            lines.append(f"**Appearance:** {appearance}")
+        if inv_full and inv_full != "suppressed for this RP style":
+            lines.append(f"**Inventory:** {inv_full}")
+        lines.extend(world_field_lines)
+        goals = ", ".join(character.get('goals', []))
+        if goals:
+            lines.append(f"**Goals:** {goals}")
+        psychology = _expand_profile_text(
+            character.get('psychology_and_rp') or character.get('personality') or ''
+        )
+        if psychology:
+            lines.append(f"**Psychology:** {psychology}")
+        speech = _expand_profile_text(character.get('speech_style') or '')
+        if speech:
+            lines.append(f"**Speech Style:** {speech}")
+        if base_techniques != 'none':
+            lines.append(f"**Base Techniques:** {base_techniques}")
+        if unlocked_techniques != 'none':
+            lines.append(f"**Unlocked Techniques:** {unlocked_techniques}")
+        if example_block_full and not is_npc_profile:
+            lines.append(example_block_full)
+        return "\n".join(lines)
+    else:
+        lines = [f"## {character['name']}"]
+        if vitals_line:
+            lines.append(vitals_line)
+        appearance = _expand_profile_text(character.get("appearance", ""))
+        if appearance:
+            lines.append(f"**Appearance:** {appearance}")
+        if inv_pruned and inv_pruned != "suppressed for this RP style":
+            lines.append(f"**Inventory:** {inv_pruned}")
+        lines.extend(world_field_lines)
+        combat_b = _expand_profile_text(character.get("combat_behavior") or "")
+        if combat_b:
+            if len(combat_b) > 240:
+                combat_b = combat_b[:237].rstrip() + "…"
+            lines.append(f"**Combat behavior:** {combat_b}")
+        if base_techniques != 'none':
+            lines.append(f"**Base Techniques:** {base_techniques}")
+        if unlocked_techniques != 'none':
+            lines.append(f"**Unlocked Techniques:** {unlocked_techniques}")
+        goals = ", ".join(character.get("goals") or [])
+        if goals:
+            lines.append(f"**Goals:** {goals}")
+        speech = _expand_profile_text(character.get("speech_style") or "")
+        if speech:
+            lines.append(f"**Speech Style:** {speech}")
+        stance = _character_scene_stance_line(character, ctx)
+        if stance:
+            lines.append(f"**Scene stance:** {stance}")
+        psych = _expand_profile_text(
+            character.get("psychology_and_rp") or character.get("personality") or ""
+        )
+        if psych:
+            if len(psych) > 420:
+                psych = psych[:417].rstrip() + "…"
+            lines.append(f"**Psychology:** {psych}")
+        if not is_npc_profile:
+            if use_full_example and example_block_full:
+                lines.append(example_block_full)
+            elif example_block_pruned:
+                lines.append(example_block_pruned)
+        return "\n".join(lines)
+
+
+def _build_combat_status_block(context, characters=None):
+    from engine.combat_state import build_combat_status_block
+
+    return build_combat_status_block(context, characters)
+
+
+def _names_match_fuzzy(a: str, b: str) -> bool:
+    """Loose name match for relationship/enemy keys vs roster display names."""
+    x = str(a or "").strip().lower()
+    y = str(b or "").strip().lower()
+    if not x or not y:
+        return False
+    if x == y:
+        return True
+    return x in y or y in x
+
+
+def _character_present_in_scene(name: str, scene_chars: list) -> bool:
+    return any(_names_match_fuzzy(name, str(c.get("name") or "")) for c in scene_chars if isinstance(c, dict))
+
+
+def _build_scene_social_map(context: dict) -> str:
+    """
+    Social edges among everyone in the scene (PC + NPCs), from card relationships,
+    enemies lists, and cross-references. Used by NPC intent and narrator prompts.
+    """
+    from engine.context.runtime import character_matches_user_token, get_active_character
+    scene_chars = [c for c in (context.get("characters") or []) if isinstance(c, dict)]
+    if not scene_chars:
+        return "No characters in scene."
+    try:
+        world_id = world_id_from_context(context)
+    except ValueError:
+        world_id = None
+    ut = context.get("user_character") or ""
+    pc = get_active_character(context, ut)
+    lines: list[str] = []
+
+    for char in scene_chars:
+        cname = str(char.get("name") or "Unknown").strip()
+        bits: list[str] = []
+
+        for target, rel in (char.get("state") or {}).get("relationships", {}).items():
+            t = str(target or "").strip()
+            if not t:
+                continue
+            if _character_present_in_scene(t, scene_chars):
+                backstory = resolve_relationship_backstory(char, t, world_id=world_id)
+                bits.append(format_edge_with_backstory(t, str(rel or "").strip(), backstory))
+
+        for enemy in char.get("enemies") or []:
+            en = str(enemy or "").strip()
+            if not en:
+                continue
+            if _character_present_in_scene(en, scene_chars):
+                bits.append(f"{en} (declared enemy)")
+            elif pc and not character_matches_user_token(char, ut):
+                if _names_match_fuzzy(en, str(pc.get("name") or "")):
+                    bits.append(f"{pc.get('name')} (declared enemy - player)")
+
+        if pc and not character_matches_user_token(char, ut):
+            pc_name = str(pc.get("name") or "Player")
+            for enemy in pc.get("enemies") or []:
+                if _names_match_fuzzy(enemy, cname):
+                    bits.append(f"toward {pc_name}: enemy (player declared)")
+            for target, rel in (pc.get("state") or {}).get("relationships", {}).items():
+                if _names_match_fuzzy(target, cname):
+                    backstory = resolve_relationship_backstory(pc, cname, world_id=world_id)
+                    bits.append(
+                        "toward "
+                        + format_edge_with_backstory(pc_name, str(rel or "").strip(), backstory)
+                    )
+
+        if bits:
+            deduped = list(dict.fromkeys(bits))
+            lines.append(f"- {cname}: " + "; ".join(deduped))
+
+    if not lines:
+        return "No established relationships in scene data - infer hostility from psychology, goals, and world lore."
+    return "\n".join(lines)
+
+
+def _character_scene_stance_line(character: dict, context: dict) -> str:
+    """One-line stance summary for pruned narrator profiles (keeps hostility visible)."""
+    from engine.context.runtime import character_matches_user_token, get_active_character
+    scene_chars = [c for c in (context.get("characters") or []) if isinstance(c, dict)]
+    name = str(character.get("name") or "").strip()
+    if not name:
+        return ""
+    ut = context.get("user_character") or ""
+    pc = get_active_character(context, ut)
+    bits: list[str] = []
+    for target, rel in (character.get("state") or {}).get("relationships", {}).items():
+        if _character_present_in_scene(target, scene_chars):
+            bits.append(f"{target} ({rel})")
+    for enemy in character.get("enemies") or []:
+        if _character_present_in_scene(enemy, scene_chars):
+            bits.append(f"{enemy} (enemy)")
+        elif pc and _names_match_fuzzy(enemy, str(pc.get("name") or "")):
+            bits.append(f"{pc.get('name')} (enemy)")
+    if pc and not character_matches_user_token(character, ut):
+        for enemy in pc.get("enemies") or []:
+            if _names_match_fuzzy(enemy, name):
+                bits.append(f"player {pc.get('name')} is hostile")
+    return "; ".join(bits[:4])
+
+
+# Attribute categories suppressed from the deterministic state block because they are
+# already rendered elsewhere (character profile block) or are noisy shim data.
+_SUPPRESSED_ATTR_CATEGORIES = frozenset({"profile", "legacy", "world", "procedural_rule"})
+
+
+def _build_deterministic_state_block(context) -> str:
+    """Bulk-fetch active character attributes from the DB for the prompt state block."""
+    if bool(context.get("memory_isolated")):
+        return "Isolated session - no shared state graph."
+    chars = context.get("characters") or []
+    session_id = context.get("memory_session_id")
+    te = context.get("token_economy") or {}
+    max_chars = int(te.get("max_state_chars") or 3000)
+
+    agendas_by_name: dict = {}
+    if get_active_agendas and session_id:
+        agendas = get_active_agendas(session_id)
+        for a in agendas:
+            agendas_by_name.setdefault(a['entity_name'], []).append(a)
+
+    char_names = [c.get("name") for c in chars if c.get("name")]
+    name_to_eid = (
+        get_entity_ids_by_names(char_names, world_id=world_id_from_context(context))
+        if char_names
+        else {}
+    )
+    eid_list = list(name_to_eid.values())
+    all_attrs = resolve_entity_attributes_for_context(eid_list, context) if eid_list else {}
+
+    lines: list[str] = []
+    for c in chars:
+        name = c.get("name")
+        eid = name_to_eid.get(name)
+        if not eid:
+            continue
+
+        attrs = filter_attributes_for_prompt(all_attrs.get(eid, {}))
+
+        categories: dict[str, dict[str, object]] = {}
+        for key, val in attrs.items():
+            prefix = key.split(".", 1)[0] if "." in key else "misc"
+            if prefix in _SUPPRESSED_ATTR_CATEGORIES:
+                continue
+            short_key = key.split(".", 1)[1] if "." in key else key
+            categories.setdefault(prefix, {})[short_key] = val
+
+        parts: list[str] = []
+        for cat in sorted(categories.keys()):
+            kvs = categories[cat]
+            rendered = ", ".join(f"{k}={v}" for k, v in kvs.items())
+            parts.append(f"[{cat}] {rendered}")
+
+        attr_str = " | ".join(parts)
+
+        char_agendas = agendas_by_name.get(name, [])
+        for a in char_agendas:
+            block_txt = f" (Blocked: {a['blocking_condition']})" if a.get('blocking_condition') else ""
+            agenda_str = f"Agenda: {a['goal']} (Progress: {a['progress']}){block_txt}"
+            attr_str += f" | {agenda_str}"
+
+        if get_entity_voice:
+            voice = get_entity_voice(eid)
+            if voice:
+                voice_str = f"Voice [Verbosity={voice.get('verbosity')}, Formality={voice.get('formality')}, Directness={voice.get('directness')}]"
+                if voice.get('characteristic'): voice_str += f" Traits: {voice.get('characteristic')}."
+                if voice.get('emotional_tell'): voice_str += f" Under stress: {voice.get('emotional_tell')}."
+                if voice.get('avoids'): voice_str += f" Avoids: {voice.get('avoids')}."
+                attr_str += f"\n  - {voice_str}"
+
+        if attr_str:
+            lines.append(f"{name}: {attr_str}")
+
+    if not lines:
+        return "No dynamic entity state tracked."
+
+    result = "\n".join(lines)
+    if len(result) > max_chars:
+        result = result[:max_chars - 40].rstrip() + "\n[… state block truncated …]"
+    return result
+
+def _build_active_relations_block(context) -> str:
+    """Fetch active relationships from the DB."""
+    if bool(context.get("memory_isolated")):
+        return "Isolated session - no shared relations."
+    session_id = context.get("memory_session_id")
+    rels = get_active_relations(session_id, context)
+    if not rels:
+        return "No active relations tracked."
+    
+    lines = []
+    for r in rels:
+        lines.append(f"{r['subject']} -> {r['object']}: {r['predicate']} (strength={r['strength']}, valence={r['valence']})")
+    
+    return "\n".join(lines)

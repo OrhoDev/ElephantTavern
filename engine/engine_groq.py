@@ -230,7 +230,6 @@ def ask(
         if "choices" not in response_json:
             return "API Error: Malformed response from Groq", 0, 0, ""
 
-        # Successful request
         print(f"[GROQ] [SUCCESS] Success. Remaining Tokens: {response.headers.get('x-ratelimit-remaining-tokens', 'N/A')}")
         
         content = response_json["choices"][0]["message"]["content"]

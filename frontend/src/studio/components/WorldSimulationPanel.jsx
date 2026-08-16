@@ -3,8 +3,9 @@ import GhostButton from '../../components/ui/GhostButton';
 import { EtRow, EtRowItem, EtRowList } from '../../components/ui/EtRow';
 import { Icons } from '../../components/ui/Icons';
 import StudioPanelGroup from './StudioPanelGroup';
+import StudioHint from './StudioHint';
 import { JsonToggleButton, JsonEditorPane } from './JsonPasteImport';
-import { jsonEditorValue, WORLD_JSON_EXAMPLES } from '../utils/_worldImport';
+import { jsonEditorValue, joinNarratorBrief, WORLD_JSON_EXAMPLES } from '../utils/_worldImport';
 
 const DEFAULT_TIER = { name: 'Standard', triggers: [''], cost: 10, cooldown: 0 };
 
@@ -26,8 +27,7 @@ export function simulationFromConfig(cfg) {
     const nce = c.nce || {};
     const term = c.terminology || {};
     return {
-        systemDirective: c.system_directive || '',
-        narratorStyle: c.narrator_style || '',
+        systemDirective: joinNarratorBrief(c.system_directive, c.narrator_style),
         forbiddenWords: formatForbiddenWords(c.forbidden_words),
         terminology: {
             magic_system: term.magic_system || '',
@@ -59,7 +59,7 @@ export function configPatchFromSimulation(sim) {
     }));
     return {
         system_directive: sim.systemDirective || '',
-        narrator_style: sim.narratorStyle || '',
+        narrator_style: '',
         forbidden_words: parseForbiddenWords(sim.forbiddenWords),
         terminology: {
             magic_system: sim.terminology?.magic_system || 'Abilities',
@@ -92,7 +92,11 @@ export function WorldLoreLayersPanel({
     const set = (patch) => onChange({ ...sim, ...patch });
 
     return (
-        <StudioPanelGroup title="Lore and Mechanics" defaultOpen={false}>
+        <StudioPanelGroup
+            title="Layers"
+            hint="Mechanics gates combat. Lore retrieval injects matching world text into the narrator each turn."
+            defaultOpen={false}
+        >
             <div className="et-studio-toggles">
                 <label className="et-studio-check">
                     <input
@@ -100,27 +104,29 @@ export function WorldLoreLayersPanel({
                         checked={!!showMechanics}
                         onChange={(e) => onMechanicsChange?.(e.target.checked)}
                     />
-                    Mechanics layer
+                    Mechanics
+                </label>
+                <label className="et-studio-check">
+                    <input type="checkbox" checked={!!sim.nceEnabled} onChange={(e) => set({ nceEnabled: e.target.checked })} />
+                    Lore retrieval
                 </label>
             </div>
-            <label className="et-studio-check">
-                <input type="checkbox" checked={!!sim.nceEnabled} onChange={(e) => set({ nceEnabled: e.target.checked })} />
-                Enable lore retrieval
-            </label>
-            <div className="et-studio-terminology-row">
-                <label className="et-studio-field">
-                    <span className="et-studio-field__l">Scan depth</span>
-                    <input className="et-studio-input et-studio-input--narrow" type="number" min={1} max={20} value={sim.nceScanDepth} onChange={(e) => set({ nceScanDepth: e.target.value })} />
-                </label>
-                <label className="et-studio-field">
-                    <span className="et-studio-field__l">Token budget</span>
-                    <input className="et-studio-input et-studio-input--narrow" type="number" min={200} max={8000} value={sim.nceMaxBudget} onChange={(e) => set({ nceMaxBudget: e.target.value })} />
-                </label>
-                <label className="et-studio-field">
-                    <span className="et-studio-field__l">Decay rate</span>
-                    <input className="et-studio-input et-studio-input--narrow" type="number" min={0} max={1} step={0.05} value={sim.nceDecay} onChange={(e) => set({ nceDecay: e.target.value })} />
-                </label>
-            </div>
+            {sim.nceEnabled ? (
+                <div className="et-studio-terminology-row">
+                    <label className="et-studio-field">
+                        <span className="et-studio-field__l">Scan depth</span>
+                        <input className="et-studio-input et-studio-input--narrow" type="number" min={1} max={20} value={sim.nceScanDepth} onChange={(e) => set({ nceScanDepth: e.target.value })} />
+                    </label>
+                    <label className="et-studio-field">
+                        <span className="et-studio-field__l">Token budget</span>
+                        <input className="et-studio-input et-studio-input--narrow" type="number" min={200} max={8000} value={sim.nceMaxBudget} onChange={(e) => set({ nceMaxBudget: e.target.value })} />
+                    </label>
+                    <label className="et-studio-field">
+                        <span className="et-studio-field__l">Decay rate</span>
+                        <input className="et-studio-input et-studio-input--narrow" type="number" min={0} max={1} step={0.05} value={sim.nceDecay} onChange={(e) => set({ nceDecay: e.target.value })} />
+                    </label>
+                </div>
+            ) : null}
         </StudioPanelGroup>
     );
 }
@@ -178,23 +184,16 @@ export default function WorldSimulationPanel({
     const simulationForm = (
         <>
                 <label className="et-studio-field">
-                    <span className="et-studio-field__l">System directive</span>
+                    <span className="et-studio-field__l">
+                        Narrator orders
+                        <StudioHint text="Standing prompt: what this sim is, what to track, and how to write." />
+                    </span>
                     <textarea
                         className="et-studio-textarea"
-                        rows={3}
+                        rows={5}
                         value={sim.systemDirective}
-                        placeholder="Track HP, energy, cooldowns, domain rules..."
+                        placeholder="You simulate this world. Track HP, energy, cooldowns, and consequences. Grounded sensory prose; short sentences under pressure."
                         onChange={(e) => set({ systemDirective: e.target.value })}
-                    />
-                </label>
-                <label className="et-studio-field">
-                    <span className="et-studio-field__l">Narrator style</span>
-                    <textarea
-                        className="et-studio-textarea"
-                        rows={3}
-                        value={sim.narratorStyle}
-                        placeholder="Tense third-person, clipped sentences, SFX in caps..."
-                        onChange={(e) => set({ narratorStyle: e.target.value })}
                     />
                 </label>
                 {typeof onIntroMessageChange === 'function' ? (
@@ -226,6 +225,7 @@ export default function WorldSimulationPanel({
         <>
             <StudioPanelGroup
                 title="Simulation"
+                hint="How the narrator and systems should behave."
                 actions={onImportConfig ? <JsonToggleButton active={jsonMode} onClick={toggleJson} title="Paste config.json" /> : null}
             >
                 {jsonMode ? (
@@ -239,7 +239,11 @@ export default function WorldSimulationPanel({
             </StudioPanelGroup>
 
             {showMechanics ? (
-                <StudioPanelGroup title="Combat" defaultOpen={false}>
+                <StudioPanelGroup
+                    title="Combat"
+                    hint="Cost rows for named techniques. Everyday hits do not need one."
+                    defaultOpen={false}
+                >
                     <div className="et-studio-terminology-row">
                         <label className="et-studio-field">
                             <span className="et-studio-field__l">Magic label</span>
@@ -274,7 +278,7 @@ export default function WorldSimulationPanel({
                     </div>
                     <div className="et-studio-tier-list">
                         <div className="et-studio-tier-list__columns" aria-hidden>
-                            <span>Tier name</span>
+                            <span>Move name</span>
                             <span>Triggers</span>
                             <span title="Energy deducted per use">Cost</span>
                             <span title="Turns before reuse">CD</span>
@@ -284,13 +288,14 @@ export default function WorldSimulationPanel({
                                 <EtRowItem key={i}>
                                     <EtRow
                                         size="sm"
+                                        className="et-row--flush"
                                         actions={(
                                             <GhostButton
                                                 type="button"
                                                 className="et-icon-action et-icon-action--remove"
                                                 onClick={() => set({ abilityTiers: (sim.abilityTiers || []).filter((_, j) => j !== i) })}
-                                                title="Remove tier"
-                                                aria-label={`Remove tier ${i + 1}`}
+                                                title="Remove move"
+                                                aria-label={`Remove move ${i + 1}`}
                                             >
                                                 <Icons.Trash aria-hidden />
                                             </GhostButton>
@@ -299,21 +304,21 @@ export default function WorldSimulationPanel({
                                         <div className="et-studio-tier-row__grid">
                                             <input
                                                 className="et-studio-input et-studio-input--sm"
-                                                aria-label={`Tier ${i + 1} name`}
+                                                aria-label={`Move ${i + 1} name`}
                                                 placeholder="Basic Move"
                                                 value={tier.name || ''}
                                                 onChange={(e) => setTier(i, { name: e.target.value })}
                                             />
                                             <input
                                                 className="et-studio-input et-studio-input--sm"
-                                                aria-label={`Tier ${i + 1} triggers`}
+                                                aria-label={`Move ${i + 1} triggers`}
                                                 placeholder="strike, block"
                                                 value={Array.isArray(tier.triggers) ? tier.triggers.join(', ') : ''}
                                                 onChange={(e) => setTier(i, { triggers: e.target.value.split(',').map((s) => s.trim()) })}
                                             />
                                             <input
                                                 className="et-studio-input et-studio-input--sm et-studio-tier-row__num"
-                                                aria-label={`Tier ${i + 1} cost`}
+                                                aria-label={`Move ${i + 1} cost`}
                                                 type="number"
                                                 min={0}
                                                 value={tier.cost ?? 0}
@@ -321,7 +326,7 @@ export default function WorldSimulationPanel({
                                             />
                                             <input
                                                 className="et-studio-input et-studio-input--sm et-studio-tier-row__num"
-                                                aria-label={`Tier ${i + 1} cooldown`}
+                                                aria-label={`Move ${i + 1} cooldown`}
                                                 type="number"
                                                 min={0}
                                                 value={tier.cooldown ?? 0}
@@ -337,8 +342,8 @@ export default function WorldSimulationPanel({
                         type="button"
                         className="et-icon-action"
                         onClick={() => set({ abilityTiers: [...(sim.abilityTiers || []), { ...DEFAULT_TIER }] })}
-                        title="Add tier"
-                        aria-label="Add tier"
+                        title="Add move"
+                        aria-label="Add move"
                     >
                         <Icons.Plus aria-hidden />
                     </GhostButton>

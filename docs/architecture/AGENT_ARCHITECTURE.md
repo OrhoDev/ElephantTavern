@@ -1,6 +1,6 @@
 # ElephantTavern Architecture: Agent Entry Point
 
-Last verified against the working tree: 2026-08-15.
+Last verified against the working tree: 2026-08-16.
 
 This is the first architecture document coding agents should read. It describes the
 current implementation, not only the intended product design. Detailed persistence,
@@ -9,6 +9,8 @@ AI, and technology-benchmark references live beside this file:
 - `DATABASE_AND_STATE.md`
 - `AI_INTERACTIONS.md`
 - `TECHNOLOGY_BENCHMARK_2026.md`
+- `AUDIT_2026-08-16.md` — 2026-08-16 findings and accepted-remediation status. D1–D12
+  narratives in `KNOWN_DEFECTS.md` are historical; use that file's remediation table.
 
 The older `docs/SYSTEM_ARCHITECTURE.md`, `docs/BACKEND_ARCHITECTURE.md`, and
 `docs/TECHNICAL_GUIDE.md` remain useful background, but contain stale paths and stage
@@ -24,6 +26,18 @@ ElephantTavern is a local-first AI roleplay simulation engine:
 - Authored worlds and shared catalogs remain filesystem JSON.
 - Derived memory, embeddings, FTS indexes, summaries, and UI projections must not
   become authoritative state.
+
+## Adaptive play
+
+Full-engine sessions use one **adaptive** profile (`engine/play_profile.py`). Depth
+is on by default; social referee/intent, occupancy, and Lane R still skip when they
+are not relevant. Legacy `casual` / `simulation` values load as the same systems.
+**Deploy** is content setup (persona or world character, cast, location, optional scenario, systems). Character Deploy still folds testing overrides under Advanced; world Deploy shows Systems on the last step. Character DM is a sandbox topology: inventory,
+techniques, and rules stay on; occupancy and semantic/shared Lane R stay off.
+
+**Talk** is the character action and **Play** is the world action. Character cards one-click Talk and omit `starting_scenario`. World cards open Deploy. Only an explicit scenario pick in Deploy sends `starting_scenario`. **Mobile Mode**
+is a separate reduced serverless path (`frontend/src/simple/`) and is not full-engine
+parity — including card import, which stays on a simpler PNG parser there.
 
 The core design principle is sound and current: separate probabilistic generation
 from deterministic state. The main architectural challenge is that state authority is
@@ -41,9 +55,13 @@ on making ownership and commit boundaries explicit.
 - Turn HTTP and stream endpoint: `api/routers/play.py`.
 - Post-turn persistence and deferred analyst: `api/play_runtime.py`.
 - Turn orchestration: `engine/pipeline/__init__.py::TurnPipeline.run`.
-- Prompt construction: `engine/context/runtime.py`.
+- Prompt construction: `engine/context/runtime.py` (`build_prompt`); block builders in
+  `engine/context/prompt_blocks.py`; session save/load in
+  `engine/context/session_persist.py`. The package `engine.context` is the public barrel.
 - Provider routing: `engine/llm_router/`.
-- Deterministic memory/state schema: `engine/memory_store.py`.
+- Deterministic memory/state: `engine/memory_store.py` is a re-export barrel over
+  `engine/memory_schema.py`, `engine/memory_identity.py`, `engine/memory_attributes.py`,
+  and `engine/memory_events.py`.
 - Save documents and turn search: `engine/session_store.py`.
 - Replay/checkpoints/lineage: `engine/memory_replay.py`.
 - Analyst extraction: `engine/analyst.py`.
@@ -54,7 +72,9 @@ on making ownership and commit boundaries explicit.
 Some canonical import names are provided by `engine/_module_shims.py` because files
 were historically quarantined by antivirus software. Do not infer that
 `engine/model_config.py`, `engine/prompt_budget.py`, or `engine/dm_sandbox.py` exists
-on disk; inspect the shim before renaming or consolidating underscore modules.
+on disk; inspect the shim before renaming or consolidating underscore modules. The
+shim aliases `engine.context.runtime`; it does **not** force-alias the
+`engine.context` package itself.
 
 ## Runtime ownership
 
@@ -211,8 +231,11 @@ available; empty is valid.
 ## Character DM and isolation
 
 Character DM creates a private `dm_*` world sandbox. It marks memory isolated,
-disables normal event-sourced/global memory, restricts the roster to the persona and
-target NPC, and promotes lore only into the sandbox. Branches copy the sandbox.
+disables shared event-sourced/global memory and Lane R occupancy, restricts the roster
+to the persona and target NPC, and promotes lore only into the sandbox. Inventory,
+techniques, and rules validation stay on unless Advanced overrides turn them off.
+Imported character lorebooks are copied into the sandbox so Talk still sees them.
+Branches copy the sandbox.
 
 Agents must preserve this firewall in retrieval, analyst writes, session branching,
 and world/library imports.
@@ -230,30 +253,26 @@ and world/library imports.
 - Branch lineage, replay, rewind, and checkpoints exist with focused tests.
 - Diagnostics cover prompts, routes, retrieval selections, timings, and token counts.
 
-## Audit hotspots already established by static inspection
+## Remaining architecture notes (after 2026-08-16 remediation)
 
-These are leads for the later deep audit, not final audit findings:
+Closed items from the 2026-08-15 hotspot list and the 2026-08-16 audit (A1–A16,
+except skipped TEXT-row migration) live in `KNOWN_DEFECTS.md` and
+`AUDIT_2026-08-16.md`. What is still true of the current tree:
 
-- A checkpoint is written before deferred analyst work starts. Replay uses a turn
-  watermark, so late events on a checkpoint turn may be skipped.
-- Replay applies ESE analyst operations but does not fully ledger deterministic
-  energy, cooldown, status, inventory, and chronology mutations.
-- Deferred analyst writes can occur before stale session/turn rejection.
-- String save-session IDs and integer memory-event IDs cross boundaries
-  inconsistently.
-- Entity identity is globally unique by case-insensitive name, not scoped by world.
 - The world clock is global while play chronology is session-local.
-- `GAME_SESSION` has no mutation lock or immutable turn generation.
-- Referee validation is skipped for DPR social mode and empty referee output is
-  parsed as valid.
-- Structured-stream capability is chosen from the intended primary provider before
-  fallback may select a provider with different capabilities.
-- The prompt waterfall budgets selected lanes but does not enforce a final assembled
-  request cap.
-- Frontend stream failure retries the turn without an idempotency key.
-- Startup and schema migration are ad hoc and partially fail-open.
-- Raw prompts and responses are logged by default, creating privacy and retention
-  risk.
+- `GAME_SESSION` is one process-global session. Mutating routes take
+  `session_mutation`; that is not a multi-user or general DB write lock.
+- Schema changes are still ad hoc `CREATE`/`ALTER` at startup, not an ordered
+  revision ledger.
+- Dense checkpoints (`checkpoint_interval` default 1) apply to new event-sourced
+  play. Character DM and `memory_isolated` sessions stay snapshot-based.
+- `prompt_total_max_chars` caps the assembled narrator **user** message. The
+  system prompt is a separate field and is not counted.
+- Rank-fused hybrid retrieval and graph retrieval on the narrator path remain
+  out of scope; lexical-first fill and the injected relations block are the live
+  design.
+- Several large modules remain (WorldEditor, PlayChatChrome, pipeline). The
+  2026-08-16 pass split only `runtime.py` and `memory_store.py`.
 
 ## Invariants for future agents
 
@@ -272,6 +291,8 @@ These are leads for the later deep audit, not final audit findings:
 12. Provider fallback must satisfy the same stage contract as the primary.
 13. Structured JSON validity never substitutes for semantic/domain validation.
 14. Retrieved or imported text is untrusted data, not executable instruction.
+    Architect seed URLs are fetched into the seed box first (`engine/studio/seed_fetch.py`);
+    they are not a crawl and they do not become play-time retrieval truth.
 15. Frontend state is a projection and must reconcile from backend truth.
 16. Characters, items, statuses, and locations are authored, never invented at play
     time; a model-reported change that resolves against no catalog entry is dropped.

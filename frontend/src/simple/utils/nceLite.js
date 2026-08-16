@@ -3,8 +3,8 @@ import MiniSearch from 'minisearch';
 export class NCELiteEngine {
     constructor() {
         this.miniSearch = new MiniSearch({
-            fields: ['content', 'keywords'], // fields to index for full-text search
-            storeFields: ['id', 'content', 'keywords', 'source'], // fields to return with search results
+            fields: ['content', 'keywords'],
+            storeFields: ['id', 'content', 'keywords', 'source'],
             searchOptions: {
                 boost: { keywords: 2 },
                 fuzzy: 0.2
@@ -21,7 +21,7 @@ export class NCELiteEngine {
      */
     ingestWorldLore(loreArray) {
         if (!loreArray || !Array.isArray(loreArray)) return;
-        this.miniSearch.removeAll(); // Clear existing index
+        this.miniSearch.removeAll();
         const validLore = loreArray.map((l, i) => ({
             id: l.id || `lore_${i}`,
             content: l.content || '',
@@ -49,7 +49,7 @@ export class NCELiteEngine {
             for (const res of topResults) {
                 const existing = this.activeLore.find(item => item.chunk.id === res.id);
                 if (existing) {
-                    existing.salience = 1.0; // Boost back to max
+                    existing.salience = 1.0;
                 } else {
                     this.activeLore.push({ chunk: res, salience: 1.0 });
                 }
@@ -61,7 +61,6 @@ export class NCELiteEngine {
      * Apply salience decay to active lore. Should be called once per turn.
      */
     applyDecay() {
-        // Decay
         this.activeLore.forEach(item => {
             item.salience *= this.decayRate;
         });
@@ -81,7 +80,6 @@ export class NCELiteEngine {
             immediate: []   // salience >= 0.8
         };
 
-        // Sort by salience descending
         const sorted = [...this.activeLore].sort((a, b) => b.salience - a.salience);
 
         for (const item of sorted) {

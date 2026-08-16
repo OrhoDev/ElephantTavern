@@ -66,7 +66,6 @@ def test_inventory_precondition_flags_false_premise_and_negatives():
     assert inventory_precondition_conflict("inventory.gold", True, 15, False)
     # Counts may not go negative.
     assert inventory_precondition_conflict("inventory.gold", 15, 15, -985)
-    # Clean cases stay clean.
     assert inventory_precondition_conflict("inventory.gold", 15, 15, 5) is None
     assert inventory_precondition_conflict("inventory.gold", "none", 15, 5) is None
     assert inventory_precondition_conflict("inventory.iron_key", True, None, False) is None

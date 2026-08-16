@@ -1,10 +1,17 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CaretRight } from '@phosphor-icons/react';
 import GhostButton from '../../components/ui/GhostButton';
 import EtInlineSpinner from '../../components/ui/EtInlineSpinner';
 
+export const SEED_CHAR_LIMIT = 14000;
+
+export function seedHasFetchableUrls(seed) {
+    return /https:\/\/[^\s<>"'\)\]]+/i.test(String(seed || ''));
+}
+
 /**
  * Compact generate-from-notes seed — expands for paste + Generate.
+ * https links are fetched into the textarea first so they can be trimmed.
  */
 export default function NarrativeSeed({
     generateWhat = 'fields',
@@ -19,21 +26,94 @@ export default function NarrativeSeed({
     hint,
     blockedHint,
     defaultOpen = false,
+    apiBase = '',
     children,
 }) {
     const panelId = useId();
     const hasSeed = Boolean(String(value || '').trim());
     const [open, setOpen] = useState(() => defaultOpen || hasSeed);
+    const [fetchBusy, setFetchBusy] = useState(false);
+    const [fetchNote, setFetchNote] = useState('');
+    const [fetchErr, setFetchErr] = useState('');
+    const skipFetchRef = useRef(false);
 
     useEffect(() => {
-        if (hasSeed || architectBusy) setOpen(true);
-    }, [hasSeed, architectBusy]);
+        if (hasSeed || architectBusy || fetchBusy) setOpen(true);
+    }, [hasSeed, architectBusy, fetchBusy]);
 
     const resolvedRunLabel = runLabel || `Generate ${generateWhat}`;
-    const defaultPlaceholder = `Paste notes or lore to draft the ${generateWhat}…`;
+    const defaultPlaceholder = `Paste notes, a wiki page, or an https link to draft the ${generateWhat}…`;
     const statusHint = !canRunArchitect
         ? (blockedHint || `Create the world first, then generate the ${generateWhat}.`)
         : (hint || null);
+    const hasUrls = seedHasFetchableUrls(value);
+    const charCount = String(value || '').length;
+    const overLimit = charCount > SEED_CHAR_LIMIT;
+    const busy = architectBusy || fetchBusy;
+    const base = String(apiBase || '').replace(/\/$/, '');
+
+    const clipLabel = useMemo(() => {
+        const n = charCount.toLocaleString();
+        const cap = SEED_CHAR_LIMIT.toLocaleString();
+        return overLimit ? `${n} / ${cap} — Architect will clip this` : `${n} / ${cap}`;
+    }, [charCount, overLimit]);
+
+    const applyFetchResult = (data) => {
+        const next = String(data?.seed ?? '');
+        if (next !== String(value || '')) onChange(next);
+        const rows = Array.isArray(data?.fetches) ? data.fetches : [];
+        const ok = rows.filter((r) => r?.ok);
+        const bad = rows.filter((r) => !r?.ok);
+        if (ok.length) {
+            skipFetchRef.current = true;
+            const titles = ok.map((r) => r.title || r.url).filter(Boolean);
+            const clip = data?.clipped ? ' Clipped to the Architect budget — trim if you want.' : '';
+            setFetchNote(`Fetched ${titles.join(', ') || `${ok.length} page(s)`}.${clip} Review, then Generate.`);
+        } else {
+            setFetchNote('');
+        }
+        if (bad.length) {
+            setFetchErr(bad.map((r) => r.error || `Could not fetch ${r.url}. Paste the page.`).join(' '));
+        } else {
+            setFetchErr('');
+        }
+        return Boolean(ok.length);
+    };
+
+    const fetchLinks = async () => {
+        if (!base || !hasUrls || busy) return false;
+        setFetchBusy(true);
+        setFetchErr('');
+        setFetchNote('');
+        try {
+            const res = await fetch(`${base}/api/studio/analyst/seed-fetch`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ seed: value }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setFetchErr(typeof data.detail === 'string' ? data.detail : 'Could not fetch. Paste the page.');
+                return false;
+            }
+            return applyFetchResult(data);
+        } catch (e) {
+            setFetchErr(String(e?.message || e) || 'Could not fetch. Paste the page.');
+            return false;
+        } finally {
+            setFetchBusy(false);
+        }
+    };
+
+    const onGenerate = async () => {
+        if (busy || !canRunArchitect) return;
+        if (hasUrls && base && !skipFetchRef.current) {
+            const got = await fetchLinks();
+            if (got) return;
+            return;
+        }
+        onRunArchitect?.();
+    };
 
     return (
         <section className={`et-studio-seed${open ? ' is-open' : ''}`}>
@@ -53,7 +133,7 @@ export default function NarrativeSeed({
                 <span className="et-studio-seed__toggle-copy">
                     <span className="et-studio-seed__toggle-title">Generate with AI</span>
                     <span className="et-studio-seed__toggle-hint">
-                        {`Fill ${generateWhat} fields from pasted notes`}
+                        {`Fill ${generateWhat} fields from notes or an https link`}
                     </span>
                 </span>
             </button>
@@ -70,27 +150,58 @@ export default function NarrativeSeed({
                     <textarea
                         className="et-studio-textarea et-studio-textarea--seed"
                         value={value}
-                        onChange={(e) => onChange(e.target.value)}
+                        onChange={(e) => {
+                            skipFetchRef.current = false;
+                            onChange(e.target.value);
+                            setFetchNote('');
+                            setFetchErr('');
+                        }}
                         placeholder={placeholder || defaultPlaceholder}
                         rows={3}
                         spellCheck
                     />
-                    <GhostButton
-                        type="button"
-                        className="et-studio-btn et-studio-btn--sm et-studio-btn--architect-run"
-                        disabled={architectBusy || !canRunArchitect}
-                        onClick={onRunArchitect}
-                        aria-busy={architectBusy || undefined}
-                    >
-                        {architectBusy ? (
-                            <>
-                                <EtInlineSpinner />
-                                {busyLabel}
-                            </>
-                        ) : (
-                            resolvedRunLabel
-                        )}
-                    </GhostButton>
+                    <div className="et-studio-seed__meta">
+                        <span className={`et-studio-seed__count${overLimit ? ' is-over' : ''}`}>
+                            {clipLabel}
+                        </span>
+                    </div>
+                    {fetchNote ? <p className="et-studio-muted et-studio-seed__fetch-ok">{fetchNote}</p> : null}
+                    {fetchErr ? <p className="et-studio-seed__fetch-err">{fetchErr}</p> : null}
+                    <div className="et-studio-seed__actions">
+                        {hasUrls && base ? (
+                            <GhostButton
+                                type="button"
+                                className="et-studio-btn et-studio-btn--sm"
+                                disabled={busy || !canRunArchitect}
+                                onClick={() => void fetchLinks()}
+                            >
+                                {fetchBusy ? (
+                                    <>
+                                        <EtInlineSpinner />
+                                        Fetching…
+                                    </>
+                                ) : (
+                                    'Fetch links'
+                                )}
+                            </GhostButton>
+                        ) : null}
+                        <GhostButton
+                            type="button"
+                            className="et-studio-btn et-studio-btn--sm et-studio-btn--architect-run"
+                            disabled={busy || !canRunArchitect}
+                            onClick={() => void onGenerate()}
+                            aria-busy={busy || undefined}
+                        >
+                            {architectBusy || (fetchBusy && hasUrls) ? (
+                                <>
+                                    <EtInlineSpinner />
+                                    {fetchBusy ? 'Fetching…' : busyLabel}
+                                </>
+                            ) : (
+                                resolvedRunLabel
+                            )}
+                        </GhostButton>
+                    </div>
                     {children}
                 </div>
             </div>

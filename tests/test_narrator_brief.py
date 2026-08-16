@@ -1,0 +1,23 @@
+"""Narrator orders: system_directive + legacy narrator_style fold into one brief."""
+
+from engine.context.runtime import compose_narrator_brief
+
+
+def test_compose_joins_distinct_parts():
+    assert compose_narrator_brief({
+        "system_directive": "Track HP and inventory.",
+        "narrator_style": "Short sentences under fire.",
+    }) == "Track HP and inventory.\n\nShort sentences under fire."
+
+
+def test_compose_skips_duplicate_and_empty():
+    assert compose_narrator_brief({
+        "system_directive": "Same text.",
+        "narrator_style": "Same text.",
+    }) == "Same text."
+    assert compose_narrator_brief({
+        "system_directive": "Only this.",
+        "narrator_style": "  ",
+    }) == "Only this."
+    assert compose_narrator_brief({}) == ""
+    assert compose_narrator_brief(None) == ""

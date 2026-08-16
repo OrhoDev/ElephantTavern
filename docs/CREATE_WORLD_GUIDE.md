@@ -15,7 +15,7 @@ Step-by-step guide for building a playable ElephantTavern world: lore, character
 3. **Techniques / Items** - create in library tabs; saving a character with grants **auto-adds** missing ids to the world allow-list (or use lint **Add to world** one-click fixes).
 4. **Characters → Standalone → New** (or Import card) - appearance, speech, combat, grants → portrait → Save.
 5. **World → Link library character…** for each cast member.
-6. **Lint** in the World editor (integrity + one-click fixes) → Save → **Home → Play** on the world card.
+6. **Lint** in the World editor (integrity + one-click fixes) → Save → **Home** and click the world card to open Deploy.
 
 Hand-editing JSON is optional; Studio and disk use the same files (see § [Studio vs JSON files](#studio-vs-json-files)).
 
@@ -161,8 +161,8 @@ Home → **Studio** → **Worlds** → **New world** → enter slug + display na
 ```json
 {
   "world_name": "Ashfall Crossing",
-  "system_directive": "You simulate a frontier trade town under volcanic ash. Track injuries, reputation, and scarce supplies. Death is permanent.",
-  "narrator_style": "Grounded, sensory prose. No purple magic clichés.",
+  "system_directive": "You simulate a frontier trade town under volcanic ash. Track injuries, reputation, and scarce supplies. Death is permanent. Grounded, sensory prose. No purple magic clichés.",
+  "narrator_style": "",
   "mechanics": true,
   "lore": true,
   "forbidden_words": [],
@@ -194,8 +194,8 @@ Home → **Studio** → **Worlds** → **New world** → enter slug + display na
 
 | Field | Purpose |
 |-------|---------|
-| `system_directive` | Simulation contract - what the world *is* |
-| `narrator_style` | Prose voice |
+| `system_directive` | Narrator orders — what the world *is*, what to track, and how to write |
+| `narrator_style` | Legacy; folded into `system_directive` |
 | `mechanics` / `lore` | Gate techniques vs schema/lore injection |
 | `system_math` | HP/energy stat names, tiers, trait overrides |
 | `terminology` | Labels shown in prompts (magic system name, etc.) |
@@ -560,7 +560,7 @@ Used for **ensemble chemistry** when those characters share a scene - not the sa
 
 Smallest playable setup: one world, one lore section, one technique, one NPC, one link.
 
-**`worlds/demo/config.json`** - set `"techniques": ["basic-strike"]`, `"items": []`, `"mechanics": true`, `"lore": true`, plus `system_directive` / `narrator_style` / `system_math` (see Step 1).
+**`worlds/demo/config.json`** - set `"techniques": ["basic-strike"]`, `"items": []`, `"mechanics": true`, `"lore": true`, plus `system_directive` / `system_math` (see Step 1).
 
 **`worlds/demo/world.json`**
 
@@ -632,7 +632,7 @@ If you have **prose**, not JSON:
 
 1. **World prose** (left column, collapsible) - paste your entire premise.
 2. **Run Analyst** - architect model returns a full package and **fills the form immediately**:
-   - **Simulation** - `system_directive`, `narrator_style`, `forbidden_words`, terminology labels (inferred from tone when not stated).
+   - **Simulation** - `system_directive` (narrator orders; also folds `narrator_style`), `forbidden_words`, terminology labels (inferred from tone when not stated).
    - **Combat math** - stat names (`HP`, `Willpower`, …), base caps, **ability tiers** (triggers/cost/cooldown).
    - **Intro message**, **mechanics** / **lore** toggles, suggested **display name**.
    - **Lore sections** keyed as `setting`, `factions`, `physics`, `locations`, etc. (preset keys first; extra keys like `subspace` or `the_glow` when the text warrants it).
@@ -656,8 +656,8 @@ Use this when typing into Studio **by hand** instead of pasting whole JSON block
 | JSON key | Studio location | Notes |
 |----------|-----------------|-------|
 | `world_name` | World editor → **Display name** | Saved with **Save world** |
-| `system_directive` | World editor → **Simulation** → System directive | |
-| `narrator_style` | World editor → **Simulation** → Narrator style | |
+| `system_directive` | World editor → **Simulation** → Narrator orders | Also absorbs legacy `narrator_style` |
+| `narrator_style` | *(legacy)* | Leave empty; Studio joins it into narrator orders on load |
 | `mechanics` | World editor → **Mechanics layer** checkbox | |
 | `lore` | Always on; leave lore sections empty if unused | |
 | `forbidden_words` | World editor → **Simulation** → Forbidden words | One phrase per line |
@@ -714,7 +714,7 @@ Your `forbidden_words` in config are narrator **style bans**; hard rules are ref
 ### Option A - All in Studio (recommended)
 
 1. **Studio → Worlds → New** - id `scott_pilgrim`, display name `Scott Pilgrim's Toronto` → Create.
-2. **Simulation** - paste `system_directive`, `narrator_style`; forbidden words (one per line); labels: Video Game Physics / Special Attack / Willpower.
+2. **Simulation** - paste narrator orders (`system_directive`); forbidden words (one per line); labels: Video Game Physics / Special Attack / Willpower.
 3. **Combat math** - HP / Willpower, bases 100; add tiers Basic Move, Tech Skill, Special Attack with your triggers and costs.
 4. **Lore retrieval** - leave defaults or tune budget.
 5. **Intro message** - paste your opening snow paragraph.

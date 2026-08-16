@@ -51,7 +51,7 @@ def test_save_and_load_locations(tmp_path, monkeypatch):
     assert loaded[0]["parent"] == "Jack and Kim's Apartment"
     assert (world_dir / "locations.json").is_file()
 
-    parent_map = get_location_parent_map()
+    parent_map = get_location_parent_map(world_id=world_id)
     assert parent_map.get("kitchen") == "Jack and Kim's Apartment"
 
 
@@ -59,12 +59,13 @@ def test_sanitize_characters_attaches_current_location(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
     ensure_schema()
-    eid = create_entity("Kim Pine", "character")
+    eid = create_entity("Kim Pine", "character", world_id="test")
     ctx = {
         "memory_session_id": "sess_ui",
         "turn_count": 1,
         "scene": "Apartment",
         "memory_isolated": False,
+        "world": "test",
         "characters": [{"name": "Kim Pine"}],
     }
     sid = ensure_memory_event_id(ctx)

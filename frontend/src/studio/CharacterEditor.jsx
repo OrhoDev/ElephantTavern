@@ -11,6 +11,7 @@ import { Icons } from '../components/ui/Icons';
 import { EtRow, EtRowItem, EtRowList } from '../components/ui/EtRow';
 import LibraryRulesSection from '../components/library/LibraryRulesSection';
 import StudioBanner from './components/StudioBanner';
+import { StudioSectionTitle } from './components/StudioHint';
 import {
     buildCharacterExportDocument,
     buildCharacterSaveBody,
@@ -18,7 +19,6 @@ import {
     mergeParsedIntoCharForm,
     unwrapImportedCharacterJson,
 } from './utils/characterPayload';
-import { emptyStartingScenarioRow } from './utils/startingScenarios';
 import StudioPanelGroup from './components/StudioPanelGroup';
 import EditingContextSelect from './components/EditingContextSelect';
 import { STUDIO_TOOLBAR_BTN_CLASS } from './utils/studioToolbarButton';
@@ -61,6 +61,8 @@ function emptyCharacter() {
         inventory: [],
         import_source: '',
         import_review_recommended: false,
+        import_warnings: [],
+        import_empty_fields: [],
         default_persona: false,
         _base: null,
         _libraryBase: null,
@@ -218,7 +220,12 @@ export default function CharacterEditor({
                     }))
                     : triplesFromRels,
             import_source: c.import_source || c.imported_from || c.meta_import_source || '',
-            import_review_recommended: c.import_review_recommended === true,
+            import_notes: c.import_notes || c.meta_import_notes || '',
+            import_review_recommended:
+                c.import_review_recommended === true
+                || (Array.isArray(c.import_warnings) && c.import_warnings.length > 0),
+            import_warnings: Array.isArray(c.import_warnings) ? c.import_warnings : [],
+            import_empty_fields: Array.isArray(c.import_empty_fields) ? c.import_empty_fields : [],
             _base: c,
                 _libraryBase: libraryBase || (ec === 'standalone' ? c : null),
             });
@@ -260,39 +267,54 @@ export default function CharacterEditor({
 
     const isCardPortrait = Boolean(char.portrait && (char.portrait.startsWith('http') || char.portrait.startsWith('data:')));
 
-    const mergeArchitect = (data) => {
+    const isBlankField = (v) => {
+        if (v == null) return true;
+        if (Array.isArray(v)) return v.length === 0;
+        const s = String(v).trim();
+        return !s || s === 'Not specified.';
+    };
+
+    const mergeArchitect = (data, { emptyOnly = false } = {}) => {
         setChar((prev) => {
             const next = { ...prev };
             const keepBase = prev._base;
             const assign = (targetKey, srcKey = targetKey) => {
                 const v = data?.[srcKey];
                 if (v == null) return;
+                if (emptyOnly && !isBlankField(next[targetKey])) return;
                 next[targetKey] = typeof v === 'string' ? v : String(v);
             };
-            assign('name');
+            if (!emptyOnly || isBlankField(next.name)) assign('name');
             assign('appearance');
             assign('personality');
             assign('speech_style', 'speaking_style');
             assign('background');
-            if (data?.first_message != null) {
+            if (data?.first_message != null && (!emptyOnly || isBlankField(next.first_message))) {
                 next.first_message =
                     typeof data.first_message === 'string' ? data.first_message : String(data.first_message);
             }
             assign('mes_example', 'example_dialogue');
+            if ((!emptyOnly || isBlankField(next.goals)) && Array.isArray(data?.goals) && data.goals.length) {
+                next.goals = data.goals;
+            }
 
             const wf = data.world_fields;
             if (wf && typeof wf === 'object' && !Array.isArray(wf)) {
-                next.world_fields = { ...wf };
+                if (!emptyOnly || !next.world_fields || !Object.keys(next.world_fields).length) {
+                    next.world_fields = { ...wf };
+                }
             }
             next._base = keepBase;
             return next;
         });
-        const rel = data.suggested_relationships;
-        setRelSuggestions(
-            Array.isArray(rel)
-                ? rel.map((r) => ({ predicate: r.predicate || '', object: r.object || '' }))
-                : [],
-        );
+        if (!emptyOnly) {
+            const rel = data.suggested_relationships;
+            setRelSuggestions(
+                Array.isArray(rel)
+                    ? rel.map((r) => ({ predicate: r.predicate || '', object: r.object || '' }))
+                    : [],
+            );
+        }
     };
 
     const runCharLint = useCallback(async () => {
@@ -339,6 +361,55 @@ export default function CharacterEditor({
             mergeArchitect(data);
             setArchitectBanner('Generation complete. Review the fields on the right, then save.');
             setTimeout(() => setArchitectBanner(''), 5000);
+        } catch (e) {
+            setArchitectErr(String(e));
+        } finally {
+            setArchitectBusy(false);
+        }
+    };
+
+    const cardSeedFromChar = () => {
+        const parts = [
+            char.name && `Name: ${char.name}`,
+            char.appearance && `Appearance: ${char.appearance}`,
+            char.personality && `Personality: ${char.personality}`,
+            char.background && `Background: ${char.background}`,
+            char.first_message && `Greeting: ${char.first_message}`,
+            char.mes_example && `Examples: ${char.mes_example}`,
+            char.import_notes && `Creator notes: ${char.import_notes}`,
+        ].filter(Boolean);
+        return parts.join('\n\n');
+    };
+
+    const fillMissingWithAI = async () => {
+        const seedText = String(seed || '').trim() || cardSeedFromChar();
+        if (!seedText) {
+            setArchitectErr('Need some card text to fill from.');
+            return;
+        }
+        setArchitectErr('');
+        setArchitectBanner('');
+        setArchitectBusy(true);
+        try {
+            const schema_fields = schemaDefs.map((s) => s.name).filter(Boolean);
+            const res = await fetch(`${base}/api/studio/analyst/character`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    seed: seedText,
+                    world_id: editingContext === 'standalone' ? null : editingContext,
+                    schema_fields,
+                }),
+            });
+            if (!res.ok) {
+                const t = await res.text();
+                setArchitectErr(t || 'Generation failed');
+                return;
+            }
+            const data = await res.json();
+            mergeArchitect(data, { emptyOnly: true });
+            setArchitectBanner('Filled empty fields only. Review, then Save. Card-authored text was left untouched.');
+            setTimeout(() => setArchitectBanner(''), 7000);
         } catch (e) {
             setArchitectErr(String(e));
         } finally {
@@ -746,7 +817,8 @@ export default function CharacterEditor({
                     onChange={setSeed}
                     onRunArchitect={runArchitect}
                     architectBusy={architectBusy}
-                    placeholder="Paste character notes, dialogue samples, or a wiki entry…"
+                    apiBase={apiBase}
+                    placeholder="Paste notes, a wiki page, or an https link…"
                 >
                     {architectBanner ? <StudioBanner variant="ok">{architectBanner}</StudioBanner> : null}
                     {architectErr ? <StudioBanner variant="err">{architectErr}</StudioBanner> : null}
@@ -840,7 +912,9 @@ export default function CharacterEditor({
                         </section>
 
                         <section className="et-studio-section">
-                            <h3 className="et-studio-h3">Starting inventory</h3>
+                            <StudioSectionTitle hint="What they carry when a session begins.">
+                                Inventory
+                            </StudioSectionTitle>
                             <EntityCombobox
                                 apiBase={apiBase}
                                 endpoint="/api/library/items"
@@ -967,11 +1041,13 @@ export default function CharacterEditor({
                     </>
                 ) : null}
                 <section className="et-studio-section">
-                    <h3 className="et-studio-h3">Hard rules</h3>
+                    <StudioSectionTitle hint="Constraints the model must not break.">
+                        Hard rules
+                    </StudioSectionTitle>
                     {String(char.name || '').trim() ? (
                         <LibraryRulesSection
                             apiBase={apiBase}
-                            title={`Rules: ${char.name}`}
+                            title=""
                             scope="character"
                             scopeKey={char.name}
                         />
@@ -1025,10 +1101,10 @@ export default function CharacterEditor({
                                     className="et-btn et-type-btn et-studio-btn et-studio-btn--primary et-studio-btn--chat"
                                     disabled={chatBusy || saveState === 'saving' || hydrating || jsonMode}
                                     onClick={() => void handleOpenCharacterDeploy()}
-                                    title="Chat with this character"
-                                    aria-label="Chat with this character"
+                                    title="Talk with this character"
+                                    aria-label="Talk with this character"
                                 >
-                                    {chatBusy ? 'Saving…' : 'Chat'}
+                                    {chatBusy ? 'Saving…' : 'Talk'}
                                 </button>
                             ) : null}
                             <PrimaryButton
@@ -1043,13 +1119,25 @@ export default function CharacterEditor({
                     </div>
                 </div>
                 {isPersona ? <div className="et-studio-persona-tag">Persona</div> : null}
-                {(char.import_review_recommended && (char.import_source || '').trim()) ? (
+                {(char.import_review_recommended || (char.import_warnings || []).length) ? (
                     <div className="et-studio-import-hint-banner" role="status">
-                        Imported from <span className="et-studio-import-hint-strong">{char.import_source}</span>.
+                        Imported from <span className="et-studio-import-hint-strong">{char.import_source || 'character card'}</span>.
+                        Review mapped fields before play.
+                        {(char.import_empty_fields || []).length ? (
+                            <span> Empty: {(char.import_empty_fields || []).join(', ')}.</span>
+                        ) : null}
+                        <GhostButton
+                            type="button"
+                            className="et-studio-btn"
+                            disabled={architectBusy}
+                            onClick={() => void fillMissingWithAI()}
+                        >
+                            {architectBusy ? 'Filling…' : 'Fill missing fields with AI'}
+                        </GhostButton>
                         <GhostButton
                             type="button"
                             className="et-studio-import-hint-dismiss et-btn--icon"
-                            onClick={() => setChar((c) => ({ ...c, import_review_recommended: false }))}
+                            onClick={() => setChar((c) => ({ ...c, import_review_recommended: false, import_warnings: [] }))}
                             title="Dismiss"
                             aria-label="Dismiss import notice"
                         >
@@ -1136,20 +1224,19 @@ export default function CharacterEditor({
                                         default_persona: e.target.checked,
                                     }))}
                                 />
-                                <span>Default persona for quick play</span>
+                                <span>Default persona</span>
                             </label>
                         ) : null}
                 </StudioPanelGroup>
 
                 <StudioPanelGroup title="Appearance" defaultOpen={false}>
                         <label className="et-studio-field">
-                            <span className="et-studio-field__l">Physical appearance</span>
                             <textarea
                                 className="et-studio-textarea"
                                 rows={4}
                                 value={char.appearance}
                                 onChange={(e) => setChar((c) => ({ ...c, appearance: e.target.value }))}
-                                placeholder="Build, clothing, hair, scars, visible gear…"
+                                aria-label="Appearance"
                             />
                         </label>
                 </StudioPanelGroup>
@@ -1175,14 +1262,14 @@ export default function CharacterEditor({
                 </label>
                 </StudioPanelGroup>
 
-                <StudioPanelGroup title="Background & history" defaultOpen={false}>
+                <StudioPanelGroup title="Background" defaultOpen={false}>
                 <label className="et-studio-field">
-                    <span className="et-studio-field__l">Background</span>
                     <textarea
                         className="et-studio-textarea"
                         rows={3}
                         value={char.background}
                         onChange={(e) => setChar((c) => ({ ...c, background: e.target.value }))}
+                        aria-label="Background"
                     />
                 </label>
                 </StudioPanelGroup>
@@ -1197,71 +1284,24 @@ export default function CharacterEditor({
                         onChange={(e) => setChar((c) => ({ ...c, first_message: e.target.value }))}
                     />
                 </label>
-                        <div className="et-studio-field">
-                            <span className="et-studio-field__l">Starting scenarios</span>
-                            {(char.starting_scenarios || []).map((row, i) => (
-                                <div key={`scenario-${i}`} className="et-studio-scenario-row">
-                                    <input
-                                        type="text"
-                                        className="et-studio-input"
-                                        placeholder="Title (e.g. Coffee shop)"
-                                        value={row?.title || ''}
-                                        onChange={(e) => setChar((c) => {
-                                            const next = [...(c.starting_scenarios || [])];
-                                            next[i] = { ...next[i], title: e.target.value };
-                                            return { ...c, starting_scenarios: next };
-                                        })}
-                                    />
-                    <textarea
-                        className="et-studio-textarea"
-                                        rows={2}
-                                        placeholder="Opening guidance — tone, stakes, how to approach the start"
-                                        value={row?.scenario || row?.scene || ''}
-                                        onChange={(e) => setChar((c) => {
-                                            const next = [...(c.starting_scenarios || [])];
-                                            next[i] = { ...next[i], scenario: e.target.value };
-                                            return { ...c, starting_scenarios: next };
-                                        })}
-                                    />
-                                            <GhostButton
-                                                type="button"
-                                        className="et-icon-action et-icon-action--remove"
-                                        title="Remove scenario"
-                                        aria-label={`Remove scenario ${i + 1}`}
-                                                    onClick={() => setChar((c) => ({
-                                                        ...c,
-                                            starting_scenarios: (c.starting_scenarios || []).filter((_, j) => j !== i),
-                                                    }))}
-                                                >
-                                        <Icons.Trash aria-hidden />
-                                                </GhostButton>
-                                            </div>
-                            ))}
-                                <GhostButton
-                                    type="button"
-                                    className="et-studio-btn et-studio-btn--sm"
-                                                        onClick={() => setChar((c) => ({
-                                                            ...c,
-                                    starting_scenarios: [...(c.starting_scenarios || []), ...emptyStartingScenarioRow()],
-                                                        }))}
-                                                    >
-                                Add scenario
-                                                    </GhostButton>
-                                                </div>
                         <label className="et-studio-field">
                             <span className="et-studio-field__l">Example dialogue</span>
                             <textarea
                                 className="et-studio-textarea"
                                 rows={6}
                                 value={char.mes_example}
-                                placeholder={'{{char}}: *looks up* "Short line."\n{{user}}: *steps closer* "Reply."\n{{char}}: "Another line."'}
+                                placeholder={'{{char}}: "Line."\n{{user}}: "Reply."'}
                                 onChange={(e) => setChar((c) => ({ ...c, mes_example: e.target.value }))}
                             />
                         </label>
                 </StudioPanelGroup>
 
                 {!isGlobalContext ? (
-                    <StudioPanelGroup title="World fields" defaultOpen={false}>
+                    <StudioPanelGroup
+                        title="World fields"
+                        hint="Extra fields this world adds to the card."
+                        defaultOpen={false}
+                    >
                         <WorldFields
                             schemaDefs={schemaDefs}
                             values={char.world_fields}

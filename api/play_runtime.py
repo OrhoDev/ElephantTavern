@@ -148,12 +148,38 @@ def _assistant_plain_from_panels(panels: Any) -> str:
     return "\n\n".join(lines)
 
 
+_PROMPT_DUMP_KEYS = ("narration_prompt", "prompt_blocks", "system_prompt")
+
+
+def _strip_prompt_dumps(obj: Any) -> None:
+    if not isinstance(obj, dict):
+        return
+    for key in _PROMPT_DUMP_KEYS:
+        obj.pop(key, None)
+    diagnostics = obj.get("diagnostics")
+    if isinstance(diagnostics, dict):
+        for key in _PROMPT_DUMP_KEYS:
+            diagnostics.pop(key, None)
+    drafts = obj.get("drafts")
+    if isinstance(drafts, list):
+        for draft in drafts:
+            _strip_prompt_dumps(draft)
+
+
 def sanitize_turn_log_for_persistence(turn_log: list[Dict[str, Any]]) -> list[Dict[str, Any]]:
+    """Drop prompt dumps and rewind snapshots from the durable turn log.
+
+    Player-visible diagnostics summaries (retrieval, waterfall, analyst_pipeline)
+    stay. ``_runtime`` is reconstructed from the live session on load.
+    """
     sanitized: list[Dict[str, Any]] = []
     for entry in turn_log or []:
         if not isinstance(entry, dict):
             continue
-        sanitized.append(copy.deepcopy(entry))
+        row = copy.deepcopy(entry)
+        row.pop("_runtime", None)
+        _strip_prompt_dumps(row)
+        sanitized.append(row)
     return sanitized
 
 
@@ -422,7 +448,11 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
             from engine.agenda_manager import tick_agendas
             from engine.analyst_routing import make_analyst_ask_fns, make_classifier_ask_fns
             from engine.ese_apply import apply_ghost_commands_after_analyst
-            from engine.memory_store import push_state_to_db
+            from engine.memory_store import push_state_to_db, world_id_from_context
+
+            live_at_start = GAME_SESSION.get("context")
+            if not _still_same_session(live_at_start):
+                return
 
             routing_cfg = deferred_payload.get("routing_config")
             message = str(deferred_payload.get("message") or "").strip()
@@ -498,6 +528,7 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                                     char,
                                     session_id=live_ctx.get("memory_session_id"),
                                     turn_number=int(turn_no),
+                                    world_id=world_id_from_context(live_ctx),
                                 )
                             except Exception as ex:
                                 print(f"[analyst] deferred push_state_to_db: {ex}")

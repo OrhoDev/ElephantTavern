@@ -6,7 +6,6 @@
    collisions with the Full Mode CSS.
    ============================================================ */
 
-/* --- Design Tokens --- */
 :root {
     --sm-bg-deep:     #0f172a;
     --sm-bg-surface:  #1e293b;
@@ -28,7 +27,6 @@
     --sm-safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* --- Shell --- */
 .sm-shell {
     display: flex;
     flex-direction: column;
@@ -47,7 +45,6 @@
     position: relative;
 }
 
-/* --- Loading --- */
 .sm-loading {
     display: flex;
     flex-direction: column;
@@ -80,7 +77,6 @@
     to { transform: rotate(360deg); }
 }
 
-/* --- Bottom Navigation Bar --- */
 .sm-nav {
     display: flex;
     justify-content: space-around;
@@ -130,7 +126,6 @@
     letter-spacing: 0.04em;
 }
 
-/* --- Empty State --- */
 .sm-empty-state {
     display: flex;
     flex-direction: column;
@@ -157,7 +152,6 @@
     max-width: 280px;
 }
 
-/* --- Common Buttons --- */
 .sm-btn {
     display: inline-flex;
     align-items: center;
@@ -214,7 +208,6 @@
     padding: 0.75rem;
 }
 
-/* --- Play Screen --- */
 .sm-play {
     display: flex;
     flex-direction: column;
@@ -256,7 +249,6 @@
     background: var(--sm-border);
 }
 
-/* --- Chat Messages --- */
 .sm-play__messages {
     flex: 1;
     overflow-y: auto;
@@ -325,7 +317,6 @@
     50% { opacity: 1; }
 }
 
-/* --- Status Toast --- */
 .sm-toast {
     position: absolute;
     top: 4rem;
@@ -348,7 +339,6 @@
     to   { opacity: 1; transform: translateX(-50%) translateY(0); }
 }
 
-/* --- Input Zone --- */
 .sm-play__input-zone {
     flex-shrink: 0;
     padding: 0.75rem 1rem;
@@ -409,7 +399,6 @@
     cursor: not-allowed;
 }
 
-/* --- State Drawer --- */
 .sm-drawer {
     position: absolute;
     top: 0;
@@ -524,7 +513,6 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* --- Shelf Screen --- */
 .sm-shelf {
     display: flex;
     flex-direction: column;
@@ -642,7 +630,6 @@
     padding-bottom: 1.5rem;
 }
 
-/* --- Settings Screen --- */
 .sm-settings {
     display: flex;
     flex-direction: column;
@@ -698,7 +685,6 @@
     line-height: 1.7;
 }
 
-/* --- Form Controls --- */
 .sm-field {
     margin-bottom: 0.75rem;
 }
@@ -743,7 +729,6 @@
     cursor: pointer;
 }
 
-/* --- Mini Studio Screen --- */
 .sm-studio {
     display: flex;
     flex-direction: column;

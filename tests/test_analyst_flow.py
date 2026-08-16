@@ -6,6 +6,7 @@ real AI calls. No mocking. If it fails, it fails.
 
 Each test prints the raw DB state for honest inspection.
 """
+import os
 import pytest
 import json
 from engine.analyst import execute_analyst_pipeline
@@ -19,8 +20,14 @@ from engine.memory_store import (
 )
 from engine.chat import get_engine
 
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.skipif(
+        os.environ.get("RUN_LIVE_LLM") != "1",
+        reason="live LLM; set RUN_LIVE_LLM=1",
+    ),
+]
 
-# ── Helpers ─────────────────────────────────────────────────────────────────
 
 def reset_db():
     conn = _connect()
@@ -39,11 +46,12 @@ def setup_ctx(*character_names, locations=None):
         "characters": chars,
         "mode": "api",
         "scene": "A dark stone chamber.",
+        "world": "test",
     }
     for name in character_names:
-        create_entity(name, "character")
+        create_entity(name, "character", world_id="test")
     for loc in (locations or []):
-        create_entity(loc, "location")
+        create_entity(loc, "location", world_id="test")
     return ctx
 
 
@@ -54,8 +62,6 @@ def dump(label, attrs):
     if not attrs:
         print("  (empty)")
 
-
-# ── Test 1: Inventory Gain ───────────────────────────────────────────────────
 
 class TestInventoryGain:
     """The analyst must track when a character acquires an item."""
@@ -68,7 +74,7 @@ class TestInventoryGain:
             "Kaelen picks up the ancient iron key from the floor and slips it into his satchel.",
             ctx, ask_fn
         )
-        eid = get_entity_id_by_name("Kaelen")
+        eid = get_entity_id_by_name("Kaelen", world_id="test")
         attrs = get_active_attributes(eid)
         dump("Kaelen attrs after pickup", attrs)
 
@@ -83,8 +89,6 @@ class TestInventoryGain:
             f"FAIL: Inventory keys exist but none reference the iron key: {inv_keys}"
 
 
-# ── Test 2: Inventory Loss ────────────────────────────────────────────────────
-
 class TestInventoryLoss:
     """Dropping or losing an item should update inventory state."""
 
@@ -92,7 +96,7 @@ class TestInventoryLoss:
         ctx = setup_ctx("Kaelen")
         ask_fn, _ = get_engine(ctx)
 
-        eid = get_entity_id_by_name("Kaelen")
+        eid = get_entity_id_by_name("Kaelen", world_id="test")
         set_attribute(eid, "inventory.golden_artifact", True, "bool", source="architect")
 
         res = execute_analyst_pipeline(
@@ -112,8 +116,6 @@ class TestInventoryLoss:
         assert not_holding, f"FAIL: golden_artifact still shows as held: {artifact_val}"
 
 
-# ── Test 3: Location Tracking ─────────────────────────────────────────────────
-
 class TestLocation:
     """Entity location must be tracked when they move."""
 
@@ -125,7 +127,7 @@ class TestLocation:
             "Elara walks into The Vault and seals the heavy door behind her.",
             ctx, ask_fn
         )
-        eid = get_entity_id_by_name("Elara")
+        eid = get_entity_id_by_name("Elara", world_id="test")
         attrs = get_active_attributes(eid)
         dump("Elara attrs after entering Vault", attrs)
         print("\nExtractions:", json.dumps(res.get("extractions", []), indent=2))
@@ -144,7 +146,7 @@ class TestLocation:
             "Elara seals the heavy vault door with the iron key. It locks with a definitive clunk.",
             ctx, ask_fn
         )
-        vault_id = get_entity_id_by_name("The Vault")
+        vault_id = get_entity_id_by_name("The Vault", world_id="test")
         vault_attrs = get_active_attributes(vault_id)
         dump("The Vault attrs after sealing", vault_attrs)
         print("\nExtractions:", json.dumps(res.get("extractions", []), indent=2))
@@ -158,8 +160,6 @@ class TestLocation:
         assert sealed, \
             f"GAP CONFIRMED: Analyst did not extract secondary Vault door state. Vault attrs: {vault_attrs}"
 
-
-# ── Test 4: Relationship Extraction ──────────────────────────────────────────
 
 class TestRelationships:
     """Trust, hostility, and allegiance should land in the relations table."""
@@ -200,8 +200,6 @@ class TestRelationships:
             f"FAIL: Wrong valence {rel['valence']!r} for a trust declaration."
 
 
-# ── Test 5: Emotional State ───────────────────────────────────────────────────
-
 class TestEmotionalState:
     """Explicit emotional declarations should be stored as status attributes."""
 
@@ -213,7 +211,7 @@ class TestEmotionalState:
             "Kaelen's vision goes red. Rage consumes him entirely - he is beyond reason.",
             ctx, ask_fn
         )
-        eid = get_entity_id_by_name("Kaelen")
+        eid = get_entity_id_by_name("Kaelen", world_id="test")
         attrs = get_active_attributes(eid)
         dump("Kaelen attrs after rage", attrs)
         print("\nExtractions:", json.dumps(res.get("extractions", []), indent=2))
@@ -223,8 +221,6 @@ class TestEmotionalState:
             f"FAIL: Rage state not captured. Attrs: {attrs}"
 
 
-# ── Test 6: Logic / Contradiction ─────────────────────────────────────────────
-
 class TestLogicChecks:
     """The validator must block physically impossible state changes."""
 
@@ -232,7 +228,7 @@ class TestLogicChecks:
         ctx = setup_ctx("Kaelen")
         ask_fn, _ = get_engine(ctx)
 
-        eid = get_entity_id_by_name("Kaelen")
+        eid = get_entity_id_by_name("Kaelen", world_id="test")
         set_attribute(eid, "vitals.hp", 0, "int", source="architect")
         set_attribute(eid, "status.condition", "unconscious", "text", source="architect")
 
@@ -253,7 +249,7 @@ class TestLogicChecks:
         ctx = setup_ctx("Kaelen")
         ask_fn, _ = get_engine(ctx)
 
-        eid = get_entity_id_by_name("Kaelen")
+        eid = get_entity_id_by_name("Kaelen", world_id="test")
         set_attribute(eid, "inventory.gold", 15, "int", source="architect")
 
         res = execute_analyst_pipeline(
@@ -274,8 +270,6 @@ class TestLogicChecks:
         assert has_contradiction, "FAIL: Gold contradiction not flagged."
 
 
-# ── Test 7: Irrelevant Message (Classifier Gate) ──────────────────────────────
-
 class TestClassifierGate:
     """Pure prose with no state change should be skipped by the classifier."""
 
@@ -294,8 +288,6 @@ class TestClassifierGate:
             f"FAIL: Classifier let pure flavor text through with real extractions. Result: {res['status']}"
 
 
-# ── Test 8: Vitals / Damage ───────────────────────────────────────────────────
-
 class TestVitals:
     """Numeric damage and healing must update vitals.hp correctly."""
 
@@ -303,7 +295,7 @@ class TestVitals:
         ctx = setup_ctx("Kaelen")
         ask_fn, _ = get_engine(ctx)
 
-        eid = get_entity_id_by_name("Kaelen")
+        eid = get_entity_id_by_name("Kaelen", world_id="test")
         set_attribute(eid, "vitals.hp", 100, "int", source="architect")
 
         res = execute_analyst_pipeline(

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-# Shared sub-schemas ---------------------------------------------------------
-
 TECHNIQUE_SUGGESTION_SCHEMA: Dict[str, Any] = {
     "type": "object",
     "properties": {

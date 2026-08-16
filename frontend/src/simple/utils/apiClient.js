@@ -26,13 +26,9 @@ export async function streamCloudAPI({
     if (provider === 'openrouter') {
         url = 'https://openrouter.ai/api/v1/chat/completions';
         headers['HTTP-Referer'] = window.location.origin;
-        headers['X-Title'] = 'ElephantTavern Simple Mode';
+        headers['X-Title'] = 'ElephantTavern Mobile Mode';
     } else if (provider === 'openai') {
         url = 'https://api.openai.com/v1/chat/completions';
-        // OpenAI sdk handles dangerouslyAllowBrowser, but since we are doing direct fetch:
-        // Direct fetch to OpenAI usually works fine from browsers if it's localhost, 
-        // but for hosted PWA we might need a proxy or we just try direct fetch.
-        // There is no explicit header for OpenAI fetch, the restriction is in their JS SDK.
     } else if (provider === 'anthropic') {
         url = 'https://api.anthropic.com/v1/messages';
         headers['x-api-key'] = apiKey;
@@ -51,7 +47,6 @@ export async function streamCloudAPI({
         stream: true
     };
 
-    // Anthropic uses max_tokens instead of max_tokens in some endpoints, but let's conform to their schema
     if (provider === 'anthropic') {
         body.system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n');
         body.messages = messages.filter(m => m.role !== 'system');
@@ -85,7 +80,6 @@ export async function streamCloudAPI({
                             token = data.delta.text;
                         }
                     } else {
-                        // OpenAI / OpenRouter format
                         token = data.choices[0]?.delta?.content || '';
                     }
 

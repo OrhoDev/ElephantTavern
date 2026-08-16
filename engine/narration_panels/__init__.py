@@ -22,7 +22,7 @@ from engine.narration_panels.narration_stream import (
     StreamEvent,
 )
 from engine.narration_panels.repair import parse_narration_with_repair
-from engine.narration_panels.schemas import build_narration_schema
+from engine.narration_panels.schemas import build_narration_schema, validate_patched_panels
 from engine.narration_panels.splice import splice_narration_and_dialogue
 
 __all__ = [
@@ -41,6 +41,7 @@ __all__ = [
     "segments_to_panels",
     "splice_narration_and_dialogue",
     "try_parse_narration_json",
+    "validate_patched_panels",
 ]
 
 

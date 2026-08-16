@@ -21,7 +21,6 @@ export function buildSimplePrompt({
     chatHistory,
     latestUserInput
 }) {
-    // 1. Resolve macros
     const charName = characterCard.name || 'Character';
     const userName = userPersona || 'User';
 
@@ -32,14 +31,12 @@ export function buildSimplePrompt({
             .replace(/\{\{user\}\}/gi, userName);
     };
 
-    // 2. Build System Prompt string
     let systemString = resolveMacros(KERNEL_LAWS) + '\n\n';
 
     if (worldState && worldState.setting) {
         systemString += `[STATIC WORLD STATE]\n${resolveMacros(worldState.setting)}\n\n`;
     }
 
-    // Background NCE
     if (nceTiers && nceTiers.background && nceTiers.background.length > 0) {
         systemString += `[BACKGROUND LORE]\n`;
         nceTiers.background.forEach(b => {
@@ -48,7 +45,6 @@ export function buildSimplePrompt({
         systemString += '\n';
     }
 
-    // Active Entities (Character)
     systemString += `[ACTIVE ENTITIES]\n`;
     if (characterCard.description) {
         systemString += `Character (${charName}) Description:\n${resolveMacros(characterCard.description)}\n\n`;
@@ -60,7 +56,6 @@ export function buildSimplePrompt({
         systemString += `System Instructions:\n${resolveMacros(characterCard.system_prompt)}\n\n`;
     }
 
-    // Context NCE
     if (nceTiers && nceTiers.context && nceTiers.context.length > 0) {
         systemString += `[CONTEXT LORE]\n`;
         nceTiers.context.forEach(c => {
@@ -69,20 +64,16 @@ export function buildSimplePrompt({
         systemString += '\n';
     }
 
-    // 3. Construct Messages Array
     const messages = [];
     messages.push({ role: 'system', content: systemString.trim() });
 
-    // 4. Inject History
     // chatHistory is expected to be an array of GAME_SESSION turn_log items
     if (chatHistory && chatHistory.length > 0) {
         chatHistory.forEach(turn => {
-            // Reconstruct User message
             if (turn.user_input) {
                 messages.push({ role: 'user', content: resolveMacros(turn.user_input) });
             }
-            
-            // Reconstruct Assistant message from narration panels
+
             const assistantContent = turn.panels
                 .filter(p => p.kind === 'narration' || p.kind === 'dialogue')
                 .map(p => p.content)
@@ -94,7 +85,6 @@ export function buildSimplePrompt({
         });
     }
 
-    // 5. Inject Immediate NCE and Latest User Input
     let finalUserMessage = '';
     
     if (nceTiers && nceTiers.immediate && nceTiers.immediate.length > 0) {

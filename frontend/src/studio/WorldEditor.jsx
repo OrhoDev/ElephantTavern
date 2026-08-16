@@ -7,6 +7,8 @@ import SchemaEditor from './components/SchemaEditor';
 import LoreSectionsEditor, { loreSectionsFromWorldRules } from './components/LoreSectionsEditor';
 import LocationsEditor from './components/LocationsEditor';
 import ScenariosEditor from './components/ScenariosEditor';
+import EntityTriggersEditor from './components/EntityTriggersEditor';
+import NarratorExamplesEditor from './components/NarratorExamplesEditor';
 import WorldSimulationPanel, { WorldLoreLayersPanel, simulationFromConfig, configPatchFromSimulation } from './components/WorldSimulationPanel';
 import ArchitectJsonImportBar, { JsonToggleButton, JsonEditorPane } from './components/JsonPasteImport';
 import { STUDIO_TOOLBAR_BTN_CLASS } from './utils/studioToolbarButton';
@@ -129,12 +131,6 @@ export default function WorldEditor({
     const [examplesData, setExamplesData] = useState({});
     const [techniquePatches, setTechniquePatches] = useState({});
     const [itemPatches, setItemPatches] = useState({});
-    const [entityJsonMode, setEntityJsonMode] = useState(false);
-    const [entityJsonText, setEntityJsonText] = useState('');
-    const [entityJsonErr, setEntityJsonErr] = useState('');
-    const [examplesJsonMode, setExamplesJsonMode] = useState(false);
-    const [examplesJsonText, setExamplesJsonText] = useState('');
-    const [examplesJsonErr, setExamplesJsonErr] = useState('');
     const [techJsonMode, setTechJsonMode] = useState(false);
     const [techJsonText, setTechJsonText] = useState('');
     const [techJsonErr, setTechJsonErr] = useState('');
@@ -749,7 +745,7 @@ export default function WorldEditor({
             }
         }
 
-        if (activeWorldLoreData && typeof activeWorldLoreData === 'object' && Object.keys(activeWorldLoreData).length) {
+        if (activeWorldLoreData && typeof activeWorldLoreData === 'object') {
             try {
                 await postWorldJsonLayer(base, 'world_lore', worldId, activeWorldLoreData);
             } catch (e) {
@@ -757,7 +753,7 @@ export default function WorldEditor({
                 return false;
             }
         }
-        if (activeExamplesData && typeof activeExamplesData === 'object' && Object.keys(activeExamplesData).length) {
+        if (activeExamplesData && typeof activeExamplesData === 'object') {
             try {
                 await postWorldJsonLayer(base, 'examples', worldId, activeExamplesData);
             } catch (e) {
@@ -924,12 +920,6 @@ export default function WorldEditor({
                     ? loreSectionsFromJson(parsed)
                     : loreSections;
                 if (loreSectionsFromJson(parsed).length && !lore) draft.lore = true;
-            }
-            if (entityJsonMode && entityJsonText.trim()) {
-                draft.worldLoreData = JSON.parse(entityJsonText);
-            }
-            if (examplesJsonMode && examplesJsonText.trim()) {
-                draft.examplesData = JSON.parse(examplesJsonText);
             }
             const techState = {
                 techniquePatches: draft.techniquePatches ?? techniquePatches,
@@ -1491,54 +1481,6 @@ export default function WorldEditor({
         return snap;
     }, [simulation, displayName, mechanics, lore, schemaRows]);
 
-    const enterEntityJson = () => {
-        setEntityJsonText(jsonEditorValue(worldLoreData));
-        setEntityJsonErr('');
-        setEntityJsonMode(true);
-    };
-
-    const toggleEntityJson = () => {
-        if (entityJsonMode) {
-            if (entityJsonText.trim()) {
-                try {
-                    setWorldLoreData(JSON.parse(entityJsonText));
-                    setEntityJsonErr('');
-                    onDirtyChange?.(true);
-                } catch (e) {
-                    setEntityJsonErr(e?.message || 'Invalid JSON');
-                    return;
-                }
-            }
-            setEntityJsonMode(false);
-        } else {
-            enterEntityJson();
-        }
-    };
-
-    const enterExamplesJson = () => {
-        setExamplesJsonText(jsonEditorValue(examplesData));
-        setExamplesJsonErr('');
-        setExamplesJsonMode(true);
-    };
-
-    const toggleExamplesJson = () => {
-        if (examplesJsonMode) {
-            if (examplesJsonText.trim()) {
-                try {
-                    setExamplesData(JSON.parse(examplesJsonText));
-                    setExamplesJsonErr('');
-                    onDirtyChange?.(true);
-                } catch (e) {
-                    setExamplesJsonErr(e?.message || 'Invalid JSON');
-                    return;
-                }
-            }
-            setExamplesJsonMode(false);
-        } else {
-            enterExamplesJson();
-        }
-    };
-
     const enterTechJson = () => {
         setTechJsonText(jsonEditorValue(techniquePatches));
         setTechJsonErr('');
@@ -1601,7 +1543,8 @@ export default function WorldEditor({
                     onRunArchitect={runArchitect}
                     architectBusy={architectBusy}
                     canRunArchitect={!!worldId}
-                    placeholder="Paste your entire world premise: wiki dump, notes, or prose..."
+                    apiBase={apiBase}
+                    placeholder="Paste a premise, wiki page, or https link…"
                     blockedHint="Create the world first, then generate the world."
                 >
                     {worldId ? (
@@ -1638,8 +1581,7 @@ export default function WorldEditor({
                     />
                 ) : null}
                 {worldId ? (
-                    <section className="et-studio-section">
-                        <h3 className="et-studio-h3">Characters in this world</h3>
+                    <StudioPanelGroup title="Characters" defaultOpen={false} trail={inWorldChars.length ? String(inWorldChars.length) : null}>
                         <CustomSelect
                             className="mb-3"
                             value=""
@@ -1705,20 +1647,22 @@ export default function WorldEditor({
                                 })}
                             </EtRowList>
                         </div>
-                    </section>
+                    </StudioPanelGroup>
                 ) : (
-                    <section className="et-studio-section">
-                        <h3 className="et-studio-h3">Characters in this world</h3>
+                    <StudioPanelGroup title="Characters" defaultOpen={false}>
                         <p className="et-studio-muted">Create the world first.</p>
-                    </section>
+                    </StudioPanelGroup>
                 )}
                 {worldId ? (
                     <>
                         {mechanics ? (
-                            <div ref={techniquesRef} className="et-studio-section">
-                                <div className="et-studio-section-head">
-                                    <h3 className="et-studio-h3">Techniques</h3>
-                                    <div className="et-library-head__actions">
+                            <StudioPanelGroup
+                                title="Techniques"
+                                defaultOpen={false}
+                                rootRef={techniquesRef}
+                                trail={techniqueIds.length ? String(techniqueIds.length) : null}
+                                actions={(
+                                    <>
                                         <JsonToggleButton active={techJsonMode} onClick={() => { void toggleTechJson(); }} title="techniques.json patches" />
                                         {techniqueIds.length > 0 ? (
                                             <GhostButton
@@ -1730,8 +1674,9 @@ export default function WorldEditor({
                                                 Test catalog
                                             </GhostButton>
                                         ) : null}
-                                    </div>
-                                </div>
+                                    </>
+                                )}
+                            >
                                 {techJsonMode ? (
                                     <JsonEditorPane
                                         value={techJsonText}
@@ -1781,16 +1726,16 @@ export default function WorldEditor({
                                 </div>
                                 </>
                                 )}
-                            </div>
+                            </StudioPanelGroup>
                         ) : null}
                         {mechanics ? (
-                            <div ref={itemsRef} className="et-studio-section">
-                                <div className="et-studio-section-head">
-                                    <h3 className="et-studio-h3">Items</h3>
-                                    <div className="et-library-head__actions">
-                                        <JsonToggleButton active={itemJsonMode} onClick={() => { void toggleItemJson(); }} title="items.json patches" />
-                                    </div>
-                                </div>
+                            <StudioPanelGroup
+                                title="Items"
+                                defaultOpen={false}
+                                rootRef={itemsRef}
+                                trail={itemIds.length ? String(itemIds.length) : null}
+                                actions={<JsonToggleButton active={itemJsonMode} onClick={() => { void toggleItemJson(); }} title="items.json patches" />}
+                            >
                                 {itemJsonMode ? (
                                     <JsonEditorPane
                                         value={itemJsonText}
@@ -1847,10 +1792,14 @@ export default function WorldEditor({
                                 </div>
                                 </>
                                 )}
-                            </div>
+                            </StudioPanelGroup>
                         ) : null}
-                        <section ref={tracksSectionRef} className="et-studio-section">
-                            <h3 className="et-studio-h3">Music tracks</h3>
+                        <StudioPanelGroup
+                            title="Tracks"
+                            defaultOpen={false}
+                            rootRef={tracksSectionRef}
+                            trail={trackIds.length ? String(trackIds.length) : null}
+                        >
                             <EntityCombobox
                                 apiBase={apiBase}
                                 endpoint="/api/library/tracks"
@@ -1883,17 +1832,15 @@ export default function WorldEditor({
                                     ))}
                                 </EtRowList>
                             </div>
-                        </section>
-                        <section className="et-studio-section et-studio-section--schema">
-                                {schemaBanner ? <StudioBanner variant="warn">{schemaBanner}</StudioBanner> : null}
-                                <SchemaEditor
-                                    rows={schemaRows}
-                                    onChange={(r) => { setSchemaRows(r); onDirtyChange?.(true); }}
-                                    onJsonModeChange={(active) => {
-                                        schemaJsonModeRef.current = active;
-                                    }}
-                                />
-                            </section>
+                        </StudioPanelGroup>
+                        {schemaBanner ? <StudioBanner variant="warn">{schemaBanner}</StudioBanner> : null}
+                        <SchemaEditor
+                            rows={schemaRows}
+                            onChange={(r) => { setSchemaRows(r); onDirtyChange?.(true); }}
+                            onJsonModeChange={(active) => {
+                                schemaJsonModeRef.current = active;
+                            }}
+                        />
                     </>
                 ) : null}
             </div>
@@ -2113,35 +2060,15 @@ export default function WorldEditor({
                     }}
                 />
 
-                <StudioPanelGroup
-                    title="Entity triggers"
-                    defaultOpen={false}
-                    actions={<JsonToggleButton active={entityJsonMode} onClick={() => { void toggleEntityJson(); }} title="world_lore.json" />}
-                >
-                        {entityJsonMode ? (
-                            <JsonEditorPane
-                                value={entityJsonText}
-                                onChange={(e) => { setEntityJsonText(e.target.value); setEntityJsonErr(''); }}
-                                error={entityJsonErr}
-                                placeholder={WORLD_JSON_EXAMPLES.world_lore}
-                            />
-                        ) : null}
-                    </StudioPanelGroup>
+                <EntityTriggersEditor
+                    data={worldLoreData}
+                    onChange={(next) => { setWorldLoreData(next); onDirtyChange?.(true); }}
+                />
 
-                <StudioPanelGroup
-                    title="Narrator examples"
-                    defaultOpen={false}
-                    actions={<JsonToggleButton active={examplesJsonMode} onClick={() => { void toggleExamplesJson(); }} title="examples.json" />}
-                >
-                    {examplesJsonMode ? (
-                        <JsonEditorPane
-                            value={examplesJsonText}
-                            onChange={(e) => { setExamplesJsonText(e.target.value); setExamplesJsonErr(''); }}
-                            error={examplesJsonErr}
-                            placeholder={WORLD_JSON_EXAMPLES.examples}
-                        />
-                    ) : null}
-                </StudioPanelGroup>
+                <NarratorExamplesEditor
+                    data={examplesData}
+                    onChange={(next) => { setExamplesData(next); onDirtyChange?.(true); }}
+                />
 
                         <div className="et-studio-danger-zone">
                             <GhostButton

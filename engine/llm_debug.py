@@ -1,12 +1,12 @@
 """
-Append-only LLM response logging for turn debugging.
+LLM response logging for turn debugging.
 
 Every routed LLM call (via llm_router.ask_sync) records:
-  - console print (always)
-  - logs/llm_responses.log (always)
+  - console print (unless LLM_DEBUG_QUIET=1)
+  - truncated, rotated logs/llm_responses.log (unless LLM_DEBUG_FILE=0)
   - in-memory turn buffer (when TurnPipeline.begin_turn_log / end_turn_log wrap a turn)
 
-Set LLM_DEBUG_QUIET=1 to suppress console prints while keeping the log file.
+Set LLM_DEBUG_QUIET=1 to suppress console prints. File logging is independent.
 """
 
 from __future__ import annotations
@@ -20,6 +20,9 @@ from engine.paths import data_root
 
 _LOG_DIR = data_root() / "logs"
 _LOG_FILE = _LOG_DIR / "llm_responses.log"
+_LOG_BACKUP = _LOG_DIR / "llm_responses.log.1"
+_MAX_FILE_BYTES = 2 * 1024 * 1024
+_MAX_BODY_CHARS = 8_000
 
 _turn_buffer: ContextVar[Optional[list[dict[str, Any]]]] = ContextVar(
     "llm_turn_buffer", default=None
@@ -112,6 +115,22 @@ def record_llm_response(
         print(f"{border}\n")
 
 
+def _file_logging_enabled() -> bool:
+    raw = str(os.environ.get("LLM_DEBUG_FILE", "1") or "1").strip().lower()
+    return raw not in {"0", "false", "off", "no"}
+
+
+def _rotate_if_needed() -> None:
+    try:
+        if not _LOG_FILE.exists() or _LOG_FILE.stat().st_size < _MAX_FILE_BYTES:
+            return
+        if _LOG_BACKUP.exists():
+            _LOG_BACKUP.unlink()
+        _LOG_FILE.replace(_LOG_BACKUP)
+    except OSError:
+        pass
+
+
 def _write_file(
     stage: str,
     content: str,
@@ -121,8 +140,11 @@ def _write_file(
     *,
     note: str = "",
 ) -> None:
+    if not _file_logging_enabled():
+        return
     try:
         _LOG_DIR.mkdir(parents=True, exist_ok=True)
+        _rotate_if_needed()
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         header = (
             f"\n--- {ts} stage={stage} tokens={prompt_tokens}P/{completion_tokens}C "
@@ -131,12 +153,19 @@ def _write_file(
         if note:
             header += f" {note}"
         header += " ---\n"
+        body = content or ""
+        truncated = False
+        if len(body) > _MAX_BODY_CHARS:
+            body = body[:_MAX_BODY_CHARS]
+            truncated = True
         with open(_LOG_FILE, "a", encoding="utf-8") as f:
             f.write(header)
-            if content and content.strip():
-                f.write(content)
-                if not content.endswith("\n"):
+            if body.strip():
+                f.write(body)
+                if not body.endswith("\n"):
                     f.write("\n")
+                if truncated:
+                    f.write("[... truncated by llm_debug cap ...]\n")
             elif note:
                 f.write(note + "\n")
     except OSError as ex:

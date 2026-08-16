@@ -1,3 +1,5 @@
+import { parseNarration } from './parser';
+
 /**
  * Helpers for inline edit of turns (panels ↔ editable plain text).
  */
@@ -51,47 +53,9 @@ export function blocksToEditablePlain(blocks) {
         .join('\n\n');
 }
 
-/** Best-effort round-trip used after manual edits. */
-export function plainToPanels(plain) {
-    const paras = String(plain || '')
-        .split(/\n\s*\n/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-    const panels = [];
-    for (const para of paras) {
-        const line = para.includes('\n') ? para.replace(/\n+/g, ' ').trim() : para.trim();
-        const dq = /^([^:]+):\s*"([^"]*)"\s*$/.exec(line);
-        if (dq) {
-            panels.push({ type: 'dialogue', speaker: dq[1].trim(), text: dq[2] });
-            continue;
-        }
-        const sq = /^([^:]+):\s*'([^']*)'\s*$/.exec(line);
-        if (sq) {
-            panels.push({
-                type: 'thought',
-                speaker: sq[1].trim(),
-                text: sq[2],
-            });
-            continue;
-        }
-        const bareThought = /^'([^']*)'\s*$/.exec(line);
-        if (bareThought) {
-            panels.push({ type: 'thought', speaker: '', text: bareThought[1] });
-            continue;
-        }
-        const sys = /^\[system\]\s*(.*)$/i.exec(line);
-        if (sys) {
-            panels.push({ type: 'system', text: sys[1].trim() });
-            continue;
-        }
-        const imp = /^\*\*([^*]+)\*\*$/.exec(line);
-        if (imp) {
-            panels.push({ type: 'impact', text: imp[1].trim() });
-            continue;
-        }
-        panels.push({ type: 'narration', text: para });
-    }
-    return panels;
+/** Roster-aware round-trip used after manual edits. Same parser as reader mode. */
+export function plainToPanels(plain, { characters = [], userCharacterName = '' } = {}) {
+    return parseNarration(String(plain || ''), { characters, userCharacterName });
 }
 
 /** User message text for a turn number (rewind → input draft). */

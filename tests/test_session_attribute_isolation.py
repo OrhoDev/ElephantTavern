@@ -21,6 +21,7 @@ def _ctx(session_id: str, scene: str, *, turn: int = 0) -> dict:
         "turn_count": turn,
         "scene": scene,
         "memory_isolated": False,
+        "world": "test",
         "characters": [{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
     }
 
@@ -30,8 +31,8 @@ def test_new_session_does_not_inherit_old_location(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
     ensure_schema()
 
-    kim = create_entity("Kim Pine", "character")
-    create_entity("Jack Doyle", "character")
+    kim = create_entity("Kim Pine", "character", world_id="test")
+    create_entity("Jack Doyle", "character", world_id="test")
 
     old_ctx = _ctx("session_old", "parking lot")
     old_sid = ensure_memory_event_id(old_ctx)
@@ -73,7 +74,7 @@ def test_knowledge_and_inventory_are_session_scoped(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
     ensure_schema()
 
-    kim = create_entity("Kim Pine", "character")
+    kim = create_entity("Kim Pine", "character", world_id="test")
     old_ctx = _ctx("know_old", "parking lot")
     old_sid = ensure_memory_event_id(old_ctx)
     bulk_set_attributes(
@@ -130,7 +131,7 @@ def test_architect_baseline_survives_into_a_fresh_session(tmp_path, monkeypatch)
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
     ensure_schema()
 
-    kim = create_entity("Kim Pine", "character")
+    kim = create_entity("Kim Pine", "character", world_id="test")
     set_attribute(kim, "inventory.drumsticks", 2, "int", source="architect")
     set_attribute(kim, "status.mood", "wary", "text", source="architect")
     # An analyst write that never got tagged with a session must not become a
@@ -153,8 +154,8 @@ def test_relations_are_session_scoped(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
     ensure_schema()
 
-    kim = create_entity("Kim Pine", "character")
-    julie = create_entity("Julie Powers", "character")
+    kim = create_entity("Kim Pine", "character", world_id="test")
+    julie = create_entity("Julie Powers", "character", world_id="test")
     old_ctx = _ctx("rel_old", "parking lot")
     old_sid = ensure_memory_event_id(old_ctx)
     bulk_set_relations(
@@ -183,7 +184,7 @@ def test_sanitize_without_session_context_ignores_other_session_dynamic_attrs(tm
     monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
     ensure_schema()
-    eid = create_entity("Kim Pine", "character")
+    eid = create_entity("Kim Pine", "character", world_id="jjk")
     set_attribute(eid, "location.current", "Living Room", "text", source="analyst")
 
     out = sanitize_characters_for_client(

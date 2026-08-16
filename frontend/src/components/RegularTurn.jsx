@@ -480,7 +480,10 @@ export default function RegularTurn({
     };
 
     const submitAiBubbleSave = async () => {
-        const panels = plainToPanels(aiBubbleDraft);
+        const panels = plainToPanels(aiBubbleDraft, {
+            characters,
+            userCharacterName: userCharName,
+        });
         if (!panels.length || messageEdit?.busy) return;
         await messageEdit?.onPatchAiPanels?.({ panels });
         closeAiBubbleEdit();

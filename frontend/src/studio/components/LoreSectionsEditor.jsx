@@ -118,7 +118,9 @@ export default function LoreSectionsEditor({
     return (
         <StudioPanelGroup
             title="Lore sections"
+            hint="Setting text the engine can retrieve in play."
             defaultOpen={false}
+            trail={sections.length ? String(sections.length) : null}
             actions={<JsonToggleButton active={jsonMode} onClick={toggleJson} title="Edit world.json" />}
         >
             {jsonMode ? (
@@ -165,7 +167,7 @@ Text:
                     </div>
                     <div className="et-studio-panel-group-list">
                         {sections.length === 0 ? (
-                            <p className="et-studio-muted">No sections yet, use the buttons above to add one</p>
+                            <p className="et-studio-muted">None yet</p>
                         ) : null}
                         {sections.map((row, i) => (
                             <StudioPanelGroup
@@ -180,7 +182,7 @@ Text:
                                 onOpenChange={(next) => setOpenIndex(next ? i : null)}
                             >
                                 <label className="et-studio-field et-studio-field--inline">
-                                    <span className="et-studio-field__l">Section id</span>
+                                    <span className="et-studio-field__l">Id</span>
                                     <input
                                         className="et-studio-input et-studio-input--sm"
                                         value={row.key}
@@ -195,7 +197,6 @@ Text:
                                         className="et-studio-textarea et-studio-textarea--lore"
                                         rows={8}
                                         value={row.text}
-                                        placeholder={'Mid-2000s Toronto. Winters are brutal...\n\n1. Sex Bob-omb - indie band...\n2. League of Evil Exes - ...'}
                                         onChange={(e) => update(i, { text: e.target.value })}
                                     />
                                 </label>

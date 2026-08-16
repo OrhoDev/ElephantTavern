@@ -210,7 +210,7 @@ Every block below is intentional. Omit blocks you don’t need (e.g. `tracks: []
 
 | Field group | Why it’s in a “perfect” world |
 |-------------|-------------------------------|
-| `system_directive` / `narrator_style` | Every turn’s simulation contract + voice |
+| `system_directive` | Every turn’s narrator orders (contract + voice). `narrator_style` is legacy and folded in. |
 | `forbidden_words` | Style bans (not hard rules) |
 | `system_math` + `ui_config` | Slash commands + HUD labels match prompts |
 | `nce` | Tuned after defaults — slightly deeper scan for keyword-rich setting |

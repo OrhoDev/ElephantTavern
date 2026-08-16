@@ -25,6 +25,7 @@ def rules_session_active():
         get_active_rules,
         get_entity_id_by_name,
         get_entity_name,
+        world_id_from_context,
     )
 
     ctx = GAME_SESSION.get("context")
@@ -32,14 +33,15 @@ def rules_session_active():
         return {"world_entity_id": None, "rules": []}
 
     state = ctx.get("state_manager")
-    wn = (getattr(state, "world_name", "") or "").strip().lower()
-    standalone = bool(ctx.get("standalone")) or wn == "standalone" or not wn
+    wn = (getattr(state, "world_name", "") or "").strip()
+    standalone = bool(ctx.get("standalone")) or wn.lower() == "standalone" or not wn
+    world_id = world_id_from_context(ctx) if not standalone else wn
 
     world_eid = None
     merged: List[Dict[str, Any]] = []
 
     if not standalone:
-        world_eid = get_entity_id_by_name(wn)
+        world_eid = get_entity_id_by_name(wn, world_id=world_id)
         if world_eid:
             for r in get_active_rules("world", world_eid):
                 merged.append(
@@ -54,7 +56,7 @@ def rules_session_active():
         nm = c.get("name")
         if not nm:
             continue
-        cid = get_entity_id_by_name(nm)
+        cid = get_entity_id_by_name(nm, world_id=world_id)
         if not cid:
             continue
         for r in get_active_rules("character", cid):
@@ -70,23 +72,27 @@ def rules_session_active():
 
 def _resolve_rules_scope_id(scope: str, key: str) -> Optional[int]:
     """Resolve HARD RULE scope to memory-store entity id; provision from active session when missing."""
-    from engine.memory_store import create_entity, get_entity_id_by_name
+    from engine.memory_store import create_entity, get_entity_id_by_name, world_id_from_context
 
     k = str(key or "").strip()
     if not k:
         return None
-    eid = get_entity_id_by_name(k)
+    ctx = GAME_SESSION.get("context") if isinstance(GAME_SESSION.get("context"), dict) else None
+    try:
+        world_id = world_id_from_context(ctx) if ctx else k
+    except ValueError:
+        world_id = k
+    eid = get_entity_id_by_name(k, world_id=world_id)
     if eid is not None:
         return eid
 
     sc = str(scope or "").strip().lower()
-    ctx = GAME_SESSION.get("context") if isinstance(GAME_SESSION.get("context"), dict) else None
     if sc == "world" and ctx:
         state = ctx.get("state_manager")
         world_slug = str(getattr(state, "world_name", "") or "").strip().lower()
         if world_slug and k.lower() == world_slug:
             try:
-                return create_entity(k, "world", is_player=False)
+                return create_entity(k, "world", is_player=False, world_id=world_slug)
             except Exception:
                 return None
         return None
@@ -109,7 +115,7 @@ def _resolve_rules_scope_id(scope: str, key: str) -> Optional[int]:
                 or c.get("is_player")
             )
             try:
-                return create_entity(cname, "character", is_player=is_player)
+                return create_entity(cname, "character", is_player=is_player, world_id=world_id)
             except Exception:
                 return None
     return None
@@ -188,17 +194,20 @@ def remove_rule_route(rule_id: int):
 class AnalystRevertBody(BaseModel):
     """Revert a single Analyst-committed state change."""
     entity_name: str
-    attribute: Optional[str] = None  # for attribute reversions
-    # for relation reversions:
+    attribute: Optional[str] = None
     predicate: Optional[str] = None
     object_name: Optional[str] = None
 
 @router.post("/memory/analyst/revert")
 def analyst_revert(body: AnalystRevertBody):
     """God-mode: undo a single Analyst-committed attribute or relation."""
-    from engine.memory_store import get_entity_id_by_name, delete_attribute, delete_relation
+    from engine.memory_store import get_entity_id_by_name, delete_attribute, delete_relation, world_id_from_context
 
-    subject_id = get_entity_id_by_name(body.entity_name)
+    ctx = GAME_SESSION.get("context") if isinstance(GAME_SESSION.get("context"), dict) else None
+    if not ctx:
+        raise HTTPException(status_code=400, detail="No live session")
+    world_id = world_id_from_context(ctx)
+    subject_id = get_entity_id_by_name(body.entity_name, world_id=world_id)
     if not subject_id:
         raise HTTPException(status_code=404, detail=f"Entity not found: {body.entity_name!r}")
 
@@ -207,7 +216,7 @@ def analyst_revert(body: AnalystRevertBody):
         return {"status": "reverted" if reverted else "not_found", "type": "attribute"}
 
     if body.predicate and body.object_name:
-        object_id = get_entity_id_by_name(body.object_name)
+        object_id = get_entity_id_by_name(body.object_name, world_id=world_id)
         if not object_id:
             raise HTTPException(status_code=404, detail=f"Object entity not found: {body.object_name!r}")
         reverted = delete_relation(subject_id, body.predicate, object_id)

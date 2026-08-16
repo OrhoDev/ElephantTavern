@@ -147,7 +147,7 @@ def session_live() -> Dict[str, Any]:
         "world_state": ctx.get("world_state") or "",
         "turn_count": int(ctx.get("turn_count") or 0),
         "session_id": GAME_SESSION.get("session_id"),
-        "play_profile": ctx.get("play_profile") or "casual",
+        "play_profile": ctx.get("play_profile") or "adaptive",
         "analyst": analyst_info,
         "turn_diagnostics": {
             "memory_retrieval": turn_diagnostics.get("memory_retrieval"),
@@ -258,7 +258,7 @@ class InitRequest(BaseModel):
     rp_style: Optional[str] = "balanced"
     use_inventory: Optional[bool] = None
     systems: Optional[Dict[str, bool]] = None
-    play_profile: Optional[str] = None  # casual | simulation
+    play_profile: Optional[str] = None  # adaptive (legacy: casual | simulation)
     persona_only: Optional[bool] = None
     persona_id: Optional[str] = None
     user_character_label: Optional[str] = None
@@ -740,7 +740,7 @@ def init_game(req: InitRequest):
         "session_prefs": GAME_SESSION["context"].get("session_prefs") or _default_session_prefs(),
         "global_inventory": GAME_SESSION["context"].get("global_inventory") or [],
         "systems": GAME_SESSION["context"].get("systems") or {},
-        "play_profile": GAME_SESSION["context"].get("play_profile") or "casual",
+        "play_profile": GAME_SESSION["context"].get("play_profile") or "adaptive",
         "metadata": {
             "world": str(getattr(state, "world_name", "") or target_world or "").strip().lower() or target_world,
             "standalone": bool(standalone_mode),
@@ -884,7 +884,6 @@ def load_game(req: LoadRequest):
     meta = session_data.get("metadata", {})
     ctx_data = session_data.get("context", {})
 
-    # --- Load: sandbox vs world play ---
     sandbox_meta = str(meta.get("sandbox_world_id") or "").strip().lower()
     sandbox_ctx = str((ctx_data or {}).get("sandbox_world_id") or "").strip().lower()
     sandbox_world_id = sandbox_meta or sandbox_ctx
@@ -907,8 +906,7 @@ def load_game(req: LoadRequest):
             wn = _default_world_slug()
 
     state = StateManager(world_name=wn)
-    
-    # Rebuild context
+
     context = create_context(
         state_manager=state,
         characters=ctx_data.get("characters", []),
@@ -923,7 +921,6 @@ def load_game(req: LoadRequest):
     if isinstance(ctx_data.get("systems"), dict):
         context["systems"] = dict(ctx_data.get("systems") or {})
 
-    # Restore saved state into context
     context["history"] = ctx_data.get("history", [])
     context["important"] = ctx_data.get("important", [])
     context["world_state"] = ctx_data.get("world_state", "")
@@ -1329,7 +1326,6 @@ def branch_session(body: TimelineTurnBody):
         world,
     )
 
-    # --- DM branch: fork sandbox ---
     parent_sandbox_id = str(
         live.get("sandbox_world_id")
         or parent_meta.get("sandbox_world_id")

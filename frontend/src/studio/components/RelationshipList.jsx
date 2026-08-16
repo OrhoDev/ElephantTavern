@@ -79,7 +79,7 @@ export default function RelationshipList({
                     {triples.map((row, i) => (
                         <EtRowItem key={i}>
                             <EtRow
-                                className="et-row--relationship"
+                                className="et-row--relationship et-row--flush"
                                 actions={(
                                     <GhostButton
                                         type="button"
@@ -97,38 +97,37 @@ export default function RelationshipList({
                                         <span className="et-row__subject-label">{subjectName || '…'}</span>
                                         <div className="et-row__relation-line">
                                             <label className="et-rel-field">
-                                                <span className="et-rel-field__label">Toward</span>
+                                                <span className="et-studio-field__l">Name</span>
                                                 <input
                                                     type="text"
                                                     className="et-studio-input et-studio-input--sm"
                                                     value={row.object}
                                                     onChange={(e) => update(i, 'object', e.target.value)}
                                                     list="studio-entity-names"
-                                                    placeholder="Character name"
+                                                    placeholder="Kim"
                                                 />
                                             </label>
                                             <span className="et-row__relation-arrow" aria-hidden>→</span>
                                             <label className="et-rel-field et-rel-field--grow">
-                                                <span className="et-rel-field__label">Role &amp; stance</span>
+                                                <span className="et-studio-field__l">Relation</span>
                                                 <input
                                                     type="text"
                                                     className="et-studio-input et-studio-input--sm"
                                                     value={row.predicate}
                                                     onChange={(e) => update(i, 'predicate', e.target.value)}
                                                     list="studio-predicates"
-                                                    placeholder="Bandmate (Sardonic solidarity)"
+                                                    placeholder="friend"
                                                 />
                                             </label>
                                         </div>
                                     </div>
                                     <label className="et-rel-backstory">
-                                        <span className="et-rel-field__label">Backstory (optional)</span>
+                                        <span className="et-studio-field__l">Note</span>
                                         <textarea
                                             className="et-studio-input et-rel-backstory__input"
                                             rows={2}
                                             value={row.context || ''}
                                             onChange={(e) => update(i, 'context', e.target.value)}
-                                            placeholder="Why they feel this way — e.g. Scott left for Toronto without telling her, and Kim masks hurt with sarcasm."
                                         />
                                     </label>
                                 </div>

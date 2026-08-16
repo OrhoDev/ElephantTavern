@@ -22,7 +22,7 @@ from engine.inventory import (
 )
 from engine.narration_checks import run_post_narration_checks
 from engine.analyst import execute_analyst_pipeline
-from engine.memory_store import push_state_to_db, pull_state_from_db, advance_world_time
+from engine.memory_store import push_state_to_db, advance_world_time
 from engine.agenda_manager import tick_agendas
 from engine.state_manager import StateManager
 
@@ -107,35 +107,115 @@ def _extract_section_after(text, header):
             end = min(end, j)
     return rest[:end].strip()
 
-def is_combat_move(user_input, context):
-    state = context["state_manager"]
-    clean_input = re.sub(r'[*.,!?]', '', user_input.lower()).strip()
-    catalog = getattr(state, "techniques_catalog", None) or {}
+_USE_HEAD_RE = re.compile(r"^\s*/use(?:\s+|:)(.*)$", re.IGNORECASE | re.DOTALL)
+_NARRATION_SLASH_PREFIXES = frozenset({"/ooc", "/use"})
 
-    # id -> searchable labels (id + display name)
+
+def is_narration_slash_prefix(raw: str) -> bool:
+    """True for slashes that start a play turn instead of a command-mode exit."""
+    first = str(raw or "").strip().split(None, 1)
+    if not first:
+        return False
+    return first[0].lower() in _NARRATION_SLASH_PREFIXES
+
+
+def _technique_labels(state) -> list:
+    catalog = getattr(state, "techniques_catalog", None) or {}
     labels = []
-    tech_keys = list(getattr(state, "techniques", {}) or {})
-    for tid in tech_keys:
-        labels.append((tid, tid))
+    for tid in list(getattr(state, "techniques", {}) or {}):
+        labels.append((tid, str(tid)))
         entry = catalog.get(tid) if isinstance(catalog, dict) else None
         if isinstance(entry, dict):
             disp = str(entry.get("name") or "").strip()
             if disp and disp.lower() != str(tid).lower():
                 labels.append((tid, disp))
+    return labels
 
-    quoted_match = re.search(r'"([^"]+)"', user_input)
+
+def _label_mentioned(label: str, haystack: str) -> bool:
+    text = str(label or "").strip().lower()
+    if len(text) < 3:
+        return False
+    return bool(re.search(rf"(?<![a-z0-9]){re.escape(text)}(?![a-z0-9])", haystack))
+
+
+def _match_quoted_or_mentioned(user_input: str, labels: list):
+    quoted_match = re.search(r'"([^"]+)"', user_input or "")
     if quoted_match:
         extracted = quoted_match.group(1).strip().lower()
         for tid, label in labels:
             if label.lower() == extracted:
-                return True, tid
-
-    # Longer labels first so "ember lance" wins over "ember"
+                return tid
+    clean_input = re.sub(r"[*.,!?]", "", str(user_input or "").lower()).strip()
     labels_sorted = sorted(labels, key=lambda pair: len(pair[1]), reverse=True)
     for tid, label in labels_sorted:
-        if label.lower() and label.lower() in clean_input:
-            return True, tid
+        if _label_mentioned(label, clean_input):
+            return tid
+    return None
 
+
+def _match_technique_from_front(rest: str, labels: list):
+    """Match a catalog label at the start of `/use` remainder. Returns (tid, leftover)."""
+    rest_stripped = str(rest or "").strip()
+    if not rest_stripped:
+        return None, ""
+    quoted = re.match(r'^"([^"]+)"\s*(.*)$', rest_stripped)
+    if quoted:
+        extracted = quoted.group(1).strip()
+        leftover = quoted.group(2).strip()
+        for tid, label in labels:
+            if label.lower() == extracted.lower():
+                return tid, leftover
+        return extracted, leftover
+    lower = rest_stripped.lower()
+    for tid, label in sorted(labels, key=lambda pair: len(str(pair[1])), reverse=True):
+        lab = str(label or "").strip()
+        if len(lab) < 2:
+            continue
+        lab_l = lab.lower()
+        if lower == lab_l:
+            return tid, ""
+        if lower.startswith(lab_l) and (len(lower) == len(lab_l) or not lower[len(lab_l)].isalnum()):
+            leftover = rest_stripped[len(lab):].lstrip(" ,.-")
+            return tid, leftover
+    return rest_stripped, ""
+
+
+def apply_use_prefix(user_input, context):
+    """Rewrite `/use Name [action]` into narration text. Returns (line, tech_id) or (None, None)."""
+    match = _USE_HEAD_RE.match(str(user_input or ""))
+    if not match:
+        return None, None
+    rest = match.group(1).strip()
+    if not rest:
+        return None, None
+    state = context["state_manager"]
+    labels = _technique_labels(state)
+    tid, leftover = _match_technique_from_front(rest, labels)
+    display = str(tid or rest).strip()
+    catalog = getattr(state, "techniques_catalog", None) or {}
+    if tid and isinstance(catalog, dict):
+        entry = catalog.get(tid)
+        if isinstance(entry, dict) and entry.get("name"):
+            display = str(entry.get("name")).strip() or display
+    line = f"I use {display}"
+    if leftover:
+        line = f"{line} {leftover}"
+    if not line.endswith("."):
+        line += "."
+    return line, tid
+
+
+def is_combat_move(user_input, context):
+    rewritten, use_tid = apply_use_prefix(user_input, context)
+    haystack = rewritten if rewritten is not None else user_input
+    state = context["state_manager"]
+    labels = _technique_labels(state)
+    if use_tid:
+        return True, use_tid
+    matched = _match_quoted_or_mentioned(haystack, labels)
+    if matched:
+        return True, matched
     return False, None
 
 def is_technique_allowed(tech_name, character):
@@ -189,7 +269,6 @@ def _build_referee_world_context(state, scene, user_input, budget_chars: int = 8
     return json.dumps(selected, sort_keys=True)
 
 
-
 def _parse_quoted_target_payload(rest: str):
     """
     Parse ``rest`` into (target_name, payload).
@@ -221,13 +300,10 @@ def _parse_quoted_target_payload(rest: str):
     return target, tail
 
 
-
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 import json
 import re
-
-
 
 
 _WEEKDAY_ALIASES = {
@@ -340,6 +416,7 @@ _HELP_LINES = [
     "/condition \"effect\" duration character - apply a status effect",
     "/remove character - remove from scene",
     "/dead character - drop to 0 HP and remove from scene",
+    "/use TechniqueName [action] - declare a named technique this turn",
     "/ooc your instruction - narrator directive for this turn only",
     "/good optional note - save this narration as liked style",
     "/bad optional note - save this narration as disliked style",
@@ -791,7 +868,6 @@ def handle_command(cmd_input, context, turn_events=None):
                 turn_events.append({"type": "system", "text": f"Chapter length set to {n} turns."})
 
 
-# --- TERMINAL WRAPPER (Preserves your CLI functionality!) ---
 def chat(context):
     while True:
         user_input = input("\nUser: ")

@@ -1,5 +1,6 @@
 from engine.context.runtime import (
     commit_pending_turn_to_history,
+    save_session,
     set_pending_turn,
 )
 
@@ -37,3 +38,24 @@ def test_pending_turn_not_in_history_until_commit():
         {"role": "player", "content": "Go to Costco."},
         {"role": "narrator", "content": "Kim shrugs."},
     ]
+
+
+def test_pending_turn_survives_save_session(tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.session_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.session_store._schema_ready", False)
+
+    ctx = _minimal_ctx()
+    ctx["_last_retrieval_debug"] = {"hits": 9}
+    ctx["system"] = "compiled system prompt that must not persist"
+    set_pending_turn(ctx, "Open the sealed door.", "The door yields.")
+
+    sid = save_session(ctx, session_id="pending_save_1", label="Test")
+    from engine.context.runtime import load_session
+
+    loaded = load_session(sid)
+    restored = loaded.get("context") or {}
+    assert restored.get("_pending_turn")["narration"] == "The door yields."
+    assert restored.get("_pending_turn")["user_input"] == "Open the sealed door."
+    assert "_last_retrieval_debug" not in restored
+    assert "system" not in restored
+    assert restored.get("scene") == "kitchen"

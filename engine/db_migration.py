@@ -69,8 +69,6 @@ def run_migration():
     
     DB_DIR.mkdir(parents=True, exist_ok=True)
     
-    # We must ensure schemas are created first so tables exist in engine.db
-    # We do this by calling the respective ensure functions.
     try:
         from engine.session_store import _connect as s_connect, _ensure_schema as s_ensure
         c1 = s_connect()
@@ -85,7 +83,6 @@ def run_migration():
     except Exception as e:
         print(f"[migration] Error initializing memory schema: {e}")
 
-    # Now open engine.db and attach old DBs
     conn = sqlite3.connect(str(NEW_ENGINE_DB))
     try:
         if OLD_SESSIONS_DB.exists():

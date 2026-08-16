@@ -44,11 +44,7 @@ import PlayInputZone from './components/play/PlayInputZone';
 import JumpToBottomFab from './components/play/JumpToBottomFab';
 import { API_BASE } from './utils/apiBase';
 import { buildQuickDeployOverrides, persistQuickDeployPrefs } from './utils/quickDeployWorld';
-import {
-    DM_SYSTEMS,
-    PROFILE_CASUAL,
-    savePlayProfile,
-} from './utils/playProfile';
+import { PROFILE_ADAPTIVE, savePlayProfile } from './utils/playProfile';
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
 const LS_ET_WORLD_SELECTED = 'ET_WORLD_SELECTED';
 
@@ -619,14 +615,12 @@ function AppContent() {
         setSessionSystems, setUseInventory,
     };
     const performInit = async (e, overrides = {}) => {
-        if (overrides.play_profile) {
-            setPlayProfile(overrides.play_profile);
-            savePlayProfile(overrides.play_profile);
-        }
-        await _hookPerformInit(e, overrides, {
+        setPlayProfile(PROFILE_ADAPTIVE);
+        savePlayProfile(PROFILE_ADAPTIVE);
+        await _hookPerformInit(e, { ...overrides, play_profile: PROFILE_ADAPTIVE }, {
             worldName, userChar, setupScene, npcList, playMode,
             sessionLabel, tokenEconomyPreset, useInventory, sessionSystems, roster,
-            playProfile: overrides.play_profile || playProfile,
+            playProfile: PROFILE_ADAPTIVE,
             ..._uiSettersForInit,
         });
         setRightWingTab('vitals');
@@ -1030,7 +1024,7 @@ function AppContent() {
                             Retry
                         </PrimaryButton>
                         <GhostButton type="button" className="setup-btn" style={{marginTop: '1rem', backgroundColor: '#334155', color: '#cbd5e1'}} onClick={enterSimpleMode}>
-                            Play in Simple Mode (Serverless)
+                            Play in Mobile Mode (Serverless)
                         </GhostButton>
                     </div>
                                         </div>

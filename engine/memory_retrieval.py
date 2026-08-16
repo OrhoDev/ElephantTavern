@@ -22,9 +22,7 @@ except ImportError:
     _sqlite_vec = None
     _SQLITE_VEC_AVAILABLE = False
 
-# ---------------------------------------------------------------------------
 # Embedding config (see engine.embedding for providers)
-# ---------------------------------------------------------------------------
 
 from engine.embedding import SQLITE_VEC_DIM, embed_text, embed_text_with_meta
 
@@ -45,10 +43,6 @@ def _temporal_order_sql(current_turn: Optional[int], decay_rate: float) -> str:
         f"ELSE rank / (1.0 + {dr} * MAX(0, {ct} - COALESCE(e.turn_number, 0))) END"
     )
 
-
-# ---------------------------------------------------------------------------
-# BM25 / FTS5 layer
-# ---------------------------------------------------------------------------
 
 def _sanitize_fts_query(raw: str) -> str:
     import re as _re
@@ -253,10 +247,6 @@ def _embed_and_store_event(event_id: int, content: str, config: dict | None = No
         conn.close()
 
 
-# ---------------------------------------------------------------------------
-# Semantic vector search (sqlite-vec)
-# ---------------------------------------------------------------------------
-
 def search_events_semantic(
     query: str,
     session_id: int | None = None,
@@ -428,10 +418,6 @@ def retrieve_witnessed_episodic(
     return out
 
 
-# ---------------------------------------------------------------------------
-# Graph traversal (relations table)
-# ---------------------------------------------------------------------------
-
 def query_relations_graph(
     subject_name: str | None = None,
     predicate: str | None = None,
@@ -565,10 +551,6 @@ def query_relations_recursive(
         conn.close()
 
 
-# ---------------------------------------------------------------------------
-# Hybrid retrieval (BM25 + semantic + graph)
-# ---------------------------------------------------------------------------
-
 def retrieve_memory_context(
     query: str,
     session_id: int | None = None,
@@ -695,10 +677,6 @@ def filter_episodic_hits_for_prompt(hits: List[Dict[str, Any]]) -> Dict[int, Dic
             by_turn[turn_no] = {**r, "content": content}
     return by_turn
 
-
-# ---------------------------------------------------------------------------
-# Backfill existing events
-# ---------------------------------------------------------------------------
 
 def backfill_embeddings(batch_size: int = 50, config: dict | None = None) -> None:
     """

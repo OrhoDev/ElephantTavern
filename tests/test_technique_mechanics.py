@@ -105,7 +105,6 @@ def test_catalog_cost_beats_ability_tiers():
     cost, cd = calculate_technique_cost("ember-lance", None, config, catalog=catalog)
     assert cost == 22
     assert cd == 3
-    # Display name match
     cost2, cd2 = calculate_technique_cost("Ember Lance", None, config, catalog=catalog)
     assert (cost2, cd2) == (22, 3)
 

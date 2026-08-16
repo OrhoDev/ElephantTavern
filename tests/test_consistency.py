@@ -1,8 +1,16 @@
+import os
 import pytest
 import json
 from engine.chat import get_engine
 
-# Mock golden sessions
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.skipif(
+        os.environ.get("RUN_LIVE_LLM") != "1",
+        reason="live LLM; set RUN_LIVE_LLM=1",
+    ),
+]
+
 SESSION_A = {
     "focus": "inventory",
     "transcript": [

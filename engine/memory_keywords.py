@@ -21,7 +21,6 @@ def extract_keywords(text: str, max_terms: int = 24) -> str:
         seen.add(w)
         order.append(w)
 
-    # Quoted phrases
     for m in re.finditer(r'"([^"]{2,80})"', text):
         add(m.group(1))
 
@@ -29,7 +28,6 @@ def extract_keywords(text: str, max_terms: int = 24) -> str:
     for m in re.finditer(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*\b", text):
         add(m.group(0))
 
-    # Longer alnum tokens (nouns-ish)
     for m in re.finditer(r"\b[a-zA-Z][a-zA-Z\-']{3,}\b", text):
         add(m.group(0))
 

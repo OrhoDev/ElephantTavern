@@ -504,7 +504,7 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
                     ) : null}
 
                     <label className="et-modal-field">
-                        <span className="et-studio-field__l">Name:</span>
+                        <span className="et-studio-field__l">Name</span>
                         <input
                             type="text"
                             className="et-studio-input"
@@ -517,7 +517,7 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
 
                     <div className="et-mech-flat">
                         <div className="et-mech-flat__row">
-                            <span className="et-mech-flat__label">Slot:</span>
+                            <span className="et-mech-flat__label">Slot</span>
                             <StudioSuggestInput
                                 value={slot}
                                 onChange={setSlot}
@@ -527,7 +527,7 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
                             />
                         </div>
                         <div className="et-mech-flat__row">
-                            <span className="et-mech-flat__label">Tags:</span>
+                            <span className="et-mech-flat__label">Tags</span>
                             <StudioTagsField
                                 value={tags}
                                 onChange={setTags}
@@ -536,7 +536,7 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
                             />
                         </div>
                         <div className="et-mech-flat__row">
-                            <span className="et-mech-flat__label">Count:</span>
+                            <span className="et-mech-flat__label">Count</span>
                             <input
                                 type="number"
                                 min={1}
@@ -557,18 +557,17 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
                     </div>
 
                     <label className="et-modal-field">
-                        <span className="et-studio-field__l">Narrator hint:</span>
+                        <span className="et-studio-field__l">Hint</span>
                         <textarea
                             className="et-studio-textarea"
                             rows={2}
                             value={promptBlurb}
-                            placeholder="Short line when this item is carried"
                             onChange={(e) => setPromptBlurb(e.target.value)}
                         />
                     </label>
 
                     <label className="et-modal-field">
-                        <span className="et-studio-field__l">Effects:</span>
+                        <span className="et-studio-field__l">Effects</span>
                         <textarea
                             className="et-studio-textarea"
                             rows={2}
@@ -579,7 +578,7 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
 
                     <div className="et-modal-field">
                         <div className="et-studio-desc-head">
-                            <span className="et-studio-field__l">Description:</span>
+                            <span className="et-studio-field__l">Description</span>
                             <label className="et-studio-check-inline">
                                 <input
                                     type="checkbox"
@@ -598,7 +597,7 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
                                     className="et-studio-textarea"
                                     rows={4}
                                     value={seed}
-                                    placeholder="Paste item lore or notes — Generate fills the description"
+                                    placeholder="Notes"
                                     onChange={(e) => setSeed(e.target.value)}
                                     autoFocus
                                 />
@@ -628,7 +627,6 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
                                 className="et-studio-textarea"
                                 rows={4}
                                 value={description}
-                                placeholder="What the item is and does in play"
                                 onChange={(e) => setDescription(e.target.value)}
                             />
                         )}

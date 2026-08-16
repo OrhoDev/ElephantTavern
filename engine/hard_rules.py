@@ -30,13 +30,14 @@ REASON: [one line - technique not listed, violates world_rules excerpt, impossib
 
 ALWAYS VALID for hard rules evaluation:
 - The player declares dialogue, movement, gestures, mundane social beats that do not break HARD RULES.
+- Mundane unarmed or weapon strikes (punch, kick, slap, shove, grab) that do not name a catalog technique.
 
 Never mark VALID if a HARD RULE is clearly violated.
 
 Never mark INVALID because "the narrator must not voice the player" - that is narration policy, not your job here.
 
 Mechanical INVALID (INVALID_MECHANIC) only when:
-- They explicitly name or clearly use a technique/ability NOT listed in <available_abilities>, OR
+- They explicitly name or clearly use a catalog technique/ability NOT listed in <available_abilities>, OR
 - The action flatly contradicts <world_rules> JSON or impossible physical state in <scene>.
 
 When HARD RULES and mechanics conflict, HARD RULES win - use INVALID_RULE."""

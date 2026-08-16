@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 
 def names_match_fuzzy(a: str, b: str) -> bool:
@@ -40,25 +40,27 @@ def backstory_from_triples(character: dict, target_name: str) -> str:
     return ""
 
 
-def backstory_from_db(subject_name: str, target_name: str) -> str:
+def backstory_from_db(subject_name: str, target_name: str, *, world_id: str) -> str:
     try:
         from engine.memory_store import get_relationship_memo_text
 
-        return str(get_relationship_memo_text(subject_name, target_name) or "").strip()
+        return str(get_relationship_memo_text(subject_name, target_name, world_id=world_id) or "").strip()
     except Exception:
         return ""
 
 
-def resolve_relationship_backstory(subject: dict, target_name: str, *, use_db: bool = True) -> str:
+def resolve_relationship_backstory(
+    subject: dict, target_name: str, *, use_db: bool = True, world_id: Optional[str] = None
+) -> str:
     ctx = backstory_from_triples(subject, target_name)
     if ctx:
         return ctx
-    if not use_db:
+    if not use_db or not world_id:
         return ""
     subject_name = str(subject.get("name") or "").strip()
     if not subject_name:
         return ""
-    return backstory_from_db(subject_name, target_name)
+    return backstory_from_db(subject_name, target_name, world_id=world_id)
 
 
 def format_edge_with_backstory(
@@ -80,6 +82,7 @@ def relationship_bridge_suffix(
     scene_chars: List[dict],
     *,
     max_backstory: int = 160,
+    world_id: Optional[str] = None,
 ) -> str:
     """
     Lane R: when an off-scene character is mentioned, append in-scene stance or backstory.
@@ -97,7 +100,7 @@ def relationship_bridge_suffix(
         for rel_target, rel_label in rels.items():
             if not names_match_fuzzy(rel_target, target_name):
                 continue
-            backstory = resolve_relationship_backstory(char, target_name)
+            backstory = resolve_relationship_backstory(char, target_name, world_id=world_id)
             if backstory:
                 excerpt = condense_backstory(backstory, max_backstory)
                 return f" ({speaker} carries: {excerpt})"

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "test": "vitest run",
     "lint": "eslint . && npm run css:lint",
     "css:lint": "stylelint \"src/**/*.css\"",
     "css:purge-report": "node scripts/css-purge-report.mjs",
@@ -40,6 +41,7 @@
     "stylelint": "^17.7.0",
     "stylelint-config-standard": "^40.0.0",
     "tailwindcss": "^4.2.2",
-    "vite": "^8.0.1"
+    "vite": "^8.0.1",
+    "vitest": "^4.1.10"
   }
 }

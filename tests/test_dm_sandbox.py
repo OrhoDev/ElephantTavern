@@ -56,7 +56,6 @@ def isolated_worlds(tmp_path, monkeypatch):
         encoding="utf-8",
     )
 
-    # Source world that the character originally belongs to.
     jjk = worlds / "jjk"
     jjk.mkdir()
     (jjk / "config.json").write_text("{}", encoding="utf-8")

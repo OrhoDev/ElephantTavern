@@ -158,19 +158,36 @@ async def ask_stream(
     else:
         system_payload = system or ""
 
+    from engine.structured_output import extract_anthropic_tool_json, pop_json_schema_kwargs
+
+    schema, schema_name, _strict = pop_json_schema_kwargs(kwargs)
+    stream_kw: dict = {
+        "model": model,
+        "max_tokens": int(max_tokens),
+        "temperature": float(temperature),
+        "system": system_payload,
+        "messages": messages,
+    }
+    if schema:
+        stream_kw["tools"] = [
+            {
+                "name": schema_name,
+                "description": "Structured extraction output.",
+                "input_schema": schema,
+            }
+        ]
+        stream_kw["tool_choice"] = {"type": "tool", "name": schema_name}
+
     try:
-        async with client.messages.stream(
-            model=model,
-            max_tokens=int(max_tokens),
-            temperature=float(temperature),
-            system=system_payload,
-            messages=messages,
-        ) as stream:
+        async with client.messages.stream(**stream_kw) as stream:
             async for text in stream.text_stream:
                 yield text
-            # Log cache telemetry from final message when available
             try:
                 final_msg = await stream.get_final_message()
+                if schema:
+                    tool_json = extract_anthropic_tool_json(final_msg)
+                    if tool_json:
+                        yield tool_json
                 usage = final_msg.usage
                 cache_creation = getattr(usage, "cache_creation_input_tokens", 0) or 0
                 cache_read = getattr(usage, "cache_read_input_tokens", 0) or 0

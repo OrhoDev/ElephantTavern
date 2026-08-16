@@ -28,7 +28,7 @@ export default function PlaySessionRulesScroll({ apiBase, worldName, characters 
                 <LibraryRulesSection
                     key={n}
                     apiBase={apiBase}
-                    title={`Rules: ${n}`}
+                    title={n}
                     scope="character"
                     scopeKey={n}
                 />

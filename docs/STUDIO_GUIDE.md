@@ -28,8 +28,8 @@ Studio restores your last non-draft selection (character, world, or library sect
 
 1. **Editing context** — *Global Template* edits the shared library card. A world name saves a local patch for that world. Opening from a world can lock the context.
 2. **Identity** — Portrait, name, type (`character` vs `persona`). Personas can be marked default for quick play.
-3. **Appearance / Voice / Background / Dialogue** — Collapsible prose panels. Starting scenarios and example dialogue live under Dialogue.
-4. **Architect** — Paste a seed on the left; Architect fills prose fields (not inventory/techniques).
+3. **Appearance / Voice / Background / Dialogue** — Collapsible prose panels. First message and example dialogue live under Dialogue. World openings live on the world, not the card.
+4. **Architect** — Paste notes or an https wiki/article link on the left. Fetch fills the seed so you can trim; Generate then fills prose fields (not inventory/techniques).
 5. **Mechanics column** (world context) — Vitals, techniques, inventory, goals, combat when Mechanics is on for that world.
 6. **World fields** — Values for the world’s character schema when Lore is on.
 7. **Save** — Writes character JSON. Lint surfaces integrity issues.
@@ -52,11 +52,11 @@ Two columns:
 **Right — identity and lore**
 
 - Cover, display name, world id
-- Lore and Mechanics layer toggles (+ NCE when lore is on)
-- Simulation voice, opening line, forbidden words
+- Layers (mechanics, lore retrieval)
+- Narrator orders, opening line, forbidden words
 - Combat terminology (mechanics)
-- Locations, scenarios, lore sections (section id → key in `world.json`)
-- Optional entity triggers and narrator examples
+- Locations, scenarios, lore sections
+- Entity triggers and narrator examples
 
 **Toolbar**
 

@@ -4,8 +4,7 @@ import json
 
 import pytest
 
-# Mirror frontend module paths for any future Python port; test JS helpers via subprocess if needed.
-# For now validate the patch merge contract used by WorldEditor draft saves.
+# Patch-merge contract used by WorldEditor draft saves.
 
 
 def test_merge_patch_entries_shape():
@@ -23,7 +22,6 @@ def test_merge_patch_entries_shape():
     patches = json.loads((root / "techniques.json").read_text(encoding="utf-8"))
     assert patches["smoke-step"]["description"] == "Override prose."
 
-    # cleanup
     import shutil
 
     shutil.rmtree(root, ignore_errors=True)

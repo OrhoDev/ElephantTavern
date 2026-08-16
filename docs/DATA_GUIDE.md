@@ -114,7 +114,9 @@ worlds/
 
 **APIs:** `POST /api/studio/character/save`, `/link`, `/unlink`, `/delete`, `/promote`; `POST /api/studio/persona/provision`; `GET /api/studio/world/{id}/persona-instances`; GET `/api/studio/character` and `/api/studio/characters`.
 
-**Play / deploy (not Studio):** World sessions can enable **Referenced entities (Lane R)** in the deployment panel - off-scene mentions inject short blurbs at runtime. Character DM keeps this off. See [SYSTEM_ARCHITECTURE.md](./SYSTEM_ARCHITECTURE.md) §14.
+**Play / deploy (not Studio):** World sessions enable **Referenced entities (Lane R)**
+by default (lexical; semantic refs stay off unless Advanced). Character DM keeps Lane R
+off. See [SYSTEM_ARCHITECTURE.md](./SYSTEM_ARCHITECTURE.md) §14.
 
 ### JSON on disk (authors)
 
@@ -172,7 +174,7 @@ A playable NPC or PC should let the engine answer, without guessing:
 | What are they carrying? | `inventory` (library IDs or names) → `state.inventory` in play |
 | Who do they care about in scene? | `state.relationships` |
 
-Optional but useful: `age`, `gender`, `height`, `species`, `eye_color`, `fav_food`, `enemies`, `conditions`, `dialogue_templates`, `scenario`, `starting_scenarios`, `portrait`.
+Optional but useful: `age`, `gender`, `height`, `species`, `eye_color`, `fav_food`, `enemies`, `conditions`, `dialogue_templates`, `first_message`, `portrait`.
 
 ### What actually enters prompts
 
@@ -292,21 +294,15 @@ Example:
 
 #### `scenario` and `starting_scenarios`
 
-- **`scenario`** — default deploy blurb for this character (Character editor → **Starting scenarios** section). One string; used when picking a opening scene in Deploy.
-- **`starting_scenarios`** — array of `{ "title": "...", "scenario": "..." }` rows. Deploy can list multiple presets; first row is often the default.
-- Neither field is required. Personas and NPCs can ship with one `scenario` string only.
+Worlds own opening presets (`scenarios.json`). Character cards may also carry
+`starting_scenarios` — including alternate greetings mapped from SillyTavern imports.
 
-Example:
+- **`scenario`** — legacy single opening string. Deploy can still send it if the
+  player picks it.
+- **`starting_scenarios`** — `{ "title", "scenario" }[]`. Shown in **Deploy** only.
+  Quick Talk/Play never auto-selects a preset.
 
-```json
-"scenario": "A rim escort contract goes wrong when bandits shadow the convoy route.",
-"starting_scenarios": [
-  {
-    "title": "Gate papers",
-    "scenario": "Mira needs toll papers checked before the Guild office closes at sundown."
-  }
-]
-```
+Neither field is required. Character DM openings also come from `first_message`.
 
 #### Profile bits (`age`, `gender`, `height`, `species`, `eye_color`, `fav_food`)
 
@@ -326,6 +322,18 @@ Example:
 
 - Upload in Studio (library or world path). Avoid dead `via.placeholder.com` URLs.
 - Used in UI/HUD, not dumped into narrator prompts.
+
+#### Character card import (SillyTavern PNG/JSON)
+
+Full-engine import uses `engine.card_parser` (JSON V1/V2/V3; PNG `chara`/`ccv3` in
+tEXt, zTXt, or iTXt). Same-name imports **duplicate** (`slug_2`) unless the author
+confirms replace. Card-native fields are preserved; ElephantTavern-only gaps
+(`speech_style`, `combat_behavior`, `goals`, …) stay empty rather than filled with
+placeholder copy. Alternate greetings become optional `starting_scenarios`. Character
+books land in `worlds/<id>/lorebooks/` and are copied into Character DM sandboxes.
+Studio can **Fill missing fields with AI** after import; that merge only writes empty
+fields and never invents technique/item catalog links. **Mobile Mode** uses a reduced
+PNG parser and does not claim this parity.
 
 ### Example (minimal but solid)
 
@@ -427,8 +435,8 @@ When a persona enters a campaign world, the engine provisions `worlds/<world>/ch
 
 **Must-have for mechanics worlds:**
 
-- `system_directive` - One tight paragraph: what the sim **is** and what it must **track**.
-- `narrator_style` - Voice of prose (clinical, lyrical, etc.).
+- `system_directive` - **Narrator orders:** what the sim **is**, what it must **track**, and how to write. Injected every turn at the top of the narrator prompt.
+- `narrator_style` - Legacy prose-voice slot. Play-time and Studio save fold it into `system_directive`.
 - `system_math` - HP/energy labels, tier costs/cooldowns, trait overrides.
 - `terminology` - Rename “magic” / “ultimate” for your setting.
 - `techniques` / `items` / `tracks` - Arrays of **library IDs** enabled in this world.
@@ -584,15 +592,11 @@ Use **Structured locations** for multi-room dungeons, mansions, or towns. Use **
 ]
 ```
 
-**Studio editor:** World → **Starting Scenarios** panel. Add scenarios (title + opening guidance text).
+**Studio editor:** World → **Scenarios**. Title + opening text.
 
-**Deploy usage:** Step 2 of deployment wizard shows scenario picker if the world has scenarios defined.
+**Deploy usage:** Step 2 of the deployment wizard shows a picker if the world has scenarios.
 
-**Difference from character `starting_scenarios`:**
-- **Character scenarios:** per-character opening conditions (e.g., "Ren Kade arrives at the gate").
-- **World scenarios:** per-world opening conditions (e.g., "The city is under lockdown").
-
-Use **world scenarios** for campaign-wide setup variations. Use **character scenarios** for character-specific backstory hooks.
+World scenarios are campaign openings ("The city is under lockdown"). Do not put openings on character cards — those belong here.
 
 ---
 
@@ -820,8 +824,7 @@ Explicit **Deployment / Setup toggles** (`systems.inventory`, `systems.technique
 
 ### Before publishing a world
 
-- [ ] `system_directive` states simulation contract in ≤120 words
-- [ ] `narrator_style` matches genre
+- [ ] `system_directive` (narrator orders) states simulation contract and voice in ≤120 words
 - [ ] `system_math` labels match your fiction (HP/CE/Mana…)
 - [ ] Lore split into topical `world.json` keys
 - [ ] Techniques/items **linked** in config, not only defined in library

@@ -73,7 +73,7 @@ export async function extractCharaFromPNG(fileOrBlob) {
                     textOffset++;
 
                     if (isCompressed) {
-                        throw new Error('Compressed iTXt chara chunks are not supported yet in Simple Mode.');
+                        throw new Error('Compressed iTXt chara chunks are not supported in Mobile Mode. Use full-engine Studio import for PNG ccv3 / zTXt cards.');
                     } else {
                         const textBytes = dataBytes.slice(textOffset);
                         const text = decoder.decode(textBytes);

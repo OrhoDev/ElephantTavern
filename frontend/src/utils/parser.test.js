@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseNarration } from './parser';
+import { plainToPanels } from './turnEditing';
 import { narrationNeedsClientParse, parsedNarrationToPlayBlocks } from './narrationBlocks';
 
 describe('narrationNeedsClientParse', () => {
@@ -75,5 +76,18 @@ describe('parseNarration', () => {
         });
         const dialogue = panels.filter((p) => p.type === 'dialogue');
         expect(dialogue[0].speaker).toBe('Julie Powers');
+    });
+});
+
+describe('plainToPanels', () => {
+    it('uses the roster-aware parser instead of minting unknown speakers', () => {
+        const raw = 'Kesh: "Keep him upright."';
+        const panels = plainToPanels(raw, {
+            characters: [{ name: 'Guild Officer Kesh' }, { name: 'Jordan Reed' }],
+        });
+        const dialogue = panels.filter((p) => p.type === 'dialogue');
+        expect(dialogue.length).toBe(1);
+        expect(dialogue[0].speaker).toBe('Guild Officer Kesh');
+        expect(dialogue[0].text).toBe('Keep him upright.');
     });
 });

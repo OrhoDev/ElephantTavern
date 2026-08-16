@@ -1,4 +1,4 @@
-import { CASUAL_SYSTEMS, PROFILE_CASUAL } from './playProfile';
+import { ADAPTIVE_SYSTEMS, PROFILE_ADAPTIVE } from './playProfile';
 
 export const LS_DEPLOY_PREFS = 'et_deploy_prefs';
 
@@ -125,8 +125,8 @@ export function buildWorldLaunchOverrides({
     pcWorldCharId,
     npcKeys = [],
     scene,
-    playProfile = PROFILE_CASUAL,
-    systems = CASUAL_SYSTEMS,
+    playProfile = PROFILE_ADAPTIVE,
+    systems = ADAPTIVE_SYSTEMS,
 }) {
     const wid = String(world?.id || '').toLowerCase();
     const personaKey = String(personaId || '').trim().toLowerCase();

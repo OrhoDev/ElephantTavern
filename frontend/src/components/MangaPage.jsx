@@ -48,8 +48,7 @@ export default function MangaPage({
 
     let userActionText = turn.user_input || '';
     let rawPanels = [];
-    
-    // ... existing parsing logic ...
+
     if (turn.panels && turn.panels.length > 0) {
         turn.panels.forEach(p => {
             if (p.type === 'user_action') { userActionText = userActionText || p.text; }
@@ -156,6 +155,8 @@ export default function MangaPage({
                                 enabled={!!messageEdit.canEditUser}
                                 busy={!!messageEdit.busy}
                                 turn={turn}
+                                characters={characters}
+                                userCharacterName={userDisplayName}
                                 canonUserInput={String(turn?.user_input ?? userActionText)}
                                 userOverrideRef={messageEdit.userOverrideRef}
                                 onRegenerateUser={messageEdit.onRegenerateUser}
@@ -166,10 +167,13 @@ export default function MangaPage({
                 )}
                 {rawPanels.map((p, pi) => {
                     const txtLen = (p.text || '').length;
+                    const isSpeech = p.type === 'dialogue' || p.type === 'thought';
                     let sizeClass = 'panel-lg';
-                    const roleClass = (p.type === 'dialogue' || p.type === 'thought') ? 'panel-dialogue panel-entry' : 'panel-narration panel-entry';
-                    if (txtLen < 120) sizeClass = 'panel-sm';
-                    else if (txtLen < 240) sizeClass = 'panel-md';
+                    const roleClass = isSpeech ? 'panel-dialogue panel-entry' : 'panel-narration panel-entry';
+                    const smAt = isSpeech ? 180 : 200;
+                    const mdAt = isSpeech ? 380 : 480;
+                    if (txtLen < smAt) sizeClass = 'panel-sm';
+                    else if (txtLen < mdAt) sizeClass = 'panel-md';
 
                     if (CLEAR.includes(p.type)) sizeClass = 'panel-clear';
 
@@ -198,6 +202,8 @@ export default function MangaPage({
                             enabled={!!messageEdit.canEditAi}
                             busy={!!messageEdit.busy}
                             turn={turn}
+                            characters={characters}
+                            userCharacterName={userDisplayName}
                             canonUserInput={String(turn?.user_input ?? '')}
                             userOverrideRef={messageEdit.userOverrideRef}
                             onRegenerateUser={messageEdit.onRegenerateUser}

@@ -14,11 +14,9 @@ a real tokenizer is a one-line change inside `_estimate`.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, asdict
-from typing import Any, Dict, Iterable, Tuple
+from typing import Any, Dict, Iterable, List, Tuple
 
-# ---------------------------------------------------------------------------
 # Accurate token estimation - tiktoken when available, char-count fallback.
-# ---------------------------------------------------------------------------
 try:
     import tiktoken as _tiktoken
     _enc = _tiktoken.get_encoding("cl100k_base")
@@ -57,6 +55,86 @@ def chars_to_tokens(chars: int | None) -> int | None:
 
 _HARD_CAP_MARKER = "\n[... lower-priority context omitted by hard prompt cap ...]\n"
 
+# Lower number = keep first. History is last because Python owns simulation state.
+_BLOCK_PRIORITY = {
+    "<context_manifest>": 1,
+    "[1] STATIC WORLD STATE": 2,
+    "[2] DYNAMIC ENTITY STATE": 0,
+    "[3] ACTIVE RELATIONS": 0,
+    "<active_entities>": 0,
+    "<logic_constraints>": 0,
+    "<session_snapshot>": 3,
+    "<memory_context>": 4,
+    "<history>": 9,
+}
+
+_BLOCK_MARKERS = (
+    "<context_manifest>",
+    "[1] STATIC WORLD STATE",
+    "[2] DYNAMIC ENTITY STATE",
+    "[3] ACTIVE RELATIONS",
+    "<active_entities>",
+    "<logic_constraints>",
+    "<memory_context>",
+    "<session_snapshot>",
+    "<history>",
+)
+
+
+def _block_priority(marker: str) -> int:
+    return _BLOCK_PRIORITY.get(marker, 6)
+
+
+def _split_prefix_blocks(prefix: str) -> List[Tuple[int, str]]:
+    """Split the pre-turn_frame prefix into tagged blocks without cutting tags."""
+    text = str(prefix or "")
+    if not text:
+        return []
+    hits: List[Tuple[int, str]] = []
+    for marker in _BLOCK_MARKERS:
+        at = text.find(marker)
+        if at >= 0:
+            hits.append((at, marker))
+    hits.sort(key=lambda item: item[0])
+    if not hits:
+        return [(_block_priority(""), text)]
+    blocks: List[Tuple[int, str]] = []
+    if hits[0][0] > 0:
+        head = text[: hits[0][0]]
+        if head.strip():
+            blocks.append((_block_priority(""), head))
+    for i, (at, marker) in enumerate(hits):
+        end = hits[i + 1][0] if i + 1 < len(hits) else len(text)
+        chunk = text[at:end]
+        if chunk:
+            blocks.append((_block_priority(marker), chunk))
+    return blocks
+
+
+def _pack_prefix_blocks(blocks: List[Tuple[int, str]], budget: int) -> str:
+    """Keep highest-priority whole blocks that fit; never slice mid-tag."""
+    if budget <= 0 or not blocks:
+        return ""
+    ranked = sorted(enumerate(blocks), key=lambda item: (item[1][0], item[0]))
+    chosen: set[int] = set()
+    used = 0
+    for original_i, (_prio, chunk) in ranked:
+        extra = len(chunk)
+        if used + extra <= budget:
+            chosen.add(original_i)
+            used += extra
+    kept = [blocks[i][1] for i in range(len(blocks)) if i in chosen]
+    packed = "".join(kept)
+    if packed:
+        return packed
+    # Even the highest-priority block is larger than the budget: keep a newline-aligned prefix.
+    _prio, first = ranked[0][1]
+    cut = first[:budget]
+    nl = cut.rfind("\n")
+    if nl >= max(40, budget // 4):
+        cut = cut[: nl + 1]
+    return cut
+
 
 def hard_cap_prompt(
     prompt: str,
@@ -66,16 +144,12 @@ def hard_cap_prompt(
     prefix_share: float = 0.35,
 ) -> Tuple[str, Dict[str, Any]]:
     """
-    Enforce an exact character ceiling on the final assembled narrator prompt.
+    Enforce an exact character ceiling on the assembled narrator *user* message.
 
-    The waterfall allocator only controls selected retrieval lanes; character profiles,
-    deterministic state, relations, history, voice references, and directives are added
-    later. This final guard therefore runs after assembly.
-
-    When truncation is required, retain both ends: the stable manifest/world prefix and
-    the volatile turn frame containing the current action and directives. The middle is
-    lower-priority historical/retrieval context. If the configured cap is too small even
-    for that strategy, the result is still capped rather than being sent oversized.
+    The system prompt is a separate request field and is not counted here.
+    When truncation is required, keep ``<turn_frame>`` and whole high-priority
+    simulation blocks ([2] state, relations, active entities, logic constraints)
+    ahead of ``<history>``. Cuts land on block boundaries so tags stay balanced.
     """
     text = str(prompt or "")
     try:
@@ -109,16 +183,12 @@ def hard_cap_prompt(
 
     tail_at = text.find(critical_tail_marker)
     if tail_at < 0:
-        # Unknown prompt format: preserve both the contract prefix and newest context.
         tail_at = len(text)
     prefix = text[:tail_at]
     critical_tail = text[tail_at:]
     available = cap - len(marker)
 
     if len(critical_tail) >= available:
-        # Keep the beginning of the turn frame (which contains user_action) and its final
-        # instruction. This pathological branch is only reachable with a cap smaller than
-        # the engine's mandatory turn contract.
         left = max(1, available * 3 // 4)
         right = max(0, available - left)
         capped = critical_tail[:left] + marker + (critical_tail[-right:] if right else "")
@@ -126,14 +196,11 @@ def hard_cap_prompt(
         strategy = "turn_frame_split"
     else:
         prefix_budget = available - len(critical_tail)
-        first = min(len(prefix), max(0, int(prefix_budget * prefix_share)))
-        last = max(0, prefix_budget - first)
-        prefix_kept = prefix[:first]
-        if last:
-            prefix_kept += prefix[-last:]
+        prefix_kept = _pack_prefix_blocks(_split_prefix_blocks(prefix), prefix_budget)
         capped = prefix_kept + marker + critical_tail
         capped = capped[:cap]
         strategy = "prefix_and_turn_frame"
+        _ = prefix_share  # retained for call-site compatibility
 
     debug.update(
         final_chars=len(capped),
@@ -155,7 +222,6 @@ class WaterfallBudget:
     nce_share: float = 0.70
     memory_share: float = 0.30
 
-    # Computed during allocation.
     tier1_used: int = 0
     tier2_used: int = 0
     tier3_remainder: int = 0

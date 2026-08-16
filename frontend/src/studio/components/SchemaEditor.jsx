@@ -3,6 +3,7 @@ import GhostButton from '../../components/ui/GhostButton';
 import { Icons } from '../../components/ui/Icons';
 import CustomSelect from '../../components/ui/CustomSelect';
 import { JsonToggleButton, JsonEditorPane } from './JsonPasteImport';
+import StudioPanelGroup from './StudioPanelGroup';
 import { useDebouncedEffect } from '../utils/useDebouncedEffect';
 import { normalizeCharacterSchemaRows, jsonEditorValue, WORLD_JSON_EXAMPLES } from '../utils/_worldImport';
 
@@ -44,11 +45,13 @@ export default function SchemaEditor({ rows, onChange, onJsonModeChange }) {
     }, [jsonMode, jsonText, onChange], 700);
 
     return (
-        <section className="et-studio-section">
-            <div className="et-studio-section-head">
-                <h3 className="et-studio-h3">Character schema</h3>
-                <JsonToggleButton active={jsonMode} onClick={toggleJson} title="Edit character_schema" />
-            </div>
+        <StudioPanelGroup
+            title="Character schema"
+            hint="Extra fields every character in this world can fill."
+            defaultOpen={false}
+            trail={rows.length ? String(rows.length) : null}
+            actions={<JsonToggleButton active={jsonMode} onClick={toggleJson} title="Edit character_schema" />}
+        >
             {jsonMode ? (
                 <JsonEditorPane
                     value={jsonText}
@@ -59,13 +62,10 @@ export default function SchemaEditor({ rows, onChange, onJsonModeChange }) {
                 />
             ) : (
                 <>
-                    <details className="et-studio-schema-example">
-                        <summary className="et-studio-muted et-studio-schema-example__summary">Example</summary>
-                        <p className="et-studio-muted et-studio-schema-example__steps">
-                            Enum and text fields work well, each character fills in values after you save
-                        </p>
-                    </details>
                     <div className="et-studio-nav-scroll et-studio-nav-scroll--in-pane">
+                        {rows.length === 0 ? (
+                            <p className="et-studio-muted">None yet</p>
+                        ) : null}
                         <ul className="et-studio-schema-list">
                             {rows.map((row, i) => (
                                 <li key={i} className="et-studio-schema-row">
@@ -119,14 +119,9 @@ export default function SchemaEditor({ rows, onChange, onJsonModeChange }) {
                         </ul>
                     </div>
                     <div className="et-studio-schema-actions">
-                        <GhostButton
-                            type="button"
-                            className="et-icon-action"
-                            onClick={add}
-                            title="Add field"
-                            aria-label="Add field"
-                        >
-                            <Icons.Plus aria-hidden />
+                        <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={add}>
+                            <Icons.Plus className="et-studio-chip__icon" aria-hidden />
+                            Add field
                         </GhostButton>
                         {!rows.length ? (
                             <GhostButton type="button" className="et-studio-btn et-studio-btn--ghost" onClick={loadExample}>
@@ -136,6 +131,6 @@ export default function SchemaEditor({ rows, onChange, onJsonModeChange }) {
                     </div>
                 </>
             )}
-        </section>
+        </StudioPanelGroup>
     );
 }

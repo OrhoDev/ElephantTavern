@@ -29,8 +29,8 @@ from engine.memory_store import (
     advance_world_time,
     get_entity_id_by_name,
     log_event,
-    pull_state_from_db,
     push_state_to_db,
+    world_id_from_context,
 )
 from engine.hard_rules import (
     _build_referee_rules_block, parse_referee_verdict,
@@ -112,11 +112,10 @@ def _extract_narration_from_response(response: str) -> tuple[str, dict]:
 
 from engine.chat import (clean_json_output, extract_json_object, _extract_tag_block,
                          _extract_section_after,
-                        is_combat_move,
+                        is_combat_move, apply_use_prefix, is_narration_slash_prefix,
                         _build_referee_world_context, _parse_quoted_target_payload,
                         get_engine, handle_command, normalize_sys_command)
 
-# --- Analyst fast path ---
 
 FAST_PATH_MAX_WORDS = 12
 _ACTION_VERBS = frozenset({
@@ -142,8 +141,6 @@ def _is_fast_path_eligible(message: str) -> tuple[bool, str]:
 
     return True, "fast_path_eligible"
 
-
-# --- Dynamic Pipeline Routing (DPR) ---
 
 def _active_npc_roster(context: Dict[str, Any]) -> List[Dict[str, Any]]:
     from engine.context import is_session_player
@@ -231,8 +228,6 @@ def _apply_dpr_to_context(tc: "TurnContextState") -> Dict[str, Any]:
     tc.context["_dpr_mode"] = dpr["mode"]
     return dpr
 
-
-# --- Stage skip predicates ---
 
 def _should_skip_analyst(
     systems: Optional[Dict[str, Any]],
@@ -382,7 +377,7 @@ def _rules_world_entity_id(tc: TurnContextState) -> Optional[int]:
     wn = (getattr(tc.state, "world_name", "") or "").strip().lower()
     if not wn or wn == "standalone" or wn.startswith("dm_"):
         return None
-    return get_entity_id_by_name(wn)
+    return get_entity_id_by_name(wn, world_id=world_id_from_context(ctx))
 
 
 def _rules_character_entity_ids(tc: TurnContextState) -> List[int]:
@@ -391,7 +386,7 @@ def _rules_character_entity_ids(tc: TurnContextState) -> List[int]:
         nm = c.get("name")
         if not nm:
             continue
-        eid = get_entity_id_by_name(nm)
+        eid = get_entity_id_by_name(nm, world_id=world_id_from_context(tc.context))
         if eid:
             out.append(eid)
     return out
@@ -706,11 +701,10 @@ class TurnPipeline:
 
     async def _stage_preflight_commands(self):
         tc = self.tc
-        from engine.ooc import is_ooc_slash_command
 
         raw = str(tc.raw_user_input or tc.user_input or "")
-        # /ooc is a narration directive, not a mechanical command turn.
-        if raw.startswith("/") and not is_ooc_slash_command(raw):
+        # /ooc and /use start a play turn; they are not mechanical command exits.
+        if raw.startswith("/") and not is_narration_slash_prefix(raw):
             cmd_events = []
             handle_command(raw, tc.context, cmd_events)
             panels = list(cmd_events) if cmd_events else [{"type": "system", "text": "Command executed (no output)."}]
@@ -731,7 +725,12 @@ class TurnPipeline:
 
     async def _stage_combat_math(self):
         tc = self.tc
+        rewritten, use_tid = apply_use_prefix(tc.user_input, tc.context)
+        if rewritten is not None:
+            tc.user_input = rewritten
         is_combat, tech_name = is_combat_move(tc.user_input, tc.context)
+        if use_tid:
+            is_combat, tech_name = True, use_tid
         tc.is_combat = is_combat
         tc.tech_name = tech_name
         systems = tc.context.get("systems") or {}
@@ -782,7 +781,10 @@ class TurnPipeline:
         user_char_val = get_active_character(tc.context, tc.context['user_character'])
         if user_char_val:
             user_techs = user_char_val.get("base_techniques", []) + user_char_val.get("state", {}).get("unlocked_techniques", [])
-            tc.user_tech_summary = ", ".join(user_techs) if user_techs else "Basic Melee"
+            if user_techs:
+                tc.user_tech_summary = "Mundane strikes allowed. Named techniques: " + ", ".join(user_techs)
+            else:
+                tc.user_tech_summary = "Mundane strikes (punch, kick, grab, shove). No named techniques."
         else:
             tc.user_tech_summary = "None"
 
@@ -1076,6 +1078,7 @@ class TurnPipeline:
                     char,
                     session_id=_mem_sid,
                     turn_number=turn_num,
+                    world_id=world_id_from_context(tc.context),
                 )
 
     def _apply_narration_safety_filters(self):
@@ -1564,6 +1567,7 @@ class TurnPipeline:
                     char,
                     session_id=_mem_sid,
                     turn_number=tc.context.get("turn_count"),
+                    world_id=world_id_from_context(tc.context),
                 )
 
         if advance_world_time:
@@ -1614,10 +1618,9 @@ class TurnPipeline:
 
             from engine.turn_history import ingest_player_turn
             from engine.continuation import is_continuation_turn
-            from engine.ooc import is_ooc_slash_command
 
             raw_in = str(self.tc.raw_user_input or self.tc.user_input or "")
-            mech_cmd = raw_in.startswith("/") and not is_ooc_slash_command(raw_in)
+            mech_cmd = raw_in.startswith("/") and not is_narration_slash_prefix(raw_in)
             if (
                 not mech_cmd
                 and not is_continuation_turn(self.tc.context)

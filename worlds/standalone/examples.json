@@ -1,18 +1,1 @@
-{
-  "downtime": {
-    "input": "{character} says: \"Just taking a breath here.\"",
-    "output": "<narration>\nThe moment passes without escalation.\n</narration>"
-  },
-  "tier1": {
-    "input": "{character} commits to a decisive, high-cost action.",
-    "output": "<narration>\nThe scene pivots on a single major beat.\n</narration>"
-  },
-  "tier2": {
-    "input": "{character} presses an advantage in conflict.",
-    "output": "<narration>\nContact and consequence land in the same beat.\n</narration>"
-  },
-  "tier3": {
-    "input": "{character} holds position and observes.",
-    "output": "<narration>\nTension holds; no major technique fires.\n</narration>"
-  }
-}
+{}

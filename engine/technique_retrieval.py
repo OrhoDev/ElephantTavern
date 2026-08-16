@@ -72,7 +72,6 @@ class TechniqueRetriever:
         )
         self._build_index()
 
-    # ----------------------------------------------------------------- index
 
     def _build_index(self) -> None:
         with self._lock:
@@ -96,7 +95,6 @@ class TechniqueRetriever:
                 )
             self.conn.commit()
 
-    # --------------------------------------------------------------- public
 
     def retrieve(
         self,
@@ -176,7 +174,6 @@ class TechniqueRetriever:
             ranked = ranked[: max(k, 1)]
             permission_inject_used = bool(ranked)
 
-        # Pack under the char budget.
         selected: List[Dict[str, Any]] = []
         used_chars = 0
         for doc in ranked[: max(k, 1) * 2]:

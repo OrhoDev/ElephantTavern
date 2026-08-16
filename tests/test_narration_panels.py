@@ -1,6 +1,6 @@
 """Narration → panel splitting for play UI."""
 
-from engine.narration_panels import narration_to_panels
+from engine.narration_panels import narration_to_panels, validate_patched_panels
 
 
 def test_line_dialogue_with_speaker_prefix():
@@ -147,3 +147,39 @@ def test_officer_dialogue_not_attributed_to_pc():
     dlg = next(p for p in panels if p["type"] == "dialogue")
     assert dlg["text"] == "Can I help you, traveler?"
     assert dlg.get("speaker") is None
+
+
+def test_validate_patched_panels_rejects_unknown_speaker():
+    roster = [{"name": "Jordan Reed"}, {"name": "Mira Ashford"}]
+    _ok, err = validate_patched_panels(
+        [{"type": "dialogue", "speaker": "Scott Pilgrim", "text": "Hello."}],
+        active_roster=roster,
+    )
+    assert err and "not on active roster" in err
+
+
+def test_validate_patched_panels_rejects_empty_list():
+    _ok, err = validate_patched_panels([], active_roster=[{"name": "Kesh"}])
+    assert err and "non-empty" in err
+
+
+def test_validate_patched_panels_rejects_blank_text():
+    _ok, err = validate_patched_panels(
+        [{"type": "narration", "text": "   "}],
+        active_roster=[{"name": "Kesh"}],
+    )
+    assert err and "narration text" in err
+
+
+def test_validate_patched_panels_accepts_roster_speaker():
+    roster = [{"name": "Jordan Reed"}, {"name": "Mira Ashford"}]
+    panels, err = validate_patched_panels(
+        [
+            {"type": "narration", "text": "The caldera wind picks up."},
+            {"type": "dialogue", "speaker": "mira ashford", "text": "Stay low."},
+        ],
+        active_roster=roster,
+    )
+    assert err is None
+    assert panels is not None
+    assert panels[1]["speaker"] == "Mira Ashford"

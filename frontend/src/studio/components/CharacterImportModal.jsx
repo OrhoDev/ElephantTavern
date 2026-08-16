@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
 import CustomSelect from '../../components/ui/CustomSelect';
@@ -13,6 +13,7 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
     const [paste, setPaste] = useState('');
     const [pasteErr, setPasteErr] = useState('');
     const [busy, setBusy] = useState(false);
+    const [replaceExisting, setReplaceExisting] = useState(false);
 
     useEffect(() => {
         const onKey = (e) => {
@@ -32,6 +33,7 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
         setPaste('');
         setPasteErr('');
         setBusy(false);
+        setReplaceExisting(false);
     }, [open, defaultWorldId, worlds]);
 
     const worldOptions = useMemo(() => {
@@ -49,6 +51,7 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
             if (!f) return;
             const fd = new FormData();
             fd.append('file', f);
+            if (worldId) fd.append('world_id', worldId);
             const r = await fetch(`${base}/api/import/preview`, { method: 'POST', body: fd });
             const txt = await r.text();
             if (!r.ok) {
@@ -66,8 +69,13 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
                 setCardErr('Invalid preview response');
             }
         },
-        [base],
+        [base, worldId],
     );
+
+    useEffect(() => {
+        if (!open || !file) return;
+        void runCardPreview(file);
+    }, [worldId]);
 
     const onPickFile = (f) => {
         setFile(f || null);
@@ -82,6 +90,7 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
             const fd = new FormData();
             fd.append('file', file);
             fd.append('world_id', worldId);
+            if (replaceExisting) fd.append('overwrite', 'true');
             const r = await fetch(`${base}/api/import/card`, { method: 'POST', body: fd });
             const data = await r.json().catch(() => ({}));
             if (!r.ok || data.error) {
@@ -95,7 +104,13 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
             }
             const wid = String(data.world_id || worldId);
             const cid = String(data.char_id || '');
-            onImported?.({ worldId: wid, charId: cid, name: data.name, reviewRequired: !!data.review_required });
+            onImported?.({
+                worldId: wid,
+                charId: cid,
+                name: data.name,
+                reviewRequired: !!data.review_required,
+                warnings: data.warnings || [],
+            });
             onClose?.();
         } catch (e) {
             setCardErr(String(e));
@@ -198,10 +213,51 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
                                 </div>
                                 <div className="et-studio-import-preview__row">
                                     <span className="et-studio-import-meta">Format</span>
-                                    <span>{pv.spec || preview?.preview?.keys_preview?.spec || '-'}</span>
+                                    <span>{[pv.spec, pv.spec_version].filter(Boolean).join(' ') || '-'}</span>
                                 </div>
-                                {pv.personality ? (
-                                    <p className="et-studio-import-snippet">{String(pv.personality).slice(0, 280)}</p>
+                                <div className="et-studio-import-preview__row">
+                                    <span className="et-studio-import-meta">Destination</span>
+                                    <span>{worldId || 'standalone'}</span>
+                                </div>
+                                <div className="et-studio-import-preview__row">
+                                    <span className="et-studio-import-meta">Id</span>
+                                    <span>{pv.planned_char_id || '-'}</span>
+                                </div>
+                                <div className="et-studio-import-preview__row">
+                                    <span className="et-studio-import-meta">Lorebook</span>
+                                    <span>{pv.lore_count ? `${pv.lore_count} entries` : 'none'}</span>
+                                </div>
+                                <div className="et-studio-import-preview__row">
+                                    <span className="et-studio-import-meta">Portrait</span>
+                                    <span>{pv.has_portrait ? 'PNG card art' : 'none'}</span>
+                                </div>
+                                {pv.alternate_greeting_count ? (
+                                    <div className="et-studio-import-preview__row">
+                                        <span className="et-studio-import-meta">Alternates</span>
+                                        <span>{pv.alternate_greeting_count} mapped as optional scenarios</span>
+                                    </div>
+                                ) : null}
+                                {pv.mapped_appearance ? (
+                                    <p className="et-studio-import-snippet">{String(pv.mapped_appearance).slice(0, 220)}</p>
+                                ) : null}
+                                {Array.isArray(pv.empty_et_fields) && pv.empty_et_fields.length ? (
+                                    <p className="et-studio-import-snippet">
+                                        Empty ElephantTavern fields: {pv.empty_et_fields.join(', ')}
+                                    </p>
+                                ) : null}
+                                {(pv.warnings || []).map((w) => (
+                                    <p key={w} className="et-studio-import-err">{w}</p>
+                                ))}
+                                {pv.collision ? (
+                                    <label className="et-studio-import-drop__hint">
+                                        <input
+                                            type="checkbox"
+                                            checked={replaceExisting}
+                                            onChange={(e) => setReplaceExisting(e.target.checked)}
+                                        />
+                                        {' '}
+                                        Replace existing character `{pv.planned_char_id}`
+                                    </label>
                                 ) : null}
                             </div>
                         ) : null}

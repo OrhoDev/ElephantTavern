@@ -369,7 +369,7 @@ export default function StatusModal({
                         <div className="et-studio-banner et-studio-banner--err">{iconError}</div>
                     ) : null}
                     <label className="et-modal-field">
-                        <span className="et-studio-field__l">Name:</span>
+                        <span className="et-studio-field__l">Name</span>
                         <input
                             className="et-studio-input"
                             value={name}
@@ -379,7 +379,7 @@ export default function StatusModal({
                         />
                     </label>
                     <label className="et-modal-field">
-                        <span className="et-studio-field__l">Tags:</span>
+                        <span className="et-studio-field__l">Tags</span>
                         <StudioTagsField
                             value={tagsText}
                             onChange={setTagsText}
@@ -389,7 +389,7 @@ export default function StatusModal({
                     </label>
                     <div className="et-modal-field">
                         <div className="et-studio-desc-head">
-                            <span className="et-studio-field__l">Description:</span>
+                            <span className="et-studio-field__l">Description</span>
                             <label className="et-studio-check-inline">
                                 <input
                                     type="checkbox"
@@ -408,7 +408,7 @@ export default function StatusModal({
                                     className="et-studio-textarea"
                                     rows={3}
                                     value={seed}
-                                    placeholder="Paste status lore or notes — Generate fills the description"
+                                    placeholder="Notes"
                                     onChange={(e) => setSeed(e.target.value)}
                                     autoFocus
                                 />
@@ -439,14 +439,13 @@ export default function StatusModal({
                                 rows={3}
                                 value={description}
                                 onChange={(e) => setDescription(e.target.value)}
-                                placeholder="What it feels like in play"
                             />
                         )}
                     </div>
 
                     <div className="et-mech-flat">
                         <div className="et-mech-flat__row">
-                            <span className="et-mech-flat__label">Effect:</span>
+                            <span className="et-mech-flat__label">Effect</span>
                             <label className="et-studio-check-inline">
                                 <input
                                     type="checkbox"
@@ -458,7 +457,7 @@ export default function StatusModal({
                         </div>
 
                         <div className="et-mech-flat__row">
-                            <span className="et-mech-flat__label">Tick:</span>
+                            <span className="et-mech-flat__label">Tick</span>
                             <label className="et-studio-check-inline">
                                 <input
                                     type="checkbox"
@@ -501,7 +500,7 @@ export default function StatusModal({
                         </div>
 
                         <div className="et-mech-flat__row">
-                            <span className="et-mech-flat__label">Adjust:</span>
+                            <span className="et-mech-flat__label">Adjust</span>
                             <label className="et-studio-check-inline">
                                 <input
                                     type="checkbox"
@@ -534,7 +533,7 @@ export default function StatusModal({
                         </div>
 
                         <div className="et-mech-flat__row">
-                            <span className="et-mech-flat__label">Duration:</span>
+                            <span className="et-mech-flat__label">Duration</span>
                             <label className="et-studio-check-inline">
                                 <input
                                     type="radio"

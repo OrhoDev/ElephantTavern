@@ -8,7 +8,6 @@ def get_active_agendas(session_id: str) -> List[Dict[str, Any]]:
     ensure_schema()
     conn = _connect()
     try:
-        # Get active agendas joined with entity names
         cur = conn.execute("""
             SELECT a.id, a.entity_id, e.name as entity_name, a.goal, a.priority, 
                    a.deadline, a.progress, a.blocking_condition
@@ -98,10 +97,8 @@ def tick_agendas(session_id: str, context: Dict[str, Any], ask_fn: Callable) -> 
     tick_results = []
 
     for agenda in agendas:
-        # Fast evaluation
         res = evaluate_agenda_impact(agenda, last_event, ask_fn)
         
-        # Update progress
         progress_changed = res.get("progress") != agenda["progress"] or res.get("is_resolved")
         if progress_changed:
             update_agenda_progress(agenda["id"], res.get("progress", agenda["progress"]), res.get("is_resolved", False))
@@ -109,7 +106,6 @@ def tick_agendas(session_id: str, context: Dict[str, Any], ask_fn: Callable) -> 
         # Handle off-screen events for high priority agendas (priority >= 4)
         offscreen_happened = False
         if agenda["priority"] >= 4:
-            # Determine if NPC is "on-screen"
             active_chars = [c.get("name") for c in context.get("characters", [])]
             is_present = agenda["entity_name"] in active_chars
             

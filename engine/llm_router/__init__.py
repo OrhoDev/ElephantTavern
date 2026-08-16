@@ -198,10 +198,6 @@ def _split_stream_chunk(text: str) -> tuple[str, Optional[str]]:
     return raw, None
 
 
-# ---------------------------------------------------------------------------
-# Internal dispatch
-# ---------------------------------------------------------------------------
-
 def _call_provider_sync(
     assignment: ModelAssignment,
     prompt: str,
@@ -245,10 +241,6 @@ def _call_provider_sync(
 
     raise ValueError(f"Unknown provider: {provider!r}")
 
-
-# ---------------------------------------------------------------------------
-# Public sync entry point
-# ---------------------------------------------------------------------------
 
 def ask_sync(
     task: str,
@@ -391,7 +383,6 @@ async def _call_provider_stream(assignment, prompt, system, **kwargs):
         from engine.engine_openai_compat import ask_stream as _ask_compat_stream
         return _ask_compat_stream(prompt, system, provider=provider, **call_kwargs)
 
-    # Fallback to sync wrapper
     async def _fallback_stream():
         yield f"API Error: stream not supported for provider '{provider}'"
     return _fallback_stream()

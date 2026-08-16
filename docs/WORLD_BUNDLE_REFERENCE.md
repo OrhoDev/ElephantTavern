@@ -56,8 +56,8 @@ library/
 ```json
 {
   "world_name": "Ashfall Crossing",
-  "system_directive": "You simulate a frontier trade town under volcanic ash. Track injuries, reputation, and scarce supplies. Death is permanent.",
-  "narrator_style": "Grounded, sensory prose. Short sentences under fire; longer when safe.",
+  "system_directive": "You simulate a frontier trade town under volcanic ash. Track injuries, reputation, and scarce supplies. Death is permanent. Grounded, sensory prose. Short sentences under fire; longer when safe.",
+  "narrator_style": "",
   "mechanics": true,
   "lore": true,
   "forbidden_words": ["the air shimmers", "a chill runs down"],
@@ -111,7 +111,8 @@ library/
 
 | Block | Required? | Notes |
 |-------|-----------|--------|
-| `system_directive` / `narrator_style` | **Yes** | Simulation contract + prose voice |
+| `system_directive` | **Yes** | Narrator orders: simulation contract + prose voice. Injected every turn. |
+| `narrator_style` | Legacy | Folded into `system_directive` at play time and on Studio save. |
 | `mechanics` / `lore` | **Yes** | Gate techniques vs schema / lore injection |
 | `system_math` | If `mechanics: true` | Stat names, tiers, trait overrides |
 | `techniques` / `items` / `tracks` | When using those systems | **Library id allow-lists** — ids must exist in `library/` |

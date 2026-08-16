@@ -14,6 +14,7 @@ from engine.referenced_entities import (
 
 def _mock_state(characters=None, techniques=None, items=None, world_rules=None):
     state = MagicMock()
+    state.world_name = "test"
     state.characters = characters or {}
     state.techniques = techniques or {}
     state.items_catalog = items or {}

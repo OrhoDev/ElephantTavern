@@ -13,16 +13,9 @@ def fresh_db(monkeypatch, tmp_path):
     same test talk to the same database.
     """
     db_file = tmp_path / "test_elephantavern.db"
-    
-    # Monkeypatch the DB path
+
     monkeypatch.setattr(ms, 'DB_PATH', db_file)
-    
-    # Reset schema flag
     ms._schema_ready = False
-    
-    # Connect and initialize schema
     ms.ensure_schema()
-    
+
     yield
-    
-    # After test, connections are closed naturally.

@@ -1,10 +1,13 @@
 const LS_PLAY_PROFILE = 'et_play_profile';
 
+export const PROFILE_ADAPTIVE = 'adaptive';
+/** @deprecated Legacy alias — same systems as adaptive. */
 export const PROFILE_CASUAL = 'casual';
+/** @deprecated Legacy alias — same systems as adaptive. */
 export const PROFILE_SIMULATION = 'simulation';
 
-/** Default flagship — depth on, semantic Lane R off. */
-export const CASUAL_SYSTEMS = {
+/** Full-engine default — depth on, semantic Lane R off. */
+export const ADAPTIVE_SYSTEMS = {
     inventory: true,
     techniques: true,
     npc_intent: true,
@@ -17,45 +20,42 @@ export const CASUAL_SYSTEMS = {
     referenced_entities_semantic: false,
 };
 
-/** Author lab — same base; semantic optional in Deployment. */
-export const SIMULATION_SYSTEMS = {
-    ...CASUAL_SYSTEMS,
-    referenced_entities_semantic: false,
-};
+/** @deprecated Use ADAPTIVE_SYSTEMS. */
+export const CASUAL_SYSTEMS = ADAPTIVE_SYSTEMS;
+/** @deprecated Use ADAPTIVE_SYSTEMS. */
+export const SIMULATION_SYSTEMS = ADAPTIVE_SYSTEMS;
 
 /** Character DM sandbox — no shared Lane R catalog, no occupancy arrivals. */
 export const DM_SYSTEMS = {
-    ...CASUAL_SYSTEMS,
+    ...ADAPTIVE_SYSTEMS,
     encounters: false,
     referenced_entities: false,
     referenced_entities_semantic: false,
 };
 
 export function loadPlayProfile() {
-    try {
-        const raw = localStorage.getItem(LS_PLAY_PROFILE);
-        if (raw === PROFILE_SIMULATION) return PROFILE_SIMULATION;
-    } catch {
-        /* ignore */
-    }
-    return PROFILE_CASUAL;
+    return PROFILE_ADAPTIVE;
 }
 
-export function savePlayProfile(profile) {
+export function savePlayProfile(_profile) {
     try {
-        const p = profile === PROFILE_SIMULATION ? PROFILE_SIMULATION : PROFILE_CASUAL;
-        localStorage.setItem(LS_PLAY_PROFILE, p);
+        localStorage.setItem(LS_PLAY_PROFILE, PROFILE_ADAPTIVE);
     } catch {
         /* ignore */
     }
 }
 
-export function systemsForProfile(profile, { characterDm = false } = {}) {
+export function systemsForProfile(_profile, { characterDm = false } = {}) {
     if (characterDm) return { ...DM_SYSTEMS };
-    if (profile === PROFILE_SIMULATION) return { ...SIMULATION_SYSTEMS };
-    return { ...CASUAL_SYSTEMS };
+    return { ...ADAPTIVE_SYSTEMS };
 }
 
-export function isSimulationProfile(profile) {
-    return profile === PROFILE_SIMULATION;
+export function isSimulationProfile(_profile) {
+    return false;
+}
+
+export function systemsDifferFromDefault(systems, { characterDm = false } = {}) {
+    const base = systemsForProfile(PROFILE_ADAPTIVE, { characterDm });
+    const cur = systems && typeof systems === 'object' ? systems : {};
+    return Object.keys(base).some((key) => Boolean(cur[key]) !== Boolean(base[key]));
 }

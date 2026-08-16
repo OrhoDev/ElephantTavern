@@ -112,9 +112,9 @@ def test_get_location_parent_map_from_db(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store.DB_PATH", db_path)
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
     ensure_schema()
-    kitchen_id = create_entity("Kitchen", "location")
+    kitchen_id = create_entity("Kitchen", "location", world_id="test")
     set_attribute(kitchen_id, "location.parent", "Jack and Kim's Apartment", "text", source="system")
-    parent_map = get_location_parent_map()
+    parent_map = get_location_parent_map(world_id="test")
     assert parent_map.get("kitchen") == "Jack and Kim's Apartment"
 
 
@@ -127,6 +127,7 @@ def test_lane_r_appends_off_scene_location():
     )
     context = {
         "state_manager": state,
+        "world": "test",
         "characters": [{"name": "Jack Doyle", "character_id": "jack"}],
         "systems": {"referenced_entities": True},
         "token_economy": {"referenced_entities_max_hits": 5, "referenced_entities_max_chars": 900},
@@ -157,6 +158,7 @@ def test_lane_r_skips_current_scene_location():
     ).ReferencedEntityIndex.build(state)
     context = {
         "state_manager": state,
+        "world": "test",
         "scene": "Jack and Kim's apartment",
         "characters": [{"name": "Kim Pine", "character_id": "kim"}],
         "systems": {"referenced_entities": True},

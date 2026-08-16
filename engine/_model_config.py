@@ -69,9 +69,7 @@ class FallbackChain:
         return self.assignments[1] if len(self.assignments) > 1 else None
 
 
-# ---------------------------------------------------------------------------
 # Default routing - users override via the settings UI (stored in engine.db)
-# ---------------------------------------------------------------------------
 
 DEFAULT_ROUTING: dict[str, FallbackChain] = {
     "classifier": FallbackChain([
@@ -198,9 +196,6 @@ def apply_free_tier_routing_preset() -> list[str]:
         updated.append(task)
     return updated
 
-# ---------------------------------------------------------------------------
-# Token budget config
-# ---------------------------------------------------------------------------
 
 @dataclass
 class TokenBudgetConfig:
@@ -224,9 +219,7 @@ class TokenBudgetConfig:
 
 DEFAULT_BUDGET = TokenBudgetConfig()
 
-# ---------------------------------------------------------------------------
 # Embedding provider config (global default - worlds may override via config.json rag)
-# ---------------------------------------------------------------------------
 
 EMBEDDING_PROVIDERS = ("auto", "ollama", "openai", "gemini")
 
@@ -352,9 +345,7 @@ def save_embedding_config(embedding: EmbeddingConfig) -> None:
         conn.close()
 
 
-# ---------------------------------------------------------------------------
 # DB loaders - lazy import to avoid circular deps at module level
-# ---------------------------------------------------------------------------
 
 def _get_db():
     from engine.memory_store import get_db_connection

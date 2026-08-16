@@ -11,6 +11,8 @@ import CharacterBrowseModal from './CharacterBrowseModal';
 import { joinList } from '../utils/inlineText';
 import { resolvePortraitUrl } from '../utils/portraitUrl';
 import { deployPlayerLabel, loadDeployPrefs } from '../utils/deployPrefs';
+import { buildQuickTalkOverrides } from '../utils/quickDeployCharacter';
+import { persistTalkLaunch } from '../utils/talkPrefs';
 
 const LS_MRU_WORLDS = 'et_home_mru_worlds';
 const LS_MRU_PERSONAS = 'et_home_mru_personas';
@@ -376,6 +378,23 @@ function HomeScreen({
         [sortedPersonas.length, personaWorldFilters],
     );
 
+    const openWorldDeploy = (w) => {
+        bumpMru(LS_MRU_WORLDS, w.id);
+        setDeploy({ mode: 'world', world: w });
+    };
+
+    const launchCharacterTalk = (p) => {
+        if (loading) return;
+        bumpMru(LS_MRU_PERSONAS, `${p.world_id}::${p.char_key}`);
+        const overrides = buildQuickTalkOverrides({ persona: p, catalog });
+        if (!overrides) {
+            setDeploy({ mode: 'persona', persona: p });
+            return;
+        }
+        persistTalkLaunch(overrides);
+        launchFromHome(overrides);
+    };
+
     const renderPersonaCard = (p) => {
         const portrait = catalogPersonaImageUrl(p, apiBase);
         const initials =
@@ -390,7 +409,8 @@ function HomeScreen({
                 key={`${p.world_id}::${p.char_key}`}
                 type="button"
                 className="et-home-card et-home-card--persona"
-                onClick={() => openPersonaDeploy(p)}
+                disabled={loading}
+                onClick={() => launchCharacterTalk(p)}
             >
                 <div className="et-home-card__body">
                     {portrait ? (
@@ -414,11 +434,6 @@ function HomeScreen({
         }
     }, [activePersonaWorld, personaWorldFilters]);
 
-    const openWorldDeploy = (w) => {
-        bumpMru(LS_MRU_WORLDS, w.id);
-        setDeploy({ mode: 'world', world: w });
-    };
-
     useEffect(() => {
         const wid = String(pendingWorldDeployId || '').trim().toLowerCase();
         if (!wid || !catalogHydrated) return;
@@ -428,12 +443,6 @@ function HomeScreen({
             onPendingWorldDeployHandled?.();
         }
     }, [pendingWorldDeployId, catalogHydrated, catalog?.worlds, onPendingWorldDeployHandled]);
-
-
-    const openPersonaDeploy = (p) => {
-        bumpMru(LS_MRU_PERSONAS, `${p.world_id}::${p.char_key}`);
-        setDeploy({ mode: 'persona', persona: p });
-    };
 
     const handleBrowseCharacters = () => {
         if (!sortedPersonas.length) {
@@ -445,7 +454,7 @@ function HomeScreen({
 
     const handleBrowsePick = (p) => {
         setBrowseOpen(false);
-        openPersonaDeploy(p);
+        launchCharacterTalk(p);
     };
 
     const onEditWorldInStudio = (worldId) => {
@@ -782,37 +791,38 @@ function HomeScreen({
                                             key={w.id}
                                             type="button"
                                             className={`et-home-card et-home-card--world${w.featured ? ' et-home-card--featured' : ''}`}
+                                            disabled={loading}
                                             onClick={() => openWorldDeploy(w)}
                                         >
-                                            <div className="et-home-card__body">
-                                                {cover ? (
-                                                    <div className="et-home-card__img" style={{ backgroundImage: `url(${cover})` }} />
-                                                ) : (
-                                                    <div className="et-home-card__monogram">{monogram}</div>
-                                                )}
-                                                {w.featured ? (
-                                                    <span className="et-home-card__badge">Try demo</span>
-                                                ) : null}
-                                            </div>
-                                            <div className="et-home-card__info">
-                                                <span className="et-home-card__title">{w.display_name}</span>
-                                                <span className="et-home-card__meta">
-                                                    {worldCardCharacterLabel(w.entity_count)}
-                                                </span>
-                                                {lastPlayer ? (
-                                                    <span className="et-home-card__sub">
-                                                        Last as {lastPlayer}
+                                                <div className="et-home-card__body">
+                                                    {cover ? (
+                                                        <div className="et-home-card__img" style={{ backgroundImage: `url(${cover})` }} />
+                                                    ) : (
+                                                        <div className="et-home-card__monogram">{monogram}</div>
+                                                    )}
+                                                    {w.featured ? (
+                                                        <span className="et-home-card__badge">Try demo</span>
+                                                    ) : null}
+                                                </div>
+                                                <div className="et-home-card__info">
+                                                    <span className="et-home-card__title">{w.display_name}</span>
+                                                    <span className="et-home-card__meta">
+                                                        {worldCardCharacterLabel(w.entity_count)}
                                                     </span>
-                                                ) : (
-                                                    <span className="et-home-card__sub">
-                                                        {joinList([
-                                                            `${techCount} techniques`,
-                                                            `${loreCount} lore entries`,
-                                                        ])}
-                                                    </span>
-                                                )}
-                                            </div>
-                                        </HomeCardButton>
+                                                    {lastPlayer ? (
+                                                        <span className="et-home-card__sub">
+                                                            Last as {lastPlayer}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="et-home-card__sub">
+                                                            {joinList([
+                                                                `${techCount} techniques`,
+                                                                `${loreCount} lore entries`,
+                                                            ])}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </HomeCardButton>
                                     );
                                 })
                             ) : (

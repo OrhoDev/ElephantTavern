@@ -3,7 +3,6 @@ import os
 import sys
 from pathlib import Path
 
-# Add project root to path
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from engine.analyst import execute_analyst_pipeline

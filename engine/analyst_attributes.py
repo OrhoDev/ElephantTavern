@@ -71,7 +71,10 @@ def is_allowed_analyst_attribute(key: str) -> bool:
 
 
 def is_session_scoped_attribute(key: str) -> bool:
-    """Analyst-persisted attributes are isolated per play session (not world-global)."""
+    """Play-session attributes are isolated per save, not world-global."""
+    k = str(key or "").strip()
+    if k.startswith("vitals."):
+        return True
     return is_allowed_analyst_attribute(key)
 
 

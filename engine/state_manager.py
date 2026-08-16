@@ -97,17 +97,16 @@ class StateManager:
                 print(f"[NCE] failed to load index for world '{world_name}': {exc}")
                 self.nce = None
 
-        # State Layer Bootstrap
         ensure_schema()
         from engine.studio.world_authoring import load_locations, sync_world_locations_to_db
 
         self.locations = load_locations(world_name)
         if self.locations:
             try:
-                sync_world_locations_to_db(self.locations)
+                sync_world_locations_to_db(self.locations, world_id=world_name)
             except Exception as exc:
                 print(f"[state] location sync failed for '{world_name}': {exc}")
-        if not get_entity_id_by_name(world_name):
+        if not get_entity_id_by_name(world_name, world_id=world_name):
             print(f"[state] Bootstrapping deterministic state for world '{world_name}'...")
             bootstrap_world_to_db(world_name, wr, self.characters)
 
@@ -216,7 +215,6 @@ class StateManager:
             found_char = None
         if found_char:
             ensure_character_stats(found_char, self.config.get("system_math"))
-            # Apply universe-level progression overrides
             found_char = apply_universe_to_character(self.world_name, found_char)
             ensure_state_inventory(found_char, self.items_catalog)
 
@@ -230,12 +228,10 @@ class StateManager:
         details = []
         
         for root_name in technique_list:
-            # Add the Root technique itself
             root_desc = self.techniques.get(root_name)
             if root_desc:
                 details.append(f"**{root_name}**: {root_desc}")
             
-            # Add all sub-techniques with this Root prefix
             for tech_key, tech_desc in self.techniques.items():
                 if tech_key.startswith(f"{root_name}:"):
                     details.append(f"**{tech_key}**: {tech_desc}")

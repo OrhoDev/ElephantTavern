@@ -22,6 +22,7 @@ def seed_session_roster_locations(context: Dict[str, Any]) -> int:
         bulk_set_attributes,
         ensure_memory_event_id,
         get_entity_ids_by_names,
+        world_id_from_context,
     )
 
     session_event_id = ensure_memory_event_id(context)
@@ -35,7 +36,7 @@ def seed_session_roster_locations(context: Dict[str, Any]) -> int:
     if not names:
         return 0
 
-    name_to_eid = get_entity_ids_by_names(names)
+    name_to_eid = get_entity_ids_by_names(names, world_id=world_id_from_context(context))
     if not name_to_eid:
         return 0
 
@@ -63,6 +64,7 @@ def seed_session_roster_mood_reset(context: Dict[str, Any]) -> int:
         bulk_set_attributes,
         ensure_memory_event_id,
         get_entity_ids_by_names,
+        world_id_from_context,
     )
 
     session_event_id = ensure_memory_event_id(context)
@@ -74,7 +76,7 @@ def seed_session_roster_mood_reset(context: Dict[str, Any]) -> int:
     ]
     if not names:
         return 0
-    name_to_eid = get_entity_ids_by_names(names)
+    name_to_eid = get_entity_ids_by_names(names, world_id=world_id_from_context(context))
     mood_keys = [k for k in ALLOWED_EXACT_KEYS if k.startswith("status.")]
     changes = []
     for eid in name_to_eid.values():

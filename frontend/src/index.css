@@ -3,7 +3,6 @@
 @tailwind utilities;
 
         :root {
-  /* Core HSL Palette - Liquid Glass Base */
   --hue-accent: 0;
   --sat-accent: 0%;
   --lit-accent: 100%;
@@ -16,7 +15,6 @@
   --btn-accent: #3F3F46;
   --page-gutter: 12px;
   
-  /* Solid System Tokens - Softened */
   --border: #2A2A2E;
   --border-active: #3F3F46;
   --input-bg: #0a0a0c;
@@ -108,7 +106,6 @@
   --setup-muted: var(--text-muted);
 }
 
-/* Animations */
 @keyframes slideUpFade {
   0% { opacity: 0; transform: none; }
   100% { opacity: 1; transform: none; }
@@ -283,7 +280,6 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   box-shadow: var(--ring-subtle) !important;
 }
 
-/* --- Active highlight (background + thin border) --- */
 .et-btn.active:not(.et-combobox__item),
 .et-btn[aria-selected="true"]:not(.et-combobox__item),
 .is-selected,
@@ -360,7 +356,7 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   box-shadow: none !important;
 }
 
-.et-row:hover,
+.et-row:not(.et-row--flush):hover,
 .et-home-card:hover,
 .et-home-deploy-row:hover,
 .et-home-deploy-gallery-card:hover,
@@ -373,7 +369,7 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   z-index: var(--z-sticky);
 }
 
-.et-row:active,
+.et-row:not(.et-row--flush):active,
 .et-home-card:active,
 .et-home-deploy-row:active,
 .et-home-deploy-gallery-card:active,
@@ -385,7 +381,6 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   background: var(--state-selected-bg);
 }
 
-/* --- Custom Combobox & Select System --- */
 .et-combobox {
             position: relative;
 }
@@ -689,7 +684,6 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   font-size: 0.78rem;
 }
 
-/* --- Shared copy + status surfaces --- */
 .et-hint,
 .et-caption,
 .et-studio-field__hint,
@@ -783,7 +777,6 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   color: var(--text-secondary);
 }
 
-/* --- Notification System (Toasts & Modals) --- */
 .et-notification-container {
   position: fixed;
   top: 1.5rem;
@@ -874,7 +867,6 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   height: 14px !important;
 }
 
-/* --- Modals --- */
 .et-modal-overlay {
   position: fixed;
   inset: 0;
@@ -956,7 +948,6 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   to { opacity: 1; transform: none; }
 }
 
-/* Glass Utility Refinements */
 .glass-heavy {
   background: rgba(10, 10, 12, 0.8) !important;
   backdrop-filter: blur(16px) !important;

@@ -1,6 +1,6 @@
 # Database and State Architecture
 
-Last verified against the working tree: 2026-08-15.
+Last verified against the working tree: 2026-08-16.
 
 This document explains where ElephantTavern stores truth, how a session is persisted,
 and where current replay and concurrency boundaries are incomplete.
@@ -13,12 +13,13 @@ data in desktop builds.
 
 Two modules create normal connections:
 
-- `engine/memory_store.py::_connect`
+- `engine/memory_schema.py::_connect` (re-exported from the `engine.memory_store` barrel)
 - `engine/session_store.py::_connect`
 
-Both enable WAL, `synchronous=NORMAL`, foreign keys, row objects, and
-`check_same_thread=False`. `memory_store` optionally loads `sqlite-vec`. There is no
-shared connection pool, application-level writer queue, or configured `busy_timeout`.
+Both enable WAL, `synchronous=NORMAL`, foreign keys, row objects,
+`check_same_thread=False`, `timeout=5.0`, and `PRAGMA busy_timeout=5000`.
+`memory_store` optionally loads `sqlite-vec`. There is no shared connection pool or
+application-level writer queue.
 
 SQLite is an appropriate database for this local desktop workload. WAL permits
 concurrent readers and one writer; it does not make concurrent writes safe without
@@ -59,13 +60,13 @@ There are two identities:
 replay operation should use the integer identity internally. API and save boundaries
 may use the string identity.
 
-Conversion happens at one boundary. `push_state_to_db` normalizes whatever it is given
-through `memory_store.coerce_scoped_session_id`, so callers may pass either identity.
-That helper differs from `normalize_memory_event_id` in one important way: an absent
-reference stays `None` rather than collapsing onto session 1, keeping unscoped writes
-unscoped. Callers that write scoped rows through any other path must normalize
-themselves; SQLite's dynamic typing will otherwise store the string in an
-integer-affinity column and the row becomes invisible to every scoped read.
+Conversion happens inside the write primitives: `bulk_set_attributes`, `set_attribute`,
+`log_event`, and `bulk_set_relations` all run `coerce_scoped_session_id`. Callers may
+pass either identity. That helper differs from `normalize_memory_event_id` in one
+important way: an absent reference stays `None` rather than collapsing onto session 1,
+keeping unscoped writes unscoped. A leftover TEXT `session_id` row is rejected at
+write time rather than persisted. Local play databases were wiped on 2026-08-16
+instead of migrating the 248 historical TEXT rows.
 
 ## Session document schema
 
@@ -81,14 +82,18 @@ Saving a session updates the document and normalized turn rows on one connection
 commit. The mirrored `sessions` row and FTS repair logic exist for migration
 compatibility.
 
-The session document intentionally omits the live `StateManager`. Load recreates it
-from the persisted world and overlays persisted context fields.
+The session document intentionally omits the live `StateManager`, compiled `system`,
+and `_last_*` debug blobs. `_pending_turn` is kept. Persisted turn-log drafts strip
+`narration_prompt`, `prompt_blocks`, `system_prompt`, and `_runtime`; player-visible
+diagnostics summaries remain. Load recreates `StateManager` from the persisted world
+and overlays persisted context fields.
 
 ## Deterministic and memory schema
 
-`engine/memory_store.py::ensure_schema` owns a mixed domain:
+`engine/memory_schema.py::ensure_schema` (via the `memory_store` barrel) owns a mixed
+domain:
 
-- Global entities.
+- World-scoped entities (`world_id` + display name).
 - Versioned attributes and relations.
 - Events and event FTS.
 - Embedding metadata and optional vector index.
@@ -100,19 +105,21 @@ from the persisted world and overlays persisted context fields.
 
 ### Entity identity
 
-Entities are deduplicated and uniquely indexed by case-insensitive name
-(`memory_store.py:69-113`). There is no world identity in the entity key. Characters,
-locations, or objects with the same name in separate worlds can therefore share a
-row and authored baseline accidentally.
-
-The intended invariant should be `(world_id, normalized_entity_key)` uniqueness, with
-stable authored IDs preferred over display names.
+Entities carry `world_id TEXT NOT NULL` (the filesystem slug from
+`StateManager.world_name`, including `dm_*`). Uniqueness is
+`(world_id, name COLLATE NOCASE)` via `idx_entities_world_name`. Integer `id` stays
+the FK. Lookups (`create_entity`, `get_entity_id_by_name`, `get_entity_ids_by_names`)
+require `world_id`; there is no global-name fallback. `world_id_from_context` is the
+only helper that reads the slug from a live context.
 
 ### Attributes and relations
 
 Attributes and relations are append/versioned records. Transactional supersession
 uses `BEGIN IMMEDIATE`, which is appropriate for read-current/write-next operations.
-Session-scoped resolution separates authored baseline rows from playthrough rows.
+Session-scoped resolution separates authored baseline rows (`session_id IS NULL`)
+from playthrough rows. `vitals.*` is session-scoped on both supersede and resolve
+even though the analyst still cannot extract vitals (`is_allowed_analyst_attribute`
+stays False). Two playthroughs of the same world therefore keep independent HP.
 
 Relation graph query helpers are not uniformly session-scoped. The live narrator
 avoids this leak by disabling graph retrieval and injecting an authoritative active
@@ -196,8 +203,10 @@ isolated sessions continue to restore from serialized context/runtime snapshots.
 - NCE active/muted state.
 - Turn count and event log.
 - Player/persona identity.
+- `_pending_turn` (uncommitted last turn; dropped on hydrate if the snapshot has none).
 
-Default checkpoint interval is 50 turns, reduced to 20 after repeated loads.
+Default `checkpoint_interval` is 1 (schema default and new event-sourced sessions).
+Character DM and `memory_isolated` sessions do not enable event-sourced mode.
 Materialization starts from a checkpoint and replays ESE ledger operations through
 lineage segments.
 
@@ -207,9 +216,8 @@ Replay skips the ledger at or below the checkpoint turn, so a checkpoint is only
 once every writer for that turn has committed. `api/play_runtime.py` therefore writes it
 through `write_turn_checkpoint` at the last commit point rather than at the end of the
 request: inline when the turn had no deferred work, and from the deferred analyst worker
-otherwise. The worker re-verifies the live session id and `memory_session_id` before
-checkpointing, so a session load or rewind during analysis discards the checkpoint
-rather than applying it to the wrong session.
+otherwise. The worker aborts before `execute_analyst_pipeline` when the live session has already
+changed, and still re-verifies after the run before roster merge and checkpoint.
 
 ### Replay limitation, and why checkpoints are dense
 
@@ -230,8 +238,9 @@ never fails a turn. Thinning an old band does not lose the session; those turns 
 return to checkpoint-plus-replay reconstruction, which is what every turn used to get.
 
 A `checkpoint_interval` stored in `session_memory_stats` may only make checkpoints denser,
-never sparser. Saves written before dense checkpointing hold 50 there and are upgraded on
-read instead of requiring a migration over existing `engine.db` files.
+never sparser. Local `engine.db` was wiped on 2026-08-16; new play recreates the schema
+with interval 1. Older databases, if restored, still upgrade a stored 50 to dense on
+read.
 
 Replay tests must compare the complete materialized simulation state across:
 
@@ -242,21 +251,17 @@ Replay tests must compare the complete materialized simulation state across:
 
 Checking HP alone is insufficient.
 
-### Checkpoint ordering hazard
+### Checkpoint publication (current)
 
-`api/play_runtime.py:373-389` currently:
+Replay skips the ledger at or below the checkpoint turn, so a checkpoint is only
+correct once every writer for that turn has committed. `write_turn_checkpoint` runs
+inline when the turn had no deferred work, and from the deferred analyst worker
+otherwise. The worker returns before `execute_analyst_pipeline` if the live session
+already changed, and still re-checks before roster merge and checkpoint. `_pending_turn`
+is part of `CHECKPOINT_STATE_KEYS`.
 
-1. Appends the turn.
-2. Autosaves.
-3. Calls `maybe_write_checkpoint`.
-4. Starts deferred analyst work.
-
-Replay fetches operations after the checkpoint turn. A late analyst ledger on the
-same checkpoint turn can fall outside both the checkpoint contents and replay range.
-
-The durable watermark should be an ordered event/commit sequence, not only a turn
-number. A checkpoint may publish only after all state writers included in its
-watermark have committed.
+The durable watermark is still a turn number rather than an ordered commit sequence;
+that is an accepted remaining limitation, not the 2026-08-15 D1 failure mode.
 
 ## Rewind and branching
 
@@ -271,9 +276,9 @@ events and active state physically. Branch invariants:
 - Ancestor events are visible only through the fork.
 - Child events are isolated after the fork.
 - Character DM branches copy their sandbox.
-- Rewind and deletion must clean canonical and derived rows together. Currently
-  rewind removes event FTS and embedding metadata but can leave `event_vec` rows;
-  this is a known cleanup gap.
+- Rewind and deletion must clean canonical and derived rows together. Event FTS,
+  embedding metadata, and `event_vec` rows are deleted with the event (try/except if
+  `vec0` is absent).
 
 The runtime snapshot helper used by timeline operations should restore the selected
 active draft, not always draft zero.
@@ -320,10 +325,9 @@ repeat — a client retry after a dropped stream would advance the turn counter 
 re-apply mechanics — so `/api/turn` returns the stored payload instead of running again.
 The frontend reuses one id across a stream attempt and its non-streaming retry.
 
-Still outstanding: the replay LRU has no lock, and deferred work executes persistent
-analyst operations before checking whether its snapshot remains current, so a stale
-worker can still write the database even when its roster merge and checkpoint are
-rejected.
+Still outstanding: the product is one live process session. The replay LRU uses a
+`threading.RLock`. Deferred analyst work checks `_still_same_session` before
+`execute_analyst_pipeline` and again before roster merge/checkpoint.
 
 Minimum safe local architecture:
 

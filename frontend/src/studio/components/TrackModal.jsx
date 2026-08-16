@@ -97,7 +97,7 @@ export default function TrackModal({ apiBase, existing, onClose, onCreated }) {
                     <h3 className="et-modal-title">{isEdit ? 'Edit track' : 'New track'}</h3>
                     {error && <div className="et-studio-banner et-studio-banner--err">{error}</div>}
                     <label className="et-modal-field">
-                        <span className="et-studio-field__l">Name *</span>
+                        <span className="et-studio-field__l">Name</span>
                         <input
                             type="text"
                             className="et-studio-input"
@@ -108,7 +108,7 @@ export default function TrackModal({ apiBase, existing, onClose, onCreated }) {
                     </label>
                     {!isEdit && (
                         <div className="et-modal-field">
-                            <span className="et-studio-field__l">Audio file *</span>
+                            <span className="et-studio-field__l">Audio</span>
                             <StudioFileButton
                                 accept=".mp3,.ogg,.wav,.flac,audio/*"
                                 label="Upload audio"

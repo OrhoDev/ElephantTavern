@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import localforage from 'localforage';
 
-// Configure stores
 const cardsStore = localforage.createInstance({
     name: 'ElephantTavern_Simple',
     storeName: 'cards'
@@ -24,24 +23,20 @@ export function useSimpleChatState() {
     const [settings, setSettings] = useState({ apiKeys: {} });
     const [loading, setLoading] = useState(true);
 
-    // Initialization: Load everything from localforage
     useEffect(() => {
         let isMounted = true;
         async function loadInitialData() {
             try {
-                // Load Cards
                 const loadedCards = [];
                 await cardsStore.iterate((value, key) => {
                     loadedCards.push({ id: key, ...value });
                 });
 
-                // Load Sessions
                 const loadedSessions = [];
                 await sessionsStore.iterate((value, key) => {
                     loadedSessions.push({ id: key, ...value });
                 });
 
-                // Load Settings
                 const loadedSettings = await settingsStore.getItem('appSettings') || { apiKeys: {} };
 
                 if (isMounted) {
@@ -127,8 +122,6 @@ export function useSimpleChatState() {
 
         await sessionsStore.setItem(activeSession.session_id, updatedSession);
         setActiveSession(updatedSession);
-        
-        // update sessions array
         setSessions(prev => prev.map(s => s.session_id === updatedSession.session_id ? updatedSession : s));
     }, [activeSession]);
 

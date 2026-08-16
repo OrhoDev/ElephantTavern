@@ -27,8 +27,7 @@ def log_result(step, result):
 
 def run_hard_test():
     reset_db()
-    
-    # 1. Setup
+
     ctx = {
         "memory_session_id": "hard_gauntlet_01", 
         "characters": [{"name": "Cyrus"}, {"name": "Lyra"}], 
@@ -39,8 +38,7 @@ def run_hard_test():
     create_entity("Cyrus", "character")
     create_entity("Lyra", "character")
     create_entity("The Whispering Gallery", "location")
-    
-    # Initial state
+
     cid = get_entity_id_by_name("Cyrus")
     lid = get_entity_id_by_name("Lyra")
     set_attribute(cid, "inventory.silver_dagger", True, "bool", source="system")
@@ -52,13 +50,11 @@ def run_hard_test():
     print("Initial Setup Complete.")
     time.sleep(2) # Avoid rate limits
 
-    # STEP 1: Betrayal and Theft
     # Lyra should gain the dagger, Cyrus should lose it, and a negative relation should form.
     msg1 = "Lyra lunges forward, her fingers brushing against Cyrus's belt. With a deft movement, she snatches the silver dagger from his sheath and retreats into the shadows, a mocking smile on her face."
     res1 = execute_analyst_pipeline(msg1, ctx, ask_fn)
     log_result("Theft and Betrayal", res1)
-    
-    # Check DB
+
     time.sleep(2)
     cyrus_attrs = get_active_attributes(cid)
     lyra_attrs = get_active_attributes(lid)
@@ -68,22 +64,19 @@ def run_hard_test():
     print("DB Check - Lyra Inventory:", lyra_attrs.get("inventory.silver_dagger"))
     print("DB Check - Relations:", relations)
 
-    # STEP 2: The Impossible Action (Contradiction)
     # Cyrus tries to use the dagger he just lost.
     ctx["turn_count"] = 2
     msg2 = "Cyrus growls, drawing his silver dagger and pointing it at Lyra. 'Give it back, or I'll gut you!'"
     res2 = execute_analyst_pipeline(msg2, ctx, ask_fn)
     log_result("Contradiction Check (Using lost item)", res2)
 
-    # STEP 3: Injury and Environmental Change
     # Cyrus is injured, Lyra locks a door in the gallery.
     time.sleep(2)
     ctx["turn_count"] = 3
     msg3 = "A hidden trap triggers! A volley of darts catches Cyrus in the shoulder, dealing 30 damage. Lyra slams the heavy iron gate at the end of the gallery, locking it tight to prevent him from following."
     res3 = execute_analyst_pipeline(msg3, ctx, ask_fn)
     log_result("Injury and Environment", res3)
-    
-    # Final DB Audit
+
     time.sleep(2)
     cyrus_final = get_active_attributes(cid)
     gallery_id = get_entity_id_by_name("The Whispering Gallery")

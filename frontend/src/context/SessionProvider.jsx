@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, useState } from 'react';
-import { CASUAL_SYSTEMS, loadPlayProfile } from '../utils/playProfile';
+import { ADAPTIVE_SYSTEMS, loadPlayProfile } from '../utils/playProfile';
 
 const SessionContext = createContext(null);
 
@@ -26,7 +26,7 @@ export function SessionProvider({ children }) {
     });
     const [useInventory, setUseInventory] = useState(true);
     const [playProfile, setPlayProfile] = useState(() => loadPlayProfile());
-    const [sessionSystems, setSessionSystems] = useState(() => ({ ...CASUAL_SYSTEMS }));
+    const [sessionSystems, setSessionSystems] = useState(() => ({ ...ADAPTIVE_SYSTEMS }));
     const [initError, setInitError] = useState('');
 
     const value = useMemo(() => ({

@@ -503,7 +503,7 @@ export default function TechniqueModal({
                     ) : null}
 
                     <label className="et-modal-field">
-                        <span className="et-studio-field__l">Name:</span>
+                        <span className="et-studio-field__l">Name</span>
                         <input
                             type="text"
                             className="et-studio-input"
@@ -516,7 +516,7 @@ export default function TechniqueModal({
 
                     <div className="et-mech-flat">
                         <div className="et-mech-flat__row">
-                            <span className="et-mech-flat__label">Costs:</span>
+                            <span className="et-mech-flat__label">Cost</span>
                             <input
                                 type="number"
                                 min={0}
@@ -537,7 +537,7 @@ export default function TechniqueModal({
                             <span className="et-mech-flat__unit">turn cooldown</span>
                         </div>
                         <div className="et-mech-flat__row">
-                            <span className="et-mech-flat__label">Needs:</span>
+                            <span className="et-mech-flat__label">Needs</span>
                             <StudioSuggestInput
                                 value={mech.requiresTechnique}
                                 onChange={(v) => patchMech({ requiresTechnique: v })}
@@ -549,7 +549,7 @@ export default function TechniqueModal({
                             />
                         </div>
                         <div className="et-mech-flat__row">
-                            <span className="et-mech-flat__label">Applies:</span>
+                            <span className="et-mech-flat__label">Applies</span>
                             <StudioSuggestInput
                                 value={mech.appliesStatus}
                                 onChange={(v) => patchMech({ appliesStatus: v })}
@@ -561,7 +561,7 @@ export default function TechniqueModal({
                     </div>
 
                     <label className="et-modal-field">
-                        <span className="et-studio-field__l">Tags:</span>
+                        <span className="et-studio-field__l">Tags</span>
                         <StudioTagsField
                             value={tags}
                             onChange={setTags}
@@ -572,7 +572,7 @@ export default function TechniqueModal({
 
                     <div className="et-modal-field">
                         <div className="et-studio-desc-head">
-                            <span className="et-studio-field__l">Description:</span>
+                            <span className="et-studio-field__l">Description</span>
                             <label className="et-studio-check-inline">
                                 <input
                                     type="checkbox"
@@ -591,7 +591,7 @@ export default function TechniqueModal({
                                     className="et-studio-textarea"
                                     rows={5}
                                     value={seed}
-                                    placeholder="Paste ability lore or notes — Generate fills the description"
+                                    placeholder="Notes"
                                     onChange={(e) => setSeed(e.target.value)}
                                     autoFocus
                                 />
@@ -621,7 +621,6 @@ export default function TechniqueModal({
                                 className="et-studio-textarea"
                                 rows={5}
                                 value={description}
-                                placeholder="What it does in play"
                                 onChange={(e) => setDescription(e.target.value)}
                             />
                         )}

@@ -37,7 +37,7 @@ from api.state import (
     remember_completed_request,
     sync_ui_prefs_into_context,
 )
-from engine.context import get_active_character, save_session
+from engine.narration_panels import validate_patched_panels
 
 router = APIRouter(tags=["play"])
 
@@ -124,7 +124,7 @@ def patch_character_state(body: CharacterPatchBody):
                 except (TypeError, ValueError):
                     continue
         from engine.combat_state import sync_incapacitation_from_hp
-        from engine.memory_store import push_state_to_db
+        from engine.memory_store import push_state_to_db, world_id_from_context
 
         sync_incapacitation_from_hp(target)
         try:
@@ -132,6 +132,7 @@ def patch_character_state(body: CharacterPatchBody):
                 target,
                 session_id=ctx.get("memory_session_id"),
                 turn_number=ctx.get("turn_count"),
+                world_id=world_id_from_context(ctx),
             )
         except Exception as ex:
             print(f"[API] patch_character push_state_to_db: {ex}")
@@ -460,6 +461,14 @@ def patch_latest_turn(body: TurnPatchLatestRequest):
     if body.panels is not None:
         if not isinstance(body.panels, list) or len(body.panels) == 0:
             raise HTTPException(status_code=400, detail="panels must be a non-empty list")
+        roster = []
+        ctx = GAME_SESSION.get("context")
+        if isinstance(ctx, dict) and isinstance(ctx.get("characters"), list):
+            roster = ctx.get("characters") or []
+        validated, err = validate_patched_panels(body.panels, active_roster=roster)
+        if err or validated is None:
+            raise HTTPException(status_code=400, detail=err or "invalid panels")
+        body.panels = validated
 
     if body.user_input is not None:
         target_entry["user_input"] = str(body.user_input).strip()

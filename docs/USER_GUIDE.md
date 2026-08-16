@@ -25,32 +25,32 @@
 
 1. **Install and run** (see `README.md`). The backend starts on `http://localhost:8000`; the frontend on `http://localhost:5173`.
 2. Open the browser to the frontend URL.
-3. **Casual (default):** On Home, **paste a SillyTavern PNG/JSON card** or describe a character — one click to chat. Memory, NCE lore, and state tracking run in the background; you do not configure them.
-4. **Try demo:** Fresh installs show **Ashfall Crossing** with a **Try demo** badge. Click the world card (or **Play**) to launch instantly as **Jordan Reed** — no Studio persona required first.
-5. **World play:** Pick any world from the shelf. **Play** launches Casual mode in one click (last persona, sole library persona, or demo default). **Customize** opens the deploy panel — choose **Your persona** or **World character** to play as a cast NPC (they are removed from the NPC list). **Continue** resumes a saved session for that world.
+3. **Talk:** click a character card. If a persona or saved player name exists, chat starts immediately. If the name gate cannot be satisfied, Deploy opens so you can set a name.
+4. **Play:** click a world card to open Deploy. Pick a persona or a world character, NPCs, place, optional scenario, then Play.
+5. **Try demo:** Fresh installs show **Ashfall Crossing**. Click the world card to open Deploy.
 6. Type your action in the input box and press **Enter**.
 
-Casual is the flagship experience: streamed narration, parallel referee/intent when needed, and analyst state updates after each turn (HP, inventory, relationships sync within seconds — no extra message required). **Simulation** in the Deployment panel is for authors who want the full systems grid and optional semantic referenced entities.
+Full-engine play is one adaptive session: memory, lore, inventory, and techniques stay available and only incur work when the turn needs them. World Deploy shows **Systems** on the last step. Character Deploy keeps testing overrides under **Advanced**. Character Talk never auto-picks a starting scenario; world Play only sends one if you pick it in Deploy.
 
-**Deployment shortcuts (Casual):** World cards use **Quick Play** by default. The Customize wizard skips the mechanics step (systems are on). **Play now** on step 1 and **Talk now** in Character DM skip straight to chat. If you have no library persona yet, you can create one inline on the deploy screen.
+**Mobile Mode** (the former Simple Mode) is a separate reduced serverless path for phones or when the backend is down. It is not Studio-grade card import or full-engine play.
 
 ---
 
 ## 2. Modes of Play
 
-### Casual (default — flagship)
-Fast, low-friction play with full depth: episodic memory recall, NCE lore (including intent prefetch), lexical referenced-entity blurbs, inventory/techniques, and background analyst. Semantic Lane R stays off on the hot path for speed. A one-line status strip above the input shows recalls and lore loads; vitals update after the analyst finishes.
-
-### Simulation (author lab)
-Same engine, but Deployment exposes every systems toggle plus optional **semantic referenced entities** (warm the cache first — cold cache can add many seconds to prompt build). Use token economy presets in the Sampling wing when tuning cost.
+### Adaptive (default)
+One full-engine profile. Referee, NPC intent, occupancy, and referenced-entity blurbs skip when they are not relevant. Semantic Lane R stays off unless you enable it under world Deploy → Systems, or character Deploy → Advanced.
 
 ### World Play
-Full-featured world sessions: combat math, technique gating, hard rules enforcement, the Analyst writing to the shared knowledge graph, NPC intent planning, and session memory.
+Shared-world sessions: combat math, technique gating, hard rules, the Analyst writing to the world graph, occupancy arrivals, and session memory.
 
-### Character DM Mode
-One-on-one conversation with a single character in an isolated sandbox. Mechanics are off; lore accumulates per-chat. Select a character card from the Studio and open it in DM mode.
+### Character DM
+One-on-one conversation with a single character in an isolated sandbox. Inventory, techniques, and rules stay on. Occupancy and shared Lane R stay off so the sandbox cannot leak world catalog blurbs. Select a character card to **Talk**, or finish Deploy if you still need a player name.
 
 Key difference: analyst extractions stay inside the sandbox — they do not touch the shared world database.
+
+### Mobile Mode
+Browser-only, reduced engine. Separate from full-engine Talk/Play.
 
 ### Standalone Mode
 No world loaded. Scene, characters, and rules are provided entirely by the session init. Used for testing or custom one-offs.
@@ -73,7 +73,7 @@ No world loaded. Scene, characters, and rules are provided entirely by the sessi
 
 **Streaming:** Open the right **Sampling** drawer and enable **Stream narration as it generates** to see prose during the narrator call (**default: on**). If streaming fails for your provider, the turn still completes normally.
 
-**Response time:** Before narration, only **referee** (when rules exist) and **intent** (when NPCs are in scene) may run — **in parallel** when both apply. The **analyst** (state extraction) runs in the **background** after narration is shown. Open the **Diagnostics** wing (lightbulb) and check `stage_timing_ms` — **prompt build** breaks down RAG/NCE vs referenced-entities vs memory. If **prompt assembly** is slow, check whether **semantic referenced entities** is on (Deployment panel); it can trigger hundreds of embedding API calls on cold cache.
+**Response time:** Before narration, only **referee** (when rules exist) and **intent** (when NPCs are in scene) may run — **in parallel** when both apply. The **analyst** (state extraction) runs in the **background** after narration is shown. Open the **Diagnostics** wing (lightbulb) and check `stage_timing_ms` — **prompt build** breaks down RAG/NCE vs referenced-entities vs memory. If **prompt assembly** is slow, check whether **semantic referenced entities** is on (world Deploy → Systems, or character Deploy → Advanced); it can trigger hundreds of embedding API calls on cold cache.
 
 ---
 
@@ -241,13 +241,12 @@ Add items with `/give "<Character>" "<Item>"` or by authoring the character's st
 
 ## 7. Character DM Mode
 
-1. Go to the **Studio → Characters** and open a character card.
-2. Click **Open DM Chat**.
-3. A private sandbox world is created (named `dm_<id>`). The character's lore fields are copied; techniques and stats are stripped.
-4. Play as normal. Milestones and relations the analyst extracts are written to the sandbox's `world.json` and become lore for future turns.
-5. The sandbox is deleted when you delete the save.
+1. On Home, click a character card (**Talk**) or finish Deploy if you still need a player name.
+2. A private sandbox world is created (named `dm_<id>`). The character card, kit, and lorebook are copied; occupancy and shared Lane R stay off.
+3. Play as normal. Milestones and relations the analyst extracts are written to the sandbox's `world.json` and become lore for future turns.
+4. The sandbox is deleted when you delete the save.
 
-**Important:** DM mode is prose-first. Combat mechanics and hard rules are disabled. The narrator follows the character's voice and psychology rather than world rules.
+Character DM is a sandbox, not a lighter quality mode. Inventory, techniques, and rules stay available. The narrator still follows the character's voice; world occupancy cannot walk in.
 
 ---
 

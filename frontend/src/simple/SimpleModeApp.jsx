@@ -8,7 +8,7 @@ import SimpleMiniStudio from './components/SimpleMiniStudio';
 import './simple-mode.css';
 
 /**
- * SimpleModeApp — Root container for the serverless Simple Mode experience.
+ * SimpleModeApp — Root container for the serverless Mobile Mode experience.
  *
  * Owns the NCE-Lite engine instance so lore state persists across tab switches.
  * Uses a bottom navigation bar with inline SVG icons (no emojis).
@@ -40,7 +40,7 @@ export default function SimpleModeApp({ onExitSimpleMode }) {
         return (
             <div className="sm-loading">
                 <div className="sm-loading__spinner" />
-                <div className="sm-loading__text">Loading Simple Mode...</div>
+                <div className="sm-loading__text">Loading Mobile Mode...</div>
             </div>
         );
     }
@@ -120,7 +120,7 @@ export default function SimpleModeApp({ onExitSimpleMode }) {
             </div>
 
             {/* Bottom Navigation Bar */}
-            <nav className="sm-nav" aria-label="Simple Mode navigation">
+            <nav className="sm-nav" aria-label="Mobile Mode navigation">
                 <button 
                     onClick={() => setActiveTab('play')}
                     className={`sm-nav__btn ${activeTab === 'play' ? 'sm-nav__btn--active' : ''}`}

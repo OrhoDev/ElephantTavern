@@ -1,4 +1,3 @@
-  /* ══ Global top navigation (Home / Chat / Forge / Studio / Settings) ══ */
 
   .et-global-nav {
       position: fixed;
@@ -189,7 +188,7 @@
       transform: translateX(-50%);
       border-left: 7px solid transparent;
       border-right: 7px solid transparent;
-      border-bottom: 7px solid rgba(255, 255, 255, 0.12) /* TODO: token */;
+      border-bottom: 7px solid rgba(255, 255, 255, 0.12);
   }
 
   .et-forge-menu__list {
@@ -268,9 +267,9 @@
       font-size: 0.75rem;
       padding: 0.35rem 0.6rem;
       border-radius: var(--radius);
-      background: rgba(0, 0, 0, 0.45) /* TODO: token */;
-      border: 1px solid var(--border) /* TODO: token */;
-      color: rgba(255, 255, 255, 0.65) /* TODO: token */;
+      background: rgba(0, 0, 0, 0.45);
+      border: 1px solid var(--border);
+      color: rgba(255, 255, 255, 0.65);
       text-transform: lowercase;
   }
 
