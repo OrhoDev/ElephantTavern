@@ -25,7 +25,7 @@ import GhostButton from '../ui/GhostButton';
 import CustomSelect from '../ui/CustomSelect';
 import InteractiveItem from '../ui/InteractiveItem';
 import { Icons } from '../ui/Icons';
-import { SPRING_SNAPPY } from '../../springs';
+import { SPRING_SHEET, SPRING_SNAPPY } from '../../springs';
 import { shouldShowCombatVitals } from '../../utils/combatVitals';
 import { resolveSpeakerKey } from '../../utils/dialogueDisplay';
 import { characterMatchesUserToken, isPlayerCharacter } from '../../utils/userDisplayName';
@@ -33,7 +33,7 @@ import { isCharacterDmSession } from '../../utils/streamNarration';
 import { loadStreamNarrationPref, saveStreamNarrationPref } from '../../utils/playStreaming';
 import { loadChronoClockFormat, persistChronoClockFormat, PROSE_SIZES } from '../../utils/playPreferences';
 import { persistDirectStatPref } from './AdvancedPanel';
-import { isPlayNarrow, PLAY_NARROW_MQ } from '../../utils/playNarrow';
+import { useNarrowLayout } from '../../hooks/useNarrowLayout';
 
 import { API_BASE } from '../../utils/apiBase';
 
@@ -298,15 +298,7 @@ function PlayChatChrome({
     const bgFileRef = useRef(null);
     const trackSelectOptions = useMemo(() => playTrackSelectOptions(tracks), [tracks]);
     const [chronoClockFormat, setChronoClockFormat] = useState(() => loadChronoClockFormat());
-    const [narrowPlay, setNarrowPlay] = useState(() => isPlayNarrow());
-
-    useEffect(() => {
-        const mq = window.matchMedia(PLAY_NARROW_MQ);
-        const onChange = () => setNarrowPlay(mq.matches);
-        onChange();
-        mq.addEventListener('change', onChange);
-        return () => mq.removeEventListener('change', onChange);
-    }, []);
+    const narrowPlay = useNarrowLayout();
 
     const closePlayDrawers = useCallback(() => {
         setLeftWingOpen(false);
@@ -349,19 +341,24 @@ function PlayChatChrome({
         return () => window.removeEventListener('resize', onResize);
     }, [leftWingOpen, rightWingOpen, setLeftWingOpen, setRightWingOpen]);
 
-    const leftClosedX = narrowPlay ? '-100vw' : `-${DRAWER_WIDTH}px`;
-    const rightClosedX = narrowPlay ? '100vw' : `${DRAWER_WIDTH}px`;
+    // Phone drawers are bottom sheets, so they slide on Y; desktop wings slide on X.
+    // `.play-workspace` clips, so a phone sheet can slide alone — no opacity fade,
+    // which keeps the moving layer cheap and reads as a real sheet.
+    const drawerOpenT = narrowPlay ? 'translateY(0px)' : 'translateX(0px)';
+    const leftClosedT = narrowPlay ? 'translateY(100%)' : `translateX(-${DRAWER_WIDTH}px)`;
+    const rightClosedT = narrowPlay ? 'translateY(100%)' : `translateX(${DRAWER_WIDTH}px)`;
+    const drawerConfig = narrowPlay ? SPRING_SHEET : SPRING_SNAPPY;
 
     const leftDrawerSpring = useSpring({
-        transform: leftWingOpen ? 'translateX(0px)' : `translateX(${leftClosedX})`,
-        opacity: leftWingOpen ? 1 : 0,
-        config: SPRING_SNAPPY,
+        transform: leftWingOpen ? drawerOpenT : leftClosedT,
+        opacity: narrowPlay || leftWingOpen ? 1 : 0,
+        config: drawerConfig,
     });
 
     const rightDrawerSpring = useSpring({
-        transform: rightWingOpen ? 'translateX(0px)' : `translateX(${rightClosedX})`,
-        opacity: rightWingOpen ? 1 : 0,
-        config: SPRING_SNAPPY,
+        transform: rightWingOpen ? drawerOpenT : rightClosedT,
+        opacity: narrowPlay || rightWingOpen ? 1 : 0,
+        config: drawerConfig,
     });
 
     const uiCfg = worldConfig?.ui_config || {};

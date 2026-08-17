@@ -1,6 +1,6 @@
-import { createContext, useContext, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { loadDirectStatPref } from '../components/play/AdvancedPanel';
-import { isPlayNarrow } from '../utils/playNarrow';
+import { isPlayNarrow, PLAY_NARROW_MQ } from '../utils/playNarrow';
 import {
     loadCustomFont,
     loadFontMode,
@@ -37,6 +37,22 @@ export function PlayPreferencesProvider({ children }) {
     const [proseSize, setProseSize] = useState(() => loadProseSize());
     const [viewMode, setViewMode] = useState('reader');
     const [playBackgroundDataUrl, setPlayBackgroundDataUrl] = useState(() => loadPlayBackground());
+
+    useEffect(() => {
+        const mq = window.matchMedia(PLAY_NARROW_MQ);
+        const sync = () => {
+            if (!isPlayNarrow()) return;
+            setLeftWingOpen(false);
+            setRightWingOpen(false);
+        };
+        sync();
+        mq.addEventListener('change', sync);
+        window.addEventListener('resize', sync);
+        return () => {
+            mq.removeEventListener('change', sync);
+            window.removeEventListener('resize', sync);
+        };
+    }, []);
 
     const value = useMemo(() => ({
         isDemoMode, setIsDemoMode,

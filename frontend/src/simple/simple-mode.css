@@ -24,7 +24,10 @@
     --sm-radius:      0.75rem;
     --sm-radius-sm:   0.5rem;
     --sm-font:        'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    --sm-safe-bottom: env(safe-area-inset-bottom, 0px);
+    /* Browser tabs usually report 0 for these even under viewport-fit=cover, so each
+       inset keeps a minimum that holds the bars off the status bar / gesture pill. */
+    --sm-safe-top:    max(env(safe-area-inset-top, 0px), 8px);
+    --sm-safe-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
 }
 
 .sm-shell {
@@ -37,6 +40,7 @@
     color: var(--sm-text);
     font-family: var(--sm-font);
     overflow: hidden;
+    padding-top: var(--sm-safe-top);
     padding-bottom: var(--kb-inset, 0px);
 }
 

@@ -57,6 +57,11 @@ def test_referee_still_parses_real_verdicts():
     )
 
 
+def test_garbage_referee_prose_is_unverified():
+    assert parse_referee_verdict("Looks fine to me")[0] == UNVERIFIED_VERDICT
+    assert parse_referee_verdict("The action succeeds.")[0] == UNVERIFIED_VERDICT
+
+
 def test_unverified_referee_blocks_only_when_hard_rules_are_active():
     from engine.pipeline import TurnPipeline
 
@@ -429,6 +434,150 @@ def test_deferred_analyst_aborts_before_pipeline_if_session_already_swapped(monk
     GAME_SESSION.update(saved)
 
 
+def test_deferred_analyst_does_not_commit_after_rewind_in_place(monkeypatch):
+    import api.play_runtime as pr
+    from api.state import GAME_SESSION
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    live_ctx = {
+        "turn_count": 10,
+        "memory_session_id": "sess-cp",
+        "characters": [{"name": "A", "state": {"stats": {"hp": 100}}}],
+    }
+    GAME_SESSION["context"] = live_ctx
+    GAME_SESSION["session_id"] = "save-1"
+    GAME_SESSION["turn_log"] = []
+    GAME_SESSION["analyst_generation"] = 0
+
+    merged = []
+    checkpointed = []
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: checkpointed.append(ctx))
+    monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-1")
+    monkeypatch.setattr(
+        pr,
+        "merge_character_roster_from_snapshot",
+        lambda *a, **k: merged.append(True) or True,
+    )
+    monkeypatch.setattr(
+        "engine.analyst.execute_analyst_pipeline",
+        lambda *a, **k: {"extractions": [], "ese_ledger": {"applied_ops": []}},
+    )
+    monkeypatch.setattr(
+        "engine.ese_apply.apply_ghost_commands_after_analyst",
+        lambda commands, ctx, vitals: ([], vitals),
+    )
+
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    snap = dict(live_ctx)
+    snap["characters"] = [{"name": "A", "state": {"stats": {"hp": 10}}}]
+    pr.launch_deferred_analyst(
+        deferred_payload={"message": "x", "memory_session_id": "sess-cp"},
+        context_snapshot=snap,
+        turn_no=10,
+    )
+
+    live_ctx["turn_count"] = 3
+    threads[0]()
+
+    assert merged == []
+    assert checkpointed == []
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+
+
+def test_deferred_analyst_does_not_commit_after_regen_nonce_changes(monkeypatch):
+    import api.play_runtime as pr
+    from api.state import GAME_SESSION, bump_analyst_generation
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    live_ctx = {
+        "turn_count": 5,
+        "memory_session_id": "sess-cp",
+        "characters": [],
+        "_regen_nonce": "old-1",
+    }
+    GAME_SESSION["context"] = live_ctx
+    GAME_SESSION["session_id"] = "save-1"
+    GAME_SESSION["turn_log"] = [{"turn": 5, "active_draft_index": 0}]
+    GAME_SESSION["analyst_generation"] = 0
+
+    checkpointed = []
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: checkpointed.append(ctx))
+    monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-1")
+    monkeypatch.setattr(
+        "engine.analyst.execute_analyst_pipeline",
+        lambda *a, **k: {"extractions": []},
+    )
+    monkeypatch.setattr(
+        "engine.ese_apply.apply_ghost_commands_after_analyst",
+        lambda commands, ctx, vitals: ([], vitals),
+    )
+
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    pr.launch_deferred_analyst(
+        deferred_payload={
+            "message": "x",
+            "memory_session_id": "sess-cp",
+            "active_draft_index": 0,
+        },
+        context_snapshot=dict(live_ctx),
+        turn_no=5,
+    )
+    bump_analyst_generation()
+    live_ctx["_regen_nonce"] = "new-2"
+    GAME_SESSION["turn_log"][-1]["active_draft_index"] = 1
+    threads[0]()
+
+    assert checkpointed == []
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+
+
+def test_deferred_analyst_skips_when_a_later_turn_already_landed(monkeypatch):
+    import api.play_runtime as pr
+    from api.state import GAME_SESSION
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    live_ctx = {"turn_count": 5, "memory_session_id": "sess-cp", "characters": []}
+    GAME_SESSION["context"] = live_ctx
+    GAME_SESSION["session_id"] = "save-1"
+    GAME_SESSION["turn_log"] = []
+    GAME_SESSION["analyst_generation"] = 0
+
+    checkpointed = []
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: checkpointed.append(ctx))
+    monkeypatch.setattr(
+        "engine.analyst.execute_analyst_pipeline",
+        lambda *a, **k: {"extractions": []},
+    )
+    monkeypatch.setattr(
+        "engine.ese_apply.apply_ghost_commands_after_analyst",
+        lambda commands, ctx, vitals: ([], vitals),
+    )
+
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    pr.launch_deferred_analyst(
+        deferred_payload={"message": "x", "memory_session_id": "sess-cp"},
+        context_snapshot=dict(live_ctx),
+        turn_no=5,
+    )
+    live_ctx["turn_count"] = 6
+    threads[0]()
+
+    assert checkpointed == []
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+
+
 class _CapturingThread:
     """Replaces threading.Thread so the worker runs synchronously and deterministically."""
 
@@ -465,6 +614,57 @@ def test_guard_is_released_when_a_mutation_raises():
 
     with session_mutation("the next turn"):
         pass
+
+
+def test_timeline_lock_returns_409_while_a_turn_is_in_flight():
+    from fastapi import HTTPException
+
+    from api.routers.session import _http_session_lock
+    from api.state import session_mutation
+
+    @_http_session_lock("session rewind")
+    def rewind():
+        return "ok"
+
+    with session_mutation("a turn"):
+        with pytest.raises(HTTPException) as ei:
+            rewind()
+        assert ei.value.status_code == 409
+        assert "a turn" in str(ei.value.detail)
+
+
+def test_timeline_lock_bumps_analyst_generation_on_success():
+    from api.routers.session import _http_session_lock
+    from api.state import GAME_SESSION, current_analyst_generation
+
+    saved_gen = GAME_SESSION.get("analyst_generation")
+    GAME_SESSION["analyst_generation"] = 3
+    GAME_SESSION["context"] = {"turn_count": 2}
+
+    @_http_session_lock("session rewind")
+    def rewind():
+        return "ok"
+
+    assert rewind() == "ok"
+    assert current_analyst_generation() == 4
+    assert GAME_SESSION["context"]["_analyst_generation"] == 4
+
+    if saved_gen is None:
+        GAME_SESSION.pop("analyst_generation", None)
+    else:
+        GAME_SESSION["analyst_generation"] = saved_gen
+
+
+def test_branch_reload_does_not_take_a_nested_session_lock():
+    from fastapi import HTTPException
+
+    from api.routers.session import LoadRequest, _load_game_unlocked
+    from api.state import session_mutation
+
+    with session_mutation("session branch"):
+        with pytest.raises(HTTPException) as ei:
+            _load_game_unlocked(LoadRequest(session_id="missing-session"))
+        assert ei.value.status_code == 404
 
 
 def test_completed_turn_is_recalled_instead_of_reapplied():

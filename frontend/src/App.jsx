@@ -43,6 +43,9 @@ import { useNotifications } from './context/NotificationContext';
 import PlayInputZone from './components/play/PlayInputZone';
 import JumpToBottomFab from './components/play/JumpToBottomFab';
 import { API_BASE } from './utils/apiBase';
+import { isHostBrowser } from './utils/pairToken';
+import { useNarrowLayout } from './hooks/useNarrowLayout';
+import { isPlayNarrow } from './utils/playNarrow';
 import { useVisualViewportInsets } from './hooks/useVisualViewportInsets';
 import { buildQuickDeployOverrides, persistQuickDeployPrefs } from './utils/quickDeployWorld';
 import { PROFILE_ADAPTIVE, savePlayProfile } from './utils/playProfile';
@@ -55,6 +58,7 @@ const LS_ET_WORLD_SELECTED = 'ET_WORLD_SELECTED';
 
 function AppContent() {
     useVisualViewportInsets();
+    const narrowLayout = useNarrowLayout();
     const { notify, confirm: modalConfirm, prompt: modalPrompt } = useNotifications();
     const {
         roster, setRoster,
@@ -72,7 +76,7 @@ function AppContent() {
         playMode,
         tokenEconomyPreset, setTokenEconomyPreset,
         useInventory, setUseInventory,
-        playProfile, setPlayProfile,
+        setPlayProfile,
         sessionSystems, setSessionSystems,
         initError, setInitError,
     } = useSession();
@@ -106,6 +110,7 @@ function AppContent() {
         eventLog,
         lastDiagnostics,
         playTurnStatusLines,
+        playTurnStatusChips,
         chronoState, setChronoState,
         sessionPrefs, setSessionPrefs,
         globalInventory: _globalInventory,
@@ -122,7 +127,6 @@ function AppContent() {
         loadSession: _hookLoadSession,
         performInit: _hookPerformInit,
         parkPlaySession: _hookParkPlaySession,
-        newSimulation: _hookNewSimulation,
         regenerateLatestTurn,
         patchLatestTurn,
         patchTurnAt,
@@ -463,6 +467,9 @@ function AppContent() {
 
     useEffect(() => {
         if (!sessionId || !isSetup) return;
+        // The budget preset belongs to the host: a phone has no control for it, so
+        // pushing its own default would silently overwrite what the PC chose.
+        if (!isHostBrowser()) return;
         fetch(`${API_BASE}/api/session/play_prefs`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -635,8 +642,15 @@ function AppContent() {
             playProfile: PROFILE_ADAPTIVE,
             ..._uiSettersForInit,
         });
-        setRightWingTab('vitals');
-        setRightWingOpen(true);
+        // Desktop opens You so vitals are in reach; a phone that sheet covering the
+        // transcript is the opposite of starting a chat.
+        if (isPlayNarrow()) {
+            setLeftWingOpen(false);
+            setRightWingOpen(false);
+        } else {
+            setRightWingTab('vitals');
+            setRightWingOpen(true);
+        }
     };
 
     const submitTurn = useCallback(async (e) => {
@@ -723,8 +737,12 @@ function AppContent() {
         });
         writeResumeSessionId(id);
         setNavActiveView('CHAT');
+        if (isPlayNarrow()) {
+            setLeftWingOpen(false);
+            setRightWingOpen(false);
+        }
         navigate(`/play?session=${encodeURIComponent(id)}`, { replace: true });
-    }, [_hookLoadSession, navigate, setSessionSystems, setUseInventory, sessionId, isSetup]);
+    }, [_hookLoadSession, navigate, setSessionSystems, setUseInventory, sessionId, isSetup, setLeftWingOpen, setRightWingOpen]);
 
     const renameSession = useCallback(async (sid, label) => {
         const ok = await _hookRenameSession(sid, label);
@@ -743,13 +761,6 @@ function AppContent() {
         }
         return result;
     }, [_hookParkPlaySession, notify]);
-
-    const newSimulation = useCallback(async (targetView = 'HOME') => {
-        await _hookNewSimulation({
-            setIsSetup, setNavActiveView, setMusicPlaybackActive, setInitError,
-        }, targetView);
-        setSessionLabel('');
-    }, [_hookNewSimulation]);
 
     const showGlobalNav = bootstrapDone && !serverUnreachable;
     const hasResumableChat = savedSessions.some((s) => Boolean(s?.session_id));
@@ -948,11 +959,16 @@ function AppContent() {
         }
     }, [navigateView, studioCharacters, studioWorlds]);
 
+    // Phone Settings shows device prefs only, so the Models guide has no targets.
+    const simplifiedSettings = narrowLayout || !isHostBrowser();
+
     const screenHelp =
         navActiveView === 'STUDIO'
             ? { onHelp: startStudioGuide, helpLabel: 'Studio guide' }
             : navActiveView === 'SETTINGS'
-              ? { onHelp: startModelsGuide, helpLabel: 'Models guide' }
+              ? simplifiedSettings
+                  ? { onHelp: null, helpLabel: 'Help' }
+                  : { onHelp: startModelsGuide, helpLabel: 'Models guide' }
               : navActiveView === 'HOME'
                 ? { onHelp: startProductTour, helpLabel: 'App tour' }
                 : { onHelp: null, helpLabel: 'Help' };
@@ -1231,15 +1247,10 @@ function AppContent() {
                 </div>
             ) : (
             <div className="play-chrome">
-                <div className="play-tab-strip glass specular-edge" role="tablist" aria-label="Play screens">
-                </div>
-
                 <div className="play-chrome-body">
                     <div
                         className="play-panel play-panel--chat"
-                        role="tabpanel"
                         id="play-panel-chat"
-                        aria-labelledby="play-tab-chat"
                         hidden={playTopTab !== 'chat'}
                     >
                         <PlayChatChrome
@@ -1366,6 +1377,7 @@ function AppContent() {
                     input={input}
                     loading={loading}
                     playTurnStatusLines={playTurnStatusLines}
+                    playTurnStatusChips={playTurnStatusChips}
                     slash={slash}
                     onSubmit={submitTurn}
                 />
@@ -1376,9 +1388,7 @@ function AppContent() {
 
                     <div
                         className="play-panel play-panel--advanced"
-                        role="tabpanel"
                         id="play-panel-advanced"
-                        aria-labelledby="play-tab-advanced"
                         hidden={playTopTab !== 'advanced'}
                     >
                         <AdvancedPanel

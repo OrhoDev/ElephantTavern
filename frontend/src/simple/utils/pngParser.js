@@ -54,7 +54,7 @@ export async function extractCharaFromPNG(fileOrBlob) {
                         // Some tools utf8 encode the string before base64
                         const utf8Str = decodeURIComponent(escape(decodedJsonStr));
                         return JSON.parse(utf8Str);
-                    } catch (e) {
+                    } catch (_e) {
                         try {
                             return JSON.parse(atob(text));
                         } catch (err) {
@@ -90,10 +90,10 @@ export async function extractCharaFromPNG(fileOrBlob) {
                             const decodedJsonStr = atob(text);
                             const utf8Str = decodeURIComponent(escape(decodedJsonStr));
                             return JSON.parse(utf8Str);
-                        } catch (e) {
+                        } catch (_e) {
                             try {
                                 return JSON.parse(text); // maybe it's not base64?
-                            } catch (err) {
+                            } catch (_err) {
                                 throw new Error('Failed to parse chara data from iTXt chunk.');
                             }
                         }

@@ -3070,98 +3070,227 @@
     color: var(--text-secondary);
 }
 
-.et-studio-nav-open,
-.et-studio-nav-close,
-.et-studio-nav-backdrop {
+.et-studio-back {
     display: none;
 }
 
-@media (max-width: 900px) {
-  .et-studio {
-      position: relative;
-      flex-direction: column;
-  }
+/* Phone Studio is two full-width screens (list, then editor), not a workspace
+   with a drawer over it — Studio.jsx renders one or the other. */
+html.et-narrow .et-studio {
+    position: relative;
+    flex-direction: column;
+}
 
-  .et-studio-nav-open {
-      display: inline-flex;
-      align-items: center;
-      align-self: flex-start;
-      min-height: 44px;
-      margin: 0.5rem 0.75rem 0;
-      padding: 0.35rem 0.7rem;
-      border: 1px solid var(--border);
-      background: transparent;
-      color: var(--text);
-      font: inherit;
-      cursor: pointer;
-      z-index: 2;
-  }
+html.et-narrow .et-studio-sidebar,
+html.et-narrow .et-studio-main {
+    animation: studioPaneIn 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
 
-  .et-studio-nav-close {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 44px;
-      margin: 0 0 0.35rem;
-      padding: 0.35rem 0.7rem;
-      border: 1px solid var(--border);
-      background: transparent;
-      color: var(--text);
-      font: inherit;
-      cursor: pointer;
-      flex-shrink: 0;
-  }
+@keyframes studioPaneIn {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
 
-  .et-studio-sidebar {
-      display: none;
-      position: fixed;
-      inset: 0 auto 0 0;
-      width: min(20rem, 92vw);
-      z-index: 80;
-      background: var(--bg);
-  }
+@media (prefers-reduced-motion: reduce) {
+    html.et-narrow .et-studio-sidebar,
+    html.et-narrow .et-studio-main {
+        animation: none;
+    }
+}
 
-  .et-studio.is-nav-open .et-studio-sidebar {
-      display: flex;
-  }
+html.et-narrow .et-studio-sidebar {
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    /* No bottom inset here: the shell already reserves the tab bar, which carries it. */
+    padding: 0.5rem max(0.7rem, env(safe-area-inset-left, 0px)) 1.5rem;
+    border-right: none;
+}
 
-  .et-studio.is-nav-open .et-studio-nav-backdrop {
-      display: block;
-      position: fixed;
-      inset: 0;
-      z-index: 70;
-      margin: 0;
-      padding: 0;
-      border: none;
-      background: rgba(0, 0, 0, 0.45);
-      cursor: pointer;
-  }
+/* Flat sections: plain headings, no chevron, nothing to expand. */
+html.et-narrow .et-studio-nav-section.is-flat {
+    padding-top: 0.35rem;
+    border-top: 1px solid var(--border);
+}
 
-  .et-studio-main {
-      min-width: 0;
-      width: 100%;
-  }
+html.et-narrow .et-studio-nav-section.is-flat:first-child {
+    border-top: none;
+}
 
-  .et-studio-nav-section__add {
-      opacity: 1;
-      width: 44px;
-      height: 44px;
-  }
+html.et-narrow .et-studio-nav-section.is-flat .et-studio-nav-section__row {
+    min-height: 44px;
+    padding-left: 0.15rem;
+}
 
-  .et-studio-editor--world {
-      flex-wrap: wrap;
-  }
+html.et-narrow .et-studio-nav-section.is-flat .et-studio-nav-section__row:hover {
+    background: transparent;
+}
 
-  .et-studio-editor__col--seed,
-  .et-studio-editor__col--fields {
-      min-width: 0;
-      flex: 1 1 100%;
-  }
+/* Keeps the desktop heading treatment — 0.8rem secondary nav items below it are
+   what separate a section from its entries, not a change of typographic voice. */
+html.et-narrow .et-studio-nav-section.is-flat .et-studio-nav-section__title {
+    margin: 0;
+    flex: 1;
+    color: var(--text);
+}
 
-  .et-studio-editor--world .et-studio-editor__col--fields {
-      border-left: none;
-      border-top: 1px solid rgba(255, 255, 255, 0.12);
-  }
+/* Page-level scrolling only: an inner scroller here would fight the thumb. */
+html.et-narrow .et-studio-sidebar .et-studio-nav-scroll {
+    max-height: none;
+    overflow-y: visible;
+    padding-left: 0;
+}
+
+html.et-narrow .et-studio-nav-item {
+    min-height: 44px;
+}
+
+html.et-narrow .et-studio-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    align-self: flex-start;
+    min-height: 40px;
+    margin: 0 0 0.5rem;
+    padding: 0.35rem 0.6rem 0.35rem 0.35rem;
+    border: none;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+html.et-narrow .et-studio-back:active {
+    background: var(--state-hover-bg);
+    color: var(--text);
+}
+
+html.et-narrow .et-studio-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    width: 100%;
+    padding: 0.5rem max(0.7rem, env(safe-area-inset-left, 0px)) 1.25rem;
+}
+
+html.et-narrow .et-studio-nav-section__add {
+    opacity: 1;
+    width: 44px;
+    height: 44px;
+}
+
+html.et-narrow .et-studio-editor--world {
+    flex-wrap: wrap;
+}
+
+html.et-narrow .et-studio-editor__col--seed,
+html.et-narrow .et-studio-editor__col--fields {
+    min-width: 0;
+    flex: 1 1 100%;
+}
+
+/* Stacked, the seed/generator column would bury the actual fields and the Save
+   button under a screen of Architect UI, so the fields column goes first. */
+html.et-narrow .et-studio-editor__col--fields {
+    order: 1;
+}
+
+html.et-narrow .et-studio-editor__col--seed {
+    order: 2;
+}
+
+html.et-narrow .et-studio-editor--world .et-studio-editor__col--fields {
+    border-left: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+html.et-narrow .et-studio-editor {
+    gap: 0.85rem;
+}
+
+/* Sticky so Save/Delete stay reachable in a long form; the right padding clears
+   the fixed top-right help button (styles/mobile.css). */
+html.et-narrow .et-studio-editor__head {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.4rem 46px 0.5rem 0;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+}
+
+html.et-narrow .et-studio-editor__head-actions,
+html.et-narrow .et-studio-editor__head-primary-actions {
+    flex-wrap: wrap;
+    flex-shrink: 1;
+}
+
+html.et-narrow .et-studio-editor__head .et-studio-btn {
+    min-height: 40px;
+}
+
+html.et-narrow .et-studio-field--inline {
+    flex-wrap: wrap;
+}
+
+html.et-narrow .et-studio-row-btns {
+    flex-wrap: wrap;
+}
+
+html.et-narrow .et-studio-sidebar-filters {
+    flex-wrap: wrap;
+}
+
+/* A short inner scroller inside the page scroller traps touch drags, so in-pane
+   lists (relationships, schema, world libraries) grow with their content instead. */
+html.et-narrow .et-studio-main .et-studio-nav-scroll--in-pane:not(.et-studio-nav-scroll--spring),
+html.et-narrow .et-studio-main .et-studio-nav-scroll--sm:not(.et-studio-nav-scroll--spring) {
+    max-height: none;
+    overflow-y: visible;
+}
+
+/* Nothing in the editor may force the page wider than the phone. */
+html.et-narrow .et-studio-main > * {
+    max-width: 100%;
+}
+
+html.et-narrow .et-studio-main table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+html.et-narrow .et-studio-field,
+html.et-narrow .et-studio-section,
+html.et-narrow .et-studio-panel-group__head-row,
+html.et-narrow .et-studio-panel-group__body {
+    min-width: 0;
+}
+
+html.et-narrow .et-studio-input,
+html.et-narrow .et-studio-textarea {
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+html.et-narrow .et-craft-header__row {
+    flex-wrap: wrap;
+}
+
+html.et-narrow .et-studio-json-imports__row {
+    flex-wrap: wrap;
 }
 
 

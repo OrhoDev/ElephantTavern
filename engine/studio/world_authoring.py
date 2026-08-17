@@ -191,6 +191,7 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
         "dialogue_exchanges": load_dialogue_exchanges(world_id),
         "universe": load_universe_file(world_id),
         "locations": load_locations(world_id),
+        "secrets": load_secrets(world_id),
         "starting_scenarios": load_scenarios(world_id),
         "characters": char_keys,
         "tracks": track_files,
@@ -688,6 +689,10 @@ def import_world_json_bundle(world_id: str, bundle: Dict[str, Any]) -> Dict[str,
         save_locations(world_id, normalize_locations_list(bundle.get("locations")))
         applied.append("locations")
 
+    if bundle.get("secrets") is not None:
+        save_secrets(world_id, bundle.get("secrets"))
+        applied.append("secrets")
+
     if bundle.get("starting_scenarios") is not None or bundle.get("scenarios") is not None:
         raw = bundle.get("starting_scenarios")
         if raw is None:
@@ -825,6 +830,33 @@ def save_locations(world_id: str, locations: List[Dict[str, Any]]) -> List[Dict[
     with open(path, "w", encoding="utf-8") as f:
         json.dump({"locations": rows}, f, indent=2, ensure_ascii=False)
     sync_world_locations_to_db(rows, world_id=world_id)
+    return rows
+
+
+def normalize_secrets_list(raw: Any) -> List[Dict[str, Any]]:
+    from engine.secrets import normalize_secrets_list as _normalize
+
+    return _normalize(raw)
+
+
+def load_secrets(world_id: str) -> List[Dict[str, Any]]:
+    path = WORLDS_DIR / world_id / "secrets.json"
+    if not path.is_file():
+        return []
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return []
+    return normalize_secrets_list(data)
+
+
+def save_secrets(world_id: str, secrets: Any) -> List[Dict[str, Any]]:
+    rows = normalize_secrets_list(secrets)
+    path = WORLDS_DIR / world_id / "secrets.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"secrets": rows}, f, indent=2, ensure_ascii=False)
     return rows
 
 

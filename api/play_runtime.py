@@ -405,6 +405,10 @@ def persist_turn_from_data(
         # The checkpoint must include the analyst's writes for this turn. Replay skips the
         # ledger at or below the checkpoint turn, so checkpointing before the deferred
         # analyst commits would drop its effects permanently.
+        try:
+            deferred_payload["active_draft_index"] = int(turn_entry.get("active_draft_index") or 0)
+        except (TypeError, ValueError):
+            deferred_payload["active_draft_index"] = 0
         launch_deferred_analyst(
             deferred_payload=deferred_payload,
             context_snapshot=deepcopy_context(GAME_SESSION["context"]),
@@ -430,8 +434,16 @@ _persist_turn_from_data = persist_turn_from_data
 
 
 def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: Dict[str, Any], turn_no: int) -> None:
+    from api.state import current_analyst_generation
+
     launch_session_id = GAME_SESSION.get("session_id")
     launch_memory_sid = str(context_snapshot.get("memory_session_id") or "")
+    launch_generation = current_analyst_generation()
+    launch_regen_nonce = str(context_snapshot.get("_regen_nonce") or "")
+    try:
+        launch_draft_index = int(deferred_payload.get("active_draft_index") or 0)
+    except (TypeError, ValueError):
+        launch_draft_index = 0
 
     def _still_same_session(live_ctx: Any) -> bool:
         """Guard against the session being swapped or rewound while the analyst ran."""
@@ -441,14 +453,37 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
             return False
         return str(live_ctx.get("memory_session_id") or "") == launch_memory_sid
 
+    def _identity_allows_commit(live_ctx: Any) -> bool:
+        if not _still_same_session(live_ctx):
+            return False
+        if current_analyst_generation() != launch_generation:
+            return False
+        if int(live_ctx.get("turn_count") or 0) != int(turn_no):
+            return False
+        if str(live_ctx.get("_regen_nonce") or "") != launch_regen_nonce:
+            return False
+        turn_log = GAME_SESSION.get("turn_log") or []
+        if turn_log:
+            latest = turn_log[-1]
+            if int(latest.get("turn") or 0) == int(turn_no):
+                try:
+                    live_draft = int(latest.get("active_draft_index") or 0)
+                except (TypeError, ValueError):
+                    live_draft = 0
+                if live_draft != launch_draft_index:
+                    return False
+        return True
+
     def _worker():
         checkpoint_ctx = None
         try:
             from engine.analyst import execute_analyst_pipeline
             from engine.agenda_manager import tick_agendas
             from engine.analyst_routing import make_analyst_ask_fns, make_classifier_ask_fns
-            from engine.ese_apply import apply_ghost_commands_after_analyst
-            from engine.memory_store import push_state_to_db, world_id_from_context
+            from engine.ese_apply import apply_ghost_commands_after_analyst, persist_applied_ese_ops
+            from engine.memory_store import (
+                ensure_memory_event_id,
+            )
 
             live_at_start = GAME_SESSION.get("context")
             if not _still_same_session(live_at_start):
@@ -469,7 +504,7 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                 context_snapshot,
                 _routed_ask_fn,
                 classifier_ask_fn=_classifier_ask_fn,
-                persist_changes=not run_sandbox_only,
+                persist_changes=False,
                 intent_plan=str(deferred_payload.get("intent_plan") or ""),
             )
 
@@ -487,61 +522,65 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
             agenda_out = []
             sandbox_out = None
 
-            if is_character_dm:
-                try:
-                    from engine.dm_sandbox import maybe_promote_sandbox_lore
-
-                    sandbox_out = maybe_promote_sandbox_lore(
-                        context_snapshot, list(analyst_out.get("extractions") or [])
-                    )
-                except Exception as ex:
-                    sandbox_out = {"error": str(ex)}
-
-            if tick_agendas and not run_sandbox_only:
-                try:
-                    agenda_out = tick_agendas(memory_sid, context_snapshot, _routed_ask_fn)
-                except Exception:
-                    agenda_out = []
-
             live_ctx = GAME_SESSION.get("context")
             state_merged = False
-            if _still_same_session(live_ctx):
-                checkpoint_ctx = live_ctx
-                state_merged = merge_character_roster_from_snapshot(
-                    live_ctx,
-                    context_snapshot,
-                    turn_no=int(turn_no),
-                )
-                snap_mutes = context_snapshot.get("nce_muted_entries")
-                if isinstance(snap_mutes, dict) and snap_mutes:
-                    from engine.nce.session_overrides import merge_mute_maps
-
-                    live_ctx["nce_muted_entries"] = merge_mute_maps(
-                        live_ctx.get("nce_muted_entries"), snap_mutes
-                    )
-                if not run_sandbox_only:
-                    mem_isolated = bool(live_ctx.get("memory_isolated"))
-                    if not mem_isolated:
-                        for char in live_ctx.get("characters") or []:
-                            try:
-                                push_state_to_db(
-                                    char,
-                                    session_id=live_ctx.get("memory_session_id"),
-                                    turn_number=int(turn_no),
-                                    world_id=world_id_from_context(live_ctx),
-                                )
-                            except Exception as ex:
-                                print(f"[analyst] deferred push_state_to_db: {ex}")
+            persist_ok = False
+            if _identity_allows_commit(live_ctx):
+                mem_isolated = bool(live_ctx.get("memory_isolated"))
+                persist_ok = True
+                if not run_sandbox_only and not mem_isolated:
                     try:
-                        autosave_game_session_turn_log()
+                        ese_ledger = analyst_out.get("ese_ledger") or {}
+                        persist_applied_ese_ops(
+                            ese_ledger,
+                            context_snapshot,
+                            session_id=ensure_memory_event_id(live_ctx),
+                            turn_number=int(turn_no),
+                            push_character_vitals=True,
+                        )
                     except Exception as ex:
-                        print(f"[analyst] deferred autosave: {ex}")
+                        persist_ok = False
+                        print(f"[analyst] deferred persist_applied_ese_ops: {ex}")
+                if persist_ok and _identity_allows_commit(GAME_SESSION.get("context")):
+                    live_ctx = GAME_SESSION.get("context")
+                    checkpoint_ctx = live_ctx
+                    state_merged = merge_character_roster_from_snapshot(
+                        live_ctx,
+                        context_snapshot,
+                        turn_no=int(turn_no),
+                    )
+                    snap_mutes = context_snapshot.get("nce_muted_entries")
+                    if isinstance(snap_mutes, dict) and snap_mutes:
+                        from engine.nce.session_overrides import merge_mute_maps
+
+                        live_ctx["nce_muted_entries"] = merge_mute_maps(
+                            live_ctx.get("nce_muted_entries"), snap_mutes
+                        )
+                    if is_character_dm:
+                        try:
+                            from engine.dm_sandbox import maybe_promote_sandbox_lore
+
+                            sandbox_out = maybe_promote_sandbox_lore(
+                                live_ctx, list(analyst_out.get("extractions") or [])
+                            )
+                        except Exception as ex:
+                            sandbox_out = {"error": str(ex)}
+                    if tick_agendas and not run_sandbox_only:
+                        try:
+                            agenda_out = tick_agendas(memory_sid, live_ctx, _routed_ask_fn)
+                        except Exception:
+                            agenda_out = []
+                    if not run_sandbox_only:
+                        try:
+                            autosave_game_session_turn_log()
+                        except Exception as ex:
+                            print(f"[analyst] deferred autosave: {ex}")
 
             turn_log = GAME_SESSION.get("turn_log") or []
             if turn_log:
                 latest = turn_log[-1]
                 latest_turn = int(latest.get("turn") or 0)
-                if latest_turn == int(turn_no):
+                if latest_turn == int(turn_no) and _identity_allows_commit(GAME_SESSION.get("context")):
                     latest_diag = dict(latest.get("diagnostics") or {})
                     latest_diag["analyst_pipeline"] = analyst_out
                     latest_diag["agenda_tick"] = agenda_out
@@ -549,8 +588,15 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                     latest_diag["vitals_applied"] = analyst_out.get("vitals_applied") or {}
                     if sandbox_out is not None:
                         latest_diag["sandbox_lore"] = sandbox_out
-                    if state_merged:
+                    if persist_ok:
                         latest_diag["deferred_state_merged"] = True
+                        ap = dict(latest_diag.get("analyst_pipeline") or {})
+                        ap["deferred_state_merged"] = True
+                        latest_diag["analyst_pipeline"] = ap
+                        analyst_identity = "sandbox" if run_sandbox_only else "world"
+                        from engine.pipeline import patch_turn_rail_analyst
+
+                        patch_turn_rail_analyst(latest_diag, analyst_identity)
                     latest["diagnostics"] = latest_diag
                     drafts = latest.get("drafts")
                     idx = int(latest.get("active_draft_index") or 0)
@@ -559,7 +605,7 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
         except Exception as ex:
             print(f"[analyst] deferred worker failed: {ex}")
         finally:
-            if checkpoint_ctx is not None and _still_same_session(checkpoint_ctx):
+            if checkpoint_ctx is not None and _identity_allows_commit(checkpoint_ctx):
                 write_turn_checkpoint(checkpoint_ctx)
 
     threading.Thread(target=_worker, daemon=True).start()

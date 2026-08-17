@@ -515,9 +515,23 @@ def handle_command(cmd_input, context, turn_events=None):
             except Exception:
                 spawned = False
             if not spawned:
-                context["characters"].append(char)
-            if turn_events is not None:
-                turn_events.append({"type": "system", "text": f"Summoned {char['name']}."})
+                import copy
+
+                context.setdefault("characters", []).append(copy.deepcopy(char))
+                spawned = True
+            if spawned:
+                allowed = context.setdefault("_turn_allowed_spawns", [])
+                for token in (
+                    char.get("character_id"),
+                    char.get("char_key"),
+                    char.get("name"),
+                    char_name,
+                ):
+                    low = str(token or "").strip().lower()
+                    if low and low not in allowed:
+                        allowed.append(low)
+                if turn_events is not None:
+                    turn_events.append({"type": "system", "text": f"Summoned {char['name']}."})
     elif command == "/encounter":
         from engine.encounter import force_encounter
 

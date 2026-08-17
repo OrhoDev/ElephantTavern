@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CaretRight, Plus } from '@phosphor-icons/react';
+import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import CustomSelect from '../components/ui/CustomSelect';
 import StudioListSearch from './components/StudioListSearch';
 import {
@@ -82,9 +83,17 @@ function NavSection({
     createTitle,
     children,
 }) {
+    // A phone list is already one vertical column: collapsing sections there only
+    // adds a tap and hides content, so every section is a plain, open heading.
+    const flat = useNarrowLayout();
+    const isOpen = flat || open;
+
     return (
-        <div className={`et-studio-nav-section${open ? ' is-open' : ''}`}>
+        <div className={`et-studio-nav-section${isOpen ? ' is-open' : ''}${flat ? ' is-flat' : ''}`}>
             <div className="et-studio-nav-section__row">
+                {flat ? (
+                    <h3 className="et-studio-nav-section__title">{title}</h3>
+                ) : (
                 <button
                     type="button"
                     className="et-studio-nav-section__toggle"
@@ -99,6 +108,7 @@ function NavSection({
                     />
                     <span className="et-studio-nav-section__title">{title}</span>
                 </button>
+                )}
                 {onCreate ? (
                     <button
                         type="button"
@@ -114,7 +124,7 @@ function NavSection({
                     </button>
                 ) : null}
             </div>
-            <div className="et-studio-nav-section__body" aria-hidden={!open}>
+            <div className="et-studio-nav-section__body" aria-hidden={!isOpen}>
                 <div className="et-studio-nav-section__body-inner">
                     <div className="et-studio-nav-section__panel">
                         {children}
@@ -145,12 +155,16 @@ export default function StudioSidebar({
     onNewTrack,
     onOpenLibraryItem,
     refreshToken = 0,
-    onCloseNav,
 }) {
     const base = String(apiBase || '').replace(/\/$/, '');
     const [characterSearch, setCharacterSearch] = useState('');
     const [worldSearch, setWorldSearch] = useState('');
-    const [libSearch, setLibSearch] = useState('');
+    // One query per library section: on a phone every section is open at once, so a
+    // single shared box would filter all four lists from one keystroke.
+    const [techniqueSearch, setTechniqueSearch] = useState('');
+    const [itemSearch, setItemSearch] = useState('');
+    const [statusSearch, setStatusSearch] = useState('');
+    const [trackSearch, setTrackSearch] = useState('');
     const [techniques, setTechniques] = useState([]);
     const [items, setItems] = useState([]);
     const [statuses, setStatuses] = useState([]);
@@ -179,7 +193,10 @@ export default function StudioSidebar({
     }, [loadLibraries, refreshToken]);
 
     useEffect(() => {
-        setLibSearch('');
+        setTechniqueSearch('');
+        setItemSearch('');
+        setStatusSearch('');
+        setTrackSearch('');
     }, [section]);
 
     const scopeOptions = useMemo(
@@ -212,28 +229,28 @@ export default function StudioSidebar({
     }, [showGroupedCharacters, characters, characterScope, characterSearch]);
 
     const filteredTechniques = useMemo(
-        () => filterBySearch(techniques, libSearch, ['name', 'id']).sort((a, b) =>
+        () => filterBySearch(techniques, techniqueSearch, ['name', 'id']).sort((a, b) =>
             String(a.name || a.id || '').localeCompare(String(b.name || b.id || '')),
         ),
-        [techniques, libSearch],
+        [techniques, techniqueSearch],
     );
     const filteredItems = useMemo(
-        () => filterBySearch(items, libSearch, ['name', 'id']).sort((a, b) =>
+        () => filterBySearch(items, itemSearch, ['name', 'id']).sort((a, b) =>
             String(a.name || a.id || '').localeCompare(String(b.name || b.id || '')),
         ),
-        [items, libSearch],
+        [items, itemSearch],
     );
     const filteredStatuses = useMemo(
-        () => filterBySearch(statuses, libSearch, ['name', 'id']).sort((a, b) =>
+        () => filterBySearch(statuses, statusSearch, ['name', 'id']).sort((a, b) =>
             String(a.name || a.id || '').localeCompare(String(b.name || b.id || '')),
         ),
-        [statuses, libSearch],
+        [statuses, statusSearch],
     );
     const filteredTracks = useMemo(
-        () => filterBySearch(tracks, libSearch, ['name', 'id']).sort((a, b) =>
+        () => filterBySearch(tracks, trackSearch, ['name', 'id']).sort((a, b) =>
             String(a.name || a.id || '').localeCompare(String(b.name || b.id || '')),
         ),
-        [tracks, libSearch],
+        [tracks, trackSearch],
     );
 
     const openSection = (id) => {
@@ -249,11 +266,6 @@ export default function StudioSidebar({
 
     return (
         <aside className="et-studio-sidebar" data-et-tour="studio-sidebar">
-            {onCloseNav ? (
-                <button type="button" className="et-studio-nav-close" onClick={onCloseNav}>
-                    Close
-                </button>
-            ) : null}
             <nav className="et-studio-nav" data-et-tour="studio-actions">
                 <NavSection
                     id="characters"
@@ -361,8 +373,8 @@ export default function StudioSidebar({
                 >
                     <div className="et-studio-sidebar-filters">
                         <StudioListSearch
-                            value={libSearch}
-                            onChange={setLibSearch}
+                            value={techniqueSearch}
+                            onChange={setTechniqueSearch}
                             placeholder="Search techniques…"
                             aria-label="Search techniques"
                         />
@@ -387,8 +399,8 @@ export default function StudioSidebar({
                 >
                     <div className="et-studio-sidebar-filters">
                         <StudioListSearch
-                            value={libSearch}
-                            onChange={setLibSearch}
+                            value={itemSearch}
+                            onChange={setItemSearch}
                             placeholder="Search items…"
                             aria-label="Search items"
                         />
@@ -413,8 +425,8 @@ export default function StudioSidebar({
                 >
                     <div className="et-studio-sidebar-filters">
                         <StudioListSearch
-                            value={libSearch}
-                            onChange={setLibSearch}
+                            value={statusSearch}
+                            onChange={setStatusSearch}
                             placeholder="Search statuses…"
                             aria-label="Search statuses"
                         />
@@ -439,8 +451,8 @@ export default function StudioSidebar({
                 >
                     <div className="et-studio-sidebar-filters">
                         <StudioListSearch
-                            value={libSearch}
-                            onChange={setLibSearch}
+                            value={trackSearch}
+                            onChange={setTrackSearch}
                             placeholder="Search tracks…"
                             aria-label="Search tracks"
                         />

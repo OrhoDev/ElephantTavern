@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import copy
 import json
+import sqlite3
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from engine.analyst_attributes import is_allowed_analyst_attribute
+from engine.memory_schema import memory_transaction
 from engine.memory_store import (
     bulk_set_attributes,
     bulk_set_relations,
@@ -82,41 +85,67 @@ def _vitals_signals_combat(change: Dict[str, Any], context: Dict[str, Any]) -> b
     return False
 
 
-def _resolve_session_entity_id(context: Dict[str, Any]) -> Optional[int]:
+def _ese_work_context(context: Dict[str, Any]) -> Dict[str, Any]:
+    """Shallow-copy context with a private roster so persist failure cannot publish."""
+    from engine.secrets import SECRET_DISCOVERIES_KEY
+
+    work = dict(context)
+    work["characters"] = copy.deepcopy(context.get("characters") or [])
+    if SECRET_DISCOVERIES_KEY in context:
+        work[SECRET_DISCOVERIES_KEY] = copy.deepcopy(context.get(SECRET_DISCOVERIES_KEY))
+    return work
+
+
+def _publish_ese_work(live: Dict[str, Any], work: Dict[str, Any]) -> None:
+    """Swap applied roster/scene/combat/witnesses onto live after SQLite commit."""
+    from engine.roster_merge import merge_character_roster_from_snapshot
+
+    from engine.secrets import SECRET_DISCOVERIES_KEY
+
+    merge_character_roster_from_snapshot(live, work)
+    if "_turn_witnesses" in work:
+        live["_turn_witnesses"] = copy.deepcopy(work.get("_turn_witnesses"))
+    if SECRET_DISCOVERIES_KEY in work:
+        live[SECRET_DISCOVERIES_KEY] = copy.deepcopy(work.get(SECRET_DISCOVERIES_KEY))
+
+
+def _resolve_session_entity_id(
+    context: Dict[str, Any],
+    conn: Optional[sqlite3.Connection] = None,
+) -> Optional[int]:
     try:
         world_id = world_id_from_context(context)
     except ValueError:
         return None
     scene = str(context.get("scene") or "").strip()
     if scene:
-        eid = get_entity_id_by_name(scene, world_id=world_id)
+        eid = get_entity_id_by_name(scene, world_id=world_id, conn=conn)
         if eid:
             return eid
-        return create_entity(scene, "location", world_id=world_id)
+        return create_entity(scene, "location", world_id=world_id, conn=conn)
     sm = context.get("state_manager")
     world_name = getattr(sm, "world_name", None) if sm is not None else None
     if world_name:
-        eid = get_entity_id_by_name(str(world_name), world_id=world_id)
+        eid = get_entity_id_by_name(str(world_name), world_id=world_id, conn=conn)
         if eid:
             return eid
     return None
 
 
-def _persist_combat_active(
+def _write_combat_active_attr(
     context: Dict[str, Any],
     active: bool,
     *,
     session_id: Optional[int],
     turn_number: int,
-    persist_changes: bool,
-) -> bool:
-    prev = bool(context.get("combat_active"))
-    context["combat_active"] = bool(active)
-    if not persist_changes or not session_id:
-        return prev != bool(active)
-    entity_id = _resolve_session_entity_id(context)
+    conn: Optional[sqlite3.Connection] = None,
+) -> None:
+    """Persist ``session.combat_active`` without assigning RAM combat state."""
+    if not session_id:
+        return
+    entity_id = _resolve_session_entity_id(context, conn=conn)
     if not entity_id:
-        return prev != bool(active)
+        return
     bulk_set_attributes(
         [
             {
@@ -129,9 +158,9 @@ def _persist_combat_active(
                 "session_id": session_id,
                 "turn_number": turn_number,
             }
-        ]
+        ],
+        conn=conn,
     )
-    return prev != bool(active)
 
 
 def _derive_combat_active(
@@ -206,9 +235,7 @@ def _apply_inventory_attribute(
     sm = context.get("state_manager")
     catalog = getattr(sm, "items_catalog", None) or {}
     if not catalog:
-        # Nothing authored to check against, so authorship cannot be enforced:
-        # keep the durable possession flag but never fabricate a live stack.
-        return True
+        return False
     item_id = resolve_catalog_item_key(catalog, token)
     if not item_id:
         return False
@@ -237,6 +264,34 @@ def _apply_inventory_attribute(
     if turn_events is not None:
         turn_events.append({"type": "system", "text": text})
     return True
+
+
+def _location_is_authored(label: str, context: Dict[str, Any]) -> bool:
+    """True when the world has no location catalog, or ``label`` matches one."""
+    from engine.location_context import build_location_index, resolve_location_node
+
+    sm = context.get("state_manager")
+    index = build_location_index(getattr(sm, "locations", None) or [])
+    if not index:
+        return True
+    return resolve_location_node(str(label or "").strip(), index) is not None
+
+
+def _known_status_value(raw: Any) -> Optional[str]:
+    """Keep catalogued/legacy status tokens; drop invented labels."""
+    from engine.status_mechanics import status_is_known
+
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        return None
+    parts = [p.strip() for p in str(raw).split(",") if str(p).strip()]
+    if not parts:
+        return None
+    known = [p for p in parts if status_is_known(p)]
+    if not known:
+        return None
+    return ", ".join(known)
 
 
 def _sync_scene_to_player_location(
@@ -276,9 +331,18 @@ def apply_ese_ops(
     replay_mode: bool = False,
 ) -> Dict[str, Any]:
     """
-    Master state-writing transaction for validated analyst extractions.
-    Routes each committed change to the appropriate handler and logs applied ops.
+    Apply validated analyst extractions to RAM, then persist in one SQLite transaction.
+
+    When ``persist_changes`` and ``session_id`` are set, RAM apply runs on a copy.
+    ``persist_applied_ese_ops`` is the only SQLite writer. Live context is published
+    only after that transaction commits.
     """
+    live_context = context
+    use_copy = bool(persist_changes and session_id)
+    if use_copy:
+        context = _ese_work_context(live_context)
+
+
     from engine.context import get_active_character
 
     turn_no = int(turn_number or context.get("turn_count") or 0)
@@ -286,6 +350,9 @@ def apply_ese_ops(
     rel_batch: List[Dict[str, Any]] = []
     applied_ops: List[Dict[str, Any]] = []
     vitals_applied: Dict[str, Set[str]] = {}
+
+    if turn_witnesses is not None:
+        context["_turn_witnesses"] = list(turn_witnesses)
 
     for change in changes:
         if not change.get("committed"):
@@ -314,6 +381,19 @@ def apply_ese_ops(
             attribute = str(change.get("attribute") or change.get("key") or "").strip()
             if not is_allowed_analyst_attribute(attribute):
                 continue
+            if attribute.lower() in ("status.condition", "status.conditions"):
+                known = _known_status_value(change.get("new_value"))
+                if known is None:
+                    change["committed"] = False
+                    change["flag"] = "status_not_in_catalog"
+                    continue
+                change["new_value"] = known
+            if attribute == "location.current":
+                loc = str(change.get("new_value") or "").strip()
+                if loc and not _location_is_authored(loc, context):
+                    change["committed"] = False
+                    change["flag"] = "location_not_in_catalog"
+                    continue
             if attribute.lower().startswith("inventory.") and not _apply_inventory_attribute(
                 change, attribute, context, turn_events
             ):
@@ -350,7 +430,12 @@ def apply_ese_ops(
                 }
             )
             if attribute == "location.current" and isinstance(new_val, str) and new_val.strip():
-                _sync_scene_to_player_location(context, change.get("entity"), new_val.strip())
+                if _location_is_authored(new_val.strip(), context):
+                    _sync_scene_to_player_location(context, change.get("entity"), new_val.strip())
+            if attribute.lower().startswith("knowledge."):
+                from engine.secrets import record_knowledge_discovery
+
+                record_knowledge_discovery(context, attribute, change.get("entity"))
             applied_ops.append(change)
             continue
 
@@ -379,15 +464,6 @@ def apply_ese_ops(
             content = str(change.get("content") or "").strip()
             if not content:
                 continue
-            if persist_changes and session_id:
-                log_event(
-                    session_id=session_id,
-                    turn_number=turn_no,
-                    event_type="milestone",
-                    content=content,
-                    is_milestone=True,
-                    witnesses=turn_witnesses,
-                )
             applied_ops.append(change)
             continue
 
@@ -395,16 +471,6 @@ def apply_ese_ops(
             new_active = bool(change.get("combat_active"))
             change["previous_combat_active"] = bool(context.get("combat_active"))
             context["combat_active"] = new_active
-            if persist_changes and session_id:
-                evidence = str(change.get("evidence") or "").strip()
-                log_event(
-                    session_id=session_id,
-                    turn_number=turn_no,
-                    event_type="combat_state",
-                    content=f"combat_active={new_active}"
-                    + (f" — {evidence}" if evidence else ""),
-                    witnesses=turn_witnesses,
-                )
             applied_ops.append(change)
             continue
 
@@ -420,24 +486,6 @@ def apply_ese_ops(
                 continue
             change["spawned_name"] = spawned_name
             context["_turn_witnesses"] = witnesses_from_context(context)
-            if persist_changes and session_id:
-                spawned_char = get_active_character(context, spawned_name or entity_ref)
-                if spawned_char:
-                    from engine.memory_store import push_state_to_db
-
-                    push_state_to_db(
-                        spawned_char,
-                        session_id=session_id,
-                        turn_number=turn_no,
-                        world_id=world_id_from_context(context),
-                    )
-                log_event(
-                    session_id=session_id,
-                    turn_number=turn_no,
-                    event_type="spawn_entity",
-                    content=f"Spawned {spawned_name or entity_ref} into scene.",
-                    witnesses=context.get("_turn_witnesses"),
-                )
             applied_ops.append(change)
             continue
 
@@ -455,50 +503,201 @@ def apply_ese_ops(
                 continue
             change["despawned_name"] = removed_name
             context["_turn_witnesses"] = witnesses_from_context(context)
-            if persist_changes and session_id:
-                log_event(
-                    session_id=session_id,
-                    turn_number=turn_no,
-                    event_type="despawn_entity",
-                    content=f"Removed {removed_name or entity_ref} from scene.",
-                    witnesses=context.get("_turn_witnesses"),
-                )
             applied_ops.append(change)
             continue
 
-    if attr_batch or rel_batch:
-        if persist_changes:
-            if attr_batch:
-                bulk_set_attributes(attr_batch)
-            if rel_batch:
-                bulk_set_relations(rel_batch)
-
     combat_write = _derive_combat_active(applied_ops, context, social_mode=social_mode)
     if combat_write is not None:
-        _persist_combat_active(
-            context,
-            combat_write,
-            session_id=session_id,
-            turn_number=turn_no,
-            persist_changes=persist_changes,
-        )
+        context["combat_active"] = bool(combat_write)
 
-    if persist_changes and session_id and applied_ops and not replay_mode:
-        log_event(
-            session_id=session_id,
-            turn_number=turn_no,
-            event_type="ese_ledger",
-            content=f"Applied {len(applied_ops)} ESE operation(s).",
-            extractions={"ese_ops": applied_ops},
-            witnesses=turn_witnesses,
-        )
-
-    return {
+    ese_out = {
         "applied_ops": applied_ops,
         "vitals_applied": {k: sorted(v) for k, v in vitals_applied.items()},
         "attribute_count": len(attr_batch),
         "relation_count": len(rel_batch),
     }
+
+    if use_copy and (applied_ops or combat_write is not None):
+        persist_applied_ese_ops(
+            ese_out,
+            context,
+            session_id=session_id,
+            turn_number=turn_no,
+            replay_mode=replay_mode,
+            push_character_vitals=True,
+        )
+        _publish_ese_work(live_context, context)
+    return ese_out
+
+
+def persist_applied_ese_ops(
+    ese_out: Dict[str, Any],
+    context: Dict[str, Any],
+    *,
+    session_id: Optional[int],
+    turn_number: int,
+    replay_mode: bool = False,
+    push_character_vitals: bool = False,
+    conn: Optional[sqlite3.Connection] = None,
+) -> None:
+    """Write already-applied RAM ops to SQLite without mutating live combat/roster.
+
+    All SQLite work runs in one ``memory_transaction`` unless ``conn`` is passed
+    (already inside a transaction). Persist is write-only: it does not assign
+    ``combat_active`` on the context it is given.
+    """
+    from engine.context import get_active_character
+    from engine.memory_store import push_state_to_db
+
+    if not session_id:
+        return
+    applied = [op for op in (ese_out.get("applied_ops") or []) if isinstance(op, dict)]
+    chars = [c for c in (context.get("characters") or []) if isinstance(c, dict)]
+    if not applied and not (push_character_vitals and chars):
+        return
+    turn_no = int(turn_number or context.get("turn_count") or 0)
+    witnesses = context.get("_turn_witnesses")
+
+    def _write(db: sqlite3.Connection) -> None:
+        attr_batch: List[Dict[str, Any]] = []
+        rel_batch: List[Dict[str, Any]] = []
+        for change in applied:
+            op_type = str(change.get("type") or "").strip()
+            if op_type == "attribute":
+                eid = change.get("_entity_id") or change.get("entity_id")
+                attribute = str(change.get("attribute") or change.get("key") or "").strip()
+                if not eid or not attribute:
+                    continue
+                new_val = change.get("new_value")
+                val_type = "str"
+                if isinstance(new_val, bool):
+                    val_type = "bool"
+                elif isinstance(new_val, int):
+                    val_type = "int"
+                elif isinstance(new_val, float):
+                    val_type = "float"
+                elif isinstance(new_val, (dict, list)):
+                    val_type = "json"
+                    new_val = json.dumps(new_val)
+                attr_batch.append(
+                    {
+                        "entity_id": eid,
+                        "key": attribute,
+                        "value": new_val,
+                        "value_type": val_type,
+                        "confidence": float(change.get("confidence") or 1.0),
+                        "source": "analyst",
+                        "session_id": session_id,
+                        "turn_number": turn_no,
+                    }
+                )
+            elif op_type == "relation":
+                subj_id = change.get("_subject_id")
+                obj_id = change.get("_object_id")
+                predicate = change.get("predicate")
+                if not subj_id or not obj_id or not predicate:
+                    continue
+                rel_batch.append(
+                    {
+                        "subject_id": subj_id,
+                        "predicate": predicate,
+                        "object_id": obj_id,
+                        "strength": float(change.get("strength", 0.5)),
+                        "valence": change.get("valence", "neutral"),
+                        "memo": change.get("memo", ""),
+                        "source": "analyst",
+                        "session_id": session_id,
+                    }
+                )
+            elif op_type == "milestone":
+                content = str(change.get("content") or "").strip()
+                if content:
+                    log_event(
+                        session_id=session_id,
+                        turn_number=turn_no,
+                        event_type="milestone",
+                        content=content,
+                        is_milestone=True,
+                        witnesses=witnesses,
+                        conn=db,
+                    )
+            elif op_type == "combat_state":
+                evidence = str(change.get("evidence") or "").strip()
+                log_event(
+                    session_id=session_id,
+                    turn_number=turn_no,
+                    event_type="combat_state",
+                    content=f"combat_active={bool(change.get('combat_active'))}"
+                    + (f" — {evidence}" if evidence else ""),
+                    witnesses=witnesses,
+                    conn=db,
+                )
+            elif op_type == "spawn_entity":
+                spawned_name = change.get("spawned_name") or change.get("entity_id")
+                spawned_char = get_active_character(context, str(spawned_name or ""))
+                if spawned_char and not push_character_vitals:
+                    push_state_to_db(
+                        spawned_char,
+                        session_id=session_id,
+                        turn_number=turn_no,
+                        world_id=world_id_from_context(context),
+                        conn=db,
+                    )
+                log_event(
+                    session_id=session_id,
+                    turn_number=turn_no,
+                    event_type="spawn_entity",
+                    content=f"Spawned {spawned_name} into scene.",
+                    witnesses=witnesses,
+                    conn=db,
+                )
+            elif op_type == "despawn_entity":
+                log_event(
+                    session_id=session_id,
+                    turn_number=turn_no,
+                    event_type="despawn_entity",
+                    content=f"Removed {change.get('despawned_name') or change.get('entity_id')} from scene.",
+                    witnesses=witnesses,
+                    conn=db,
+                )
+        if attr_batch:
+            bulk_set_attributes(attr_batch, conn=db)
+        if rel_batch:
+            bulk_set_relations(rel_batch, conn=db)
+        if applied and "combat_active" in context:
+            _write_combat_active_attr(
+                context,
+                bool(context.get("combat_active")),
+                session_id=session_id,
+                turn_number=turn_no,
+                conn=db,
+            )
+        if applied and not replay_mode:
+            log_event(
+                session_id=session_id,
+                turn_number=turn_no,
+                event_type="ese_ledger",
+                content=f"Applied {len(applied)} ESE operation(s).",
+                extractions={"ese_ops": applied},
+                witnesses=witnesses,
+                conn=db,
+            )
+        if push_character_vitals:
+            world_id = world_id_from_context(context)
+            for char in chars:
+                push_state_to_db(
+                    char,
+                    session_id=session_id,
+                    turn_number=turn_no,
+                    world_id=world_id,
+                    conn=db,
+                )
+
+    if conn is not None:
+        _write(conn)
+        return
+    with memory_transaction() as txn:
+        _write(txn)
 
 
 def apply_ghost_commands_after_analyst(

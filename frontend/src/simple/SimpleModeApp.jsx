@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState } from 'react';
 import { useSimpleChatState } from './hooks/useSimpleChatState';
 import { NCELiteEngine } from './utils/nceLite';
 import { useVisualViewportInsets } from '../hooks/useVisualViewportInsets';
@@ -32,11 +32,8 @@ export default function SimpleModeApp({ onExitSimpleMode }) {
 
     const [activeTab, setActiveTab] = useState('shelf');
 
-    // Single NCE-Lite instance that lives for the app lifetime
-    const nceLiteRef = useRef(null);
-    if (!nceLiteRef.current) {
-        nceLiteRef.current = new NCELiteEngine();
-    }
+    // Single NCE-Lite instance that lives for the app lifetime.
+    const [nceLite] = useState(() => new NCELiteEngine());
 
     if (loading) {
         return (
@@ -73,7 +70,7 @@ export default function SimpleModeApp({ onExitSimpleMode }) {
                         settings={settings}
                         cards={cards}
                         onAddTurn={addTurnToSession}
-                        nceLite={nceLiteRef.current}
+                        nceLite={nceLite}
                     />
                 );
             case 'shelf':

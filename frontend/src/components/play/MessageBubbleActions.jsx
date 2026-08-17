@@ -9,8 +9,8 @@ export default function MessageBubbleActions({
     disabled = false,
     onCopy,
     onDelete,
-    copyTitle = 'Copy message',
-    deleteTitle = 'Delete turn',
+    copyTitle: _copyTitle = 'Copy message',
+    deleteTitle: _deleteTitle = 'Delete turn',
     portraitVisible = true,
     hasPortraitOverride = false,
     portraitToggleLabel,
@@ -28,7 +28,6 @@ export default function MessageBubbleActions({
     const fileRef = useRef(null);
 
     const hasMenu = onCopy || onDelete || onTogglePortrait || onChangePortrait || onResetPortrait;
-    if (!hasMenu) return null;
 
     const updatePanelPos = useCallback(() => {
         const el = triggerRef.current;
@@ -67,6 +66,8 @@ export default function MessageBubbleActions({
         return () => document.removeEventListener('mousedown', onDoc);
     }, [open]);
 
+    if (!hasMenu) return null;
+
     const run = (fn) => (e) => {
         e.stopPropagation();
         setOpen(false);
@@ -92,7 +93,17 @@ export default function MessageBubbleActions({
                     </GhostButton>
                 ) : null}
                 {onChangePortrait ? (
-                    <GhostButton type="button" className="et-combobox__item et-msg-overflow-menu__item" role="menuitem" disabled={disabled} onClick={run(() => fileRef.current?.click())}>
+                    <GhostButton
+                        type="button"
+                        className="et-combobox__item et-msg-overflow-menu__item"
+                        role="menuitem"
+                        disabled={disabled}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setOpen(false);
+                            fileRef.current?.click();
+                        }}
+                    >
                         {portraitChangeLabel || 'Change portrait…'}
                     </GhostButton>
                 ) : null}

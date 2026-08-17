@@ -5,6 +5,7 @@ import HomeCardButton from '../components/ui/HomeCardButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import { Icons } from '../components/ui/Icons';
 import LibraryRulesSection from '../components/library/LibraryRulesSection';
+import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import { resolvePortraitUrl } from '../utils/portraitUrl';
 import { normalizeStartingScenarios } from '../studio/utils/startingScenarios';
 import {
@@ -70,6 +71,7 @@ export default function DeploymentPanel({
     onLaunchInit,
     onCreatePersona,
 }) {
+    const narrow = useNarrowLayout();
     const [step, setStep] = useState(1);
     const [pcQuery, setPcQuery] = useState('');
     const [npcQuery, setNpcQuery] = useState('');
@@ -390,17 +392,21 @@ export default function DeploymentPanel({
         [libraryPersonas, selectedPersonaId],
     );
 
-    const worldStepTotal = 2;
+    // A phone shows one column at a time, so the desktop's side-by-side "who you are"
+    // and "who is in the scene" become their own steps rather than one tall screen.
+    const worldStepTotal = narrow ? 3 : 2;
+    const worldSceneStep = worldStepTotal;
     const worldDisplayStep = mode === 'world' ? Math.min(step, worldStepTotal) : step;
+    const worldStepLabel = narrow ? ['You', 'Cast', 'Scene'][worldDisplayStep - 1] : '';
     const personaStepTotal = 2;
     const personaDisplayStep = mode === 'persona' ? Math.min(step, personaStepTotal) : step;
 
     const goWorldNextFromYou = () => {
-        setStep(2);
+        setStep((s) => Math.min(s + 1, worldSceneStep));
     };
 
     const goWorldBackFromLocation = () => {
-        setStep(1);
+        setStep(worldSceneStep - 1);
     };
 
     const goPersonaNextFromYou = () => {
@@ -932,7 +938,7 @@ export default function DeploymentPanel({
                     <span className="et-home-deploy-step">
                         {mode === 'persona'
                             ? `${personaDisplayStep} / ${personaStepTotal}`
-                            : `${worldDisplayStep} / ${worldStepTotal}`}
+                            : `${worldStepLabel ? `${worldStepLabel} · ` : ''}${worldDisplayStep} / ${worldStepTotal}`}
                     </span>
                     <GhostButton
                         type="button"
@@ -947,10 +953,37 @@ export default function DeploymentPanel({
 
                 {mode === 'world' ? (
                     <div className="et-home-deploy-sections">
-                        {step === 1 ? (
+                        {step < worldSceneStep ? (
                             <section className="et-home-deploy-section">
                                 <div className="et-home-deploy-split">
+                                {narrow && step !== 1 ? null : (
                                 <div className="et-home-deploy-col et-home-deploy-col--you">
+                                        {/* Two lists for one either/or choice fills a phone screen;
+                                            pcSource already decides, so let it pick the list too. */}
+                                        {narrow ? (
+                                            <div className="et-home-deploy-pcsource" role="tablist" aria-label="Who you play as">
+                                                <button
+                                                    type="button"
+                                                    role="tab"
+                                                    aria-selected={pcSource === 'persona'}
+                                                    className={`et-home-deploy-pcsource__btn ${pcSource === 'persona' ? 'is-on' : ''}`}
+                                                    onClick={() => setPcSource('persona')}
+                                                >
+                                                    Your persona
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    role="tab"
+                                                    aria-selected={pcSource === 'world_character'}
+                                                    className={`et-home-deploy-pcsource__btn ${pcSource === 'world_character' ? 'is-on' : ''}`}
+                                                    onClick={() => setPcSource('world_character')}
+                                                >
+                                                    World character
+                                                </button>
+                                            </div>
+                                        ) : null}
+                                        {narrow && pcSource !== 'persona' ? null : (
+                                        <>
                                         <h4 className="et-home-deploy-subhead">Choose your persona</h4>
                                         {libraryPersonas.length > SEARCH_MIN_ROWS ? (
                                             <input
@@ -1036,6 +1069,10 @@ export default function DeploymentPanel({
                                                 )}
                                             </div>
                                         </div>
+                                        </>
+                                        )}
+                                        {narrow && pcSource !== 'world_character' ? null : (
+                                        <>
                                         <h4 className="et-home-deploy-subhead">Play as a world character</h4>
                                 {allCharsInWorld.length > SEARCH_MIN_ROWS ? (
                                 <input
@@ -1081,7 +1118,11 @@ export default function DeploymentPanel({
                                                 )}
                                     </div>
                                 </div>
+                                </>
+                                )}
                                 </div>
+                                )}
+                                {narrow && step === 1 ? null : (
                                 <div className="et-home-deploy-col et-home-deploy-col--cast">
                                 <h4 className="et-home-deploy-subhead">NPCs in scene</h4>
                                 {filteredNpc.length > SEARCH_MIN_ROWS || npcQuery ? (
@@ -1133,11 +1174,18 @@ export default function DeploymentPanel({
                                     </div>
                                 </div>
                                 </div>
+                                )}
                                 </div>
                                 <div className="et-home-deploy-actions">
-                                    <GhostButton type="button" onClick={onClose}>
-                                        Cancel
-                                    </GhostButton>
+                                    {step === 1 ? (
+                                        <GhostButton type="button" onClick={onClose}>
+                                            Cancel
+                                        </GhostButton>
+                                    ) : (
+                                        <GhostButton type="button" onClick={() => setStep(1)}>
+                                            Back
+                                        </GhostButton>
+                                    )}
                                     <PrimaryButton
                                         type="button"
                                         disabled={!canProceedWorld || personaCreateBusy}

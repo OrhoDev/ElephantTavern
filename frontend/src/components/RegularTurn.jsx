@@ -12,7 +12,7 @@ import { isCharacterDmSession } from '../utils/streamNarration';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
 import { parsedNarrationToPlayBlocks } from '../utils/narrationBlocks';
 import { parseUserInputSegments, userBodyForPlay, needsSpaceBetweenSegments } from '../utils/userInputSegments';
-import { annotateDialogueHeaders, expandMixedNarrationBlocks, resolveSpeakerKey, stripLeadingSpeakerPrefix } from '../utils/dialogueDisplay';
+import { annotateDialogueHeaders, expandMixedNarrationBlocks, stripLeadingSpeakerPrefix } from '../utils/dialogueDisplay';
 import { sanitizeSpeakerName } from '../utils/speakerNames';
 import { classifyUserPlayInput } from '../utils/userInputClassify';
 import { splitPlayerOoc } from '../utils/ooc';
@@ -366,10 +366,6 @@ export default function RegularTurn({
         const npc = rows.find((c) => !isPlayerCharacter(c, { userToken: userChar, personaId }));
         return npc?.name ? String(npc.name).trim() : '';
     }, [characters, userChar, personaId, isCharacterDm, targetCharacterId]);
-    const soleNpcKey = useMemo(
-        () => (soleNpcName ? resolveSpeakerKey(soleNpcName, characters) : ''),
-        [soleNpcName, characters],
-    );
     const blocks = useMemo(
         () => toBlocks(turn, { userLabel: userCharName, worldName, characters, soleNpcName }),
         [turn, userCharName, worldName, characters, soleNpcName],

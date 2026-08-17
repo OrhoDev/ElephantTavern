@@ -123,7 +123,6 @@ def search_events_bm25(
 _WITNESS_FILTER_SQL = """
     AND (
         e.witnesses_json IS NULL
-        OR e.witnesses_json = '[]'
         OR EXISTS (
             SELECT 1 FROM json_each(e.witnesses_json) w
             WHERE lower(trim(w.value)) = lower(trim(?))

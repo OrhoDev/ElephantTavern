@@ -31,6 +31,15 @@ def test_analyst_live_summary_success_with_vitals():
     assert info["summary_lines"] == ["hero: hp"]
 
 
+def test_analyst_live_summary_reads_merged_flag_from_diagnostics_root():
+    info = _analyst_live_summary(
+        {"status": "success", "extractions": []},
+        diagnostics={"deferred_state_merged": True},
+    )
+    assert info["deferred_state_merged"] is True
+    assert info["pending"] is False
+
+
 def test_session_live_requires_init():
     with pytest.raises(Exception) as exc:
         session_live()

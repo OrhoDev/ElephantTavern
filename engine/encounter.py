@@ -132,11 +132,17 @@ def _commit_arrival(
 ) -> Optional[Dict[str, Any]]:
     arrived: List[str] = []
     ids: List[str] = []
+    allowed = context.setdefault("_turn_allowed_spawns", [])
     for key, display in occupants:
         ok, name = add_entity_to_active_scene(key, context)
         if ok:
-            arrived.append(str(name or display))
+            shown = str(name or display)
+            arrived.append(shown)
             ids.append(key)
+            for token in (key, display, shown):
+                low = str(token or "").strip().lower()
+                if low and low not in allowed:
+                    allowed.append(low)
     if not arrived:
         return None
 
@@ -184,7 +190,6 @@ def try_schedule_encounter(context: Dict[str, Any]) -> Dict[str, Any]:
     previous_raw = context.get(_LAST_SEEN_KEY)
     # Coerce leftover scene labels from older saves through the same tree.
     previous_site = site_key(str(previous_raw), index) if previous_raw not in (None, "") else None
-    context[_LAST_SEEN_KEY] = current_site
 
     if not label:
         return {"applied": False, "reason": "no_location"}
@@ -197,11 +202,13 @@ def try_schedule_encounter(context: Dict[str, Any]) -> Dict[str, Any]:
 
     occupants = find_occupants(context)
     if not occupants:
+        context[_LAST_SEEN_KEY] = current_site
         return {"applied": False, "reason": "no_authored_occupants", "location": label}
 
     pending = _commit_arrival(context, occupants, reason="occupancy")
     if not pending:
         return {"applied": False, "reason": "roster_inject_failed", "location": label}
+    context[_LAST_SEEN_KEY] = current_site
     return {"applied": True, "reason": "occupancy", "location": label, "names": pending["names"]}
 
 
@@ -212,7 +219,6 @@ def force_encounter(context: Dict[str, Any], hint: str = "") -> Dict[str, Any]:
     """
     label = current_location_label(context)
     index = _location_index(context)
-    context[_LAST_SEEN_KEY] = site_key(label, index)
     if not label:
         return {"applied": False, "reason": "no_location"}
     if not encounters_enabled(context):
@@ -225,6 +231,7 @@ def force_encounter(context: Dict[str, Any], hint: str = "") -> Dict[str, Any]:
     pending = _commit_arrival(context, occupants, reason="forced")
     if not pending:
         return {"applied": False, "reason": "roster_inject_failed", "location": label}
+    context[_LAST_SEEN_KEY] = site_key(label, index)
     return {"applied": True, "reason": "forced", "location": label, "names": pending["names"]}
 
 

@@ -1,11 +1,17 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
+import { useNarrowLayout } from '../../hooks/useNarrowLayout';
 import { STUDIO_TOOLBAR_BTN_CLASS } from '../utils/studioToolbarButton';
 import StudioBanner from './StudioBanner';
 import { useDebouncedEffect } from '../utils/useDebouncedEffect';
 
+/* Raw-JSON authoring is desktop work: a phone has no comfortable way to edit a
+   deeply nested document, and every one of these panes is a wide monospace
+   textarea. The entry points simply do not exist in narrow layouts. */
+
 /** JSON / Form toggle — matches character editor head. */
 export function JsonToggleButton({ active, onClick, title = 'Edit as JSON' }) {
+    if (useNarrowLayout()) return null;
     return (
         <GhostButton
             type="button"
@@ -27,6 +33,7 @@ export function JsonEditorPane({
     placeholder = 'Paste JSON…',
     rows = 28,
 }) {
+    if (useNarrowLayout()) return null;
     return (
         <div className="et-studio-json-editor">
             {error ? <StudioBanner variant="err">{error}</StudioBanner> : null}
@@ -47,12 +54,15 @@ export function JsonEditorPane({
  * Buttons stay in one row; editor opens below without shifting layout.
  */
 export function ArchitectJsonImportBar({ items, rows = 12 }) {
+    const narrow = useNarrowLayout();
     const [openLabel, setOpenLabel] = useState(null);
     const [text, setText] = useState('');
     const [err, setErr] = useState('');
 
     const itemsRef = useRef(items);
-    itemsRef.current = items;
+    useEffect(() => {
+        itemsRef.current = items;
+    }, [items]);
     const active = items.find((it) => it.label === openLabel);
 
     useDebouncedEffect(() => {
@@ -82,6 +92,8 @@ export function ArchitectJsonImportBar({ items, rows = 12 }) {
         setOpenLabel(label);
         setErr('');
     };
+
+    if (narrow) return null;
 
     return (
         <div className="et-studio-json-imports et-studio-json-imports--under-architect">

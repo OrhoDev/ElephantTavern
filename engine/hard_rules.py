@@ -197,7 +197,7 @@ def parse_referee_verdict(raw: str) -> Tuple[str, Optional[Dict[str, Any]]]:
     if first.startswith("INVALID"):
         return t, None
 
-    return t, None
+    return UNVERIFIED_VERDICT, None
 
 
 build_referee_rules_block = _build_referee_rules_block

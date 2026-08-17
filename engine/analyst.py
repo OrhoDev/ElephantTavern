@@ -13,7 +13,6 @@ from engine.analyst_attributes import (
 )
 from engine.ese_apply import apply_ese_ops
 from engine.memory_store import (
-    create_entity,
     get_entity_id_by_name,
     log_event,
     get_non_character_entities,
@@ -733,6 +732,21 @@ def run_bulk_validator(
     return {idx: str(row.get("status") or "ambiguous") for idx, row in detailed.items()}
 
 
+def _spawn_is_scheduled(world_key: str, display: str, context: Dict[str, Any]) -> bool:
+    """Analyst may confirm occupancy/player summons, not invent arrivals."""
+    allowed = context.get("_turn_allowed_spawns") or []
+    needles = {
+        str(world_key or "").strip().lower(),
+        str(display or "").strip().lower(),
+    }
+    needles.discard("")
+    for raw in allowed:
+        token = str(raw or "").strip().lower()
+        if token and token in needles:
+            return True
+    return False
+
+
 def _build_dm_firewall(context: Dict[str, Any]) -> Optional[set]:
     """
     Character DM mode: only the target NPC + the player are allowed as tracked
@@ -1086,6 +1100,11 @@ def execute_analyst_pipeline(
                 ext["flag"] = "already_in_scene"
                 results.append(ext)
                 return None
+            if not _spawn_is_scheduled(world_key, display, context):
+                ext["committed"] = False
+                ext["flag"] = "spawn_not_scheduled"
+                results.append(ext)
+                return None
             ext["entity_id"] = world_key
             ext["committed"] = True
             if not persist_changes:
@@ -1148,7 +1167,7 @@ def execute_analyst_pipeline(
                 results.append(ext)
                 return None
             if confidence >= 0.60:
-                ext["committed"] = bool(persist_changes)
+                ext["committed"] = True
                 if not persist_changes:
                     ext["flag"] = "sandbox_only"
                 results.append(ext)
@@ -1226,17 +1245,10 @@ def execute_analyst_pipeline(
                 results.append(ext)
                 return None
 
-            if not subj_id:
-                if confidence >= 0.90:
-                    subj_id = create_entity(subject_name, 'character', world_id=world_id)
-                    results.append({"type": "system", "text": f"DYNAMICS: Auto-registered subject: {subject_name}"})
-            
-            if not obj_id:
-                if confidence >= 0.90:
-                    obj_id = create_entity(object_name, 'character', world_id=world_id)
-                    results.append({"type": "system", "text": f"DYNAMICS: Auto-registered object: {object_name}"})
-
             if not subj_id or not obj_id:
+                ext["committed"] = False
+                ext["flag"] = "entity_not_in_scene"
+                results.append(ext)
                 return None
 
             validation_status = validation_status_for(idx, ext)
@@ -1256,7 +1268,7 @@ def execute_analyst_pipeline(
 
             ext["_subject_id"] = subj_id
             ext["_object_id"] = obj_id
-            ext["committed"] = bool(persist_changes)
+            ext["committed"] = True
             
             tier = get_confidence_tier(confidence)
             if tier == 'flag':
@@ -1347,11 +1359,10 @@ def execute_analyst_pipeline(
                 return None
 
             if not eid:
-                if confidence >= 0.90:
-                    eid = create_entity(entity_name, 'character', world_id=world_id)
-                    results.append({"type": "system", "text": f"DYNAMICS: Auto-registered entity: {entity_name}"})
-                else:
-                    return None
+                ext["committed"] = False
+                ext["flag"] = "entity_not_in_scene"
+                results.append(ext)
+                return None
 
             validation_status = validation_status_for(idx, ext)
             ext["validation_status"] = validation_status
@@ -1369,7 +1380,7 @@ def execute_analyst_pipeline(
                 return None
 
             ext["_entity_id"] = eid
-            ext["committed"] = bool(persist_changes)
+            ext["committed"] = True
             
             tier = get_confidence_tier(confidence)
             if tier == 'flag':

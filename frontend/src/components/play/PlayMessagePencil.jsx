@@ -68,7 +68,7 @@ export default function PlayMessagePencil({
         if (!panels.length) return;
         await onPatchAiPanels?.({ panels });
         close();
-    }, [aiDraft, onPatchAiPanels, close]);
+    }, [aiDraft, onPatchAiPanels, close, characters, userCharacterName]);
 
     if (!enabled || !turn) return null;
 

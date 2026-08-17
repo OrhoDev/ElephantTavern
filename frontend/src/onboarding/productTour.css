@@ -98,3 +98,57 @@
   border: none;
   box-shadow: none;
 }
+
+/* ── Phone: the card itself is the Next button ──────────────────────────── */
+
+/* With Next gone there is nothing to hold in place, so the card drops its
+   reserved height and everything left in it shrinks to suit the smaller box. */
+html.et-narrow .et-tour__tooltip {
+  min-height: 0;
+  padding: 0.7rem 0.85rem 0.6rem;
+  border-radius: 10px;
+}
+
+html.et-narrow .et-tour__tooltip--tap {
+  cursor: pointer;
+}
+
+html.et-narrow .et-tour__step {
+  margin-bottom: 0.2rem;
+  font-size: 0.62rem;
+}
+
+html.et-narrow .et-tour__title {
+  font-size: 0.98rem;
+}
+
+html.et-narrow .et-tour__body {
+  margin-top: 0.35rem;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+html.et-narrow .et-tour__actions {
+  gap: 0.5rem;
+  padding-top: 0.6rem;
+}
+
+html.et-narrow .et-tour__actions > .et-btn,
+html.et-narrow .et-tour__nav > .et-btn {
+  min-height: 1.9rem;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.76rem;
+}
+
+html.et-narrow .et-tour__skip.et-btn {
+  padding: 0.25rem 0.45rem;
+  font-size: 0.76rem;
+}
+
+.et-tour__tap-hint {
+  font-size: 0.74rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--muted, #999);
+  white-space: nowrap;
+}

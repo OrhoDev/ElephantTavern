@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import os
 from datetime import datetime
+from functools import wraps
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Request
@@ -32,7 +33,14 @@ from api.play_runtime import (
     _ensure_turn_entry_drafts,
     _sanitize_turn_log_for_persistence,
 )
-from api.state import GAME_SESSION, sync_ui_prefs_into_context
+from api.state import (
+    GAME_SESSION,
+    SessionBusyError,
+    acquire_session_mutation,
+    bump_analyst_generation,
+    release_session_mutation,
+    sync_ui_prefs_into_context,
+)
 from api.validators import default_world_slug as _default_world_slug
 from engine.chapter_prefs import apply_init_chapter_names, chapter_names_from_prefs, set_chapter_name
 from engine.context import (
@@ -68,9 +76,31 @@ from engine.universe_manager import sync_character_progression
 router = APIRouter(tags=["session"])
 
 
-def analyst_live_summary(analyst_pipeline: Any) -> Dict[str, Any]:
+def _http_session_lock(operation: str):
+    """Exclusive GAME_SESSION access; 409 when a turn or timeline op is in flight."""
+
+    def deco(fn):
+        @wraps(fn)
+        def wrapped(*args, **kwargs):
+            try:
+                acquire_session_mutation(operation)
+            except SessionBusyError as ex:
+                raise HTTPException(status_code=409, detail=str(ex)) from ex
+            try:
+                result = fn(*args, **kwargs)
+                bump_analyst_generation()
+                return result
+            finally:
+                release_session_mutation()
+
+        return wrapped
+
+    return deco
+
+
+def analyst_live_summary(analyst_pipeline: Any, diagnostics: Any = None) -> Dict[str, Any]:
     if not isinstance(analyst_pipeline, dict):
-        return {"status": "none", "deferred": False, "summary_lines": [], "pending": False}
+        analyst_pipeline = {}
     status = str(analyst_pipeline.get("status") or "").strip()
     deferred = bool(
         analyst_pipeline.get("deferred")
@@ -103,11 +133,15 @@ def analyst_live_summary(analyst_pipeline: Any) -> Dict[str, Any]:
         elif et == "combat_state":
             on = "on" if ext.get("combat_active") else "off"
             lines.append(f"Combat {on}")
+    merged = bool(
+        analyst_pipeline.get("deferred_state_merged")
+        or (isinstance(diagnostics, dict) and diagnostics.get("deferred_state_merged"))
+    )
     return {
         "status": status or "none",
         "deferred": deferred,
         "summary_lines": lines[:8],
-        "deferred_state_merged": bool(analyst_pipeline.get("deferred_state_merged")),
+        "deferred_state_merged": merged,
         "pending": deferred and status not in ("success", "skipped"),
     }
 
@@ -130,7 +164,7 @@ def session_live() -> Dict[str, Any]:
         else:
             turn_diagnostics = dict(latest.get("diagnostics") or {})
         analyst_pipeline = dict(turn_diagnostics.get("analyst_pipeline") or {})
-    analyst_info = analyst_live_summary(analyst_pipeline)
+    analyst_info = analyst_live_summary(analyst_pipeline, diagnostics=turn_diagnostics)
     play_world = _play_world_id(ctx)
     client_chars = sanitize_characters_for_client(
         ctx.get("characters") or [],
@@ -161,6 +195,10 @@ def session_live() -> Dict[str, Any]:
             "prompt_blocks": turn_diagnostics.get("prompt_blocks"),
             "analyst_pipeline": analyst_pipeline,
             "agenda_tick": turn_diagnostics.get("agenda_tick"),
+            "turn_rail": turn_diagnostics.get("turn_rail"),
+            "deferred_state_merged": turn_diagnostics.get("deferred_state_merged"),
+            "encounter": turn_diagnostics.get("encounter"),
+            "npc_technique_rejections": turn_diagnostics.get("npc_technique_rejections"),
         },
         "pending_analyst": bool(analyst_info.get("pending")),
     }
@@ -354,6 +392,7 @@ def _normalize_rp_style(raw: Optional[str]) -> str:
 
 
 @router.post("/init")
+@_http_session_lock("session init")
 def init_game(req: InitRequest):
     dm_mode = str(req.chat_mode or "").strip().lower()
     is_character_dm = dm_mode == "character_dm"
@@ -876,8 +915,13 @@ def manual_save(req: SaveRequest):
 
 
 @router.post("/load")
+@_http_session_lock("session load")
 def load_game(req: LoadRequest):
     """Load a saved session and rebuild the engine context."""
+    return _load_game_unlocked(req)
+
+
+def _load_game_unlocked(req: LoadRequest):
     from engine.dm_sandbox import is_dm_sandbox_world
 
     session_data = load_session(req.session_id)
@@ -1275,6 +1319,7 @@ def _timeline_apply_to_active(max_turn: int) -> Dict[str, Any]:
 
 
 @router.post("/session/rewind")
+@_http_session_lock("session rewind")
 def rewind_session(body: TimelineTurnBody):
     """Rewind active session to end of turn ``body.turn``."""
     try:
@@ -1286,6 +1331,7 @@ def rewind_session(body: TimelineTurnBody):
 
 
 @router.post("/session/branch")
+@_http_session_lock("session branch")
 def branch_session(body: TimelineTurnBody):
     """
     Fork a new session from the active timeline at ``body.turn``, then load it.
@@ -1415,7 +1461,7 @@ def branch_session(body: TimelineTurnBody):
         except Exception as ex:
             print(f"[timeline] branch memory: {ex}")
     load_req = LoadRequest(session_id=new_sid)
-    loaded_payload = load_game(load_req)
+    loaded_payload = _load_game_unlocked(load_req)
     return {
         "status": "branched",
         "session_id": new_sid,
@@ -1473,7 +1519,7 @@ def migrate_to_event_sourced(body: MigrateEventSourcedBody):
     """Manually migrate the active or specified legacy save to event-sourced memory."""
     sid = str(body.session_id or GAME_SESSION.get("session_id") or "").strip()
     if sid and sid != str(GAME_SESSION.get("session_id") or ""):
-        load_game(LoadRequest(session_id=sid))
+        _load_game_unlocked(LoadRequest(session_id=sid))
         sid = str(GAME_SESSION.get("session_id") or sid)
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="No active session")

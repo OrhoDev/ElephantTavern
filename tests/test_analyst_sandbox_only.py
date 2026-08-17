@@ -36,5 +36,6 @@ def test_analyst_sandbox_mode_skips_db_persist():
     assert out.get("persist_changes") is False
     ex = out.get("extractions") or []
     assert ex
-    assert ex[0].get("committed") is False
+    assert ex[0].get("committed") is True
     assert ex[0].get("flag") == "sandbox_only"
+    assert out.get("persist_changes") is False

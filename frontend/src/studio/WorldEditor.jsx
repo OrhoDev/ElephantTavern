@@ -6,6 +6,7 @@ import NarrativeSeed from './components/NarrativeSeed';
 import SchemaEditor from './components/SchemaEditor';
 import LoreSectionsEditor, { loreSectionsFromWorldRules } from './components/LoreSectionsEditor';
 import LocationsEditor from './components/LocationsEditor';
+import SecretsEditor, { normalizeSecretFormRows, serializeSecretsForSave } from './components/SecretsEditor';
 import ScenariosEditor from './components/ScenariosEditor';
 import EntityTriggersEditor from './components/EntityTriggersEditor';
 import NarratorExamplesEditor from './components/NarratorExamplesEditor';
@@ -26,8 +27,6 @@ import {
     postWorldJsonLayer,
     resolveItemJsonDraft,
     resolveTechniqueJsonDraft,
-    splitItemJsonImport,
-    splitTechniqueJsonImport,
     validateConfigImport,
     validateLoreImport,
     WORLD_JSON_EXAMPLES,
@@ -41,6 +40,7 @@ import CoverUpload from './components/CoverUpload';
 import CustomSelect from '../components/ui/CustomSelect';
 import { Icons } from '../components/ui/Icons';
 import { EtRow, EtRowItem, EtRowLine, EtRowList } from '../components/ui/EtRow';
+import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import { useNotifications } from '../context/NotificationContext';
 
 function worldSeedFromRules(wr) {
@@ -105,25 +105,27 @@ export default function WorldEditor({
     const [pendingWorldDraft, setPendingWorldDraft] = useState(null);
     const [techniqueSuggest, setTechniqueSuggest] = useState([]);
     const [itemSuggest, setItemSuggest] = useState([]);
-    const [applyArchitectBusy, setApplyArchitectBusy] = useState(false);
+    const [applyArchitectBusy] = useState(false);
     const [schemaSuggest, setSchemaSuggest] = useState([]);
-    const [schemaBanner, setSchemaBanner] = useState('');
+    const [schemaBanner] = useState('');
     const techniquesRef = useRef(null);
     const itemsRef = useRef(null);
     const mechanicsRef = useRef(mechanics);
     const loreRef = useRef(lore);
     const tracksSectionRef = useRef(null);
-    const [tracks, setTracks] = useState([]);
+    const [, setTracks] = useState([]);
     const [trackIds, setTrackIds] = useState([]);
     const [worldCharIds, setWorldCharIds] = useState([]);
     const [worldSlugDraft, setWorldSlugDraft] = useState('');
     const [createBusy, setCreateBusy] = useState(false);
+    const narrow = useNarrowLayout();
     const [jsonMode, setJsonMode] = useState(false);
     const [jsonText, setJsonText] = useState('');
     const [jsonErr, setJsonErr] = useState('');
     const [simulation, setSimulation] = useState(() => simulationFromConfig({}));
     const [loreSections, setLoreSections] = useState([]);
     const [locationRows, setLocationRows] = useState([]);
+    const [secretRows, setSecretRows] = useState([]);
     const [scenarioRows, setScenarioRows] = useState([]);
     const [lintIssues, setLintIssues] = useState([]);
     const [lintBusy, setLintBusy] = useState(false);
@@ -200,6 +202,7 @@ export default function WorldEditor({
             ...row,
             _clientId: row?._clientId || row?.id || `loc-loaded-${i}`,
         })) : []);
+        setSecretRows(normalizeSecretFormRows(d.secrets));
         setScenarioRows(Array.isArray(d.starting_scenarios) ? d.starting_scenarios.map((row, i) => ({
             ...row,
             _clientId: row?._clientId || `scenario-loaded-${i}`,
@@ -529,14 +532,6 @@ export default function WorldEditor({
         onDirtyChange, stageItemIds,
     ]);
 
-    const markConfigLayers = useCallback((m, l) => {
-        setMechanics(m);
-        setLore(l);
-        mechanicsRef.current = m;
-        loreRef.current = l;
-        onDirtyChange?.(true);
-    }, [onDirtyChange]);
-
     const persistWorldForm = useCallback(async ({ silent = true, draft = {} } = {}) => {
         if (!worldId) return false;
 
@@ -605,6 +600,18 @@ export default function WorldEditor({
         });
         if (!locRes.ok) {
             if (!silent) notify?.(await locRes.text() || 'Could not save locations', 'error');
+            return false;
+        }
+        const secretRes = await fetch(`${base}/api/studio/world/secrets`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                world_id: worldId,
+                secrets: serializeSecretsForSave(secretRows),
+            }),
+        });
+        if (!secretRes.ok) {
+            if (!silent) notify?.(await secretRes.text() || 'Could not save secrets', 'error');
             return false;
         }
         const scenarioRes = await fetch(`${base}/api/studio/world/scenarios`, {
@@ -899,7 +906,7 @@ export default function WorldEditor({
         return true;
     }, [
         base, worldId, mechanics, lore, simulation, displayName, loreSections, introMessage,
-        locationRows, scenarioRows, schemaRows, techniquePatches, itemPatches, worldLoreData, examplesData,
+        locationRows, secretRows, scenarioRows, schemaRows, techniquePatches, itemPatches, worldLoreData, examplesData,
         techniqueIds, itemIds, trackIds, worldCharIds, pendingTechniqueCatalog, pendingTechniqueProvision,
         pendingItemCatalog, pendingItemProvision, onDirtyChange, notify, runLint, pendingArchitectSections,
         schemaSuggest, techniqueSuggest, itemSuggest, reloadCatalogFromServer, onSchemaSaved,
@@ -1098,46 +1105,6 @@ export default function WorldEditor({
         }
     };
 
-    const persistWorldDraft = async (draft, nextSim, nextIntro, nextMech, nextLore) => {
-        if (!worldId || !draft || !worldDraftHasContent(draft)) return true;
-        const patch = configPatchFromSimulation(nextSim);
-        const settingsRes = await fetch(`${base}/api/studio/world/settings`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                world_id: worldId,
-                world_name: displayName || undefined,
-                ...patch,
-            }),
-        });
-        if (!settingsRes.ok) {
-            notify?.(await settingsRes.text() || 'Could not save simulation settings', 'error');
-            return false;
-        }
-        await fetch(`${base}/api/studio/world/config`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ world_id: worldId, mechanics: nextMech, lore: true }),
-        });
-        if (draft.intro_message) {
-            const introRes = await fetch(`${base}/api/studio/world/save`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    world_id: worldId,
-                    intro_message: nextIntro,
-                    name: displayName || undefined,
-                }),
-            });
-            if (!introRes.ok) {
-                notify?.(await introRes.text() || 'Could not save intro message', 'error');
-                return false;
-            }
-        }
-        setPendingWorldDraft(null);
-        return true;
-    };
-
     const ensureMechanicsEnabled = () => {
         if (mechanicsRef.current) return;
         setMechanics(true);
@@ -1166,56 +1133,6 @@ export default function WorldEditor({
         }
         onDirtyChange?.(true);
         notify?.('Added all suggested lore sections', 'success');
-    };
-
-    const provisionAssets = async ({ techniques = [], items = [], silent = false } = {}) => {
-        if (!worldId) return { ok: false, data: null };
-        const techRows = techniques.map(normalizeTechniqueSuggestion).filter(Boolean);
-        const itemRows = items.map(normalizeItemSuggestion).filter(Boolean);
-        if (!techRows.length && !itemRows.length) return { ok: false, data: null };
-
-        await ensureMechanicsEnabled();
-        const res = await fetch(`${base}/api/studio/provision_assets`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                world_id: worldId,
-                techniques: techRows,
-                items: itemRows,
-                enrich: false,
-            }),
-        });
-        let data = {};
-        try {
-            data = await res.json();
-        } catch {
-            data = {};
-        }
-        if (!res.ok) {
-            const detail = data.error || data.detail || (typeof data === 'string' ? data : '');
-            notify?.(detail || 'Could not provision assets', 'error');
-            return { ok: false, data };
-        }
-
-        for (const created of data.created_techniques || []) {
-            registerLinkedTechnique(created);
-        }
-        for (const created of data.created_items || []) {
-            registerLinkedItem(created);
-        }
-        onDirtyChange?.(true);
-
-        const errCount = (data.errors || []).length;
-        const techCount = (data.created_techniques || []).length;
-        const itemCount = (data.created_items || []).length;
-        if (!silent) {
-            if (errCount) {
-                notify?.(`Provisioned ${techCount} technique(s) and ${itemCount} item(s); ${errCount} failed.`, 'warning');
-            } else if (techCount || itemCount) {
-                notify?.(`Provisioned ${techCount} technique(s) and ${itemCount} item(s).`, 'success');
-            }
-        }
-        return { ok: techCount + itemCount > 0, data };
     };
 
     const acceptArchitectTechnique = (suggestion, index) => {
@@ -1868,13 +1785,17 @@ export default function WorldEditor({
                                         >
                                             {lintBusy ? 'Linting…' : 'Lint'}
                                         </GhostButton>
-                                        <GhostButton
-                                            type="button"
-                                            className={STUDIO_TOOLBAR_BTN_CLASS}
-                                            onClick={() => (jsonMode ? exitWorldJsonMode() : enterWorldJson())}
-                                        >
-                                            {jsonMode ? 'Form' : 'JSON'}
-                                        </GhostButton>
+                                        {/* Desktop-only, like every JSON surface
+                                            (components/JsonPasteImport.jsx). */}
+                                        {!narrow ? (
+                                            <GhostButton
+                                                type="button"
+                                                className={STUDIO_TOOLBAR_BTN_CLASS}
+                                                onClick={() => (jsonMode ? exitWorldJsonMode() : enterWorldJson())}
+                                            >
+                                                {jsonMode ? 'Form' : 'JSON'}
+                                            </GhostButton>
+                                        ) : null}
                                         <GhostButton
                                             type="button"
                                             className="et-studio-btn et-studio-btn--sm"
@@ -1952,7 +1873,7 @@ export default function WorldEditor({
                             ))}
                     </StudioBanner>
                 ) : null}
-                {jsonMode && !isNewWorld ? (
+                {jsonMode && !isNewWorld && !narrow ? (
                     <div className="et-studio-json-editor">
                         {jsonErr ? <StudioBanner variant="err">{jsonErr}</StudioBanner> : null}
                         <textarea
@@ -2045,6 +1966,11 @@ export default function WorldEditor({
                 <LocationsEditor
                     locations={locationRows}
                     onChange={(rows) => { setLocationRows(rows); onDirtyChange?.(true); }}
+                />
+
+                <SecretsEditor
+                    secrets={secretRows}
+                    onChange={(rows) => { setSecretRows(rows); onDirtyChange?.(true); }}
                 />
 
                 <ScenariosEditor

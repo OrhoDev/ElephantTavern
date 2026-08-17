@@ -20,8 +20,10 @@ import {
     unwrapImportedCharacterJson,
 } from './utils/characterPayload';
 import StudioPanelGroup from './components/StudioPanelGroup';
+import SecretsEditor from './components/SecretsEditor';
 import EditingContextSelect from './components/EditingContextSelect';
 import { STUDIO_TOOLBAR_BTN_CLASS } from './utils/studioToolbarButton';
+import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import { useNotifications } from '../context/NotificationContext';
 
 function slugify(name) {
@@ -59,6 +61,7 @@ function emptyCharacter() {
         goals: [],
         enemies: [],
         inventory: [],
+        secrets: [],
         import_source: '',
         import_review_recommended: false,
         import_warnings: [],
@@ -113,6 +116,7 @@ export default function CharacterEditor({
     const [charLintIssues, setCharLintIssues] = useState([]);
     const [baselineSnap, setBaselineSnap] = useState(null);
     const [hydrating, setHydrating] = useState(false);
+    const narrow = useNarrowLayout();
     const [jsonMode, setJsonMode] = useState(false);
     const [jsonText, setJsonText] = useState('');
     const [jsonErr, setJsonErr] = useState('');
@@ -1060,30 +1064,36 @@ export default function CharacterEditor({
                 <div className="et-studio-editor__head" data-et-tour="studio-char-toolbar">
                     <h2 className="et-studio-h2">Character</h2>
                     <div className="et-studio-editor__head-actions">
-                        <GhostButton
-                            type="button"
-                            className={STUDIO_TOOLBAR_BTN_CLASS}
-                            onClick={jsonMode ? exitJsonMode : enterJsonMode}
-                            title={jsonMode ? 'Switch to form view' : 'Edit as raw JSON'}
-                        >
-                            {jsonMode ? 'Form' : 'JSON'}
-                        </GhostButton>
-                        <GhostButton
-                            type="button"
-                            className="et-studio-btn et-studio-btn--sm"
-                            disabled={exportBusy || hydrating || !char.name.trim()}
-                            onClick={() => void handleExportCharacter()}
-                        >
-                            {exportBusy ? 'Exporting…' : 'Export'}
-                        </GhostButton>
-                        <GhostButton
-                            type="button"
-                            className="et-studio-btn et-studio-btn--sm"
-                            disabled={importBusy || hydrating}
-                            onClick={() => importFileRef.current?.click()}
-                        >
-                            {importBusy ? 'Importing…' : 'Import'}
-                        </GhostButton>
+                        {/* JSON mode and .json file transfer are desktop work (see
+                            components/JsonPasteImport.jsx). */}
+                        {!narrow ? (
+                            <>
+                                <GhostButton
+                                    type="button"
+                                    className={STUDIO_TOOLBAR_BTN_CLASS}
+                                    onClick={jsonMode ? exitJsonMode : enterJsonMode}
+                                    title={jsonMode ? 'Switch to form view' : 'Edit as raw JSON'}
+                                >
+                                    {jsonMode ? 'Form' : 'JSON'}
+                                </GhostButton>
+                                <GhostButton
+                                    type="button"
+                                    className="et-studio-btn et-studio-btn--sm"
+                                    disabled={exportBusy || hydrating || !char.name.trim()}
+                                    onClick={() => void handleExportCharacter()}
+                                >
+                                    {exportBusy ? 'Exporting…' : 'Export'}
+                                </GhostButton>
+                                <GhostButton
+                                    type="button"
+                                    className="et-studio-btn et-studio-btn--sm"
+                                    disabled={importBusy || hydrating}
+                                    onClick={() => importFileRef.current?.click()}
+                                >
+                                    {importBusy ? 'Importing…' : 'Import'}
+                                </GhostButton>
+                            </>
+                        ) : null}
                         <input
                             ref={importFileRef}
                             type="file"
@@ -1157,7 +1167,7 @@ export default function CharacterEditor({
                 {saveState.startsWith('err') ? (
                     <StudioBanner variant="err">{saveState.slice(4)}</StudioBanner>
                 ) : null}
-                {jsonMode ? (
+                {jsonMode && !narrow ? (
                     <div className="et-studio-json-editor">
                         {jsonErr ? <StudioBanner variant="err">{jsonErr}</StudioBanner> : null}
                         <textarea
@@ -1295,6 +1305,11 @@ export default function CharacterEditor({
                     />
                 </label>
                 </StudioPanelGroup>
+
+                <SecretsEditor
+                    secrets={char.secrets || []}
+                    onChange={(rows) => setChar((c) => ({ ...c, secrets: rows }))}
+                />
 
                 {!isGlobalContext ? (
                     <StudioPanelGroup

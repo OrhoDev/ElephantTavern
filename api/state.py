@@ -58,6 +58,24 @@ def session_mutation(operation: str) -> Iterator[None]:
         release_session_mutation()
 
 
+def current_analyst_generation() -> int:
+    """Monotonic token invalidated by rewind/load/init/regen/draft switch."""
+    try:
+        return int(GAME_SESSION.get("analyst_generation") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def bump_analyst_generation() -> int:
+    """Invalidate in-flight deferred analysts. Call when live identity changes."""
+    n = current_analyst_generation() + 1
+    GAME_SESSION["analyst_generation"] = n
+    ctx = GAME_SESSION.get("context")
+    if isinstance(ctx, dict):
+        ctx["_analyst_generation"] = n
+    return n
+
+
 def _request_cache() -> "OrderedDict[str, Dict[str, Any]]":
     cache = GAME_SESSION.get("_completed_requests")
     if not isinstance(cache, OrderedDict):

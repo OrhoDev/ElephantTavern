@@ -8,6 +8,7 @@ import CustomSelect from '../components/ui/CustomSelect';
 import GhostButton from '../components/ui/GhostButton';
 import HomeCardButton from '../components/ui/HomeCardButton';
 import CharacterBrowseModal from './CharacterBrowseModal';
+import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import { joinList } from '../utils/inlineText';
 import { resolvePortraitUrl } from '../utils/portraitUrl';
 import { deployPlayerLabel, loadDeployPrefs } from '../utils/deployPrefs';
@@ -16,6 +17,28 @@ import { persistTalkLaunch } from '../utils/talkPrefs';
 
 const LS_MRU_WORLDS = 'et_home_mru_worlds';
 const LS_MRU_PERSONAS = 'et_home_mru_personas';
+const RECENT_CHATS_DESKTOP = 24;
+const SHELF_NARROW_PREVIEW = 5;
+
+function previewShelf(items, { narrow, expanded }) {
+    if (!narrow || expanded || !Array.isArray(items)) return items || [];
+    return items.slice(0, SHELF_NARROW_PREVIEW);
+}
+
+function ShelfMoreButton({ items, expanded, narrow, onToggle }) {
+    const hidden = narrow ? Math.max(0, (items?.length || 0) - SHELF_NARROW_PREVIEW) : 0;
+    if (hidden <= 0) return null;
+    return (
+        <GhostButton
+            type="button"
+            className="et-home-shelf__more"
+            aria-expanded={expanded}
+            onClick={onToggle}
+        >
+            {expanded ? 'Show less' : `Show ${hidden} more`}
+        </GhostButton>
+    );
+}
 
 function readMru(key) {
     try {
@@ -259,6 +282,7 @@ function HomeScreen({
     onPendingWorldDeployHandled,
 }) {
     const { notify, confirm: modalConfirm, prompt: modalPrompt } = useNotifications();
+    const narrow = useNarrowLayout();
     const [catalog, setCatalog] = useState(
         initialCatalog || { worlds: [], personas: [], library_personas: [], resume: null },
     );
@@ -267,6 +291,10 @@ function HomeScreen({
     const [deploy, setDeploy] = useState(null);
     const [charSetupWorld, setCharSetupWorld] = useState(null);
     const [browseOpen, setBrowseOpen] = useState(false);
+    const [expandedShelves, setExpandedShelves] = useState({});
+    const toggleShelf = (key) => {
+        setExpandedShelves((prev) => ({ ...prev, [key]: !prev[key] }));
+    };
     const [activePersonaWorld, setActivePersonaWorld] = useState('all');
     const [catalogRefreshing, setCatalogRefreshing] = useState(false);
 
@@ -428,6 +456,32 @@ function HomeScreen({
         );
     };
 
+    const renderPersonaGroup = (id, label, list) => {
+        if (!list.length) return null;
+        const key = `chars:${id}`;
+        const expanded = Boolean(expandedShelves[key]);
+        const visible = previewShelf(list, { narrow, expanded });
+        return (
+            <div key={id} className="et-home-personas-world">
+                <div className="et-home-personas-world__head">
+                    <h3 className="et-home-personas-world__title">{label}</h3>
+                    <span className="et-home-personas-world__meta">
+                        {list.length} character{list.length === 1 ? '' : 's'}
+                    </span>
+                </div>
+                <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--tall et-home-shelf__rail--scroll">
+                    <div className="et-home-shelf__strip">{visible.map(renderPersonaCard)}</div>
+                </HomeShelfRail>
+                <ShelfMoreButton
+                    items={list}
+                    expanded={expanded}
+                    narrow={narrow}
+                    onToggle={() => toggleShelf(key)}
+                />
+            </div>
+        );
+    };
+
     useEffect(() => {
         if (activePersonaWorld === 'all') return;
         if (!personaWorldFilters.some((f) => f.id === activePersonaWorld)) {
@@ -562,15 +616,24 @@ function HomeScreen({
                 branch_point_turn: s?.branch_point_turn ?? null,
                 demo: Boolean(s?.demo) || sid === 'demo_ashfall_crossing',
             });
-            if (out.length >= 24) break;
+            if (out.length >= RECENT_CHATS_DESKTOP) break;
         }
         return out;
     }, [savedSessions]);
+
+    const visibleRecentChats = useMemo(() => {
+        if (!narrow || expandedShelves.recent) return recentChats;
+        return recentChats.slice(0, SHELF_NARROW_PREVIEW);
+    }, [narrow, expandedShelves.recent, recentChats]);
 
     const userWorlds = useMemo(
         () => sortedWorlds.filter(isUserWorld),
         [sortedWorlds],
     );
+    const visibleWorlds = previewShelf(userWorlds, {
+        narrow,
+        expanded: Boolean(expandedShelves.worlds),
+    });
 
     const emptyWorldNew = (
         <EmptyGhostCard
@@ -726,7 +789,7 @@ function HomeScreen({
                         </div>
                         <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--scroll">
                             <div className="et-home-shelf__strip">
-                                {recentChats.map((chat) => {
+                                {visibleRecentChats.map((chat) => {
                                     const portrait = resolveSessionCardPortrait(chat, catalog, apiBase);
                                     return (
                                         <HomeSessionCardShell
@@ -758,6 +821,12 @@ function HomeScreen({
                                 })}
                             </div>
                         </HomeShelfRail>
+                        <ShelfMoreButton
+                            items={recentChats}
+                            expanded={Boolean(expandedShelves.recent)}
+                            narrow={narrow}
+                            onToggle={() => toggleShelf('recent')}
+                        />
                     </section>
                 ) : null}
 
@@ -781,7 +850,7 @@ function HomeScreen({
                     <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--scroll et-home-shelf__rail--worlds">
                         <div className="et-home-shelf__strip">
                             {userWorlds.length ? (
-                                userWorlds.map((w) => {
+                                visibleWorlds.map((w) => {
                                     const cover = worldCoverUrl(w.cover_image, apiBase);
                                     const monogram = w.display_name?.substring(0, 1).toUpperCase() || '?';
                                     const techCount = w.technique_count ?? 0;
@@ -833,6 +902,12 @@ function HomeScreen({
                             {userWorlds.length > 0 ? emptyWorldAdd : null}
                         </div>
                     </HomeShelfRail>
+                    <ShelfMoreButton
+                        items={userWorlds}
+                        expanded={Boolean(expandedShelves.worlds)}
+                        narrow={narrow}
+                        onToggle={() => toggleShelf('worlds')}
+                    />
                 </section>
 
                 <section
@@ -875,39 +950,10 @@ function HomeScreen({
                     </div>
                     {activePersonaWorld === 'all' ? (
                         <div className="et-home-personas-by-world">
-                            {personaWorldFilters.map((f) => {
-                                const list = personasByWorld.get(f.id) || [];
-                                if (!list.length) return null;
-                                return (
-                                    <div key={f.id} className="et-home-personas-world">
-                                        <div className="et-home-personas-world__head">
-                                            <h3 className="et-home-personas-world__title">{f.label}</h3>
-                                            <span className="et-home-personas-world__meta">
-                                                {list.length} character{list.length === 1 ? '' : 's'}
-                                            </span>
-                                        </div>
-                                        <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--tall et-home-shelf__rail--scroll">
-                                            <div className="et-home-shelf__strip">{list.map(renderPersonaCard)}</div>
-                                        </HomeShelfRail>
-                                    </div>
-                                );
-                            })}
-                            {(personasByWorld.get('__none') || []).length > 0 ? (
-                                <div className="et-home-personas-world">
-                                    <div className="et-home-personas-world__head">
-                                        <h3 className="et-home-personas-world__title">Other</h3>
-                                        <span className="et-home-personas-world__meta">
-                                            {(personasByWorld.get('__none') || []).length} character
-                                            {(personasByWorld.get('__none') || []).length === 1 ? '' : 's'}
-                                        </span>
-                                    </div>
-                                    <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--tall et-home-shelf__rail--scroll">
-                                        <div className="et-home-shelf__strip">
-                                            {(personasByWorld.get('__none') || []).map(renderPersonaCard)}
-                                        </div>
-                                    </HomeShelfRail>
-                                </div>
-                            ) : null}
+                            {personaWorldFilters.map((f) =>
+                                renderPersonaGroup(f.id, f.label, personasByWorld.get(f.id) || []),
+                            )}
+                            {renderPersonaGroup('__none', 'Other', personasByWorld.get('__none') || [])}
                             {!sortedPersonas.length ? (
                                 <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--tall et-home-shelf__rail--scroll">
                                     <div className="et-home-shelf__strip">{characterEmptyRow}</div>
@@ -915,11 +961,24 @@ function HomeScreen({
                             ) : null}
                         </div>
                     ) : (
-                        <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--tall et-home-shelf__rail--scroll">
-                            <div className="et-home-shelf__strip">
-                                {visiblePersonas.length ? visiblePersonas.map(renderPersonaCard) : characterEmptyRow}
-                            </div>
-                        </HomeShelfRail>
+                        <>
+                            <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--tall et-home-shelf__rail--scroll">
+                                <div className="et-home-shelf__strip">
+                                    {visiblePersonas.length
+                                        ? previewShelf(visiblePersonas, {
+                                              narrow,
+                                              expanded: Boolean(expandedShelves[`chars-filter:${activePersonaWorld}`]),
+                                          }).map(renderPersonaCard)
+                                        : characterEmptyRow}
+                                </div>
+                            </HomeShelfRail>
+                            <ShelfMoreButton
+                                items={visiblePersonas}
+                                expanded={Boolean(expandedShelves[`chars-filter:${activePersonaWorld}`])}
+                                narrow={narrow}
+                                onToggle={() => toggleShelf(`chars-filter:${activePersonaWorld}`)}
+                            />
+                        </>
                     )}
                 </section>
                 </>

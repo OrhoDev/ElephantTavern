@@ -299,10 +299,6 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
         } catch { /* */ }
     };
 
-    const handleContextChange = (ctx) => {
-        setEditingContext(ctx);
-    };
-
     const mergeArchitect = (data) => {
         if (!data || typeof data !== 'object') return;
         if (!isWorldContext && data.name?.trim()) setName(String(data.name).trim());

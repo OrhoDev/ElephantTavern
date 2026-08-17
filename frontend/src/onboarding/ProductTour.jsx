@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
+import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import { TOUR_STEPS, markTourDone } from './tourSteps';
 import './productTour.css';
 
@@ -44,7 +45,20 @@ function measureTarget(selectorKey, { full = false } = {}) {
 }
 
 /** Stable corner tip so Next/Back stay under the pointer across steps. */
-function tooltipStyle() {
+function tooltipStyle(narrow) {
+    if (narrow) {
+        return {
+            position: 'fixed',
+            right: 12,
+            // The tab bar owns the bottom of a phone screen, and its height already
+            // carries the safe-area inset.
+            bottom: 'calc(var(--et-tabbar-h, 24px) + 10px)',
+            left: 'auto',
+            top: 'auto',
+            width: Math.min(330, window.innerWidth - 24),
+            transform: 'none',
+        };
+    }
     const maxW = Math.min(360, window.innerWidth - 32);
     return {
         position: 'fixed',
@@ -60,6 +74,7 @@ function tooltipStyle() {
 /**
  * Spotlight tour. Backdrop / → / Enter advance; ← back; Esc skip.
  * Tooltip buttons stay available for Back / Skip / Next.
+ * On a phone there is no Next button: any tap outside Back / Skip advances.
  */
 export default function ProductTour({
     active,
@@ -70,6 +85,7 @@ export default function ProductTour({
 }) {
     const [index, setIndex] = useState(0);
     const [rect, setRect] = useState(null);
+    const narrow = useNarrowLayout();
 
     const list = Array.isArray(steps) && steps.length ? steps : TOUR_STEPS;
     const step = list[index] || null;
@@ -200,11 +216,13 @@ export default function ProductTour({
     if (!active || !step) return null;
 
     const hole = rect;
-    const tip = tooltipStyle();
+    const tip = tooltipStyle(narrow);
 
-    const onBackdropClick = (e) => {
-        // Clicks on the tooltip (and its buttons) must not advance.
-        if (e.target.closest?.('.et-tour__tooltip')) return;
+    const onSurfaceClick = (e) => {
+        // Back / Skip ran their own handler; advancing on the same tap would undo it.
+        if (e.target.closest?.('button')) return;
+        // A phone has no Next button, so the card itself advances too.
+        if (!narrow && e.target.closest?.('.et-tour__tooltip')) return;
         next();
     };
 
@@ -214,7 +232,7 @@ export default function ProductTour({
             role="dialog"
             aria-modal="true"
             aria-labelledby="et-tour-title"
-            onClick={onBackdropClick}
+            onClick={onSurfaceClick}
         >
             <svg className="et-tour__mask" width="100%" height="100%">
                 <defs>
@@ -255,9 +273,8 @@ export default function ProductTour({
             ) : null}
 
             <div
-                className="et-tour__tooltip"
+                className={`et-tour__tooltip${narrow ? ' et-tour__tooltip--tap' : ''}`}
                 style={tip}
-                onClick={(e) => e.stopPropagation()}
             >
                 <p className="et-tour__step">
                     {index + 1} / {total}
@@ -276,9 +293,19 @@ export default function ProductTour({
                                 Back
                             </GhostButton>
                         ) : null}
-                        <PrimaryButton type="button" className="setup-btn" onClick={next}>
-                            {index >= total - 1 ? 'Done' : 'Next'}
-                        </PrimaryButton>
+                        {narrow ? (
+                            <span className="et-tour__tap-hint">
+                                {index >= total - 1 ? 'Tap to finish' : 'Tap to continue'}
+                            </span>
+                        ) : (
+                            <PrimaryButton
+                                type="button"
+                                className="setup-btn"
+                                onClick={next}
+                            >
+                                {index >= total - 1 ? 'Done' : 'Next'}
+                            </PrimaryButton>
+                        )}
                     </div>
                 </div>
             </div>

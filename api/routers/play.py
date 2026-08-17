@@ -31,6 +31,7 @@ from api.state import (
     GAME_SESSION,
     SessionBusyError,
     acquire_session_mutation,
+    bump_analyst_generation,
     deepcopy_context,
     recall_completed_request,
     release_session_mutation,
@@ -292,6 +293,17 @@ async def _play_turn_locked(req: TurnRequest):
 async def regenerate_turn(req: TurnRegenerateRequest):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
+    try:
+        acquire_session_mutation("a regenerate")
+    except SessionBusyError as ex:
+        raise HTTPException(status_code=409, detail=str(ex)) from ex
+    try:
+        return await _regenerate_turn_locked(req)
+    finally:
+        release_session_mutation()
+
+
+async def _regenerate_turn_locked(req: TurnRegenerateRequest):
     turn_log = GAME_SESSION.get("turn_log") or []
     if not turn_log:
         raise HTTPException(status_code=400, detail="No turn to regenerate")
@@ -407,13 +419,22 @@ async def regenerate_turn(req: TurnRegenerateRequest):
     runtime["regen_attempt"] = regen_attempt
     latest_entry["_runtime"] = _clone_runtime_dict(runtime)
     GAME_SESSION["latest_turn_runtime"] = runtime
+    gen = bump_analyst_generation()
     GAME_SESSION["context"] = deepcopy_context(draft_contexts[latest_entry["active_draft_index"]])
+    live = GAME_SESSION.get("context")
+    if isinstance(live, dict):
+        live["_analyst_generation"] = gen
+        live["_regen_nonce"] = str(base_ctx.get("_regen_nonce") or "")
 
     sid = _autosave_game_session_turn_log()
     payload = _public_turn_payload(latest_entry)
     if sid:
         payload["session_id"] = sid
     if deferred_payload:
+        try:
+            deferred_payload["active_draft_index"] = int(latest_entry.get("active_draft_index") or 0)
+        except (TypeError, ValueError):
+            deferred_payload["active_draft_index"] = 0
         launch_deferred_analyst(
             deferred_payload=deferred_payload,
             context_snapshot=deepcopy_context(GAME_SESSION["context"]),
@@ -520,6 +541,17 @@ def patch_latest_turn(body: TurnPatchLatestRequest):
 def select_turn_draft(req: TurnDraftSelectRequest):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
+    try:
+        acquire_session_mutation("draft select")
+    except SessionBusyError as ex:
+        raise HTTPException(status_code=409, detail=str(ex)) from ex
+    try:
+        return _select_turn_draft_locked(req)
+    finally:
+        release_session_mutation()
+
+
+def _select_turn_draft_locked(req: TurnDraftSelectRequest):
     turn_log = GAME_SESSION.get("turn_log") or []
     if not turn_log:
         raise HTTPException(status_code=400, detail="No turn to select")
@@ -546,7 +578,11 @@ def select_turn_draft(req: TurnDraftSelectRequest):
     turn_log[-1] = latest_entry
     GAME_SESSION["turn_log"] = turn_log
     latest_entry["_runtime"] = _clone_runtime_dict(runtime)
+    gen = bump_analyst_generation()
     GAME_SESSION["context"] = deepcopy_context(draft_contexts[idx])
+    live = GAME_SESSION.get("context")
+    if isinstance(live, dict):
+        live["_analyst_generation"] = gen
 
     sid = _autosave_game_session_turn_log()
     payload = _public_turn_payload(latest_entry)

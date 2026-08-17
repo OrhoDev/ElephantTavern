@@ -1,3 +1,4 @@
+import { useNarrowLayout } from '../../hooks/useNarrowLayout';
 import StudioBanner from './StudioBanner';
 
 /** Full-width raw JSON editor — same chrome as Character / World JSON mode. */
@@ -8,6 +9,8 @@ export default function StudioJsonWorkspace({
     placeholder = 'Paste JSON…',
     rows = 28,
 }) {
+    // Raw JSON editing is desktop-only; see JsonPasteImport.jsx.
+    if (useNarrowLayout()) return null;
     return (
         <div className="et-studio-json-editor">
             {error ? <StudioBanner variant="err">{error}</StudioBanner> : null}

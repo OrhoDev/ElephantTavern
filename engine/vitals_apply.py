@@ -196,11 +196,21 @@ def _entity_keys_match(applied_key: str, target: str) -> bool:
     return False
 
 
+def is_allowed_narrator_ghost(cmd: str) -> bool:
+    """Narrator SYS_COMMAND may only fall back to Python HP math."""
+    parts = (cmd or "").strip().split()
+    if not parts:
+        return False
+    return parts[0] in ("/damage", "/heal")
+
+
 def should_skip_ghost_command(
     cmd: str,
     vitals_applied: Dict[str, Set[str]],
 ) -> bool:
     """Skip ghost apply when analyst already committed the same stat class for entity."""
+    if not is_allowed_narrator_ghost(cmd):
+        return True
     target = ghost_command_target(cmd)
     kind = ghost_command_kind(cmd)
     if not target or not kind:

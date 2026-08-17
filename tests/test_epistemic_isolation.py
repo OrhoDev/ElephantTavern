@@ -196,3 +196,59 @@ def test_build_decision_prompt_includes_witnessed_memory():
     prompt = build_decision_prompt(ctx, "Kim drumstick practice rehearsal in the garage?")
     assert "Kim Pine" in prompt
     assert "Witnessed memory" in prompt or "drumstick" in prompt.lower()
+
+
+def test_empty_array_witnesses_are_nobody(tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ms.ensure_schema()
+    log_event(
+        21,
+        1,
+        "turn",
+        "Kim secret kitchen betrayal argument empty witnesses",
+        witnesses=[],
+    )
+    kim_hits = search_events_bm25_witnessed(
+        "kitchen betrayal kim secret empty",
+        21,
+        "Kim Pine",
+        limit=5,
+    )
+    maki_hits = search_events_bm25_witnessed(
+        "kitchen betrayal kim secret empty",
+        21,
+        "Maki Zenin",
+        limit=5,
+    )
+    assert len(kim_hits) == 0
+    assert len(maki_hits) == 0
+
+
+def test_legacy_null_witnesses_visible_on_temp_db(tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ms.ensure_schema()
+    conn = ms._connect()
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO events (session_id, turn_number, type, content, witnesses_json, created_at)
+            VALUES (22, 2, 'turn', 'legacy open kitchen secret meeting temp', NULL, 0)
+            """
+        )
+        row_id = cur.lastrowid
+        conn.execute(
+            "INSERT INTO events_fts(rowid, content) VALUES (?, ?)",
+            (row_id, "legacy open kitchen secret meeting temp"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    hits = search_events_bm25_witnessed(
+        "legacy kitchen secret meeting temp",
+        22,
+        "Maki Zenin",
+        limit=5,
+    )
+    assert len(hits) >= 1

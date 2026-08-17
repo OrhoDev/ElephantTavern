@@ -1,6 +1,6 @@
 # Database and State Architecture
 
-Last verified against the working tree: 2026-08-16.
+Last verified against the working tree: 2026-08-17.
 
 This document explains where ElephantTavern stores truth, how a session is persisted,
 and where current replay and concurrency boundaries are incomplete.
@@ -183,16 +183,27 @@ event sourcing.
 - `spawn_entity`
 - `despawn_entity`
 
-It applies in-memory vitals/roster changes, accumulates attribute/relation batches,
-writes some events, derives combat state, and finally logs an `ese_ledger` event.
+RAM apply runs on a copy when `persist_changes` and `session_id` are set.
+`persist_applied_ese_ops` is the only SQLite writer: spawn/despawn/milestone/combat
+events, attribute and relation batches, combat-location mint, vitals `push_state_to_db`,
+and the `ese_ledger` event share one `memory_transaction` (`BEGIN IMMEDIATE`). Writers
+accept `conn=` and do not commit when that connection is passed. Persist is write-only
+— it does not re-assign `combat_active` on the context it is given.
 
-Despite its “Master state-writing transaction” docstring, these actions use multiple
-functions, connections, and transactions. A failure can commit an attribute or event
-without the final ledger, or mutate the context before a later persistence failure.
+Live roster, scene, combat flag, `_turn_witnesses`, and `_secret_discoveries` are
+published only after that
+transaction commits (`merge_character_roster_from_snapshot` for the deferred worker;
+the same merge for inline `persist_changes=True`). If persist raises, live state is
+unchanged.
 
-The target architecture is one validated state-transition object applied in one
-short SQLite transaction, followed by publication to in-memory and derived views.
-Never hold a write transaction during an LLM request.
+Never hold that write transaction during an LLM request. `tick_agendas`, sandbox lore
+promotion, autosave, and checkpoints stay outside the ESE transaction.
+`session_store.save_session` uses a different connection and is not joined. A crash
+after ESE commit and before autosave is recovered by dense checkpoints, same as before.
+
+If SQLite commits and the deferred identity re-check then fails, the worker does not
+merge into live. Rewind/purge drops the orphaned rows; the worker does not auto-delete
+the committed transaction.
 
 ## Checkpoints and replay
 
@@ -222,8 +233,15 @@ Replay skips the ledger at or below the checkpoint turn, so a checkpoint is only
 once every writer for that turn has committed. `api/play_runtime.py` therefore writes it
 through `write_turn_checkpoint` at the last commit point rather than at the end of the
 request: inline when the turn had no deferred work, and from the deferred analyst worker
-otherwise. The worker aborts before `execute_analyst_pipeline` when the live session has already
-changed, and still re-verifies after the run before roster merge and checkpoint.
+otherwise. The worker runs the pipeline with `persist_changes=False` on a snapshot
+(RAM mutations on the copy only; `create_entity` is not called on the play path).
+It aborts before the pipeline when the live session id already differs, and
+re-verifies `analyst_generation`, `_regen_nonce`, `active_draft_index`, and
+`live_turn == turn_no` before `persist_applied_ese_ops`. After that transaction
+commits it re-checks identity, then merges roster/inventory/scene/`_turn_witnesses`
+and `_secret_discoveries`.
+Persist failure skips the merge. `persist_changes=False` is not a no-write switch
+for live state.
 
 ### Replay limitation, and why checkpoints are dense
 
@@ -264,7 +282,7 @@ correct once every writer for that turn has committed. `write_turn_checkpoint` r
 inline when the turn had no deferred work, and from the deferred analyst worker
 otherwise. The worker returns before `execute_analyst_pipeline` if the live session
 already changed, and still re-checks before roster merge and checkpoint. `_pending_turn`
-is part of `CHECKPOINT_STATE_KEYS`.
+and `_secret_discoveries` are part of `CHECKPOINT_STATE_KEYS`.
 
 The durable watermark is still a turn number rather than an ordered commit sequence;
 that is an accepted remaining limitation, not the 2026-08-15 D1 failure mode.
@@ -324,7 +342,8 @@ Current sources of concurrent mutation include:
 `/api/turn` surfaces as HTTP 409. Rejecting rather than queueing is deliberate: a queued
 second turn would have been composed against state the player never saw. The streaming
 turn holds the guard until its response generator finishes persisting, not just until the
-`StreamingResponse` is constructed.
+`StreamingResponse` is constructed. The same guard wraps `/init`, `/load`,
+`/session/rewind`, `/session/branch`, regenerate, and draft select.
 
 The same module remembers recent completed `request_id` values. A turn is not safe to
 repeat — a client retry after a dropped stream would advance the turn counter and
@@ -332,8 +351,9 @@ re-apply mechanics — so `/api/turn` returns the stored payload instead of runn
 The frontend reuses one id across a stream attempt and its non-streaming retry.
 
 Still outstanding: the product is one live process session. The replay LRU uses a
-`threading.RLock`. Deferred analyst work checks `_still_same_session` before
-`execute_analyst_pipeline` and again before roster merge/checkpoint.
+`threading.RLock`. Deferred analyst work checks session identity **and** generation /
+regen nonce / draft index / exact turn before SQLite or live merge. ESE persist
+is one `memory_transaction`; live publish follows a successful commit.
 
 Minimum safe local architecture:
 

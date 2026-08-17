@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import { Icons } from '../../components/ui/Icons';
 import StudioPanelGroup from './StudioPanelGroup';
@@ -56,7 +56,9 @@ export default function LoreSectionsEditor({
     const [jsonText, setJsonText] = useState('');
     const [jsonErr, setJsonErr] = useState('');
     const sectionsRef = useRef(sections);
-    sectionsRef.current = sections;
+    useEffect(() => {
+        sectionsRef.current = sections;
+    }, [sections]);
 
     const setJsonModeTracked = (next) => {
         setJsonMode(next);

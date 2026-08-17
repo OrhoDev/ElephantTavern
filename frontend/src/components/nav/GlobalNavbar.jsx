@@ -32,6 +32,7 @@ export default function GlobalNavbar({
                         onClick={() => onNavigate('HOME')}
                     >
                         <House size={NAV_TAB_ICON} aria-hidden />
+                        <span className="et-global-nav__tab-label">Home</span>
                     </GhostButton>
                     <GhostButton
                         type="button"
@@ -43,6 +44,7 @@ export default function GlobalNavbar({
                         onClick={() => canOpenChat && onNavigate('CHAT')}
                     >
                         <Chat size={NAV_TAB_ICON} aria-hidden />
+                        <span className="et-global-nav__tab-label">Chat</span>
                     </GhostButton>
 
                     <div className="et-global-nav__forge-wrap" data-et-tour="nav-forge">
@@ -70,6 +72,7 @@ export default function GlobalNavbar({
                             >
                                 <path d="M12 5v14M5 12h14" strokeLinecap="round" />
                             </svg>
+                            <span className="et-global-nav__tab-label">Create</span>
                         </GhostButton>
                         <ForgeMenu
                             open={isForgeMenuOpen}
@@ -90,6 +93,7 @@ export default function GlobalNavbar({
                         onClick={() => onNavigate('STUDIO')}
                     >
                         <PenNib size={NAV_TAB_ICON} aria-hidden />
+                        <span className="et-global-nav__tab-label">Studio</span>
                     </GhostButton>
                     <GhostButton
                         type="button"
@@ -100,6 +104,7 @@ export default function GlobalNavbar({
                         onClick={() => onNavigate('SETTINGS')}
                     >
                         <GearSix size={NAV_TAB_ICON} aria-hidden />
+                        <span className="et-global-nav__tab-label">Settings</span>
                     </GhostButton>
                 </div>
             </nav>

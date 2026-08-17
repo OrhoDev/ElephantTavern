@@ -9,6 +9,7 @@ from engine.technique_mechanics import (
     lookup_technique_entry,
     mechanics_from_entry,
     normalize_mechanics,
+    snapshot_technique_charge_state,
     technique_use_blocker,
 )
 
@@ -204,6 +205,68 @@ def test_commit_does_not_fabricate_an_energy_pool():
     assert ok
     assert "energy" not in actor["state"]["stats"]
     assert actor["state"]["cooldowns"]["ember-lance"] == 2
+
+
+def test_technique_charge_rolls_back_on_hard_rule_block():
+    from engine.pipeline import TurnContextState, TurnPipeline
+
+    actor = _actor()
+    snap = snapshot_technique_charge_state(actor)
+    ok, _ = commit_technique_use(actor, "ember-lance", {}, catalog=_CATALOG)
+    assert ok
+    assert actor["state"]["stats"]["energy"] == 30
+    assert actor["state"]["cooldowns"]["ember-lance"] == 2
+
+    pipeline = TurnPipeline.__new__(TurnPipeline)
+    pipeline.tc = TurnContextState(
+        user_input="I use Ember Lance",
+        context={"scene": "a room", "characters": [actor], "turn_count": 3},
+    )
+    pipeline.tc.technique_charge_snapshots = [(actor, snap)]
+    pipeline.tc.rule_violation = {
+        "blocked": True,
+        "reason": "rule_violation",
+        "message": "Hard rule forbids this.",
+    }
+    result = pipeline._build_rule_blocked_turn()
+    assert result["blocked"] is True
+    assert actor["state"]["stats"]["energy"] == 50
+    assert actor["state"]["cooldowns"] == {}
+
+
+def test_refused_npc_technique_clears_beat():
+    from types import SimpleNamespace
+
+    from engine.pipeline import TurnContextState, TurnPipeline
+
+    actor = _actor(energy=0)
+    sm = SimpleNamespace(
+        techniques={"ember-lance": {}},
+        techniques_catalog=_CATALOG,
+        config={},
+    )
+    pipeline = TurnPipeline.__new__(TurnPipeline)
+    pipeline.tc = TurnContextState(
+        user_input="wait",
+        context={
+            "scene": "a room",
+            "characters": [actor],
+            "user_character": "Rook",
+            "state_manager": sm,
+            "turn_count": 3,
+        },
+    )
+    pipeline.tc.state = sm
+    parsed = {
+        "Rook": {
+            "action": "fires Ember Lance at the gate",
+            "beat": "a column of fire",
+        }
+    }
+    pipeline._apply_npc_technique_rules(parsed)
+    assert parsed["Rook"]["action"] == "holds position, unable to follow through"
+    assert "beat" not in parsed["Rook"]
+    assert actor["state"]["stats"]["energy"] == 0
 
 
 def test_lookup_by_name(tmp_path, monkeypatch):

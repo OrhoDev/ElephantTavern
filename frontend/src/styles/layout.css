@@ -1622,6 +1622,31 @@
       box-sizing: border-box;
   }
 
+  /* Player on the right, everyone else on the left — same conversation shape on
+     desktop and phone. Avatar comes last in the row; the bubble hugs that side. */
+  .rt-play-msg--user {
+      flex-direction: row-reverse;
+  }
+
+  .rt-play-msg--user .rt-play-msg__main {
+      align-items: flex-end;
+  }
+
+  .rt-play-msg--user .rt-play-msg__head {
+      flex-direction: row-reverse;
+  }
+
+  .rt-play-msg--user .rt-play-msg__name {
+      text-align: right;
+  }
+
+  .rt-play-msg--user .rt-play-msg__bubble,
+  .rt-play-msg--user .rt-play-msg__head,
+  .rt-play-msg--user .et-msg-pencil {
+      width: fit-content;
+      max-width: 100%;
+  }
+
   .rt-play-msg__avatar {
       flex: 0 0 auto;
       width: 52px;

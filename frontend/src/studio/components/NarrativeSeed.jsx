@@ -6,7 +6,7 @@ import EtInlineSpinner from '../../components/ui/EtInlineSpinner';
 export const SEED_CHAR_LIMIT = 14000;
 
 export function seedHasFetchableUrls(seed) {
-    return /https:\/\/[^\s<>"'\)\]]+/i.test(String(seed || ''));
+    return /https:\/\/[^\s<>"')\]]+/i.test(String(seed || ''));
 }
 
 /**

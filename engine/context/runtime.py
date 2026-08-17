@@ -591,7 +591,7 @@ def commit_episodic_for_pending_turn(context) -> bool:
         return False
 
     witnesses = pending.get("witnesses")
-    if not isinstance(witnesses, list):
+    if not isinstance(witnesses, list) or not witnesses:
         from engine.witness_utils import witnesses_from_context
 
         witnesses = witnesses_from_context(context)
@@ -845,6 +845,9 @@ def _witnessed_memory_lines_for_npc(
 
 
 def build_decision_prompt(context, user_input):
+    from engine.secrets import tick_secret_reveals
+
+    tick_secret_reveals(context)
     npcs = []
     for c in context["characters"]:
         if is_session_player(c, context):
@@ -905,6 +908,11 @@ def build_decision_prompt(context, user_input):
         witnessed = _witnessed_memory_lines_for_npc(context, npc_name, user_input)
         if witnessed:
             lines.append(witnessed)
+        from engine.secrets import intent_secret_lines_for_npc
+
+        private_knowledge = intent_secret_lines_for_npc(context, npc)
+        if private_knowledge:
+            lines.append(private_knowledge)
         npc_blocks.append("\n".join(lines))
 
     npc_text = "\n\n".join(npc_blocks)
@@ -1887,6 +1895,15 @@ user_character={user_cn}
     _pb_ms["total_ms"] = int((time.monotonic() - _pb_t0) * 1000)
     context["_prompt_build_ms"] = _pb_ms
 
+    from engine.secrets import narrator_secret_lines
+
+    known_secrets_text = narrator_secret_lines(context)
+    known_secrets_block = (
+        f"<known_secrets>\n{known_secrets_text}\n</known_secrets>\n"
+        if known_secrets_text
+        else ""
+    )
+
     assembled_prompt = f"""{manifest}[1] STATIC WORLD STATE (KV-cached)
 {world_text}
 
@@ -1895,7 +1912,7 @@ user_character={user_cn}
 
 [3] ACTIVE RELATIONS
 {active_relations}
-
+{known_secrets_block}
 <active_entities>
 {char_text}
 

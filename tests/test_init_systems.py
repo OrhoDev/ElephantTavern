@@ -60,6 +60,22 @@ def test_rules_validation_off_still_beats_a_triggered_rule():
     assert ref_reason == "systems_rules_validation_off"
 
 
+def test_token_economy_skip_does_not_outrank_a_triggered_hard_rule():
+    tc = _tc({"rules_validation": True, "npc_intent": True}, user_input="hello there friend")
+    tc.context["token_economy"] = {"skip_validation_llm": True}
+    skip_ref, ref_reason = _should_skip_referee(tc, "hard rule text")
+    assert skip_ref is False
+    assert ref_reason == "hard_rule_triggered"
+
+
+def test_token_economy_skip_still_applies_when_no_rule_triggered():
+    tc = _tc({"rules_validation": True, "npc_intent": True}, user_input="hello there friend")
+    tc.context["token_economy"] = {"skip_validation_llm": True}
+    skip_ref, ref_reason = _should_skip_referee(tc, "")
+    assert skip_ref is True
+    assert ref_reason == "token_economy_skip"
+
+
 def test_combat_active_enables_referee_and_intent_with_two_npcs():
     tc = _tc(
         {"rules_validation": True, "npc_intent": True},

@@ -5,6 +5,7 @@ from engine.vitals_apply import (
     damage_tiers_from_context,
     ghost_command_kind,
     ghost_command_target,
+    is_allowed_narrator_ghost,
     severity_to_hp_delta,
     should_skip_ghost_command,
 )
@@ -112,9 +113,12 @@ def test_ghost_dedup_when_analyst_applied_hp():
     assert ghost_command_kind("/damage 20 maki") == "hp"
 
 
-def test_ghost_not_skipped_when_different_kind():
+def test_non_hp_ghost_commands_are_dropped():
     applied = {"maki zenin": {"hp"}}
-    assert should_skip_ghost_command("/stat ce -10 maki", applied) is False
+    assert should_skip_ghost_command("/stat ce -10 maki", applied) is True
+    assert should_skip_ghost_command("/spawn ghost", applied) is True
+    assert is_allowed_narrator_ghost("/damage 20 maki") is True
+    assert is_allowed_narrator_ghost("/heal 5 maki") is True
 
 
 def test_untracked_hp_is_reported_not_silently_dropped():

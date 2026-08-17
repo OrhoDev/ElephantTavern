@@ -67,6 +67,7 @@ def test_blocked_npc_use_costs_nothing_and_is_stripped():
 
     assert npc["state"]["stats"]["energy"] == 50
     assert plan["Rook"]["action"] != "unleashes Ember Lance"
+    assert "beat" not in plan["Rook"]
     assert plan["Rook"]["blocked_technique"] == "ember-lance"
     rejections = pipe.tc.diagnostics["npc_technique_rejections"]
     assert rejections[0]["npc"] == "Rook"

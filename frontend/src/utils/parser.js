@@ -1,5 +1,4 @@
 import {
-    findLastMentionedCharacter,
     inferSpeakerFromAfterQuote,
     inferSpeakerFromAttribution,
     normalizeDialogueText,
@@ -52,15 +51,9 @@ function resolveSoloDialogueSpeaker({
 
 export function parseNarration(raw, { characters = [], userCharacterName = '' } = {}) {
     const panels = [];
-    let lastMentioned = null;
     let pendingSpeaker = null;
     let prevNarration = '';
     const lines = String(raw || '').split('\n');
-
-    const noteMentions = (text) => {
-        const who = findLastMentionedCharacter(text, characters, userCharacterName);
-        if (who) lastMentioned = who;
-    };
 
     const sentencePanels = (text) => {
         const normalized = String(text || '').replace(/\s+/g, ' ').trim();
@@ -106,7 +99,6 @@ export function parseNarration(raw, { characters = [], userCharacterName = '' } 
             const chunks = sentencePanels(plain);
             chunks.forEach((chunk) => {
                 out.push({ type: 'explanation', text: chunk });
-                noteMentions(chunk);
             });
         };
 
@@ -130,7 +122,6 @@ export function parseNarration(raw, { characters = [], userCharacterName = '' } 
                 if (speaker) {
                     panel.speaker = speaker;
                     speakerUsed = true;
-                    lastMentioned = speaker;
                 }
                 out.push(panel);
             } else if (/^["“«][^"”»]+["”»]$/.test(tok)) {
@@ -149,7 +140,6 @@ export function parseNarration(raw, { characters = [], userCharacterName = '' } 
                 const panel = { type: 'dialogue', text: txt, shout: txt.endsWith('!') };
                 if (speaker) {
                     panel.speaker = speaker;
-                    lastMentioned = speaker;
                 }
                 out.push(panel);
             }
@@ -170,7 +160,6 @@ export function parseNarration(raw, { characters = [], userCharacterName = '' } 
             const spk = sanitizeSpeakerName(labelOnly[1].trim(), characters);
             if (spk) {
                 pendingSpeaker = spk;
-                lastMentioned = spk;
             }
             return;
         }
@@ -182,7 +171,6 @@ export function parseNarration(raw, { characters = [], userCharacterName = '' } 
             const panel = { type: 'dialogue', text: txt, shout: txt.endsWith('!') };
             if (spk) {
                 panel.speaker = spk;
-                lastMentioned = spk;
             }
             pendingSpeaker = null;
             prevNarration = '';
@@ -203,7 +191,6 @@ export function parseNarration(raw, { characters = [], userCharacterName = '' } 
             const panel = { type: 'dialogue', text: txt, shout: txt.endsWith('!') };
             if (spk) {
                 panel.speaker = spk;
-                lastMentioned = spk;
             }
             pendingSpeaker = null;
             prevNarration = '';
@@ -236,7 +223,6 @@ export function parseNarration(raw, { characters = [], userCharacterName = '' } 
             const panel = { type: 'thought', text: sthm[2].trim() };
             if (spk) {
                 panel.speaker = spk;
-                lastMentioned = spk;
             }
             pendingSpeaker = null;
             prevNarration = '';
@@ -271,7 +257,6 @@ export function parseNarration(raw, { characters = [], userCharacterName = '' } 
         chunks.forEach((chunk) => {
             panels.push({ type: 'explanation', text: chunk });
             narrationBits.push(chunk);
-            noteMentions(chunk);
         });
         prevNarration = narrationBits.join(' ');
     });

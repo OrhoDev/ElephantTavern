@@ -56,7 +56,7 @@ export default function ItemHoverTip({ item, items, children, className = '', ar
             closeTimerRef.current = null;
             setOpen(false);
         }, HOVER_CLOSE_MS);
-    }, [clearCloseTimer]);
+    }, [clearCloseTimer, setOpen]);
 
     useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
 
@@ -76,7 +76,7 @@ export default function ItemHoverTip({ item, items, children, className = '', ar
         const top = placeBelow ? r.bottom + 6 : r.top - 6;
         const transform = placeBelow ? 'none' : 'translateY(-100%)';
         setPos({ left, top, transform });
-    }, []);
+    }, [setPos]);
 
     useLayoutEffect(() => {
         if (!open) return;

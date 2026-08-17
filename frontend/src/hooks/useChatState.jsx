@@ -3,7 +3,7 @@ import { scoreMusicMood } from '../utils/playPreferences';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
 import { extractStreamingNarration } from '../utils/streamNarration';
 import { getStreamNarrationEnabled } from '../utils/playStreaming';
-import { buildPlayTurnStatusLines } from '../components/play/PlayTurnStatus';
+import { buildPlayTurnRailChips, buildPlayTurnStatusLines } from '../components/play/PlayTurnStatus';
 import { normalizeTurn, withActiveDraftApplied } from '../utils/turnDrafts';
 import { initFetchSignal } from '../utils/initFetchSignal';
 import { isOocSlashCommand } from '../utils/ooc';
@@ -30,6 +30,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
     const [eventLog, setEventLog] = useState([]);
     const [lastDiagnostics, setLastDiagnostics] = useState(null);
     const [playTurnStatusLines, setPlayTurnStatusLines] = useState([]);
+    const [playTurnStatusChips, setPlayTurnStatusChips] = useState([]);
     const [chronoState, setChronoState] = useState(null);
     const [sessionPrefs, setSessionPrefs] = useState({
         chapters_enabled: false,
@@ -93,12 +94,19 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                         onNotify?.(summary.join(' · '), 'info', 6000);
                     }
                     const td = data.turn_diagnostics;
-                    if (td?.analyst_pipeline) {
-                        setLastDiagnostics((prev) => ({
-                            ...(prev && typeof prev === 'object' ? prev : {}),
-                            analyst_pipeline: td.analyst_pipeline,
-                            agenda_tick: td.agenda_tick ?? prev?.agenda_tick,
-                        }));
+                    if (td?.analyst_pipeline || td?.turn_rail) {
+                        setLastDiagnostics((prev) => {
+                            const next = {
+                                ...(prev && typeof prev === 'object' ? prev : {}),
+                                analyst_pipeline: td.analyst_pipeline ?? prev?.analyst_pipeline,
+                                agenda_tick: td.agenda_tick ?? prev?.agenda_tick,
+                                turn_rail: td.turn_rail ?? prev?.turn_rail,
+                                deferred_state_merged: td.deferred_state_merged ?? prev?.deferred_state_merged,
+                            };
+                            setPlayTurnStatusChips(buildPlayTurnRailChips(next));
+                            setPlayTurnStatusLines(buildPlayTurnStatusLines(next));
+                            return next;
+                        });
                     }
                 }
 
@@ -278,6 +286,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             replaceOrAppendTurn(normalizedTurn);
             if (data.diagnostics) {
                 setLastDiagnostics(data.diagnostics);
+                setPlayTurnStatusChips(buildPlayTurnRailChips(data.diagnostics));
                 setPlayTurnStatusLines(buildPlayTurnStatusLines(data.diagnostics));
                 pollSessionLiveAfterAnalyst(data.diagnostics);
             }
@@ -701,6 +710,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                 if (typeof d.scene === 'string' && d.scene.trim()) {
                     resolvedScene = d.scene.trim();
                 }
+                setPlayTurnStatusChips([]);
                 setPlayTurnStatusLines([]);
                 entered = true;
             } else {
@@ -751,6 +761,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         setScene('');
         setTurnLog([]);
         setEventLog([]);
+        setPlayTurnStatusChips([]);
         setPlayTurnStatusLines([]);
         setSessionId(null);
         setChatMode('');
@@ -1044,6 +1055,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         eventLog,
         lastDiagnostics,
         playTurnStatusLines,
+        playTurnStatusChips,
         chronoState,
         sessionPrefs,
         globalInventory,

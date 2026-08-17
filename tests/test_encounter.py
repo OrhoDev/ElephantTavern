@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 
 from engine.encounter import (
+    ENCOUNTER_COOLDOWN_TURNS,
     clear_pending_encounter,
     find_occupants,
     force_encounter,
@@ -79,18 +80,34 @@ def test_second_turn_at_the_same_place_does_nothing():
 
 def test_returning_within_the_cooldown_is_skipped():
     ctx = _context()
-    try_schedule_encounter(ctx)
+    first = try_schedule_encounter(ctx)
+    assert first["applied"] is True
     clear_pending_encounter(ctx)
     ctx["characters"] = [c for c in ctx["characters"] if c["name"] != "Tollkeep Vane"]
 
     ctx["scene"] = "Ash Flats"
-    assert try_schedule_encounter(ctx)["applied"] is False
+    ctx["turn_count"] = 12 + ENCOUNTER_COOLDOWN_TURNS
+    arrived = try_schedule_encounter(ctx)
+    assert arrived["applied"] is True
+    assert "Wanderer Sel" in (arrived.get("names") or [])
+    clear_pending_encounter(ctx)
 
     ctx["scene"] = "gatehouse"
-    ctx["turn_count"] = 15
+    ctx["turn_count"] = 12 + ENCOUNTER_COOLDOWN_TURNS + 1
     blocked = try_schedule_encounter(ctx)
     assert blocked["applied"] is False
     assert blocked["reason"] == "cooldown"
+
+
+def test_cooldown_blocked_site_is_not_marked_seen():
+    ctx = _context()
+    try_schedule_encounter(ctx)
+    clear_pending_encounter(ctx)
+    last_seen = ctx.get("_encounter_last_location")
+    ctx["scene"] = "Ash Flats"
+    blocked = try_schedule_encounter(ctx)
+    assert blocked["reason"] == "cooldown"
+    assert ctx.get("_encounter_last_location") == last_seen
 
 
 def test_combat_never_gets_interrupted():
@@ -99,6 +116,17 @@ def test_combat_never_gets_interrupted():
     assert outcome["applied"] is False
     assert outcome["reason"] == "combat_active"
     assert len(ctx["characters"]) == 1
+    assert "_encounter_last_location" not in ctx
+
+
+def test_occupancy_retries_after_combat_on_the_same_site():
+    ctx = _context(combat_active=True)
+    blocked = try_schedule_encounter(ctx)
+    assert blocked["reason"] == "combat_active"
+    ctx["combat_active"] = False
+    outcome = try_schedule_encounter(ctx)
+    assert outcome["applied"] is True
+    assert "Tollkeep Vane" in (outcome.get("names") or [])
 
 
 def test_disabled_system_stays_quiet():

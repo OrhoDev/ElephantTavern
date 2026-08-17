@@ -14,6 +14,7 @@ Legacy worlds without mechanics still use ``system_math.ability_tiers``.
 
 from __future__ import annotations
 
+import copy
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -321,3 +322,33 @@ def commit_technique_use(
             })
 
     return True, None
+
+
+def snapshot_technique_charge_state(character: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Capture energy/cooldown/status so a later hard-rule block can roll the charge back."""
+    if not isinstance(character, dict):
+        return {}
+    state = character.get("state") if isinstance(character.get("state"), dict) else {}
+    stats = state.get("stats") if isinstance(state.get("stats"), dict) else {}
+    return {
+        "energy": stats.get("energy"),
+        "cooldowns": copy.deepcopy(state.get("cooldowns") or {}),
+        "status_effects": copy.deepcopy(state.get("status_effects") or {}),
+    }
+
+
+def restore_technique_charge_state(
+    character: Optional[Dict[str, Any]],
+    snap: Optional[Dict[str, Any]],
+) -> None:
+    if not isinstance(character, dict) or not isinstance(snap, dict) or not snap:
+        return
+    state = character.setdefault("state", {})
+    stats = state.setdefault("stats", {})
+    if "energy" in snap:
+        if snap["energy"] is None:
+            stats.pop("energy", None)
+        else:
+            stats["energy"] = snap["energy"]
+    state["cooldowns"] = copy.deepcopy(snap.get("cooldowns") or {})
+    state["status_effects"] = copy.deepcopy(snap.get("status_effects") or {})

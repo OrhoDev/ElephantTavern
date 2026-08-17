@@ -1,5 +1,7 @@
 import './studio.css';
 import { useCallback, useEffect, useRef, useState, memo } from 'react';
+import { CaretLeft } from '@phosphor-icons/react';
+import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import { useNotifications } from '../context/NotificationContext';
 import StudioSidebar from './StudioSidebar';
 import CharacterEditor from './CharacterEditor';
@@ -51,7 +53,10 @@ function Studio({
     const [focusTracksToken, _setFocusTracksToken] = useState(0);
     const [modalTarget, setModalTarget] = useState(null);
     const [refreshToken, setRefreshToken] = useState(0);
-    const [navOpen, setNavOpen] = useState(false);
+    const narrow = useNarrowLayout();
+    // Phone Studio is one column, so list and editor are separate screens rather
+    // than a drawer over a workspace. True = showing the list.
+    const [mobileBrowse, setMobileBrowse] = useState(true);
     const [characterImportOpen, setCharacterImportOpen] = useState(false);
     const [characterImportWorld, setCharacterImportWorld] = useState('standalone');
     const [characterDeploy, setCharacterDeploy] = useState(null);
@@ -96,6 +101,8 @@ function Studio({
 
     useEffect(() => {
         if (!forgeIntent) return;
+        // An explicit "create X" or deep link goes straight to the editor screen.
+        setMobileBrowse(false);
         if (forgeIntent === 'character') {
             setSection('characters');
             setCharPick({ worldId: 'standalone', charId: null });
@@ -153,6 +160,7 @@ function Studio({
 
     useEffect(() => {
         if (!openTarget) return;
+        setMobileBrowse(false);
         const t = openTarget;
         if (t.type === 'world' && t.worldId) {
             setSection('worlds');
@@ -355,6 +363,7 @@ function Studio({
 
     const onSelectCharacter = (worldId, charId, isNew, contextOpts = {}) => {
         void guard(() => {
+            setMobileBrowse(false);
             setSection('characters');
             const wid = String(worldId || 'standalone').trim().toLowerCase();
             const editingWorld = contextOpts.editingWorld
@@ -375,6 +384,7 @@ function Studio({
 
     const onSelectWorld = (wid, { skipGuard = false } = {}) => {
         const select = () => {
+            setMobileBrowse(false);
             setSection('worlds');
             setWorldPick(wid);
             setSelectedKey(`w:${wid}`);
@@ -391,6 +401,7 @@ function Studio({
 
     const onNewCharacter = () => {
         void guard(() => {
+            setMobileBrowse(false);
             setSection('characters');
             setCharacterScope('all');
             setCharPick({ worldId: 'standalone', charId: null });
@@ -404,6 +415,7 @@ function Studio({
 
     const onNewPersona = () =>
         void guard(() => {
+            setMobileBrowse(false);
             setSection('characters');
             setCharacterScope('personas');
             setCharPick({ worldId: 'standalone', charId: null });
@@ -416,6 +428,7 @@ function Studio({
 
     const onStartNewWorld = () =>
         void guard(() => {
+            setMobileBrowse(false);
             setSection('worlds');
             setWorldPick(null);
             setCharPick(null);
@@ -584,26 +597,14 @@ function Studio({
         main = <TrackLibrary apiBase={apiBase} onOpenModal={(t, existing) => handleOpenParams(t, existing)} onRefreshToken={refreshToken} />;
     }
 
+    const showList = !narrow || mobileBrowse;
+    const showMain = !narrow || !mobileBrowse;
+
     return (
-        <div className={`et-studio${navOpen ? ' is-nav-open' : ''}`} data-et-tour="studio-shell">
-            <button
-                type="button"
-                className="et-studio-nav-open"
-                onClick={() => setNavOpen(true)}
-            >
-                Browse
-            </button>
-            {navOpen ? (
-                <button
-                    type="button"
-                    className="et-studio-nav-backdrop"
-                    aria-label="Close studio list"
-                    onClick={() => setNavOpen(false)}
-                />
-            ) : null}
+        <div className="et-studio" data-et-tour="studio-shell">
+            {showList ? (
             <StudioSidebar
                 apiBase={apiBase}
-                onCloseNav={() => setNavOpen(false)}
                 section={section}
                 onSection={(s) =>
                     void guard(() => {
@@ -616,42 +617,15 @@ function Studio({
                 characterScope={characterScope}
                 onCharacterScope={setCharacterScope}
                 selectedKey={selectedKey}
-                onSelectCharacter={(wid, cid, isNew) => {
-                    onSelectCharacter(wid, cid, isNew);
-                    setNavOpen(false);
-                }}
-                onSelectWorld={(wid) => {
-                    onSelectWorld(wid);
-                    setNavOpen(false);
-                }}
-                onNewCharacter={() => {
-                    onNewCharacter();
-                    setNavOpen(false);
-                }}
-                onNewPersona={() => {
-                    onNewPersona();
-                    setNavOpen(false);
-                }}
-                onNewWorld={() => {
-                    onStartNewWorld();
-                    setNavOpen(false);
-                }}
-                onNewTechnique={() => {
-                    onNewTechnique();
-                    setNavOpen(false);
-                }}
-                onNewItem={() => {
-                    onNewItem();
-                    setNavOpen(false);
-                }}
-                onNewStatus={() => {
-                    onNewStatus();
-                    setNavOpen(false);
-                }}
-                onNewTrack={() => {
-                    onNewTrack();
-                    setNavOpen(false);
-                }}
+                onSelectCharacter={onSelectCharacter}
+                onSelectWorld={onSelectWorld}
+                onNewCharacter={onNewCharacter}
+                onNewPersona={onNewPersona}
+                onNewWorld={onStartNewWorld}
+                onNewTechnique={onNewTechnique}
+                onNewItem={onNewItem}
+                onNewStatus={onNewStatus}
+                onNewTrack={onNewTrack}
                 refreshToken={refreshToken}
                 onOpenLibraryItem={(type, existing) => {
                     void guard(() => {
@@ -675,11 +649,25 @@ function Studio({
                             existing,
                             linkContext: targetWorld ? { worldId: targetWorld } : null,
                         });
-                        setNavOpen(false);
                     });
                 }}
             />
-            <main className="et-studio-main" data-et-tour="studio-main">{main}</main>
+            ) : null}
+            {showMain ? (
+                <main className="et-studio-main" data-et-tour="studio-main">
+                    {narrow ? (
+                        <button
+                            type="button"
+                            className="et-studio-back"
+                            onClick={() => setMobileBrowse(true)}
+                        >
+                            <CaretLeft size={14} weight="bold" aria-hidden />
+                            All entries
+                        </button>
+                    ) : null}
+                    {main}
+                </main>
+            ) : null}
 
             <CharacterImportModal
                 apiBase={apiBase}
@@ -690,6 +678,7 @@ function Studio({
                 onImported={({ worldId, charId }) => {
                     setCharacterImportOpen(false);
                     void refreshLists();
+                    setMobileBrowse(false);
                     setSection('characters');
                     setCharPick({ worldId, charId });
                     setIsNewChar(false);

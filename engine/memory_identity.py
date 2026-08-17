@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+import sqlite3
 import uuid
 import zlib
 
-from engine.memory_schema import _connect, ensure_schema, get_world_time
+from engine.memory_schema import _connect, ensure_schema, get_world_time, owned_read_conn, owned_write_conn
 
 def _normalize_world_id(world_id: str) -> str:
     raw = str(world_id or "").strip()
@@ -28,40 +29,45 @@ def world_id_from_context(context: Optional[dict]) -> str:
             return val.strip()
     raise ValueError("world_id missing from context")
 
-def create_entity(name: str, entity_type: str, is_player: bool = False, *, world_id: str) -> int:
+def create_entity(
+    name: str,
+    entity_type: str,
+    is_player: bool = False,
+    *,
+    world_id: str,
+    conn: Optional[sqlite3.Connection] = None,
+) -> int:
     world_id = _normalize_world_id(world_id)
     ensure_schema()
-    conn = _connect()
-    try:
-        ticks, _ = get_world_time()
-        conn.execute(
+    with owned_write_conn(conn) as db:
+        ticks, _ = get_world_time(conn=db)
+        db.execute(
             "INSERT OR IGNORE INTO entities (name, type, world_id, is_player, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, ?, ?)",
             (name, entity_type, world_id, is_player, ticks, ticks),
         )
-        conn.commit()
-        row = conn.execute(
+        row = db.execute(
             "SELECT id FROM entities WHERE world_id = ? AND name = ? COLLATE NOCASE",
             (world_id, name),
         ).fetchone()
         if not row:
             raise RuntimeError(f"create_entity failed for name={name!r} world_id={world_id!r}")
         return int(row["id"])
-    finally:
-        conn.close()
 
-def get_entity_id_by_name(name: str, *, world_id: str) -> Optional[int]:
+def get_entity_id_by_name(
+    name: str,
+    *,
+    world_id: str,
+    conn: Optional[sqlite3.Connection] = None,
+) -> Optional[int]:
     world_id = _normalize_world_id(world_id)
     ensure_schema()
-    conn = _connect()
-    try:
-        row = conn.execute(
+    with owned_read_conn(conn) as db:
+        row = db.execute(
             "SELECT id FROM entities WHERE world_id = ? AND name = ? COLLATE NOCASE",
             (world_id, name),
         ).fetchone()
         return row["id"] if row else None
-    finally:
-        conn.close()
 
 def get_entity_ids_by_names(names: List[str], *, world_id: str) -> Dict[str, int]:
     """Bulk name→entity_id lookup in a single query. Returns {name: id}."""

@@ -75,6 +75,17 @@ export function mergeParsedIntoCharForm(parsed, prev = {}) {
         goals: list('goals'),
         enemies: list('enemies'),
         inventory: list('inventory'),
+        secrets: Array.isArray(p.secrets) ? p.secrets.map((row, i) => ({
+            _clientId: row?._clientId || row?.id || `secret-${i}`,
+            id: String(row?.id || ''),
+            body: String(row?.body || row?.text || row?.content || ''),
+            audiences: Array.isArray(row?.audiences)
+                ? row.audiences.filter(Boolean).join(', ')
+                : String(row?.audiences || row?.audience || ''),
+            revealFlags: Array.isArray(row?.reveal?.flags)
+                ? row.reveal.flags.filter(Boolean).join(', ')
+                : String(row?.reveal?.flags || ''),
+        })) : (prev.secrets || []),
         relationship_triples: relationshipTriplesFromJson(p).length
             ? relationshipTriplesFromJson(p)
             : (prev.relationship_triples || []),
@@ -112,6 +123,29 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
         goals: Array.isArray(c.goals) ? c.goals : [],
         enemies: Array.isArray(c.enemies) ? c.enemies : [],
         inventory: Array.isArray(c.inventory) ? c.inventory : [],
+        secrets: (() => {
+            const rows = Array.isArray(c.secrets) ? c.secrets : [];
+            return rows
+                .map((row) => {
+                    const id = String(row?.id || '').trim();
+                    const body = String(row?.body || '').trim();
+                    if (!id || !body) return null;
+                    const audiences = Array.isArray(row?.audiences)
+                        ? row.audiences.map((part) => String(part || '').trim()).filter(Boolean)
+                        : String(row?.audiences || '')
+                            .split(/[,;]/)
+                            .map((part) => part.trim())
+                            .filter(Boolean);
+                    const flags = String(row?.revealFlags || '')
+                        .split(/[,;]/)
+                        .map((part) => part.trim())
+                        .filter(Boolean);
+                    const secret = { id, body, audiences };
+                    if (flags.length) secret.reveal = { flags };
+                    return secret;
+                })
+                .filter(Boolean);
+        })(),
         first_message: String(c.first_message || '').trim() || undefined,
         scenario: String(c.scenario || '').trim() || undefined,
         starting_scenarios: (() => {
@@ -169,6 +203,7 @@ export function buildPersonaInstanceSaveBody(char, libraryBase = {}) {
         goals: mechanics.goals || [],
         enemies: mechanics.enemies || [],
         inventory: mechanics.inventory || [],
+        secrets: mind.secrets || mechanics.secrets || [],
         combat_behavior: mechanics.combat_behavior,
         world_fields: mechanics.world_fields || {},
         state: mechanics.state || {},

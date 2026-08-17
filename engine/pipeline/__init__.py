@@ -257,18 +257,19 @@ def _should_skip_referee(
 
     if is_continuation_turn(tc.context):
         return True, "continuation_turn"
-    te = tc.context.get("token_economy") or {}
     systems = tc.context.get("systems") or {}
     if systems.get("rules_validation") is False:
         return True, "systems_rules_validation_off"
-    if te.get("skip_validation_llm"):
-        return True, "token_economy_skip"
 
     if (hard_rules_block or "").strip():
         # A rule the action plausibly touches outranks every cost gate below, including
-        # social mode. Skipping here is how hard rules stop being hard on the most common
-        # turn type, and the relevance gate already made this case rare.
+        # social mode and token-economy skip. Skipping here is how hard rules stop being
+        # hard on the most common turn type.
         return False, "hard_rule_triggered"
+
+    te = tc.context.get("token_economy") or {}
+    if te.get("skip_validation_llm"):
+        return True, "token_economy_skip"
 
     dpr = tc.diagnostics.get("dpr") or {}
     if dpr.get("mode") == "social":
@@ -317,6 +318,116 @@ def _should_skip_intent(tc: "TurnContextState") -> tuple[bool, str]:
         return True, "single_npc_no_coordination"
     return False, f"{npc_count}_active_npcs"
 
+
+def build_turn_rail(diagnostics: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Ordered occupancy → referee → intent → narration → analyst chips.
+
+    Each chip is ``{id, ran, reason, detail}``. Occupancy is not an LLM stage.
+    Analyst ``reason`` is ``world`` | ``sandbox`` | ``skipped`` | ``deferred``.
+    """
+    diag = diagnostics if isinstance(diagnostics, dict) else {}
+    return [
+        _occupancy_rail_chip(diag),
+        _referee_rail_chip(diag),
+        _intent_rail_chip(diag),
+        _narration_rail_chip(diag),
+        _analyst_rail_chip(diag),
+    ]
+
+
+def patch_turn_rail_analyst(
+    diagnostics: Dict[str, Any],
+    identity: str,
+) -> List[Dict[str, Any]]:
+    """Flip the analyst chip after a deferred commit (``deferred`` → world/sandbox)."""
+    reason = identity if identity in ("world", "sandbox") else "world"
+    rail = [
+        dict(chip) if isinstance(chip, dict) else chip
+        for chip in (diagnostics.get("turn_rail") or [])
+    ]
+    patched = False
+    for chip in rail:
+        if isinstance(chip, dict) and chip.get("id") == "analyst":
+            chip["ran"] = True
+            chip["reason"] = reason
+            chip["detail"] = reason
+            patched = True
+    if not patched:
+        rail.append({"id": "analyst", "ran": True, "reason": reason, "detail": reason})
+    diagnostics["turn_rail"] = rail
+    return rail
+
+
+def _occupancy_rail_chip(diag: Dict[str, Any]) -> Dict[str, Any]:
+    enc = diag.get("encounter")
+    if not isinstance(enc, dict) or not enc:
+        return {"id": "occupancy", "ran": False, "reason": "off", "detail": ""}
+    if enc.get("applied"):
+        names = ", ".join(str(n).strip() for n in (enc.get("names") or []) if str(n).strip())
+        return {"id": "occupancy", "ran": True, "reason": "arrived", "detail": names}
+    reason = str(enc.get("reason") or "").strip()
+    if reason == "same_site":
+        return {"id": "occupancy", "ran": False, "reason": "same_site", "detail": str(enc.get("site") or "")}
+    if reason in ("combat_active", "cooldown"):
+        return {"id": "occupancy", "ran": False, "reason": "combat", "detail": reason}
+    return {"id": "occupancy", "ran": False, "reason": "off", "detail": reason}
+
+
+def _referee_rail_chip(diag: Dict[str, Any]) -> Dict[str, Any]:
+    ref = diag.get("referee_skip") if isinstance(diag.get("referee_skip"), dict) else {}
+    reason = str(ref.get("reason") or "").strip()
+    if reason == "code_referee_block" or diag.get("code_referee"):
+        return {"id": "referee", "ran": False, "reason": "blocked", "detail": reason or "code_referee"}
+    if ref.get("skipped"):
+        if reason == "dpr_social_mode":
+            return {"id": "referee", "ran": False, "reason": "social", "detail": reason}
+        return {"id": "referee", "ran": False, "reason": "skipped", "detail": reason}
+    return {"id": "referee", "ran": True, "reason": "ran", "detail": reason}
+
+
+def _intent_rail_chip(diag: Dict[str, Any]) -> Dict[str, Any]:
+    intent = diag.get("intent_skip") if isinstance(diag.get("intent_skip"), dict) else {}
+    reason = str(intent.get("reason") or "").strip()
+    if intent.get("skipped", True):
+        return {"id": "intent", "ran": False, "reason": "skipped", "detail": reason}
+    return {"id": "intent", "ran": True, "reason": "ran", "detail": reason}
+
+
+def _narration_rail_chip(diag: Dict[str, Any]) -> Dict[str, Any]:
+    failed = diag.get("narration_failed")
+    if isinstance(failed, dict) and failed:
+        return {
+            "id": "narration",
+            "ran": False,
+            "reason": "failed",
+            "detail": str(failed.get("reason") or ""),
+        }
+    stages = diag.get("llm_stages") if isinstance(diag.get("llm_stages"), dict) else {}
+    if stages.get("narrator") is False:
+        return {"id": "narration", "ran": False, "reason": "failed", "detail": "skipped"}
+    return {"id": "narration", "ran": True, "reason": "ran", "detail": ""}
+
+
+def _analyst_rail_chip(diag: Dict[str, Any]) -> Dict[str, Any]:
+    ap = diag.get("analyst_pipeline") if isinstance(diag.get("analyst_pipeline"), dict) else {}
+    skip = diag.get("analyst_skip") if isinstance(diag.get("analyst_skip"), dict) else {}
+    if ap.get("deferred") or ap.get("reason") == "queued_background":
+        return {"id": "analyst", "ran": False, "reason": "deferred", "detail": "queued_background"}
+    if skip.get("skipped") or ap.get("skipped"):
+        return {
+            "id": "analyst",
+            "ran": False,
+            "reason": "skipped",
+            "detail": str(skip.get("reason") or ap.get("reason") or ""),
+        }
+    if ap.get("persist_changes") is False:
+        return {"id": "analyst", "ran": True, "reason": "sandbox", "detail": "sandbox"}
+    if ap.get("status") == "success" or ap.get("ese_ledger") or ap.get("extractions") is not None:
+        return {"id": "analyst", "ran": True, "reason": "world", "detail": "world"}
+    if diag.get("llm_stages", {}).get("analyst"):
+        return {"id": "analyst", "ran": True, "reason": "world", "detail": "world"}
+    return {"id": "analyst", "ran": False, "reason": "skipped", "detail": ""}
+
 @dataclass
 class TurnContextState:
     user_input: str
@@ -354,6 +465,7 @@ class TurnContextState:
 
     #: When set, Referee blocked the turn on a HARD RULE - no narration/decision advances.
     rule_violation: Optional[Dict[str, Any]] = field(default=None)
+    technique_charge_snapshots: List[Tuple[Dict[str, Any], Dict[str, Any]]] = field(default_factory=list)
 
     #: Pre-loaded once per turn; shared across all stages to avoid repeated DB reads.
     routing_config: Optional[Dict[str, Any]] = field(default=None)
@@ -397,6 +509,11 @@ class TurnPipeline:
 
     def _build_rule_blocked_turn(self) -> Dict[str, Any]:
         tc = self.tc
+        from engine.technique_mechanics import restore_technique_charge_state
+
+        for char, snap in reversed(tc.technique_charge_snapshots or []):
+            restore_technique_charge_state(char, snap)
+        tc.technique_charge_snapshots = []
         rv = tc.rule_violation or {}
         rule = (rv.get("rule") or "").strip()
         msg = (rv.get("message") or "This action violates an active hard rule.").strip()
@@ -745,8 +862,11 @@ class TurnPipeline:
                 tc.result = {"error": f"Character '{tc.context['user_character']}' not found in scene."}
                 tc.early_exit = True; return
                 
-            from engine.technique_mechanics import commit_technique_use
+            from engine.technique_mechanics import commit_technique_use, snapshot_technique_charge_state
 
+            tc.technique_charge_snapshots.append(
+                (active_char, snapshot_technique_charge_state(active_char))
+            )
             ok, blocker = commit_technique_use(
                 active_char,
                 tech_name,
@@ -762,6 +882,9 @@ class TurnPipeline:
         """Put authored occupants of this place on the roster before narration."""
         tc = self.tc
         from engine.encounter import try_schedule_encounter
+        from engine.secrets import tick_secret_reveals
+
+        tick_secret_reveals(tc.context)
 
         try:
             outcome = try_schedule_encounter(tc.context)
@@ -1025,7 +1148,7 @@ class TurnPipeline:
         mechanics refused.
         """
         tc = self.tc
-        from engine.technique_mechanics import commit_technique_use
+        from engine.technique_mechanics import commit_technique_use, snapshot_technique_charge_state
 
         catalog = getattr(tc.state, "techniques_catalog", None)
         rejected: List[Dict[str, str]] = []
@@ -1043,6 +1166,9 @@ class TurnPipeline:
             if not npc_is_combat or not npc_tech:
                 continue
 
+            tc.technique_charge_snapshots.append(
+                (npc_char, snapshot_technique_charge_state(npc_char))
+            )
             ok, blocker = commit_technique_use(
                 npc_char,
                 npc_tech,
@@ -1054,6 +1180,7 @@ class TurnPipeline:
                 continue
 
             decision["action"] = "holds position, unable to follow through"
+            decision.pop("beat", None)
             decision["blocked_technique"] = npc_tech
             rejected.append({
                 "npc": str(npc_name),
@@ -1288,17 +1415,32 @@ class TurnPipeline:
         if scene_update_match:
             new_scene = scene_update_match.group(1).strip()
             if new_scene and new_scene.lower() != "none":
-                tc.context["scene"] = new_scene
-                tc.turn_events.append({"type": "system", "text": f"SCENE SHIFT: {new_scene}"})
+                from engine.location_context import build_location_index, resolve_location_node
+
+                sm = tc.context.get("state_manager")
+                index = build_location_index(getattr(sm, "locations", None) or [])
+                if not index:
+                    tc.context["scene"] = new_scene
+                    tc.turn_events.append({"type": "system", "text": f"SCENE SHIFT: {new_scene}"})
+                else:
+                    node = resolve_location_node(new_scene, index)
+                    if node:
+                        canonical = str(node.get("name") or node.get("id") or new_scene).strip()
+                        tc.context["scene"] = canonical
+                        tc.turn_events.append({"type": "system", "text": f"SCENE SHIFT: {canonical}"})
 
         tc.context["turn_count"] += 1
         tc.diagnostics["turn_count_after"] = tc.context["turn_count"]
 
+        from engine.vitals_apply import is_allowed_narrator_ghost
+
         sys_command_matches = re.findall(r"\[SYS_COMMAND:\s*(.*?)\]", tc.response)
-        rogue_matches = re.findall(r"(/(?:damage|heal|spawn|condition|dead)\s+[0-9a-zA-Z_: \-]+)", tc.response)
+        rogue_matches = re.findall(r"(/(?:damage|heal)\s+[0-9a-zA-Z_: \-]+)", tc.response)
         pending: List[str] = []
         for cmd in list(set(sys_command_matches + rogue_matches)):
             clean_cmd = normalize_sys_command(cmd.strip(' .,"\''))
+            if not is_allowed_narrator_ghost(clean_cmd):
+                continue
             if clean_cmd.startswith("/damage") and " 0 " in clean_cmd:
                 continue
             if re.match(r"^/stat\s+ce\s+0\s+", clean_cmd, re.I):
@@ -1547,6 +1689,8 @@ class TurnPipeline:
                 ghost_applied.append(cmd)
             tc.diagnostics["vitals_applied"] = {}
             tc.diagnostics["ghost_fallback_applied"] = ghost_applied
+
+        tc.diagnostics["turn_rail"] = build_turn_rail(tc.diagnostics)
 
         for char in tc.context["characters"]:
             cds = char["state"].get("cooldowns", {})

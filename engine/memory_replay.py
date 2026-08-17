@@ -50,6 +50,7 @@ CHECKPOINT_STATE_KEYS = (
     "persona_id",
     "event_log",
     "_pending_turn",
+    "_secret_discoveries",
 )
 
 
@@ -81,8 +82,8 @@ def load_checkpoint_into_context(state: Dict[str, Any], context: Dict[str, Any])
                 context.pop("_pending_turn", None)
             else:
                 context[key] = value
-        elif key == "_pending_turn":
-            context.pop("_pending_turn", None)
+        elif key in ("_pending_turn", "_secret_discoveries"):
+            context.pop(key, None)
 
 
 def normalize_memory_event_id(session_ref: Any, context: Optional[Dict[str, Any]] = None) -> int:

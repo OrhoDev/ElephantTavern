@@ -1,5 +1,72 @@
 /** User-visible turn depth feedback — not Diagnostics. */
 
+const OCCUPANCY_LABELS = {
+    arrived: 'Arrived',
+    same_site: 'Same site',
+    combat: 'Combat',
+    off: 'Off',
+};
+
+const ANALYST_LABELS = {
+    deferred: 'Queued',
+    world: 'World graph',
+    sandbox: 'Sandbox',
+    skipped: 'Skipped',
+};
+
+export function railChipLabel(chip) {
+    if (!chip || typeof chip !== 'object') return '';
+    const id = String(chip.id || '');
+    const reason = String(chip.reason || '');
+    const detail = String(chip.detail || '').trim();
+    if (id === 'occupancy') {
+        if (reason === 'arrived') {
+            return detail ? `Arrived: ${detail}` : 'Arrived';
+        }
+        return OCCUPANCY_LABELS[reason] || 'Off';
+    }
+    if (id === 'referee') {
+        if (reason === 'blocked') return 'Blocked';
+        if (reason === 'social') return 'Skipped · social';
+        if (chip.ran) return 'Ran';
+        return 'Skipped';
+    }
+    if (id === 'intent') {
+        return chip.ran ? 'Ran' : 'Skipped';
+    }
+    if (id === 'narration') {
+        return chip.ran ? 'Ran' : 'Failed';
+    }
+    if (id === 'analyst') {
+        return ANALYST_LABELS[reason] || (chip.ran ? 'World graph' : 'Skipped');
+    }
+    return reason || id;
+}
+
+export function railChipTitle(id) {
+    const titles = {
+        occupancy: 'Occupancy',
+        referee: 'Referee',
+        intent: 'Intent',
+        narration: 'Narration',
+        analyst: 'Analyst',
+    };
+    return titles[id] || id;
+}
+
+export function buildPlayTurnRailChips(diagnostics) {
+    const rail = Array.isArray(diagnostics?.turn_rail) ? diagnostics.turn_rail : [];
+    return rail
+        .filter((chip) => chip && typeof chip === 'object' && chip.id)
+        .map((chip) => ({
+            id: String(chip.id),
+            label: railChipLabel(chip),
+            title: railChipTitle(chip.id),
+            ran: Boolean(chip.ran),
+            reason: String(chip.reason || ''),
+        }));
+}
+
 export function buildPlayTurnStatusLines(diagnostics) {
     const lines = [];
     const mem = diagnostics?.memory_retrieval;
@@ -25,15 +92,36 @@ export function buildPlayTurnStatusLines(diagnostics) {
         }
     }
 
+    const rejections = diagnostics?.npc_technique_rejections;
+    if (Array.isArray(rejections) && rejections.length) {
+        const n = rejections.length;
+        lines.push(`${n} technique${n === 1 ? '' : 's'} refused`);
+    }
+
     return lines;
 }
 
-export default function PlayTurnStatus({ lines = [] }) {
-    const visible = (lines || []).filter((l) => l && String(l).trim());
-    if (!visible.length) return null;
+export default function PlayTurnStatus({ chips = [], lines = [] }) {
+    const visibleLines = (lines || []).filter((l) => l && String(l).trim());
+    const visibleChips = (chips || []).filter((c) => c && c.label);
+    if (!visibleChips.length && !visibleLines.length) return null;
     return (
         <div className="play-turn-status" role="status" aria-live="polite">
-            {visible.map((line, i) => (
+            {visibleChips.length > 0 && (
+                <div className="play-turn-status__chips">
+                    {visibleChips.map((chip) => (
+                        <span
+                            key={chip.id}
+                            className={`play-turn-status__chip${chip.ran ? '' : ' is-muted'}`}
+                            title={`${chip.title}: ${chip.label}`}
+                        >
+                            <span className="play-turn-status__chip-title">{chip.title}</span>
+                            <span className="play-turn-status__chip-label">{chip.label}</span>
+                        </span>
+                    ))}
+                </div>
+            )}
+            {visibleLines.map((line, i) => (
                 <span key={`${i}-${line}`} className="play-turn-status__line">
                     {line}
                 </span>

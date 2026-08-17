@@ -35,7 +35,7 @@ copy .env.example .env   # Windows
 npm start
 ```
 
-Open **http://localhost:5173**. API listens on **http://127.0.0.1:8000**. On a phone: Settings → **Phone**, same Wi-Fi, scan the QR to **pair**. Keys stay on the PC. Do not turn Windows Firewall off.
+Open **http://localhost:5173**. API listens on **http://127.0.0.1:8000**. On a phone: Settings → **Phone**, same Wi-Fi, scan the QR to **pair**. Keys stay on the PC. A phone is fine for chatting and sending turns; the full play experience is on the computer running the server. Do not turn Windows Firewall off.
 
 **Fastest first play:** Home → **Crossing Gate** (seeded demo chat), or import a SillyTavern PNG/JSON card for a one-on-one Character DM chat.
 

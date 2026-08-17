@@ -38,6 +38,12 @@ class TestApplyEseOps(unittest.TestCase):
         )
         self.context["turn_count"] = 3
         self.context["combat_active"] = False
+        txn_cm = MagicMock()
+        txn_cm.__enter__.return_value = MagicMock()
+        txn_cm.__exit__.return_value = False
+        self._txn_patch = patch("engine.ese_apply.memory_transaction", return_value=txn_cm)
+        self._txn_patch.start()
+        self.addCleanup(self._txn_patch.stop)
 
     @patch("engine.ese_apply.log_event")
     @patch("engine.ese_apply.bulk_set_attributes")
@@ -91,9 +97,15 @@ class TestApplyEseOps(unittest.TestCase):
             persist_changes=True,
         )
         mock_bulk.assert_called()
-        rows = mock_bulk.call_args[0][0]
-        self.assertEqual(rows[0]["key"], "status.mood")
-        self.assertEqual(rows[0]["value"], "annoyed")
+        keys = [row["key"] for call in mock_bulk.call_args_list for row in call[0][0]]
+        self.assertIn("status.mood", keys)
+        mood = next(
+            row
+            for call in mock_bulk.call_args_list
+            for row in call[0][0]
+            if row["key"] == "status.mood"
+        )
+        self.assertEqual(mood["value"], "annoyed")
 
     @patch("engine.ese_apply.log_event")
     @patch("engine.ese_apply.bulk_set_attributes")
@@ -225,6 +237,69 @@ class TestApplyEseOps(unittest.TestCase):
         self.assertEqual(self.maki["state"].get("inventory") or [], [])
         mock_bulk.assert_not_called()
 
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_empty_catalog_drops_invented_inventory_flag(self, mock_bulk, mock_log):
+        self.sm.items_catalog = {}
+        changes = [
+            {
+                "type": "attribute",
+                "entity": "Maki Zenin",
+                "attribute": "inventory.invented_sword",
+                "new_value": True,
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 7,
+            }
+        ]
+        apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
+        self.assertFalse(changes[0]["committed"])
+        self.assertEqual(changes[0]["flag"], "item_not_in_catalog")
+        mock_bulk.assert_not_called()
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_unauthored_status_condition_is_dropped(self, mock_bulk, mock_log):
+        changes = [
+            {
+                "type": "attribute",
+                "entity": "Maki Zenin",
+                "attribute": "status.condition",
+                "new_value": "cursed_by_moonfire",
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 7,
+            }
+        ]
+        apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
+        self.assertFalse(changes[0]["committed"])
+        self.assertEqual(changes[0]["flag"], "status_not_in_catalog")
+        mock_bulk.assert_not_called()
+
+    @patch("engine.ese_apply.persist_applied_ese_ops", side_effect=RuntimeError("txn failed"))
+    def test_persist_failure_does_not_publish_live_roster(self, _mock_persist):
+        changes = [
+            {
+                "type": "vitals_delta",
+                "entity": "Maki Zenin",
+                "impact_severity": "medium",
+                "ce_delta": 0,
+                "condition_applied": "none",
+                "condition_removed": "none",
+                "committed": True,
+                "confidence": 0.9,
+            }
+        ]
+        with self.assertRaises(RuntimeError):
+            apply_ese_ops(
+                changes,
+                self.context,
+                session_id=42,
+                turn_number=3,
+                persist_changes=True,
+            )
+        self.assertEqual(self.maki["state"]["stats"]["hp"], 100)
+
     def test_derive_combat_active_social_banter_off(self):
         applied = [
             {
@@ -272,7 +347,26 @@ class TestGhostAfterAnalyst(unittest.TestCase):
                 ctx,
                 vitals,
             )
-        self.assertEqual(applied, ["/stat ce -5 maki"])
+        self.assertEqual(applied, [])
+        mock_cmd.assert_not_called()
+
+    def test_heal_ghost_applies_when_analyst_did_not_touch_hp(self):
+        sm = StateManager(world_name="standalone")
+        maki = _char()
+        ctx = create_context(
+            state_manager=sm,
+            characters=[maki],
+            user_character="maki",
+            scene="Training grounds",
+            mode="api",
+        )
+        with patch("engine.chat.handle_command") as mock_cmd:
+            applied, _ = apply_ghost_commands_after_analyst(
+                ["/heal 10 maki", "/spawn ghost"],
+                ctx,
+                {},
+            )
+        self.assertEqual(applied, ["/heal 10 maki"])
         mock_cmd.assert_called_once()
 
 

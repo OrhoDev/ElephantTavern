@@ -31,7 +31,7 @@ def merge_character_roster_from_snapshot(
         return False
     if turn_no is not None:
         live_turn = int(live_ctx.get("turn_count") or 0)
-        if live_turn > int(turn_no):
+        if live_turn != int(turn_no):
             return False
 
     live_chars: List[dict] = list(live_ctx.get("characters") or [])
@@ -97,6 +97,16 @@ def merge_character_roster_from_snapshot(
     if "combat_active" in snapshot_ctx and snapshot_ctx.get("combat_active") != live_ctx.get("combat_active"):
         live_ctx["combat_active"] = bool(snapshot_ctx.get("combat_active"))
         changed = True
+    snap_scene = snapshot_ctx.get("scene")
+    if isinstance(snap_scene, str) and snap_scene.strip() and snap_scene != live_ctx.get("scene"):
+        live_ctx["scene"] = snap_scene
+        changed = True
+    if "_turn_witnesses" in snapshot_ctx:
+        live_ctx["_turn_witnesses"] = copy.deepcopy(snapshot_ctx.get("_turn_witnesses"))
+        changed = True
+    if "_secret_discoveries" in snapshot_ctx:
+        live_ctx["_secret_discoveries"] = copy.deepcopy(snapshot_ctx.get("_secret_discoveries"))
+        changed = True
     return changed
 
 
@@ -105,7 +115,7 @@ def _merge_character_state(live: dict, source: dict) -> bool:
     src_state = source.get("state") if isinstance(source.get("state"), dict) else {}
     live_state = live.setdefault("state", {})
 
-    for field in ("stats", "conditions", "cooldowns", "status_effects"):
+    for field in ("stats", "conditions", "cooldowns", "status_effects", "inventory"):
         src_val = src_state.get(field)
         if src_val is None:
             continue

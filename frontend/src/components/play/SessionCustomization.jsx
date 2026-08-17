@@ -124,6 +124,7 @@ export default function SessionCustomization({
         } else if (mode === 'pause') {
             pushPatch({ chrono_enabled: true, minutes_per_turn: 0 });
         } else if (mode === 'custom') {
+            // Minutes come from the custom field; this mode switch does not patch yet.
         } else {
             pushPatch({ chrono_enabled: true, minutes_per_turn: parseInt(mode, 10) || 5 });
         }

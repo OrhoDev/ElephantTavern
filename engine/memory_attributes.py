@@ -14,7 +14,7 @@ from engine.memory_identity import (
     resolve_memory_event_id,
     world_id_from_context,
 )
-from engine.memory_schema import _connect, ensure_schema, get_db_connection
+from engine.memory_schema import _connect, ensure_schema, get_db_connection, owned_write_conn
 
 _DYNAMIC_ATTRIBUTE_SOURCES = frozenset({"analyst", "ese", "system"})
 
@@ -613,6 +613,7 @@ def push_state_to_db(
     turn_number: Optional[int] = None,
     *,
     world_id: str,
+    conn: Optional[sqlite3.Connection] = None,
 ):
     """
     Push engine-modified state (like DoT damage or cooldowns) to the DB.
@@ -622,7 +623,7 @@ def push_state_to_db(
     reference is normalized here rather than at each call site.
     """
     name = character.get("name")
-    eid = get_entity_id_by_name(name, world_id=world_id)
+    eid = get_entity_id_by_name(name, world_id=world_id, conn=conn)
     if not eid:
         return
 
@@ -653,7 +654,7 @@ def push_state_to_db(
         })
 
     if changes:
-        bulk_set_attributes(changes)
+        bulk_set_attributes(changes, conn=conn)
 
 def get_active_relations(session_id: Optional[Any] = None, context: Optional[dict] = None) -> List[Dict[str, Any]]:
     ensure_schema()
@@ -674,11 +675,11 @@ def get_active_relations(session_id: Optional[Any] = None, context: Optional[dic
     finally:
         conn.close()
 
-def bulk_set_attributes(changes: List[Dict[str, Any]]):
-    if not changes: return
+def bulk_set_attributes(changes: List[Dict[str, Any]], conn: Optional[sqlite3.Connection] = None):
+    if not changes:
+        return
     ensure_schema()
-    conn = _connect()
-    try:
+    with owned_write_conn(conn) as db:
         ts = int(datetime.now().timestamp())
         for row in changes:
             entity_id = row['entity_id']
@@ -690,31 +691,25 @@ def bulk_set_attributes(changes: List[Dict[str, Any]]):
             session_id = coerce_scoped_session_id(row.get('session_id'))
             turn_number = row.get('turn_number')
 
-            old_attr = _find_attribute_supersede_target(conn, entity_id, key, session_id)
+            old_attr = _find_attribute_supersede_target(db, entity_id, key, session_id)
 
-            cur = conn.execute(
+            cur = db.execute(
                 "INSERT INTO attributes (entity_id, key, value, value_type, confidence, source, session_id, turn_number, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (entity_id, key, value, value_type, confidence, source, session_id, turn_number, ts)
             )
             new_id = cur.lastrowid
-            
+
             if old_attr:
-                conn.execute(
+                db.execute(
                     "UPDATE attributes SET superseded_by = ? WHERE id = ?",
                     (new_id, old_attr['id'])
                 )
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
 
-def bulk_set_relations(changes: List[Dict[str, Any]]):
-    if not changes: return
+def bulk_set_relations(changes: List[Dict[str, Any]], conn: Optional[sqlite3.Connection] = None):
+    if not changes:
+        return
     ensure_schema()
-    conn = _connect()
-    try:
+    with owned_write_conn(conn) as db:
         ts = int(datetime.now().timestamp())
         for row in changes:
             subject_id = row['subject_id']
@@ -727,26 +722,20 @@ def bulk_set_relations(changes: List[Dict[str, Any]]):
             session_id = coerce_scoped_session_id(row.get('session_id'))
 
             old_rel = _find_relation_supersede_target(
-                conn, subject_id, predicate, object_id, session_id
+                db, subject_id, predicate, object_id, session_id
             )
 
-            cur = conn.execute(
+            cur = db.execute(
                 "INSERT INTO relations (subject_id, predicate, object_id, strength, valence, memo, source, session_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (subject_id, predicate, object_id, strength, valence, memo, source, session_id, ts)
             )
             new_id = cur.lastrowid
-            
+
             if old_rel:
-                conn.execute(
+                db.execute(
                     "UPDATE relations SET superseded_by = ? WHERE id = ?",
                     (new_id, old_rel['id'])
                 )
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
 
 def get_active_attributes_bulk(entity_ids: List[int]) -> Dict[int, Dict[str, Any]]:
     if not entity_ids: return {}

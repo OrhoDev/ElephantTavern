@@ -27,6 +27,39 @@ def test_merge_rejects_stale_snapshot_turn():
     assert live["characters"][0]["state"]["stats"]["hp"] == 50
 
 
+def test_merge_rejects_later_snapshot_after_rewind():
+    live = {"turn_count": 3, "characters": [{"name": "A", "state": {"stats": {"hp": 50}}}]}
+    snap = {"turn_count": 10, "characters": [{"name": "A", "state": {"stats": {"hp": 10}}}]}
+    assert merge_character_roster_from_snapshot(live, snap, turn_no=10) is False
+    assert live["characters"][0]["state"]["stats"]["hp"] == 50
+
+
+def test_merge_copies_inventory_and_scene():
+    live = {
+        "turn_count": 3,
+        "scene": "Old Hall",
+        "characters": [
+            {"name": "Jordan Reed", "state": {"stats": {"hp": 100}, "inventory": []}},
+        ],
+    }
+    snap = {
+        "turn_count": 3,
+        "scene": "Crossing Gate",
+        "characters": [
+            {
+                "name": "Jordan Reed",
+                "state": {
+                    "stats": {"hp": 100},
+                    "inventory": [{"id": "bone-charm", "qty": 1}],
+                },
+            },
+        ],
+    }
+    assert merge_character_roster_from_snapshot(live, snap, turn_no=3) is True
+    assert live["scene"] == "Crossing Gate"
+    assert live["characters"][0]["state"]["inventory"][0]["id"] == "bone-charm"
+
+
 def test_merge_adds_spawned_npc():
     live = {
         "turn_count": 2,

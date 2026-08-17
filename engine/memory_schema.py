@@ -5,7 +5,7 @@ import json
 import logging
 import sqlite3
 from contextlib import contextmanager
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Iterator, Optional, Tuple
 
 from engine.paths import data_root
 
@@ -61,6 +61,38 @@ def memory_transaction(conn: Optional[sqlite3.Connection] = None):
     except Exception:
         conn.rollback()
         raise
+    finally:
+        if own:
+            conn.close()
+
+
+@contextmanager
+def owned_write_conn(conn: Optional[sqlite3.Connection] = None) -> Iterator[sqlite3.Connection]:
+    """Use ``conn`` as-is, or open/commit/close a private connection."""
+    own = conn is None
+    if own:
+        conn = _connect()
+    try:
+        yield conn
+        if own:
+            conn.commit()
+    except Exception:
+        if own:
+            conn.rollback()
+        raise
+    finally:
+        if own:
+            conn.close()
+
+
+@contextmanager
+def owned_read_conn(conn: Optional[sqlite3.Connection] = None) -> Iterator[sqlite3.Connection]:
+    """Use ``conn`` as-is, or open/close a private read connection (no commit)."""
+    own = conn is None
+    if own:
+        conn = _connect()
+    try:
+        yield conn
     finally:
         if own:
             conn.close()
@@ -403,14 +435,11 @@ def ensure_schema() -> None:
     finally:
         conn.close()
 
-def get_world_time() -> Tuple[int, str]:
+def get_world_time(conn: Optional[sqlite3.Connection] = None) -> Tuple[int, str]:
     ensure_schema()
-    conn = _connect()
-    try:
-        row = conn.execute("SELECT ticks, display FROM world_clock WHERE id = 1").fetchone()
+    with owned_read_conn(conn) as db:
+        row = db.execute("SELECT ticks, display FROM world_clock WHERE id = 1").fetchone()
         return (row['ticks'], row['display']) if row else (0, "Unknown")
-    finally:
-        conn.close()
 
 def ensure_memory_schema(conn=None):
     """Legacy wrapper for API startup."""

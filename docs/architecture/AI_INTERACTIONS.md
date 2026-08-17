@@ -1,6 +1,6 @@
 # AI Interaction Architecture
 
-Last verified against the working tree: 2026-08-15.
+Last verified against the working tree: 2026-08-17.
 
 This document maps every major LLM role, prompt/retrieval path, structured-output
 contract, and the boundary between model proposals and deterministic state.
@@ -66,9 +66,12 @@ Primary code:
 
 Player and NPC technique use share one commit path,
 `engine/technique_mechanics.py::commit_technique_use`: unlock, prerequisite technique,
-blocking status, cooldown, then energy. Nothing is charged when a use is refused. The
-player receives the refusal as a turn error; a refused NPC use is stripped from the
-intent plan (`_apply_npc_technique_rules`) and reported in
+blocking status, cooldown, then energy. Nothing is charged when a use is refused.
+The player path snapshots energy/cooldown *before* the charge
+(`snapshot_technique_charge_state`); `_build_rule_blocked_turn` restores that
+snapshot so a later hard-rule block does not keep the cost. The player receives a
+refusal as a turn error; a refused NPC use is stripped from the intent plan
+(`_apply_npc_technique_rules` also drops `beat`) and reported in
 `diagnostics.npc_technique_rejections`, so the narrator never dramatizes a move the
 mechanics rejected and the NPC never pays for one.
 
@@ -97,6 +100,10 @@ Code decides both who and whether: `combat_active` blocks arrivals, a cooldown p
 them, at most two arrive per change, and `systems.encounters` can turn the whole
 mechanism off (default off for Character DM). Walking Kitchen → Living Room is
 `same_site` and does not spawn. There is no room-adjacency graph.
+`_encounter_last_location` is stamped when an arrival is applied, when the skip
+reason is `same_site`, or when there are `no_authored_occupants`. Combat and
+cooldown blocks do not mark the site seen, so the same site can still arrive after
+the fight ends.
 
 ### 3. DPR and stage gating
 
@@ -137,6 +144,7 @@ The NPC-intent call receives:
 - Available NPC techniques.
 - Voice cues.
 - Witness-scoped episodic memories.
+- Authored secrets whose audiences include that NPC (intent-only; not NCE).
 - Combat state.
 
 It returns one JSON plan with an environment event and per-NPC action/beat/target.
@@ -164,6 +172,11 @@ The prompt includes:
 - Resolved NPC intent.
 - Voice references and dialogue examples.
 
+The narrator is omniscient over the **scene** (who is present, deterministic
+state, relations, witnessed-public events). It does not receive authored secret
+bodies unless the player or `"world"` is an audience. Secret text is never packed
+into `retrieve_memory_context` or NCE.
+
 The prompt order intentionally places relatively stable material before volatile
 turn data to improve provider prefix-cache reuse.
 
@@ -186,9 +199,12 @@ The narrator receives a roster-aware JSON Schema built by
 6. Splices narration and dialogue into UI panels.
 
 Incremental parsing plus final repair/validation does not imply provider-enforced
-schema during streaming. At this verification, Anthropic and Ollama streaming paths
-do not forward the narrator schema even though their synchronous paths can enforce a
-tool/schema format.
+schema during streaming. Anthropic `ask_stream` and Ollama `ask_stream` **do**
+forward the caller's tools/`format` schema (`engine/engine_anthropic.py`,
+`engine/engine_local.py`). Remaining P2 weakenings: Groq often falls back to
+`json_object` only; HTTP 400 retries can drop `json_schema` with no caller signal;
+OpenAI has no real `ask_stream`; unknown OpenAI-compat IDs in `CAPABILITY_TABLE`
+resolve as `PROMPT_ONLY` while adapters may still send schema.
 
 Legacy prose/XML/beats parsing remains as compatibility fallback.
 
@@ -196,6 +212,16 @@ Legacy prose/XML/beats parsing remains as compatibility fallback.
 
 After valid narration, the pipeline advances state and prepares a deferred analyst
 payload. The API appends/autosaves the provisional turn and launches a daemon worker.
+
+The deferred snapshot is a proposal. `execute_analyst_pipeline` runs with
+`persist_changes=False` (RAM on the snapshot only; no `create_entity` minting).
+`launch_deferred_analyst` commits live roster/inventory/scene plus SQLite only when
+all of these still match: `GAME_SESSION.session_id`, `memory_session_id`,
+`analyst_generation`, `_regen_nonce`, `active_draft_index` on the matching turn-log
+row, and `live_turn == turn_no`. Rewind, load, init, branch, regenerate, and draft
+select bump `analyst_generation`. `persist_changes=False` is not a dry run of live
+state: it still mutates the snapshot. Treating it as “no writes” without the
+identity gate would not close rewind/regen races.
 
 The analyst receives:
 
@@ -215,12 +241,22 @@ that already exist. Concretely:
 
 - `inventory.<item_id>` is applied by `add_item` / `remove_item` against the session
   item catalog. An unresolvable id is dropped along with its SQLite flag
-  (`flag: item_not_in_catalog`); it never mints a live stack.
+  (`flag: item_not_in_catalog`); it never mints a live stack. An **empty** catalog
+  also drops the change — invented possession flags are not kept.
 - `condition_applied` / `condition_removed` are applied by `apply_status_to_character`
   and `remove_status_from_character`, so effects carry authored mechanics. An
-  unauthored effect is dropped and reported in `unapplied_kinds`.
-- `spawn_entity` confirms an authored arrival the prose already shows. Proactive
-  arrivals belong to occupancy encounters, which run before narration.
+  unauthored effect is dropped and reported in `unapplied_kinds`. Soft
+  `status.condition` / `status.conditions` use the same `status_is_known` gate.
+  `status.mood` and other non-condition keys remain free-text attributes.
+- `spawn_entity` applies only an authored world-roster key that occupancy already
+  scheduled (`context["_turn_allowed_spawns"]`) or that the player summoned with
+  `/spawn`. Prose arrival alone is not enough. Unresolved names are dropped
+  (`entity_not_in_scene`); the play path does not mint entities.
+
+Narrator text is not a state channel for roster, inventory, or location.
+`[SYS_COMMAND]` and rogue slash lines other than `/damage` and `/heal` are
+discarded. `<scene_update>` is ignored unless the location index is empty or
+`resolve_location_node` matches.
 
 The extractor prompt states this constraint, but enforcement is in Python: a catalog
 must resolve or the change does not happen.
@@ -324,10 +360,11 @@ assembled narrator **user** message.
 
 `engine.prompt_budget.hard_cap_prompt` enforces `prompt_total_max_chars` as a ceiling
 on the assembled narrator **user** message. The system prompt is a separate request
-field and is not counted. When truncation is required, cuts land on block/tag
-boundaries so tags stay balanced. `<turn_frame>` is kept intact; `[2] DYNAMIC ENTITY
-STATE`, relations, `<active_entities>`, and `<logic_constraints>` outrank
-`<history>`. Diagnostics under `prompt_budget` report original/final lengths,
+field and is **not** counted (A3 residual). When truncation is required, the cap
+prefers block/tag boundaries so tags stay balanced. `<turn_frame>` is kept intact;
+`[2] DYNAMIC ENTITY STATE`, relations, `<active_entities>`, and `<logic_constraints>`
+outrank `<history>`. Residual: `turn_frame_split` and a final `[:cap]` can still cut
+mid-tag. Diagnostics under `prompt_budget` report original/final lengths,
 omitted characters, estimated final tokens, truncation strategy, and reason.
 
 Remaining improvements:
@@ -392,13 +429,15 @@ rule drops its stale triggers. It may only ever narrow the referee's work for ru
 actually read.
 
 **Interpreted, by the model.** Whether a triggered rule is genuinely violated, and whether
-a named ability exists in no catalog at all. `_should_skip_referee` now treats a triggered
-rule as outranking every cost gate including DPR social mode, closing the fail-open path
-where social turns skipped hard rules entirely. A social turn with no triggered rule still
-skips, so no call was added to the common path.
+a named ability exists in no catalog at all. `_should_skip_referee` treats a triggered
+rule as outranking every cost gate including DPR social mode **and**
+`token_economy.skip_validation_llm`. A social or aggressive-economy turn with no
+triggered rule still skips. Residual: a compiled trigger miss (no vocabulary hit)
+still skips, so uncatalogued named abilities need the LLM referee when it runs.
 
 An unusable referee response no longer reads as a pass. `parse_referee_verdict` returns
-`UNVERIFIED_VERDICT` for empty output and for router failure markers, and
+`UNVERIFIED_VERDICT` for empty output, router failure markers, **and unrecognized
+first lines** (garbage such as `"Looks fine"`).
 `TurnPipeline._resolve_unverified_referee` decides policy: block the turn when the world
 has active hard rules, otherwise continue and record `referee_unverified` in diagnostics.
 
@@ -516,5 +555,7 @@ injection.
 - Validate every proposed operation independently.
 - Record provenance, scope, revision, and trust for durable memory.
 - Do not promote model-generated summaries into facts without policy.
-- Never expose secrets in prompts, traces, or frontend payloads.
+- Authored secret bodies go only to NPC intent for matching audiences (and to the
+  narrator only when the player or `"world"` is an audience). Do not put them in
+  NCE, episodic retrieval, or Character Detail unless the player is an audience.
 - Keep local services loopback-bound by default.

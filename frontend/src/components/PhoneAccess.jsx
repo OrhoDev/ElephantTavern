@@ -113,7 +113,7 @@ export default function PhoneAccess({ apiBase }) {
                         ) : null}
                         <div className="et-phone-access__body">
                             <p className="et-phone-access__lead">
-                                Scan this QR code, or open the link, to play on your phone.
+                                Scan this QR code, or open the link, to use the mobile version.
                             </p>
                             {pair?.code ? (
                                 <p className="et-phone-access__code" aria-label="Pairing code">

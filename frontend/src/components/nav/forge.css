@@ -49,6 +49,11 @@
       padding: 0 0.75rem;
   }
 
+  /* Icon-only on desktop; the phone tab bar (styles/mobile.css) reveals these. */
+  .et-global-nav__tab-label {
+      display: none;
+  }
+
   .et-global-nav__tabs {
       display: flex;
       flex-direction: row;
@@ -319,6 +324,83 @@
       width: 100%;
       margin: 0 auto;
       border-bottom: none;
+  }
+
+  /* Phone settings: device-local prefs only (see views/NavViews.jsx). */
+  .et-mobile-settings {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      width: 100%;
+      max-width: 40rem;
+      margin: 0 auto;
+      padding: 0.85rem 1rem 2.5rem;
+      box-sizing: border-box;
+      font-family: var(--font-sans);
+  }
+
+  .et-mobile-settings__group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+      padding: 1rem 0 1.15rem;
+      border-top: 1px solid var(--border);
+  }
+
+  .et-mobile-settings__group:first-child {
+      border-top: none;
+  }
+
+  .et-mobile-settings__title {
+      margin: 0;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+  }
+
+  .et-mobile-settings__field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+  }
+
+  .et-mobile-settings__label {
+      font-size: 0.9rem;
+      color: var(--text);
+  }
+
+  .et-mobile-settings__check {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      min-height: 44px;
+      font-size: 0.9rem;
+      color: var(--text);
+      cursor: pointer;
+  }
+
+  .et-mobile-settings__check input[type='checkbox'] {
+      width: 20px;
+      height: 20px;
+      flex-shrink: 0;
+  }
+
+  /* Reads with the same vars as narration so Text size / Font show their effect. */
+  .et-mobile-settings__preview {
+      margin: 0.15rem 0 0;
+      font-family: var(--font-rp, 'Arimo', system-ui, sans-serif);
+      font-size: var(--prose-font-size, 1.06rem);
+      line-height: var(--prose-line-height, 1.62);
+      color: var(--text-secondary);
+  }
+
+  .et-mobile-settings__hint {
+      margin: 0;
+      font-size: 0.82rem;
+      line-height: 1.5;
+      color: var(--text-muted);
   }
 
   .et-settings-pref-strip__label {

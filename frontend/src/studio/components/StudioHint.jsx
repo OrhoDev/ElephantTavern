@@ -8,10 +8,9 @@ export default function StudioHint({ text }) {
     const [open, setOpen] = useState(false);
     const rootRef = useRef(null);
     const label = String(text || '').trim();
-    if (!label) return null;
 
     useEffect(() => {
-        if (!open) return undefined;
+        if (!open || !label) return undefined;
         const onPointer = (e) => {
             if (!rootRef.current?.contains(e.target)) setOpen(false);
         };
@@ -24,7 +23,9 @@ export default function StudioHint({ text }) {
             document.removeEventListener('pointerdown', onPointer);
             document.removeEventListener('keydown', onKey);
         };
-    }, [open]);
+    }, [open, label]);
+
+    if (!label) return null;
 
     const toggle = (e) => {
         e.preventDefault();

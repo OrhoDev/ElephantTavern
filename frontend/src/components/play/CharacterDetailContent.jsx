@@ -42,8 +42,8 @@ export default function CharacterDetailContent({
     refreshKey = 0,
     variant = 'panel',
 }) {
-    if (!character) return null;
     const { stats, cooldowns, statusList, invList } = useCharacterSheet(character, systemMath);
+    if (!character) return null;
     const cdEntries = Object.entries(cooldowns || {});
     const godMode = !!directStatEdit && !!patchCharacter;
 
@@ -157,6 +157,18 @@ export default function CharacterDetailContent({
                     variant={variant}
                 />
             </DetailSection>
+
+            {Array.isArray(character.visible_secrets) && character.visible_secrets.length > 0 ? (
+                <DetailSection title="Known secrets">
+                    <ul className="wing-char-detail__list">
+                        {character.visible_secrets.map((secret) => (
+                            <li key={secret.id || secret.body}>
+                                <span className="wing-char-detail__body">{secret.body}</span>
+                            </li>
+                        ))}
+                    </ul>
+                </DetailSection>
+            ) : null}
         </div>
     );
 }

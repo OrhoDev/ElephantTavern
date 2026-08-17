@@ -1,0 +1,268 @@
+"""ESE persist is one SQLite transaction: rollback leaves no rows, publish waits on commit."""
+
+from __future__ import annotations
+
+import pytest
+
+from engine.context import create_context
+from engine.ese_apply import persist_applied_ese_ops
+from engine.memory_schema import _connect
+from engine.memory_store import create_entity, ensure_memory_event_id, ensure_schema, log_event
+from engine.state_manager import StateManager
+
+
+def _isolate_db(tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ensure_schema()
+
+
+def _counts(session_id: int) -> dict:
+    conn = _connect()
+    try:
+        events = conn.execute(
+            "SELECT COUNT(*) AS n FROM events WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()["n"]
+        attrs = conn.execute(
+            "SELECT COUNT(*) AS n FROM attributes WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()["n"]
+        rels = conn.execute(
+            "SELECT COUNT(*) AS n FROM relations WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()["n"]
+        locations = conn.execute(
+            "SELECT COUNT(*) AS n FROM entities WHERE type = 'location'",
+        ).fetchone()["n"]
+        return {"events": events, "attrs": attrs, "rels": rels, "locations": locations}
+    finally:
+        conn.close()
+
+
+def _ctx(sm, chars, scene="Hall"):
+    ctx = create_context(
+        state_manager=sm,
+        characters=chars,
+        user_character="maki",
+        scene=scene,
+        mode="api",
+    )
+    ctx["turn_count"] = 4
+    ctx["combat_active"] = True
+    ctx["memory_session_id"] = "ese-txn-session"
+    ctx["world"] = sm.world_name
+    return ctx
+
+
+def test_persist_rollback_leaves_zero_events_attrs_relations(tmp_path, monkeypatch):
+    _isolate_db(tmp_path, monkeypatch)
+    sm = StateManager(world_name="standalone")
+    maki = {
+        "name": "Maki Zenin",
+        "character_id": "maki",
+        "state": {"stats": {"hp": 80, "max_hp": 100}},
+    }
+    ctx = _ctx(sm, [maki])
+    sid = ensure_memory_event_id(ctx)
+    create_entity("Maki Zenin", "character", world_id="standalone")
+    before = _counts(sid)
+
+    def _boom(*_a, **_k):
+        raise RuntimeError("forced bulk failure")
+
+    monkeypatch.setattr("engine.ese_apply.bulk_set_attributes", _boom)
+
+    ese_out = {
+        "applied_ops": [
+            {
+                "type": "milestone",
+                "content": "The hall falls silent.",
+                "committed": True,
+            },
+            {
+                "type": "attribute",
+                "attribute": "status.mood",
+                "new_value": "tense",
+                "_entity_id": create_entity("Maki Zenin", "character", world_id="standalone"),
+                "committed": True,
+                "confidence": 1.0,
+            },
+        ]
+    }
+    with pytest.raises(RuntimeError, match="forced bulk failure"):
+        persist_applied_ese_ops(
+            ese_out,
+            ctx,
+            session_id=sid,
+            turn_number=4,
+            push_character_vitals=True,
+        )
+    assert _counts(sid) == before
+
+
+def test_spawn_vitals_and_ledger_land_in_one_commit(tmp_path, monkeypatch):
+    _isolate_db(tmp_path, monkeypatch)
+    sm = StateManager(world_name="standalone")
+    maki = {
+        "name": "Maki Zenin",
+        "character_id": "maki",
+        "state": {"stats": {"hp": 80, "max_hp": 100, "ce": 10}},
+    }
+    ctx = _ctx(sm, [maki])
+    sid = ensure_memory_event_id(ctx)
+    create_entity("Maki Zenin", "character", world_id="standalone")
+
+    ese_out = {
+        "applied_ops": [
+            {
+                "type": "spawn_entity",
+                "entity_id": "gojo",
+                "spawned_name": "Maki Zenin",
+                "committed": True,
+            },
+            {
+                "type": "vitals_delta",
+                "entity": "Maki Zenin",
+                "committed": True,
+            },
+        ]
+    }
+    persist_applied_ese_ops(
+        ese_out,
+        ctx,
+        session_id=sid,
+        turn_number=4,
+        push_character_vitals=True,
+    )
+    conn = _connect()
+    try:
+        types = {
+            row["type"]
+            for row in conn.execute(
+                "SELECT type FROM events WHERE session_id = ?",
+                (sid,),
+            ).fetchall()
+        }
+        assert "spawn_entity" in types
+        assert "ese_ledger" in types
+        vitals = conn.execute(
+            "SELECT COUNT(*) AS n FROM attributes WHERE session_id = ? AND key LIKE 'vitals.%'",
+            (sid,),
+        ).fetchone()["n"]
+        assert vitals >= 1
+    finally:
+        conn.close()
+
+
+def test_combat_location_mint_rolls_back_with_the_rest(tmp_path, monkeypatch):
+    _isolate_db(tmp_path, monkeypatch)
+    sm = StateManager(world_name="standalone")
+    maki = {
+        "name": "Maki Zenin",
+        "character_id": "maki",
+        "state": {"stats": {"hp": 80, "max_hp": 100}},
+    }
+    ctx = _ctx(sm, [maki], scene="Unmapped Arena")
+    sid = ensure_memory_event_id(ctx)
+    create_entity("Maki Zenin", "character", world_id="standalone")
+    before = _counts(sid)
+
+    real_log = log_event
+
+    def _log_then_fail(*args, **kwargs):
+        if kwargs.get("event_type") == "ese_ledger":
+            raise RuntimeError("ledger fail")
+        return real_log(*args, **kwargs)
+
+    monkeypatch.setattr("engine.ese_apply.log_event", _log_then_fail)
+
+    ese_out = {
+        "applied_ops": [
+            {
+                "type": "combat_state",
+                "combat_active": True,
+                "committed": True,
+            }
+        ]
+    }
+    with pytest.raises(RuntimeError, match="ledger fail"):
+        persist_applied_ese_ops(
+            ese_out,
+            ctx,
+            session_id=sid,
+            turn_number=4,
+            push_character_vitals=False,
+        )
+    after = _counts(sid)
+    assert after["events"] == before["events"]
+    assert after["attrs"] == before["attrs"]
+    assert after["locations"] == before["locations"]
+
+
+def test_deferred_persist_failure_leaves_live_roster_unchanged(monkeypatch):
+    import api.play_runtime as pr
+    from api.state import GAME_SESSION
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    live_ctx = {
+        "turn_count": 5,
+        "memory_session_id": "sess-cp",
+        "characters": [{"name": "A", "state": {"stats": {"hp": 100}}}],
+        "scene": "Hall",
+        "combat_active": False,
+    }
+    GAME_SESSION["context"] = live_ctx
+    GAME_SESSION["session_id"] = "save-1"
+    GAME_SESSION["turn_log"] = []
+    GAME_SESSION["analyst_generation"] = 0
+
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
+    monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-1")
+
+    def _boom(*_a, **_k):
+        raise RuntimeError("persist exploded")
+
+    monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", _boom)
+    monkeypatch.setattr(
+        "engine.analyst.execute_analyst_pipeline",
+        lambda *a, **k: {
+            "extractions": [],
+            "ese_ledger": {
+                "applied_ops": [{"type": "vitals_delta", "committed": True}],
+            },
+            "vitals_applied": {},
+        },
+    )
+    monkeypatch.setattr(
+        "engine.ese_apply.apply_ghost_commands_after_analyst",
+        lambda commands, ctx, vitals: ([], vitals),
+    )
+
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    snap = dict(live_ctx)
+    snap["characters"] = [{"name": "A", "state": {"stats": {"hp": 10}}}]
+    snap["scene"] = "Rooftop"
+    pr.launch_deferred_analyst(
+        deferred_payload={"message": "x", "memory_session_id": "sess-cp"},
+        context_snapshot=snap,
+        turn_no=5,
+    )
+    threads[0]()
+
+    assert live_ctx["characters"][0]["state"]["stats"]["hp"] == 100
+    assert live_ctx["scene"] == "Hall"
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+
+
+class _CapturingThread:
+    def __init__(self, sink):
+        self._sink = sink
+
+    def __call__(self, target=None, daemon=None, **_kwargs):
+        self._sink.append(target)
+        return type("_Handle", (), {"start": lambda _self: None})()

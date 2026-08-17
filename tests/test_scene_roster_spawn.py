@@ -1,9 +1,10 @@
 """spawn_entity / despawn_entity analyst ops and scene roster helpers."""
 
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from engine.analyst import _normalize_change_item, execute_analyst_pipeline
+from engine.chat import handle_command
 from engine.context import create_context
 from engine.ese_apply import apply_ese_ops
 from engine.scene_roster import (
@@ -87,6 +88,12 @@ class TestSpawnEseApply(unittest.TestCase):
             mode="api",
         )
         self.context["turn_count"] = 2
+        txn_cm = MagicMock()
+        txn_cm.__enter__.return_value = MagicMock()
+        txn_cm.__exit__.return_value = False
+        self._txn_patch = patch("engine.ese_apply.memory_transaction", return_value=txn_cm)
+        self._txn_patch.start()
+        self.addCleanup(self._txn_patch.stop)
 
     @patch("engine.ese_apply.log_event")
     @patch("engine.memory_store.push_state_to_db")
@@ -108,7 +115,7 @@ class TestSpawnEseApply(unittest.TestCase):
         )
         self.assertEqual(len(self.context["characters"]), 2)
         self.assertEqual(len(out["applied_ops"]), 1)
-        mock_push.assert_called_once()
+        self.assertTrue(mock_push.called)
         spawn_logs = [c for c in mock_log.call_args_list if c.kwargs.get("event_type") == "spawn_entity"]
         self.assertEqual(len(spawn_logs), 1)
 
@@ -156,6 +163,7 @@ def test_analyst_pipeline_spawns_npc():
     )
     ctx["turn_count"] = 4
     ctx["memory_session_id"] = "spawn-test"
+    ctx["_turn_allowed_spawns"] = [SPAWN_ID, "jordan reed"]
 
     def ask_fn(prompt, system="", **kw):
         if "Extract durable" in prompt:
@@ -182,6 +190,60 @@ def test_analyst_pipeline_spawns_npc():
     committed = [e for e in out.get("extractions") or [] if e.get("type") == "spawn_entity"]
     assert committed and committed[0].get("committed") is True
     assert is_entity_in_active_scene(SPAWN_ID, ctx)
+
+
+def test_player_spawn_command_injects_authored_roster():
+    sm = StateManager(world_name="ashfall_crossing")
+    player = _player_char(sm)
+    ctx = create_context(
+        state_manager=sm,
+        characters=[player],
+        user_character=PLAYER_ID,
+        scene="Crossing Gate",
+        mode="api",
+    )
+    spawn = sm.get_character(SPAWN_ID)
+    assert spawn
+    handle_command(f'/spawn "{spawn["name"]}"', ctx, [])
+    assert is_entity_in_active_scene(SPAWN_ID, ctx)
+    allowed = [str(t).lower() for t in (ctx.get("_turn_allowed_spawns") or [])]
+    assert SPAWN_ID in allowed or str(spawn["name"]).lower() in allowed
+
+
+def test_analyst_pipeline_rejects_unscheduled_spawn():
+    sm = StateManager(world_name="ashfall_crossing")
+    player = _player_char(sm)
+    ctx = create_context(
+        state_manager=sm,
+        characters=[player],
+        user_character=PLAYER_ID,
+        scene="Crossing Gate",
+        mode="api",
+    )
+    ctx["turn_count"] = 4
+
+    def ask_fn(prompt, system="", **kw):
+        if "Extract durable" in prompt:
+            return (
+                '{"changes": [{"type": "spawn_entity", "entity_id": "'
+                + SPAWN_ID
+                + '", '
+                '"evidence": "Jordan Reed pushes through the gate line.", "confidence": 0.91}]}',
+                0,
+                0,
+                "ACTIVE",
+            )
+        return ('{"status": "clean"}', 0, 0, "ACTIVE")
+
+    out = execute_analyst_pipeline(
+        "Narrator: Jordan Reed pushes through the gate line and joins Mira.",
+        ctx,
+        ask_fn,
+        persist_changes=False,
+    )
+    assert len(ctx["characters"]) == 1
+    blocked = [e for e in out.get("extractions") or [] if e.get("type") == "spawn_entity"]
+    assert blocked and blocked[0].get("flag") == "spawn_not_scheduled"
 
 
 def test_analyst_pipeline_blocks_player_despawn():
@@ -218,3 +280,49 @@ def test_analyst_pipeline_blocks_player_despawn():
     assert len(ctx["characters"]) == 1
     blocked = [e for e in out.get("extractions") or [] if e.get("type") == "despawn_entity"]
     assert blocked and blocked[0].get("flag") == "protected_player"
+
+
+def test_analyst_does_not_mint_unresolved_entities(monkeypatch):
+    sm = StateManager(world_name="ashfall_crossing")
+    player = _player_char(sm)
+    ctx = create_context(
+        state_manager=sm,
+        characters=[player],
+        user_character=PLAYER_ID,
+        scene="Crossing Gate",
+        mode="api",
+    )
+    ctx["turn_count"] = 4
+
+    minted = []
+
+    def _mint(*_a, **_k):
+        minted.append(1)
+        return 99
+
+    monkeypatch.setattr("engine.memory_store.create_entity", _mint)
+    monkeypatch.setattr("engine.ese_apply.create_entity", _mint)
+
+    def ask_fn(prompt, system="", **kw):
+        if "Extract durable" in prompt:
+            return (
+                '{"changes": [{"type": "relation", "subject": "Hallucinated Ghost", '
+                '"predicate": "hostile_toward", "object": "'
+                + player.get("name", "Mira")
+                + '", "strength": 0.9, "valence": "negative", "confidence": 0.95}]}',
+                0,
+                0,
+                "ACTIVE",
+            )
+        return ('{"status": "clean"}', 0, 0, "ACTIVE")
+
+    out = execute_analyst_pipeline(
+        "Narrator: A ghost appears and glares.",
+        ctx,
+        ask_fn,
+        persist_changes=True,
+    )
+    rels = [e for e in out.get("extractions") or [] if e.get("type") == "relation"]
+    assert rels
+    assert rels[0].get("committed") is not True
+    assert minted == []

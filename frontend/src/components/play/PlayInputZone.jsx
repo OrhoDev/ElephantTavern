@@ -10,6 +10,7 @@ export default function PlayInputZone({
     input,
     loading,
     playTurnStatusLines,
+    playTurnStatusChips,
     slash,
     onSubmit,
 }) {
@@ -50,7 +51,7 @@ export default function PlayInputZone({
 
     return (
         <div className="input-zone">
-            <PlayTurnStatus lines={playTurnStatusLines} />
+            <PlayTurnStatus chips={playTurnStatusChips} lines={playTurnStatusLines} />
             {showSlashCommandMenu && (
                 <div ref={commandMenuRef} className="et-slash-menu">
                     <ul className="et-combobox__list et-combobox__list--up" role="listbox" aria-label="Slash commands">

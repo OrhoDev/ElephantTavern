@@ -13,7 +13,7 @@ from engine.memory_identity import (
     create_entity,
     normalize_memory_event_id,
 )
-from engine.memory_schema import _connect, ensure_schema, get_world_time, memory_transaction
+from engine.memory_schema import _connect, ensure_schema, get_world_time, memory_transaction, owned_write_conn
 from engine.memory_attributes import set_attribute
 
 logger = __import__("logging").getLogger(__name__)
@@ -27,6 +27,7 @@ def log_event(
     injected_state: Optional[Dict] = None,
     is_milestone: bool = False,
     witnesses: Optional[List[str]] = None,
+    conn: Optional[sqlite3.Connection] = None,
 ):
     from engine.witness_utils import normalize_witness_names
 
@@ -41,15 +42,14 @@ def log_event(
     )
     if event_type == "turn" and not witness_names:
         logger.warning(
-            "log_event turn %s session %s logged with empty witnesses_json",
+            "log_event turn %s session %s logged with empty witnesses_json; new [] is nobody",
             turn_number,
             session_id,
         )
-    conn = _connect()
-    try:
-        ticks, _ = get_world_time()
+    with owned_write_conn(conn) as db:
+        ticks, _ = get_world_time(conn=db)
         now = int(datetime.now().timestamp())
-        cur = conn.execute(
+        cur = db.execute(
             """INSERT INTO events 
                (session_id, turn_number, world_clock, type, content, extractions_json, injected_state_json, is_milestone, witnesses_json, memory_tier, created_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
@@ -64,17 +64,14 @@ def log_event(
             ),
         )
         event_id = cur.lastrowid
-        
+
         if content:
-            conn.execute(
+            db.execute(
                 "INSERT INTO events_fts(rowid, content) VALUES (last_insert_rowid(), ?)",
                 (content,)
             )
-            
-        conn.commit()
+
         return event_id
-    finally:
-        conn.close()
 
 def _delete_event_vec_rows(conn: sqlite3.Connection, event_ids: List[int]) -> None:
     """Drop derived sqlite-vec rows; no-op when vec0 is not loaded."""

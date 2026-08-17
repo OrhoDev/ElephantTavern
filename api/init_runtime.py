@@ -204,7 +204,15 @@ def sanitize_characters_for_client(
                     row["current_location"] = loc
         from engine.character_storage import sync_character_relationship_fields
 
-        out.append(sync_character_relationship_fields(row))
+        row = sync_character_relationship_fields(row)
+        if play_context and not memory_isolated:
+            from engine.secrets import visible_secrets_for_client
+
+            visible = visible_secrets_for_client(play_context, row)
+            if visible:
+                row["visible_secrets"] = visible
+        row.pop("secrets", None)
+        out.append(row)
     return out
 
 
