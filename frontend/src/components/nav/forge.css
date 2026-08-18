@@ -238,6 +238,20 @@
       box-sizing: border-box;
   }
 
+  /* Chat stays full-bleed under the fixed bar; chrome reserves nav height so rails,
+     drawers, and the first turn do not slide beneath it. */
+  html:not(.et-narrow) .app-shell--play.et-has-global-nav .play-chrome {
+      padding-top: var(--nav-height);
+      box-sizing: border-box;
+  }
+
+  html:not(.et-narrow) .app-shell--play.et-has-global-nav .play-rail--left,
+  html:not(.et-narrow) .app-shell--play.et-has-global-nav .play-rail--right,
+  html:not(.et-narrow) .app-shell--play.et-has-global-nav .play-drawer--dock-left,
+  html:not(.et-narrow) .app-shell--play.et-has-global-nav .play-drawer--dock-right {
+      top: 0;
+  }
+
   /* Studio / Settings when embedded under global nav during an active play session */
   .app-shell--play .et-play-nav-fill {
       flex: 1;

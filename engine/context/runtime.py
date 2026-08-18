@@ -1863,7 +1863,7 @@ user_character={user_cn}
         "Introduce only those characters.\n"
         if encounter_note
         else ""
-    )
+        )
 
     deterministic_state = _build_deterministic_state_block(context)
     active_relations = _build_active_relations_block(context)

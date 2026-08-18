@@ -617,7 +617,7 @@ export default function DeploymentPanel({
                     persona_id: personaKey,
             scene: (selectedStructuredLocation || scene).trim() || 'Open scene',
             use_inventory: Boolean(systems.inventory),
-                    systems,
+            systems,
                     play_profile: PROFILE_ADAPTIVE,
             skipRosterCheck: true,
         });
@@ -843,11 +843,11 @@ export default function DeploymentPanel({
                     </GhostButton>
                 ) : null}
                 <div className="et-home-deploy-systems__grid">
-                    <label><input type="checkbox" checked={!!systems.inventory} onChange={() => toggleSystem('inventory')} /> Inventory</label>
-                    <label><input type="checkbox" checked={!!systems.techniques} onChange={() => toggleSystem('techniques')} /> Techniques</label>
-                    <label><input type="checkbox" checked={!!systems.npc_intent} onChange={() => toggleSystem('npc_intent')} /> NPC intent</label>
-                    <label><input type="checkbox" checked={!!systems.rules_validation} onChange={() => toggleSystem('rules_validation')} /> Rules validation</label>
-                    <label><input type="checkbox" checked={!!systems.analyst} onChange={() => toggleSystem('analyst')} /> Analyst</label>
+                <label><input type="checkbox" checked={!!systems.inventory} onChange={() => toggleSystem('inventory')} /> Inventory</label>
+                <label><input type="checkbox" checked={!!systems.techniques} onChange={() => toggleSystem('techniques')} /> Techniques</label>
+                <label><input type="checkbox" checked={!!systems.npc_intent} onChange={() => toggleSystem('npc_intent')} /> NPC intent</label>
+                <label><input type="checkbox" checked={!!systems.rules_validation} onChange={() => toggleSystem('rules_validation')} /> Rules validation</label>
+                <label><input type="checkbox" checked={!!systems.analyst} onChange={() => toggleSystem('analyst')} /> Analyst</label>
                     <label title="Opt-in: skip Analyst only for short, action-free turns">
                         <input
                             type="checkbox"
@@ -858,7 +858,7 @@ export default function DeploymentPanel({
                         {' '}
                         Analyst fast gate
                     </label>
-                    <label><input type="checkbox" checked={!!systems.memory} onChange={() => toggleSystem('memory')} /> Memory</label>
+                <label><input type="checkbox" checked={!!systems.memory} onChange={() => toggleSystem('memory')} /> Memory</label>
                     {scope === 'world' ? (
                     <label title="Authored characters placed at a location join the scene when you arrive">
                         <input type="checkbox" checked={!!systems.encounters} onChange={() => toggleSystem('encounters')} />
@@ -867,7 +867,7 @@ export default function DeploymentPanel({
                     </label>
                     ) : null}
                     {scope === 'world' ? (
-                    <label><input type="checkbox" checked={!!systems.referenced_entities} onChange={() => toggleSystem('referenced_entities')} /> Referenced entities</label>
+                <label><input type="checkbox" checked={!!systems.referenced_entities} onChange={() => toggleSystem('referenced_entities')} /> Referenced entities</label>
                     ) : null}
                     {scope === 'world' ? (
                         <label>
@@ -881,17 +881,17 @@ export default function DeploymentPanel({
                             Semantic refs
                         </label>
                     ) : null}
-                </div>
-                <div className="et-home-deploy-rules">
-                    <LibraryRulesSection
-                        apiBase={apiBase}
+            </div>
+            <div className="et-home-deploy-rules">
+                <LibraryRulesSection
+                    apiBase={apiBase}
                         title={scope === 'world' ? 'World' : 'Character'}
-                        scope={scope}
-                        scopeKey={scopeKey}
-                    />
-                </div>
-            </>
-        );
+                    scope={scope}
+                    scopeKey={scopeKey}
+                />
+            </div>
+        </>
+    );
         if (alwaysOpen) {
             return (
                 <div className="et-home-deploy-systems">
@@ -1178,13 +1178,13 @@ export default function DeploymentPanel({
                                 </div>
                                 <div className="et-home-deploy-actions">
                                     {step === 1 ? (
-                                        <GhostButton type="button" onClick={onClose}>
-                                            Cancel
-                                        </GhostButton>
+                                    <GhostButton type="button" onClick={onClose}>
+                                        Cancel
+                                    </GhostButton>
                                     ) : (
-                                        <GhostButton type="button" onClick={() => setStep(1)}>
-                                            Back
-                                        </GhostButton>
+                                    <GhostButton type="button" onClick={() => setStep(1)}>
+                                        Back
+                                    </GhostButton>
                                     )}
                                     <PrimaryButton
                                         type="button"
