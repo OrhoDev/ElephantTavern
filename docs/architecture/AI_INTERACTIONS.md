@@ -319,21 +319,22 @@ use. This is a strong anti-hallucination boundary.
 
 ### Episodic memory
 
-`engine/memory_retrieval.py` searches event BM25 first and only uses semantic search
-to fill empty slots. It applies session, witness, recency, and memory-isolation
-constraints in relevant paths.
+`engine/memory_retrieval.py` always runs event BM25 (FTS5) and semantic search
+(`sqlite-vec` in the same SQLite file; no external vector database), then ranks the
+union with reciprocal rank fusion (RRF). Graph relation chains may append leftover
+slots when `include_graph=True`; the live narrator path keeps graph off because
+authoritative relations are injected separately. Session, witness, recency, and
+memory-isolation constraints still apply on the relevant paths.
 
-This is efficient but leaves ranking quality on the table. A modern comparison should
-benchmark:
+ESE is not episodic retrieval. It applies analyst-extracted state and writes the
+ledger; the narrator does not query ESE for memory.
 
-- Lexical only.
-- Vector only.
-- Current lexical-first fill.
-- Rank-fused lexical/vector.
-- Rank-fused plus bounded reranker.
+Set `memory_retrieval_mode: legacy_fill` (world config or token economy) to restore
+BM25-first fill. Retrieved episodic text remains untrusted prompt data.
 
-Do not replace FTS with vectors. Exact names, IDs, item terms, and chronology benefit
-from lexical retrieval.
+Do not replace FTS with vectors. Exact names, IDs, item terms, and chronology still
+benefit from lexical retrieval. A later comparison can add a bounded reranker on top
+of RRF if labeled fixtures plateau.
 
 ### Session recall
 

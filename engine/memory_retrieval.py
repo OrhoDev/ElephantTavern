@@ -1,6 +1,9 @@
 """
 Retrieve typed memory for narrator prompt injection.
-Hybrid retrieval: BM25 (FTS5) + Semantic (sqlite-vec) + Graph (relations).
+
+Default episodic ranking is reciprocal rank fusion of BM25 (FTS5) and semantic
+(sqlite-vec) candidates. Optional graph relation chains may append leftover slots.
+Set ``memory_retrieval_mode: legacy_fill`` to restore BM25-first fill.
 """
 
 from __future__ import annotations
@@ -10,6 +13,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 
+from engine.memory_fusion import candidate_limit, fuse_episodic_hits
 from engine.memory_store import get_db_connection
 
 logger = logging.getLogger(__name__)
@@ -31,6 +35,8 @@ OLLAMA_EMBED_MODEL = "nomic-embed-text"
 OLLAMA_EMBED_TIMEOUT = 5.0
 
 DEFAULT_MEMORY_DECAY_RATE = 0.05
+MEMORY_RETRIEVAL_MODE_RRF = "rrf"
+MEMORY_RETRIEVAL_MODE_LEGACY_FILL = "legacy_fill"
 
 
 def _temporal_order_sql(current_turn: Optional[int], decay_rate: float) -> str:
@@ -379,17 +385,126 @@ def search_events_semantic_witnessed(
         conn.close()
 
 
-def retrieve_witnessed_episodic(
+def _memory_retrieval_mode(config: dict | None) -> str:
+    cfg = config if isinstance(config, dict) else {}
+    raw = cfg.get("memory_retrieval_mode")
+    if not raw:
+        te = cfg.get("token_economy")
+        if isinstance(te, dict):
+            raw = te.get("memory_retrieval_mode")
+        if not raw:
+            runtime = cfg.get("system_runtime")
+            if isinstance(runtime, dict):
+                nested = runtime.get("token_economy")
+                if isinstance(nested, dict):
+                    raw = nested.get("memory_retrieval_mode")
+    mode = str(raw or MEMORY_RETRIEVAL_MODE_RRF).strip().lower()
+    if mode in {MEMORY_RETRIEVAL_MODE_LEGACY_FILL, "legacy", "fill"}:
+        return MEMORY_RETRIEVAL_MODE_LEGACY_FILL
+    return MEMORY_RETRIEVAL_MODE_RRF
+
+
+def _record_lane_debug(
+    out_debug: dict | None,
+    *,
+    mode: str,
+    bm25_rows: list[dict],
+    semantic_rows: list[dict],
+    fused_rows: list[dict],
+) -> None:
+    if not isinstance(out_debug, dict):
+        return
+    out_debug["mode"] = mode
+    out_debug["bm25_candidates"] = len(bm25_rows or [])
+    out_debug["semantic_candidates"] = len(semantic_rows or [])
+    out_debug["fused_count"] = len(fused_rows or [])
+
+
+def _append_graph_hits(
+    results: list[dict],
+    seen_ids: set,
+    *,
+    active_entity_names: list[str] | None,
+    total_limit: int,
+) -> list[dict]:
+    if not active_entity_names or len(results) >= total_limit:
+        return results
+    for entity_name in active_entity_names[:2]:
+        chains = query_relations_recursive(entity_name, limit_depth=3, max_rows=4)
+        for r in chains:
+            pseudo_id = (
+                f"graph_{r.get('start_name')}_{r.get('end_name')}_"
+                f"{r.get('depth')}_{r.get('predicate')}"
+            )
+            if pseudo_id in seen_ids:
+                continue
+            strength = float(r.get("compounded_strength") or 0)
+            results.append({
+                'id': pseudo_id,
+                'content': (
+                    f"{r.get('chain')} (strength: {strength:.2f}, {r.get('valence', 'neutral')})"
+                ),
+                'source': 'graph',
+                'turn_number': None,
+                'type': 'relation',
+            })
+            seen_ids.add(pseudo_id)
+            if len(results) >= total_limit:
+                break
+        if len(results) >= total_limit:
+            break
+    return results
+
+
+def _search_semantic_safe(
+    query: str,
+    session_id: int | None,
+    *,
+    limit: int,
+    config: dict | None,
+) -> list[dict]:
+    try:
+        return search_events_semantic(
+            query,
+            session_id,
+            limit=limit,
+            config=config,
+        )
+    except Exception as exc:
+        logger.warning(f"Semantic retrieval skipped: {exc}")
+        return []
+
+
+def _search_semantic_witnessed_safe(
     query: str,
     session_id: int | None,
     witness_name: str,
     *,
-    limit: int = 3,
-    config: dict | None = None,
+    limit: int,
+    config: dict | None,
 ) -> list[dict]:
-    """Hybrid witnessed episodic hits for NPC intent (BM25 first, semantic fill)."""
+    try:
+        return search_events_semantic_witnessed(
+            query, session_id, witness_name, limit=limit, config=config
+        )
+    except Exception as exc:
+        logger.warning(f"Witnessed semantic retrieval skipped: {exc}")
+        return []
+
+
+def _retrieve_witnessed_episodic_legacy_fill(
+    query: str,
+    session_id: int | None,
+    witness_name: str,
+    *,
+    limit: int,
+    config: dict | None,
+    out_debug: dict | None,
+) -> list[dict]:
     seen: set[int] = set()
     out: list[dict] = []
+    bm25 = search_events_bm25_witnessed(query, session_id, witness_name, limit=limit)
+    semantic: list[dict] = []
 
     def _absorb(src: str, rows: list[dict]) -> None:
         for row in rows:
@@ -403,18 +518,56 @@ def retrieve_witnessed_episodic(
             if len(out) >= limit:
                 return
 
-    _absorb("bm25", search_events_bm25_witnessed(query, session_id, witness_name, limit=limit))
+    _absorb("bm25", bm25)
     if len(out) < limit:
-        try:
-            _absorb(
-                "semantic",
-                search_events_semantic_witnessed(
-                    query, session_id, witness_name, limit=limit, config=config
-                ),
-            )
-        except Exception as exc:
-            logger.warning(f"Witnessed semantic retrieval skipped: {exc}")
+        semantic = _search_semantic_witnessed_safe(
+            query, session_id, witness_name, limit=limit, config=config
+        )
+        _absorb("semantic", semantic)
+    _record_lane_debug(
+        out_debug,
+        mode=MEMORY_RETRIEVAL_MODE_LEGACY_FILL,
+        bm25_rows=bm25,
+        semantic_rows=semantic,
+        fused_rows=out,
+    )
     return out
+
+
+def retrieve_witnessed_episodic(
+    query: str,
+    session_id: int | None,
+    witness_name: str,
+    *,
+    limit: int = 3,
+    config: dict | None = None,
+    out_debug: dict | None = None,
+) -> list[dict]:
+    """Witnessed episodic hits for NPC intent (RRF of BM25 + semantic)."""
+    if _memory_retrieval_mode(config) == MEMORY_RETRIEVAL_MODE_LEGACY_FILL:
+        return _retrieve_witnessed_episodic_legacy_fill(
+            query,
+            session_id,
+            witness_name,
+            limit=limit,
+            config=config,
+            out_debug=out_debug,
+        )
+
+    pool = candidate_limit(limit_per_source=limit, total_limit=limit)
+    bm25 = search_events_bm25_witnessed(query, session_id, witness_name, limit=pool)
+    semantic = _search_semantic_witnessed_safe(
+        query, session_id, witness_name, limit=pool, config=config
+    )
+    fused = fuse_episodic_hits(bm25, semantic, total_limit=limit)
+    _record_lane_debug(
+        out_debug,
+        mode=MEMORY_RETRIEVAL_MODE_RRF,
+        bm25_rows=bm25,
+        semantic_rows=semantic,
+        fused_rows=fused,
+    )
+    return fused
 
 
 def query_relations_graph(
@@ -550,32 +703,23 @@ def query_relations_recursive(
         conn.close()
 
 
-def retrieve_memory_context(
+def _retrieve_memory_context_legacy_fill(
     query: str,
-    session_id: int | None = None,
-    active_entity_names: list[str] | None = None,
-    limit_per_source: int = 3,
-    total_limit: int = 5,
-    include_graph: bool = True,
-    config: dict | None = None,
+    session_id: int | None,
+    active_entity_names: list[str] | None,
+    limit_per_source: int,
+    total_limit: int,
+    include_graph: bool,
+    config: dict | None,
     *,
-    current_turn: Optional[int] = None,
-    decay_rate: float = DEFAULT_MEMORY_DECAY_RATE,
+    current_turn: Optional[int],
+    decay_rate: float,
+    out_debug: dict | None,
 ) -> list[dict]:
-    """
-    Hybrid retrieval: BM25 first, then semantic fill, then optional graph.
-
-    BM25 (FTS, no embed) packs first. Semantic (sqlite-vec) only runs when
-    BM25 has not filled ``total_limit``. Graph relations append last when enabled.
-
-    Pass `include_graph=False` when the caller already injects an authoritative
-    relations block (e.g. `[3] ACTIVE RELATIONS` in the narrator prompt) to
-    avoid duplicating the same edges in `<memory_context>`.
-    """
     results: list[dict] = []
     seen_ids: set = set()
+    semantic: list[dict] = []
 
-    # BM25 first (cheap; no embed)
     bm25 = search_events_bm25(
         query,
         session_id,
@@ -589,13 +733,9 @@ def retrieve_memory_context(
             results.append(r)
             seen_ids.add(r['id'])
 
-    # Semantic only if BM25 underfilled total_limit
     if len(results) < total_limit:
-        semantic = search_events_semantic(
-            query,
-            session_id,
-            limit=limit_per_source,
-            config=config,
+        semantic = _search_semantic_safe(
+            query, session_id, limit=limit_per_source, config=config
         )
         for r in semantic:
             if r['id'] not in seen_ids:
@@ -605,33 +745,87 @@ def retrieve_memory_context(
             if len(results) >= total_limit:
                 break
 
-    # Graph relations for active entities (recursive N-hop chains)
-    if include_graph and active_entity_names and len(results) < total_limit:
-        for entity_name in active_entity_names[:2]:
-            chains = query_relations_recursive(entity_name, limit_depth=3, max_rows=4)
-            for r in chains:
-                pseudo_id = (
-                    f"graph_{r.get('start_name')}_{r.get('end_name')}_"
-                    f"{r.get('depth')}_{r.get('predicate')}"
-                )
-                if pseudo_id in seen_ids:
-                    continue
-                strength = float(r.get("compounded_strength") or 0)
-                results.append({
-                    'id': pseudo_id,
-                    'content': (
-                        f"{r.get('chain')} (strength: {strength:.2f}, {r.get('valence', 'neutral')})"
-                    ),
-                    'source': 'graph',
-                    'turn_number': None,
-                    'type': 'relation',
-                })
-                seen_ids.add(pseudo_id)
-                if len(results) >= total_limit:
-                    break
-            if len(results) >= total_limit:
-                break
+    episodic = list(results)
+    if include_graph:
+        results = _append_graph_hits(
+            results,
+            seen_ids,
+            active_entity_names=active_entity_names,
+            total_limit=total_limit,
+        )
+    _record_lane_debug(
+        out_debug,
+        mode=MEMORY_RETRIEVAL_MODE_LEGACY_FILL,
+        bm25_rows=bm25,
+        semantic_rows=semantic,
+        fused_rows=episodic,
+    )
+    return results[:total_limit]
 
+
+def retrieve_memory_context(
+    query: str,
+    session_id: int | None = None,
+    active_entity_names: list[str] | None = None,
+    limit_per_source: int = 3,
+    total_limit: int = 5,
+    include_graph: bool = True,
+    config: dict | None = None,
+    *,
+    current_turn: Optional[int] = None,
+    decay_rate: float = DEFAULT_MEMORY_DECAY_RATE,
+    out_debug: dict | None = None,
+) -> list[dict]:
+    """
+    Rank-fused episodic retrieval: always-run BM25 + semantic, then optional graph.
+
+    Reciprocal rank fusion orders integer event ids from both lanes. Graph relation
+    chains append only when ``include_graph`` is set and slots remain.
+
+    Pass `include_graph=False` when the caller already injects an authoritative
+    relations block (e.g. `[3] ACTIVE RELATIONS` in the narrator prompt) to
+    avoid duplicating the same edges in `<memory_context>`.
+    """
+    if _memory_retrieval_mode(config) == MEMORY_RETRIEVAL_MODE_LEGACY_FILL:
+        return _retrieve_memory_context_legacy_fill(
+            query,
+            session_id,
+            active_entity_names,
+            limit_per_source,
+            total_limit,
+            include_graph,
+            config,
+            current_turn=current_turn,
+            decay_rate=decay_rate,
+            out_debug=out_debug,
+        )
+
+    pool = candidate_limit(limit_per_source=limit_per_source, total_limit=total_limit)
+    bm25 = search_events_bm25(
+        query,
+        session_id,
+        limit=pool,
+        current_turn=current_turn,
+        decay_rate=decay_rate,
+    )
+    semantic = _search_semantic_safe(query, session_id, limit=pool, config=config)
+    results = fuse_episodic_hits(bm25, semantic, total_limit=total_limit)
+    _record_lane_debug(
+        out_debug,
+        mode=MEMORY_RETRIEVAL_MODE_RRF,
+        bm25_rows=bm25,
+        semantic_rows=semantic,
+        fused_rows=results,
+    )
+
+    if include_graph:
+        seen_ids = {r.get("id") for r in results}
+        results = _append_graph_hits(
+            results,
+            seen_ids,
+            active_entity_names=active_entity_names,
+            total_limit=total_limit,
+        )
     return results[:total_limit]
 
 

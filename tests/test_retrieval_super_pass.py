@@ -1,24 +1,29 @@
-"""Retrieval Super Pass: BM25-first, recall gate, referee NCE skip, batch FTS."""
+"""Retrieval Super Pass: RRF episodic fusion, recall gate, referee NCE skip, batch FTS."""
 
 from __future__ import annotations
 
 import asyncio
 from unittest.mock import MagicMock, patch
 
+from engine.memory_fusion import candidate_limit
 from engine.memory_retrieval import retrieve_memory_context
 from engine.nce.index import FtsIndex
 from engine.nce.models import LoreChunk, LoreEntry
 from engine.prompt_budget import WaterfallSettings, allocate, reallocate_unused
 
 
-def test_retrieve_memory_bm25_full_skips_semantic():
+def test_rrf_always_calls_semantic_when_available():
     bm25_rows = [
         {"id": i, "content": f"beat {i}", "turn_number": i, "type": "turn"}
         for i in range(1, 6)
     ]
+    sem_rows = [
+        {"id": 99, "content": "paraphrase", "turn_number": 50, "type": "turn"}
+    ]
+    pool = candidate_limit(limit_per_source=5, total_limit=5)
     with (
         patch("engine.memory_retrieval.search_events_bm25", return_value=bm25_rows) as mock_bm25,
-        patch("engine.memory_retrieval.search_events_semantic") as mock_sem,
+        patch("engine.memory_retrieval.search_events_semantic", return_value=sem_rows) as mock_sem,
     ):
         out = retrieve_memory_context(
             "query",
@@ -28,12 +33,14 @@ def test_retrieve_memory_bm25_full_skips_semantic():
             include_graph=False,
         )
     mock_bm25.assert_called_once()
-    mock_sem.assert_not_called()
+    mock_sem.assert_called_once()
+    assert mock_sem.call_args.kwargs.get("limit") == pool
+    ids = [r["id"] for r in out]
+    assert 99 in ids
     assert len(out) == 5
-    assert all(r["source"] == "bm25" for r in out)
 
 
-def test_retrieve_memory_bm25_thin_calls_semantic():
+def test_retrieve_memory_bm25_thin_fuses_semantic():
     bm25_rows = [{"id": 1, "content": "one", "turn_number": 1, "type": "turn"}]
     sem_rows = [
         {"id": 2, "content": "two", "turn_number": 2, "type": "turn"},
@@ -54,6 +61,7 @@ def test_retrieve_memory_bm25_thin_calls_semantic():
     assert [r["id"] for r in out] == [1, 2, 3]
     assert out[0]["source"] == "bm25"
     assert out[1]["source"] == "semantic"
+    assert out[0]["fusion_score"] >= out[1]["fusion_score"]
 
 
 def test_recall_gate_skips_when_episodic_sufficient():

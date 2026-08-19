@@ -309,14 +309,15 @@ active draft, not always draft zero.
 
 ## Retrieval storage
 
-Episodic retrieval in `engine/memory_retrieval.py:572-654`:
+Episodic retrieval in `engine/memory_retrieval.py` / `engine/memory_fusion.py`:
 
-1. Searches event FTS/BM25.
-2. Runs semantic retrieval only if lexical results underfill the limit.
-3. Optionally appends relation chains.
-4. Deduplicates by event identity.
+1. Fetches a candidate pool from event FTS/BM25.
+2. Fetches the same-sized pool from sqlite-vec (empty if embeddings are unavailable).
+3. Fuses both lists with reciprocal rank fusion and keeps the top `total_limit`.
+4. Optionally appends relation chains into leftover slots.
 
-This is a useful cost-aware fallback, but it is not modern rank-fused hybrid search.
+`memory_retrieval_mode: legacy_fill` restores BM25-first fill. Both indexes live in
+the same SQLite file; there is no external vector database.
 Embedding records also need a complete lifecycle:
 
 - Key by event, embedding model/revision, dimensions, and chunker version.

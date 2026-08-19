@@ -1313,6 +1313,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     _mem_hits: list = []
     _mem_broaden_dbg: dict = {}
     _injectable: dict = {}
+    _mem_lane_dbg: dict = {}
     if not bool(context.get("memory_isolated")):
         from engine.memory_retrieval import (
             broaden_memory_query,
@@ -1324,6 +1325,14 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         _mem_sid_int = resolve_memory_event_id(context)
         _active_names = [c.get("name") for c in active_sorted if c.get("name")] or None
         _mem_query = retrieval_plan["memory_query"]
+        _mem_cfg = dict(getattr(state, "config", None) or {})
+        _te_mode = te.get("memory_retrieval_mode")
+        if _te_mode:
+            _mem_cfg["memory_retrieval_mode"] = _te_mode
+        try:
+            _mem_turn = int(turn_count) if turn_count is not None else None
+        except (TypeError, ValueError):
+            _mem_turn = None
 
         _mem_hits = retrieve_memory_context(
             query=_mem_query,
@@ -1332,7 +1341,9 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             limit_per_source=_mem_k_i,
             total_limit=max(_mem_k_i, 5),
             include_graph=False,
-            config=getattr(state, "config", None),
+            config=_mem_cfg,
+            current_turn=_mem_turn,
+            out_debug=_mem_lane_dbg,
         )
 
         _injectable = filter_episodic_hits_for_prompt(_mem_hits)
@@ -1340,6 +1351,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             _broad_q = broaden_memory_query(retrieval_plan)
             if _broad_q and _broad_q != str(_mem_query or "").strip():
                 _hit_count_before = len(_mem_hits)
+                _second_dbg: dict = {}
                 _second = retrieve_memory_context(
                     query=_broad_q,
                     session_id=_mem_sid_int,
@@ -1347,7 +1359,9 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
                     limit_per_source=_mem_k_i,
                     total_limit=max(_mem_k_i, 5),
                     include_graph=False,
-                    config=getattr(state, "config", None),
+                    config=_mem_cfg,
+                    current_turn=_mem_turn,
+                    out_debug=_second_dbg,
                 )
                 _second_injectable = filter_episodic_hits_for_prompt(_second)
                 _mem_broaden_dbg = {
@@ -1360,6 +1374,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
                 if _second_injectable:
                     _mem_hits = _second
                     _injectable = _second_injectable
+                    _mem_lane_dbg = _second_dbg
 
     if _injectable:
         _epi_lines = [
@@ -1376,7 +1391,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
 
     mech_proc_extra = ""
     mem_dbg = {
-        "mode": "hybrid",
+        "mode": _mem_lane_dbg.get("mode") or "rrf",
         "session_id": _mem_session,
         "query_preview": str(
             (_mem_broaden_dbg.get("query_preview_after") if _mem_broaden_dbg.get("broadened") else None)
@@ -1384,13 +1399,19 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             or ""
         )[:160],
         "hit_count": len(_mem_hits),
-        "bm25_hits": len(_mem_hits),  # legacy key kept for older diagnostics consumers
+        "bm25_candidates": int(_mem_lane_dbg.get("bm25_candidates") or 0),
+        "semantic_candidates": int(_mem_lane_dbg.get("semantic_candidates") or 0),
+        "fused_count": int(_mem_lane_dbg.get("fused_count") or 0),
+        "bm25_hits": len(_mem_hits),
         "hits": [
             {
                 "id": r.get("id"),
                 "turn_number": r.get("turn_number"),
                 "type": r.get("type"),
                 "source": r.get("source"),
+                "fusion_score": r.get("fusion_score"),
+                "bm25_rank": r.get("bm25_rank"),
+                "semantic_rank": r.get("semantic_rank"),
                 "snippet": str(r.get("content") or "").strip().replace("\n", " ")[:180],
             }
             for r in _mem_hits[:12]

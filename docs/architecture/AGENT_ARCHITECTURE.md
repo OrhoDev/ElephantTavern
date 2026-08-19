@@ -179,17 +179,17 @@ RAG blob:
 
 - NCE lore activation and packing.
 - Permission-gated technique FTS.
-- Episodic memory using FTS/BM25 first and semantic fill second.
+- Episodic memory using BM25 + sqlite-vec fused with RRF.
 - Session-turn recall fallback.
 - Witness-scoped NPC memories.
 - Referenced/off-scene entity summaries.
 - Dialogue-bank examples.
 - Deterministic state and active relations.
 
-This separation is a strength. Current episodic retrieval is sequential
-lexical-first fill, not rank-fused hybrid retrieval: semantic candidates only fill
-remaining slots. Relation graph retrieval is disabled in the live narrator path
-because authoritative relations are injected separately.
+This separation is a strength. Episodic retrieval fuses FTS/BM25 and in-file
+sqlite-vec ranks (RRF); it is not NCE and not ESE. Relation graph retrieval is
+disabled in the live narrator path because authoritative relations are injected
+separately.
 
 ## Model interaction architecture
 
@@ -307,9 +307,8 @@ except skipped TEXT-row migration) live in `KNOWN_DEFECTS.md` and
   and analyst decisions the pipeline already made. It is not a second GM.
 - Secrets are authored data with audiences. Intent injects matching bodies; the
   narrator does not see NPC-only secrets. Session discoveries rewind with checkpoints.
-- Rank-fused hybrid retrieval and graph retrieval on the narrator path remain
-  out of scope; lexical-first fill and the injected relations block are the live
-  design.
+- Episodic retrieval fuses BM25 and sqlite-vec with RRF. Graph retrieval stays
+  off the narrator path; the injected relations block remains the live design.
 - Several large modules remain (WorldEditor, PlayChatChrome, pipeline). The
   2026-08-16 pass split only `runtime.py` and `memory_store.py`.
 
