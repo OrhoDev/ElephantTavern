@@ -39,7 +39,3 @@ src/
 - **Slash command UI:** `src/constants/slashCommands.js`
 - **Chat state & turn submission:** `src/hooks/useChatState.jsx`
 - **Play context:** `src/context/PlayProvider.jsx`
-
----
-
-Detailed docs: [DATA_GUIDE.md](../docs/DATA_GUIDE.md), [AUTHORING_GUIDE.md](../docs/AUTHORING_GUIDE.md).

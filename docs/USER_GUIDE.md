@@ -32,7 +32,7 @@
 
 Full-engine play is one adaptive session: memory, lore, inventory, and techniques stay available and only incur work when the turn needs them. World Deploy shows **Systems** on the last step. Character Deploy keeps testing overrides under **Advanced**. Character Talk never auto-picks a starting scenario; world Play only sends one if you pick it in Deploy.
 
-**Phone:** Settings → **Phone** (same Wi-Fi). Scan the QR or open the pairing link, then **Pair** if the code is not in the URL. Only paired phones can play, load saves, or use Studio. Keys, model, budget changes, and raw JSON editing stay on the computer. Windows Setup may ask once (UAC) to allow ElephantTavern on **Private** networks — do not turn Windows Firewall off. **Serverless / browser-only mode** is only for when the backend is down and stores keys in the browser — prefer the QR.
+**Phone:** Settings → **Phone** (same Wi-Fi). Scan the QR or open the pairing link, then **Pair** if the code is not in the URL. Only paired phones can play, load saves, or use Studio. Keys, model, budget changes, and raw JSON editing stay on the computer. Windows Setup may ask once (UAC) to allow ElephantTavern on **Private** networks — do not turn Windows Firewall off.
 
 ---
 
@@ -42,7 +42,7 @@ Full-engine play is one adaptive session: memory, lore, inventory, and technique
 One full-engine profile. Referee, NPC intent, occupancy, and referenced-entity blurbs skip when they are not relevant. Semantic Lane R stays off unless you enable it under world Deploy → Systems, or character Deploy → Advanced.
 
 ### World Play
-Shared-world sessions: combat math, technique gating, hard rules, the Analyst writing to the world graph, occupancy arrivals, and session memory.
+Shared-world sessions: combat math, technique gating, authored world rules, optional Studio hard rules, the Analyst writing to the world graph, occupancy arrivals, and session memory.
 
 ### Character DM
 One-on-one conversation with a single character in an isolated sandbox. Inventory, techniques, and rules stay on. Occupancy and shared Lane R stay off so the sandbox cannot leak world catalog blurbs. Select a character card to **Talk**, or finish Deploy if you still need a player name.
@@ -63,9 +63,6 @@ The phone gets a real touch layout, not a shrunken desktop one: navigation moves
 **Listening** in that panel means this computer accepted a TCP connection to the advertised address. It does **not** mean a phone can reach it — Windows Firewall, Public vs Private network, or a Block on `node.exe` (dev) can still drop the phone. If listening is true but the phone fails, allow ElephantTavern (or Node, for `npm start` only) on **Private** networks. Never disable the firewall.
 
 If the panel says nothing is answering, the server is still bound to loopback: restart it (dev servers must be restarted after a `vite.config.js` change) or start the desktop app instead of `--host 127.0.0.1`.
-
-### Serverless (backend down)
-Browser-only reduced engine. Keys are stored in IndexedDB on that device and are visible to the page. Not Studio-grade card import or full-engine play. Use only if the backend cannot run.
 
 ### Standalone Mode
 No world loaded. Scene, characters, and rules are provided entirely by the session init. Used for testing or custom one-offs.
@@ -221,26 +218,7 @@ Combat is triggered when your message includes a known technique name or a comba
 
 If any check fails, you receive an `ACCESS DENIED` error before a turn is consumed.
 
-**Techniques are defined per world in `techniques.json`.** The referee also validates your move against active hard rules before narration.
-
-**NPC combat:** NPCs also have their technique energy deducted by the intent stage — but only if their character card has a `state.stats.energy` field. Cards without stats skip energy deduction silently.
-
----
-
-## 5. Combat and Techniques
-
-Combat is triggered when your message includes a known technique name or a combat keyword ("attack", "strike", "blast", etc.).
-
-**Before narration, the engine:**
-1. Checks that your character has the technique (base or unlocked).
-2. Checks cooldowns.
-3. Checks that your character is not stunned / incapacitated.
-4. Deducts energy cost.
-5. Sets cooldown turns.
-
-If any check fails, you receive an `ACCESS DENIED` error before a turn is consumed.
-
-**Techniques are defined per world in `techniques.json`.** The referee also validates your move against active hard rules before narration.
+**Techniques are defined per world in `techniques.json`.** **World rules** from `world.json` are always in the narrator and referee prompts as authored baseline. **Hard rules** (Studio → Rules) are optional compiled triggers; they only fire when you add them. Ashfall ships world-rule prose and no hard-rule rows.
 
 **NPC combat:** NPCs also have their technique energy deducted by the intent stage — but only if their character card has a `state.stats.energy` field. Cards without stats skip energy deduction silently.
 
@@ -336,4 +314,4 @@ Feedback is per-world and accumulates across sessions.
 
 ---
 
-*For technical details see [TECHNICAL_GUIDE.md](./TECHNICAL_GUIDE.md). For world and character authoring see [AUTHORING_GUIDE.md](./AUTHORING_GUIDE.md).*
+*Playing: [USER_GUIDE.md](./USER_GUIDE.md). Bundle layout: [WORLD_BUNDLE_REFERENCE.md](./WORLD_BUNDLE_REFERENCE.md).*

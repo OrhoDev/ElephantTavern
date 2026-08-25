@@ -12,7 +12,7 @@ import sqlite3
 import threading
 from typing import Iterable, List, Tuple
 
-from engine.nce._models import LoreChunk, LoreEntry
+from engine.nce.models import LoreChunk, LoreEntry
 
 _RESERVED = {"and", "or", "not", "near"}
 # Common stop-words that turn into noise when OR-joined; trimmed list.

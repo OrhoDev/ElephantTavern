@@ -19,7 +19,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Tuple
 
-from engine.nce._models import GraphEdge, GraphNode, LoreChunk, LoreEntry
+from engine.nce.models import GraphEdge, GraphNode, LoreChunk, LoreEntry
 
 PARAGRAPH_SPLIT = re.compile(r"\n\n+")
 INDEX_FORMAT_VERSION = 1

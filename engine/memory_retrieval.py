@@ -219,10 +219,16 @@ def _embed_and_store_event(event_id: int, content: str, config: dict | None = No
         return
 
     if not _SQLITE_VEC_AVAILABLE or _sqlite_vec is None:
+        logger.warning("Skip embedding event %s: sqlite-vec is not loaded", event_id)
         return
 
     embedding, model_key = embed_text_with_meta(content, config)
     if embedding is None:
+        logger.warning(
+            "Skip embedding event %s: embedder returned no vector (%s)",
+            event_id,
+            model_key,
+        )
         return
 
     conn = get_db_connection()
@@ -236,7 +242,15 @@ def _embed_and_store_event(event_id: int, content: str, config: dict | None = No
             (event_id, json.dumps(embedding), model_key),
         )
 
-        if len(embedding) == EMBEDDING_DIM:
+        if len(embedding) != EMBEDDING_DIM:
+            logger.warning(
+                "Skip event_vec for event %s: dim %s != %s (%s)",
+                event_id,
+                len(embedding),
+                EMBEDDING_DIM,
+                model_key,
+            )
+        else:
             conn.execute(
                 """
                 INSERT OR IGNORE INTO event_vec (rowid, embedding)

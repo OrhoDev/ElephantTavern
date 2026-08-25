@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import engine._module_shims  # noqa: F401
-
 import struct
 import zlib
 
@@ -42,7 +40,7 @@ def cover_world(tmp_path, monkeypatch):
 
     monkeypatch.setattr(wa, "WORLDS_DIR", tmp_path / "worlds")
     monkeypatch.setattr(mm, "WORLDS_DIR", tmp_path / "worlds")
-    import engine._authoring as authoring
+    import engine.authoring as authoring
 
     monkeypatch.setattr(authoring, "WORLDS_DIR", tmp_path / "worlds")
     return wid

@@ -58,17 +58,13 @@ Open **http://localhost:5173**. API listens on **http://127.0.0.1:8000**. On a p
 * [User Guide](docs/USER_GUIDE.md) — play, deploy, slash commands, continuation, timeline
 * [Installer (Windows / macOS)](docs/INSTALLER.md) — self-contained desktop builds
 * [Create World Guide](docs/CREATE_WORLD_GUIDE.md) — first world walkthrough
-* [Data Authoring Guide](docs/DATA_GUIDE.md) — fields, locations, scenarios, relationships
-* [Perfect World Exemplar](docs/PERFECT_WORLD_GUIDE.md) — Ashfall Crossing fully wired
 * [World Bundle Reference](docs/WORLD_BUNDLE_REFERENCE.md) — on-disk shapes
 
 **Developers**
 
-* [Backend Architecture](docs/BACKEND_ARCHITECTURE.md)
-* [Technical Guide](docs/TECHNICAL_GUIDE.md)
-* [System Architecture](docs/SYSTEM_ARCHITECTURE.md)
-
-Beta outreach templates: [BETA_INVITE.md](docs/BETA_INVITE.md)
+* [Architecture](docs/architecture/AGENT_ARCHITECTURE.md) — engine entry point
+* [Database and state](docs/architecture/DATABASE_AND_STATE.md)
+* [AI interactions](docs/architecture/AI_INTERACTIONS.md)
 
 ## License
 

@@ -68,6 +68,31 @@ def _route_note(provider: str = "", model: str = "") -> str:
     return ""
 
 
+def summarize_llm_routes(log: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Compact per-stage route list for diagnostics / UI (no raw model text)."""
+    out: list[dict[str, Any]] = []
+    for entry in log or []:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("skipped"):
+            continue
+        provider = str(entry.get("provider") or "").strip()
+        model = str(entry.get("model") or "").strip()
+        status = str(entry.get("status") or "").strip()
+        if not provider and status != "failed":
+            continue
+        out.append({
+            "stage": str(entry.get("stage") or ""),
+            "provider": provider,
+            "model": model,
+            "status": status,
+            "fallback_used": bool(entry.get("fallback_used")),
+            "skipped": list(entry.get("skipped_providers") or entry.get("skipped") or []),
+            "failed": list(entry.get("failed") or []),
+        })
+    return out
+
+
 def record_llm_response(
     stage: str,
     content: str,
@@ -77,9 +102,15 @@ def record_llm_response(
     *,
     provider: str = "",
     model: str = "",
+    skipped: Optional[list[str]] = None,
+    failed: Optional[list[str]] = None,
+    fallback_used: bool = False,
 ) -> None:
     """Log one LLM completion (raw text + token counts + route when known)."""
     text = content if content is not None else ""
+    skipped_l = list(skipped or [])
+    failed_l = list(failed or [])
+    used_fallback = bool(fallback_used or skipped_l or failed_l)
     entry = {
         "stage": stage,
         "skipped": False,
@@ -89,11 +120,22 @@ def record_llm_response(
         "status": status or "",
         "provider": str(provider or "").strip(),
         "model": str(model or "").strip(),
+        "fallback_used": used_fallback,
+        "skipped_providers": skipped_l,
+        "failed": failed_l,
     }
     buf = _turn_buffer.get()
     if buf is not None:
         buf.append(entry)
     route_note = _route_note(provider, model)
+    if used_fallback:
+        extra = []
+        if skipped_l:
+            extra.append("skipped=" + ",".join(skipped_l))
+        if failed_l:
+            extra.append("failed=" + ",".join(failed_l))
+        if extra:
+            route_note = (route_note + " " + " ".join(extra)).strip()
     _write_file(
         stage,
         text,
@@ -105,9 +147,10 @@ def record_llm_response(
     if not os.environ.get("LLM_DEBUG_QUIET"):
         border = "=" * 56
         route_label = f" {provider}/{model}" if provider and model else ""
+        fb = " fallback" if used_fallback else ""
         print(f"\n{border}")
         print(
-            f"[LLM:{stage}{route_label}] {prompt_tokens}P / {completion_tokens}C  "
+            f"[LLM:{stage}{route_label}{fb}] {prompt_tokens}P / {completion_tokens}C  "
             f"status={status or 'ok'}"
         )
         print(border)

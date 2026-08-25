@@ -7,7 +7,7 @@ import shutil
 import unittest
 from pathlib import Path
 
-from engine.nce._models import LoreEntry, NceConfig
+from engine.nce.models import LoreEntry, NceConfig
 from engine.nce.engine import NceEngine
 from engine.nce.intent_prefetch import extract_intent_retrieval_tokens, resolve_forced_nce_entry_ids
 from engine.nce.session_overrides import apply_lore_mutes, muted_entry_ids, resolve_lore_mentions

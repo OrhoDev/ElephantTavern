@@ -15,8 +15,6 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
-import engine._module_shims  # noqa: F401  (installs quarantined-module aliases)
-
 
 def _source_text() -> str:
     out = []

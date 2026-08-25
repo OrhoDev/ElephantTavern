@@ -313,11 +313,11 @@ def update_embedding_settings(payload: dict, request: Request):
 
 @router.get("/settings/embedding/health")
 def get_embedding_health(deep: bool = False):
-    """Resolved embedding provider and optional live probe."""
+    """Resolved embedding provider, fallback chain, and optional live probe."""
     from engine.model_config import load_embedding_config
     from engine.embedding import (
         embed_text_with_meta,
-        probe_embedder,
+        embedding_attempt_chain,
         resolve_embedding_settings,
         vec_dim_ok,
     )
@@ -330,35 +330,36 @@ def get_embedding_health(deep: bool = False):
             "embedding_dimensions": emb.embedding_dimensions,
         }
     }
-    settings = resolve_embedding_settings(cfg)
-    available = bool(probe_embedder(cfg))
+    chain = embedding_attempt_chain(cfg)
+    settings = chain[0] if chain else resolve_embedding_settings(cfg)
+    configured = bool(chain)
     probe_ok = False
     dim = 0
     message = ""
     model_key = settings.model_key
 
-    if not available:
-        message = "No provider reachable."
+    if not configured:
+        message = "No provider configured."
     elif deep:
         try:
             vec, model_key = embed_text_with_meta("embedding health check", cfg)
             probe_ok = bool(vec) and vec_dim_ok(vec, settings.dimensions)
             dim = len(vec) if vec else 0
             if not probe_ok:
-                message = f"Bad vector (expected {settings.dimensions} dims)."
+                message = f"No reachable embedder (expected {settings.dimensions} dims)."
         except Exception as ex:
             message = str(ex)
-    else:
-        message = ""
 
     return {
         "provider": settings.provider,
         "model": settings.model,
         "model_key": model_key,
-        "available": available,
-        "probe_ok": probe_ok if deep else available,
+        "available": configured,
+        "probe_ok": probe_ok if deep else configured,
+        "deep": bool(deep),
         "dimensions": dim or settings.dimensions,
         "expected_dimensions": settings.dimensions,
         "message": message,
+        "chain": [s.model_key for s in chain],
     }
 

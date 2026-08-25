@@ -5,7 +5,7 @@ current status. The twelve narrative bodies after the table are **historical**: 
 describe the defects as they existed at inspection time, with pre-fix line citations.
 Do not treat those bodies as live bugs.
 
-The 2026-08-16 audit (`AUDIT_2026-08-16.md`) covered layers D1–D12 never reached.
+The 2026-08-16 audit covered layers D1–D12 never reached.
 That audit's accepted remediation shipped the same day: world-scoped entity identity,
 session-scoped `vitals.*`, coerce-at-write, a block-aware user-message hard cap, and
 related persistence/hygiene work. The 248 TEXT `session_id` rows were **not** migrated;
@@ -32,7 +32,7 @@ Status legend (historical, for the 2026-08-15 inspection): **CONFIRMED** /
 | D8 no concurrency guard | Fixed; timeline routes take the same lock | `api/state.py` — `session_mutation`, `api/routers/play.py`, `api/routers/session.py` |
 | D9 turn submission not idempotent | Fixed | `api/state.py` request recall, `frontend/src/hooks/useChatState.jsx` |
 | D10 deletion reads a missing column | Fixed | `engine/session_store.py` |
-| D11 prompt budget is not a cap | Fixed (block-aware user-message ceiling) | `engine/_prompt_budget.py`, `engine/context/runtime.py` |
+| D11 prompt budget is not a cap | Fixed (block-aware user-message ceiling) | `engine/prompt_budget.py`, `engine/context/runtime.py` |
 | D12 analyst fast path does not gate | Fixed, opt-in | `engine/pipeline/__init__.py`, play-profile system toggle |
 
 Regressions for the closed defects are in `tests/test_defect_regressions.py`,
@@ -169,7 +169,7 @@ trivial prior turn could leave stale eligibility visible to later retrieval logi
 ## Historical defect narratives (2026-08-15)
 
 The sections D1–D12 below are the original inspection write-ups. They stay for
-provenance. Current behavior is the remediation table plus `AUDIT_2026-08-16.md`.
+provenance. Current behavior is the remediation table in this file.
 
 ## D1. Same-turn analyst state is lost on replay — CONFIRMED, critical
 

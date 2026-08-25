@@ -25,6 +25,3 @@ For database or AI changes, also read the corresponding document beside it.
 Canonical entry points: `api/_app_main.py`, `api/app.py`, `api/routers/play.py`,
 `api/play_runtime.py`, `engine/pipeline/__init__.py`, and
 `engine/context/runtime.py`.
-
-Some canonical imports are aliases from `engine/_module_shims.py`; inspect it before
-renaming underscore modules or “fixing” apparently missing files.

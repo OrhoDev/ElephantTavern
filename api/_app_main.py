@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import engine._module_shims  # noqa: F401  # AV-quarantine module aliases
-
 from pathlib import Path
 import sys
 

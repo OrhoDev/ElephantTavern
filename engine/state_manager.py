@@ -7,8 +7,6 @@ narrates; it does not own the save file. Lane M (techniques) uses an FTS5/BM25
 retriever; Lane A (canon lore) uses the Narrative Context Engine.
 """
 
-import engine._module_shims  # noqa: F401
-
 import json
 from pathlib import Path
 
@@ -20,8 +18,6 @@ from engine.character_vitals import ensure_character_stats
 from engine.inventory import ensure_state_inventory
 from engine.memory_store import ensure_schema, bootstrap_world_to_db, get_entity_id_by_name
 from engine.nce import NceEngine, NceInjectionResult
-
-
 from engine.paths import data_root
 
 ROOT_DIR = data_root()
@@ -146,50 +142,6 @@ class StateManager:
         raw = resolve_techniques_catalog(self.world_name)
         self.techniques_catalog = raw if isinstance(raw, dict) else {}
         return _normalize_techniques_dict(self.techniques_catalog)
-
-    def _merge_lorebooks_into_world_rules(self, world_rules: dict) -> dict:
-        """
-        Legacy: append character card lorebooks (worlds/<id>/lorebooks/*.json)
-        as extra `world_rules` sections. Kept for DB bootstrap and the
-        deterministic `_baseline_world_rules_text` fallback only - the narrator
-        and referee both go through `self.nce` (Lane A) for canon retrieval.
-        """
-        merged = dict(world_rules)
-        lb_dir = self.world_path / "lorebooks"
-        if not lb_dir.is_dir():
-            return merged
-        for path in sorted(lb_dir.glob("*.json")):
-            try:
-                with open(path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-            except (OSError, json.JSONDecodeError):
-                continue
-            if not isinstance(data, dict):
-                continue
-            entries = data.get("entries")
-            if not isinstance(entries, list) or not entries:
-                continue
-            blocks = []
-            for ent in entries:
-                if not isinstance(ent, dict):
-                    continue
-                if not ent.get("enabled", True):
-                    continue
-                keys = ent.get("keys")
-                if keys is None and ent.get("key") is not None:
-                    keys = [ent["key"]]
-                if not isinstance(keys, list):
-                    keys = []
-                keys = [str(k).strip() for k in keys if str(k).strip()]
-                content = (ent.get("content") or "").strip()
-                if not content:
-                    continue
-                key_line = ", ".join(keys) if keys else "(no keys)"
-                blocks.append(f"[Keywords: {key_line}]\n{content}")
-            if blocks:
-                section_key = f"lorebook:{path.stem}"
-                merged[section_key] = "\n\n---\n\n".join(blocks)
-        return merged
 
     def get_character(self, name):
         """Retrieve a character by exact or partial name."""

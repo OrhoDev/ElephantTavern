@@ -5,7 +5,7 @@ import json
 import pytest
 
 from engine import authoring as authoring_mod
-from engine._authoring import create_world_bundle
+from engine.authoring import create_world_bundle
 
 
 @pytest.fixture

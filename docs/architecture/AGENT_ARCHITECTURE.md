@@ -1,20 +1,20 @@
 # ElephantTavern Architecture: Agent Entry Point
 
-Last verified against the working tree: 2026-08-17.
+Last verified against the working tree: 2026-08-25.
 
 This is the first architecture document coding agents should read. It describes the
-current implementation, not only the intended product design. Detailed persistence,
-AI, and technology-benchmark references live beside this file:
+current implementation, not only the intended product design. Persistence and AI
+detail live beside this file:
 
 - `DATABASE_AND_STATE.md`
 - `AI_INTERACTIONS.md`
 - `TECHNOLOGY_BENCHMARK_2026.md`
-- `AUDIT_2026-08-16.md` — 2026-08-16 findings and accepted-remediation status. D1–D12
-  narratives in `KNOWN_DEFECTS.md` are historical; use that file's remediation table.
+- `KNOWN_DEFECTS.md` — residual defects (D1–D12 narratives are historical; use the
+  remediation table).
 
-The older `docs/SYSTEM_ARCHITECTURE.md`, `docs/BACKEND_ARCHITECTURE.md`, and
-`docs/TECHNICAL_GUIDE.md` remain useful background, but contain stale paths and stage
-ordering. Verify claims against this directory and the implementation.
+Do not treat deleted root docs (`SYSTEM_ARCHITECTURE.md`, `BACKEND_ARCHITECTURE.md`,
+`TECHNICAL_GUIDE.md`) as current. Verify claims against this directory and the
+implementation.
 
 ## Product thesis
 
@@ -45,15 +45,17 @@ techniques, and rules stay on; occupancy and semantic/shared Lane R stay off.
 
 **Structural narrow behaviour** belongs in components, not CSS: `hooks/useNarrowLayout.js` is the single source (same signal as `html.et-narrow`) and components use it when a phone needs a different tree rather than different styling. Current cases: raw-JSON surfaces (`studio/components/JsonPageToggle.jsx`, `JsonPasteImport.jsx`, `StudioJsonWorkspace.jsx`, plus the JSON/Export/Import actions in `CharacterEditor.jsx` and `WorldEditor.jsx`) render nothing, and `studio/Studio.jsx` renders either the list or the editor instead of both, with `StudioSidebar` sections always expanded. Hiding such a surface with `display: none` is not equivalent — the state behind it stays live — so gate the render, and keep the underlying capability reachable from a desktop-width client.
 
-**Serverless Mobile Mode** (`frontend/src/simple/`) is an emergency reduced path when the backend is down. Browser BYOK (IndexedDB + `anthropic-dangerous-direct-browser-access`) is weaker than server keys and is not the supported mobile story.
-
 Fresh installs seed one authored chat `demo_ashfall_crossing` (Jordan Reed at Crossing Gate) via `engine/demo_session.py` at API startup. Deleting it writes `saves/.skip_demo_ashfall_crossing` so it is not recreated. Ashfall Crossing is a normal world pack, not a Home "Try demo" badge. The seed never assigns `GAME_SESSION`.
 
 The core design principle is sound and current: separate probabilistic generation
-from deterministic state. The main architectural challenge is that state authority is
-currently split across the live context, session JSON, normalized SQLite rows, event
-rows, checkpoints, and filesystem content. The later architecture audit should focus
-on making ownership and commit boundaries explicit.
+from deterministic state. Authority kinds (authored JSON, live `GAME_SESSION`
+context, canonical saves/events, rebuildable indexes) are listed in
+`DATABASE_AND_STATE.md`. Do not add a sixth live copy of the same fact.
+
+**World rules vs hard rules:** `world.json` prose is loaded into
+`StateManager.world_rules` and injected as narrator/referee baseline. SQLite
+`rules` (Studio Hard rules) are optional compiled triggers; Ashfall ships none.
+Technique retrieval does not emit world-rule documents.
 
 ## Canonical entry points
 
@@ -79,12 +81,10 @@ on making ownership and commit boundaries explicit.
 - World/catalog/retrieval owner: `engine/state_manager.py`.
 - Frontend play state: `frontend/src/hooks/useChatState.jsx`.
 
-Some canonical import names are provided by `engine/_module_shims.py` because files
-were historically quarantined by antivirus software. Do not infer that
-`engine/model_config.py`, `engine/prompt_budget.py`, or `engine/dm_sandbox.py` exists
-on disk; inspect the shim before renaming or consolidating underscore modules. The
-shim aliases `engine.context.runtime`; it does **not** force-alias the
-`engine.context` package itself.
+Canonical Python modules live under their public names: `engine/model_config.py`,
+`engine/prompt_budget.py`, `engine/dm_sandbox.py`, `engine/authoring.py`,
+`engine/provider_tests.py`, `engine/nce/models.py`. The package `engine.context`
+is the public barrel; `engine.context.runtime` is a submodule, not a shim.
 
 ## Runtime ownership
 
@@ -287,9 +287,8 @@ and world/library imports.
 
 ## Remaining architecture notes (after 2026-08-17 commit-boundary pass)
 
-Closed items from the 2026-08-15 hotspot list and the 2026-08-16 audit (A1–A16,
-except skipped TEXT-row migration) live in `KNOWN_DEFECTS.md` and
-`AUDIT_2026-08-16.md`. What is still true of the current tree:
+Closed items from the 2026-08-15 hotspot list and later audits live in
+`KNOWN_DEFECTS.md`. What is still true of the current tree:
 
 - The world clock is global while play chronology is session-local.
 - `GAME_SESSION` is one process-global session. Mutating routes take

@@ -137,8 +137,6 @@ def main(argv: list[str] | None = None) -> int:
     data = ensure_data_layout()
     log_path = _setup_desktop_logging(data)
 
-    import engine._module_shims  # noqa: F401
-
     dist = frontend_dist_dir()
     if not (dist / "index.html").is_file():
         print(

@@ -16,7 +16,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 import requests
 
-import engine._module_shims  # noqa: F401
 from engine.keys import get_key, load_keys
 
 

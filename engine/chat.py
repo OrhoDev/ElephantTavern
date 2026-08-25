@@ -23,7 +23,6 @@ from engine.inventory import (
 from engine.narration_checks import run_post_narration_checks
 from engine.analyst import execute_analyst_pipeline
 from engine.memory_store import push_state_to_db, advance_world_time
-from engine.agenda_manager import tick_agendas
 from engine.state_manager import StateManager
 
 

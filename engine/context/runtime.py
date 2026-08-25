@@ -1583,8 +1583,6 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     _nce_result = retrieval_bundle.get("nce_result")
     if retrieved:
         retrieved_tech = [d for d in retrieved if d.get("source_type") == "technique"]
-        retrieved_rules = [d for d in retrieved if d.get("source_type") == "world_rule"]
-        retrieved_rules.sort(key=lambda d: (d.get("title") or "").lower())
 
         if retrieved_tech:
             seen_titles = set()
@@ -1600,21 +1598,14 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             mechanics_block = "\n".join(tech_lines) if tech_lines else "No additional technique constraints loaded."
         else:
             mechanics_block = "No additional technique constraints loaded."
-        if retrieved_rules:
-            world_text = "\n".join(
-                [
-                    f"[{d['title']}] {d['text'].split(chr(10), 1)[1] if chr(10) in d['text'] else d['text']}"
-                    for d in retrieved_rules
-                ]
-            )
-        if not (world_text or "").strip():
-            world_text = (
-                _baseline_world_rules_text(state) if state.world_rules else "No world-rule context loaded."
-            )
+        world_text = (
+            _baseline_world_rules_text(state) if state.world_rules else "No world-rule context loaded."
+        )
         context["_last_retrieval_debug"] = {
             **retrieval_debug,
-            "path": "hybrid_retrieval",
+            "path": "technique_retrieval",
             "fallback_used": bool(retrieval_debug.get("permission_fallback_inject")),
+            "world_rules": "authored_baseline",
         }
     else:
         world_text = (

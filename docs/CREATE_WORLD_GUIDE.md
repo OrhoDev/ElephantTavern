@@ -2,9 +2,9 @@
 
 Step-by-step guide for building a playable ElephantTavern world: lore, characters, techniques, items, and how to load it into the app.
 
-**Related docs:** field reference → [DATA_GUIDE.md](./DATA_GUIDE.md) | quality tips → [AUTHORING_GUIDE.md](./AUTHORING_GUIDE.md) | playing → [USER_GUIDE.md](./USER_GUIDE.md) | Studio UI → [STUDIO_GUIDE.md](./STUDIO_GUIDE.md) | **full exemplar data** → [PERFECT_WORLD_GUIDE.md](./PERFECT_WORLD_GUIDE.md)
+**Related:** playing → [USER_GUIDE.md](./USER_GUIDE.md) · on-disk shapes → [WORLD_BUNDLE_REFERENCE.md](./WORLD_BUNDLE_REFERENCE.md)
 
-**Reference world on disk:** `worlds/ashfall_crossing/` — full exemplar (see [PERFECT_WORLD_GUIDE.md](./PERFECT_WORLD_GUIDE.md)). `library/characters/` and `library/techniques.json` also hold live examples; `worlds/jjk/` is no longer a full reference pack.
+**Reference world on disk:** `worlds/ashfall_crossing/`. `library/characters/` and `library/techniques.json` also hold live examples.
 
 ---
 
@@ -19,7 +19,7 @@ Step-by-step guide for building a playable ElephantTavern world: lore, character
 
 Hand-editing JSON is optional; Studio and disk use the same files (see § [Studio vs JSON files](#studio-vs-json-files)).
 
-In-app: Studio **?** opens a guided tour; longer write-up → [STUDIO_GUIDE.md](./STUDIO_GUIDE.md).
+In-app: Studio **?** opens a guided tour.
 
 **First-time players:** open the seeded **Crossing Gate** chat on Home (Jordan Reed at the gate) before authoring your own world.
 
@@ -805,4 +805,4 @@ flowchart LR
 
 ---
 
-*Field-by-field prompt behavior: [DATA_GUIDE.md](./DATA_GUIDE.md). Prose quality and token discipline: [AUTHORING_GUIDE.md](./AUTHORING_GUIDE.md). Playing and Studio UI: [USER_GUIDE.md](./USER_GUIDE.md).*
+*Playing: [USER_GUIDE.md](./USER_GUIDE.md). Bundle layout: [WORLD_BUNDLE_REFERENCE.md](./WORLD_BUNDLE_REFERENCE.md).*

@@ -96,7 +96,7 @@ def _patch_worlds_dir(monkeypatch, worlds_root):
         "engine.studio.studio_character_import",
         "engine.studio.library_manager",
         "engine.studio.media_manager",
-        "engine._dm_sandbox",
+        "engine.dm_sandbox",
         "engine.catalog_resolve",
     ):
         monkeypatch.setattr(f"{mod}.WORLDS_DIR", worlds_root)

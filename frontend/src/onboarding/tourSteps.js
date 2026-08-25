@@ -123,14 +123,14 @@ export const TOUR_STEPS = [
 
 /**
  * Deep Studio walkthrough. studioFocus opens the right catalog entry before measuring.
- * Written guide: docs/STUDIO_GUIDE.md
+ * Written guide: docs/CREATE_WORLD_GUIDE.md
  * @type {TourStep[]}
  */
 export const STUDIO_GUIDE_STEPS = [
     {
         id: 'studio-welcome',
         title: 'Studio guide',
-        body: 'Studio writes the same JSON Play loads. This walk covers the catalog, characters, worlds, and libraries. Skip anytime. A longer written guide is in docs/STUDIO_GUIDE.md.',
+        body: 'Studio writes the same JSON Play loads. This walk covers the catalog, characters, worlds, and libraries. Skip anytime. A longer written guide is in docs/CREATE_WORLD_GUIDE.md.',
         view: 'STUDIO',
         placement: 'bottom',
     },
@@ -235,7 +235,7 @@ export const STUDIO_GUIDE_STEPS = [
     {
         id: 'studio-done',
         title: 'Done',
-        body: 'Build order tip: world shell → lore → libraries → characters → link cast → lint → play from Home. Open ? anytime for this guide, or read docs/STUDIO_GUIDE.md for the full written version.',
+        body: 'Build order tip: world shell → lore → libraries → characters → link cast → lint → play from Home. Open ? anytime for this guide, or read docs/CREATE_WORLD_GUIDE.md for the full written version.',
         view: 'STUDIO',
         placement: 'bottom',
     },

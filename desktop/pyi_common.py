@@ -63,12 +63,6 @@ def build_hiddenimports() -> list[str]:
         "uvicorn.protocols.websockets.auto",
         "uvicorn.lifespan",
         "uvicorn.lifespan.on",
-        "engine._module_shims",
-        "engine._authoring",
-        "engine._model_config",
-        "engine._prompt_budget",
-        "engine._dm_sandbox",
-        "engine._provider_tests",
         "engine.pipeline",
         "tiktoken_ext",
         "tiktoken_ext.openai_public",
@@ -78,10 +72,6 @@ def build_hiddenimports() -> list[str]:
         "python_multipart",
     ]
     try:
-        # Install AV shims before scanning engine.* so pipeline/context resolve.
-        import engine._module_shims  # noqa: F401
-
-        engine._module_shims.install()
         hiddenimports += collect_submodules("api")
         hiddenimports += collect_submodules("engine")
     except Exception as ex:

@@ -29,3 +29,28 @@ def test_record_llm_response_writes_file(tmp_path, monkeypatch):
     assert "stage=intent" in text
     assert "route=gemini/gemini-2.5-flash" in text
     assert "SKIPPED: no_rules" in text
+
+
+def test_summarize_llm_routes_omits_skips_and_keeps_fallback():
+    summary = llm_debug.summarize_llm_routes(
+        [
+            {"stage": "referee", "skipped": True, "reason": "social"},
+            {
+                "stage": "narrator",
+                "skipped": False,
+                "provider": "groq",
+                "model": "llama-3.3-70b-versatile",
+                "status": "ok",
+                "fallback_used": True,
+                "skipped_providers": ["anthropic"],
+                "failed": ["openai"],
+            },
+        ]
+    )
+    assert len(summary) == 1
+    assert summary[0]["stage"] == "narrator"
+    assert summary[0]["provider"] == "groq"
+    assert summary[0]["fallback_used"] is True
+    assert summary[0]["skipped"] == ["anthropic"]
+    assert summary[0]["failed"] == ["openai"]
+

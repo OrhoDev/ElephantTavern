@@ -142,7 +142,34 @@ def test_ask_sync_falls_through_local_error_to_groq():
     assert content == "VALID"
 
 
-def test_ask_sync_skips_rate_limited_provider_in_cooldown():
+def test_ask_sync_records_fallback_on_last_route():
+    from engine.llm_router import get_last_llm_route
+
+    chain = {
+        "referee": FallbackChain(
+            [
+                ModelAssignment("ollama", "llama3.2:3b", max_tokens=50, temperature=0.0),
+                ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=50, temperature=0.0),
+            ]
+        )
+    }
+
+    def fake_call(assignment, prompt, system, **kw):
+        if assignment.provider == "ollama":
+            return "(Local engine error.)", 0, 0, ""
+        return "VALID", 1, 1, ""
+
+    with patch("engine.llm_router._ollama_available", return_value=True), patch(
+        "engine.llm_router._call_provider_sync", side_effect=fake_call
+    ):
+        content, _, _, _ = ask_sync("referee", "x", routing_config=chain, api_key="gsk_test")
+
+    assert content == "VALID"
+    route = get_last_llm_route()
+    assert route is not None
+    assert route["provider"] == "groq"
+    assert route["fallback_used"] is True
+    assert any("ollama" in item for item in (route.get("failed") or []))
     from engine.llm_router.cooldowns import clear_provider_cooldown, mark_provider_rate_limited
 
     clear_provider_cooldown()

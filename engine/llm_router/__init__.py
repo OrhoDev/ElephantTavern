@@ -32,7 +32,7 @@ from engine.openai_compat_config import OPENAI_COMPAT_PROVIDERS
 
 logger = logging.getLogger(__name__)
 
-_last_llm_route: ContextVar[Optional[dict[str, str]]] = ContextVar(
+_last_llm_route: ContextVar[Optional[dict[str, Any]]] = ContextVar(
     "last_llm_route", default=None
 )
 _last_stream_usage: ContextVar[Optional[tuple[int, int]]] = ContextVar(
@@ -45,14 +45,30 @@ def _resolved_model(assignment: ModelAssignment, kwargs: dict) -> str:
     return override or assignment.model
 
 
-def get_last_llm_route() -> Optional[dict[str, str]]:
+def get_last_llm_route() -> Optional[dict[str, Any]]:
     """Provider/model used by the most recent successful routed LLM call in this context."""
     route = _last_llm_route.get()
     return dict(route) if route else None
 
 
-def _set_last_llm_route(provider: str, model: str) -> None:
-    _last_llm_route.set({"provider": provider, "model": model})
+def _set_last_llm_route(
+    provider: str,
+    model: str,
+    *,
+    task: str = "",
+    skipped: Optional[list[str]] = None,
+    failed: Optional[list[str]] = None,
+) -> None:
+    skipped_l = list(skipped or [])
+    failed_l = list(failed or [])
+    _last_llm_route.set({
+        "task": task,
+        "provider": provider,
+        "model": model,
+        "skipped": skipped_l,
+        "failed": failed_l,
+        "fallback_used": bool(skipped_l or failed_l),
+    })
 
 
 def set_last_stream_usage(prompt_tokens: int, completion_tokens: int) -> None:
@@ -265,6 +281,7 @@ def ask_sync(
 
     last_error: Optional[Exception] = None
     skipped: list[str] = []
+    failed: list[str] = []
 
     for i, assignment in enumerate(chain.assignments):
         skip_reason = _provider_skip_reason(assignment.provider, kwargs)
@@ -279,16 +296,22 @@ def ask_sync(
                 _record_provider_failure(assignment.provider, err_text)
                 raise RuntimeError(err_text)
             resolved_model = _resolved_model(assignment, kwargs)
-            if skipped:
+            if skipped or failed:
                 logger.info(
                     f"[llm_router] task='{task}' using {assignment.provider}/{resolved_model} "
-                    f"(skipped: {', '.join(skipped)})"
+                    f"(skipped: {', '.join(skipped)}; failed: {', '.join(failed)})"
                 )
             else:
                 logger.info(
                     f"[llm_router] task='{task}' using {assignment.provider}/{resolved_model}"
                 )
-            _set_last_llm_route(assignment.provider, resolved_model)
+            _set_last_llm_route(
+                assignment.provider,
+                resolved_model,
+                task=task,
+                skipped=skipped,
+                failed=failed,
+            )
             try:
                 from engine.llm_debug import record_llm_response
 
@@ -300,6 +323,9 @@ def ask_sync(
                     status,
                     provider=assignment.provider,
                     model=resolved_model,
+                    skipped=skipped,
+                    failed=failed,
+                    fallback_used=bool(skipped or failed),
                 )
             except Exception:
                 pass
@@ -307,6 +333,7 @@ def ask_sync(
         except Exception as e:
             last_error = e
             _record_provider_failure(assignment.provider, str(e))
+            failed.append(f"{assignment.provider}: {type(e).__name__}")
             has_more = any(
                 _provider_available(a.provider, kwargs)
                 for a in chain.assignments[i + 1 :]
@@ -444,7 +471,16 @@ async def ask_stream(
                 raise RuntimeError("empty stream response")
 
             resolved_model = _resolved_model(assignment, kwargs)
-            _set_last_llm_route(assignment.provider, resolved_model)
+            _set_last_llm_route(
+                assignment.provider,
+                resolved_model,
+                task=task,
+                skipped=skipped,
+                failed=[
+                    f"{e.get('failed_provider')}: {e.get('error', '')[:80]}"
+                    for e in stream_fallback_log
+                ],
+            )
             if stream_fallback_log:
                 logger.info(
                     "[llm_router] task=%r using %s/%s (stream, after %d fallback(s))",

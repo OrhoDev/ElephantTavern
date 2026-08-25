@@ -150,6 +150,33 @@ export default function AnalystLogs({
                 ) : null}
             </section>
 
+            {Array.isArray(diagnostics.llm_routes) && diagnostics.llm_routes.length ? (
+                <section className="analyst-section">
+                    <header className="analyst-header">
+                        <span className="analyst-title">Routes</span>
+                    </header>
+                    <ul className="diag-extraction-list">
+                        {diagnostics.llm_routes.map((row, idx) => {
+                            const who = row.model ? `${row.provider}/${row.model}` : (row.provider || '—');
+                            const hops = [];
+                            if (row.fallback_used) hops.push('fallback');
+                            const skipped = Array.isArray(row.skipped) ? row.skipped.filter(Boolean) : [];
+                            const failed = Array.isArray(row.failed) ? row.failed.filter(Boolean) : [];
+                            if (skipped.length) hops.push(`skipped ${skipped.join(', ')}`);
+                            if (failed.length) hops.push(`failed ${failed.join(', ')}`);
+                            const extra = hops.length ? ` (${hops.join('; ')})` : '';
+                            return (
+                                <li key={`${row.stage}-${idx}`} className="diag-extraction-row">
+                                    <span className="diag-extraction-text">
+                                        {row.stage || 'llm'}: {who}{extra}
+                                    </span>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </section>
+            ) : null}
+
             <section className="analyst-section">
                 <header className="analyst-header">
                     <span className="analyst-title">State updates</span>

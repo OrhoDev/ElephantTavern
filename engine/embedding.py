@@ -7,6 +7,7 @@ All callers should use embed_text() / probe_embedder() - never block the turn pi
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -34,7 +35,30 @@ OLLAMA_EMBED_MODELS = frozenset({
 OPENAI_EMBED_MODEL_PREFIXES = ("text-embedding-", "text-embedding-ada-")
 GEMINI_EMBED_MODEL_PREFIXES = ("gemini-embedding", "embedding-")
 DEFAULT_TIMEOUT = 5.0
+PROBE_TEXT = "embedding availability check"
 SQLITE_VEC_DIM = 768  # event_vec virtual table dimension
+
+_ollama_probe_ok = False
+_ollama_probe_until = 0.0
+_embed_probe_ok = False
+_embed_probe_until = 0.0
+_embed_probe_cache_key = ""
+
+
+def _cached_ollama_reachable(url: str) -> bool:
+    """Cheap /api/tags probe; cached so auto-fallback does not hit Ollama every embed."""
+    global _ollama_probe_ok, _ollama_probe_until
+    now = time.monotonic()
+    if now < _ollama_probe_until:
+        return _ollama_probe_ok
+    try:
+        from engine.memory_embedding import probe_ollama_embed
+
+        _ollama_probe_ok = bool(probe_ollama_embed(url, timeout=0.4))
+    except Exception:
+        _ollama_probe_ok = False
+    _ollama_probe_until = now + (20.0 if _ollama_probe_ok else 5.0)
+    return _ollama_probe_ok
 
 
 @dataclass(frozen=True)
@@ -118,17 +142,89 @@ def _is_openai_embed_model(model: str) -> bool:
     return bool(low) and any(low.startswith(p) for p in OPENAI_EMBED_MODEL_PREFIXES)
 
 
-def resolve_embedding_settings(config: Optional[dict] = None) -> EmbeddingSettings:
+def _settings_for_provider(provider: str, rag: dict) -> Optional[EmbeddingSettings]:
+    """Build settings for one provider; None when that provider is not configured."""
+    timeout = float(rag.get("embed_timeout_sec") or DEFAULT_TIMEOUT)
+    ollama = str(rag.get("ollama_url") or get_ollama_base_url()).strip().rstrip("/")
+    model = str(rag.get("embedding_model") or "").strip()
+    dim = int(rag.get("embedding_dimensions") or SQLITE_VEC_DIM)
+    p = str(provider or "").strip().lower()
+
+    if p == "openai" and get_key("OPENAI_API_KEY"):
+        use_model = model if _is_openai_embed_model(model) else DEFAULT_OPENAI_MODEL
+        return EmbeddingSettings("openai", use_model, timeout, ollama, dim)
+    if p == "gemini" and get_key("GEMINI_API_KEY"):
+        return EmbeddingSettings(
+            "gemini",
+            _normalize_gemini_embed_model(model or DEFAULT_GEMINI_MODEL),
+            timeout,
+            ollama,
+            dim,
+        )
+    if p == "ollama":
+        use_model = model if model and _is_ollama_embed_model(model) else DEFAULT_OLLAMA_MODEL
+        return EmbeddingSettings("ollama", use_model, timeout, ollama, dim)
+    return None
+
+
+def _auto_provider_order(ollama_url: str) -> list[str]:
+    """Preferred auto order: local Ollama when up, then cloud keys, then Ollama retry."""
+    order: list[str] = []
+    if _cached_ollama_reachable(ollama_url):
+        order.append("ollama")
+    if get_key("OPENAI_API_KEY"):
+        order.append("openai")
+    if get_key("GEMINI_API_KEY"):
+        order.append("gemini")
+    if "ollama" not in order:
+        order.append("ollama")
+    return order
+
+
+def _dedupe_embedding_settings(chain: list[EmbeddingSettings]) -> list[EmbeddingSettings]:
+    seen: set[str] = set()
+    out: list[EmbeddingSettings] = []
+    for settings in chain:
+        key = settings.model_key
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(settings)
+    return out
+
+
+def embedding_attempt_chain(config: Optional[dict] = None) -> list[EmbeddingSettings]:
+    """
+    Ordered providers to try for one embed call.
+
+    ``resolve_embedding_settings`` picks the primary; this list adds runtime fallbacks
+    when the primary returns no vector (429, timeout, Ollama down mid-session, etc.).
+    """
+    rag = _effective_rag(config)
+    explicit = str(rag.get("embedding_provider") or "auto").strip().lower()
+    primary = _resolve_primary_embedding_settings(config)
+    fallbacks: list[EmbeddingSettings] = []
+    for provider in _auto_provider_order(primary.ollama_url):
+        settings = _settings_for_provider(provider, rag)
+        if settings is not None:
+            fallbacks.append(settings)
+    if explicit == "auto":
+        return _dedupe_embedding_settings(fallbacks)
+    chain = [primary]
+    for settings in fallbacks:
+        if settings.provider != primary.provider:
+            chain.append(settings)
+    return _dedupe_embedding_settings(chain)
+
+
+def _resolve_primary_embedding_settings(config: Optional[dict] = None) -> EmbeddingSettings:
+    """Pick the configured primary provider (no runtime fallback)."""
     rag = _effective_rag(config)
     timeout = float(rag.get("embed_timeout_sec") or DEFAULT_TIMEOUT)
     ollama = str(rag.get("ollama_url") or get_ollama_base_url()).strip().rstrip("/")
     model = str(rag.get("embedding_model") or "").strip()
     dim = int(rag.get("embedding_dimensions") or SQLITE_VEC_DIM)
     explicit = str(rag.get("embedding_provider") or "auto").strip().lower()
-
-    # Ollama-local models must never be sent to cloud embedding APIs.
-    if _is_ollama_embed_model(model):
-        return EmbeddingSettings("ollama", model or DEFAULT_OLLAMA_MODEL, timeout, ollama, dim)
 
     if explicit == "openai" and get_key("OPENAI_API_KEY"):
         use_model = model if _is_openai_embed_model(model) else DEFAULT_OPENAI_MODEL
@@ -145,34 +241,80 @@ def resolve_embedding_settings(config: Optional[dict] = None) -> EmbeddingSettin
         return EmbeddingSettings("ollama", model or DEFAULT_OLLAMA_MODEL, timeout, ollama, dim)
 
     if explicit == "auto" or not explicit:
-        if get_key("OPENAI_API_KEY"):
-            use_model = model if _is_openai_embed_model(model) else DEFAULT_OPENAI_MODEL
-            return EmbeddingSettings("openai", use_model, timeout, ollama, dim)
-        if get_key("GEMINI_API_KEY"):
-            return EmbeddingSettings(
-                "gemini",
-                _normalize_gemini_embed_model(model or DEFAULT_GEMINI_MODEL),
-                timeout,
-                ollama,
-                dim,
-            )
+        for provider in _auto_provider_order(ollama):
+            settings = _settings_for_provider(provider, rag)
+            if settings is not None:
+                return settings
 
     return EmbeddingSettings("ollama", model or DEFAULT_OLLAMA_MODEL, timeout, ollama, dim)
 
 
-def probe_embedder(config: Optional[dict] = None) -> bool:
-    """Fast check whether any configured embedding provider is likely available."""
-    settings = resolve_embedding_settings(config)
-    if settings.provider == "openai":
-        return bool(get_key("OPENAI_API_KEY"))
-    if settings.provider == "gemini":
-        return bool(get_key("GEMINI_API_KEY"))
-    try:
-        from engine.memory_embedding import probe_ollama_embed
+def resolve_embedding_settings(config: Optional[dict] = None) -> EmbeddingSettings:
+    """Primary embedding provider for this config (first entry in the attempt chain)."""
+    chain = embedding_attempt_chain(config)
+    if chain:
+        return chain[0]
+    return _resolve_primary_embedding_settings(config)
 
-        return probe_ollama_embed(settings.ollama_url)
-    except Exception:
+
+def _probe_cache_key(config: Optional[dict]) -> str:
+    chain = embedding_attempt_chain(config)
+    if not chain:
+        return "empty"
+    dim = chain[0].dimensions
+    return f"{dim}|" + "|".join(s.model_key for s in chain)
+
+
+def reset_embed_probe_cache() -> None:
+    """Test helper: clear cached probe_embedder result."""
+    global _embed_probe_ok, _embed_probe_until, _embed_probe_cache_key
+    _embed_probe_ok = False
+    _embed_probe_until = 0.0
+    _embed_probe_cache_key = ""
+
+
+def probe_embedder(config: Optional[dict] = None) -> bool:
+    """
+    Live check: run a tiny embed through the fallback chain.
+
+    Cached briefly so referenced-entity and settings probes do not hammer APIs.
+    A configured API key alone is not enough — 429/timeouts return False.
+    """
+    global _embed_probe_ok, _embed_probe_until, _embed_probe_cache_key
+    cache_key = _probe_cache_key(config)
+    now = time.monotonic()
+    if now < _embed_probe_until and cache_key == _embed_probe_cache_key:
+        return _embed_probe_ok
+
+    chain = embedding_attempt_chain(config)
+    if not chain:
+        _embed_probe_ok = False
+        _embed_probe_until = now + 5.0
+        _embed_probe_cache_key = cache_key
         return False
+
+    expected_dim = chain[0].dimensions
+    vec, _model_key = embed_text_with_meta(PROBE_TEXT, config)
+    ok = vec_dim_ok(vec, expected_dim)
+    _embed_probe_ok = ok
+    _embed_probe_until = now + (20.0 if ok else 5.0)
+    _embed_probe_cache_key = cache_key
+    if not ok:
+        logger.info("Embedding probe failed for chain %s", cache_key)
+    return ok
+
+
+def _embed_with_settings(text: str, settings: EmbeddingSettings) -> Optional[List[float]]:
+    if settings.provider == "openai":
+        return _embed_openai(text, settings)
+    if settings.provider == "gemini":
+        return _embed_gemini(text, settings)
+    vec = _embed_ollama(text, settings)
+    if vec is None and settings.provider == "ollama":
+        global _ollama_probe_ok, _ollama_probe_until
+        _ollama_probe_ok = False
+        _ollama_probe_until = 0.0
+    return vec
 
 
 def _embed_ollama(text: str, settings: EmbeddingSettings) -> Optional[List[float]]:
@@ -244,27 +386,29 @@ def embed_text(text: str, config: Optional[dict] = None) -> Optional[List[float]
     """
     Generate an embedding vector. Returns None on empty input or any failure.
     """
-    blob = (text or "").strip()
-    if not blob:
-        return None
-    settings = resolve_embedding_settings(config)
-    if settings.provider == "openai":
-        return _embed_openai(blob, settings)
-    if settings.provider == "gemini":
-        return _embed_gemini(blob, settings)
-    return _embed_ollama(blob, settings)
+    vec, _key = embed_text_with_meta(text, config)
+    return vec
 
 
 def embed_text_with_meta(text: str, config: Optional[dict] = None) -> Tuple[Optional[List[float]], str]:
     """Return (vector, model_key) for storage / diagnostics."""
+    blob = (text or "").strip()
     settings = resolve_embedding_settings(config)
-    if settings.provider == "openai":
-        vec = _embed_openai((text or "").strip(), settings)
-    elif settings.provider == "gemini":
-        vec = _embed_gemini((text or "").strip(), settings)
-    else:
-        vec = _embed_ollama((text or "").strip(), settings)
-    return vec, settings.model_key
+    if not blob:
+        return None, settings.model_key
+    last_key = settings.model_key
+    for attempt in embedding_attempt_chain(config):
+        last_key = attempt.model_key
+        vec = _embed_with_settings(blob, attempt)
+        if vec:
+            if attempt.model_key != settings.model_key:
+                logger.info(
+                    "Embedding fallback: %s failed; used %s",
+                    settings.model_key,
+                    attempt.model_key,
+                )
+            return vec, attempt.model_key
+    return None, last_key
 
 
 def vec_dim_ok(vec: Optional[List[float]], expected: int = SQLITE_VEC_DIM) -> bool:

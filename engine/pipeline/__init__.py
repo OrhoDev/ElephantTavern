@@ -1859,3 +1859,4 @@ class TurnPipeline:
             log = llm_debug.end_turn_log()
             if log:
                 self.tc.diagnostics["llm_raw_responses"] = log
+                self.tc.diagnostics["llm_routes"] = llm_debug.summarize_llm_routes(log)

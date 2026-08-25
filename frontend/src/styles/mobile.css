@@ -1,5 +1,4 @@
 /* Full-engine phone layout. Same SPA + same local server as desktop.
-   Serverless Mobile Mode (frontend/src/simple) is a separate emergency path.
 
    Scoped to html.et-narrow (set by utils/playNarrow.js) instead of a bare media
    query: component stylesheets (chat.css, forge.css, home.css) are imported from

@@ -1,6 +1,6 @@
 # Database and State Architecture
 
-Last verified against the working tree: 2026-08-17.
+Last verified against the working tree: 2026-08-25.
 
 This document explains where ElephantTavern stores truth, how a session is persisted,
 and where current replay and concurrency boundaries are incomplete.
@@ -27,26 +27,21 @@ application coordination.
 
 ## Authority model
 
-Current authority is distributed:
+Five kinds of data. Only the first three are simulation truth.
 
-- Filesystem JSON is authored-content authority.
-- `GAME_SESSION["context"]` is live turn authority.
-- `save_sessions.context_json` and `turn_log_json` are save-document authority.
-- Versioned attributes, relations, events, and ESE operations hold normalized
-  deterministic or memory state.
-- Checkpoints plus ESE replay reconstruct selected context fields.
-- FTS and embedding/vector structures are derived search indexes.
+| Kind | Where | Role |
+|---|---|---|
+| Authored baseline | `worlds/`, `library/` JSON | Pack content. World rules live in `world.json`. Catalogs, locations, secrets. |
+| Live turn | `GAME_SESSION["context"]` character dicts | Immediate HP, inventory, scene, cooldowns during a turn. |
+| Canonical session | `save_sessions` + integer memory session rows | Durable playthrough. Load/rewind/branch restore this. |
+| Canonical events | `events`, ESE ops, versioned attrs/relations | Ordered memory and analyst-applied facts. |
+| Derived | `events_fts`, `event_vec`, `turns_fts`, NCE index | Rebuildable search. Never authoritative. |
 
-This is workable but insufficiently explicit. A future architecture should classify
-every table and context field as one of:
+**World rules vs hard rules:** `StateManager.world_rules` is authored `world.json` prose injected as a narrator/referee baseline. SQLite `rules` (Studio Hard rules) are optional compiled triggers for the LLM referee; Ashfall ships none. Technique retrieval does not emit world-rule documents.
 
-1. Authored baseline.
-2. Canonical session state.
-3. Canonical ordered event/command.
-4. Derived projection or index.
-5. Operational metadata.
+**Do not expand:** a sixth live copy of the same fact (frontend, embeddings, summaries, retrieval snippets). Frontend is a projection and must reconcile from the API.
 
-Derived data must be rebuildable from canonical data.
+Checkpoints plus ESE replay reconstruct selected context fields. The legacy `sessions` table is a compatibility mirror, not a second save.
 
 ## Session identity
 

@@ -100,8 +100,8 @@ DEFAULT_ROUTING: dict[str, FallbackChain] = {
     "narrator": FallbackChain([
         ModelAssignment("anthropic", "claude-sonnet-4-6", max_tokens=1000, temperature=0.8),
         ModelAssignment("openai", "gpt-4o", max_tokens=1000, temperature=0.8),
-        ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=1000, temperature=0.8),
         ModelAssignment("groq", "llama-3.3-70b-versatile", max_tokens=1000, temperature=0.8),
+        ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=1000, temperature=0.8),
         ModelAssignment("ollama", "llama3.1:8b", max_tokens=1000, temperature=0.8),
     ]),
 
@@ -120,7 +120,9 @@ DEFAULT_ROUTING: dict[str, FallbackChain] = {
     ]),
 
     "embedder": FallbackChain([
-        # Runtime embeddings use engine.embedding (auto: OpenAI → Gemini → Ollama).
+        # Display/settings only; runtime embeds use engine.embedding (auto + runtime fallback).
+        ModelAssignment("openai", "text-embedding-3-small", max_tokens=0, temperature=0.0),
+        ModelAssignment("gemini", "gemini-embedding-001", max_tokens=0, temperature=0.0),
         ModelAssignment("ollama", "nomic-embed-text", max_tokens=0, temperature=0.0),
     ]),
 }
@@ -257,8 +259,10 @@ def _normalize_embedding_provider_model(provider: str, model: str) -> tuple[str,
     p = str(provider or "auto").strip().lower()
     m = str(model or "").strip()
     if _is_ollama_embed_model(m):
-        if p in ("gemini", "openai"):
-            return "ollama", m
+        if p == "gemini":
+            return "gemini", _normalize_saved_embedding_model("gemini", "") or "gemini-embedding-001"
+        if p == "openai":
+            return "openai", "text-embedding-3-small"
         return p, m
     if p == "gemini":
         return "gemini", _normalize_saved_embedding_model("gemini", m or "gemini-embedding-001")

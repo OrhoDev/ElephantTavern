@@ -1,6 +1,6 @@
 # AI Interaction Architecture
 
-Last verified against the working tree: 2026-08-17.
+Last verified against the working tree: 2026-08-25.
 
 This document maps every major LLM role, prompt/retrieval path, structured-output
 contract, and the boundary between model proposals and deterministic state.
@@ -17,8 +17,12 @@ rules engine, memory, and narrator. This is the correct architecture for a simul
 - Classifier/validator: cheaply validate or gate selected analyst work.
 - Architect/summarizer/embedder: support authoring and memory operations.
 
-Each task has an independent fallback chain in `engine/_model_config.py`. Routing
-overrides are stored in SQLite and exposed through settings.
+Each task has an independent fallback chain in `engine/model_config.py`. Routing
+overrides are stored in SQLite and exposed through settings. `engine/llm_router`
+skips unconfigured or rate-limited providers, then records the winning
+provider/model plus skipped/failed hops on `diagnostics.llm_routes` (also in
+Diagnostics → Routes). Embeddings use a separate runtime chain in
+`engine/embedding.py` (`auto`: Ollama if up → OpenAI → Gemini → Ollama last).
 
 Play is **adaptive by default** (`play_profile=adaptive`; legacy `casual`/`simulation`
 normalize to the same systems). Enabled systems still skip LLM work when the turn
@@ -127,10 +131,11 @@ Eligible calls run concurrently through `_stage_parallel_referee_intent`.
 The referee receives:
 
 - Player action.
-- Compact world/rules context.
+- Authored `world.json` prose (`StateManager.world_rules`) as baseline.
 - Scene.
 - Available player techniques.
-- Database hard rules.
+- Optional SQLite hard-rule rows (Studio → Rules). Ashfall ships none; the
+  LLM hard-rule block is empty until the user adds rules.
 
 Expected output is `VALID`, `INVALID_RULE`, or `INVALID_MECHANIC`. Hard-rule
 violations block the turn; mechanical invalidity is preserved for downstream
@@ -442,11 +447,11 @@ first lines** (garbage such as `"Looks fine"`).
 `TurnPipeline._resolve_unverified_referee` decides policy: block the turn when the world
 has active hard rules, otherwise continue and record `referee_unverified` in diagnostics.
 
-The audit should classify rules:
+The three rule layers in play today:
 
-- Deterministic rules that Python can validate without an LLM.
-- LLM-interpreted hard rules that must fail closed when relevant.
-- Advisory narrative constraints that may degrade gracefully.
+- Authored `world.json` prose: always-on narrator/referee baseline, not a retrieval hit.
+- Deterministic Python: technique gates and `code_referee` (cannot-act).
+- Optional SQLite hard rules: compiled triggers, LLM-interpreted only when they fire.
 
 Do not make every social turn expensive merely to compensate for an imprecise gate.
 Instead, run cheap deterministic relevance checks and require fail-closed behavior

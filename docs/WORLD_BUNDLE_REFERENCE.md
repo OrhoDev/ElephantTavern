@@ -1,8 +1,7 @@
 # World bundle reference (ideal on-disk shape)
 
 **Purpose:** Quick structural reference — folder layout and minimal JSON shapes.  
-**Full exemplar** (every field filled, NCE-optimized sample data): [PERFECT_WORLD_GUIDE.md](./PERFECT_WORLD_GUIDE.md).  
-**Tutorial:** [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md). **Field glossary:** [DATA_GUIDE.md](./DATA_GUIDE.md).
+**Tutorial:** [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md). **Play:** [USER_GUIDE.md](./USER_GUIDE.md).
 
 ---
 
@@ -10,14 +9,14 @@
 
 | Source | Status |
 |--------|--------|
-| `worlds/ashfall_crossing/` | **Full reference pack** — every layer filled; see [PERFECT_WORLD_GUIDE.md](./PERFECT_WORLD_GUIDE.md). Re-seed: `python scripts/seed_ashfall_crossing.py` |
-| `worlds/jjk/` | Referenced in older docs; **mostly removed** (only `nce_index.json` may remain). Do not copy prose from git history blindly. |
-| `worlds/scott_pilgrims_precious_little_elephanttavern/` | **Thin scaffold** — good `config.json` / NCE shell, placeholder lore. |
-| `worlds/standalone/` | Minimal config + many `_link` character stubs — good for **link pattern**, not lore. |
-| `library/characters/*.json` | Real character cards (e.g. `maki.json`, `kim_pine.json`) — good for **NPC shape**. |
-| `library/techniques.json` | Full technique catalog — good for **technique entry shape**. |
+| `worlds/ashfall_crossing/` | **Full reference pack**. Re-seed: `python scripts/seed_ashfall_crossing.py` |
+| `worlds/jjk/` | Referenced in older docs; **mostly removed**. |
+| `worlds/scott_pilgrims_precious_little_elephanttavern/` | Thin scaffold. |
+| `worlds/standalone/` | Minimal config + `_link` character stubs. |
+| `library/characters/*.json` | Real character cards. |
+| `library/techniques.json` | Technique catalog shape. |
 
-**This document** is the structural quick reference. For a **fully populated exemplar world** (all layers, NCE tuning), see [PERFECT_WORLD_GUIDE.md](./PERFECT_WORLD_GUIDE.md).
+**This document** is the structural quick reference. Copy shapes from Ashfall on disk, not from retired guides.
 
 ---
 
@@ -149,7 +148,7 @@ One **topic per key**. Values are **plain strings** (prose, bullets, numbered li
 | `setting` | **Always-on** premise (only `setting` and `description` are NCE constants) |
 | `intro_message` | Session opening line only — **not** indexed for lore retrieval |
 | `factions`, `physics`, `locations`, … | Topical sections; activate when their **section id phrase** appears in recent chat, or via graph/salience from other hits |
-| Per-faction keys (`faction_guild`, …) | Valid but **not** DATA_GUIDE default; prefer one `factions` list unless entries are very long |
+| Per-faction keys (`faction_guild`, …) | Valid; prefer one `factions` list unless entries are very long |
 
 Put **names players will type** (places, factions, proper nouns) inside section **text**, not only in the JSON key.
 
@@ -292,6 +291,5 @@ Ids in `config.techniques`, `character.base_techniques`, and library must **matc
 | Doc | Use for |
 |-----|---------|
 | [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md) | Studio walkthrough, build order |
-| [DATA_GUIDE.md](./DATA_GUIDE.md) | Full field reference, personas, anti-patterns |
-| [AUTHORING_GUIDE.md](./AUTHORING_GUIDE.md) | Quality and token discipline |
-| [SYSTEM_ARCHITECTURE.md](./SYSTEM_ARCHITECTURE.md) | NCE lanes, turn pipeline |
+| [USER_GUIDE.md](./USER_GUIDE.md) | Play, deploy, slash commands |
+| [AGENT_ARCHITECTURE.md](./architecture/AGENT_ARCHITECTURE.md) | Engine, NCE lanes, turn pipeline |

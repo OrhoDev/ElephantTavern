@@ -98,6 +98,22 @@ export function buildPlayTurnStatusLines(diagnostics) {
         lines.push(`${n} technique${n === 1 ? '' : 's'} refused`);
     }
 
+    const routes = Array.isArray(diagnostics?.llm_routes) ? diagnostics.llm_routes : [];
+    const fallbacks = routes.filter((r) => r && r.fallback_used && r.provider);
+    if (fallbacks.length) {
+        const bits = fallbacks.map((r) => {
+            const stage = String(r.stage || 'llm');
+            const who = r.model ? `${r.provider}/${r.model}` : String(r.provider);
+            return `${stage} → ${who}`;
+        });
+        lines.push(`Fell back: ${bits.join('; ')}`);
+    } else {
+        const narrator = routes.find((r) => r && r.stage === 'narrator' && r.provider);
+        if (narrator) {
+            lines.push(narrator.model ? `${narrator.provider}/${narrator.model}` : String(narrator.provider));
+        }
+    }
+
     return lines;
 }
 

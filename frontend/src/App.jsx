@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { BrowserRouter, useLocation, useNavigate } from 'react-router-dom';
 import { BootstrapProvider, useBootstrap } from './context/BootstrapProvider';
 import { usePlay } from './context/PlayProvider';
@@ -34,7 +34,6 @@ import {
 } from './onboarding/tourSteps';
 import { ChatGateView, SettingsView } from './views/NavViews';
 import Studio from './studio/Studio';
-import GhostButton from './components/ui/GhostButton';
 import PrimaryButton from './components/ui/PrimaryButton';
 import { Icons } from './components/ui/Icons';
 import { findCharacterByName } from './components/CharacterHoverTip';
@@ -50,7 +49,6 @@ import { useVisualViewportInsets } from './hooks/useVisualViewportInsets';
 import { buildQuickDeployOverrides, persistQuickDeployPrefs } from './utils/quickDeployWorld';
 import { PROFILE_ADAPTIVE, savePlayProfile } from './utils/playProfile';
 
-const SimpleModeApp = lazy(() => import('./simple/SimpleModeApp'));
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
 const LS_ET_WORLD_SELECTED = 'ET_WORLD_SELECTED';
 
@@ -143,22 +141,6 @@ function AppContent() {
         slash,
     } = usePlay();
 
-    const [isSimpleMode, setIsSimpleMode] = useState(() => {
-        return localStorage.getItem('ET_IS_SIMPLE_MODE') === 'true';
-    });
-
-    const enterSimpleMode = () => {
-        setIsSimpleMode(true);
-        localStorage.setItem('ET_IS_SIMPLE_MODE', 'true');
-    };
-
-    const exitSimpleMode = () => {
-        setIsSimpleMode(false);
-        localStorage.setItem('ET_IS_SIMPLE_MODE', 'false');
-    };
-
-    const packagedSameOrigin = Boolean(import.meta.env.PROD) && !API_BASE;
-    const showEmergencyMode = !packagedSameOrigin;
     const {
         health,
         serverUnreachable,
@@ -169,11 +151,6 @@ function AppContent() {
     } = useBootstrap();
     const navigate = useNavigate();
     const location = useLocation();
-
-    useEffect(() => {
-        if (!isSimpleMode || !bootstrapDone || serverUnreachable) return;
-        exitSimpleMode();
-    }, [isSimpleMode, bootstrapDone, serverUnreachable]);
 
     useEffect(() => {
         if (!userChar || userCharLabel) return;
@@ -1026,20 +1003,6 @@ function AppContent() {
     const shellAmbient =
         navActiveView === 'STUDIO' ? 'studio' : navActiveView === 'SETTINGS' ? 'settings' : 'home';
 
-    if (isSimpleMode) {
-        return (
-            <Suspense
-                fallback={
-                    <div className="app-shell app-shell--setup" data-ambient="home">
-                        <div className="et-bootstrap-loading">Loading browser-only mode…</div>
-                    </div>
-                }
-            >
-                <SimpleModeApp onExitSimpleMode={exitSimpleMode} />
-            </Suspense>
-        );
-    }
-
     if (!isSetup) {
         if (!bootstrapDone && !serverUnreachable) {
                                 return (
@@ -1065,11 +1028,6 @@ function AppContent() {
                         <PrimaryButton type="button" className="setup-btn" onClick={() => loadHealth()}>
                             Retry
                         </PrimaryButton>
-                        {showEmergencyMode ? (
-                        <GhostButton type="button" className="setup-btn" style={{marginTop: '1rem', backgroundColor: '#334155', color: '#cbd5e1'}} onClick={enterSimpleMode}>
-                            Emergency: browser-only (keys on this device)
-                        </GhostButton>
-                        ) : null}
                     </div>
                                         </div>
             );

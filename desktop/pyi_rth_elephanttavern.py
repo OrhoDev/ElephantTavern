@@ -1,4 +1,4 @@
-"""PyInstaller runtime hook: sys.path + AV module aliases before app imports."""
+"""PyInstaller runtime hook: sys.path before app imports."""
 
 from __future__ import annotations
 
@@ -16,12 +16,6 @@ def _install() -> None:
         from engine.paths import ensure_data_layout
 
         ensure_data_layout()
-    except Exception:
-        pass
-    try:
-        import engine._module_shims
-
-        engine._module_shims.install()
     except Exception:
         pass
 

@@ -900,13 +900,22 @@ function EmbeddingSection({ apiBase, providerKeyStatus, hideTitle = false }) {
             {health ? (
                 <div className="et-ms-embedding-health" role="status">
                     <span className={`et-ms-health-pill ${health.probe_ok ? 'ok' : 'warn'}`}>
-                        {health.probe_ok ? 'Reachable' : 'Unavailable'}
+                        {!health.available
+                            ? 'None'
+                            : health.deep
+                              ? (health.probe_ok ? 'Reachable' : 'Unreachable')
+                              : 'Configured'}
                     </span>
                     <code className="et-ms-code">
                         {health.model_key || `${health.provider}:${health.model}`}
                         {health.dimensions ? ` · ${health.dimensions}d` : ''}
                     </code>
-                    {health.message && !health.probe_ok ? (
+                    {Array.isArray(health.chain) && health.chain.length > 1 ? (
+                        <span className="et-ms-keys-hint">
+                            Fallback: {health.chain.join(' → ')}
+                        </span>
+                    ) : null}
+                    {health.message && (health.deep || !health.available) ? (
                         <span className="et-ms-keys-hint">{health.message}</span>
                     ) : null}
                 </div>
