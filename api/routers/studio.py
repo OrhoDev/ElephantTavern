@@ -639,16 +639,17 @@ async def studio_post_portrait(
 
 
 @router.get("/portrait")
-def studio_get_portrait(char_id: str, world_id: str = None):
-    from engine.studio.media_manager import find_portrait_path
+def studio_get_portrait(char_id: str, world_id: str = None, size: str = None):
+    from engine.studio.media_manager import find_portrait_path, resolve_image_for_response
 
     cid = validate_char_id(char_id)
     w = (world_id or "").strip().lower()
     p = find_portrait_path(w, cid)
     if not p:
         raise HTTPException(status_code=404, detail="Portrait not found")
-        
-    ext = p.suffix.lower()
+
+    out = resolve_image_for_response(p, size=size)
+    ext = out.suffix.lower()
     media = {
         ".png": "image/png",
         ".jpg": "image/jpeg",
@@ -657,7 +658,7 @@ def studio_get_portrait(char_id: str, world_id: str = None):
         ".gif": "image/gif",
     }.get(ext, "application/octet-stream")
     return FileResponse(
-        str(p),
+        str(out),
         media_type=media,
         headers={
             "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
@@ -704,8 +705,8 @@ async def studio_post_world_cover(
 
 
 @router.get("/world/cover")
-def studio_get_world_cover(world_id: str):
-    from engine.studio.media_manager import find_world_cover_path
+def studio_get_world_cover(world_id: str, size: str = None):
+    from engine.studio.media_manager import find_world_cover_path, resolve_image_for_response
     from engine.studio.world_authoring import world_exists
 
     w = validate_world_slug(world_id)
@@ -714,14 +715,15 @@ def studio_get_world_cover(world_id: str):
     p = find_world_cover_path(w)
     if not p or not p.is_file():
         return Response(status_code=204)
-    ext = p.suffix.lower()
+    out = resolve_image_for_response(p, size=size)
+    ext = out.suffix.lower()
     media = {
         ".png": "image/png",
         ".jpg": "image/jpeg",
         ".jpeg": "image/jpeg",
         ".webp": "image/webp",
     }.get(ext, "image/png")
-    return FileResponse(p, media_type=media)
+    return FileResponse(out, media_type=media)
 
 
 @router.post("/world/config")

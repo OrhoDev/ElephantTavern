@@ -17,6 +17,25 @@ _DURATION_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(ms|s|m|h)", re.IGNORECASE)
 _DURATION_UNITS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
 
 
+def _is_gpt_oss_model(model_id: str) -> bool:
+    m = str(model_id or "").strip().lower()
+    return m.startswith("openai/gpt-oss") or "/gpt-oss-" in m
+
+
+def _apply_gpt_oss_options(payload: dict, model_id: str, **kwargs) -> None:
+    """Keep answer tokens in ``content`` — gpt-oss otherwise burns the budget on reasoning."""
+    if not _is_gpt_oss_model(model_id):
+        return
+    # Mutually exclusive with reasoning_format; keep content deltas non-empty for streaming.
+    payload["include_reasoning"] = False
+    effort = kwargs.get("reasoning_effort")
+    if effort is None:
+        effort = payload.get("reasoning_effort")
+    if effort is None:
+        effort = "low"
+    payload["reasoning_effort"] = str(effort).strip().lower() or "low"
+
+
 def _parse_duration(text):
     """Parse Groq reset windows such as '1ms', '370ms', '6s', '1m30s'."""
     if not text:
@@ -164,13 +183,14 @@ def ask(
     if not key:
         return "API Error: No GROQ_API_KEY configured.", 0, 0, ""
 
-    model_id = (model or "").strip() or "llama-3.3-70b-versatile"
+    model_id = (model or "").strip() or "openai/gpt-oss-120b"
     payload = {
         "model": model_id,
         "messages": messages,
         "temperature": temp,
         "max_tokens": mt,
     }
+    _apply_gpt_oss_options(payload, model_id, **kwargs)
     if top_p is not None:
         try:
             payload["top_p"] = float(top_p)
@@ -230,8 +250,6 @@ def ask(
         if "choices" not in response_json:
             return "API Error: Malformed response from Groq", 0, 0, ""
 
-        print(f"[GROQ] [SUCCESS] Success. Remaining Tokens: {response.headers.get('x-ratelimit-remaining-tokens', 'N/A')}")
-        
         content = response_json["choices"][0]["message"]["content"]
         usage = response_json.get("usage", {})
         
@@ -275,7 +293,7 @@ async def ask_stream(
         yield "API Error: No GROQ_API_KEY configured."
         return
 
-    model_id = (model or "").strip() or "llama-3.3-70b-versatile"
+    model_id = (model or "").strip() or "openai/gpt-oss-120b"
     payload = {
         "model": model_id,
         "messages": messages,
@@ -284,6 +302,7 @@ async def ask_stream(
         "stream": True,
         "stream_options": {"include_usage": True},
     }
+    _apply_gpt_oss_options(payload, model_id, **kwargs)
     if top_p is not None:
         try: payload["top_p"] = float(top_p)
         except (TypeError, ValueError): pass
@@ -299,9 +318,13 @@ async def ask_stream(
 
     from engine.structured_output import apply_groq_schema, pop_json_schema_kwargs
 
+    sync_kwargs = dict(kwargs)
     schema, schema_name, strict = pop_json_schema_kwargs(kwargs)
     if schema:
         apply_groq_schema(payload, schema, schema_name, strict=strict, model_id=model_id)
+        sync_kwargs["json_schema"] = schema
+        sync_kwargs["json_schema_name"] = schema_name
+        sync_kwargs["json_schema_strict"] = strict
 
     url = "https://api.groq.com/openai/v1/chat/completions"
     headers = {
@@ -352,6 +375,7 @@ async def ask_stream(
         from engine.llm_router import set_last_stream_usage
 
         last_p, last_c = 0, 0
+        yielded = False
         for line in response.iter_lines():
             if line:
                 decoded = line.decode('utf-8')
@@ -371,12 +395,42 @@ async def ask_stream(
                         delta = choices[0].get("delta") or {}
                         chunk = delta.get("content") or ""
                         if chunk:
+                            yielded = True
                             yield chunk
                     except json.JSONDecodeError:
                         pass
             await asyncio.sleep(0) # yield control to event loop
         if last_p or last_c:
             set_last_stream_usage(last_p, last_c)
+        if not yielded:
+            # gpt-oss / structured streams sometimes return 200 with empty content
+            # deltas. Prefer a same-provider sync completion over falling through
+            # to a slower secondary provider.
+            try:
+                response.close()
+            except Exception:
+                pass
+            print(f"[GROQ] [WARN] Empty stream for {model_id}; retrying sync ask()")
+            content, p_tok, c_tok, _status = ask(
+                prompt,
+                system=system,
+                few_shot=few_shot,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                top_p=top_p,
+                model=model_id,
+                api_key=api_key,
+                seed=seed,
+                frequency_penalty=frequency_penalty,
+                presence_penalty=presence_penalty,
+                **sync_kwargs,
+            )
+            if content and not str(content).startswith("API Error:") and not str(content).startswith("ERROR:"):
+                if p_tok or c_tok:
+                    set_last_stream_usage(int(p_tok or 0), int(c_tok or 0))
+                yield content
+                return
+            yield content or "API Error: empty stream response"
     except Exception as e:
         yield f"\n[Stream Error: {e}]"
 

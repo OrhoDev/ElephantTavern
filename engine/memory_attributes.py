@@ -599,13 +599,35 @@ def bootstrap_world_to_db(world_name: str, world_data: Dict[str, Any], character
                 })
 
         inv = cdata.get('state', {}).get('inventory', [])
+        if not inv:
+            inv = cdata.get('inventory') or []
         if inv:
             all_char_attrs.append({
                 'entity_id': char_id, 'key': 'inventory.json',
                 'value': json.dumps(inv), 'value_type': 'text', 'source': 'architect'
             })
+
+        techs = cdata.get('base_techniques') or []
+        if techs:
+            all_char_attrs.append({
+                'entity_id': char_id, 'key': 'techniques.base',
+                'value': json.dumps(techs), 'value_type': 'text', 'source': 'architect'
+            })
+        unlocked = (cdata.get('state') or {}).get('unlocked_techniques') or []
+        if unlocked:
+            all_char_attrs.append({
+                'entity_id': char_id, 'key': 'techniques.unlocked',
+                'value': json.dumps(unlocked), 'value_type': 'text', 'source': 'architect'
+            })
     if all_char_attrs:
         bulk_set_attributes(all_char_attrs)
+
+    from engine.agenda_manager import seed_agendas_from_characters
+
+    try:
+        seed_agendas_from_characters(world_name, characters)
+    except Exception as exc:
+        print(f"[state] agenda seed failed during bootstrap for '{world_name}': {exc}")
 
 def push_state_to_db(
     character: Dict[str, Any],

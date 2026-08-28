@@ -65,6 +65,23 @@ def _is_thinking_capable_model(model_id: str) -> bool:
     return any(tok in m for tok in ("2.5", "2-5", "gemini-3", "gemini3"))
 
 
+def _rejects_legacy_thinking_budget(model_id: str) -> bool:
+    """Gemini 3.6 / 3.5 Flash-Lite reject thinking_budget=0 with HTTP 400."""
+    m = str(model_id or "").strip().lower()
+    if not m:
+        return False
+    if "gemini-3.6" in m or "gemini-3-6" in m:
+        return True
+    if "gemini-3.5-flash-lite" in m or "gemini-3-5-flash-lite" in m:
+        return True
+    return False
+
+
+def _rejects_sampling_params(model_id: str) -> bool:
+    """Some Gemini 3.x IDs return INVALID_ARGUMENT when temperature/top_p are set."""
+    return _rejects_legacy_thinking_budget(model_id)
+
+
 def _build_config(
     system: str,
     temperature: float,
@@ -79,20 +96,21 @@ def _build_config(
 
     mt = max(int(max_tokens), 256)
     config_kw: dict = {
-        "temperature": float(temperature),
         "max_output_tokens": mt,
         "safety_settings": _safety_settings(),
     }
-    if _is_thinking_capable_model(model_id):
+    if not _rejects_sampling_params(model_id):
+        config_kw["temperature"] = float(temperature)
+        if top_p is not None:
+            try:
+                config_kw["top_p"] = float(top_p)
+            except (TypeError, ValueError):
+                pass
+    if _is_thinking_capable_model(model_id) and not _rejects_legacy_thinking_budget(model_id):
         # Thinking models can burn the entire output budget internally, yielding ~30 visible tokens.
         config_kw["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
     if system:
         config_kw["system_instruction"] = system
-    if top_p is not None:
-        try:
-            config_kw["top_p"] = float(top_p)
-        except (TypeError, ValueError):
-            pass
     schema, _schema_name, _strict = pop_json_schema_kwargs(kwargs)
     if schema:
         config_kw["response_mime_type"] = "application/json"

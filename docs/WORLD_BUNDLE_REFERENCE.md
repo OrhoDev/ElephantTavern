@@ -1,7 +1,7 @@
 # World bundle reference (ideal on-disk shape)
 
 **Purpose:** Quick structural reference — folder layout and minimal JSON shapes.  
-**Tutorial:** [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md). **Play:** [USER_GUIDE.md](./USER_GUIDE.md).
+**Tutorial:** [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md). **Quality / wiki conversion:** [AUTHORING_GUIDE.md](./AUTHORING_GUIDE.md). **Play:** [USER_GUIDE.md](./USER_GUIDE.md).
 
 ---
 
@@ -237,7 +237,7 @@ Mind stays in `library/characters/jack_doyle.json`; mechanics live in `_patch` o
   "ember-lance": {
     "id": "ember-lance",
     "name": "Ember Lance",
-    "description": "ROOT. Short-range ash-rite strike. MECHANISM: Channels ember-salt along a blade. OUTPUT: Piercing heat in a 2m line. LIMITATION: 15 Stamina; requires ember-salt.",
+    "description": "Short-range ash-rite strike. Channels ember-salt along a blade. Piercing heat in a 2m line. Requires ember-salt.",
     "cost": "15 Stamina",
     "requirements": "Ember-salt on person",
     "tags": ["offensive", "ash-rite"],
@@ -290,6 +290,7 @@ Ids in `config.techniques`, `character.base_techniques`, and library must **matc
 
 | Doc | Use for |
 |-----|---------|
+| [AUTHORING_GUIDE.md](./AUTHORING_GUIDE.md) | Quality rules; wiki→content conversion contract |
 | [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md) | Studio walkthrough, build order |
 | [USER_GUIDE.md](./USER_GUIDE.md) | Play, deploy, slash commands |
 | [AGENT_ARCHITECTURE.md](./architecture/AGENT_ARCHITECTURE.md) | Engine, NCE lanes, turn pipeline |

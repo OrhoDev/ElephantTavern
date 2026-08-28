@@ -1,20 +1,30 @@
+import uuid
+
 import pytest
-import sqlite3
-from pathlib import Path
+
 import engine.memory_store as ms
+import engine.session_store as ss
+from engine.sqlite_connect import connect_sqlite
+
 
 @pytest.fixture(autouse=True)
-def fresh_db(monkeypatch, tmp_path):
+def fresh_db(monkeypatch):
     """
-    Forces engine.memory_store to use a temporary database file for each test.
-    Ensures tests are isolated and don't touch the real saves directory.
-    Using a tmp_path instead of :memory: ensures all _connect() calls in the 
-    same test talk to the same database.
-    """
-    db_file = tmp_path / "test_elephantavern.db"
+    Isolate every test on one named in-memory SQLite database.
 
-    monkeypatch.setattr(ms, 'DB_PATH', db_file)
+    Play uses a single on-disk file (`saves/engine.db`). Tests share
+    `file:name?mode=memory&cache=shared` across `_connect()` calls, with a pin
+    connection held open so the named memory DB is not dropped mid-test.
+    """
+    uri = f"file:et_test_{uuid.uuid4().hex}?mode=memory&cache=shared"
+    monkeypatch.setattr(ms, "DB_PATH", uri)
+    monkeypatch.setattr(ss, "DB_PATH", uri)
     ms._schema_ready = False
-    ms.ensure_schema()
-
-    yield
+    ss._schema_ready = False
+    pin = connect_sqlite(uri)
+    try:
+        ms.ensure_schema()
+        ss._ensure_schema(pin)
+        yield
+    finally:
+        pin.close()

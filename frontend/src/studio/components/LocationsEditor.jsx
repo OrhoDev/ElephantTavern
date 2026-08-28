@@ -30,7 +30,7 @@ export default function LocationsEditor({ locations, onChange }) {
     return (
         <StudioPanelGroup
             title="Locations"
-            hint="Named places. Parent is the site a room sits in."
+            hint="Places and parent sites."
             defaultOpen={false}
             trail={locations?.length ? String(locations.length) : null}
         >
@@ -59,7 +59,7 @@ export default function LocationsEditor({ locations, onChange }) {
                                             value={row.parent || ''}
                                             onChange={(e) => update(i, 'parent', e.target.value)}
                                         >
-                                            <option value="">— none —</option>
+                                            <option value="">None</option>
                                             {parentNames
                                                 .filter((n) => n !== row.name)
                                                 .map((n) => (

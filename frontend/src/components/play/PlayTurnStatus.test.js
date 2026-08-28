@@ -1,54 +1,39 @@
 import { describe, expect, it } from 'vitest';
-import { buildPlayTurnRailChips, railChipLabel } from './PlayTurnStatus';
+import { buildPlayTurnStatusLines, playRailHintsFromDiagnostics } from './PlayTurnStatus';
 
-describe('railChipLabel', () => {
-    it('maps occupancy arrival, same site, combat, and off', () => {
-        expect(railChipLabel({ id: 'occupancy', reason: 'arrived', detail: 'Kim Pine' })).toBe(
-            'Arrived: Kim Pine',
-        );
-        expect(railChipLabel({ id: 'occupancy', reason: 'same_site' })).toBe('Same site');
-        expect(railChipLabel({ id: 'occupancy', reason: 'combat' })).toBe('Combat');
-        expect(railChipLabel({ id: 'occupancy', reason: 'off' })).toBe('Off');
+describe('playRailHintsFromDiagnostics', () => {
+    it('highlights diagnostics when turn diagnostics exist', () => {
+        expect(playRailHintsFromDiagnostics({ turn_rail: [], llm_routes: [] })).toEqual({
+            diagnostics: true,
+            cast: false,
+        });
     });
 
-    it('maps referee social skip vs ran vs blocked', () => {
-        expect(railChipLabel({ id: 'referee', reason: 'social', ran: false })).toBe('Skipped · social');
-        expect(railChipLabel({ id: 'referee', reason: 'ran', ran: true })).toBe('Ran');
-        expect(railChipLabel({ id: 'referee', reason: 'blocked', ran: false })).toBe('Blocked');
-    });
-
-    it('maps analyst identities', () => {
-        expect(railChipLabel({ id: 'analyst', reason: 'deferred' })).toBe('Queued');
-        expect(railChipLabel({ id: 'analyst', reason: 'world', ran: true })).toBe('World graph');
-        expect(railChipLabel({ id: 'analyst', reason: 'sandbox', ran: true })).toBe('Sandbox');
-        expect(railChipLabel({ id: 'analyst', reason: 'skipped' })).toBe('Skipped');
+    it('highlights cast when occupancy reports an arrival', () => {
+        expect(playRailHintsFromDiagnostics({
+            turn_rail: [{ id: 'occupancy', ran: true, reason: 'arrived', detail: 'Kim Pine' }],
+        })).toEqual({
+            diagnostics: true,
+            cast: true,
+        });
     });
 });
 
-describe('buildPlayTurnRailChips', () => {
-    it('preserves occupancy → referee → intent → narration → analyst order', () => {
-        const chips = buildPlayTurnRailChips({
-            turn_rail: [
-                { id: 'occupancy', ran: false, reason: 'same_site' },
-                { id: 'referee', ran: false, reason: 'social' },
-                { id: 'intent', ran: false, reason: 'skipped' },
-                { id: 'narration', ran: true, reason: 'ran' },
-                { id: 'analyst', ran: false, reason: 'deferred' },
+describe('buildPlayTurnStatusLines', () => {
+    it('includes narrator model when no fallback occurred', () => {
+        const lines = buildPlayTurnStatusLines({
+            llm_routes: [{ stage: 'narrator', provider: 'groq', model: 'llama-3.3-70b-versatile' }],
+        });
+        expect(lines).toEqual(['groq/llama-3.3-70b-versatile']);
+    });
+
+    it('prefers fallback summary over narrator model', () => {
+        const lines = buildPlayTurnStatusLines({
+            llm_routes: [
+                { stage: 'narrator', provider: 'openai', model: 'gpt-4o', fallback_used: true },
+                { stage: 'narrator', provider: 'groq', model: 'llama-3.3-70b-versatile', fallback_used: false },
             ],
         });
-        expect(chips.map((c) => c.id)).toEqual([
-            'occupancy',
-            'referee',
-            'intent',
-            'narration',
-            'analyst',
-        ]);
-        expect(chips.map((c) => c.label)).toEqual([
-            'Same site',
-            'Skipped · social',
-            'Skipped',
-            'Ran',
-            'Queued',
-        ]);
+        expect(lines[0]).toMatch(/^Fell back:/);
     });
 });

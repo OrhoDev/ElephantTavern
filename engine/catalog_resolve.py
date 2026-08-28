@@ -17,6 +17,7 @@ ROOT_DIR = data_root()
 LIBRARY_DIR = ROOT_DIR / "library"
 TECHNIQUES_FILE = LIBRARY_DIR / "techniques.json"
 ITEMS_FILE = LIBRARY_DIR / "items.json"
+STATUS_FILE = LIBRARY_DIR / "status.json"
 
 from engine.authoring import WORLDS_DIR
 
@@ -135,6 +136,26 @@ def resolve_items_catalog(world_id: str) -> Dict[str, Dict[str, Any]]:
 
     out: Dict[str, Dict[str, Any]] = {}
     for key, val in world_file.items():
+        if isinstance(val, dict):
+            entry = dict(val)
+            entry.setdefault("id", key)
+            entry.setdefault("name", entry.get("name") or key)
+            out[key] = entry
+        else:
+            out[key] = {"id": key, "name": key, "description": str(val)}
+    return out
+
+
+def resolve_status_catalog(world_id: str) -> Dict[str, Dict[str, Any]]:
+    """Return status id -> entry dict.
+
+    Statuses are a global library; worlds do not currently keep an allow-list.
+    ``world_id`` is accepted so callers match the techniques/items resolve shape.
+    """
+    _ = world_id
+    library = _read_json(STATUS_FILE)
+    out: Dict[str, Dict[str, Any]] = {}
+    for key, val in library.items():
         if isinstance(val, dict):
             entry = dict(val)
             entry.setdefault("id", key)

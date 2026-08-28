@@ -186,6 +186,26 @@ def sanitize_turn_log_for_persistence(turn_log: list[Dict[str, Any]]) -> list[Di
 _sanitize_turn_log_for_persistence = sanitize_turn_log_for_persistence
 
 
+def prune_live_turn_log_runtime(turn_log: Any, *, keep_last: Optional[int] = None) -> None:
+    """Drop in-RAM rewind snapshots from older live turn_log entries.
+
+    Durable saves already omit ``_runtime``. Live RAM still needs recent
+    snapshots for regen and rewind; older entries degrade to history-only.
+    """
+    if not isinstance(turn_log, list):
+        return
+    from engine.memory_replay import DENSE_RETENTION_TURNS
+
+    keep = DENSE_RETENTION_TURNS if keep_last is None else int(keep_last)
+    if keep < 1:
+        keep = 1
+    cutoff = max(0, len(turn_log) - keep)
+    for i in range(cutoff):
+        entry = turn_log[i]
+        if isinstance(entry, dict):
+            entry.pop("_runtime", None)
+
+
 def _context_has_valid_state_manager(ctx: Dict[str, Any]) -> bool:
     if not isinstance(ctx, dict):
         return False
@@ -298,11 +318,13 @@ def autosave_game_session_turn_log() -> Optional[str]:
     except KeyError:
         return None
     try:
+        log = GAME_SESSION.get("turn_log") or []
+        prune_live_turn_log_runtime(log)
         sid = save_session(
             ctx,
             session_id=GAME_SESSION.get("session_id"),
             label=GAME_SESSION.get("session_label"),
-            turn_log=sanitize_turn_log_for_persistence(GAME_SESSION.get("turn_log", [])),
+            turn_log=sanitize_turn_log_for_persistence(log),
         )
         if not GAME_SESSION.get("session_id"):
             GAME_SESSION["session_id"] = sid

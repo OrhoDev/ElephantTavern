@@ -3,7 +3,13 @@ import GhostButton from '../ui/GhostButton';
 import { EtRow, EtRowItem, EtRowList } from '../ui/EtRow';
 import { Icons } from '../ui/Icons';
 
-export default function LibraryRulesSection({ apiBase, title = 'Rules', scope, scopeKey }) {
+export default function LibraryRulesSection({
+    apiBase,
+    title = 'Rules',
+    scope,
+    scopeKey,
+    worldId = '',
+}) {
     const base = useMemo(() => String(apiBase || '').replace(/\/$/, ''), [apiBase]);
     const [scopeId, setScopeId] = useState(null);
     const [rules, setRules] = useState([]);
@@ -20,8 +26,8 @@ export default function LibraryRulesSection({ apiBase, title = 'Rules', scope, s
         }
         const qs =
             scope === 'world'
-                ? `scope=world&slug=${encodeURIComponent(k)}`
-                : `scope=character&name=${encodeURIComponent(k)}`;
+                ? `scope=world&slug=${encodeURIComponent(k)}&world_id=${encodeURIComponent(String(worldId || k).trim())}`
+                : `scope=character&name=${encodeURIComponent(k)}&world_id=${encodeURIComponent(String(worldId || 'standalone').trim())}`;
         const lr = await fetch(`${base}/api/rules/lookup?${qs}`);
         const jd = await lr.json().catch(() => ({}));
         if (jd.error) {
@@ -38,7 +44,7 @@ export default function LibraryRulesSection({ apiBase, title = 'Rules', scope, s
         const rr = await fetch(`${base}/api/rules/${scope}/${sid}`);
         const d2 = await rr.json().catch(() => ({}));
         setRules(Array.isArray(d2.rules) ? d2.rules : []);
-    }, [base, scope, scopeKey]);
+    }, [base, scope, scopeKey, worldId]);
 
     useEffect(() => {
         let cancel = false;
@@ -106,7 +112,7 @@ export default function LibraryRulesSection({ apiBase, title = 'Rules', scope, s
             {head ? <div className="et-library-rules__head">{head}</div> : null}
             {scopeId == null ? (
                 <p className="wing-muted et-library-rules__hint">
-                    Save first.
+                    Could not open rules. Check the name.
                 </p>
             ) : (
                 <>

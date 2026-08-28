@@ -13,8 +13,8 @@ export default function TurnTracker({
     const pct = Math.min(100, (turnInChapter / span) * 100);
     const chapterName = getChapterName(chapterNames, chapterNum);
     const title = chapterName
-        ? `Chapter ${chapterNum}: ${chapterName} — ${turnsLeft} turn${turnsLeft === 1 ? '' : 's'} until next`
-        : `Chapter ${chapterNum} — ${turnsLeft} turn${turnsLeft === 1 ? '' : 's'} until next`;
+        ? `Chapter ${chapterNum}: ${chapterName}, ${turnsLeft} turn${turnsLeft === 1 ? '' : 's'} left`
+        : `Chapter ${chapterNum}, ${turnsLeft} turn${turnsLeft === 1 ? '' : 's'} left`;
 
     if (compact) {
         return (
@@ -44,7 +44,7 @@ export default function TurnTracker({
                 <span className="tt-label">Chapter</span>
                 <span className="tt-value">
                     {chapterNum}
-                    {chapterName ? <span className="tt-chapter-name"> — {chapterName}</span> : null}
+                    {chapterName ? <span className="tt-chapter-name">, {chapterName}</span> : null}
                 </span>
             </div>
             <div className="tt-row tt-row--sub">

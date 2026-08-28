@@ -575,10 +575,18 @@ def _world_label_for_session(state: Any, world_slug: str) -> str:
     if not slug or slug == "standalone":
         return "Standalone"
     cfg = getattr(state, "config", None) or {}
-    if isinstance(cfg, dict):
-        long_name = str(cfg.get("world_name") or "").strip()
-    else:
-        long_name = ""
+    if not isinstance(cfg, dict):
+        cfg = {}
+    if not cfg:
+        try:
+            from engine.studio.world_authoring import load_config
+
+            loaded = load_config(slug)
+            if isinstance(loaded, dict):
+                cfg = loaded
+        except Exception:
+            cfg = {}
+    long_name = str(cfg.get("world_name") or "").strip()
     if slug == "jjk":
         return "JJK"
     if long_name:
@@ -679,8 +687,5 @@ def _default_session_label_for_init(
     if custom:
         return custom
     world_slug = str(req.world or "").strip().lower() or "standalone"
-    try:
-        wl = _world_label_for_session(StateManager(world_slug), world_slug)
-    except Exception:
-        wl = _world_label_for_session(None, world_slug)
+    wl = _world_label_for_session(None, world_slug)
     return _compose_session_label(wl, scene)

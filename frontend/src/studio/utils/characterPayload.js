@@ -1,4 +1,15 @@
 import { sanitizeStartingScenariosForSave } from './startingScenarios';
+import {
+    agendasFromJson,
+    deriveGoalsFromAgendas,
+    serializeAgendas,
+} from './agendaPayload';
+
+export {
+    agendasFromJson,
+    deriveGoalsFromAgendas,
+    serializeAgendas,
+} from './agendaPayload';
 
 /** Relationship map ↔ editor triples. */
 export function relationshipTriplesFromJson(parsed) {
@@ -72,7 +83,14 @@ export function mergeParsedIntoCharForm(parsed, prev = {}) {
             ? p.world_fields
             : (prev.world_fields || {}),
         base_techniques: list('base_techniques'),
-        goals: list('goals'),
+        agendas: agendasFromJson(p).length
+            ? agendasFromJson(p)
+            : (Array.isArray(prev.agendas) && prev.agendas.length ? prev.agendas : agendasFromJson({ goals: prev.goals })),
+        goals: deriveGoalsFromAgendas(
+            agendasFromJson(p).length
+                ? agendasFromJson(p)
+                : (Array.isArray(prev.agendas) && prev.agendas.length ? prev.agendas : agendasFromJson({ goals: prev.goals })),
+        ),
         enemies: list('enemies'),
         inventory: list('inventory'),
         secrets: Array.isArray(p.secrets) ? p.secrets.map((row, i) => ({
@@ -108,6 +126,8 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
     const appearance = String(c.appearance || '').trim();
     const personality = String(c.personality || '').trim();
     const psychology = String(c.psychology_and_rp || c.personality || '').trim();
+    const serializedAgendas = serializeAgendas(c.agendas);
+    const derivedGoals = deriveGoalsFromAgendas(c.agendas);
 
     const body = {
         ...base,
@@ -120,7 +140,8 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
         combat_behavior: String(c.combat_behavior || base.combat_behavior || '').trim() || undefined,
         portrait: c.portrait || base.portrait,
         base_techniques: Array.isArray(c.base_techniques) ? c.base_techniques : [],
-        goals: Array.isArray(c.goals) ? c.goals : [],
+        agendas: serializedAgendas.length ? serializedAgendas : undefined,
+        goals: derivedGoals,
         enemies: Array.isArray(c.enemies) ? c.enemies : [],
         inventory: Array.isArray(c.inventory) ? c.inventory : [],
         secrets: (() => {
@@ -178,6 +199,7 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
         delete body.world_fields;
         delete body.base_techniques;
         delete body.unlocked_techniques;
+        delete body.agendas;
         delete body.goals;
         delete body.enemies;
         delete body.inventory;
@@ -200,6 +222,7 @@ export function buildPersonaInstanceSaveBody(char, libraryBase = {}) {
         ...mind,
         type: 'persona',
         base_techniques: mechanics.base_techniques || [],
+        agendas: mechanics.agendas || [],
         goals: mechanics.goals || [],
         enemies: mechanics.enemies || [],
         inventory: mechanics.inventory || [],

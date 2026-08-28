@@ -1,6 +1,6 @@
 # Database and State Architecture
 
-Last verified against the working tree: 2026-08-25.
+Last verified against the working tree: 2026-08-28.
 
 This document explains where ElephantTavern stores truth, how a session is persisted,
 and where current replay and concurrency boundaries are incomplete.
@@ -11,15 +11,30 @@ ElephantTavern uses one SQLite file at the writable data root:
 `saves/engine.db`. `engine/paths.py` separates packaged resources from writable user
 data in desktop builds.
 
-Two modules create normal connections:
+Durable connections go through `engine/sqlite_connect.py::connect_sqlite`, used by:
 
 - `engine/memory_schema.py::_connect` (re-exported from the `engine.memory_store` barrel)
 - `engine/session_store.py::_connect`
 
-Both enable WAL, `synchronous=NORMAL`, foreign keys, row objects,
+Both enable WAL on file targets, `synchronous=NORMAL`, foreign keys, row objects,
 `check_same_thread=False`, `timeout=5.0`, and `PRAGMA busy_timeout=5000`.
 `memory_store` optionally loads `sqlite-vec`. There is no shared connection pool or
-application-level writer queue.
+application-level writer queue. Callers open a connection, use it, and close it.
+
+Lane M (technique/item/status FTS) and Lane A (NCE lore FTS) each hold a private
+in-memory SQLite on the live `StateManager`. Those indexes are rebuildable from
+authored JSON. They are not extra copies of playthrough truth and must be `close()`d
+when a `StateManager` is replaced. `api/state.py::deepcopy_context` reattaches the
+same live `StateManager` rather than cloning FTS handles. Studio dirty reload
+refreshes that object in place (`reload_from_disk`) so drafts that share it stay valid.
+Timeline rewind and branch copy play fields through `deepcopy_context` (or a snapshot
+without `state_manager`); they must not `copy.deepcopy` a live manager. Card/Studio
+lore recompile persists `nce_index.json` only; in-memory NCE FTS is built on the next
+`StateManager` load.
+
+Tests do not create a WAL file per case. `tests/conftest.py` pins a named
+`file:et_test_…?mode=memory&cache=shared` URI for both stores for the duration of
+each test. Isolated file-DB tests still monkeypatch `DB_PATH` onto `tmp_path`.
 
 SQLite is an appropriate database for this local desktop workload. WAL permits
 concurrent readers and one writer; it does not make concurrent writes safe without
@@ -40,6 +55,8 @@ Five kinds of data. Only the first three are simulation truth.
 **World rules vs hard rules:** `StateManager.world_rules` is authored `world.json` prose injected as a narrator/referee baseline. SQLite `rules` (Studio Hard rules) are optional compiled triggers for the LLM referee; Ashfall ships none. Technique retrieval does not emit world-rule documents.
 
 **Do not expand:** a sixth live copy of the same fact (frontend, embeddings, summaries, retrieval snippets). Frontend is a projection and must reconcile from the API.
+
+World bootstrap (`bootstrap_world_to_db`) writes authored character profile fields, vitals, `inventory.json`, and technique grants (`techniques.base`, `techniques.unlocked`) onto the memory graph. Full technique, item, and status catalogs stay filesystem JSON; Lane M/R build in-memory FTS from those catalogs at load. Do not duplicate catalog prose into SQLite attributes.
 
 Checkpoints plus ESE replay reconstruct selected context fields. The legacy `sessions` table is a compatibility mirror, not a second save.
 

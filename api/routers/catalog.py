@@ -12,7 +12,7 @@ from api.validators import default_world_slug as _default_world_slug
 from api.validators import validate_world_slug as _validate_world_slug
 from engine import authoring as world_authoring
 from engine.paths import data_root
-from engine.state_manager import StateManager
+from engine.state_manager import StateManager, close_state_manager
 
 _PROJECT_ROOT = data_root()
 
@@ -145,19 +145,21 @@ def get_roster(world: str = ""):
     """Dynamically fetches the available characters from the requested world's JSON."""
     world = _validate_world_slug(world.strip() or _default_world_slug())
     state = StateManager(world_name=world, enable_retriever=False)
+    try:
+        roster_names = []
+        for cid, char_data in state.characters.items():
+            if not isinstance(char_data, dict):
+                continue
+            nm = str(char_data.get("name") or cid or "").strip()
+            if nm:
+                roster_names.append(nm)
 
-    roster_names = []
-    for cid, char_data in state.characters.items():
-        if not isinstance(char_data, dict):
-            continue
-        nm = str(char_data.get("name") or cid or "").strip()
-        if nm:
-            roster_names.append(nm)
-
-    out: Dict[str, Any] = {"roster": roster_names}
-    if not roster_names:
-        out["warning"] = f"No characters found for world '{world}'"
-    return out
+        out: Dict[str, Any] = {"roster": roster_names}
+        if not roster_names:
+            out["warning"] = f"No characters found for world '{world}'"
+        return out
+    finally:
+        close_state_manager(state)
 
 @router.get("/tracks")
 def get_tracks(world: str = ""):

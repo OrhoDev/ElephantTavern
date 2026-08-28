@@ -534,7 +534,7 @@ export default function DeploymentPanel({
         if (!playerKey || ['you', 'player'].includes(playerKey)) return;
         const locationText = (selectedStructuredLocation || location).trim() || 'Open scene';
         const scenarioText = effectiveScenario;
-        const label = String(dmLabelOverride || dmName.trim() || `${charLabel(persona)} — chat`).trim();
+        const label = String(dmLabelOverride || dmName.trim() || `${charLabel(persona)}, chat`).trim();
         const dmSystems = { ...DM_SYSTEMS, ...systems, encounters: false, referenced_entities: false, referenced_entities_semantic: false };
         const overrides = {
             world: sourceWorldId,
@@ -832,7 +832,7 @@ export default function DeploymentPanel({
         </>
     );
 
-    const renderAdvanced = (scope, scopeKey, { alwaysOpen = false } = {}) => {
+    const renderAdvanced = (scope, scopeKey, { alwaysOpen = false, worldId = '' } = {}) => {
         const characterDm = scope === 'character';
         const dirty = systemsDifferFromDefault(systems, { characterDm });
         const fields = (
@@ -888,6 +888,7 @@ export default function DeploymentPanel({
                         title={scope === 'world' ? 'World' : 'Character'}
                     scope={scope}
                     scopeKey={scopeKey}
+                    worldId={worldId || scopeKey}
                 />
             </div>
         </>
@@ -908,12 +909,12 @@ export default function DeploymentPanel({
                     onClick={() => setShowAdvanced((v) => !v)}
                 >
                     {showAdvanced ? 'Hide advanced' : 'Advanced'}
-                    {dirty ? ' — customized' : ''}
+                    {dirty ? ', customized' : ''}
                 </GhostButton>
                 {showAdvanced ? (
                     <>
                         <p className="et-home-deploy-hint">
-                            Testing overrides. Play stays adaptive unless you change these.
+                            Testing overrides. Play stays adaptive by default.
                         </p>
                         {fields}
                     </>
@@ -938,7 +939,7 @@ export default function DeploymentPanel({
                     <span className="et-home-deploy-step">
                         {mode === 'persona'
                             ? `${personaDisplayStep} / ${personaStepTotal}`
-                            : `${worldStepLabel ? `${worldStepLabel} · ` : ''}${worldDisplayStep} / ${worldStepTotal}`}
+                            : `${worldStepLabel ? `${worldStepLabel}, ` : ''}${worldDisplayStep} / ${worldStepTotal}`}
                     </span>
                     <GhostButton
                         type="button"
@@ -1222,10 +1223,13 @@ export default function DeploymentPanel({
                                 </div>
                                 {renderChatNameField(
                                     'et-deploy-world-chat-name',
-                                    `e.g. ${world?.display_name || 'World'} — opening`,
+                                    `e.g. ${world?.display_name || 'World'}, opening`,
                                 )}
                                 {renderChapterRow('et-deploy-world-chapter-name')}
-                                {renderAdvanced('world', String(world?.id || '').trim().toLowerCase(), { alwaysOpen: true })}
+                                {renderAdvanced('world', String(world?.id || '').trim().toLowerCase(), {
+                                    alwaysOpen: true,
+                                    worldId: String(world?.id || '').trim().toLowerCase(),
+                                })}
                                 <div className="et-home-deploy-actions">
                                     <GhostButton type="button" onClick={goWorldBackFromLocation}>
                                         Back
@@ -1331,7 +1335,7 @@ export default function DeploymentPanel({
                                     <PrimaryButton
                                         type="button"
                                         disabled={!hasPlayerName || !isValidPlayerLabel(trimmedPlayerName)}
-                                        onClick={() => startCharacterSession(`${charLabel(persona)} — chat`)}
+                                        onClick={() => startCharacterSession(`${charLabel(persona)}, chat`)}
                                     >
                                         Talk
                                     </PrimaryButton>
@@ -1361,10 +1365,10 @@ export default function DeploymentPanel({
                                 </div>
                                 {renderChatNameField(
                                     'et-deploy-dm-name',
-                                    `e.g. ${charLabel(persona) || 'Maki'} — late night`,
+                                    `e.g. ${charLabel(persona) || 'Maki'}, late night`,
                                 )}
                                 {renderChapterRow('et-deploy-chapter-name')}
-                                {renderAdvanced('character', charLabel(persona))}
+                                {renderAdvanced('character', charLabel(persona), { worldId: 'standalone' })}
                                 <div className="et-home-deploy-actions">
                                     <GhostButton type="button" onClick={goPersonaBackFromScenario}>Back</GhostButton>
                                     <PrimaryButton

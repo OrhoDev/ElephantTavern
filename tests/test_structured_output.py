@@ -20,12 +20,12 @@ from engine.studio.world_analyst_schema import (
 )
 
 
-def test_world_analyst_schema_requires_structured_technique_fields():
+def test_world_analyst_schema_requires_technique_description():
     tech = TECHNIQUE_SUGGESTION_SCHEMA
-    assert "root_concept" in tech["properties"]
-    assert "mechanism" in tech["properties"]
-    assert "root_concept" in tech["required"]
-    assert "limitation" in tech["required"]
+    assert "description" in tech["properties"]
+    assert "description" in tech["required"]
+    assert "name" in tech["required"]
+    assert "root_concept" not in tech["required"]
 
 
 def test_world_analyst_schema_requires_item_fields():

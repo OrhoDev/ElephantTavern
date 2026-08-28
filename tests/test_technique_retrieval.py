@@ -69,6 +69,50 @@ class TestTechniqueRetrieval(unittest.TestCase):
         total = sum(len(h.get("text", "")) for h in hits)
         self.assertLessEqual(total, 80)
 
+    def test_catalog_indexes_display_name_and_tags(self):
+        retriever = TechniqueRetriever(
+            {
+                "ember-lance": {
+                    "id": "ember-lance",
+                    "name": "Ember Lance",
+                    "description": "Short-range ash-rite strike.",
+                    "tags": ["ash-rite"],
+                    "cost": "15 Stamina",
+                }
+            },
+            config={},
+        )
+        hits = retriever.retrieve("I use Ember Lance", allowed_techniques=["ember-lance"])
+        self.assertTrue(hits)
+        self.assertEqual(hits[0]["title"], "ember-lance")
+        self.assertIn("Ember Lance", hits[0]["text"])
+        self.assertNotIn("ROOT", hits[0]["text"])
+
+        tag_hits = retriever.retrieve("an ash-rite blast", allowed_techniques=["ember-lance"])
+        self.assertTrue(tag_hits)
+
+    def test_retrieve_mentioned_includes_items_and_statuses(self):
+        retriever = TechniqueRetriever(
+            {"ember-lance": "A heat line."},
+            config={},
+            items={"ember-salt-vial": {"name": "Ember-salt vial", "description": "Fuel for ash-rites."}},
+            statuses={"stunned": {"name": "Stunned", "description": "Cannot use techniques while dazed."}},
+        )
+        item_hits = retriever.retrieve_mentioned("the ember-salt vial on the counter", top_k=5)
+        kinds = {h["source_type"] for h in item_hits}
+        self.assertIn("item", kinds)
+        status_hits = retriever.retrieve_mentioned("left stunned and dazed", top_k=5)
+        self.assertTrue(any(h["source_type"] == "status" for h in status_hits))
+
+    def test_retrieve_does_not_return_items(self):
+        retriever = TechniqueRetriever(
+            {"ember-lance": "A heat line."},
+            config={},
+            items={"ember-salt-vial": {"name": "Ember-salt vial", "description": "Fuel for ash-rites."}},
+        )
+        hits = retriever.retrieve("ember-salt vial fuel", allowed_techniques=["ember-lance"])
+        self.assertTrue(all(h.get("source_type") == "technique" for h in hits))
+
     def test_disabled_short_circuits(self):
         retriever = TechniqueRetriever(TECHS, config={"rag": {"enabled": False}})
         self.assertEqual(retriever.retrieve("fireball", []), [])

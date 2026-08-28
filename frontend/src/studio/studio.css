@@ -156,6 +156,19 @@
       pointer-events: none;
   }
 
+  /* Library rows: open the main panel, not an accordion list. */
+  .et-studio-nav-section--link.is-active > .et-studio-nav-section__row {
+      background: rgba(255, 255, 255, 0.04);
+  }
+
+  .et-studio-nav-section__toggle--link {
+      padding-left: 0.75rem;
+  }
+
+  .et-studio-nav-section--link.is-active .et-studio-nav-section__toggle--link {
+      color: var(--text);
+  }
+
   /* Legacy create-chip styles kept for other studio surfaces */
   .et-studio-sidebar__actions {
       display: flex;

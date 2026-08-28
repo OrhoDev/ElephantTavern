@@ -120,7 +120,7 @@ export default function LoreSectionsEditor({
     return (
         <StudioPanelGroup
             title="Lore sections"
-            hint="Setting text the engine can retrieve in play."
+            hint="Retrievable setting text."
             defaultOpen={false}
             trail={sections.length ? String(sections.length) : null}
             actions={<JsonToggleButton active={jsonMode} onClick={toggleJson} title="Edit world.json" />}

@@ -98,7 +98,7 @@ export default function EntityTriggersEditor({ data, onChange, onJsonModeChange 
     return (
         <StudioPanelGroup
             title="Entity triggers"
-            hint="Lore that surfaces when that name is mentioned."
+            hint="Lore when a name is mentioned."
             defaultOpen={false}
             trail={entries.length ? String(entries.length) : null}
             actions={<JsonToggleButton active={jsonMode} onClick={toggleJson} title="world_lore.json" />}

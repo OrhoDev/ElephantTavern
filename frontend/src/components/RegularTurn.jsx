@@ -115,6 +115,7 @@ function toBlocks(turn, { userLabel = '', worldName = '', characters = [], soleN
                     kind: 'system',
                     text: p.text || '',
                     ruleBlock: p.subtype === 'rule_block' || !!turn?.blocked,
+                    helpBlock: String(p.text || '').startsWith('Commands:'),
                 });
             }
             else if (p.type === 'narration' || p.type === 'explanation') {
@@ -497,7 +498,7 @@ export default function RegularTurn({
             return (
                 <div
                     key={i}
-                    className={`rt-system rt-block rt-block--system rt-block--play${b.ruleBlock ? ' rt-system--rule-block' : ''}`}
+                    className={`rt-system rt-block rt-block--system rt-block--play${b.ruleBlock ? ' rt-system--rule-block' : ''}${b.helpBlock ? ' rt-system--help' : ''}`}
                 >
                     {b.text}
                 </div>
@@ -890,7 +891,7 @@ export default function RegularTurn({
                                                     className="et-draft-btn et-draft-btn--icon et-draft-continue"
                                                     onClick={messageEdit.draftControls.onContinue}
                                                     disabled={messageEdit.busy}
-                                                    title="Continue scene — advance narration without a player action"
+                                                    title="Advance narration without a player action"
                                                     aria-label="Continue scene"
                                                 >
                                                     <Icons.FastForward className="et-draft-icon" aria-hidden />
@@ -944,7 +945,7 @@ export default function RegularTurn({
                             return (
                                 <div
                                     key={i}
-                                    className={`rt-system rt-block rt-block--system${b.ruleBlock ? ' rt-system--rule-block' : ''}`}
+                                    className={`rt-system rt-block rt-block--system${b.ruleBlock ? ' rt-system--rule-block' : ''}${b.helpBlock ? ' rt-system--help' : ''}`}
                                 >
                                     {b.text}
                                 </div>

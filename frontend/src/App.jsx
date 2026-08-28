@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { BrowserRouter, useLocation, useNavigate } from 'react-router-dom';
 import { BootstrapProvider, useBootstrap } from './context/BootstrapProvider';
 import { usePlay } from './context/PlayProvider';
@@ -13,7 +13,7 @@ import { getChapterName, chapterNumberFromTurn } from './utils/chapterNames';
 import HomeScreen from './home/HomeScreen';
 import PlayChatSpinner from './components/play/PlayChatSpinner';
 import AdvancedPanel from './components/play/AdvancedPanel';
-import { resolvePortraitUrl } from './utils/portraitUrl';
+import { resolvePortraitUrl, withChatAvatarSize } from './utils/portraitUrl';
 import { migrateCardPortraitScope } from './utils/chatCardPortraits';
 import {
     applyPlayPreferences,
@@ -34,6 +34,7 @@ import {
 } from './onboarding/tourSteps';
 import { ChatGateView, SettingsView } from './views/NavViews';
 import Studio from './studio/Studio';
+import StudioGuidePanel from './studio/guide/StudioGuidePanel';
 import PrimaryButton from './components/ui/PrimaryButton';
 import { Icons } from './components/ui/Icons';
 import { findCharacterByName } from './components/CharacterHoverTip';
@@ -108,7 +109,7 @@ function AppContent() {
         eventLog,
         lastDiagnostics,
         playTurnStatusLines,
-        playTurnStatusChips,
+        playRailHints,
         chronoState, setChronoState,
         sessionPrefs, setSessionPrefs,
         globalInventory: _globalInventory,
@@ -163,6 +164,7 @@ function AppContent() {
     const [navActiveView, setNavActiveView] = useState('HOME');
     /** @type {[{ steps: object[], persist: boolean } | null, function]} */
     const [tourPack, setTourPack] = useState(null);
+    const [studioGuideOpen, setStudioGuideOpen] = useState(false);
     const [isForgeMenuOpen, setIsForgeMenuOpen] = useState(false);
     const [studioCreationType, setStudioCreationType] = useState(null);
     const [studioOpenTarget, setStudioOpenTarget] = useState(null);
@@ -578,13 +580,35 @@ function AppContent() {
         return () => el.removeEventListener('scroll', updateScrollFab);
     }, [updateScrollFab, turns.length, isSetup]);
 
-    useEffect(() => {
-        if (!scrollRef.current) return;
-        if (scrollNearBottomRef.current || loading) {
+    // Pin to latest message when opening/loading a chat. Depends on isSetup/sessionId
+    // because turns often land before the scroll host is mounted.
+    const lastPinnedSessionRef = useRef(null);
+    useLayoutEffect(() => {
+        if (!isSetup) return undefined;
+        const el = scrollRef.current;
+        if (!el) return undefined;
+
+        const sessionChanged = sessionId && sessionId !== lastPinnedSessionRef.current;
+        if (sessionChanged) {
+            lastPinnedSessionRef.current = sessionId;
+            scrollNearBottomRef.current = true;
+        }
+
+        if (!(scrollNearBottomRef.current || loading || sessionChanged)) return undefined;
+
+        const pin = () => {
+            if (!scrollRef.current) return;
             scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
             setShowJumpBottom(false);
-        }
-    }, [turns, loading]);
+        };
+        pin();
+        // Second frame catches late layout (portraits, wrapping, fonts).
+        const raf = requestAnimationFrame(() => {
+            pin();
+            requestAnimationFrame(pin);
+        });
+        return () => cancelAnimationFrame(raf);
+    }, [turns, loading, isSetup, sessionId]);
 
     useEffect(() => {
         if (!isSetup || loading) return undefined;
@@ -691,13 +715,15 @@ function AppContent() {
             const raw = ch?.portrait;
             if (!raw) return null;
             const u = resolvePortraitUrl(raw, API_BASE, worldName);
-            return u && String(u).trim() ? u : null;
+            return u && String(u).trim() ? withChatAvatarSize(u) : null;
         },
         [portraitMap, characters, worldName],
     );
 
     const worldPortraitUrl = worldName
-        ? `${API_BASE}/api/studio/world/cover?world_id=${encodeURIComponent(String(worldName).trim())}`
+        ? withChatAvatarSize(
+            `${API_BASE}/api/studio/world/cover?world_id=${encodeURIComponent(String(worldName).trim())}`,
+        )
         : '';
 
     useEffect(() => { fetchSessionsOnMount(); }, [fetchSessionsOnMount]);
@@ -894,6 +920,12 @@ function AppContent() {
     };
 
     const startStudioGuide = () => {
+        setStudioGuideOpen(true);
+        void navigateView('STUDIO');
+    };
+
+    const startStudioTour = () => {
+        setStudioGuideOpen(false);
         setTourPack({ steps: STUDIO_GUIDE_STEPS, persist: false });
         void navigateView('STUDIO');
     };
@@ -1138,6 +1170,11 @@ function AppContent() {
                         onComplete={endTour}
                     />
                 ) : null}
+                <StudioGuidePanel
+                    open={studioGuideOpen}
+                    onClose={() => setStudioGuideOpen(false)}
+                    onStartTour={startStudioTour}
+                />
         </div>
     );
     }
@@ -1261,6 +1298,7 @@ function AppContent() {
                             setTokenEconomyPreset={setTokenEconomyPreset}
                             setPlayTopTab={setPlayTopTab}
                             diagnostics={lastDiagnostics}
+                            playRailHints={playRailHints}
                             leftWingOpen={leftWingOpen}
                             leftWingTab={leftWingTab}
                             setLeftWingOpen={setLeftWingOpen}
@@ -1335,7 +1373,6 @@ function AppContent() {
                     input={input}
                     loading={loading}
                     playTurnStatusLines={playTurnStatusLines}
-                    playTurnStatusChips={playTurnStatusChips}
                     slash={slash}
                     onSubmit={submitTurn}
                 />
@@ -1379,6 +1416,11 @@ function AppContent() {
                     onComplete={endTour}
                 />
             ) : null}
+            <StudioGuidePanel
+                open={studioGuideOpen}
+                onClose={() => setStudioGuideOpen(false)}
+                onStartTour={startStudioTour}
+            />
         </div>
     );
 }

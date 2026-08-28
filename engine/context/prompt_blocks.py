@@ -359,9 +359,13 @@ def _build_deterministic_state_block(context) -> str:
 
     agendas_by_name: dict = {}
     if get_active_agendas and session_id:
-        agendas = get_active_agendas(session_id)
+        try:
+            wid = world_id_from_context(context)
+            agendas = get_active_agendas(session_id, world_id=wid)
+        except ValueError:
+            agendas = []
         for a in agendas:
-            agendas_by_name.setdefault(a['entity_name'], []).append(a)
+            agendas_by_name.setdefault(a["entity_name"], []).append(a)
 
     char_names = [c.get("name") for c in chars if c.get("name")]
     name_to_eid = (

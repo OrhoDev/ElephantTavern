@@ -1,6 +1,6 @@
 # AI Interaction Architecture
 
-Last verified against the working tree: 2026-08-25.
+Last verified against the working tree: 2026-08-27.
 
 This document maps every major LLM role, prompt/retrieval path, structured-output
 contract, and the boundary between model proposals and deterministic state.
@@ -318,9 +318,16 @@ world lore retrieval, not episodic play memory.
 
 ### Techniques
 
-`engine/technique_retrieval.py` uses deterministic FTS/BM25 and permission filters.
-Retrieved technique text is constrained by what the actor is actually allowed to
-use. This is a strong anti-hallucination boundary.
+`engine/technique_retrieval.py` uses deterministic FTS/BM25 over the technique **catalog**
+(id, display name, tags, description, cost, requirements, mechanics keywords) plus
+permission filters. Retrieved prompt lines are formatted from those fields. Legacy
+`ROOT.` / `MECHANISM:` markup is stripped and is not a runtime contract. Python
+`mechanics` remain the authority for energy, cooldown, and status application.
+
+The same FTS also indexes world items and library statuses for Lane R mention search.
+Character technique grants are seeded onto the memory graph (`techniques.base`) at
+world bootstrap the same way inventory is. Authored catalogs stay filesystem truth;
+the graph does not duplicate the full technique/item libraries.
 
 ### Episodic memory
 

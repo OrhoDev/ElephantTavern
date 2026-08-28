@@ -162,7 +162,7 @@ function renderSessionCardInfo(chat) {
             <span className="et-home-card__title">{chat.title}</span>
             <span className="et-home-card__meta">
                 {displayWorldSlug(chat.world)}
-                {chat.demo ? ' · Demo' : ''}
+                {chat.demo ? ', Demo' : ''}
             </span>
         </div>
     );
@@ -996,7 +996,7 @@ function HomeScreen({
                     <div className="et-home-deploy-panel et-home-deploy-panel--world">
                         <div className="et-home-deploy-head">
                             <h2 className="et-home-deploy-title">
-                                Set up character — {charSetupWorld.display_name || charSetupWorld.id}
+                                Set up character, {charSetupWorld.display_name || charSetupWorld.id}
                             </h2>
                             <GhostButton
                                 type="button"

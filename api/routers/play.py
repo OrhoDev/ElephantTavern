@@ -36,6 +36,7 @@ from api.state import (
     recall_completed_request,
     release_session_mutation,
     remember_completed_request,
+    set_game_session_context,
     sync_ui_prefs_into_context,
 )
 from engine.narration_panels import validate_patched_panels
@@ -53,6 +54,7 @@ class TurnRequest(BaseModel):
 class TurnRegenerateRequest(BaseModel):
     turn: Optional[int] = None
     user_input: Optional[str] = None
+    stream: bool = False
 
 
 class TurnPatchLatestRequest(BaseModel):
@@ -297,13 +299,48 @@ async def regenerate_turn(req: TurnRegenerateRequest):
         acquire_session_mutation("a regenerate")
     except SessionBusyError as ex:
         raise HTTPException(status_code=409, detail=str(ex)) from ex
+    release_here = True
     try:
-        return await _regenerate_turn_locked(req)
+        response = await _regenerate_turn_locked(req)
+        if req.stream:
+            # Stream generator owns the guard until the draft is persisted.
+            release_here = False
+        return response
     finally:
-        release_session_mutation()
+        if release_here:
+            release_session_mutation()
 
 
-async def _regenerate_turn_locked(req: TurnRegenerateRequest):
+def _prior_draft_avoid_snippets(latest_entry: dict, *, max_chars: int = 420) -> list[str]:
+    """Excerpt of the most recent draft only — each regen warns against the last take."""
+    drafts = latest_entry.get("drafts")
+    if not isinstance(drafts, list) or not drafts:
+        return []
+    draft = drafts[-1]
+    if not isinstance(draft, dict):
+        return []
+    text = str(draft.get("narration_text") or "").strip()
+    if not text:
+        panels = draft.get("panels")
+        if isinstance(panels, list):
+            bits = []
+            for panel in panels:
+                if not isinstance(panel, dict):
+                    continue
+                ptext = str(panel.get("text") or "").strip()
+                if ptext:
+                    bits.append(ptext)
+            text = " ".join(bits).strip()
+    if not text:
+        return []
+    text = " ".join(text.split())
+    if len(text) > max_chars:
+        text = text[: max_chars - 1].rstrip() + "…"
+    return [text]
+
+
+def _prepare_regenerate(req: TurnRegenerateRequest):
+    """Validate + seed a regenerate run. Returns (user_input, base_ctx, sampling, runtime, latest_entry, regen_attempt)."""
     turn_log = GAME_SESSION.get("turn_log") or []
     if not turn_log:
         raise HTTPException(status_code=400, detail="No turn to regenerate")
@@ -364,13 +401,18 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
     regen_seed = random.randint(1, 2_147_483_647)
     regen_attempt = int(runtime.get("regen_attempt") or 0) + 1
     runtime["regen_attempt"] = regen_attempt
-    nar_temp = min(1.08, max(0.72, base_nar + random.uniform(0.08, 0.18)))
+    # Stronger than normal turns: seed alone is not enough when the prompt is identical.
+    nar_temp = min(1.15, max(0.85, base_nar + random.uniform(0.25, 0.45)))
     dec_temp = min(0.55, max(0.22, base_dec + random.uniform(0.04, 0.12)))
     fail_temp = min(0.85, max(0.35, base_fail + random.uniform(0.05, 0.14)))
     if top_p_f is not None:
-        top_p_adj = min(0.99, max(0.75, top_p_f + random.uniform(0.01, 0.04)))
+        top_p_adj = min(0.99, max(0.82, top_p_f + random.uniform(0.02, 0.08)))
     else:
-        top_p_adj = random.uniform(0.88, 0.97)
+        top_p_adj = random.uniform(0.9, 0.98)
+
+    avoid_drafts = _prior_draft_avoid_snippets(latest_entry)
+    if avoid_drafts:
+        base_ctx["_regen_avoid_drafts"] = avoid_drafts
 
     inf_out = base_ctx.setdefault("inference", {})
     inf_out["seed"] = regen_seed
@@ -388,15 +430,16 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
         "decision_temperature": dec_temp,
         "failure_temperature": fail_temp,
         "top_p": top_p_adj,
-        "frequency_penalty": random.uniform(0.0, 0.12),
-        "presence_penalty": random.uniform(0.05, 0.18),
+        "frequency_penalty": random.uniform(0.18, 0.35),
+        "presence_penalty": random.uniform(0.22, 0.42),
+        # gpt-oss: a bit more exploration than the default "low" used for normal turns
+        "reasoning_effort": "medium",
     }
+    return user_input, base_ctx, sampling, runtime, latest_entry, regen_attempt
 
-    from engine.pipeline import TurnPipeline
-    # Same as /api/turn: return narration first; analyst runs in background.
-    pipeline = TurnPipeline(user_input, base_ctx, sampling=sampling, defer_analyst=True)
-    turn_data = await pipeline.run()
-    
+
+def _finalize_regenerate(turn_data, *, base_ctx, runtime, latest_entry, regen_attempt):
+    """Commit a regenerate draft + launch deferred analyst. Returns public payload."""
     if "error" in turn_data:
         raise HTTPException(status_code=500, detail=turn_data["error"])
 
@@ -405,6 +448,7 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
     if isinstance(diagnostics, dict):
         deferred_payload = copy.deepcopy(diagnostics.pop("_deferred_analyst_payload", None))
 
+    turn_log = GAME_SESSION.get("turn_log") or []
     new_draft = _draft_payload_from_turn_data(turn_data)
     latest_entry.setdefault("drafts", []).append(new_draft)
     latest_entry["active_draft_index"] = len(latest_entry["drafts"]) - 1
@@ -420,7 +464,7 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
     latest_entry["_runtime"] = _clone_runtime_dict(runtime)
     GAME_SESSION["latest_turn_runtime"] = runtime
     gen = bump_analyst_generation()
-    GAME_SESSION["context"] = deepcopy_context(draft_contexts[latest_entry["active_draft_index"]])
+    set_game_session_context(deepcopy_context(draft_contexts[latest_entry["active_draft_index"]]))
     live = GAME_SESSION.get("context")
     if isinstance(live, dict):
         live["_analyst_generation"] = gen
@@ -441,6 +485,70 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
             turn_no=int(latest_entry.get("turn") or 0),
         )
     return payload
+
+
+async def _regenerate_turn_locked(req: TurnRegenerateRequest):
+    user_input, base_ctx, sampling, runtime, latest_entry, regen_attempt = _prepare_regenerate(req)
+
+    from engine.pipeline import TurnPipeline
+
+    if not req.stream:
+        pipeline = TurnPipeline(user_input, base_ctx, sampling=sampling, defer_analyst=True)
+        turn_data = await pipeline.run()
+        return _finalize_regenerate(
+            turn_data,
+            base_ctx=base_ctx,
+            runtime=runtime,
+            latest_entry=latest_entry,
+            regen_attempt=regen_attempt,
+        )
+
+    queue: asyncio.Queue = asyncio.Queue()
+    pipeline = TurnPipeline(
+        user_input,
+        base_ctx,
+        sampling=sampling,
+        stream_events=queue,
+        defer_analyst=True,
+    )
+
+    async def _run_pipeline():
+        try:
+            result = await pipeline.run()
+        except Exception as ex:
+            result = {
+                "error": f"Pipeline error: {type(ex).__name__}",
+                "diagnostics": {"error_type": type(ex).__name__},
+            }
+        await queue.put({"type": "_pipeline_done", "result": result})
+
+    producer = asyncio.create_task(_run_pipeline())
+
+    async def _event_stream():
+        try:
+            while True:
+                item = await queue.get()
+                if item.get("type") == "_pipeline_done":
+                    try:
+                        payload = _finalize_regenerate(
+                            item.get("result") or {},
+                            base_ctx=base_ctx,
+                            runtime=runtime,
+                            latest_entry=latest_entry,
+                            regen_attempt=regen_attempt,
+                        )
+                        yield json.dumps({"type": "sync_complete", **payload}, ensure_ascii=False) + "\n"
+                    except HTTPException as ex:
+                        detail = ex.detail if isinstance(ex.detail, str) else "Regenerate failed"
+                        yield json.dumps({"type": "error", "error": detail}, ensure_ascii=False) + "\n"
+                    break
+                yield json.dumps(item, ensure_ascii=False) + "\n"
+        finally:
+            if not producer.done():
+                await producer
+            release_session_mutation()
+
+    return StreamingResponse(_event_stream(), media_type="application/x-ndjson")
 
 
 @router.post("/turn/patch_latest")
@@ -579,7 +687,7 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
     GAME_SESSION["turn_log"] = turn_log
     latest_entry["_runtime"] = _clone_runtime_dict(runtime)
     gen = bump_analyst_generation()
-    GAME_SESSION["context"] = deepcopy_context(draft_contexts[idx])
+    set_game_session_context(deepcopy_context(draft_contexts[idx]))
     live = GAME_SESSION.get("context")
     if isinstance(live, dict):
         live["_analyst_generation"] = gen
@@ -607,7 +715,14 @@ def get_session_agendas():
         
     try:
         from engine.agenda_manager import get_active_agendas
-        return {"agendas": get_active_agendas(str(sid))}
+        from engine.memory_identity import world_id_from_context
+
+        ctx = GAME_SESSION.get("context") or {}
+        try:
+            world_id = world_id_from_context(ctx)
+        except ValueError:
+            world_id = None
+        return {"agendas": get_active_agendas(str(sid), world_id=world_id)}
     except Exception as e:
         print(f"[API] Error fetching agendas: {e}")
         return {"agendas": [], "error": str(e)}

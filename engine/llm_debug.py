@@ -2,11 +2,11 @@
 LLM response logging for turn debugging.
 
 Every routed LLM call (via llm_router.ask_sync) records:
-  - console print (unless LLM_DEBUG_QUIET=1)
   - truncated, rotated logs/llm_responses.log (unless LLM_DEBUG_FILE=0)
   - in-memory turn buffer (when TurnPipeline.begin_turn_log / end_turn_log wrap a turn)
+  - console print only when LLM_DEBUG=1 (LLM_DEBUG_QUIET=1 still forces silence)
 
-Set LLM_DEBUG_QUIET=1 to suppress console prints. File logging is independent.
+File logging is independent of console output.
 """
 
 from __future__ import annotations
@@ -27,6 +27,14 @@ _MAX_BODY_CHARS = 8_000
 _turn_buffer: ContextVar[Optional[list[dict[str, Any]]]] = ContextVar(
     "llm_turn_buffer", default=None
 )
+
+
+def _console_logging_enabled() -> bool:
+    quiet = str(os.environ.get("LLM_DEBUG_QUIET", "") or "").strip().lower()
+    if quiet in {"1", "true", "yes", "on"}:
+        return False
+    raw = str(os.environ.get("LLM_DEBUG", "") or "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
 
 
 def begin_turn_log() -> None:
@@ -54,7 +62,7 @@ def record_stage_skip(stage: str, reason: str) -> None:
     if buf is not None:
         buf.append(entry)
     _write_file(stage, "", 0, 0, "skipped", note=f"SKIPPED: {reason}")
-    if not os.environ.get("LLM_DEBUG_QUIET"):
+    if _console_logging_enabled():
         print(f"\n[LLM:{stage}] (skipped) {reason}\n")
 
 
@@ -144,7 +152,7 @@ def record_llm_response(
         status,
         note=route_note,
     )
-    if not os.environ.get("LLM_DEBUG_QUIET"):
+    if _console_logging_enabled():
         border = "=" * 56
         route_label = f" {provider}/{model}" if provider and model else ""
         fb = " fallback" if used_fallback else ""

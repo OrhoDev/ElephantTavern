@@ -893,7 +893,7 @@ export default function WorldEditor({
                 + itemSuggest.length;
             if (pendingCount > 0) {
                 notify?.(
-                    `World saved. ${pendingCount} suggestion(s) still pending — accept or dismiss each when ready.`,
+                    `World saved. ${pendingCount} suggestion(s) still pending.`,
                     'info',
                 );
             } else {
@@ -961,7 +961,7 @@ export default function WorldEditor({
         if (missing.length) {
             const okIncomplete = await modalConfirm({
                 title: 'World not ready to play',
-                message: `Missing: ${missing.join('; ')}. Save anyway, or cancel and finish those pieces first.`,
+                message: `Missing: ${missing.join('; ')}. Save anyway?`,
                 confirmText: 'Save anyway',
                 cancelText: 'Cancel',
             });
@@ -1153,7 +1153,7 @@ export default function WorldEditor({
         setTechniqueSuggest([]);
         ensureMechanicsEnabled();
         onDirtyChange?.(true);
-        notify?.(`Staged ${rows.length} technique(s) — click Save World to commit.`, 'info');
+        notify?.(`Staged ${rows.length} technique(s). Save world to commit.`, 'info');
     };
 
     const acceptArchitectItem = (suggestion, index) => {
@@ -1174,7 +1174,7 @@ export default function WorldEditor({
         setItemSuggest([]);
         ensureMechanicsEnabled();
         onDirtyChange?.(true);
-        notify?.(`Staged ${rows.length} item(s) — click Save World to commit.`, 'info');
+        notify?.(`Staged ${rows.length} item(s). Save world to commit.`, 'info');
     };
 
     const addSchemaSuggestion = (s, index) => {
@@ -1462,7 +1462,7 @@ export default function WorldEditor({
                     canRunArchitect={!!worldId}
                     apiBase={apiBase}
                     placeholder="Paste a premise, wiki page, or https link…"
-                    blockedHint="Create the world first, then generate the world."
+                    blockedHint="Save the world first."
                 >
                     {worldId ? (
                         <ArchitectJsonImportBar items={architectJsonItems} />
@@ -1511,7 +1511,7 @@ export default function WorldEditor({
                                 .filter((c) => !worldCharIds.includes(c.char_id))
                                 .map((c) => {
                                     const also = Array.isArray(c.linked_worlds) ? c.linked_worlds.filter((w) => w !== worldId) : [];
-                                    const suffix = also.length ? ` — also in ${also.join(', ')}` : '';
+                                    const suffix = also.length ? `, also in ${also.join(', ')}` : '';
                                     return {
                                         label: `${c.name} (library${suffix})`,
                                         value: c.char_id,

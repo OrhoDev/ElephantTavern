@@ -4,6 +4,25 @@ export function isBlockedPortraitUrl(raw) {
     return PLACEHOLDER_HOST_RE.test(String(raw || ''));
 }
 
+/** Prefer the server chat-avatar variant (~208px) for small HUD squares. */
+export function withChatAvatarSize(url) {
+    const s = String(url || '').trim();
+    if (!s || s.startsWith('data:')) return s;
+    try {
+        const abs = /^https?:\/\//i.test(s) ? new URL(s) : new URL(s, 'http://local.invalid');
+        const path = abs.pathname || '';
+        if (!path.includes('/studio/portrait') && !path.includes('/studio/world/cover')) {
+            return s;
+        }
+        abs.searchParams.set('size', 'avatar');
+        if (/^https?:\/\//i.test(s)) return abs.toString();
+        return `${abs.pathname}${abs.search}${abs.hash}`;
+    } catch {
+        const join = s.includes('?') ? '&' : '?';
+        return `${s}${join}size=avatar`;
+    }
+}
+
 /** Resolve a portrait field to a loadable URL, or '' for monogram fallback. */
 export function resolvePortraitUrl(raw, apiBase, worldId) {
     const s = String(raw || '').trim();

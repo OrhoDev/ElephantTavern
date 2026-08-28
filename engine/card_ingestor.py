@@ -241,15 +241,7 @@ def _recompile_nce_index(world_id: str) -> None:
         world_dir = WORLDS_DIR / world_id
         if not world_dir.is_dir():
             return
-        cfg_path = world_dir / "config.json"
-        world_cfg: Dict[str, Any] = {}
-        if cfg_path.is_file():
-            try:
-                with open(cfg_path, "r", encoding="utf-8") as f:
-                    world_cfg = json.load(f)
-            except (OSError, json.JSONDecodeError):
-                world_cfg = {}
-        NceEngine.recompile(world_dir, world_config=world_cfg)
+        NceEngine.persist_compiled_index(world_dir)
     except Exception:
         # Recompile is best-effort - fall through silently and let the next
         # StateManager load lazily rebuild via `is_stale`.

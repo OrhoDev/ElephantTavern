@@ -2,8 +2,8 @@ import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { scoreMusicMood } from '../utils/playPreferences';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
 import { extractStreamingNarration } from '../utils/streamNarration';
-import { getStreamNarrationEnabled } from '../utils/playStreaming';
-import { buildPlayTurnRailChips, buildPlayTurnStatusLines } from '../components/play/PlayTurnStatus';
+import { getStreamNarrationEnabled, consumeTurnNdjsonStream } from '../utils/playStreaming';
+import { buildPlayTurnStatusLines, playRailHintsFromDiagnostics } from '../components/play/PlayTurnStatus';
 import { normalizeTurn, withActiveDraftApplied } from '../utils/turnDrafts';
 import { initFetchSignal } from '../utils/initFetchSignal';
 import { isOocSlashCommand } from '../utils/ooc';
@@ -30,7 +30,24 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
     const [eventLog, setEventLog] = useState([]);
     const [lastDiagnostics, setLastDiagnostics] = useState(null);
     const [playTurnStatusLines, setPlayTurnStatusLines] = useState([]);
-    const [playTurnStatusChips, setPlayTurnStatusChips] = useState([]);
+    const [playRailHints, setPlayRailHints] = useState({ diagnostics: false, cast: false });
+    const playRailHintTimerRef = useRef(null);
+
+    const bumpPlayRailHints = useCallback((diagnostics) => {
+        const hints = playRailHintsFromDiagnostics(diagnostics);
+        if (!hints.diagnostics && !hints.cast) return;
+        setPlayRailHints(hints);
+        if (playRailHintTimerRef.current) clearTimeout(playRailHintTimerRef.current);
+        playRailHintTimerRef.current = setTimeout(() => {
+            setPlayRailHints({ diagnostics: false, cast: false });
+            playRailHintTimerRef.current = null;
+        }, 2800);
+    }, []);
+
+    useEffect(() => () => {
+        if (playRailHintTimerRef.current) clearTimeout(playRailHintTimerRef.current);
+    }, []);
+
     const [chronoState, setChronoState] = useState(null);
     const [sessionPrefs, setSessionPrefs] = useState({
         chapters_enabled: false,
@@ -91,7 +108,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
 
                 if (!pending && (merged || summary.length)) {
                     if (summary.length) {
-                        onNotify?.(summary.join(' · '), 'info', 6000);
+                        onNotify?.(summary.join(', '), 'info', 6000);
                     }
                     const td = data.turn_diagnostics;
                     if (td?.analyst_pipeline || td?.turn_rail) {
@@ -103,8 +120,8 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                                 turn_rail: td.turn_rail ?? prev?.turn_rail,
                                 deferred_state_merged: td.deferred_state_merged ?? prev?.deferred_state_merged,
                             };
-                            setPlayTurnStatusChips(buildPlayTurnRailChips(next));
                             setPlayTurnStatusLines(buildPlayTurnStatusLines(next));
+                            bumpPlayRailHints(next);
                             return next;
                         });
                     }
@@ -121,7 +138,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         };
 
         analystPollRef.current = setTimeout(poll, 2000);
-    }, [clearAnalystPoll, onNotify, setLastDiagnostics]);
+    }, [bumpPlayRailHints, clearAnalystPoll, onNotify, setLastDiagnostics]);
 
     useEffect(() => () => clearAnalystPoll(), [clearAnalystPoll]);
 
@@ -286,8 +303,8 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             replaceOrAppendTurn(normalizedTurn);
             if (data.diagnostics) {
                 setLastDiagnostics(data.diagnostics);
-                setPlayTurnStatusChips(buildPlayTurnRailChips(data.diagnostics));
                 setPlayTurnStatusLines(buildPlayTurnStatusLines(data.diagnostics));
+                bumpPlayRailHints(data.diagnostics);
                 pollSessionLiveAfterAnalyst(data.diagnostics);
             }
             const analystDeferred = Boolean(
@@ -361,77 +378,20 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                 applyCompletedTurn(await res.json());
                 return;
             }
-            const reader = res.body.getReader();
-            const decoder = new TextDecoder();
-            let buffer = '';
-            let rawStreamText = '';
-            let streamPanels = [];
-
-            const applyStreamPanels = () => {
-                replaceOrAppendTurn({
-                    user_input: isContinuation ? '' : cur,
-                    continuation: isContinuation,
-                    turn: Number.isFinite(turnCount) ? turnCount + 1 : undefined,
-                    _pending: true,
-                    _isStreaming: true,
-                    panels: streamPanels.map((p) => ({ ...p })),
-                });
-            };
-
-            const upsertStreamPanel = (panel) => {
-                if (!panel) return;
-                const idx = panel.id
-                    ? streamPanels.findIndex((p) => p.id === panel.id && p.type === panel.type)
-                    : -1;
-                if (idx >= 0) {
-                    streamPanels[idx] = { ...streamPanels[idx], ...panel };
-                } else {
-                    streamPanels = [...streamPanels, { ...panel }];
-                }
-                applyStreamPanels();
-            };
-
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                buffer += decoder.decode(value, { stream: true });
-                const lines = buffer.split('\n');
-                buffer = lines.pop() || '';
-                for (const line of lines) {
-                    const trimmed = line.trim();
-                    if (!trimmed) continue;
-                    let evt;
-                    try {
-                        evt = JSON.parse(trimmed);
-                    } catch {
-                        continue;
-                    }
-                    if (evt.type === 'narration_delta' && evt.text) {
-                        const last = streamPanels[streamPanels.length - 1];
-                        if (last?.type === 'narration') {
-                            last.text = `${last.text || ''}${evt.text}`;
-                        } else {
-                            streamPanels = [...streamPanels, { type: 'narration', text: evt.text }];
-                        }
-                        applyStreamPanels();
-                    } else if (evt.type === 'marker' && evt.panel) {
-                        upsertStreamPanel(evt.panel);
-                    } else if (evt.type === 'dialogue_fill' && evt.panel) {
-                        upsertStreamPanel(evt.panel);
-                    } else if (evt.type === 'beat' && evt.panel) {
-                        streamPanels = [...streamPanels, evt.panel];
-                        applyStreamPanels();
-                    } else if (evt.type === 'chunk' && evt.text) {
-                        rawStreamText += evt.text;
-                        const visible =
-                            extractStreamingNarration(rawStreamText) || rawStreamText.trim();
-                        streamPanels = visible ? [{ type: 'narration', text: visible }] : [];
-                        applyStreamPanels();
-                    } else if (evt.type === 'sync_complete' || evt.type === 'error') {
-                        applyCompletedTurn(evt);
-                    }
-                }
-            }
+            await consumeTurnNdjsonStream(res.body.getReader(), {
+                extractStreamingNarration,
+                onPanels: (panels) => {
+                    replaceOrAppendTurn({
+                        user_input: isContinuation ? '' : cur,
+                        continuation: isContinuation,
+                        turn: Number.isFinite(turnCount) ? turnCount + 1 : undefined,
+                        _pending: true,
+                        _isStreaming: true,
+                        panels,
+                    });
+                },
+                onComplete: (evt) => applyCompletedTurn(evt),
+            });
         };
 
         const wantStream = getStreamNarrationEnabled();
@@ -710,8 +670,8 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                 if (typeof d.scene === 'string' && d.scene.trim()) {
                     resolvedScene = d.scene.trim();
                 }
-                setPlayTurnStatusChips([]);
                 setPlayTurnStatusLines([]);
+                setPlayRailHints({ diagnostics: false, cast: false });
                 entered = true;
             } else {
                 const t = await res.text();
@@ -761,8 +721,8 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         setScene('');
         setTurnLog([]);
         setEventLog([]);
-        setPlayTurnStatusChips([]);
         setPlayTurnStatusLines([]);
+        setPlayRailHints({ diagnostics: false, cast: false });
         setSessionId(null);
         setChatMode('');
         setTargetCharacterId('');
@@ -879,26 +839,71 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             return out;
         });
         try {
-            const res = await fetch(`${API_BASE}/api/turn/regenerate`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
-                signal: AbortSignal.timeout(180000),
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok || data.error) {
-                if (turnSnapshot) {
-                    setTurns((prev) => {
-                        const idx = prev.length - 1;
-                        if (idx < 0) return prev;
-                        const out = [...prev];
-                        out[idx] = turnSnapshot;
-                        return out;
-                    });
+            const wantStream = getStreamNarrationEnabled();
+            const runRegen = async (useStream) => {
+                const res = await fetch(`${API_BASE}/api/turn/regenerate`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ...payload, stream: !!useStream }),
+                    signal: AbortSignal.timeout(180000),
+                });
+                if (!res.ok) {
+                    const data = await res.json().catch(() => ({}));
+                    const failure = new Error(data.detail || data.error || `HTTP ${res.status}`);
+                    failure.busy = res.status === 409;
+                    throw failure;
                 }
-                return;
+                if (!useStream || !res.body?.getReader) {
+                    const data = await res.json().catch(() => ({}));
+                    if (data.error) throw new Error(data.error);
+                    patchTurnByTurnNumber(data);
+                    return;
+                }
+                let completed = false;
+                let streamError = null;
+                await consumeTurnNdjsonStream(res.body.getReader(), {
+                    extractStreamingNarration,
+                    onPanels: (panels) => {
+                        setTurns((prev) => {
+                            const idx = prev.length - 1;
+                            if (idx < 0) return prev;
+                            const out = [...prev];
+                            out[idx] = {
+                                ...out[idx],
+                                user_input: nextUserInput,
+                                _pending: true,
+                                _isStreaming: true,
+                                panels,
+                                narration_text: '',
+                            };
+                            return out;
+                        });
+                    },
+                    onComplete: (evt) => {
+                        completed = true;
+                        if (evt?.error) {
+                            streamError = new Error(evt.error);
+                            return;
+                        }
+                        patchTurnByTurnNumber(evt);
+                    },
+                });
+                if (streamError) throw streamError;
+                if (!completed) {
+                    throw new Error('Regenerate stream ended without a result');
+                }
+            };
+
+            if (wantStream) {
+                try {
+                    await runRegen(true);
+                } catch (streamErr) {
+                    if (streamErr?.busy) throw streamErr;
+                    await runRegen(false);
+                }
+            } else {
+                await runRegen(false);
             }
-            patchTurnByTurnNumber(data);
         } catch {
             if (turnSnapshot) {
                 setTurns((prev) => {
@@ -1055,7 +1060,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         eventLog,
         lastDiagnostics,
         playTurnStatusLines,
-        playTurnStatusChips,
+        playRailHints,
         chronoState,
         sessionPrefs,
         globalInventory,

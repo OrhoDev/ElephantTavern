@@ -46,7 +46,7 @@ export default function StatusLibrary({ apiBase, onOpenModal, onRefreshToken }) 
                 </div>
             </div>
             <p className="et-studio-muted">
-                Upload an icon image here — play HUD tiles use it for matching status names (initials only if none).
+                Icons for HUD status tiles.
             </p>
             {!items.length && <p className="et-studio-muted">None.</p>}
             {items.length > 0 ? (

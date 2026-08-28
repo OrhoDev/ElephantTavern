@@ -186,7 +186,7 @@ export default function PulledContextPanel({
                 <div className="pulled-context-group">
                     <h4 className="pulled-context-group__label">Memory</h4>
                     {memory.broadened ? (
-                        <p className="diag-meta wing-muted">Broadened query (empty first pass)</p>
+                        <p className="diag-meta wing-muted">Broadened query</p>
                     ) : null}
                     <div className="diag-snippet-list">
                         {memoryHits.map((hit, idx) => (

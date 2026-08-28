@@ -24,6 +24,9 @@ saves/
 # Runtime Character DM sandboxes (created per chat; do not commit)
 worlds/dm_*/
 
+# LAN pairing secret and claimed devices (machine-local)
+pairings.json
+
 # Development artifacts
 logs/
 scratch/

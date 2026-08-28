@@ -1,8 +1,5 @@
 """LLM debug log helper."""
 
-import os
-from pathlib import Path
-
 from engine import llm_debug
 
 
@@ -10,7 +7,6 @@ def test_record_llm_response_writes_file(tmp_path, monkeypatch):
     log_file = tmp_path / "llm_responses.log"
     monkeypatch.setattr(llm_debug, "_LOG_DIR", tmp_path)
     monkeypatch.setattr(llm_debug, "_LOG_FILE", log_file)
-    monkeypatch.setenv("LLM_DEBUG_QUIET", "1")
 
     llm_debug.begin_turn_log()
     llm_debug.record_llm_response(
@@ -53,4 +49,15 @@ def test_summarize_llm_routes_omits_skips_and_keeps_fallback():
     assert summary[0]["fallback_used"] is True
     assert summary[0]["skipped"] == ["anthropic"]
     assert summary[0]["failed"] == ["openai"]
+
+
+def test_console_logging_off_by_default(monkeypatch):
+    monkeypatch.delenv("LLM_DEBUG", raising=False)
+    monkeypatch.delenv("LLM_DEBUG_QUIET", raising=False)
+    assert llm_debug._console_logging_enabled() is False
+    monkeypatch.setenv("LLM_DEBUG", "1")
+    assert llm_debug._console_logging_enabled() is True
+    monkeypatch.setenv("LLM_DEBUG_QUIET", "1")
+    assert llm_debug._console_logging_enabled() is False
+
 

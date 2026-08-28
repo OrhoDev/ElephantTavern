@@ -7,7 +7,7 @@ export default function CoverUpload({
     onCoverSaved,
     notify,
     disabled = false,
-    disabledHint = 'Create and save the world before uploading a cover.',
+    disabledHint = 'Save the world before uploading a cover.',
 }) {
     const base = apiBase.replace(/\/$/, '');
     const raw = String(coverUrl || '').trim();
@@ -113,7 +113,9 @@ export default function CoverUpload({
             </label>
             {disabled ? (
                 <span className="et-studio-portrait__hint">{disabledHint}</span>
-            ) : null}
+            ) : (
+                <span className="et-studio-portrait__hint">Square image, at least 256×256.</span>
+            )}
         </div>
     );
 }

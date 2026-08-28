@@ -113,7 +113,7 @@ export default function NarratorExamplesEditor({ data, onChange, onJsonModeChang
     return (
         <StudioPanelGroup
             title="Narrator examples"
-            hint="Sample lines that steer narrator voice."
+            hint="Sample narrator voice lines."
             defaultOpen={false}
             trail={rows.length ? String(rows.length) : null}
             actions={<JsonToggleButton active={jsonMode} onClick={toggleJson} title="examples.json" />}

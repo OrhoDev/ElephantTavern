@@ -47,7 +47,7 @@ export default function SchemaEditor({ rows, onChange, onJsonModeChange }) {
     return (
         <StudioPanelGroup
             title="Character schema"
-            hint="Extra fields every character in this world can fill."
+            hint="Extra fields on every character."
             defaultOpen={false}
             trail={rows.length ? String(rows.length) : null}
             actions={<JsonToggleButton active={jsonMode} onClick={toggleJson} title="Edit character_schema" />}

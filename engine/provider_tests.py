@@ -98,13 +98,13 @@ async def test_groq() -> dict:
                     "Content-Type": "application/json",
                 },
                 json={
-                    "model": "llama-3.1-8b-instant",
+                    "model": "openai/gpt-oss-20b",
                     "max_tokens": 1,
                     "messages": [{"role": "user", "content": "hi"}],
                 },
             )
         if resp.status_code == 200:
-            return {"ok": True, "model": "llama-3.1-8b-instant"}
+            return {"ok": True, "model": "openai/gpt-oss-20b"}
         if resp.status_code == 401:
             return {"ok": False, "error": "Invalid API key"}
         if resp.status_code == 429:

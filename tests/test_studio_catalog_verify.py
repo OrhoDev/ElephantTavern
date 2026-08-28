@@ -33,7 +33,7 @@ def test_catalog_verify_endpoint(tmp_path, monkeypatch):
             "flare": {
                 "id": "flare",
                 "name": "Flare",
-                "description": "ROOT. Fire burst. MECHANISM: ignites air.",
+                "description": "Fire burst. Ignites air.",
             }
         }),
         encoding="utf-8",

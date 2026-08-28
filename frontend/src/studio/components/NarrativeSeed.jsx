@@ -55,7 +55,7 @@ export default function NarrativeSeed({
     const clipLabel = useMemo(() => {
         const n = charCount.toLocaleString();
         const cap = SEED_CHAR_LIMIT.toLocaleString();
-        return overLimit ? `${n} / ${cap} — Architect will clip this` : `${n} / ${cap}`;
+        return overLimit ? `${n} / ${cap} (will clip)` : `${n} / ${cap}`;
     }, [charCount, overLimit]);
 
     const applyFetchResult = (data) => {
@@ -67,7 +67,7 @@ export default function NarrativeSeed({
         if (ok.length) {
             skipFetchRef.current = true;
             const titles = ok.map((r) => r.title || r.url).filter(Boolean);
-            const clip = data?.clipped ? ' Clipped to the Architect budget — trim if you want.' : '';
+            const clip = data?.clipped ? ' Clipped to budget. Trim if needed.' : '';
             setFetchNote(`Fetched ${titles.join(', ') || `${ok.length} page(s)`}.${clip} Review, then Generate.`);
         } else {
             setFetchNote('');

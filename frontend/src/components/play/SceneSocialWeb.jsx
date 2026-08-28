@@ -94,7 +94,7 @@ export default function SceneSocialWeb({
         if (!displayRows.length) {
             return (
                 <p className="wing-muted wing-social-web-empty">
-                    No relationship edges for this character yet.
+                No relationship edges for this character yet.
                 </p>
             );
         }
@@ -126,7 +126,7 @@ export default function SceneSocialWeb({
     if (!allSceneEdges.length) {
         return (
             <p className="wing-muted wing-social-web-empty">
-                No relationship edges in scene data yet. Add them in Studio or let play evolve them via analyst extractions.
+                No relationships in scene yet.
             </p>
         );
     }

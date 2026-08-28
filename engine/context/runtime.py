@@ -1266,7 +1266,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         forced_nce_ids, intent_prefetch_debug = resolve_forced_nce_entry_ids(
             nce_engine,
             retrieval_plan.get("intent_extras") or [],
-            techniques=getattr(state, "techniques", None) or {},
+            techniques=getattr(state, "techniques_catalog", None) or getattr(state, "techniques", None) or {},
         )
     from engine.nce.session_overrides import muted_entry_ids as _nce_muted_ids
 
@@ -1592,9 +1592,15 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
                 if not t or t in seen_titles:
                     continue
                 seen_titles.add(t)
-                body = state.techniques.get(t, "") or ""
+                body = d.get("text") or state.techniques.get(t, "") or ""
                 body = _clamp_plain_text(body, tech_cap_i)
-                tech_lines.append(f"**{t}**: {body}")
+                if not body:
+                    continue
+                if str(body).lstrip().startswith("**"):
+                    tech_lines.append(body)
+                else:
+                    display = d.get("name") or t
+                    tech_lines.append(f"**{display}**: {body}")
             mechanics_block = "\n".join(tech_lines) if tech_lines else "No additional technique constraints loaded."
         else:
             mechanics_block = "No additional technique constraints loaded."
@@ -1825,9 +1831,26 @@ user_character={user_cn}
     regen_directive = ""
     regen_nonce = context.get("_regen_nonce")
     if regen_nonce is not None and str(regen_nonce).strip():
+        avoid = context.get("_regen_avoid_drafts")
+        avoid_lines = []
+        if isinstance(avoid, list):
+            for snippet in avoid[-1:]:
+                s = " ".join(str(snippet or "").split()).strip()
+                if s:
+                    avoid_lines.append(f"  {s}")
+        avoid_block = ""
+        if avoid_lines:
+            avoid_block = (
+                "Previous take of THIS SAME turn (do not reuse its blocking, "
+                "openings, props, or dialogue wording):\n"
+                + "\n".join(avoid_lines)
+                + "\n"
+            )
         regen_directive = (
-            f"0b. REGENERATION nonce={regen_nonce}: Produce a materially different narration — new blocking, "
-            "new sentence openings, different emphasis. Do not paraphrase a prior draft of this same turn.\n"
+            f"0b. REGENERATION nonce={regen_nonce}: Produce a materially different narration — "
+            "new physical blocking, different sentence openings, different prop/gesture focus, "
+            "and different dialogue wording. Keep the same speakers and scene facts; change the beat.\n"
+            f"{avoid_block}"
         )
 
     from engine.continuation import (

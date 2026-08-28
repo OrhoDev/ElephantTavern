@@ -83,6 +83,7 @@ export default function PortraitUpload({
                     }}
                 />
             </label>
+            <span className="et-studio-portrait__hint">Square image, at least 256×256.</span>
         </div>
     );
 }

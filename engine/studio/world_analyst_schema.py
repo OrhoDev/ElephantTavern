@@ -9,6 +9,7 @@ TECHNIQUE_SUGGESTION_SCHEMA: Dict[str, Any] = {
     "properties": {
         "id": {"type": "string"},
         "name": {"type": "string"},
+        "description": {"type": "string"},
         "root_concept": {"type": "string"},
         "mechanism": {"type": "string"},
         "output": {"type": "string"},
@@ -19,10 +20,7 @@ TECHNIQUE_SUGGESTION_SCHEMA: Dict[str, Any] = {
     },
     "required": [
         "name",
-        "root_concept",
-        "mechanism",
-        "output",
-        "limitation",
+        "description",
         "cost",
         "requirements",
     ],

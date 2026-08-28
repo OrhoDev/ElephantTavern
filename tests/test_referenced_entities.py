@@ -9,15 +9,22 @@ import pytest
 from engine.referenced_entities import (
     ReferencedEntityIndex,
     build_referenced_entities_block,
+    clear_referenced_entity_warm,
+    _warm_started,
 )
 
 
-def _mock_state(characters=None, techniques=None, items=None, world_rules=None):
+def _mock_state(characters=None, techniques=None, items=None, world_rules=None, statuses=None):
     state = MagicMock()
     state.world_name = "test"
     state.characters = characters or {}
     state.techniques = techniques or {}
+    state.techniques_catalog = {
+        k: ({"id": k, "name": k, "description": v} if isinstance(v, str) else v)
+        for k, v in (techniques or {}).items()
+    }
     state.items_catalog = items or {}
+    state.status_catalog = statuses or {}
     state.world_rules = world_rules or {}
     state.retriever = None
     idx = ReferencedEntityIndex.build(state)
@@ -155,3 +162,28 @@ def test_disabled_when_system_off():
     block, debug = build_referenced_entities_block(context, "Gojo Satoru")
     assert block == ""
     assert debug["enabled"] is False
+
+
+def test_status_mention_indexed():
+    state = _mock_state(
+        statuses={"stunned": {"id": "stunned", "name": "Stunned", "description": "Cannot use techniques while dazed."}},
+    )
+    context = {
+        "state_manager": state,
+        "characters": [],
+        "systems": {"referenced_entities": True},
+        "token_economy": {"referenced_entities_max_hits": 5, "referenced_entities_max_chars": 900},
+    }
+    block, debug = build_referenced_entities_block(context, "She was left Stunned after the blow.")
+    assert "Stunned" in block
+    assert any(h["kind"] == "status" for h in debug["hits"])
+
+
+def test_clear_referenced_entity_warm_drops_world_key():
+    state = MagicMock()
+    state.world_name = "test"
+    state.world_path = "worlds/test"
+    _warm_started.add("worlds/test")
+    clear_referenced_entity_warm(state)
+    assert "worlds/test" not in _warm_started
+

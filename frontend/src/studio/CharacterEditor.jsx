@@ -3,6 +3,7 @@ import NarrativeSeed from './components/NarrativeSeed';
 import PortraitUpload from './components/PortraitUpload';
 import WorldFields from './components/WorldFields';
 import RelationshipList from './components/RelationshipList';
+import AgendaList from './components/AgendaList';
 import EntityCombobox from '../components/ui/EntityCombobox';
 import CustomSelect from '../components/ui/CustomSelect';
 import GhostButton from '../components/ui/GhostButton';
@@ -17,6 +18,8 @@ import {
     buildCharacterSaveBody,
     buildPersonaInstanceSaveBody,
     mergeParsedIntoCharForm,
+    agendasFromJson,
+    deriveGoalsFromAgendas,
     unwrapImportedCharacterJson,
 } from './utils/characterPayload';
 import StudioPanelGroup from './components/StudioPanelGroup';
@@ -58,6 +61,7 @@ function emptyCharacter() {
         world_fields: {},
         relationship_triples: [],
         base_techniques: [],
+        agendas: [],
         goals: [],
         enemies: [],
         inventory: [],
@@ -298,8 +302,12 @@ export default function CharacterEditor({
                     typeof data.first_message === 'string' ? data.first_message : String(data.first_message);
             }
             assign('mes_example', 'example_dialogue');
-            if ((!emptyOnly || isBlankField(next.goals)) && Array.isArray(data?.goals) && data.goals.length) {
-                next.goals = data.goals;
+            if ((!emptyOnly || isBlankField(next.agendas)) && Array.isArray(data?.agendas) && data.agendas.length) {
+                next.agendas = agendasFromJson(data);
+                next.goals = deriveGoalsFromAgendas(next.agendas);
+            } else if ((!emptyOnly || isBlankField(next.agendas)) && Array.isArray(data?.goals) && data.goals.length) {
+                next.agendas = agendasFromJson({ goals: data.goals });
+                next.goals = deriveGoalsFromAgendas(next.agendas);
             }
 
             const wf = data.world_fields;
@@ -845,6 +853,18 @@ export default function CharacterEditor({
                     onDismissSuggestion={(i) => setRelSuggestions((prev) => prev.filter((_, j) => j !== i))}
                     otherNames={otherNames}
                 />
+                {!isPersona ? (
+                    <AgendaList
+                        agendas={char.agendas || []}
+                        onChange={(agendas) => {
+                            setChar((c) => ({
+                                ...c,
+                                agendas,
+                                goals: deriveGoalsFromAgendas(agendas),
+                            }));
+                        }}
+                    />
+                ) : null}
                 {!isGlobalContext ? (
                     <>
                         <section className="et-studio-section">
@@ -916,7 +936,7 @@ export default function CharacterEditor({
                         </section>
 
                         <section className="et-studio-section">
-                            <StudioSectionTitle hint="What they carry when a session begins.">
+                            <StudioSectionTitle hint="Starting gear for new sessions.">
                                 Inventory
                             </StudioSectionTitle>
                             <EntityCombobox
@@ -1020,19 +1040,6 @@ export default function CharacterEditor({
                                 </EtRowList>
                             </div>
                         </section>
-                        <section className="et-studio-section">
-                            <h3 className="et-studio-h3">Goals</h3>
-                            <textarea
-                                className="et-studio-textarea"
-                                rows={2}
-                                value={(char.goals || []).join('\n')}
-                                onChange={(e) => {
-                                    const goals = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean);
-                                    setChar((c) => ({ ...c, goals }));
-                                }}
-                                placeholder="One goal per line"
-                            />
-                        </section>
                         <label className="et-studio-field">
                             <span className="et-studio-field__l">Combat behavior</span>
                             <textarea
@@ -1045,7 +1052,7 @@ export default function CharacterEditor({
                     </>
                 ) : null}
                 <section className="et-studio-section">
-                    <StudioSectionTitle hint="Constraints the model must not break.">
+                    <StudioSectionTitle hint="The model must not break these.">
                         Hard rules
                     </StudioSectionTitle>
                     {String(char.name || '').trim() ? (
@@ -1054,6 +1061,7 @@ export default function CharacterEditor({
                             title=""
                             scope="character"
                             scopeKey={char.name}
+                            worldId={editingContext}
                         />
                     ) : (
                         <p className="et-studio-muted">Name required.</p>
@@ -1314,7 +1322,7 @@ export default function CharacterEditor({
                 {!isGlobalContext ? (
                     <StudioPanelGroup
                         title="World fields"
-                        hint="Extra fields this world adds to the card."
+                        hint="World-specific character fields."
                         defaultOpen={false}
                     >
                         <WorldFields

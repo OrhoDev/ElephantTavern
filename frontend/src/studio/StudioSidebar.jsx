@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { CaretRight, Plus } from '@phosphor-icons/react';
 import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import CustomSelect from '../components/ui/CustomSelect';
@@ -20,7 +20,7 @@ function CharacterNavButton({ character, selectedKey, onSelectCharacter, showWor
                 type="button"
                 className={`et-studio-nav-item ${selectedKey === k ? 'active' : ''}`}
                 onClick={() => onSelectCharacter(character.world_id, character.char_id, false)}
-                title={meta ? `${character.name} · ${character.char_id} · ${meta}` : `${character.name} · ${character.char_id}`}
+                title={meta ? `${character.name}, ${character.char_id}, ${meta}` : `${character.name}, ${character.char_id}`}
             >
                 <span className="et-studio-nav-item__label">{character.name}</span>
                 {meta ? <span className="et-studio-nav-item__meta">{meta}</span> : null}
@@ -48,32 +48,7 @@ function CharacterNavList({ items, selectedKey, onSelectCharacter, showWorldMeta
     );
 }
 
-function LibraryNavList({ items, selectedId, onSelect, emptyLabel = 'Nothing here yet.' }) {
-    if (!items.length) {
-        return <p className="et-studio-nav-empty">{emptyLabel}</p>;
-    }
-    return (
-        <ul className="et-studio-nav-list">
-            {items.map((row) => {
-                const id = row.id;
-                const label = row.name || id;
-                return (
-                    <li key={id}>
-                        <button
-                            type="button"
-                            className={`et-studio-nav-item ${selectedId === id ? 'active' : ''}`}
-                            onClick={() => onSelect?.(row)}
-                            title={label}
-                        >
-                            <span className="et-studio-nav-item__label">{label}</span>
-                        </button>
-                    </li>
-                );
-            })}
-        </ul>
-    );
-}
-
+/** Accordion for Characters / Worlds — lists live in the sidebar. */
 function NavSection({
     id,
     title,
@@ -135,8 +110,50 @@ function NavSection({
     );
 }
 
+/**
+ * Techniques / Items / Statuses / Tracks open a full library on the right —
+ * not an inline sidebar list. Use a plain link row (no caret / accordion).
+ */
+function LibraryNavLink({
+    id,
+    title,
+    active,
+    onSelect,
+    onCreate,
+    createTitle,
+}) {
+    return (
+        <div className={`et-studio-nav-section et-studio-nav-section--link${active ? ' is-active' : ''}`}>
+            <div className="et-studio-nav-section__row">
+                <button
+                    type="button"
+                    className="et-studio-nav-section__toggle et-studio-nav-section__toggle--link"
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => onSelect(id)}
+                >
+                    <span className="et-studio-nav-section__title">{title}</span>
+                </button>
+                {onCreate ? (
+                    <button
+                        type="button"
+                        className="et-studio-nav-section__add"
+                        title={createTitle || `New ${title.slice(0, -1).toLowerCase()}`}
+                        aria-label={createTitle || `New ${title.slice(0, -1).toLowerCase()}`}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onCreate();
+                        }}
+                    >
+                        <Plus size={14} weight="bold" aria-hidden />
+                    </button>
+                ) : null}
+            </div>
+        </div>
+    );
+}
+
 export default function StudioSidebar({
-    apiBase,
+    apiBase: _apiBase,
     section,
     onSection,
     characters,
@@ -153,51 +170,10 @@ export default function StudioSidebar({
     onNewItem,
     onNewStatus,
     onNewTrack,
-    onOpenLibraryItem,
-    refreshToken = 0,
+    refreshToken: _refreshToken = 0,
 }) {
-    const base = String(apiBase || '').replace(/\/$/, '');
     const [characterSearch, setCharacterSearch] = useState('');
     const [worldSearch, setWorldSearch] = useState('');
-    // One query per library section: on a phone every section is open at once, so a
-    // single shared box would filter all four lists from one keystroke.
-    const [techniqueSearch, setTechniqueSearch] = useState('');
-    const [itemSearch, setItemSearch] = useState('');
-    const [statusSearch, setStatusSearch] = useState('');
-    const [trackSearch, setTrackSearch] = useState('');
-    const [techniques, setTechniques] = useState([]);
-    const [items, setItems] = useState([]);
-    const [statuses, setStatuses] = useState([]);
-    const [tracks, setTracks] = useState([]);
-
-    const loadLibraries = useCallback(async () => {
-        if (!base) return;
-        try {
-            const [tr, ir, sr, kr] = await Promise.all([
-                fetch(`${base}/api/library/techniques`).then((r) => (r.ok ? r.json() : [])),
-                fetch(`${base}/api/library/items`).then((r) => (r.ok ? r.json() : [])),
-                fetch(`${base}/api/library/status`).then((r) => (r.ok ? r.json() : [])),
-                fetch(`${base}/api/library/tracks`).then((r) => (r.ok ? r.json() : [])),
-            ]);
-            setTechniques(Array.isArray(tr) ? tr : []);
-            setItems(Array.isArray(ir) ? ir : []);
-            setStatuses(Array.isArray(sr) ? sr : []);
-            setTracks(Array.isArray(kr) ? kr : []);
-        } catch {
-            /* keep last good lists */
-        }
-    }, [base]);
-
-    useEffect(() => {
-        void loadLibraries();
-    }, [loadLibraries, refreshToken]);
-
-    useEffect(() => {
-        setTechniqueSearch('');
-        setItemSearch('');
-        setStatusSearch('');
-        setTrackSearch('');
-    }, [section]);
 
     const scopeOptions = useMemo(
         () => characterScopeOptions(characters, worlds),
@@ -228,31 +204,6 @@ export default function StudioSidebar({
         });
     }, [showGroupedCharacters, characters, characterScope, characterSearch]);
 
-    const filteredTechniques = useMemo(
-        () => filterBySearch(techniques, techniqueSearch, ['name', 'id']).sort((a, b) =>
-            String(a.name || a.id || '').localeCompare(String(b.name || b.id || '')),
-        ),
-        [techniques, techniqueSearch],
-    );
-    const filteredItems = useMemo(
-        () => filterBySearch(items, itemSearch, ['name', 'id']).sort((a, b) =>
-            String(a.name || a.id || '').localeCompare(String(b.name || b.id || '')),
-        ),
-        [items, itemSearch],
-    );
-    const filteredStatuses = useMemo(
-        () => filterBySearch(statuses, statusSearch, ['name', 'id']).sort((a, b) =>
-            String(a.name || a.id || '').localeCompare(String(b.name || b.id || '')),
-        ),
-        [statuses, statusSearch],
-    );
-    const filteredTracks = useMemo(
-        () => filterBySearch(tracks, trackSearch, ['name', 'id']).sort((a, b) =>
-            String(a.name || a.id || '').localeCompare(String(b.name || b.id || '')),
-        ),
-        [tracks, trackSearch],
-    );
-
     const openSection = (id) => {
         onSection?.(id);
     };
@@ -261,8 +212,6 @@ export default function StudioSidebar({
         if (characterScope === 'personas') onNewPersona?.();
         else onNewCharacter?.();
     };
-
-    const selectedLibId = selectedKey?.startsWith('lib:') ? selectedKey.slice(4) : null;
 
     return (
         <aside className="et-studio-sidebar" data-et-tour="studio-sidebar">
@@ -363,109 +312,38 @@ export default function StudioSidebar({
                     </div>
                 </NavSection>
 
-                <NavSection
+                <LibraryNavLink
                     id="techniques"
                     title="Techniques"
-                    open={section === 'techniques'}
-                    onToggle={openSection}
+                    active={section === 'techniques'}
+                    onSelect={openSection}
                     onCreate={onNewTechnique}
                     createTitle="New technique"
-                >
-                    <div className="et-studio-sidebar-filters">
-                        <StudioListSearch
-                            value={techniqueSearch}
-                            onChange={setTechniqueSearch}
-                            placeholder="Search techniques…"
-                            aria-label="Search techniques"
-                        />
-                    </div>
-                    <div className="et-studio-nav-scroll">
-                        <LibraryNavList
-                            items={filteredTechniques}
-                            selectedId={selectedLibId}
-                            onSelect={(row) => onOpenLibraryItem?.('technique', row)}
-                            emptyLabel="No techniques yet."
-                        />
-                    </div>
-                </NavSection>
-
-                <NavSection
+                />
+                <LibraryNavLink
                     id="items"
                     title="Items"
-                    open={section === 'items'}
-                    onToggle={openSection}
+                    active={section === 'items'}
+                    onSelect={openSection}
                     onCreate={onNewItem}
                     createTitle="New item"
-                >
-                    <div className="et-studio-sidebar-filters">
-                        <StudioListSearch
-                            value={itemSearch}
-                            onChange={setItemSearch}
-                            placeholder="Search items…"
-                            aria-label="Search items"
-                        />
-                    </div>
-                    <div className="et-studio-nav-scroll">
-                        <LibraryNavList
-                            items={filteredItems}
-                            selectedId={selectedLibId}
-                            onSelect={(row) => onOpenLibraryItem?.('item', row)}
-                            emptyLabel="No items yet."
-                        />
-                    </div>
-                </NavSection>
-
-                <NavSection
+                />
+                <LibraryNavLink
                     id="status"
                     title="Statuses"
-                    open={section === 'status'}
-                    onToggle={openSection}
+                    active={section === 'status'}
+                    onSelect={openSection}
                     onCreate={onNewStatus}
                     createTitle="New status effect"
-                >
-                    <div className="et-studio-sidebar-filters">
-                        <StudioListSearch
-                            value={statusSearch}
-                            onChange={setStatusSearch}
-                            placeholder="Search statuses…"
-                            aria-label="Search statuses"
-                        />
-                    </div>
-                    <div className="et-studio-nav-scroll">
-                        <LibraryNavList
-                            items={filteredStatuses}
-                            selectedId={selectedLibId}
-                            onSelect={(row) => onOpenLibraryItem?.('status', row)}
-                            emptyLabel="No status effects yet."
-                        />
-                    </div>
-                </NavSection>
-
-                <NavSection
+                />
+                <LibraryNavLink
                     id="tracks"
                     title="Tracks"
-                    open={section === 'tracks'}
-                    onToggle={openSection}
+                    active={section === 'tracks'}
+                    onSelect={openSection}
                     onCreate={onNewTrack}
                     createTitle="New track"
-                >
-                    <div className="et-studio-sidebar-filters">
-                        <StudioListSearch
-                            value={trackSearch}
-                            onChange={setTrackSearch}
-                            placeholder="Search tracks…"
-                            aria-label="Search tracks"
-                        />
-                    </div>
-                    <div className="et-studio-nav-scroll">
-                        <LibraryNavList
-                            items={filteredTracks}
-                            selectedId={selectedLibId}
-                            onSelect={(row) => onOpenLibraryItem?.('track', row)}
-                            emptyLabel="No tracks yet."
-                        />
-                    </div>
-                </NavSection>
+                />
             </nav>
         </aside>
     );

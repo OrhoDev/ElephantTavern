@@ -39,7 +39,7 @@ export default function ItemHoverTip({ item, items, children, className = '', ar
         resolvedItems
             .map((it) => {
                 const { title, description } = hoverContentFor(it);
-                return description ? `${title} — ${description}` : title;
+                return description ? `${title}, ${description}` : title;
             })
             .join('; ');
 

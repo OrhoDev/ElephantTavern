@@ -317,6 +317,9 @@ def parse_analyst_extraction(
 
     `known_entities` are the real names in play this turn; they exempt a name
     from the template-placeholder blocklist.
+
+    A well-formed ``{"changes": []}`` is success (nothing durable changed), not
+    a validation failure.
     """
     try:
         raw = json.loads(_clean_json(response))
@@ -373,6 +376,20 @@ def parse_analyst_extraction(
                     continue
         parsed.append(row)
     return cap_extractions(parsed)
+
+
+def _analyst_raw_claimed_changes(response: str) -> Optional[int]:
+    """Return how many change objects the model claimed, or None if unparseable."""
+    try:
+        raw = json.loads(_clean_json(response))
+    except (json.JSONDecodeError, ValueError, TypeError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    changes = raw.get("changes", [])
+    if not isinstance(changes, list):
+        return None
+    return len(changes)
 
 
 _LEADING_ARTICLE = re.compile(r"^(the|a|an)\s+", re.IGNORECASE)
@@ -659,10 +676,19 @@ Return JSON object with a single key "changes":
         pass
     parsed = parse_analyst_extraction(response, known_entities=known_entities)
     if not parsed:
-        import logging
-        logging.getLogger(__name__).warning(
-            "Extraction validation failed: no valid changes after normalization"
-        )
+        claimed = _analyst_raw_claimed_changes(response)
+        if claimed is None:
+            import logging
+            logging.getLogger(__name__).warning(
+                "Extraction validation failed: analyst response was not valid JSON"
+            )
+        elif claimed > 0:
+            import logging
+            logging.getLogger(__name__).warning(
+                "Extraction validation failed: %d proposed change(s) rejected after normalization",
+                claimed,
+            )
+        # claimed == 0 → intentional empty result; stay quiet
     return parsed
 
 
@@ -843,9 +869,8 @@ def execute_analyst_pipeline(
         if sid:
             char_entities[sid] = scene
 
-    # Places and objects can hold state too, but only when the prose actually
-    # names them this turn — never resolved globally, for the same reason the
-    # unscoped character lookup was removed (see the relation handler).
+    # Places and objects can hold state too, but only when the prose names
+    # them this turn — never via a global name scan.
     scene_object_entities: Dict[int, str] = {}
     if dm_firewall is None:
         message_lower = str(message or "").lower()
@@ -1347,9 +1372,8 @@ def execute_analyst_pipeline(
                 results.append(ext)
                 return None
                 
-            # Scene-scoped resolution only — see relation handler above for why the unscoped
-            # get_entity_id_by_name fallback was removed. Includes places/objects the
-            # message named this turn.
+            # Scene-scoped resolution only. Includes places/objects the message
+            # named this turn; no global name fallback.
             eid = resolve_entity(entity_name, target_entities)
 
             if dm_firewall is not None and _firewall_blocks(entity_name, dm_firewall):

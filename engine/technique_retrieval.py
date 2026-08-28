@@ -1,21 +1,32 @@
 """
-Lane M (Mechanics) retriever - FTS5/BM25 over technique descriptions.
+Lane M (Mechanics) retriever - FTS5/BM25 over technique catalogs.
 
-Replaces the Ollama-backed HybridRetriever for techniques. Worlds rarely have
-more than a few hundred techniques, so lexical search is faster, deterministic,
-and saves the GPU for the narrator LLM.
+Worlds rarely have more than a few hundred techniques, so lexical search is
+faster, deterministic, and saves the GPU for the narrator LLM.
 
-Permission gating mirrors the previous behavior: only techniques the active
-character is allowed to use are eligible. If nothing scores, we fall back to
-the allowed list so the prompt still names what the PC can do.
+Permission gating: only techniques the active character is allowed to use are
+eligible. If nothing scores, we fall back to the allowed list so the prompt still
+names what the PC can do.
+
+Items and statuses share the same FTS for Lane R mention search; Lane M
+``retrieve`` keeps technique-only hits (permission-gated).
 """
 
 from __future__ import annotations
 
 import sqlite3
 import threading
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List, Optional, Set
 
+from engine.catalog_text import (
+    format_item_index_text,
+    format_item_prompt_block,
+    format_status_index_text,
+    format_status_prompt_block,
+    format_technique_index_text,
+    format_technique_prompt_block,
+    normalize_technique_entry,
+)
 from engine.nce.index import bm25_to_positive, sanitize_query
 
 
@@ -23,29 +34,44 @@ def _split_root(name: str) -> str:
     return (name or "").split(":", 1)[0].strip()
 
 
-def _is_allowed_technique(title: str, root: str, allowed: Set[str]) -> bool:
+def _allowed_lower(allowed: Set[str]) -> Set[str]:
+    return {str(a).strip().lower() for a in allowed if str(a).strip()}
+
+
+def _is_allowed_technique(doc: Dict[str, Any], allowed: Set[str]) -> bool:
     if not allowed:
         # No permission list means no gate - accept everything.
         return True
-    if title in allowed:
-        return True
-    if root and root in allowed:
-        return True
-    if root and any(a.startswith(root + ":") for a in allowed):
+    allowed_l = _allowed_lower(allowed)
+    title = str(doc.get("title") or "").strip()
+    name = str(doc.get("name") or "").strip()
+    root = str(doc.get("root") or _split_root(title)).strip()
+    for cand in (title, name, root):
+        if cand and cand.lower() in allowed_l:
+            return True
+        if cand and any(a.startswith(cand.lower() + ":") for a in allowed_l):
+            return True
+    if root and any(a.startswith(root.lower() + ":") for a in allowed_l):
         return True
     return False
 
 
 class TechniqueRetriever:
-    """In-memory FTS5 BM25 index over `techniques.json` style data.
+    """In-memory FTS5 BM25 index over catalog entries.
 
-    Only depends on Python stdlib (`sqlite3`) and the shared NCE sanitizer.
-    Output shape matches the legacy HybridRetriever so callers in
-    `build_prompt` keep working.
+    ``techniques`` may be ``{id: description}`` (legacy tests) or
+    ``{id: entry dict}`` from ``resolve_techniques_catalog``.
     """
 
-    def __init__(self, techniques: Dict[str, str], config: Dict[str, Any] | None = None) -> None:
-        self.techniques: Dict[str, str] = dict(techniques or {})
+    def __init__(
+        self,
+        techniques: Dict[str, Any],
+        config: Dict[str, Any] | None = None,
+        *,
+        items: Optional[Dict[str, Any]] = None,
+        statuses: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        self.techniques: Dict[str, str] = {}
         self.config: Dict[str, Any] = config or {}
         rag_cfg = self.config.get("rag") or {}
         self.enabled: bool = bool(rag_cfg.get("enabled", True))
@@ -61,40 +87,144 @@ class TechniqueRetriever:
         self.conn = sqlite3.connect(":memory:", check_same_thread=False)
         self.conn.execute(
             """
-            CREATE VIRTUAL TABLE techniques_fts USING fts5(
+            CREATE VIRTUAL TABLE catalog_fts USING fts5(
                 doc_id UNINDEXED,
                 title,
                 root,
+                source_type UNINDEXED,
                 body,
                 tokenize='porter unicode61'
             )
             """
         )
-        self._build_index()
+        self._index_techniques(techniques or {})
+        self._index_items(items or {})
+        self._index_statuses(statuses or {})
+        self.conn.commit()
 
+    def _add_doc(
+        self,
+        *,
+        source_type: str,
+        title: str,
+        name: str,
+        root: str,
+        body: str,
+        text: str,
+    ) -> None:
+        title = str(title or "").strip()
+        if not title:
+            return
+        doc_id = f"{source_type}::{title}"
+        doc = {
+            "id": doc_id,
+            "source_type": source_type,
+            "title": title,
+            "name": name or title,
+            "root": root,
+            "text": text,
+            "body": body,
+        }
+        self._documents.append(doc)
+        self._docs_by_id[doc_id] = doc
+        self.conn.execute(
+            "INSERT INTO catalog_fts (doc_id, title, root, source_type, body) VALUES (?, ?, ?, ?, ?)",
+            (doc_id, title, root, source_type, body or ""),
+        )
 
-    def _build_index(self) -> None:
-        with self._lock:
-            cur = self.conn.cursor()
-            for tech_name, tech_desc in self.techniques.items():
-                root = _split_root(tech_name)
-                doc_id = f"tech::{tech_name}"
-                text = f"{tech_name}\n{tech_desc}".strip()
-                doc = {
-                    "id": doc_id,
-                    "source_type": "technique",
-                    "title": tech_name,
-                    "root": root,
-                    "text": text,
-                }
-                self._documents.append(doc)
-                self._docs_by_id[doc_id] = doc
-                cur.execute(
-                    "INSERT INTO techniques_fts (doc_id, title, root, body) VALUES (?, ?, ?, ?)",
-                    (doc_id, tech_name, root, tech_desc or ""),
-                )
-            self.conn.commit()
+    def _index_techniques(self, techniques: Dict[str, Any]) -> None:
+        for key, val in (techniques or {}).items():
+            entry = normalize_technique_entry(str(key), val)
+            tid = str(entry.get("id") or key).strip()
+            if not tid:
+                continue
+            prompt = format_technique_prompt_block(entry)
+            self.techniques[tid] = prompt
+            body = format_technique_index_text(entry)
+            self._add_doc(
+                source_type="technique",
+                title=tid,
+                name=str(entry.get("name") or tid),
+                root=_split_root(tid),
+                body=body,
+                text=prompt,
+            )
 
+    def _index_items(self, items: Dict[str, Any]) -> None:
+        for key, val in (items or {}).items():
+            if isinstance(val, dict):
+                entry = dict(val)
+            else:
+                entry = {"description": str(val or "")}
+            iid = str(entry.get("id") or key).strip()
+            if not iid:
+                continue
+            entry.setdefault("id", iid)
+            entry.setdefault("name", entry.get("name") or iid)
+            self._add_doc(
+                source_type="item",
+                title=iid,
+                name=str(entry.get("name") or iid),
+                root=_split_root(iid),
+                body=format_item_index_text(entry),
+                text=format_item_prompt_block(entry),
+            )
+
+    def _index_statuses(self, statuses: Dict[str, Any]) -> None:
+        for key, val in (statuses or {}).items():
+            if isinstance(val, dict):
+                entry = dict(val)
+            else:
+                entry = {"description": str(val or "")}
+            sid = str(entry.get("id") or key).strip()
+            if not sid:
+                continue
+            entry.setdefault("id", sid)
+            entry.setdefault("name", entry.get("name") or sid)
+            self._add_doc(
+                source_type="status",
+                title=sid,
+                name=str(entry.get("name") or sid),
+                root=_split_root(sid),
+                body=format_status_index_text(entry),
+                text=format_status_prompt_block(entry),
+            )
+
+    def _match(
+        self,
+        query_text: str,
+        *,
+        source_type: Optional[str],
+        limit: int,
+    ) -> List[tuple]:
+        sanitized = sanitize_query(query_text)
+        if not sanitized:
+            return []
+        try:
+            with self._lock:
+                if source_type:
+                    return self.conn.execute(
+                        """
+                        SELECT doc_id, bm25(catalog_fts) AS rank
+                        FROM catalog_fts
+                        WHERE catalog_fts MATCH ? AND source_type = ?
+                        ORDER BY rank
+                        LIMIT ?
+                        """,
+                        (sanitized, source_type, limit),
+                    ).fetchall()
+                return self.conn.execute(
+                    """
+                    SELECT doc_id, bm25(catalog_fts) AS rank
+                    FROM catalog_fts
+                    WHERE catalog_fts MATCH ?
+                    ORDER BY rank
+                    LIMIT ?
+                    """,
+                    (sanitized, limit),
+                ).fetchall()
+        except sqlite3.OperationalError:
+            return []
 
     def retrieve(
         self,
@@ -119,7 +249,8 @@ class TechniqueRetriever:
                 "query_preview": "",
             }
             return []
-        if not self._documents:
+        tech_docs = [d for d in self._documents if d.get("source_type") == "technique"]
+        if not tech_docs:
             self.last_debug = {
                 "enabled": True,
                 "reason": "no_documents_indexed",
@@ -132,39 +263,23 @@ class TechniqueRetriever:
         k = int(top_k) if top_k is not None else self.top_k
         mc_limit = int(max_chars) if max_chars is not None else self.max_chars
 
-        sanitized = sanitize_query(query_text)
         ranked: List[Dict[str, Any]] = []
         rejected_by_permission = 0
 
-        if sanitized:
-            try:
-                with self._lock:
-                    rows = self.conn.execute(
-                        """
-                        SELECT doc_id, bm25(techniques_fts) AS rank
-                        FROM techniques_fts
-                        WHERE techniques_fts MATCH ?
-                        ORDER BY rank
-                        LIMIT ?
-                        """,
-                        (sanitized, max(k * 6, 12)),
-                    ).fetchall()
-            except sqlite3.OperationalError:
-                rows = []
-            for doc_id, rank in rows:
-                doc = self._docs_by_id.get(doc_id)
-                if not doc:
-                    continue
-                if not _is_allowed_technique(doc["title"], doc["root"], allowed):
-                    rejected_by_permission += 1
-                    continue
-                ranked.append({"score": bm25_to_positive(rank), **doc})
+        for doc_id, rank in self._match(query_text, source_type="technique", limit=max(k * 6, 12)):
+            doc = self._docs_by_id.get(doc_id)
+            if not doc:
+                continue
+            if not _is_allowed_technique(doc, allowed):
+                rejected_by_permission += 1
+                continue
+            ranked.append({"score": bm25_to_positive(rank), **doc})
 
         permission_inject_used = False
         if not ranked and allowed and self.permission_fallback_inject:
             seen: Set[str] = set()
-            for doc in self._documents:
-                if not _is_allowed_technique(doc["title"], doc["root"], allowed):
+            for doc in tech_docs:
+                if not _is_allowed_technique(doc, allowed):
                     continue
                 if doc["id"] in seen:
                     continue
@@ -195,7 +310,7 @@ class TechniqueRetriever:
             "query_preview": query_text[:180],
             "top_k": k,
             "max_chars": mc_limit,
-            "documents_total": len(self._documents),
+            "documents_total": len(tech_docs),
             "allowed_techniques_count": len(allowed),
             "permission_rejections": rejected_by_permission,
             "candidates_above_threshold": len(ranked),
@@ -205,6 +320,7 @@ class TechniqueRetriever:
                 {
                     "id": d.get("id"),
                     "title": d.get("title"),
+                    "name": d.get("name"),
                     "source_type": d.get("source_type"),
                     "score": round(float(d.get("score", 0.0)), 4),
                     "snippet": str(d.get("text") or "").strip().replace("\n", " ")[:180],
@@ -216,13 +332,14 @@ class TechniqueRetriever:
 
     def retrieve_mentioned(self, query_text: str, top_k: int = 3) -> List[Dict[str, Any]]:
         """
-        Lane R mention pass - FTS over all techniques without permission gating.
+        Lane R mention pass - FTS over techniques, items, and statuses
+        without permission gating.
         """
         if not self.enabled:
             self.last_debug = {
                 "enabled": False,
                 "reason": "rag_disabled",
-                "path": "techniques_fts_mentioned",
+                "path": "catalog_fts_mentioned",
                 "query_preview": (query_text or "")[:120],
             }
             return []
@@ -232,32 +349,16 @@ class TechniqueRetriever:
             return []
 
         k = max(int(top_k), 1)
-        sanitized = sanitize_query(query_text)
         ranked: List[Dict[str, Any]] = []
-        if sanitized:
-            try:
-                with self._lock:
-                    rows = self.conn.execute(
-                        """
-                        SELECT doc_id, bm25(techniques_fts) AS rank
-                        FROM techniques_fts
-                        WHERE techniques_fts MATCH ?
-                        ORDER BY rank
-                        LIMIT ?
-                        """,
-                        (sanitized, max(k * 4, 8)),
-                    ).fetchall()
-            except sqlite3.OperationalError:
-                rows = []
-            seen: Set[str] = set()
-            for doc_id, rank in rows:
-                doc = self._docs_by_id.get(doc_id)
-                if not doc or doc_id in seen:
-                    continue
-                seen.add(doc_id)
-                ranked.append({"score": bm25_to_positive(rank), **doc})
-                if len(ranked) >= k:
-                    break
+        seen: Set[str] = set()
+        for doc_id, rank in self._match(query_text, source_type=None, limit=max(k * 4, 8)):
+            doc = self._docs_by_id.get(doc_id)
+            if not doc or doc_id in seen:
+                continue
+            seen.add(doc_id)
+            ranked.append({"score": bm25_to_positive(rank), **doc})
+            if len(ranked) >= k:
+                break
         return ranked
 
     def close(self) -> None:

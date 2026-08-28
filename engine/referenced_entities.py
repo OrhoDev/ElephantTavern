@@ -10,6 +10,7 @@ import threading
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from engine.inventory import item_prompt_blurb
+from engine.catalog_text import compile_technique_description, format_status_blurb
 from engine.embedding import embed_text, probe_embedder
 from engine.memory_embedding import cosine_similarity
 from engine.relationship_context import relationship_bridge_suffix
@@ -49,7 +50,7 @@ def _character_blurb(data: dict) -> str:
 
 
 def _technique_blurb(title: str, desc: str) -> str:
-    first = (desc or "").split("\n", 1)[0].strip()
+    first = compile_technique_description({"description": desc or title})
     body = first or title
     return _trim(f"{title} - {body}" if body != title else title, 100)
 
@@ -74,8 +75,11 @@ class ReferencedEntityIndex:
     def build(cls, state) -> "ReferencedEntityIndex":
         idx = cls()
         idx._index_characters(getattr(state, "characters", None) or {})
-        idx._index_techniques(getattr(state, "techniques", None) or {})
+        idx._index_techniques(
+            getattr(state, "techniques_catalog", None) or getattr(state, "techniques", None) or {}
+        )
         idx._index_items(getattr(state, "items_catalog", None) or {})
+        idx._index_statuses(getattr(state, "status_catalog", None) or {})
         idx._index_structured_locations(getattr(state, "locations", None) or [])
         idx._index_locations(getattr(state, "world_rules", None) or {})
         return idx
@@ -134,17 +138,44 @@ class ReferencedEntityIndex:
             )
 
     def _index_techniques(self, techniques: dict) -> None:
-        for title, desc in techniques.items():
+        for title, val in (techniques or {}).items():
             t = str(title or "").strip()
             if not t:
                 continue
-            d = desc if isinstance(desc, str) else str(desc or "")
+            names = [t]
+            if isinstance(val, dict):
+                display = str(val.get("name") or t).strip()
+                if display:
+                    names.append(display)
+                for tag in val.get("tags") or []:
+                    if isinstance(tag, str) and str(tag).strip():
+                        names.append(str(tag).strip())
+                desc = compile_technique_description(val)
+            else:
+                desc = str(val or "")
+            names.append(t.split(":", 1)[0])
             self._add(
                 kind="technique",
                 entity_id=t,
-                names=[t, t.split(":", 1)[0]],
-                blurb=_technique_blurb(t, d),
+                names=names,
+                blurb=_technique_blurb(names[0] if names else t, desc),
             )
+
+    def _index_statuses(self, catalog: dict) -> None:
+        for sid, entry in (catalog or {}).items():
+            if isinstance(entry, dict):
+                data = entry
+            else:
+                data = {"id": sid, "name": sid, "description": str(entry or "")}
+            name = str(data.get("name") or sid or "").strip()
+            blurb = format_status_blurb(data)
+            if not blurb:
+                continue
+            names = [name, str(data.get("id") or sid)]
+            for tag in data.get("tags") or []:
+                if isinstance(tag, str) and str(tag).strip():
+                    names.append(str(tag).strip())
+            self._add(kind="status", entity_id=str(data.get("id") or sid), names=names, blurb=_trim(blurb, 160))
 
     def _index_items(self, catalog: dict) -> None:
         for iid, entry in (catalog or {}).items():
@@ -262,6 +293,17 @@ def schedule_referenced_entity_embedding_warm(state) -> None:
     ).start()
 
 
+def clear_referenced_entity_warm(state=None) -> None:
+    """Allow a later load of this world to schedule embedding warm again."""
+    if state is None:
+        with _warm_lock:
+            _warm_started.clear()
+        return
+    world_key = str(getattr(state, "world_path", "") or getattr(state, "world_name", "") or "default")
+    with _warm_lock:
+        _warm_started.discard(world_key)
+
+
 def _whole_word_match(name: str, text: str) -> bool:
     n = str(name or "").strip()
     if len(n) < MIN_TOKEN_LEN:
@@ -365,7 +407,7 @@ def _lexical_match(
     return hits
 
 
-def _fts_technique_hits(
+def _fts_catalog_hits(
     state,
     scan: str,
     scene_technique_titles: Set[str],
@@ -376,19 +418,43 @@ def _fts_technique_hits(
         return []
     docs = retriever.retrieve_mentioned(scan, top_k=top_k)
     hits: List[Dict[str, Any]] = []
+    techniques = getattr(state, "techniques", None) or {}
+    tech_catalog = getattr(state, "techniques_catalog", None) or {}
+    items = getattr(state, "items_catalog", None) or {}
+    statuses = getattr(state, "status_catalog", None) or {}
     for doc in docs:
+        kind = str(doc.get("source_type") or "technique").strip() or "technique"
         title = str(doc.get("title") or "").strip()
-        if not title or title in scene_technique_titles:
+        display = str(doc.get("name") or title).strip()
+        if not title:
             continue
-        desc = (state.techniques or {}).get(title, "") or ""
-        blurb = _technique_blurb(title, desc if isinstance(desc, str) else str(desc))
+        if kind == "technique" and (
+            title in scene_technique_titles or display in scene_technique_titles
+        ):
+            continue
+        if kind == "technique":
+            entry = tech_catalog.get(title)
+            if isinstance(entry, dict):
+                desc = compile_technique_description(entry)
+            else:
+                desc = techniques.get(title, "") or ""
+                desc = desc if isinstance(desc, str) else str(desc)
+            blurb = _technique_blurb(display or title, desc)
+        elif kind == "item":
+            entry = items.get(title) if isinstance(items.get(title), dict) else {}
+            blurb = _trim(item_prompt_blurb(entry) or display or title, 120)
+        elif kind == "status":
+            entry = statuses.get(title) if isinstance(statuses.get(title), dict) else {}
+            blurb = _trim(format_status_blurb(entry) or display or title, 160)
+        else:
+            continue
         hits.append(
             {
-                "kind": "technique",
+                "kind": kind,
                 "id": title,
-                "line": f"[technique] {blurb}",
+                "line": f"[{kind}] {blurb}",
                 "source": "fts",
-                "matched": title,
+                "matched": display or title,
                 "score": float(doc.get("score") or 0.0),
             }
         )
@@ -513,7 +579,7 @@ def build_referenced_entities_block(context: dict, scan_buffer: str) -> Tuple[st
             scene_techniques.add(str(t))
 
     lexical = _lexical_match(scan, index, scene_chars, roster_locations)
-    fts = _fts_technique_hits(state, scan, scene_techniques, top_k=3)
+    fts = _fts_catalog_hits(state, scan, scene_techniques, top_k=3)
 
     merged: List[Dict[str, Any]] = []
     seen: Set[str] = set()

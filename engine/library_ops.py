@@ -230,10 +230,13 @@ def create_technique(data: dict) -> dict:
     while tid in all_t:
         tid = f"{base_id}-{counter}"
         counter += 1
+    from engine.catalog_text import compile_technique_description
+
+    desc = compile_technique_description({**data, "name": name})
     entry = {
         "id": tid,
         "name": name,
-        "description": (data.get("description") or "").strip(),
+        "description": desc,
         "cost": (data.get("cost") or "").strip(),
         "requirements": (data.get("requirements") or "").strip(),
         "tags": list(data.get("tags") or []),
@@ -263,7 +266,12 @@ def update_technique(technique_id: str, patch: dict) -> dict:
     entry = all_t[technique_id]
     for key in ("name", "description", "cost", "requirements"):
         if key in patch:
-            entry[key] = (patch[key] or "").strip() if isinstance(patch[key], str) else patch[key]
+            if key == "description":
+                from engine.catalog_text import compile_technique_description
+
+                entry[key] = compile_technique_description({**entry, "description": patch[key], "name": entry.get("name")})
+            else:
+                entry[key] = (patch[key] or "").strip() if isinstance(patch[key], str) else patch[key]
     if "tags" in patch:
         entry["tags"] = list(patch["tags"] or [])
     if "icon_name" in patch:

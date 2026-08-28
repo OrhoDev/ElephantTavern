@@ -84,25 +84,25 @@ FREE_TIER_PROVIDER_PRIORITY = (
 
 FREE_TIER_DEFAULT_MODELS: Dict[str, str] = {
     "cerebras": "gpt-oss-120b",
-    "groq": "llama-3.3-70b-versatile",
+    "groq": "openai/gpt-oss-120b",
     "sambanova": "Meta-Llama-3.3-70B-Instruct",
     "openrouter": "meta-llama/llama-3.3-70b-instruct:free",
     "mistral": "mistral-small-latest",
     "github_models": "openai/gpt-4o-mini",
     "cohere": "command-a-plus-05-2026",
-    "gemini": "gemini-2.0-flash",
+    "gemini": "gemini-3.5-flash",
     "ollama": "llama3.1:8b",
 }
 
 FREE_TIER_FAST_MODELS: Dict[str, str] = {
     "cerebras": "gpt-oss-120b",
-    "groq": "llama-3.1-8b-instant",
+    "groq": "openai/gpt-oss-20b",
     "sambanova": "Meta-Llama-3.3-70B-Instruct",
     "openrouter": "meta-llama/llama-3.1-8b-instruct:free",
     "mistral": "mistral-small-latest",
     "github_models": "openai/gpt-4o-mini",
     "cohere": "command-a-plus-05-2026",
-    "gemini": "gemini-2.0-flash-lite",
+    "gemini": "gemini-3.1-flash-lite",
     "ollama": "llama3.2:3b",
 }
 

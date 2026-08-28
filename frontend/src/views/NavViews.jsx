@@ -85,8 +85,7 @@ function MobileSettingsView() {
             <section className="et-mobile-settings__group">
                 <h2 className="et-mobile-settings__title">Engine settings</h2>
                 <p className="et-mobile-settings__hint">
-                    Change model routing and other settings on the device running ElephantTavern&apos;s
-                    server.
+                    Set models on the host device.
                 </p>
             </section>
         </div>

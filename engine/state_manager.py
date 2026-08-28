@@ -13,7 +13,12 @@ from pathlib import Path
 from engine.universe_manager import apply_universe_to_character, get_universe_state
 from engine.technique_retrieval import TechniqueRetriever
 from engine.dialogue_bank import DialogueExchangeBank
-from engine.catalog_resolve import resolve_items_catalog, resolve_techniques_catalog
+from engine.catalog_resolve import (
+    resolve_items_catalog,
+    resolve_status_catalog,
+    resolve_techniques_catalog,
+)
+from engine.catalog_text import technique_prompt_map
 from engine.character_vitals import ensure_character_stats
 from engine.inventory import ensure_state_inventory
 from engine.memory_store import ensure_schema, bootstrap_world_to_db, get_entity_id_by_name
@@ -24,26 +29,8 @@ ROOT_DIR = data_root()
 
 
 def _normalize_techniques_dict(raw: dict) -> dict:
-    """Studio may store structured technique objects; engine RAG expects name -> description string."""
-    if not isinstance(raw, dict):
-        return {}
-    out = {}
-    for name, val in raw.items():
-        if isinstance(val, str):
-            out[name] = val
-        elif isinstance(val, dict):
-            desc = (val.get("description") or "").strip()
-            cost = (val.get("cost") or "").strip()
-            req = (val.get("requirements") or "").strip()
-            parts = [desc]
-            if cost:
-                parts.append(f"Cost: {cost}")
-            if req:
-                parts.append(f"Requirements: {req}")
-            out[name] = "\n".join(p for p in parts if p)
-        else:
-            out[name] = str(val)
-    return out
+    """id -> prompt string for injection. Catalog objects stay on ``techniques_catalog``."""
+    return technique_prompt_map(raw if isinstance(raw, dict) else {})
 
 
 def _flatten_world_json_sections(wr: dict) -> dict:
@@ -70,6 +57,7 @@ class StateManager:
         self.techniques_catalog = raw_techs if isinstance(raw_techs, dict) else {}
         self.techniques = _normalize_techniques_dict(self.techniques_catalog)
         self.items_catalog = resolve_items_catalog(self.world_name)
+        self.status_catalog = resolve_status_catalog(self.world_name)
         wr = self._load_json("world.json")
         if not isinstance(wr, dict):
             wr = {}
@@ -80,7 +68,16 @@ class StateManager:
         self.config = self._load_json("config.json")
         self.universe = get_universe_state(world_name)
         # Lane M - technique BM25 (canon lore is Lane A / NCE).
-        self.retriever = TechniqueRetriever(self.techniques, self.config) if enable_retriever else None
+        self.retriever = (
+            TechniqueRetriever(
+                self.techniques_catalog,
+                self.config,
+                items=self.items_catalog,
+                statuses=self.status_catalog,
+            )
+            if enable_retriever
+            else None
+        )
         self.dialogue_bank = DialogueExchangeBank(self.world_path, self.characters, self.config)
         self._referenced_entity_index = None
 
@@ -106,6 +103,13 @@ class StateManager:
         if not get_entity_id_by_name(world_name, world_id=world_name):
             print(f"[state] Bootstrapping deterministic state for world '{world_name}'...")
             bootstrap_world_to_db(world_name, wr, self.characters)
+        else:
+            from engine.agenda_manager import seed_agendas_from_characters
+
+            try:
+                seed_agendas_from_characters(world_name, self.characters)
+            except Exception as exc:
+                print(f"[state] agenda seed failed for '{world_name}': {exc}")
 
     def _load_json(self, filename):
         file_path = self.world_path / filename
@@ -175,20 +179,23 @@ class StateManager:
 
     def get_technique_details(self, technique_list):
         """
-        Fetch technique descriptions using prefix matching logic.
-        For each Root technique, also fetch all sub-techniques that start with "Root:".
+        Fetch technique prompt lines using prefix matching.
+        For each granted id, also include sub-techniques that start with "id:".
         """
         details = []
-        
+        seen = set()
+
         for root_name in technique_list:
             root_desc = self.techniques.get(root_name)
-            if root_desc:
-                details.append(f"**{root_name}**: {root_desc}")
-            
+            if root_desc and root_name not in seen:
+                details.append(root_desc if root_desc.startswith("**") else f"**{root_name}**: {root_desc}")
+                seen.add(root_name)
+
             for tech_key, tech_desc in self.techniques.items():
-                if tech_key.startswith(f"{root_name}:"):
-                    details.append(f"**{tech_key}**: {tech_desc}")
-        
+                if tech_key.startswith(f"{root_name}:") and tech_key not in seen:
+                    details.append(tech_desc if tech_desc.startswith("**") else f"**{tech_key}**: {tech_desc}")
+                    seen.add(tech_key)
+
         return "\n".join(details)
 
     def retrieve_knowledge(self, query_text, allowed_techniques, top_k=None, max_chars=None):
@@ -317,29 +324,105 @@ class StateManager:
             schedule_referenced_entity_embedding_warm(self)
         return self._referenced_entity_index
 
+    def close(self) -> None:
+        """Release in-memory FTS connections (Lane M + NCE). Safe to call twice."""
+        retriever = getattr(self, "retriever", None)
+        self.retriever = None
+        if retriever is not None:
+            closer = getattr(retriever, "close", None)
+            if callable(closer):
+                try:
+                    closer()
+                except Exception:
+                    pass
+        nce = getattr(self, "nce", None)
+        self.nce = None
+        if nce is not None:
+            closer = getattr(nce, "close", None)
+            if callable(closer):
+                try:
+                    closer()
+                except Exception:
+                    pass
+        self._referenced_entity_index = None
+        from engine.referenced_entities import clear_referenced_entity_warm
+
+        clear_referenced_entity_warm(self)
+
+    def reload_from_disk(self) -> None:
+        """Re-read authored JSON and rebuild FTS in place. Keeps this object identity."""
+        self.examples = self._load_json("examples.json")
+        self.config = self._load_json("config.json")
+        self.universe = get_universe_state(self.world_name)
+        self.reload_lore_index()
+        self.dialogue_bank = DialogueExchangeBank(self.world_path, self.characters, self.config)
+        from engine.studio.world_authoring import load_locations, load_secrets, sync_world_locations_to_db
+
+        self.locations = load_locations(self.world_name)
+        if self.locations:
+            try:
+                sync_world_locations_to_db(self.locations, world_id=self.world_name)
+            except Exception as exc:
+                print(f"[state] location sync failed for '{self.world_name}': {exc}")
+        self.secrets = load_secrets(self.world_name)
+
     def invalidate_referenced_entity_index(self) -> None:
         self._referenced_entity_index = None
+        from engine.referenced_entities import clear_referenced_entity_warm
+
+        clear_referenced_entity_warm(self)
 
     def reload_lore_index(self) -> None:
         """Force a fresh NCE compile after card import or world.json save."""
         self.characters = self._load_characters()
         self.techniques = self._load_techniques()
         self.items_catalog = resolve_items_catalog(self.world_name)
+        self.status_catalog = resolve_status_catalog(self.world_name)
         wr = self._load_json("world.json")
         if not isinstance(wr, dict):
             wr = {}
         self.world_rules = _flatten_world_json_sections(wr)
-        if self.retriever:
-            self.retriever = TechniqueRetriever(self.techniques, self.config)
+        old_retriever = self.retriever
+        if old_retriever is not None:
+            self.retriever = TechniqueRetriever(
+                self.techniques_catalog,
+                self.config,
+                items=self.items_catalog,
+                statuses=self.status_catalog,
+            )
+            if old_retriever is not self.retriever:
+                closer = getattr(old_retriever, "close", None)
+                if callable(closer):
+                    try:
+                        closer()
+                    except Exception:
+                        pass
         self.invalidate_referenced_entity_index()
-        if not self.nce:
-            try:
-                self.nce = NceEngine.load(self.world_path, world_config=self.config)
-            except Exception as exc:
-                print(f"[NCE] reload failed: {exc}")
-                self.nce = None
-            return
+        old_nce = self.nce
         try:
-            self.nce = NceEngine.recompile(self.world_path, world_config=self.config)
+            self.nce = NceEngine.recompile(self.world_path, world_config=self.config) if old_nce else NceEngine.load(
+                self.world_path, world_config=self.config
+            )
         except Exception as exc:
-            print(f"[NCE] recompile failed: {exc}")
+            print(f"[NCE] reload failed: {exc}")
+            if old_nce is None:
+                self.nce = None
+        else:
+            if old_nce is not None and old_nce is not self.nce:
+                closer = getattr(old_nce, "close", None)
+                if callable(closer):
+                    try:
+                        closer()
+                    except Exception:
+                        pass
+
+
+def close_state_manager(sm) -> None:
+    """Close catalog FTS handles if ``sm`` is a StateManager. Ignores mocks/None."""
+    closer = getattr(sm, "close", None)
+    if not callable(closer):
+        return
+    try:
+        closer()
+    except Exception:
+        pass

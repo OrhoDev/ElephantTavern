@@ -132,7 +132,7 @@ def seed_demo_session_if_needed() -> bool:
     )
     from engine.context import create_context, ensure_user_character_label, save_session
     from engine.play_profile import apply_play_profile_to_context, merge_systems
-    from engine.state_manager import StateManager
+    from engine.state_manager import StateManager, close_state_manager
     from engine.timeline_ops import rebuild_history_from_turn_log
 
     try:
@@ -141,61 +141,64 @@ def seed_demo_session_if_needed() -> bool:
         print(f"[sessions] Demo seed skipped (world load): {ex}")
         return False
 
-    user_row = _resolve_runtime_character_token(state, DEMO_USER_ID)
-    npc_row = _resolve_runtime_character_token(state, DEMO_NPC_ID)
-    if user_row is None or npc_row is None:
-        print("[sessions] Demo seed skipped: Jordan Reed or Guild Officer Kesh missing.")
-        return False
-
-    active_chars: List[Dict[str, Any]] = [user_row, npc_row]
-    _ensure_runtime_user_character(
-        state=state,
-        active_chars=active_chars,
-        user_character_id=DEMO_USER_ID,
-        persona_id=DEMO_USER_ID,
-    )
-    active_chars = dedupe_active_chars(active_chars)
-    active_chars = tag_session_roster(active_chars, DEMO_USER_ID, DEMO_USER_ID)
-    if not active_chars:
-        print("[sessions] Demo seed skipped: empty roster.")
-        return False
-
-    systems = merge_systems("adaptive", None, character_dm=False, use_inventory=True)
-    ctx = create_context(
-        state_manager=state,
-        characters=active_chars,
-        user_character=DEMO_USER_ID,
-        scene=DEMO_SCENE,
-        mode="api",
-        use_inventory=True,
-    )
-    ctx["systems"] = systems
-    apply_play_profile_to_context(ctx, "adaptive")
-    ctx["demo"] = True
-    ctx["persona_id"] = DEMO_USER_ID
-    ctx["memory_session_id"] = DEMO_SESSION_ID
-    ctx["turn_count"] = 1
-    ensure_user_character_label(ctx)
-
-    kesh_name = str(npc_row.get("name") or "Guild Officer Kesh").strip() or "Guild Officer Kesh"
-    wr = getattr(state, "world_rules", {}) or {}
-    intro = str(wr.get("intro_message") or "").strip()
-    turn_log = _build_turn_log(DEMO_SCENE, intro, kesh_name)
-    ctx["history"] = rebuild_history_from_turn_log(turn_log, panels_to_text=_panels_to_text)
-
     try:
-        from engine.memory_modes import enable_event_sourced_mode
+        user_row = _resolve_runtime_character_token(state, DEMO_USER_ID)
+        npc_row = _resolve_runtime_character_token(state, DEMO_NPC_ID)
+        if user_row is None or npc_row is None:
+            print("[sessions] Demo seed skipped: Jordan Reed or Guild Officer Kesh missing.")
+            return False
 
-        enable_event_sourced_mode(ctx)
-    except Exception:
-        pass
-    try:
-        from engine.session_state import seed_session_roster_locations
+        active_chars: List[Dict[str, Any]] = [user_row, npc_row]
+        _ensure_runtime_user_character(
+            state=state,
+            active_chars=active_chars,
+            user_character_id=DEMO_USER_ID,
+            persona_id=DEMO_USER_ID,
+        )
+        active_chars = dedupe_active_chars(active_chars)
+        active_chars = tag_session_roster(active_chars, DEMO_USER_ID, DEMO_USER_ID)
+        if not active_chars:
+            print("[sessions] Demo seed skipped: empty roster.")
+            return False
 
-        seed_session_roster_locations(ctx)
-    except Exception as ex:
-        print(f"[sessions] Demo seed location write skipped: {ex}")
+        systems = merge_systems("adaptive", None, character_dm=False, use_inventory=True)
+        ctx = create_context(
+            state_manager=state,
+            characters=active_chars,
+            user_character=DEMO_USER_ID,
+            scene=DEMO_SCENE,
+            mode="api",
+            use_inventory=True,
+        )
+        ctx["systems"] = systems
+        apply_play_profile_to_context(ctx, "adaptive")
+        ctx["demo"] = True
+        ctx["persona_id"] = DEMO_USER_ID
+        ctx["memory_session_id"] = DEMO_SESSION_ID
+        ctx["turn_count"] = 1
+        ensure_user_character_label(ctx)
 
-    save_session(ctx, session_id=DEMO_SESSION_ID, label=DEMO_LABEL, turn_log=turn_log)
-    print(f"[sessions] Seeded demo chat {DEMO_SESSION_ID}.")
-    return True
+        kesh_name = str(npc_row.get("name") or "Guild Officer Kesh").strip() or "Guild Officer Kesh"
+        wr = getattr(state, "world_rules", {}) or {}
+        intro = str(wr.get("intro_message") or "").strip()
+        turn_log = _build_turn_log(DEMO_SCENE, intro, kesh_name)
+        ctx["history"] = rebuild_history_from_turn_log(turn_log, panels_to_text=_panels_to_text)
+
+        try:
+            from engine.memory_modes import enable_event_sourced_mode
+
+            enable_event_sourced_mode(ctx)
+        except Exception:
+            pass
+        try:
+            from engine.session_state import seed_session_roster_locations
+
+            seed_session_roster_locations(ctx)
+        except Exception as ex:
+            print(f"[sessions] Demo seed location write skipped: {ex}")
+
+        save_session(ctx, session_id=DEMO_SESSION_ID, label=DEMO_LABEL, turn_log=turn_log)
+        print(f"[sessions] Seeded demo chat {DEMO_SESSION_ID}.")
+        return True
+    finally:
+        close_state_manager(state)

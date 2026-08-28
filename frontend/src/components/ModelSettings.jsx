@@ -15,9 +15,14 @@ const PRICE_PER_1K = {
     'anthropic:claude-haiku-4-5-20251001':   [0.00025, 0.00125],
     'openai:gpt-4o':                         [0.0025, 0.010],
     'openai:gpt-4o-mini':                    [0.00015, 0.0006],
+    'groq:openai/gpt-oss-120b':              [0.00015, 0.0006],
+    'groq:openai/gpt-oss-20b':               [0.0001, 0.0005],
+    'groq:qwen/qwen3.6-27b':                 [0.00015, 0.0006],
     'groq:llama-3.3-70b-versatile':          [0.00059, 0.00079],
     'groq:llama-3.1-8b-instant':             [0.00005, 0.00008],
+    'gemini:gemini-3.6-flash':               [0.0015, 0.0075],
     'gemini:gemini-3.5-flash':               [0.00015, 0.0006],
+    'gemini:gemini-3.5-flash-lite':          [0.000075, 0.0003],
     'gemini:gemini-3.1-flash-lite':          [0.000075, 0.0003],
     'gemini:gemini-3.1-flash-lite-preview':  [0.000075, 0.0003],
     'gemini:gemini-3.1-pro-preview':         [0.00125, 0.005],
@@ -26,8 +31,6 @@ const PRICE_PER_1K = {
     'gemini:gemini-2.5-flash':               [0.00015, 0.0006],
     'gemini:gemini-2.5-flash-lite':          [0.000075, 0.0003],
     'gemini:gemini-2.5-pro':                 [0.00125, 0.005],
-    'gemini:gemini-2.0-flash':               [0.0001, 0.0004],
-    'gemini:gemini-2.0-flash-lite':          [0.00005, 0.0002],
     'cerebras:gpt-oss-120b':                 [0,       0],
     'sambanova:Meta-Llama-3.3-70B-Instruct': [0,       0],
     'openrouter:meta-llama/llama-3.3-70b-instruct:free': [0, 0],
@@ -73,8 +76,9 @@ const PROVIDER_MODELS = {
         'nomic-embed-text',
     ],
     groq: [
-        'llama-3.1-8b-instant',
-        'llama-3.3-70b-versatile',
+        'openai/gpt-oss-120b',
+        'openai/gpt-oss-20b',
+        'qwen/qwen3.6-27b',
     ],
     anthropic: [
         'claude-haiku-4-5-20251001',
@@ -85,7 +89,9 @@ const PROVIDER_MODELS = {
         'gpt-4o',
     ],
     gemini: [
+        'gemini-3.6-flash',
         'gemini-3.5-flash',
+        'gemini-3.5-flash-lite',
         'gemini-3.1-flash-lite',
         'gemini-3.1-flash-lite-preview',
         'gemini-3.1-pro-preview',
@@ -94,8 +100,6 @@ const PROVIDER_MODELS = {
         'gemini-2.5-flash',
         'gemini-2.5-flash-lite',
         'gemini-2.5-pro',
-        'gemini-2.0-flash',
-        'gemini-2.0-flash-lite',
     ],
 };
 
@@ -149,6 +153,37 @@ const EMBEDDING_MODEL_DEFAULTS = {
     openai: 'text-embedding-3-small',
     gemini: 'gemini-embedding-001',
 };
+
+const EMBEDDING_PROVIDER_SHORT = {
+    openai: 'OpenAI',
+    gemini: 'Gemini',
+    ollama: 'Ollama',
+};
+
+function shortEmbeddingModelKey(modelKey) {
+    if (!modelKey || typeof modelKey !== 'string') return modelKey || '';
+    const sep = modelKey.indexOf(':');
+    if (sep === -1) return modelKey;
+    const provider = modelKey.slice(0, sep);
+    const model = modelKey.slice(sep + 1);
+    if (model === '*') return EMBEDDING_PROVIDER_SHORT[provider] || provider;
+    return model;
+}
+
+function embeddingHealthSummary(health) {
+    if (!health) return null;
+    const dims = health.dimensions || health.expected_dimensions;
+    const model = health.model || shortEmbeddingModelKey(health.model_key);
+    const fallbacks = Array.isArray(health.chain) && health.chain.length > 1
+        ? health.chain.slice(1).map(shortEmbeddingModelKey).join(', ')
+        : '';
+    return {
+        available: !!health.available,
+        model,
+        dims,
+        fallbacks,
+    };
+}
 
 function modelKey(provider, model) {
     if (provider === 'ollama') return 'ollama:*';
@@ -845,6 +880,7 @@ function EmbeddingSection({ apiBase, providerKeyStatus, hideTitle = false }) {
             const d = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(d.error || 'Save failed');
             setMsg('Saved');
+            setTimeout(() => setMsg(''), 2000);
             await load();
             await loadHealth(false);
         } catch (e) {
@@ -861,79 +897,74 @@ function EmbeddingSection({ apiBase, providerKeyStatus, hideTitle = false }) {
         ? null
         : providerKeyStatus?.[provider];
     const modelPlaceholder = EMBEDDING_MODEL_DEFAULTS[provider] || 'default model';
+    const summary = embeddingHealthSummary(health);
 
     return (
-        <div className="et-ms-keys">
+        <div className="et-ms-budget">
             {!hideTitle ? <h3 className="et-ms-section-title">Embeddings</h3> : null}
-            <div className="et-ms-embedding-row">
-                <label className="et-ms-budget-field">
-                    <span className="et-ms-budget-label">Provider</span>
-                    <CustomSelect
-                        className="et-ms-provider-select"
-                        value={provider}
-                        onChange={(next) => {
-                            setSettings((s) => ({
-                                ...s,
-                                embedding_provider: next,
-                                embedding_model: next === 'auto' ? '' : (s.embedding_model || EMBEDDING_MODEL_DEFAULTS[next] || ''),
-                            }));
-                        }}
-                        options={EMBEDDING_PROVIDERS.map((p) => ({ value: p.id, label: p.label }))}
-                    />
-                </label>
-                <label className="et-ms-budget-field">
-                    <span className="et-ms-budget-label">Model</span>
-                    <input
-                        className="et-ms-input et-ms-input--model"
-                        type="text"
-                        value={settings.embedding_model || ''}
-                        placeholder={modelPlaceholder}
-                        onChange={(e) => setSettings((s) => ({ ...s, embedding_model: e.target.value }))}
-                    />
-                </label>
-            </div>
+            <label className="et-ms-budget-field">
+                <span className="et-ms-budget-label">Provider</span>
+                <CustomSelect
+                    className="et-ms-provider-select"
+                    value={provider}
+                    onChange={(next) => {
+                        setSettings((s) => ({
+                            ...s,
+                            embedding_provider: next,
+                            embedding_model: next === 'auto' ? '' : (s.embedding_model || EMBEDDING_MODEL_DEFAULTS[next] || ''),
+                        }));
+                    }}
+                    options={EMBEDDING_PROVIDERS.map((p) => ({ value: p.id, label: p.label }))}
+                />
+            </label>
+            <label className="et-ms-budget-field">
+                <span className="et-ms-budget-label">Model</span>
+                <input
+                    className="et-ms-input et-ms-input--model"
+                    type="text"
+                    value={settings.embedding_model || ''}
+                    placeholder={modelPlaceholder}
+                    onChange={(e) => setSettings((s) => ({ ...s, embedding_model: e.target.value }))}
+                />
+            </label>
             {providerStatus && providerStatus.state !== 'ok' ? (
                 <p className="et-ms-keys-hint et-ms-keys-hint--warn">
                     {providerStatus.detail}
                 </p>
             ) : null}
-            {health ? (
-                <div className="et-ms-embedding-health" role="status">
-                    <span className={`et-ms-health-pill ${health.probe_ok ? 'ok' : 'warn'}`}>
-                        {!health.available
-                            ? 'None'
-                            : health.deep
-                              ? (health.probe_ok ? 'Reachable' : 'Unreachable')
-                              : 'Configured'}
-                    </span>
-                    <code className="et-ms-code">
-                        {health.model_key || `${health.provider}:${health.model}`}
-                        {health.dimensions ? ` · ${health.dimensions}d` : ''}
-                    </code>
-                    {Array.isArray(health.chain) && health.chain.length > 1 ? (
-                        <span className="et-ms-keys-hint">
-                            Fallback: {health.chain.join(' → ')}
+            {summary ? (
+                <div className="et-ms-embedding-status" role="status">
+                    {health?.deep ? (
+                        <span className={`et-ms-health-pill ${health.probe_ok ? 'ok' : 'warn'}`}>
+                            {health.probe_ok ? 'Reachable' : 'Unreachable'}
                         </span>
                     ) : null}
-                    {health.message && (health.deep || !health.available) ? (
-                        <span className="et-ms-keys-hint">{health.message}</span>
+                    {summary.available ? (
+                        <p className="et-ms-embedding-status__line">
+                            Active:{' '}
+                            <span className="et-ms-embedding-status__model">{summary.model}</span>
+                            {summary.dims ? ` · ${summary.dims} dimensions` : ''}
+                        </p>
+                    ) : (
+                        <p className="et-ms-embedding-status__line">
+                            {health?.message || 'No provider configured.'}
+                        </p>
+                    )}
+                    {summary.fallbacks ? (
+                        <p className="et-ms-keys-hint et-ms-embedding-status__fallback">
+                            Then try: {summary.fallbacks}
+                        </p>
+                    ) : null}
+                    {health?.message && (health.deep || !health.available) && summary.available ? (
+                        <p className="et-ms-keys-hint et-ms-keys-hint--warn">{health.message}</p>
                     ) : null}
                 </div>
             ) : null}
             <div className="et-ms-editor-actions">
-                <GhostButton
-                    className="et-ms-keys-action et-btn--primary"
-                    onClick={save}
-                    disabled={saving}
-                >
+                <PrimaryButton onClick={save} disabled={saving}>
                     {saving ? 'Saving…' : 'Save embeddings'}
-                </GhostButton>
-                <GhostButton
-                    className="et-ms-keys-action"
-                    type="button"
-                    onClick={runDeepProbe}
-                    disabled={probing}
-                >
+                </PrimaryButton>
+                <GhostButton type="button" onClick={runDeepProbe} disabled={probing}>
                     {probing ? 'Testing…' : 'Test embedding'}
                 </GhostButton>
                 {msg && <span className="et-ms-msg">{msg}</span>}

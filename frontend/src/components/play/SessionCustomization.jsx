@@ -272,7 +272,7 @@ export default function SessionCustomization({
                     <span>Track chapters in this chat</span>
                 </label>
                 <p className="wing-muted" style={{ marginTop: '0.35rem', fontSize: '0.72rem' }}>
-                    Off by default. When on, you can name the current chapter and set how many turns until the next one.
+                    Off by default. Name chapters and set turn counts.
                 </p>
             </section>
 

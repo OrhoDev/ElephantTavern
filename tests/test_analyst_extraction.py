@@ -139,3 +139,13 @@ def test_blocklisted_name_kept_when_it_is_a_real_entity():
     parsed = parse_analyst_extraction(raw, known_entities=["Player"])
     assert len(parsed) == 1
     assert parsed[0]["attribute"] == "inventory.iron_key"
+
+
+def test_intentional_empty_changes_is_success():
+    from engine.analyst import _analyst_raw_claimed_changes
+
+    raw = '{"changes": []}'
+    assert parse_analyst_extraction(raw) == []
+    assert _analyst_raw_claimed_changes(raw) == 0
+    assert _analyst_raw_claimed_changes("not json") is None
+    assert _analyst_raw_claimed_changes('{"changes": [{"type": "attribute"}]}') == 1

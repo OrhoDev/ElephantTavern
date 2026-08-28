@@ -84,7 +84,7 @@ export function buildQuickTalkOverrides({ persona, catalog }) {
         target_character_id: targetKey,
         target_world_id: sourceWorld,
         scene: 'Open scene',
-        session_label: `${charName} — chat`,
+        session_label: `${charName}, chat`,
         use_inventory: true,
         systems: { ...DM_SYSTEMS },
         play_profile: PROFILE_ADAPTIVE,

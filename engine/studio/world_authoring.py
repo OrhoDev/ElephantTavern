@@ -4,7 +4,6 @@ import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from engine.authoring import WORLDS_DIR
-from engine.state_manager import StateManager
 from engine.studio.media_manager import (
     list_world_track_files,
     load_music_metadata_file,
@@ -110,8 +109,9 @@ def reload_game_session_state_from_disk(game_session: Dict[str, Any]) -> None:
     if not w:
         game_session.pop("studio_dirty", None)
         return
-    new_sm = StateManager(world_name=w, enable_retriever=True)
-    ctx["state_manager"] = new_sm
+    reloader = getattr(sm, "reload_from_disk", None)
+    if callable(reloader):
+        reloader()
     game_session.pop("studio_dirty", None)
 
 def load_config(world_id: str) -> Dict[str, Any]:

@@ -610,6 +610,12 @@ function Studio({
                     void guard(() => {
                         setSection(s);
                         if (s === 'characters') setCharacterScope('all');
+                        if (s === 'techniques' || s === 'items' || s === 'status' || s === 'tracks') {
+                            setMobileBrowse(false);
+                            setSelectedKey(null);
+                            setWorldPick(null);
+                            setCharPick(null);
+                        }
                     })
                 }
                 characters={characters}
@@ -627,30 +633,6 @@ function Studio({
                 onNewStatus={onNewStatus}
                 onNewTrack={onNewTrack}
                 refreshToken={refreshToken}
-                onOpenLibraryItem={(type, existing) => {
-                    void guard(() => {
-                        const sectionMap = {
-                            technique: 'techniques',
-                            item: 'items',
-                            status: 'status',
-                            track: 'tracks',
-                        };
-                        setSection(sectionMap[type] || 'techniques');
-                        setSelectedKey(existing?.id ? `lib:${existing.id}` : null);
-                        setWorldPick(null);
-                        setCharPick(null);
-                        const targetWorld =
-                            (preferredWorldId && worlds.includes(preferredWorldId) ? preferredWorldId : null) ||
-                            worlds.find((w) => w !== 'standalone') ||
-                            worlds[0] ||
-                            null;
-                        setModalTarget({
-                            type,
-                            existing,
-                            linkContext: targetWorld ? { worldId: targetWorld } : null,
-                        });
-                    });
-                }}
             />
             ) : null}
             {showMain ? (

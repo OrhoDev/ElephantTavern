@@ -123,14 +123,14 @@ export const TOUR_STEPS = [
 
 /**
  * Deep Studio walkthrough. studioFocus opens the right catalog entry before measuring.
- * Written guide: docs/CREATE_WORLD_GUIDE.md
+ * Written guide: in-app Studio ? panel (Show tour launches these steps).
  * @type {TourStep[]}
  */
 export const STUDIO_GUIDE_STEPS = [
     {
         id: 'studio-welcome',
         title: 'Studio guide',
-        body: 'Studio writes the same JSON Play loads. This walk covers the catalog, characters, worlds, and libraries. Skip anytime. A longer written guide is in docs/CREATE_WORLD_GUIDE.md.',
+        body: 'Studio writes the same JSON Play loads. Use ? for the written Studio guide, or Show tour for a short walkthrough of the catalog and editors.',
         view: 'STUDIO',
         placement: 'bottom',
     },

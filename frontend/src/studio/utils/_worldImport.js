@@ -244,31 +244,27 @@ export function mergeSchemaSuggestions(existingRows, suggestions) {
 }
 
 /** Merge analyst world_draft into current simulation form state. */
-/** Deterministic ROOT/MECHANISM/OUTPUT/LIMITATION compile (mirrors engine compile_technique_description). */
+/** Compile technique suggestion fields into plain description (no ROOT labels). */
 export function compileTechniqueDescription(row) {
     if (!row || typeof row !== 'object') return '';
-    const existing = String(row.description || '').trim();
-    if (existing && /ROOT\./i.test(existing) && /MECHANISM:/i.test(existing)) {
-        return existing;
-    }
+    const stripLabels = (text) => String(text || '')
+        .replace(/\b(?:ROOT\.|MECHANISM:|OUTPUT:|LIMITATION:)\s*/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const asSentence = (text) => {
+        const s = stripLabels(text);
+        if (!s) return '';
+        return /[.!?]$/.test(s) ? s : `${s}.`;
+    };
+    const existing = stripLabels(row.description);
+    if (existing) return existing;
     const parts = [];
-    const root = String(row.root_concept || '').trim();
-    const mechanism = String(row.mechanism || '').trim();
-    const output = String(row.output || '').trim();
-    const limitation = String(row.limitation || '').trim();
-    const cost = String(row.cost || '').trim();
-    if (root) {
-        parts.push(`ROOT. ${root}`);
-    } else if (row.name) {
-        parts.push(`ROOT. ${row.name}.`);
+    for (const key of ['root_concept', 'mechanism', 'output', 'limitation']) {
+        const s = asSentence(row[key]);
+        if (s) parts.push(s);
     }
-    if (mechanism) parts.push(`MECHANISM: ${mechanism}`);
-    if (output) parts.push(`OUTPUT: ${output}`);
-    const lim = limitation || (cost ? `${cost}.` : '');
-    if (lim) {
-        parts.push(lim.toUpperCase().startsWith('LIMITATION:') ? lim : `LIMITATION: ${lim}`);
-    }
-    return parts.join(' ');
+    if (parts.length) return parts.join(' ');
+    return asSentence(row.cost);
 }
 
 /** Normalize architect technique suggestion for display / provision payloads. */
@@ -349,7 +345,7 @@ export function isSparseCatalogPatchEntry(entry, patchKeys) {
     }
 
     const desc = String(entry.description || '');
-    if (desc.length > 120 || /\bROOT\b|MECHANISM:|OUTPUT:|LIMITATION:/i.test(desc)) {
+    if (desc.length > 80) {
         return false;
     }
 
@@ -439,7 +435,7 @@ export function splitTechniqueJsonImport(parsed) {
     const catalog = catalogLibraryEntriesFromJson(parsed);
     const ids = Object.keys(catalog);
     if (!ids.length) {
-        throw new Error('No technique entries found — use patches, a catalog object, or an array of definitions');
+        throw new Error('No technique entries found. Use patches, a catalog object, or an array.');
     }
     return { patches: null, catalog, provision: [] };
 }
@@ -461,7 +457,7 @@ export function splitItemJsonImport(parsed) {
     const catalog = catalogLibraryEntriesFromJson(parsed);
     const ids = Object.keys(catalog);
     if (!ids.length) {
-        throw new Error('No item entries found — use patches, a catalog object, or an array of definitions');
+        throw new Error('No item entries found. Use patches, a catalog object, or an array.');
     }
     return { patches: null, catalog, provision: [] };
 }

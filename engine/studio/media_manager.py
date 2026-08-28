@@ -16,6 +16,11 @@ TRACK_NAME_SAFE_RE = re.compile(r"[^a-zA-Z0-9._-]+")
 
 PORTRAIT_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 
+# Chat HUD avatars are ~52px CSS; serve ~4× for retina without downscaling huge covers.
+CHAT_AVATAR_PX = 208
+CHAT_AVATAR_SUFFIX = ".avatar.webp"
+
+
 def detect_image_ext(data: bytes, filename: str = "") -> str:
     """
     Detect image extension from magic bytes first, then filename fallback.
@@ -58,6 +63,78 @@ def remove_existing_portrait_variants(world_id: str, char_id: str) -> None:
                     p.unlink()
             except OSError:
                 continue
+        avatar = root / f"{cid}{CHAT_AVATAR_SUFFIX}"
+        try:
+            if avatar.is_file():
+                avatar.unlink()
+        except OSError:
+            pass
+
+
+def _pillow_available() -> bool:
+    try:
+        from PIL import Image  # noqa: F401
+
+        return True
+    except Exception:
+        return False
+
+
+def ensure_chat_avatar(source: Path) -> Optional[Path]:
+    """
+    Return a square ~208px WebP beside ``source`` for chat avatars.
+    Falls back to None when Pillow is missing or the source cannot be decoded.
+    """
+    src = Path(source) if source else None
+    if not src or not src.is_file():
+        return None
+    if not _pillow_available():
+        return None
+    try:
+        from PIL import Image
+    except Exception:
+        return None
+
+    dest = src.with_name(f"{src.stem}{CHAT_AVATAR_SUFFIX}")
+    try:
+        if dest.is_file() and dest.stat().st_mtime_ns >= src.stat().st_mtime_ns:
+            return dest
+    except OSError:
+        pass
+
+    try:
+        with Image.open(src) as im:
+            im = im.convert("RGBA") if im.mode in ("P", "RGBA", "LA") else im.convert("RGB")
+            w, h = im.size
+            side = min(w, h)
+            if side <= 0:
+                return None
+            left = (w - side) // 2
+            top = (h - side) // 2
+            cropped = im.crop((left, top, left + side, top + side))
+            if side > CHAT_AVATAR_PX:
+                cropped = cropped.resize((CHAT_AVATAR_PX, CHAT_AVATAR_PX), Image.Resampling.LANCZOS)
+            elif side < CHAT_AVATAR_PX and side > 0:
+                # Upscale very small sources slightly so 52px CSS is less blocky.
+                target = min(CHAT_AVATAR_PX, max(side * 2, 96))
+                cropped = cropped.resize((target, target), Image.Resampling.LANCZOS)
+            save_im = cropped.convert("RGB")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            save_im.save(dest, format="WEBP", quality=88, method=4)
+        return dest if dest.is_file() else None
+    except Exception:
+        return None
+
+
+def resolve_image_for_response(path: Path, *, size: Optional[str] = None) -> Path:
+    """Pick original or chat-avatar variant for HTTP FileResponse."""
+    p = Path(path)
+    if str(size or "").strip().lower() == "avatar":
+        avatar = ensure_chat_avatar(p)
+        if avatar is not None:
+            return avatar
+    return p
+
 
 def library_portraits_dir() -> Path:
     d = WORLDS_DIR.parent / "library" / "portraits"
@@ -390,7 +467,11 @@ def find_world_cover_path(world_id: str) -> Optional[Path]:
     if not base.is_dir():
         return None
     for p in base.iterdir():
-        if p.is_file() and p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+        if not p.is_file():
+            continue
+        if p.name.endswith(CHAT_AVATAR_SUFFIX):
+            continue
+        if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
             return p
     return None
 

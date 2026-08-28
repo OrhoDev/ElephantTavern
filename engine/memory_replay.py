@@ -27,8 +27,7 @@ LOAD_COUNT_SHRINK_THRESHOLD = 10
 
 # Retention bands, counted back from the newest checkpointed turn. Rewind demand is
 # recency-biased: exact granularity near the play head, coarsening with age. Thinning an
-# old band does not lose the session, it only returns those turns to checkpoint+replay
-# reconstruction, which is what every turn used to get.
+# old band does not lose the session; those turns return to checkpoint-plus-replay.
 DENSE_RETENTION_TURNS = 50
 MEDIUM_RETENTION_TURNS = 250
 MEDIUM_RETENTION_STRIDE = 10
@@ -572,21 +571,26 @@ def maybe_flatten_deep_lineage(save_session_id: str, *, depth_threshold: int = 1
             return False
         wn = str(meta.get("world") or "standalone")
         sm = StateManager(world_name=wn)
-        context = create_context(
-            state_manager=sm,
-            characters=ctx_data.get("characters") or [],
-            user_character=ctx_data.get("user_character") or "",
-            scene=ctx_data.get("scene") or "",
-            mode=ctx_data.get("mode", "api"),
-        )
-        for k, v in ctx_data.items():
-            if k != "state_manager":
-                context[k] = copy.deepcopy(v)
-        context["memory_mode"] = "event_sourced"
-        turn_no = int(context.get("turn_count") or 0)
-        replay_session_to_context(context, turn_no, save_session_id=sid, persist=True)
-        write_checkpoint(context, turn_number=turn_no)
-        return True
+        try:
+            context = create_context(
+                state_manager=sm,
+                characters=ctx_data.get("characters") or [],
+                user_character=ctx_data.get("user_character") or "",
+                scene=ctx_data.get("scene") or "",
+                mode=ctx_data.get("mode", "api"),
+            )
+            for k, v in ctx_data.items():
+                if k != "state_manager":
+                    context[k] = copy.deepcopy(v)
+            context["memory_mode"] = "event_sourced"
+            turn_no = int(context.get("turn_count") or 0)
+            replay_session_to_context(context, turn_no, save_session_id=sid, persist=True)
+            write_checkpoint(context, turn_number=turn_no)
+            return True
+        finally:
+            from engine.state_manager import close_state_manager
+
+            close_state_manager(sm)
     except Exception as ex:
         logger.warning("lineage flatten failed for %s: %s", sid, ex)
         return False

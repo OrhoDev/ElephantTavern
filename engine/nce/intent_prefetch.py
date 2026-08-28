@@ -85,7 +85,15 @@ def resolve_forced_nce_entry_ids(
 
     matched: List[Dict[str, Any]] = []
     seen: Set[str] = set()
-    tech_names = {str(k).strip().lower(): str(k) for k in (techniques or {}).keys() if str(k).strip()}
+    tech_names = {}
+    for k, val in (techniques or {}).items():
+        key = str(k).strip()
+        if key:
+            tech_names[key.lower()] = key
+        if isinstance(val, dict):
+            nm = str(val.get("name") or "").strip()
+            if nm:
+                tech_names[nm.lower()] = key or nm
 
     for token in token_list:
         tl = token.lower()

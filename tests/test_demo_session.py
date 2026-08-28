@@ -84,3 +84,26 @@ def test_note_demo_deleted_ignores_other_ids(isolated_saves):
     if not world.is_file():
         pytest.skip("ashfall_crossing not in workspace")
     assert seed_demo_session_if_needed() is True
+
+
+def test_seed_demo_closes_state_manager(isolated_saves, monkeypatch):
+    from pathlib import Path
+
+    from engine import state_manager as sm_mod
+    from engine.state_manager import StateManager as RealSM
+
+    world = Path("worlds") / "ashfall_crossing" / "config.json"
+    if not world.is_file():
+        pytest.skip("ashfall_crossing not in workspace")
+
+    closed = []
+
+    class TrackingSM(RealSM):
+        def close(self):
+            closed.append(True)
+            return super().close()
+
+    monkeypatch.setattr(sm_mod, "StateManager", TrackingSM)
+    assert seed_demo_session_if_needed() is True
+    assert closed
+

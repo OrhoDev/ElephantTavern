@@ -66,12 +66,12 @@ function playTrackSelectOptions(tracks) {
         .filter(Boolean);
 }
 
-function RailIcon({ label, shortLabel, active, onClick, children }) {
+function RailIcon({ label, shortLabel, active, highlight = false, onClick, children }) {
     const tip = shortLabel || label;
     return (
         <GhostButton
             type="button"
-            className={`play-rail-icon ${active ? 'active' : ''}`}
+            className={`play-rail-icon${active ? ' active' : ''}${highlight ? ' is-highlighted' : ''}`}
             onClick={onClick}
             title={label}
             aria-label={label}
@@ -282,6 +282,7 @@ function PlayChatChrome({
     setTokenEconomyPreset: _setTokenEconomyPreset,
     setPlayTopTab: _setPlayTopTab,
     diagnostics = null,
+    playRailHints = null,
     leftWingOpen,
     leftWingTab,
     setLeftWingOpen,
@@ -700,7 +701,7 @@ function PlayChatChrome({
     return (
         <div className="play-workspace">
             <aside className="play-rail play-rail--left glass specular-edge" aria-label="Story wing">
-                <RailIcon label="Cast in scene" shortLabel="Cast" active={leftWingOpen && leftWingTab === 'social'} onClick={() => selectLeft('social')}>
+                <RailIcon label="Cast in scene" shortLabel="Cast" active={leftWingOpen && leftWingTab === 'social'} highlight={!!playRailHints?.cast} onClick={() => selectLeft('social')}>
                     <UsersThree size={RAIL_ICON} aria-hidden />
                 </RailIcon>
                 <RailIcon
@@ -738,7 +739,7 @@ function PlayChatChrome({
                 <RailIcon label="Sampling" shortLabel="Sample" active={rightWingOpen && rightWingTab === 'settings'} onClick={() => selectRight('settings')}>
                     <Wrench size={RAIL_ICON} aria-hidden />
                 </RailIcon>
-                <RailIcon label="Diagnostics" shortLabel="Logs" active={rightWingOpen && rightWingTab === 'memory'} onClick={() => selectRight('memory')}>
+                <RailIcon label="Diagnostics" shortLabel="Logs" active={rightWingOpen && rightWingTab === 'memory'} highlight={!!playRailHints?.diagnostics} onClick={() => selectRight('memory')}>
                     <Lightbulb size={RAIL_ICON} aria-hidden />
                 </RailIcon>
             </aside>
@@ -1362,7 +1363,7 @@ function PlayChatChrome({
                                     <section className="wing-custom-section">
                                     <label
                                         className="wing-set-toggle"
-                                        title="Off by default. Streams narrator tokens only; referee and NPC intent still finish first."
+                                        title="On by default. Streams narrator text as it generates."
                                     >
                                         <input
                                             type="checkbox"

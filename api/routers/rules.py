@@ -70,7 +70,12 @@ def rules_session_active():
 
     return {"world_entity_id": world_eid, "rules": merged}
 
-def _resolve_rules_scope_id(scope: str, key: str) -> Optional[int]:
+def _resolve_rules_scope_id(
+    scope: str,
+    key: str,
+    *,
+    studio_world_id: Optional[str] = None,
+) -> Optional[int]:
     """Resolve HARD RULE scope to memory-store entity id; provision from active session when missing."""
     from engine.memory_store import create_entity, get_entity_id_by_name, world_id_from_context
 
@@ -87,6 +92,19 @@ def _resolve_rules_scope_id(scope: str, key: str) -> Optional[int]:
         return eid
 
     sc = str(scope or "").strip().lower()
+    studio_wid = str(studio_world_id or "").strip()
+    if studio_wid:
+        if sc == "character":
+            try:
+                return create_entity(k, "character", is_player=False, world_id=studio_wid)
+            except Exception:
+                return get_entity_id_by_name(k, world_id=studio_wid)
+        if sc == "world":
+            try:
+                return create_entity(k, "world", is_player=False, world_id=studio_wid)
+            except Exception:
+                return get_entity_id_by_name(k, world_id=studio_wid)
+
     if sc == "world" and ctx:
         state = ctx.get("state_manager")
         world_slug = str(getattr(state, "world_name", "") or "").strip().lower()
@@ -121,21 +139,27 @@ def _resolve_rules_scope_id(scope: str, key: str) -> Optional[int]:
     return None
 
 @router.get("/rules/lookup")
-def rules_lookup(scope: str, slug: Optional[str] = None, name: Optional[str] = None):
+def rules_lookup(
+    scope: str,
+    slug: Optional[str] = None,
+    name: Optional[str] = None,
+    world_id: Optional[str] = None,
+):
     """Resolve catalog slug / character display name → SQLite entities.id for HARD RULE scopes."""
     s = str(scope or "").strip().lower()
+    studio_wid = str(world_id or "").strip() or None
     if s == "world":
         key = (slug or "").strip()
         if not key:
             return JSONResponse({"error": "slug required"}, status_code=400)
-        eid = _resolve_rules_scope_id("world", key)
+        eid = _resolve_rules_scope_id("world", key, studio_world_id=studio_wid or key)
         return {"scope": "world", "scope_id": eid}
 
     if s == "character":
         key = (name or slug or "").strip()
         if not key:
             return JSONResponse({"error": "name or slug required"}, status_code=400)
-        eid = _resolve_rules_scope_id("character", key)
+        eid = _resolve_rules_scope_id("character", key, studio_world_id=studio_wid)
         return {"scope": "character", "scope_id": eid}
 
     return JSONResponse({"error": "scope must be 'world' or 'character'"}, status_code=400)

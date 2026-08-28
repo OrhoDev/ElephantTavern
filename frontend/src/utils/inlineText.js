@@ -1,9 +1,9 @@
-/** Join UI metadata fragments (no middle-dot separators). */
+/** Join UI metadata fragments with commas. */
 export function joinMeta(parts) {
     return (parts || [])
         .map((p) => String(p ?? '').trim())
         .filter(Boolean)
-        .join(' — ');
+        .join(', ');
 }
 
 /** Join inline list items with commas. */

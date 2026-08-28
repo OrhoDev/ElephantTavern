@@ -22,6 +22,7 @@ export default function PlaySessionRulesScroll({ apiBase, worldName, characters 
                     title="World rules"
                     scope="world"
                     scopeKey={worldName}
+                    worldId={worldName}
                 />
             ) : null}
             {rosterNames.map((n) => (
@@ -31,6 +32,7 @@ export default function PlaySessionRulesScroll({ apiBase, worldName, characters 
                     title={n}
                     scope="character"
                     scopeKey={n}
+                    worldId={worldName}
                 />
             ))}
             {!rosterNames.length ? <p className="wing-muted">Roster empty.</p> : null}

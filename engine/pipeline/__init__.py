@@ -1093,6 +1093,8 @@ class TurnPipeline:
             if tc.sampling.get("seed") is not None: ask_kw["seed"] = tc.sampling["seed"]
             if tc.sampling.get("frequency_penalty") is not None: ask_kw["frequency_penalty"] = tc.sampling["frequency_penalty"]
             if tc.sampling.get("presence_penalty") is not None: ask_kw["presence_penalty"] = tc.sampling["presence_penalty"]
+            if tc.sampling.get("reasoning_effort") is not None:
+                ask_kw["reasoning_effort"] = tc.sampling["reasoning_effort"]
 
         decision_prompt = build_decision_prompt(tc.context, tc.user_input)
         tc.diagnostics["decision_prompt"] = decision_prompt
@@ -1228,6 +1230,8 @@ class TurnPipeline:
             if tc.sampling.get("seed") is not None: ask_kw["seed"] = tc.sampling["seed"]
             if tc.sampling.get("frequency_penalty") is not None: ask_kw["frequency_penalty"] = tc.sampling["frequency_penalty"]
             if tc.sampling.get("presence_penalty") is not None: ask_kw["presence_penalty"] = tc.sampling["presence_penalty"]
+            if tc.sampling.get("reasoning_effort") is not None:
+                ask_kw["reasoning_effort"] = tc.sampling["reasoning_effort"]
 
         def _nar_router_kw(temp: float) -> dict:
             kw: dict = {"temperature": temp, "max_tokens": nar_max_i, **ask_kw}

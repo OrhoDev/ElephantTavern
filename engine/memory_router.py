@@ -1,9 +1,7 @@
 """Resolve per-session memory settings: extraction tier and embedding availability.
 
-The tiered LLM memory writer that used to live here was retired in favour of the
-analyst stage in :mod:`engine.pipeline`, which is the single episodic write path.
-Adding a second writer to the play loop races the event log, so route new memory
-needs through the analyst rather than reviving a parallel writer here.
+Episodic writes go through the analyst stage in :mod:`engine.pipeline`.
+Do not add a second memory writer on the play loop.
 """
 
 from __future__ import annotations

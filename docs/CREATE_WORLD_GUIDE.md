@@ -2,7 +2,7 @@
 
 Step-by-step guide for building a playable ElephantTavern world: lore, characters, techniques, items, and how to load it into the app.
 
-**Related:** playing → [USER_GUIDE.md](./USER_GUIDE.md) · on-disk shapes → [WORLD_BUNDLE_REFERENCE.md](./WORLD_BUNDLE_REFERENCE.md)
+**Related:** quality / wiki conversion → [AUTHORING_GUIDE.md](./AUTHORING_GUIDE.md) · playing → [USER_GUIDE.md](./USER_GUIDE.md) · on-disk shapes → [WORLD_BUNDLE_REFERENCE.md](./WORLD_BUNDLE_REFERENCE.md)
 
 **Reference world on disk:** `worlds/ashfall_crossing/`. `library/characters/` and `library/techniques.json` also hold live examples.
 
@@ -267,7 +267,7 @@ On disk that becomes `"physics": "1. CURSED ENERGY...\n- Generation..."`. The en
   "ember-lance": {
     "id": "ember-lance",
     "name": "Ember Lance",
-    "description": "ROOT. Short-range ash-rite strike. MECHANISM: Channels ember-salt along a blade. OUTPUT: Piercing heat in a 2m line. LIMITATION: 15 Stamina; fails without ember-salt.",
+    "description": "Short-range ash-rite strike. Channels ember-salt along a blade. Piercing heat in a 2m line. Fails without ember-salt.",
     "cost": "15 Stamina",
     "requirements": "Ember-salt on person",
     "tags": ["offensive", "ash-rite"],
@@ -571,7 +571,7 @@ Smallest playable setup: one world, one lore section, one technique, one NPC, on
 }
 ```
 
-**`library/techniques.json`** - add `"basic-strike"` with a ROOT/MECHANISM/LIMITATION description.
+**`library/techniques.json`** - add `"basic-strike"` with a plain description (what it is, how it works, effect, limits).
 
 **`library/characters/innkeeper.json`** - name, appearance, speech_style, combat_behavior, `base_techniques: ["basic-strike"]`.
 
@@ -805,4 +805,4 @@ flowchart LR
 
 ---
 
-*Playing: [USER_GUIDE.md](./USER_GUIDE.md). Bundle layout: [WORLD_BUNDLE_REFERENCE.md](./WORLD_BUNDLE_REFERENCE.md).*
+*Quality / converters: [AUTHORING_GUIDE.md](./AUTHORING_GUIDE.md). Playing: [USER_GUIDE.md](./USER_GUIDE.md). Bundle layout: [WORLD_BUNDLE_REFERENCE.md](./WORLD_BUNDLE_REFERENCE.md).*

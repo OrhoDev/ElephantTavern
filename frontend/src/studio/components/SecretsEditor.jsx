@@ -71,7 +71,7 @@ export default function SecretsEditor({ secrets, onChange }) {
     return (
         <StudioPanelGroup
             title="Secrets"
-            hint="Private facts. Audiences are roster names or keys. Injected into NPC intent only."
+            hint="Private facts for NPC intent."
             defaultOpen={false}
             trail={secrets?.length ? String(secrets.length) : null}
         >

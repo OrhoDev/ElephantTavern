@@ -27,7 +27,7 @@ export default function ScenariosEditor({ scenarios, onChange }) {
     return (
         <StudioPanelGroup
             title="Scenarios"
-            hint="Opening presets. Players pick one when they start."
+            hint="Opening presets for players."
             defaultOpen={false}
             trail={scenarios?.length ? String(scenarios.length) : null}
         >

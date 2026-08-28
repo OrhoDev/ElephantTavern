@@ -78,14 +78,9 @@ def coerce_session_world_slug(
 
 
 def _connect() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), timeout=5.0, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA synchronous=NORMAL")
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.execute("PRAGMA busy_timeout=5000")
-    return conn
+    from engine.sqlite_connect import connect_sqlite
+
+    return connect_sqlite(DB_PATH)
 
 
 def _ensure_schema(conn: sqlite3.Connection) -> None:

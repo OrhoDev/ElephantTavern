@@ -40,11 +40,11 @@ export default function EditingContextSelect({
         <div className={['et-studio-field', 'et-editing-context-field', className].filter(Boolean).join(' ')} data-et-tour="studio-editing-context">
             <span className="et-studio-field__l">
                 Editing context
-                <StudioHint text="Global template, or a patch saved only for this world." />
+                <StudioHint text="Global template or world-only patch." />
                 {locked ? (
                     <span className="et-editing-context__lock" title="Opened from world editor">
                         {' '}
-                        · locked
+                        , locked
                     </span>
                 ) : null}
             </span>

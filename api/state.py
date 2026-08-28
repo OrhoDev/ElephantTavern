@@ -156,13 +156,22 @@ def _rehydrate_runtime_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
         world_name = candidate.strip()
 
     live_ctx = GAME_SESSION.get("context")
-    if not world_name and isinstance(live_ctx, dict):
+    live_sm = None
+    if isinstance(live_ctx, dict):
         live_sm = live_ctx.get("state_manager")
-        if hasattr(live_sm, "world_name"):
+        if not world_name and hasattr(live_sm, "world_name"):
             world_name = live_sm.world_name
 
     if not world_name:
         world_name = _default_world_slug()
+
+    if (
+        live_sm is not None
+        and hasattr(live_sm, "config")
+        and str(getattr(live_sm, "world_name", "") or "").strip() == str(world_name).strip()
+    ):
+        ctx["state_manager"] = live_sm
+        return ctx
 
     state = StateManager(world_name=str(world_name))
     if bool(ctx.get("standalone")):
@@ -173,11 +182,10 @@ def _rehydrate_runtime_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
 
 def deepcopy_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Deep-copy a play context and attach a fresh StateManager.
+    Deep-copy play context. Reattach the same StateManager.
 
-    ``state_manager`` embeds in-memory SQLite FTS handles (NCE + techniques)
-    that cannot be pickled or ``copy.deepcopy``'d - strip before copy, then
-    rehydrate from ``_rehydrate_world`` (or live session / default).
+    Catalog FTS (NCE + techniques) lives on StateManager as rebuildable RAM
+    indexes. Do not clone those handles; copy play fields only.
     """
     if not isinstance(ctx, dict):
         return {}
@@ -196,8 +204,24 @@ def deepcopy_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
     cloned = copy.deepcopy(stripped)
     if world_name:
         cloned["_rehydrate_world"] = world_name
+    if sm is not None and hasattr(sm, "config"):
+        cloned["state_manager"] = sm
+        if standalone:
+            cloned["standalone"] = True
+        return cloned
     out = _rehydrate_runtime_context(cloned)
     if standalone and out.get("state_manager") is not None:
         out["standalone"] = True
-        out["state_manager"].world_rules = {}
     return out
+
+
+def set_game_session_context(ctx: Dict[str, Any]) -> None:
+    """Install live context and close a displaced StateManager's FTS handles."""
+    prev = GAME_SESSION.get("context")
+    GAME_SESSION["context"] = ctx
+    prev_sm = prev.get("state_manager") if isinstance(prev, dict) else None
+    new_sm = ctx.get("state_manager") if isinstance(ctx, dict) else None
+    if prev_sm is not None and prev_sm is not new_sm:
+        from engine.state_manager import close_state_manager
+
+        close_state_manager(prev_sm)

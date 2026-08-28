@@ -75,10 +75,10 @@ def test_provision_compiles_structured_technique_without_llm(temp_world, monkeyp
     tech = json.loads((lib_dir / "techniques.json").read_text(encoding="utf-8"))
     tid = out["created_techniques"][0]["id"]
     desc = tech[tid]["description"]
-    assert "ROOT." in desc
-    assert "MECHANISM:" in desc
-    assert "OUTPUT:" in desc
-    assert "LIMITATION:" in desc
+    assert "ROOT." not in desc
+    assert "MECHANISM:" not in desc
+    assert "apathy" in desc.lower()
+    assert "psychic pulse" in desc.lower()
     assert tech[tid]["cost"] == "40 Willpower"
 
     items = json.loads((lib_dir / "items.json").read_text(encoding="utf-8"))
@@ -105,7 +105,7 @@ def test_provision_legacy_enrich_still_available(temp_world, monkeypatch):
 
     out = provision_world_assets(
         wid,
-        techniques=[{"name": "Basic Strike", "description": "A simple punch."}],
+        techniques=[{"name": "Basic Strike"}],
         items=[],
         enrich=True,
     )
@@ -113,3 +113,4 @@ def test_provision_legacy_enrich_still_available(temp_world, monkeypatch):
     assert len(out["created_techniques"]) == 1
     tech = json.loads((lib_dir / "techniques.json").read_text(encoding="utf-8"))
     assert tech[out["created_techniques"][0]["id"]]["cost"] == "5"
+    assert "ROOT" not in tech[out["created_techniques"][0]["id"]]["description"]

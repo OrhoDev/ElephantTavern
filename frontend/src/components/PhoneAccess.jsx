@@ -113,7 +113,7 @@ export default function PhoneAccess({ apiBase }) {
                         ) : null}
                         <div className="et-phone-access__body">
                             <p className="et-phone-access__lead">
-                                Scan this QR code, or open the link, to use the mobile version.
+                                Scan the QR code or open the link on your phone.
                             </p>
                             {pair?.code ? (
                                 <p className="et-phone-access__code" aria-label="Pairing code">
@@ -155,11 +155,11 @@ export default function PhoneAccess({ apiBase }) {
                             >
                                 New code
                             </GhostButton>
-                            {!listening ? (
+                                {!listening ? (
                                 <p className="et-ms-keys-hint et-ms-keys-hint--warn">
                                     {loopbackEngine
-                                        ? 'This computer is not sharing on Wi-Fi. Use the desktop app, then scan again.'
-                                        : 'Nothing is answering on that address yet. Restart the app.'}
+                                        ? 'Not sharing on Wi-Fi. Use the desktop app, then scan again.'
+                                        : 'Nothing answering on that address. Restart the app.'}
                                 </p>
                             ) : null}
                             {devices.length ? (

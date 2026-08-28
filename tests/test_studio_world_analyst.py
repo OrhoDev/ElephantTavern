@@ -184,10 +184,10 @@ def test_coerce_suggested_items_preserves_full_schema():
     assert rows[0]["default_qty"] == 2
 
 
-def test_ensure_root_description_wraps_flat_text():
+def test_ensure_root_description_keeps_plain_prose():
     out = ensure_root_description("Smoke Step", "Short-range reposition.")
-    assert out.startswith("ROOT.")
-    assert "MECHANISM:" in out
+    assert out == "Short-range reposition."
+    assert "ROOT." not in out
 
 
 def test_compile_technique_description_from_structured_fields():
@@ -201,11 +201,12 @@ def test_compile_technique_description_from_structured_fields():
         "limitation": "15 Stamina; fails without ember-salt.",
         "cost": "15 Stamina",
     })
-    assert "ROOT." in out
-    assert "MECHANISM:" in out
-    assert "OUTPUT:" in out
-    assert "LIMITATION:" in out
+    assert "ROOT." not in out
+    assert "MECHANISM:" not in out
+    assert "OUTPUT:" not in out
+    assert "LIMITATION:" not in out
     assert "ember-salt" in out.lower()
+    assert "2m line" in out
 
 
 def test_coerce_suggested_techniques_preserves_structured_fields():

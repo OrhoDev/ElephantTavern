@@ -332,7 +332,7 @@ export default function TechniqueModal({
             setArchitectBanner(
                 filled.length
                     ? `Filled ${filled.join(', ')}.`
-                    : 'Nothing generated — try longer notes.',
+                    : 'Nothing generated. Try longer notes.',
             );
             setTimeout(() => setArchitectBanner(''), 4000);
         } catch (e) {

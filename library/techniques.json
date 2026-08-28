@@ -2,7 +2,7 @@
   "ember-lance": {
     "id": "ember-lance",
     "name": "Ember Lance",
-    "description": "ROOT. Short-range ash-rite strike. MECHANISM: Channels ember-salt along a blade or rod. OUTPUT: Piercing heat in a 2m line; ignites cloth. LIMITATION: 15 Stamina; requires ember-salt on person; unlicensed use is a Guild crime.",
+    "description": "Short-range ash-rite strike. Channels ember-salt along a blade or rod. Piercing heat in a 2m line; ignites cloth. Fails without ember-salt on person; unlicensed use is a Guild crime.",
     "cost": "15 Stamina",
     "requirements": "Ember-salt on person; Guild license in Ashfall",
     "tags": [
@@ -16,7 +16,7 @@
   "ash-veil": {
     "id": "ash-veil",
     "name": "Ash Veil",
-    "description": "ROOT. Defensive ash-rite shroud. MECHANISM: Suspends fine ash in a radius. OUTPUT: Obscures sight and muffles sound for one turn. LIMITATION: 10 Stamina; fails in high wind.",
+    "description": "Defensive ash-rite shroud. Suspends fine ash in a radius. Obscures sight and muffles sound for one turn. Fails in high wind.",
     "cost": "10 Stamina",
     "requirements": "Ember-salt pinch",
     "tags": [
@@ -30,7 +30,7 @@
   "rite-of-unbinding": {
     "id": "rite-of-unbinding",
     "name": "Rite of Unbinding",
-    "description": "ROOT. Ultimate ash-rite. MECHANISM: Burns a full ember-salt vial at once. OUTPUT: Single devastating heat line; shatters unwarded stone. LIMITATION: 45 Stamina; 4-turn cooldown; illegal without Guild witness.",
+    "description": "Ultimate ash-rite. Burns a full ember-salt vial at once. Single devastating heat line; shatters unwarded stone. Illegal without Guild witness.",
     "cost": "45 Stamina",
     "requirements": "Full ember-salt vial",
     "tags": [
@@ -44,7 +44,7 @@
   "caldera-sprint": {
     "id": "caldera-sprint",
     "name": "Caldera Sprint",
-    "description": "ROOT. Rim runner's burst. MECHANISM: Low ash-rite boost to legs. OUTPUT: Rapid reposition across broken ground. LIMITATION: 8 Stamina; slip risk on wet ash.",
+    "description": "Rim runner's burst. Low ash-rite boost to legs. Rapid reposition across broken ground. Slip risk on wet ash.",
     "cost": "8 Stamina",
     "requirements": "",
     "tags": [

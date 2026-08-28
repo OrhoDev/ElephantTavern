@@ -94,7 +94,7 @@ export function WorldLoreLayersPanel({
     return (
         <StudioPanelGroup
             title="Layers"
-            hint="Mechanics gates combat. Lore retrieval injects matching world text into the narrator each turn."
+            hint="Combat rules and lore retrieval."
             defaultOpen={false}
         >
             <div className="et-studio-toggles">
@@ -186,7 +186,7 @@ export default function WorldSimulationPanel({
                 <label className="et-studio-field">
                     <span className="et-studio-field__l">
                         Narrator orders
-                        <StudioHint text="Standing prompt: what this sim is, what to track, and how to write." />
+                        <StudioHint text="What to simulate and how to write." />
                     </span>
                     <textarea
                         className="et-studio-textarea"
@@ -225,7 +225,7 @@ export default function WorldSimulationPanel({
         <>
             <StudioPanelGroup
                 title="Simulation"
-                hint="How the narrator and systems should behave."
+                hint="Narrator and system behavior."
                 actions={onImportConfig ? <JsonToggleButton active={jsonMode} onClick={toggleJson} title="Paste config.json" /> : null}
             >
                 {jsonMode ? (
@@ -241,7 +241,7 @@ export default function WorldSimulationPanel({
             {showMechanics ? (
                 <StudioPanelGroup
                     title="Combat"
-                    hint="Cost rows for named techniques. Everyday hits do not need one."
+                    hint="Energy costs for named techniques."
                     defaultOpen={false}
                 >
                     <div className="et-studio-terminology-row">

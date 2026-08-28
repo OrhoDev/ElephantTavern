@@ -35,7 +35,7 @@ copy .env.example .env   # Windows
 npm start
 ```
 
-Open **http://localhost:5173**. API listens on **http://127.0.0.1:8000**. On a phone: Settings → **Phone**, same Wi-Fi, scan the QR to **pair**. Keys stay on the PC. A phone is fine for chatting and sending turns; the full play experience is on the computer running the server. Do not turn Windows Firewall off.
+Open **http://localhost:5173**. API listens on **http://127.0.0.1:8000**. On a phone: Settings → **Phone**, same Wi-Fi, scan the QR to **pair**. Keys stay on the PC. Pairing tokens live in a local `pairings.json` (gitignored) on the host — they are not part of the repository. A phone is fine for chatting and sending turns; the full play experience is on the computer running the server. Do not turn Windows Firewall off.
 
 **Fastest first play:** Home → **Crossing Gate** (seeded demo chat), or import a SillyTavern PNG/JSON card for a one-on-one Character DM chat.
 
@@ -57,6 +57,7 @@ Open **http://localhost:5173**. API listens on **http://127.0.0.1:8000**. On a p
 
 * [User Guide](docs/USER_GUIDE.md) — play, deploy, slash commands, continuation, timeline
 * [Installer (Windows / macOS)](docs/INSTALLER.md) — self-contained desktop builds
+* [Authoring Guide](docs/AUTHORING_GUIDE.md) — quality rules for worlds, characters, techniques (wiki→content AIs too)
 * [Create World Guide](docs/CREATE_WORLD_GUIDE.md) — first world walkthrough
 * [World Bundle Reference](docs/WORLD_BUNDLE_REFERENCE.md) — on-disk shapes
 
@@ -69,3 +70,5 @@ Open **http://localhost:5173**. API listens on **http://127.0.0.1:8000**. On a p
 ## License
 
 [MIT](LICENSE)
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).

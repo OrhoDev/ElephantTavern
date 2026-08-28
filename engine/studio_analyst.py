@@ -13,6 +13,11 @@ from typing import Any, Dict, List, Optional, Tuple
 import requests
 
 from engine.card_ingestor import _import_json_object
+from engine.catalog_text import (
+    compile_technique_description,
+    ensure_root_description,
+    technique_needs_enrichment,
+)
 from engine.text_format import normalize_opening_message
 
 def _groq_available(api_key_override: Optional[str] = None) -> bool:
@@ -864,75 +869,6 @@ def _coerce_suggested_items_list(raw: Any) -> List[Dict[str, Any]]:
     return out
 
 
-def description_needs_root(desc: str) -> bool:
-    body = str(desc or "").strip()
-    if not body:
-        return True
-    upper = body.upper()
-    return "ROOT." not in upper and "MECHANISM:" not in upper
-
-
-def technique_has_structured_fields(row: Dict[str, Any]) -> bool:
-    if not isinstance(row, dict):
-        return False
-    return any(str(row.get(k) or "").strip() for k in ("root_concept", "mechanism", "output", "limitation"))
-
-
-def compile_technique_description(row: Dict[str, Any]) -> str:
-    """Deterministic ROOT/MECHANISM/OUTPUT/LIMITATION assembly - no LLM."""
-    name = str(row.get("name") or "").strip()
-    existing = str(row.get("description") or "").strip()
-    if existing and not description_needs_root(existing):
-        return existing
-
-    root = str(row.get("root_concept") or "").strip()
-    mechanism = str(row.get("mechanism") or "").strip()
-    output = str(row.get("output") or "").strip()
-    limitation = str(row.get("limitation") or "").strip()
-    cost = str(row.get("cost") or "").strip()
-
-    if root or mechanism or output or limitation:
-        parts: List[str] = []
-        if root:
-            parts.append(f"ROOT. {root}")
-        else:
-            parts.append(f"ROOT. {_title_case_words(name, max_len=120) or 'Technique'}.")
-        if mechanism:
-            parts.append(f"MECHANISM: {mechanism}")
-        if output:
-            parts.append(f"OUTPUT: {output}")
-        lim = limitation or (f"{cost}." if cost else "")
-        if lim:
-            if lim.upper().startswith("LIMITATION:"):
-                parts.append(lim)
-            else:
-                parts.append(f"LIMITATION: {lim}")
-        return _sentence_case(" ".join(parts), max_len=2000)
-
-    return ensure_root_description(name, existing, cost=cost)
-
-
-def ensure_root_description(name: str, description: str, *, cost: str = "") -> str:
-    desc = str(description or "").strip()
-    if desc and not description_needs_root(desc):
-        return desc
-    label = _title_case_words(name, max_len=120) or "Technique"
-    mech = desc or "Activated under standard combat conditions."
-    limitation = f" LIMITATION: {cost.strip()}." if str(cost or "").strip() else ""
-    return _sentence_case(f"ROOT. {label}. MECHANISM: {mech}.{limitation}", max_len=2000)
-
-
-def technique_needs_enrichment(row: Dict[str, Any]) -> bool:
-    """True only when provision would need a follow-up LLM (legacy enrich path)."""
-    if not row:
-        return True
-    if technique_has_structured_fields(row):
-        return False
-    if not description_needs_root(str(row.get("description") or "")):
-        return False
-    return True
-
-
 def item_needs_enrichment(row: Dict[str, Any]) -> bool:
     """True only when provision would need a follow-up LLM (legacy enrich path)."""
     if not row:
@@ -944,7 +880,7 @@ def item_needs_enrichment(row: Dict[str, Any]) -> bool:
 
 def merge_technique_suggestion(base: Dict[str, Any], patch: Dict[str, Any]) -> Dict[str, Any]:
     out = dict(base)
-    for key in ("name", "description", "cost", "requirements"):
+    for key in ("name", "description", "cost", "requirements", "root_concept", "mechanism", "output", "limitation"):
         if not str(out.get(key) or "").strip() and str(patch.get(key) or "").strip():
             out[key] = str(patch[key]).strip()
     if not out.get("tags") and patch.get("tags"):
@@ -1021,10 +957,7 @@ Extract a full world package. Return JSON only:
     {{
       "id": "ember-lance",
       "name": "Ember Lance",
-      "root_concept": "Short-range ash-rite strike.",
-      "mechanism": "Channels ember-salt along a blade edge.",
-      "output": "Piercing heat in a 2m line.",
-      "limitation": "15 Stamina; fails without ember-salt.",
+      "description": "Short-range ash-rite strike. Channels ember-salt along a blade edge. Piercing heat in a 2m line. Fails without ember-salt.",
       "cost": "15 Stamina",
       "requirements": "Ember-salt on person",
       "tags": ["offensive", "ash-rite"]
@@ -1050,7 +983,7 @@ Rules:
 - lore_sections: split prose into RAG-ready sections. ALWAYS try these keys first when supported: {preset_keys}. snake_case only. Add other custom keys when needed. Never use subspace or the_glow as section keys - fold that content into physics, setting, or factions. Each text = 1–2 dense paragraphs.
 - Do NOT return lore_chunks; use lore_sections only.
 - suggested_schema_fields: per-character mechanical fields (level, band_affiliation), not pure flavor.
-- suggested_techniques: structured objects (not bare strings). REQUIRED per entry: name, root_concept, mechanism, output, limitation, cost, requirements. Optional: id (kebab-case), tags. Do NOT bake a flat description string - the backend compiles ROOT/MECHANISM/OUTPUT/LIMITATION deterministically from those fields.
+- suggested_techniques: structured objects (not bare strings). REQUIRED per entry: name, description, cost, requirements. Optional: id (kebab-case), tags. description is dense prose covering what the move is, how it works, the concrete effect, and limits. Do NOT use ROOT/MECHANISM/OUTPUT/LIMITATION labels.
 - suggested_items: structured objects. REQUIRED: name, slot, prompt_blurb (one clear sentence under 15 words), description (lore), effects. Optional: id, tags, stackable, default_qty.'''
 
     from engine.studio.world_analyst_schema import (

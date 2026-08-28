@@ -1,6 +1,6 @@
 # ElephantTavern Architecture: Agent Entry Point
 
-Last verified against the working tree: 2026-08-25.
+Last verified against the working tree: 2026-08-28.
 
 This is the first architecture document coding agents should read. It describes the
 current implementation, not only the intended product design. Persistence and AI
@@ -103,6 +103,10 @@ The live context contains a non-serializable `StateManager`, characters and thei
 runtime state, scene, combat state, history, event log, inventories, cooldowns,
 statuses, chronology, memory identity, NCE overrides, and configuration. Persistence
 strips the live `StateManager`; load reconstructs it from the world slug.
+`deepcopy_context` copies play fields and reattaches that same `StateManager`.
+Catalog FTS lives on it as RAM indexes; cloning it leaked in-memory SQLite
+connections. Installing a new live context through `set_game_session_context`
+closes a displaced manager.
 
 This is a valid desktop deployment constraint, not a general multi-user server
 architecture.
@@ -178,7 +182,7 @@ The narrator receives several purpose-specific lanes rather than one undifferent
 RAG blob:
 
 - NCE lore activation and packing.
-- Permission-gated technique FTS.
+- Permission-gated technique FTS (catalog name, tags, costs, mechanics keywords; items and statuses on the Lane R mention pass).
 - Episodic memory using BM25 + sqlite-vec fused with RRF.
 - Session-turn recall fallback.
 - Witness-scoped NPC memories.

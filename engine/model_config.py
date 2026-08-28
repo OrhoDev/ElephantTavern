@@ -71,36 +71,58 @@ class FallbackChain:
 
 # Default routing - users override via the settings UI (stored in engine.db)
 
+# Retired provider model IDs → current replacements (applied on load + defaults).
+RETIRED_CHAT_MODELS: dict[tuple[str, str], str] = {
+    ("groq", "llama-3.3-70b-versatile"): "openai/gpt-oss-120b",
+    ("groq", "llama-3.1-8b-instant"): "openai/gpt-oss-20b",
+    ("gemini", "gemini-2.0-flash"): "gemini-3.5-flash",
+    ("gemini", "gemini-2.0-flash-001"): "gemini-3.5-flash",
+    ("gemini", "gemini-2.0-flash-lite"): "gemini-3.5-flash-lite",
+    ("gemini", "gemini-2.0-flash-lite-001"): "gemini-3.5-flash-lite",
+    # 3.6 needs a newer SDK + no thinking_budget; keep analyst on proven 3.5 Flash.
+    ("gemini", "gemini-3.6-flash"): "gemini-3.5-flash",
+}
+
+
+def normalize_chat_model_id(provider: str, model: str) -> str:
+    """Map retired chat model IDs to current provider replacements."""
+    p = str(provider or "").strip().lower()
+    m = str(model or "").strip()
+    if not m:
+        return m
+    return RETIRED_CHAT_MODELS.get((p, m), m)
+
+
 DEFAULT_ROUTING: dict[str, FallbackChain] = {
     "classifier": FallbackChain([
         ModelAssignment("ollama", "llama3.2:3b", max_tokens=100, temperature=0.0),
-        ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=100, temperature=0.0),
+        ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=100, temperature=0.0),
         ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=100, temperature=0.0),
     ]),
 
     "analyst": FallbackChain([
-        ModelAssignment("groq", "llama-3.3-70b-versatile", max_tokens=800, temperature=0.1),
-        ModelAssignment("gemini", "gemini-2.0-flash", max_tokens=800, temperature=0.1),
+        ModelAssignment("groq", "openai/gpt-oss-120b", max_tokens=800, temperature=0.1),
+        ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=800, temperature=0.1),
         ModelAssignment("ollama", "llama3.1:8b", max_tokens=800, temperature=0.1),
         ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=800, temperature=0.1),
     ]),
 
     "referee": FallbackChain([
         ModelAssignment("ollama", "llama3.2:3b", max_tokens=200, temperature=0.0),
-        ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=200, temperature=0.0),
+        ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=200, temperature=0.0),
         ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=200, temperature=0.0),
     ]),
 
     "intent": FallbackChain([
         ModelAssignment("ollama", "llama3.1:8b", max_tokens=300, temperature=0.2),
-        ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=300, temperature=0.2),
+        ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=300, temperature=0.2),
         ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=300, temperature=0.2),
     ]),
 
     "narrator": FallbackChain([
         ModelAssignment("anthropic", "claude-sonnet-4-6", max_tokens=1000, temperature=0.8),
         ModelAssignment("openai", "gpt-4o", max_tokens=1000, temperature=0.8),
-        ModelAssignment("groq", "llama-3.3-70b-versatile", max_tokens=1000, temperature=0.8),
+        ModelAssignment("groq", "openai/gpt-oss-120b", max_tokens=1000, temperature=0.8),
         ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=1000, temperature=0.8),
         ModelAssignment("ollama", "llama3.1:8b", max_tokens=1000, temperature=0.8),
     ]),
@@ -108,14 +130,14 @@ DEFAULT_ROUTING: dict[str, FallbackChain] = {
     "architect": FallbackChain([
         ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=800, temperature=0.3),
         ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=800, temperature=0.3),
-        ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=800, temperature=0.3),
+        ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=800, temperature=0.3),
         ModelAssignment("ollama", "llama3.1:8b", max_tokens=800, temperature=0.3),
     ]),
 
     "summarizer": FallbackChain([
         ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=400, temperature=0.3),
         ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=400, temperature=0.3),
-        ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=400, temperature=0.3),
+        ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=400, temperature=0.3),
         ModelAssignment("ollama", "llama3.1:8b", max_tokens=400, temperature=0.3),
     ]),
 
@@ -377,6 +399,7 @@ def get_routing_config() -> dict[str, FallbackChain]:
     """
     Load the active routing config.
     DB overrides take precedence over defaults.  Missing tasks fall back to DEFAULT_ROUTING.
+    Retired provider model IDs are rewritten to current replacements and persisted.
     """
     try:
         _ensure_model_config_table()
@@ -400,7 +423,34 @@ def get_routing_config() -> dict[str, FallbackChain]:
         try:
             data = json.loads(row["config_json"])
             assignments = [ModelAssignment(**a) for a in data["assignments"]]
-            config[task] = FallbackChain(assignments)
+            migrated: list[ModelAssignment] = []
+            changed = False
+            for a in assignments:
+                new_model = normalize_chat_model_id(a.provider, a.model)
+                if new_model != a.model:
+                    changed = True
+                    migrated.append(
+                        ModelAssignment(
+                            a.provider,
+                            new_model,
+                            max_tokens=a.max_tokens,
+                            temperature=a.temperature,
+                        )
+                    )
+                else:
+                    migrated.append(a)
+            chain = FallbackChain(migrated)
+            config[task] = chain
+            if changed:
+                try:
+                    save_task_config(task, chain)
+                    logger.info("[model_config] Migrated retired models for task '%s'", task)
+                except Exception as persist_ex:
+                    logger.warning(
+                        "[model_config] Could not persist migrated models for '%s': %s",
+                        task,
+                        persist_ex,
+                    )
         except Exception as e:
             logger.warning(f"[model_config] Bad config for task '{task}': {e}")
     return config

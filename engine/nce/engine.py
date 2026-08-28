@@ -84,14 +84,21 @@ class NceEngine:
         return cls(world_path, entries, chunks, graph, cfg)
 
     @classmethod
-    def recompile(cls, world_path: Path, world_config: Dict[str, Any] | None = None) -> "NceEngine":
-        """Force recompile (used after card import / world save)."""
+    def persist_compiled_index(cls, world_path: Path) -> Dict[str, Any]:
+        """Compile lore and write ``nce_index.json`` without building in-memory FTS."""
         world_path = Path(world_path)
         payload = compile_world(world_path)
         try:
             write_index(world_path, payload)
         except OSError as exc:
             logger.warning("[NCE] could not persist index for %s: %s", world_path, exc)
+        return payload
+
+    @classmethod
+    def recompile(cls, world_path: Path, world_config: Dict[str, Any] | None = None) -> "NceEngine":
+        """Force recompile (used after card import / world save)."""
+        world_path = Path(world_path)
+        payload = cls.persist_compiled_index(world_path)
         cfg = NceConfig.from_dict((world_config or {}).get("nce") or {})
         entries, chunks, graph = deserialize_entries(payload)
         return cls(world_path, entries, chunks, graph, cfg)
