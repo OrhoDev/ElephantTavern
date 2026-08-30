@@ -205,4 +205,5 @@ def test_npc_decision_gets_voice_cues_not_verbatim_examples():
     assert "Clipped, mocking." in prompt
 
     cues = character_voice_cues_for_intent(rival, user="player", world="test")
-    assert "card examples are for the narrator only" in cues
+    assert "Clipped, mocking." in cues
+    assert "You call that a punch" not in cues

@@ -592,11 +592,12 @@ def _finish(
     print("--- checks ---")
     for c in checks:
         mark = "OK  " if c.ok else ("FAIL" if c.severity == "fail" else "WARN")
-        print(f"  [{mark}] {c.name}: {c.detail}")
+        print(f"  [{mark}] {c.name}: {c.detail}".encode("ascii", "replace").decode("ascii"))
     print("--- turns ---")
     for t in turns:
         mark = "OK  " if t.ok else "FAIL"
-        print(f"  [{mark}] {t.label} ({t.elapsed_s:.1f}s): {t.error or t.narration_preview}")
+        line = f"  [{mark}] {t.label} ({t.elapsed_s:.1f}s): {t.error or t.narration_preview}"
+        print(line.encode("ascii", "replace").decode("ascii"))
     print("==================================\n")
     return 1 if fails or abort else 0
 

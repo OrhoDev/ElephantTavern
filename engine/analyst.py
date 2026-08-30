@@ -528,137 +528,89 @@ def run_extractor(
             "spawn_entity / despawn_entity may reference world-roster IDs NOT in the scene roster.\n"
         )
 
-    roster_spawn_section = """SCENE ROSTER OPS (max 3 spawn + 3 despawn per turn):
-- "spawn_entity" — entity_id from WORLD ROSTER when narration shows someone entering/joining the scene this turn.
-  Do NOT spawn for: memories, rumors, distant mentions, phone calls, or characters only seen far away.
-- "despawn_entity" — entity_id when someone physically leaves the active scene (not death — use vitals_delta for KO).
-  evidence: short quote from narrator prose (optional but preferred).
-"""
-
     object_line = ""
     if scene_objects:
         object_line = (
-            f"\nSCENE OBJECTS / PLACES (named in this message): {', '.join(scene_objects)}.\n"
-            "These may take attribute changes too — use status.condition for their state "
-            "(e.g. \"sealed\", \"locked\", \"shattered\", \"burning\").\n"
-            "Extract a change for them when the prose alters them, not merely mentions them.\n"
-            "Object and place changes are IN ADDITION to character changes — a turn where "
-            "someone moves into a room AND seals it yields two changes, one per entity. "
-            "Never emit the object change instead of the character change.\n"
+            f"\nSCENE OBJECTS: {', '.join(scene_objects)}. "
+            "Extract status.condition when prose alters them (in addition to character changes).\n"
         )
 
     witness_line = ""
     if witnesses:
         witness_line = (
             f"\n<active_witnesses>{', '.join(witnesses)}</active_witnesses>\n"
-            "You may only extract attribute, knowledge, vitals_delta, and relation changes for entities "
-            "listed in active_witnesses.\n"
-            "Do not update off-screen characters' internal state.\n"
-            "Relations may reference off-screen objects only when the subject is a witness.\n"
+            "Attribute/knowledge/vitals/relation subjects must be witnesses. "
+            "Do not update off-screen internals.\n"
         )
 
     intent_block = ""
     if (intent_plan or "").strip():
-        intent_block = f"\nIntent plan (causal blueprint — validate prose against this):\n{intent_plan.strip()}\n"
+        intent_block = f"\nIntent plan (validate prose against this):\n{intent_plan.strip()}\n"
 
     retry_block = ""
     if (retry_feedback or "").strip():
         retry_block = (
-            "\nCORRECTIVE RETRY — a prior extraction was rejected as contradiction. "
-            "Re-extract carefully. Drop or fix the contradicted items; do not repeat the same bad deltas.\n"
+            "\nCORRECTIVE RETRY — prior extract rejected. Fix contradicted items; do not repeat bad deltas.\n"
             f"{retry_feedback.strip()}\n"
         )
 
     mode = str(extraction_mode or "combat").strip().lower()
     social_turn = mode == "social"
 
-    combat_state_section = """COMBAT_STATE (max 1 per turn — session flag, not per-character):
-- "combat_state" — set "combat_active" true when a physical fight is actively underway (blows land, weapons clash, techniques resolve with contact).
-- Set "combat_active" false when combat clearly ended (stand-down, all threats gone, scene de-escalated to talk).
-- Do NOT set true for: talking about fighting, threats, flashbacks, hypothetical brawls, or playful banter without contact.
-- evidence: short quote from narrator prose justifying the flag.
-"""
+    # Compact type list — Python allowlists/normalize are authoritative.
+    type_lines = [
+        'spawn_entity / despawn_entity (world-roster physical enter/leave; not rumor/phone)',
+        'combat_state (combat_active true on contact fight; false on clear stand-down; max 1)',
+        'attribute (allowlisted keys only; max '
+        f'{MAX_ATTRIBUTE_CHANGES_PER_TURN})',
+        'relation (named social edge; prefer over mood-only for trust/betrayal/hatred)',
+        'milestone / lore_invalidate (irreversible story or world retire)',
+    ]
+    if not social_turn:
+        type_lines.insert(
+            0,
+            'vitals_delta (HP/CE/conditions when prose is clear; max 2; skip threats/misses)',
+        )
+    elif social_turn:
+        type_lines.insert(
+            0,
+            'vitals_delta (only if prose shows actual contact damage this turn — rare)',
+        )
+
+    attr_keys = (
+        "status.mood|emotional_state, status.condition, status.form, location.current, "
+        "inventory.<item_id> bool, knowledge.<topic>, technique.<id>.level"
+    )
 
     if social_turn:
-        vitals_section = """VITALS_DELTA: Only if the narrator describes actual contact/damage this turn (rare on social-routed turns).
-If blows landed, extract vitals_delta AND combat_state combat_active:true.
-Otherwise omit vitals_delta entirely.
-"""
         example_changes = """[
-    {{"type": "combat_state", "combat_active": false, "evidence": "They only argued about past fights.", "confidence": 0.9}},
-    {{"type": "attribute", "entity": "Ren Carver", "attribute": "status.mood", "old_value": "calm", "new_value": "annoyed", "confidence": 0.9}},
-    {{"type": "relation", "subject": "Ren Carver", "predicate": "hostile_toward", "object": "Jordan Reed", "strength": 0.8, "valence": "negative", "confidence": 0.85}}
+    {"type": "attribute", "entity": "NPC", "attribute": "status.mood", "old_value": "calm", "new_value": "annoyed", "confidence": 0.9},
+    {"type": "relation", "subject": "NPC", "predicate": "hostile_toward", "object": "PC", "strength": 0.8, "valence": "negative", "confidence": 0.85}
   ]"""
     else:
-        vitals_section = """VITALS_DELTA (max 2 per turn — only when HP/CE/conditions clearly changed in prose):
-- "vitals_delta" — entity name + impact_severity, ce_delta (integer; negative = loss)
-- condition_applied / condition_removed — string or "none"
-- impact_severity: "minor", "medium", "major", "fatal", "none"
-- Do NOT extract from vague threats or misses.
-"""
         example_changes = """[
-    {{"type": "combat_state", "combat_active": true, "evidence": "Kim's drumstick caught him in the ribs.", "confidence": 0.9}},
-    {{"type": "vitals_delta", "entity": "Ren Carver", "impact_severity": "medium", "ce_delta": -15, "condition_applied": "none", "condition_removed": "none", "confidence": 0.9}},
-    {{"type": "attribute", "entity": "Ren Carver", "attribute": "status.mood", "old_value": "calm", "new_value": "hostile", "confidence": 0.9}},
-    {{"type": "attribute", "entity": "Ren Carver", "attribute": "inventory.bone_charm", "old_value": true, "new_value": false, "confidence": 0.9}},
-    {{"type": "relation", "subject": "Ren Carver", "predicate": "hostile_toward", "object": "Jordan Reed", "strength": 0.8, "valence": "negative", "confidence": 0.85}}
+    {"type": "combat_state", "combat_active": true, "evidence": "blow landed", "confidence": 0.9},
+    {"type": "vitals_delta", "entity": "NPC", "impact_severity": "medium", "ce_delta": -15, "condition_applied": "none", "condition_removed": "none", "confidence": 0.9},
+    {"type": "attribute", "entity": "NPC", "attribute": "inventory.item_id", "old_value": true, "new_value": false, "confidence": 0.9}
   ]"""
 
-    type_literals = (
-        "- \"spawn_entity\" — add world character to active scene (see SCENE ROSTER OPS)\n"
-        "- \"despawn_entity\" — remove character from active scene (see SCENE ROSTER OPS)\n"
-        "- \"combat_state\" — session combat flag (see below)\n"
-        "- \"attribute\" - only allowlisted entity fields (see below)\n"
-        "- \"relation\" - relationship edges between entities present in the scene\n"
-        "- \"milestone\" - irreversible story beats worth logging\n"
-        "- \"lore_invalidate\" - permanent world changes that retire outdated lore"
-    )
-    if not social_turn:
-        type_literals = "- \"vitals_delta\" - combat HP/CE/condition changes (see below)\n" + type_literals
+    prompt = f"""Extract durable world-state deltas. Return ONLY {{"changes":[...]}}.
+Python allowlists discard invalid keys/entities — do not invent catalog ids or names.
 
-    prompt = f"""Extract durable world-state deltas from this message.
+TYPES (lowercase "type" on every change):
+- """ + "\n- ".join(type_lines) + f"""
 
-TYPE FIELD (critical): every change object MUST set "type" to exactly one of these lowercase literals:
-{type_literals}
-
-{combat_state_section}
-{roster_spawn_section}
-{vitals_section}
-ALLOWLISTED ATTRIBUTE KEYS ONLY (max {MAX_ATTRIBUTE_CHANGES_PER_TURN} attribute changes total):
-- status.mood OR status.emotional_state - coarse mood label (e.g. "hostile", "calm", "enraged")
-- status.condition - combat/physical condition (e.g. "unconscious", "bleeding")
-- status.form - transformation label if explicit
-- location.current - concrete place name ONLY (e.g. "Training hall", "City gate") - never "same location as X"
-- inventory.<item_id> - true/false when possession clearly changes
-- knowledge.<topic> - short fact learned this turn
-- technique.<technique_id>.level - integer skill level when explicitly stated
-
-ALWAYS extract these when the prose states them outright, even alongside a mood change:
-- picking up / taking / receiving an item -> inventory.<item_id> new_value true
-- dropping / losing / handing over / destroying an item -> inventory.<item_id> new_value false
-- an explicit declaration of trust, betrayal, hatred, or allegiance between two named characters -> a "relation" change (not just status.mood)
-
-Reuse an existing key from Known Schema verbatim when one already covers the same thing —
-never coin a variant (no "inventory.gold_coins" when "inventory.gold" is on record).
-
-inventory.<item_id> and condition names must name an item/status that already exists in this
-world (an existing key, or an item/status the prose names as authored gear). An id nothing was
-authored for is discarded, so do not invent one for improvised props or made-up afflictions.
-
-DO NOT extract micro-narration: posture, jaw, neck, hands, eyes, weapon grip, tension, or similar prose detail.
-DO NOT invent entity names not in the message. Use names exactly as spoken in the text.
-CRITICAL: The JSON example below uses fictional names (Ren Carver, Jordan Reed) only to show shape.
-Your output MUST use real names from the scene roster and message — never copy Ren Carver, Jordan Reed, TargetNPC, or Player.
-If nothing durable changed, return {{"changes": []}}.
-
-Prefer 0-2 attribute changes on banter turns. Use relations for social shifts when appropriate.
+ATTRIBUTE KEYS: {attr_keys}
+Reuse Known Schema keys verbatim. Skip micro-narration (posture/eyes/grip). Prefer 0-2 attrs on banter.
+Use roster/message names only — never TargetNPC, Player, or template placeholders.
+Empty turn -> {{"changes": []}}.
 {roster_line}{world_line}{object_line}{witness_line}
 Known Schema:
 {schema_info}
 {intent_block}{retry_block}
 Message: {message}
 
-Return JSON object with a single key "changes":
+Shape example (replace NPC/PC with real roster names):
 {{
   "changes": {example_changes}
 }}"""

@@ -217,6 +217,97 @@ def is_combat_move(user_input, context):
         return True, matched
     return False, None
 
+
+_SELF_TECHNIQUE_RE = re.compile(
+    r"\bi\s+(?:use|cast|fire|activate|channel|unleash)\b",
+    re.IGNORECASE,
+)
+_ORDER_VERB_RE = re.compile(
+    r"\b(?:tell|ask|order|have|command|get)\b",
+    re.IGNORECASE,
+)
+_ORDER_ACTION_RE = re.compile(
+    r"\b(?:use|cast|fire|activate|channel|unleash)\b",
+    re.IGNORECASE,
+)
+
+
+def resolve_directed_technique_order(user_input, context):
+    """Detect NPC-directed technique orders (not player self-use).
+
+    Returns ``(npc_name, tech_id)`` when the player is telling/asking an in-scene
+    non-player to use a catalog technique. Returns ``None`` for ``/use``, clear
+    first-person self-use, or when no in-scene NPC order is found.
+    """
+    raw = str(user_input or "").strip()
+    if not raw:
+        return None
+
+    rewritten, use_tid = apply_use_prefix(raw, context)
+    if rewritten is not None or use_tid:
+        # Explicit /use is always player self-use.
+        return None
+
+    is_combat, tech_id = is_combat_move(raw, context)
+    if not is_combat or not tech_id:
+        return None
+
+    if _SELF_TECHNIQUE_RE.search(raw):
+        return None
+
+    if not _ORDER_VERB_RE.search(raw) or not _ORDER_ACTION_RE.search(raw):
+        return None
+
+    from engine.context.runtime import get_active_character, is_session_player
+
+    roster = [c for c in (context.get("characters") or []) if isinstance(c, dict)]
+    npcs = [c for c in roster if not is_session_player(c, context)]
+    # Prefer longer display names so "Guild Officer Kesh" wins over "Kesh".
+    candidates = []
+    for npc in npcs:
+        name = str(npc.get("name") or "").strip()
+        tokens: list[str] = []
+        if name:
+            tokens.append(name)
+            # Also accept first / last name alone ("tell Mira to use …").
+            for part in re.split(r"\s+", name):
+                if len(part) >= 3:
+                    tokens.append(part)
+        for key in ("character_id", "char_key"):
+            tok = str(npc.get(key) or "").strip().replace("_", " ")
+            if tok and tok.lower() not in {t.lower() for t in tokens}:
+                tokens.append(tok)
+        candidates.extend(tokens)
+    # Dedupe preserving longest-first order.
+    seen = set()
+    uniq = []
+    for label in sorted(candidates, key=len, reverse=True):
+        key = label.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        uniq.append(label)
+    candidates = uniq
+
+    hay = raw
+    for label in candidates:
+        # tell Mira to use … / order Mira Ashford to fire …
+        pat = re.compile(
+            rf"\b(?:tell|ask|order|have|command|get)\s+"
+            rf"(?:{re.escape(label)})\s+to\s+"
+            rf"(?:use|cast|fire|activate|channel|unleash)\b",
+            re.IGNORECASE,
+        )
+        if not pat.search(hay):
+            continue
+        resolved = get_active_character(context, label)
+        if resolved is None or is_session_player(resolved, context):
+            continue
+        npc_name = str(resolved.get("name") or label).strip()
+        return npc_name, tech_id
+    return None
+
+
 def is_technique_allowed(tech_name, character):
     if character is None:
         return False

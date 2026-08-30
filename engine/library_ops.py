@@ -1232,6 +1232,46 @@ def import_items_entries(parsed: Any, *, skip_existing: bool = True) -> Dict[str
     return {"imported": imported, "skipped": skipped, "count": len(imported)}
 
 
+def import_status_entries(parsed: Any, *, skip_existing: bool = True) -> Dict[str, Any]:
+    """Bulk-import status effects into library/status.json."""
+    from engine.status_mechanics import normalize_mechanics
+
+    entries = _normalize_import_entries(parsed)
+    all_s = _load_all_status()
+    imported: List[str] = []
+    skipped: List[str] = []
+    for kid, val in entries.items():
+        sid = _slugify_status_id(val.get("id") or kid)
+        if not sid:
+            skipped.append(str(kid))
+            continue
+        if skip_existing and sid in all_s:
+            skipped.append(sid)
+            continue
+        name = str(val.get("name") or sid).strip()
+        if not name:
+            skipped.append(sid)
+            continue
+        entry = {
+            "id": sid,
+            "name": name,
+            "description": str(val.get("description") or "").strip(),
+            "tags": list(val.get("tags") or []),
+            "mechanics": normalize_mechanics(val.get("mechanics")),
+        }
+        if val.get("image"):
+            entry["image"] = str(val.get("image") or "").strip()
+        icon_name = str(val.get("icon_name") or "").strip()
+        if icon_name:
+            entry["icon_name"] = icon_name
+        all_s[sid] = entry
+        status_icon_dir(sid).mkdir(parents=True, exist_ok=True)
+        imported.append(sid)
+    if imported:
+        _save_all_status(all_s)
+    return {"imported": imported, "skipped": skipped, "count": len(imported)}
+
+
 def import_tracks_metadata(parsed: Any, *, skip_existing: bool = True) -> Dict[str, Any]:
     """Import track metadata only; audio files must already exist under library/tracks/."""
     entries = _normalize_import_entries(parsed)

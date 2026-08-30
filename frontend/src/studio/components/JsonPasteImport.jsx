@@ -52,11 +52,12 @@ export function JsonEditorPane({
 /**
  * config.json / world.json imports under Generate with AI.
  * Buttons stay in one row; editor opens below without shifting layout.
+ * Each label keeps its own paste buffer so switching files does not mix content.
  */
 export function ArchitectJsonImportBar({ items, rows = 12 }) {
     const narrow = useNarrowLayout();
     const [openLabel, setOpenLabel] = useState(null);
-    const [text, setText] = useState('');
+    const [buffers, setBuffers] = useState({});
     const [err, setErr] = useState('');
 
     const itemsRef = useRef(items);
@@ -64,6 +65,7 @@ export function ArchitectJsonImportBar({ items, rows = 12 }) {
         itemsRef.current = items;
     }, [items]);
     const active = items.find((it) => it.label === openLabel);
+    const text = openLabel ? String(buffers[openLabel] ?? '') : '';
 
     useDebouncedEffect(() => {
         if (!openLabel || !text.trim()) return;
@@ -84,9 +86,10 @@ export function ArchitectJsonImportBar({ items, rows = 12 }) {
         }
     }, [openLabel, text], 700);
 
-    const toggle = async (label) => {
+    const toggle = (label) => {
         if (openLabel === label) {
             setOpenLabel(null);
+            setErr('');
             return;
         }
         setOpenLabel(label);
@@ -98,22 +101,31 @@ export function ArchitectJsonImportBar({ items, rows = 12 }) {
     return (
         <div className="et-studio-json-imports et-studio-json-imports--under-architect">
             <div className="et-studio-json-imports__row et-studio-json-imports__row--architect">
-                {items.map((item) => (
-                    <GhostButton
-                        key={item.label}
-                        type="button"
-                        className={STUDIO_TOOLBAR_BTN_CLASS}
-                        onClick={() => { void toggle(item.label); }}
-                        aria-expanded={openLabel === item.label}
-                    >
-                        {item.label}
-                    </GhostButton>
-                ))}
+                {items.map((item) => {
+                    const isOpen = openLabel === item.label;
+                    return (
+                        <GhostButton
+                            key={item.label}
+                            type="button"
+                            className={`${STUDIO_TOOLBAR_BTN_CLASS}${isOpen ? ' is-active' : ''}`}
+                            onClick={() => { toggle(item.label); }}
+                            aria-expanded={isOpen}
+                            aria-pressed={isOpen}
+                        >
+                            {item.label}
+                        </GhostButton>
+                    );
+                })}
             </div>
             {openLabel && active ? (
                 <JsonEditorPane
+                    key={openLabel}
                     value={text}
-                    onChange={(e) => { setText(e.target.value); setErr(''); }}
+                    onChange={(e) => {
+                        const next = e.target.value;
+                        setBuffers((prev) => ({ ...prev, [openLabel]: next }));
+                        setErr('');
+                    }}
                     error={err}
                     placeholder={active.placeholder}
                     rows={rows}

@@ -161,15 +161,7 @@ def character_voice_cues_for_intent(
         world=world,
     )
     if speech:
-        cues.append(f"Speech style: {speech[:220]}")
-    has_examples = any(
-        _coerce_dialogue_examples(character.get(k))
-        for k in ("mes_example", "example_dialogue", "dialogue_templates")
-    )
-    if has_examples:
-        cues.append(
-            "Use beat notes to steer the narrator; card examples are for the narrator only."
-        )
+        cues.append(f"Speech style: {speech[:120]}")
     return " ".join(cues).strip()
 
 

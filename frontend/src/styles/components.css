@@ -2626,6 +2626,30 @@
       gap: 0.45rem;
   }
 
+  /* Architect Generate actions always use CTA (white/black), even via GhostButton. */
+  .et-btn.et-studio-btn--architect-run:not(:disabled),
+  .et-btn.et-btn--ghost.et-studio-btn--architect-run:not(:disabled) {
+      background: #fff;
+      color: #000;
+      border-color: #fff;
+      font-weight: 600;
+      box-shadow: none;
+  }
+
+  .et-btn.et-studio-btn--architect-run:hover:not(:disabled),
+  .et-btn.et-btn--ghost.et-studio-btn--architect-run:hover:not(:disabled) {
+      background: var(--btn-hover);
+      border-color: var(--border);
+      color: var(--text);
+  }
+
+  .et-btn.et-studio-btn--architect-run:active:not(:disabled),
+  .et-btn.et-btn--ghost.et-studio-btn--architect-run:active:not(:disabled) {
+      background: var(--btn-active);
+      border-color: var(--border);
+      color: var(--text);
+  }
+
   .et-row--stacked {
       align-items: flex-start;
   }

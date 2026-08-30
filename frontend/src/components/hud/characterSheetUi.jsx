@@ -120,20 +120,7 @@ export function SegmentedMeter({
                         <span
                             key={`${label}-${idx}`}
                             className={`seg-cell ${filled ? 'is-on' : ''} ${phantom ? 'is-phantom' : ''}`}
-                            style={
-                                filled
-                                    ? {
-                                          backgroundColor: color,
-                                          backgroundImage: `linear-gradient(
-                                              135deg,
-                                              color-mix(in srgb, ${color} 72%, #000) 0%,
-                                              ${color} 48%,
-                                              color-mix(in srgb, ${color} 78%, #fff) 100%
-                                          )`,
-                                          boxShadow: `0 0 6px color-mix(in srgb, ${color} 45%, transparent)`,
-                                      }
-                                    : undefined
-                            }
+                            style={filled ? { backgroundColor: color } : undefined}
                         />
                     );
                 })}

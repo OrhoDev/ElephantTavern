@@ -598,7 +598,7 @@ export default function TechniqueModal({
                                 <div className="et-mech-flat__row" style={{ marginTop: '0.45rem' }}>
                                     <GhostButton
                                         type="button"
-                                        className="et-studio-btn et-studio-btn--sm"
+                                        className="et-studio-btn et-studio-btn--sm et-studio-btn--primary et-studio-btn--architect-run"
                                         disabled={architectBusy || !seed.trim()}
                                         onClick={runArchitect}
                                         aria-busy={architectBusy || undefined}

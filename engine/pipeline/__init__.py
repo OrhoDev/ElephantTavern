@@ -113,6 +113,7 @@ def _extract_narration_from_response(response: str) -> tuple[str, dict]:
 from engine.chat import (clean_json_output, extract_json_object, _extract_tag_block,
                          _extract_section_after,
                         is_combat_move, apply_use_prefix, is_narration_slash_prefix,
+                        resolve_directed_technique_order,
                         _build_referee_world_context, _parse_quoted_target_payload,
                         get_engine, handle_command, normalize_sys_command)
 
@@ -857,6 +858,25 @@ class TurnPipeline:
             return
 
         if is_combat:
+            # NPC-directed orders ("tell Mira to use X") are not player self-use.
+            # Defer charging to _apply_npc_technique_rules after intent.
+            directed = None
+            if not use_tid:
+                directed = resolve_directed_technique_order(
+                    str(tc.raw_user_input or tc.user_input or ""),
+                    tc.context,
+                )
+            if directed:
+                npc_name, directed_tech = directed
+                tc.is_combat = False
+                tc.tech_name = None
+                tc.diagnostics["technique_directive"] = {
+                    "npc": npc_name,
+                    "tech": directed_tech,
+                    "deferred": "npc_intent",
+                }
+                return
+
             active_char = get_active_character(tc.context, tc.context['user_character'])
             if active_char is None:
                 tc.result = {"error": f"Character '{tc.context['user_character']}' not found in scene."}

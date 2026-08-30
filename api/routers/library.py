@@ -409,6 +409,21 @@ def library_list_status():
     return list_status_effects()
 
 
+@router.post("/library/status/import")
+def library_import_status(body: LibraryBulkImportBody):
+    from engine.library_ops import import_status_entries
+    from engine.studio.world_authoring import mark_studio_dirty_if_active
+
+    try:
+        out = import_status_entries(body.entries, skip_existing=body.skip_existing)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    sm = (GAME_SESSION.get("context") or {}).get("state_manager")
+    if sm is not None and hasattr(sm, "world_name"):
+        mark_studio_dirty_if_active(GAME_SESSION, str(sm.world_name))
+    return out
+
+
 @router.post("/library/status")
 def library_create_status(body: LibraryStatusBody):
     from engine.library_ops import create_status_effect

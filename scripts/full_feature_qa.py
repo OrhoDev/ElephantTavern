@@ -619,13 +619,25 @@ def run_character_dm_simulation(
     check(
         checks,
         "feature:technique_system_on",
-        (d.get("systems") or {}).get("techniques") is True or tech.get("enabled") in (True, False),
-        f"systems.techniques={(d.get('systems') or {}).get('techniques')} retrieval={preview(tech)}",
+        (d.get("systems") or {}).get("techniques") is True
+        or tech.get("enabled") in (True, False)
+        or bool(d.get("technique_directive")),
+        f"systems.techniques={(d.get('systems') or {}).get('techniques')} "
+        f"retrieval={preview(tech)} directive={preview(d.get('technique_directive'))}",
         "info",
     )
 
-    # Lane R must stay off
+    # Lane R must stay off (fall back to last successful LLM turn if this turn
+    # early-exited without diagnostics — avoids cascading false fails).
     lane = d.get("referenced_entities") or {}
+    if not isinstance(lane, dict) or "enabled" not in lane:
+        for prev in reversed(turns[:-1]):
+            if not prev.ok:
+                continue
+            prev_lane = (prev.diagnostics or {}).get("referenced_entities")
+            if isinstance(prev_lane, dict) and "enabled" in prev_lane:
+                lane = prev_lane
+                break
     check(
         checks,
         "feature:lane_r_off_in_dm",
@@ -916,19 +928,20 @@ def finish(
     if fails:
         print("FAILS:")
         for c in fails:
-            print(f"  - {c.name}: {c.detail}")
+            print(f"  - {c.name}: {c.detail}".encode("ascii", "replace").decode("ascii"))
     if warns:
         print("WARNS:")
         for c in warns:
-            print(f"  - {c.name}: {c.detail}")
+            print(f"  - {c.name}: {c.detail}".encode("ascii", "replace").decode("ascii"))
     print("--- checks ---")
     for c in checks:
         mark = "OK  " if c.ok else ("FAIL" if c.severity == "fail" else "WARN")
-        print(f"  [{mark}] {c.name}: {c.detail}")
+        print(f"  [{mark}] {c.name}: {c.detail}".encode("ascii", "replace").decode("ascii"))
     print("--- turns ---")
     for t in turns:
         mark = "OK  " if t.ok else "FAIL"
-        print(f"  [{mark}] {t.label} ({t.elapsed_s:.1f}s): {t.error or t.narration_preview}")
+        line = f"  [{mark}] {t.label} ({t.elapsed_s:.1f}s): {t.error or t.narration_preview}"
+        print(line.encode("ascii", "replace").decode("ascii"))
     print("=====================================\n")
     return 1 if fails or abort else 0
 

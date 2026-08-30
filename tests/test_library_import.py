@@ -5,6 +5,7 @@ from engine.library_ops import (
     create_technique,
     delete_technique,
     import_items_entries,
+    import_status_entries,
     import_techniques_entries,
     list_techniques,
 )
@@ -50,6 +51,38 @@ class TestLibraryImport(unittest.TestCase):
                 from engine.library_ops import delete_item
 
                 delete_item(tid, force=True)
+            except KeyError:
+                pass
+
+    def test_import_status_entries_with_mechanics(self):
+        suffix = os.urandom(4).hex()
+        sid = f"import-status-{suffix}"
+        try:
+            from engine.library_ops import delete_status_effect, get_status_effect
+
+            out = import_status_entries({
+                sid: {
+                    "name": f"Dazed {suffix}",
+                    "description": "Cannot act clearly.",
+                    "tags": ["control"],
+                    "mechanics": {
+                        "block_techniques": True,
+                        "duration_default": 2,
+                        "auto_expire": True,
+                    },
+                },
+            })
+            self.assertIn(sid, out["imported"])
+            entry = get_status_effect(sid)
+            self.assertIsNotNone(entry)
+            self.assertTrue(entry["mechanics"]["block_techniques"])
+            out2 = import_status_entries({sid: {"name": "dup"}}, skip_existing=True)
+            self.assertIn(sid, out2["skipped"])
+        finally:
+            try:
+                from engine.library_ops import delete_status_effect
+
+                delete_status_effect(sid)
             except KeyError:
                 pass
 

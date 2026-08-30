@@ -187,7 +187,7 @@ export default function NarrativeSeed({
                         ) : null}
                         <GhostButton
                             type="button"
-                            className="et-studio-btn et-studio-btn--sm et-studio-btn--architect-run"
+                            className="et-studio-btn et-studio-btn--sm et-studio-btn--primary et-studio-btn--architect-run"
                             disabled={busy || !canRunArchitect}
                             onClick={() => void onGenerate()}
                             aria-busy={busy || undefined}

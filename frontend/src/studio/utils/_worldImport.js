@@ -749,6 +749,27 @@ export const WORLD_JSON_EXAMPLES = {
     "prompt_blurb": "World-specific hint when the item appears in play."
   }
 }`,
+    locations: `[
+  {
+    "id": "crossing_gate",
+    "name": "Crossing Gate",
+    "parent": "",
+    "description": "Toll booths and Guild scribes."
+  }
+]`,
+    scenarios: `[
+  {
+    "title": "Ash Arrives",
+    "scenario": "Ash drifts over the crossing. Someone is arguing about tolls at the gate."
+  }
+]`,
+    secrets: `[
+  {
+    "id": "mira_ash_lung",
+    "body": "Mira's brother has ash-lung; she hides it from the Guild.",
+    "audiences": ["Mira Ashford"]
+  }
+]`,
 };
 
 /** Pretty-print saved data for the JSON editor, or empty string when nothing to show. */

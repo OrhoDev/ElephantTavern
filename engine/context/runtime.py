@@ -43,7 +43,7 @@ from engine.inventory import (
 
 from engine.agenda_manager import get_active_agendas
 from engine.analyst_attributes import filter_attributes_for_prompt
-from engine.message_format import MESSAGE_FORMAT_PROMPT_BLOCK, format_episodic_turn_content, format_user_action_for_prompt
+from engine.message_format import format_episodic_turn_content, format_user_action_for_prompt
 from engine.context.chrono import (
     advance_chrono,
     chrono_prompt_block as _chrono_prompt_block,
@@ -414,19 +414,12 @@ def create_context(
     use_inventory: Optional[bool] = None,
     memory_isolated: bool = False,
 ):
-    system = SYSTEM_PROMPTS.get(mode, SYSTEM_PROMPTS.get("api"))
-    
+    # Live turns overwrite context["system"] via compile_system_prompt (YAML library).
+    # Do not seed the legacy local/api megastrings from system_prompts.json.
+    _ = mode  # retained for call-site compatibility
     config = state_manager.config
-    
     brief = compose_narrator_brief(config) or "You are a roleplay engine."
-    system = system.replace("{system_directive}", brief)
-    system = system.replace("{narrator_style}", "")
-    
-    forbidden_list = "\n- ".join(config.get("forbidden_words", []))
-    system = system.replace("{forbidden_words}", forbidden_list)
-    
-    system = system.replace("{magic_system}", config.get("terminology", {}).get("magic_system", "magic"))
-    system = system.replace("{ultimate_move}", config.get("terminology", {}).get("ultimate_move", "ultimate attack"))
+    system = brief
 
     token_economy = resolve_token_economy(config, token_economy_preset)
     max_hist = token_economy.get("max_history_turns")
@@ -689,7 +682,9 @@ def normalize_intent_plan(parsed: dict) -> dict:
         if name == "environment_event" or not isinstance(dec, dict):
             continue
         dec.pop("dialogue", None)
-        legacy = str(dec.pop("speech", None) or dec.pop("line", None) or "").strip()
+        speech = dec.pop("speech", None)
+        line = dec.pop("line", None)
+        legacy = str(speech or line or "").strip()
         beat = str(dec.get("beat") or "").strip()
         if not beat and legacy:
             beat = f"Communicates in character (planner note: {legacy[:200]})"
@@ -867,10 +862,10 @@ def build_decision_prompt(context, user_input):
         lines = [f"## {npc['name']}"]
         goals = ", ".join(npc.get("goals", []))
         if goals:
-            lines.append(f"**Goals:** {goals}")
+            lines.append(f"**Goals:** {_clamp_plain_text(goals, 280)}")
         enemies = ", ".join(npc.get("enemies", []))
         if enemies:
-            lines.append(f"**Enemies:** {enemies}")
+            lines.append(f"**Enemies:** {_clamp_plain_text(enemies, 200)}")
         from engine.authoring import expand_dialogue_placeholders as _expand_dp
 
         npc_name = str(npc.get("name") or "")
@@ -882,7 +877,7 @@ def build_decision_prompt(context, user_input):
             world=world_nm,
         )
         if psychology:
-            lines.append(f"**Psychology:** {psychology}")
+            lines.append(f"**Psychology:** {_clamp_plain_text(psychology, 420)}")
         combat_b = _expand_dp(
             (npc.get("combat_behavior") or "").strip(),
             user=user_cn,
@@ -890,12 +885,12 @@ def build_decision_prompt(context, user_input):
             world=world_nm,
         )
         if combat_b:
-            lines.append(f"**Combat Behavior:** {combat_b}")
+            lines.append(f"**Combat Behavior:** {_clamp_plain_text(combat_b, 280)}")
         base_techniques = ", ".join(npc.get("base_techniques", []))
         unlocked_techniques = ", ".join(npc.get("state", {}).get("unlocked_techniques", []))
         techs = ", ".join(filter(None, [base_techniques, unlocked_techniques]))
         if techs:
-            lines.append(f"**Available Techniques:** {techs}")
+            lines.append(f"**Available Techniques:** {_clamp_plain_text(techs, 320)}")
         from engine.authoring import character_voice_cues_for_intent
 
         voice_cues = character_voice_cues_for_intent(
@@ -904,15 +899,16 @@ def build_decision_prompt(context, user_input):
             world=world_nm,
         )
         if voice_cues:
-            lines.append(f"**Voice cues (planning):** {voice_cues}")
+            # One short planning line only — full examples stay on the narrator path.
+            lines.append(f"**Voice cues (planning):** {_clamp_plain_text(voice_cues, 180)}")
         witnessed = _witnessed_memory_lines_for_npc(context, npc_name, user_input)
         if witnessed:
-            lines.append(witnessed)
+            lines.append(_clamp_plain_text(witnessed, 360))
         from engine.secrets import intent_secret_lines_for_npc
 
         private_knowledge = intent_secret_lines_for_npc(context, npc)
         if private_knowledge:
-            lines.append(private_knowledge)
+            lines.append(_clamp_plain_text(private_knowledge, 420))
         npc_blocks.append("\n".join(lines))
 
     npc_text = "\n\n".join(npc_blocks)
@@ -940,11 +936,11 @@ def build_decision_prompt(context, user_input):
             "</player_directive>\n\n"
         )
 
-    return f"""<scene>
+    # Planner IO contract: action/beat/target only. No message_format essay (narrator-owned).
+    prompt = f"""<scene>
 {context["scene"]}
 </scene>
 
-{MESSAGE_FORMAT_PROMPT_BLOCK}
 {history_block}<user_action>
 {format_user_action_for_prompt(user_cn, user_input)}
 </user_action>
@@ -959,19 +955,22 @@ def build_decision_prompt(context, user_input):
 
 {combat_status_text}
 
-[RELATIONSHIP INSTRUCTIONS]
-- OBEY <social_map> and each NPC's **Enemies** / **Psychology**. Marked enemies stay hostile (wary, contemptuous, combative) - not polite small talk.
-- Do not treat the player ({user_cn}) as a friend unless <social_map> or psychology explicitly supports it.
-- Do not attack allies/family/friends unless Goals/Psychology demand betrayal.
-- CHECK COMBAT STATE: If any character has taken damage or used energy, the scene is in COMBAT. NPCs must act tactically.
-- TARGETING: If a character has the 'Incapacitated' condition, they are DEFEATED. NPCs must stop attacking them and pivot to the next enemy or check on allies.
-- PROGRESSION: Do not repeat 'approaching' or 'closing in' for multiple turns. If an NPC was 'closing in' last turn, they MUST land their strike or perform their technique this turn.
-- BEAT (required): One plain-language note for the narrator — what this NPC should communicate and why given the situation (tone, subtext, stakes). No quoted lines, no dialogue field.
-- ANTI-LOOP: Read <recent_history> when present. Do not repeat the same physical action or rhetorical beat from a prior turn.
-- If <player_directive> is present, obey it when assigning who acts / speaks this turn.
-- Output ONLY raw JSON matching this structure:
+[PLANNER CHECKLIST]
+- Enemies / <social_map>: marked enemies stay hostile; do not befriend {user_cn} without support; do not attack allies unless betrayal is authored.
+- Combat: damaged/energy-spent cast = tactical; Incapacitated = defeated (stop attacking them).
+- Progression / anti-loop: advance the beat; do not repeat approach/closing-in or the same action from <recent_history>.
+- BEAT (required): one plain note (tone/subtext/stakes) for the narrator. No quoted lines. No dialogue/speech/line fields.
+- Obey <player_directive> when present. Output ONLY raw JSON:
 {json_template}
 """
+    # Cap so large casts cannot explode psychology/secrets into the planner.
+    max_decision_chars = 5600
+    if len(prompt) > max_decision_chars:
+        prompt = (
+            prompt[: max_decision_chars - 40].rstrip()
+            + "\n[… decision prompt truncated …]\n"
+        )
+    return prompt
 
 def character_matches_user_token(character: Optional[dict], user_token: str) -> bool:
     """True if roster entry `character` is the player controlled by `user_token` (id, key, or display name)."""
@@ -1656,43 +1655,14 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
 
     context["_last_dialogue_bank_debug"] = dialogue_debug
 
-    ensemble_block = ""
-    if exchanges:
-        rendered = []
-        for ex in exchanges:
-            lines = "\n".join([f"{ln.get('speaker')}: \"{ln.get('text')}\"" for ln in ex.get("lines", [])])
-            rendered.append(
-                f"[Exchange {ex.get('id')} | participants: {', '.join(ex.get('participants', []))} | state: {ex.get('state')} | tier: {ex.get('tier')}]\n{lines}"
-            )
-        ensemble_block = (
-            "<ensemble_examples>\n"
-            "STYLE REFERENCE ONLY. Preserve interaction dynamics; do not copy lines verbatim.\n\n"
-            + "\n\n".join(rendered)
-            + "\n</ensemble_examples>\n"
-        )
-    if waterfall is not None:
-        waterfall.tier2_used = len(ensemble_block)
-        context["_last_waterfall_debug"] = waterfall.to_debug()
-    else:
-        context["_last_waterfall_debug"] = {
-            "dialogue_reserved": _wf_dlg_cap,
-            "tier2_dialogue_used": len(ensemble_block),
-        }
-
     eligible = _eligible_npcs(context)
     defeated = _defeated_npcs(context)
     npc_names = [c["name"] for c in eligible if c.get("name")]
     npc_names.sort(key=str.lower)
     npc_string = ", ".join(npc_names) if npc_names else "None"
     solo_scene = not eligible
-    defeated_block = ""
-    if defeated:
-        dnames = ", ".join(str(c.get("name") or "?") for c in defeated)
-        defeated_block = (
-            f"<defeated_npcs>\n"
-            f"DOWN - must NOT speak or take voluntary actions: {dnames}\n"
-            f"</defeated_npcs>\n\n"
-        )
+    # defeated_block was historically built but never injected into the user prompt;
+    # critical_directive below still covers the all-down case.
     all_npc_down = bool(defeated) and not eligible
     critical_directive = (
         "CRITICAL: Every NPC is DEFEATED this turn. Write NO NPC dialogue and NO voluntary NPC actions - only injury, silence, environment, or the player's consequences.\n"
@@ -1700,15 +1670,15 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         else ""
     )
     intent_follow_rule = (
-        "2. Execute <resolved_npc_actions> in your narration: DO (blocking), BEAT (what to communicate and why — no quoted lines), AT (target). "
-        "Follow BEAT for rhetorical intent; write the actual spoken lines yourself using <voice_reference>."
+        "2. Execute <resolved_npc_actions>: DO / BEAT / AT. "
+        "Write spoken lines yourself from <voice_reference> (BEAT is intent, not quotes)."
     )
     npc_dialogue_rule = (
-        "1. SOLO SCENE: no quoted dialogue; third-person narration only. Do not invent speaking NPCs.\n"
+        "1. SOLO SCENE: no quoted dialogue; third-person only. Do not invent speaking NPCs.\n"
         if solo_scene
         else (
-            "1. NPC lines must respond to the player's actual words in <user_action>, <scene_social_map>, and each NPC's psychology/goals - not generic interchangeable banter. Enemies stay in character (hostile, guarded, or lethal as appropriate).\n"
-            "1b. When <voice_reference> is present, match each NPC's cadence and attitude from those samples — but write NEW lines for this turn; card examples are voice guides, not a teleprompter.\n"
+            "1. NPC lines respond to <user_action>, <scene_social_map>, and psychology — enemies stay in character.\n"
+            "1b. Match cadence from <voice_reference> when present; write NEW lines (samples are guides, not a teleprompter).\n"
         )
     )
 
@@ -1746,6 +1716,31 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         user=user_cn,
         world=world_name,
     )
+
+    # Prefer card voice samples over dialogue-bank ensemble when both would dump.
+    ensemble_block = ""
+    if exchanges and not (voice_reference_block or "").strip():
+        rendered = []
+        for ex in exchanges:
+            lines = "\n".join([f"{ln.get('speaker')}: \"{ln.get('text')}\"" for ln in ex.get("lines", [])])
+            rendered.append(
+                f"[Exchange {ex.get('id')} | participants: {', '.join(ex.get('participants', []))} | state: {ex.get('state')} | tier: {ex.get('tier')}]\n{lines}"
+            )
+        ensemble_block = (
+            "<ensemble_examples>\n"
+            "STYLE REFERENCE ONLY. Preserve interaction dynamics; do not copy lines verbatim.\n\n"
+            + "\n\n".join(rendered)
+            + "\n</ensemble_examples>\n"
+        )
+    if waterfall is not None:
+        waterfall.tier2_used = len(ensemble_block)
+        context["_last_waterfall_debug"] = waterfall.to_debug()
+    else:
+        context["_last_waterfall_debug"] = {
+            "dialogue_reserved": _wf_dlg_cap,
+            "tier2_dialogue_used": len(ensemble_block),
+            "voice_reference_chars": len(voice_reference_block or ""),
+        }
 
     good_lines = recent_good_feedback_excerpts(world_name, limit=3)
     bad_lines = recent_bad_feedback_notes(world_name, limit=2)
@@ -1984,10 +1979,8 @@ ALLOWED TO ACT/SPEAK: {npc_string}
 FORBIDDEN TO ACT/SPEAK: {user_cn}
 
 {player_directive_rule}{encounter_rule}{critical_directive}{opening_guidance_rule}{regen_directive}{continuation_directive}{pacing_directive}{npc_dialogue_rule}{prose_variety_rule}{intent_follow_rule if (npc_decisions and not solo_scene) else ''}
-3. **Gear lock:** Use only props listed in each NPC's **Inventory** and **Appearance** (and innate techniques). Do not invent carried items; do not copy mistaken props from <history> if they contradict Inventory or Appearance.
-4. Follow <style_constraints> — physical evidence over abstract clichés (LAW_5 prose rules apply).
-5. Style intent: {style_hint}
-6. {length_hint}
+3. Gear lock: Inventory/Appearance props only (no invented carried items; history loses to Inventory).
+4. Style: {style_hint}. {length_hint}
 {kinetic_directive}
 Start immediately with story prose — no XML tags.
 </turn_frame>
@@ -2000,9 +1993,14 @@ Start immediately with story prose — no XML tags.
     )
     final_prompt, hard_cap_debug = hard_cap_prompt(assembled_prompt, prompt_cap)
     hard_cap_debug["estimated_tokens"] = estimate_tokens(final_prompt)
+    # System prompt is uncapped (separate request field) — report size for hygiene.
+    system_text = str(context.get("system") or "")
+    hard_cap_debug["system_chars"] = len(system_text)
+    hard_cap_debug["system_estimated_tokens"] = estimate_tokens(system_text) if system_text else 0
     context["_last_prompt_budget_debug"] = hard_cap_debug
     if waterfall is not None:
         waterfall_debug = dict(context.get("_last_waterfall_debug") or {})
         waterfall_debug["final_prompt"] = dict(hard_cap_debug)
+        waterfall_debug["voice_reference_chars"] = len(voice_reference_block or "")
         context["_last_waterfall_debug"] = waterfall_debug
     return final_prompt

@@ -39,6 +39,8 @@ from api.state import (
     set_game_session_context,
     sync_ui_prefs_into_context,
 )
+from engine.context import save_session
+from engine.context.runtime import get_active_character
 from engine.narration_panels import validate_patched_panels
 
 router = APIRouter(tags=["play"])
@@ -87,84 +89,92 @@ def patch_character_state(body: CharacterPatchBody):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
 
-    ctx = GAME_SESSION["context"]
-    sm = ctx.get("state_manager")
-    if sm is None:
-        raise HTTPException(status_code=400, detail="Invalid session context")
-
-    key = (body.name or "").strip()
-    if not key:
-        raise HTTPException(status_code=400, detail="Character name required")
-
-    if body.present is False:
-        ctx["characters"] = [c for c in ctx["characters"] if c.get("name", "").lower() != key.lower()]
-    elif body.present is True:
-        if not any(c.get("name", "").lower() == key.lower() for c in ctx["characters"]):
-            ch = sm.get_character(key)
-            if ch:
-                ctx["characters"].append(ch)
-    else:
-        target = get_active_character(ctx, key)
-        if not target:
-            raise HTTPException(status_code=404, detail=f"Character not in scene: {key}")
-        st = target.setdefault("state", {})
-        stats = st.setdefault("stats", {})
-        if body.hp is not None:
-            stats["hp"] = int(body.hp)
-        if body.max_hp is not None:
-            stats["max_hp"] = int(body.max_hp)
-        if body.energy is not None:
-            stats["energy"] = int(body.energy)
-        if body.max_energy is not None:
-            stats["max_energy"] = int(body.max_energy)
-        if body.stats_patch:
-            for raw_k, raw_v in body.stats_patch.items():
-                k = str(raw_k).strip()
-                if not k:
-                    continue
-                try:
-                    stats[k] = int(raw_v)
-                except (TypeError, ValueError):
-                    continue
-        from engine.combat_state import sync_incapacitation_from_hp
-        from engine.memory_store import push_state_to_db, world_id_from_context
-
-        sync_incapacitation_from_hp(target)
-        try:
-            push_state_to_db(
-                target,
-                session_id=ctx.get("memory_session_id"),
-                turn_number=ctx.get("turn_count"),
-                world_id=world_id_from_context(ctx),
-            )
-        except Exception as ex:
-            print(f"[API] patch_character push_state_to_db: {ex}")
-
     try:
-        prev_mem = ctx.get("memory_session_id")
-        sid = save_session(
-            ctx,
-            session_id=GAME_SESSION.get("session_id"),
-            label=GAME_SESSION.get("session_label"),
-            turn_log=_sanitize_turn_log_for_persistence(GAME_SESSION.get("turn_log", [])),
-        )
-        if not GAME_SESSION.get("session_id"):
-            GAME_SESSION["session_id"] = sid
-    except Exception as ex:
-        print(f"[API] patch_character save warning: {ex}")
+        acquire_session_mutation("character patch")
+    except SessionBusyError as ex:
+        raise HTTPException(status_code=409, detail=str(ex))
+    try:
+        ctx = GAME_SESSION["context"]
+        sm = ctx.get("state_manager")
+        if sm is None:
+            raise HTTPException(status_code=400, detail="Invalid session context")
 
-    return {
-        "status": "patched",
-        "characters": sanitize_characters_for_client(
-            ctx.get("characters") or [],
-            _play_world_id(ctx),
-            user_character=str(ctx.get("user_character") or ""),
-            persona_id=str(ctx.get("persona_id") or ""),
-            memory_isolated=bool(ctx.get("memory_isolated")),
-            play_context=ctx,
-        ),
-        "world_state": ctx.get("world_state") or "",
-    }
+        key = (body.name or "").strip()
+        if not key:
+            raise HTTPException(status_code=400, detail="Character name required")
+
+        if body.present is False:
+            ctx["characters"] = [c for c in ctx["characters"] if c.get("name", "").lower() != key.lower()]
+        elif body.present is True:
+            if not any(c.get("name", "").lower() == key.lower() for c in ctx["characters"]):
+                ch = sm.get_character(key)
+                if ch:
+                    ctx["characters"].append(ch)
+        else:
+            target = get_active_character(ctx, key)
+            if not target:
+                raise HTTPException(status_code=404, detail=f"Character not in scene: {key}")
+            st = target.setdefault("state", {})
+            stats = st.setdefault("stats", {})
+            if body.hp is not None:
+                stats["hp"] = int(body.hp)
+            if body.max_hp is not None:
+                stats["max_hp"] = int(body.max_hp)
+            if body.energy is not None:
+                stats["energy"] = int(body.energy)
+            if body.max_energy is not None:
+                stats["max_energy"] = int(body.max_energy)
+            if body.stats_patch:
+                for raw_k, raw_v in body.stats_patch.items():
+                    k = str(raw_k).strip()
+                    if not k:
+                        continue
+                    try:
+                        stats[k] = int(raw_v)
+                    except (TypeError, ValueError):
+                        continue
+            from engine.combat_state import sync_incapacitation_from_hp
+            from engine.memory_store import push_state_to_db, world_id_from_context
+
+            sync_incapacitation_from_hp(target)
+            try:
+                push_state_to_db(
+                    target,
+                    session_id=ctx.get("memory_session_id"),
+                    turn_number=ctx.get("turn_count"),
+                    world_id=world_id_from_context(ctx),
+                )
+            except Exception as ex:
+                print(f"[API] patch_character push_state_to_db: {ex}")
+
+        try:
+            sid = save_session(
+                ctx,
+                session_id=GAME_SESSION.get("session_id"),
+                label=GAME_SESSION.get("session_label"),
+                turn_log=_sanitize_turn_log_for_persistence(GAME_SESSION.get("turn_log", [])),
+            )
+            if not GAME_SESSION.get("session_id"):
+                GAME_SESSION["session_id"] = sid
+        except Exception as ex:
+            print(f"[API] patch_character save warning: {ex}")
+
+        bump_analyst_generation()
+
+        return {
+            "status": "patched",
+            "characters": sanitize_characters_for_client(
+                ctx.get("characters") or [],
+                _play_world_id(ctx),
+                user_character=str(ctx.get("user_character") or ""),
+                persona_id=str(ctx.get("persona_id") or ""),
+                memory_isolated=bool(ctx.get("memory_isolated")),
+                play_context=ctx,
+            ),
+            "world_state": ctx.get("world_state") or "",
+        }
+    finally:
+        release_session_mutation()
 
 
 @router.post("/turn")
@@ -430,10 +440,10 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
         "decision_temperature": dec_temp,
         "failure_temperature": fail_temp,
         "top_p": top_p_adj,
-        "frequency_penalty": random.uniform(0.18, 0.35),
-        "presence_penalty": random.uniform(0.22, 0.42),
-        # gpt-oss: a bit more exploration than the default "low" used for normal turns
-        "reasoning_effort": "medium",
+        # Light nudge away from the prior take — keep close to normal-turn cost.
+        "frequency_penalty": random.uniform(0.05, 0.12),
+        "presence_penalty": random.uniform(0.06, 0.14),
+        "reasoning_effort": "low",
     }
     return user_input, base_ctx, sampling, runtime, latest_entry, regen_attempt
 

@@ -152,8 +152,13 @@ The NPC-intent call receives:
 - Authored secrets whose audiences include that NPC (intent-only; not NCE).
 - Combat state.
 
-It returns one JSON plan with an environment event and per-NPC action/beat/target.
-Dialogue emitted by this stage is removed; the narrator owns final dialogue.
+It returns one JSON plan with an environment event and per-NPC
+`{action, beat, target}` only. The planner must not emit dialogue, speech, or
+line fields (system + user prompts forbid them). `normalize_intent_plan` still
+strips those legacy keys as a defensive fence for stubborn models. Voice cues are
+short speech-style hints; card example lines stay on the narrator path. The user
+prompt omits narrator `message_format` markup and is hard-capped (~5600 chars) so
+large casts cannot explode psychology/secrets into the planner.
 
 ### 5. Retrieval plan and prompt assembly
 
@@ -175,7 +180,14 @@ The prompt includes:
 - Recent role-tagged history.
 - Player action and OOC directive.
 - Resolved NPC intent.
-- Voice references and dialogue examples.
+- Voice reference **or** dialogue-bank ensemble examples (not both at full size —
+  card `<voice_reference>` wins when present).
+
+Live narrator **system** text is compiled from `engine/prompts/library.yaml`
+(`compile_system_prompt`), not the legacy `local`/`api` templates in
+`system_prompts.json` (those remain unused for live turns). Prompt-budget
+diagnostics report `system_chars` / `system_estimated_tokens` without capping the
+system field.
 
 The narrator is omniscient over the **scene** (who is present, deterministic
 state, relations, witnessed-public events). It does not receive authored secret
@@ -263,8 +275,9 @@ Narrator text is not a state channel for roster, inventory, or location.
 discarded. `<scene_update>` is ignored unless the location index is empty or
 `resolve_location_node` matches.
 
-The extractor prompt states this constraint, but enforcement is in Python: a catalog
-must resolve or the change does not happen.
+The extractor prompt uses a compact type list plus a minimal anonymous shape
+example; Python allowlists remain authoritative. Output shape stays
+`{"changes":[...]}`. A catalog must resolve or the change does not happen.
 
 The frontend polls `/api/session/live` because analyst changes may arrive after
 narration is visible.

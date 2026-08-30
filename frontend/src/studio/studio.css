@@ -1100,6 +1100,12 @@
       align-items: center;
   }
 
+  .et-studio-json-imports__row--architect .et-studio-btn.is-active {
+      border-color: rgba(255, 255, 255, 0.35);
+      background: rgba(255, 255, 255, 0.08);
+      color: rgba(255, 255, 255, 0.92);
+  }
+
   .et-studio-json-imports--under-architect .et-studio-json-editor {
       margin-top: 0.35rem;
       width: 100%;
@@ -2962,6 +2968,11 @@
 
 .et-mech-flat__row select.et-studio-input {
     height: 2.1rem;
+    min-height: 2.1rem;
+    padding-top: 0.3rem;
+    padding-bottom: 0.3rem;
+    line-height: 1.25;
+    box-sizing: border-box;
 }
 
 .et-mech-flat__num {
