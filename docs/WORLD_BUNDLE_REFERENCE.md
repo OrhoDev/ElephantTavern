@@ -28,6 +28,7 @@ worlds/<world_slug>/
   world.json           # lore sections (NCE source)
   locations.json       # optional structured spatial nodes (rooms, areas)
   scenarios.json       # optional starting scenario presets for deploy
+  hard_rules.json      # optional world-scoped referee constraints (synced to SQLite)
   nce_index.json       # COMPILED — do not hand-edit; regenerated on world save
   techniques.json      # optional per-world technique patches (by id)
   items.json           # optional per-world item patches
@@ -266,6 +267,7 @@ Ids in `config.techniques`, `character.base_techniques`, and library must **matc
 |------|-------------|
 | `locations.json` | Structured spatial nodes (rooms, areas with parent map) for multi-room scenes |
 | `scenarios.json` | Opening scenario presets for deploy wizard picker |
+| `hard_rules.json` | World-scoped referee constraints (`{ "hard_rules": [{ "id"?, "text" }] }`); synced to SQLite on save/load |
 | `examples.json` | Tiered few-shot narration (`downtime`, `tier1`, …) |
 | `dialogue_exchanges.jsonl` | Multi-character style reference lines |
 | `world_lore.json` | Lorebook entries with explicit `keys` for NCE |

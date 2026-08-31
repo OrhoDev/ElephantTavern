@@ -16,9 +16,56 @@ from __future__ import annotations
 
 import copy
 import logging
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
+
+NPC_TECHNIQUE_ABORT_ACTION = "aborts the attack mid-motion and resets stance"
+
+
+def technique_rejection_warning(
+    *,
+    actor: str,
+    technique: str,
+    reason: str = "",
+    catalog: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Short player-facing warning when a named technique cannot fire."""
+    from engine.catalog_patches import technique_label_for_prompt
+
+    who = str(actor or "Someone").strip() or "Someone"
+    raw = str(technique or "").strip()
+    label = technique_label_for_prompt(raw, catalog) if raw else "that technique"
+    why = str(reason or "").strip().lower()
+    if why == "unknown_technique" or "unknown" in why:
+        return f'⚠ {who} tried "{label}", which isn\'t a known technique. Treated as a missed strike.'
+    if "not unlocked" in why:
+        return f"⚠ {who} can't use {label} (not unlocked). Treated as a missed strike."
+    if "cooldown" in why:
+        return f"⚠ {who} can't use {label} (on cooldown). Treated as a missed strike."
+    if "needs" in why or "energy" in why or "mp" in why:
+        return f"⚠ {who} can't use {label} (not enough energy). Treated as a missed strike."
+    return f"⚠ {who} can't use {label} right now. Treated as a missed strike."
+
+
+def player_unknown_technique_warning(technique: str) -> str:
+    label = str(technique or "").strip() or "That move"
+    return (
+        f'⚠ "{label}" isn\'t a known technique. '
+        "Mundane actions still work; name a catalog technique or use /use."
+    )
+
+
+# Intent sometimes invents Title-Case move names that are not catalog techniques.
+_NPC_TECHNIQUE_CLAIM_RE = re.compile(
+    r"\b(?:use|uses|using|cast|casts|casting|fire|fires|firing|"
+    r"activate|activates|unleash|unleashes|channel|channels|"
+    r"perform|performs|execute|executes)\s+"
+    r"(?:his |her |their |its |the |a |an )?"
+    r"(?:technique |move |ability )?"
+    r"[\"']?([A-Z][\w'-]*(?:\s+[A-Z][\w'-]*)+)[\"']?",
+)
 
 
 def empty_mechanics() -> Dict[str, Any]:
@@ -197,6 +244,14 @@ def calculate_technique_cost(
     return int(cost * multiplier), cd
 
 
+def claimed_named_technique(action: str) -> Optional[str]:
+    """Extract a Title-Case named technique claim from an NPC action string."""
+    m = _NPC_TECHNIQUE_CLAIM_RE.search(str(action or ""))
+    if not m:
+        return None
+    return str(m.group(1) or "").strip() or None
+
+
 def technique_use_blocker(
     character: Optional[Dict[str, Any]],
     tech_name: str,
@@ -209,6 +264,7 @@ def technique_use_blocker(
     Every actor is measured against the same gates: unlock, prerequisite,
     blocking status, cooldown, then energy.
     """
+    from engine.catalog_patches import technique_label_for_prompt
     from engine.status_mechanics import status_blocks_techniques
 
     tech = str(tech_name or "").strip()
@@ -217,20 +273,19 @@ def technique_use_blocker(
 
     name = str(character.get("name") or "The character")
     state = character.get("state") or {}
+    label = technique_label_for_prompt(tech, catalog)
 
     if not character_knows_technique(character, tech):
-        return f"ACCESS DENIED. {name} has not unlocked '{tech}'."
+        return f"{name} cannot use {label} (not unlocked)."
 
     req_block = technique_requirement_blocker(tech, character, catalog)
     if req_block:
-        return (
-            f"ACCESS DENIED. '{tech}' requires '{req_block}' "
-            f"before {name} can use it."
-        )
+        req_label = technique_label_for_prompt(req_block, catalog)
+        return f"{name} cannot use {label} yet (needs {req_label})."
 
     blocker = status_blocks_techniques(state.get("status_effects") or {})
     if blocker:
-        return f"ACCESS DENIED. {name} is {blocker} and cannot act."
+        return f"{name} is {blocker} and cannot use techniques."
 
     cooldowns = state.get("cooldowns") or {}
     remaining = 0
@@ -244,7 +299,7 @@ def technique_use_blocker(
                 remaining = 0
             break
     if remaining > 0:
-        return f"ACCESS DENIED. '{tech}' is on cooldown for {remaining} more turns."
+        return f"{label} is on cooldown for {remaining} more turn(s)."
 
     cost, _cd = calculate_technique_cost(tech, character, config or {}, catalog=catalog)
     stats = state.get("stats") or {}
@@ -255,10 +310,7 @@ def technique_use_blocker(
             have = 0
         if have < cost:
             energy_stat = ((config or {}).get("system_math") or {}).get("energy_stat", "MP")
-            return (
-                f"ACCESS DENIED. '{tech}' requires {cost} {energy_stat}. "
-                f"You only have {have}."
-            )
+            return f"{label} needs {cost} {energy_stat} (you have {have})."
     return None
 
 

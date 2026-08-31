@@ -544,10 +544,24 @@ Hard rules are **always-on constraints** checked before narration (referee). The
 | “NPCs cannot read minds unless a technique is active.” | “Magic is dangerous.” |
 | “Death is permanent; no resurrection without a named rite.” | “Be dramatic.” |
 
-- World rules: setting-wide.
-- Character rules: scoped to that person.
+**World pack (authoritative for world scope):** `worlds/<id>/hard_rules.json`
+
+```json
+{
+  "hard_rules": [
+    { "id": "no-flight", "text": "Characters cannot fly unless a technique grants flight." },
+    { "text": "Death is permanent; no resurrection without a named rite." }
+  ]
+}
+```
+
+Studio → World → **Hard rules** (form or JSON toggle) writes that file and syncs into SQLite `rules` so compile/trigger gating still runs. Import may also send `hard_rules` on a config blob; those are migrated into `hard_rules.json` and are not kept in `config.json`.
+
+- World rules: setting-wide (`hard_rules.json` → SQLite world scope).
+- Character rules: scoped to that person (character card / Studio Rules API).
 - `forbidden_words` in config are **style bans**; hard rules are **logic checks**.
 - If no rules exist, the referee stage skips (`no_rules_defined`).
+- Do **not** put enforceable constraints inside `world.json` lore sections.
 
 Wiki “laws of the universe” and power-system hard limits → hard rules. Flavor history → lore.
 

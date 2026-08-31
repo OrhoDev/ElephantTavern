@@ -770,6 +770,15 @@ export const WORLD_JSON_EXAMPLES = {
     "audiences": ["Mira Ashford"]
   }
 ]`,
+    hard_rules: `[
+  {
+    "id": "no-flight",
+    "text": "Characters cannot fly unless a technique grants flight."
+  },
+  {
+    "text": "Death is permanent; no resurrection without a named rite."
+  }
+]`,
 };
 
 /** Pretty-print saved data for the JSON editor, or empty string when nothing to show. */

@@ -82,3 +82,46 @@ def test_npc_without_the_technique_cannot_use_it():
 
     assert npc["state"]["stats"]["energy"] == 50
     assert pipe.tc.diagnostics["npc_technique_rejections"]
+    assert plan["Rook"]["action"] == "aborts the attack mid-motion and resets stance"
+
+
+def test_invented_npc_technique_is_aborted_quietly():
+    npc = _npc()
+    pipe = _pipeline(npc)
+    plan = {"Rook": {"action": "uses Crushing Fist on Baki", "beat": "finisher"}}
+
+    pipe._apply_npc_technique_rules(plan)
+
+    assert npc["state"]["stats"]["energy"] == 50
+    assert plan["Rook"]["action"] == "aborts the attack mid-motion and resets stance"
+    assert "beat" not in plan["Rook"]
+    assert plan["Rook"]["blocked_technique"] == "Crushing Fist"
+    assert pipe.tc.diagnostics["npc_technique_rejections"][0]["reason"] == "unknown_technique"
+
+
+def test_technique_rejection_warning_copy():
+    from engine.technique_mechanics import (
+        player_unknown_technique_warning,
+        technique_rejection_warning,
+    )
+
+    unknown = technique_rejection_warning(
+        actor="Retsu Kaioh",
+        technique="Crushing Fist",
+        reason="unknown_technique",
+    )
+    assert "isn't a known technique" in unknown
+    assert "Retsu Kaioh" in unknown
+
+    locked = technique_rejection_warning(
+        actor="Rook",
+        technique="ember-lance",
+        reason="Rook cannot use Ember Lance (not unlocked).",
+        catalog=_CATALOG,
+    )
+    assert "not unlocked" in locked
+    assert "Ember Lance" in locked
+
+    player = player_unknown_technique_warning("Crushing Fist")
+    assert "isn't a known technique" in player
+    assert "/use" in player

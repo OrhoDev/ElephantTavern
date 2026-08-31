@@ -174,7 +174,7 @@ def test_commit_refuses_when_status_blocks_action():
     actor["state"]["status_effects"] = {"Stunned": 2}
     ok, blocker = commit_technique_use(actor, "ember-lance", {}, catalog=_CATALOG)
     assert not ok
-    assert "cannot act" in blocker
+    assert "cannot use techniques" in blocker
     assert actor["state"]["stats"]["energy"] == 50
 
 
@@ -189,7 +189,7 @@ def test_commit_refuses_unknown_and_gated_techniques():
     stranger = _actor(techniques=())
     ok, blocker = commit_technique_use(stranger, "ember-lance", {}, catalog=_CATALOG)
     assert not ok
-    assert "has not unlocked" in blocker
+    assert "not unlocked" in blocker
 
     gated = _actor(techniques=("gated-strike",))
     assert technique_use_blocker(gated, "gated-strike", {}, catalog=_CATALOG) is not None
@@ -264,7 +264,7 @@ def test_refused_npc_technique_clears_beat():
         }
     }
     pipeline._apply_npc_technique_rules(parsed)
-    assert parsed["Rook"]["action"] == "holds position, unable to follow through"
+    assert parsed["Rook"]["action"] == "aborts the attack mid-motion and resets stance"
     assert "beat" not in parsed["Rook"]
     assert actor["state"]["stats"]["energy"] == 0
 

@@ -73,10 +73,19 @@ def _char_to_narrator_block(
     from engine.catalog_patches import format_technique_id_list
 
     attrs = entity_attrs if isinstance(entity_attrs, dict) else {}
-    base_techniques = format_technique_id_list(character.get("base_techniques") or [], attrs)
+    sm = (context or {}).get("state_manager")
+    catalog = getattr(sm, "techniques_catalog", None) if sm is not None else None
+    if not isinstance(catalog, dict):
+        catalog = None
+    base_techniques = format_technique_id_list(
+        character.get("base_techniques") or [],
+        attrs,
+        catalog=catalog,
+    )
     unlocked_techniques = format_technique_id_list(
         character.get("state", {}).get("unlocked_techniques") or [],
         attrs,
+        catalog=catalog,
     )
 
     ctx = context or {}

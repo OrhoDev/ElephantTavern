@@ -218,7 +218,7 @@ Combat is triggered when your message includes a known technique name or a comba
 
 If any check fails, you receive an `ACCESS DENIED` error before a turn is consumed.
 
-**Techniques are defined per world in `techniques.json`.** **World rules** from `world.json` are always in the narrator and referee prompts as authored baseline. **Hard rules** (Studio → Rules) are optional compiled triggers; they only fire when you add them. Ashfall ships world-rule prose and no hard-rule rows.
+**Techniques are defined per world in `techniques.json`.** **World rules** from `world.json` are always in the narrator and referee prompts as authored baseline. **Hard rules** (`hard_rules.json` / Studio → Hard rules, plus character Rules) are optional compiled triggers; they only fire when you add them. Ashfall ships world-rule prose and no hard-rule rows.
 
 **NPC combat:** NPCs also have their technique energy deducted by the intent stage — but only if their character card has a `state.stats.energy` field. Cards without stats skip energy deduction silently.
 

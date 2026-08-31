@@ -1,7 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GhostButton from '../ui/GhostButton';
 import { EtRow, EtRowItem, EtRowList } from '../ui/EtRow';
 import { Icons } from '../ui/Icons';
+
+const HARD_RULE_MAX = 300;
+
+function newDraftRow() {
+    return { _clientId: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, rule_text: '' };
+}
 
 export default function LibraryRulesSection({
     apiBase,
@@ -13,15 +19,15 @@ export default function LibraryRulesSection({
     const base = useMemo(() => String(apiBase || '').replace(/\/$/, ''), [apiBase]);
     const [scopeId, setScopeId] = useState(null);
     const [rules, setRules] = useState([]);
-    const [draft, setDraft] = useState('');
-    const [editingId, setEditingId] = useState(null);
-    const [editText, setEditText] = useState('');
+    const [drafts, setDrafts] = useState([]);
+    const savedTextRef = useRef(new Map());
 
     const loadRules = useCallback(async () => {
         const k = String(scopeKey || '').trim();
         if (!k || !scope) {
             setScopeId(null);
             setRules([]);
+            savedTextRef.current = new Map();
             return;
         }
         const qs =
@@ -33,21 +39,30 @@ export default function LibraryRulesSection({
         if (jd.error) {
             setScopeId(null);
             setRules([]);
+            savedTextRef.current = new Map();
             return;
         }
         const sid = jd.scope_id;
         setScopeId(sid ?? null);
         if (sid == null || sid === undefined) {
             setRules([]);
+            savedTextRef.current = new Map();
             return;
         }
         const rr = await fetch(`${base}/api/rules/${scope}/${sid}`);
         const d2 = await rr.json().catch(() => ({}));
-        setRules(Array.isArray(d2.rules) ? d2.rules : []);
+        const list = Array.isArray(d2.rules) ? d2.rules : [];
+        setRules(list);
+        const map = new Map();
+        for (const r of list) {
+            map.set(r.id, String(r.rule_text || ''));
+        }
+        savedTextRef.current = map;
     }, [base, scope, scopeKey, worldId]);
 
     useEffect(() => {
         let cancel = false;
+        setDrafts([]);
         (async () => {
             try {
                 await loadRules();
@@ -63,44 +78,58 @@ export default function LibraryRulesSection({
         };
     }, [loadRules]);
 
-    const addRule = async () => {
-        const t = draft.trim();
-        if (!t || scopeId == null) return;
-        if (t.length > 300) return;
+    const createRule = async (text) => {
+        if (scopeId == null) return false;
         const res = await fetch(`${base}/api/rules`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ scope, scope_id: scopeId, rule_text: t }),
+            body: JSON.stringify({ scope, scope_id: scopeId, rule_text: text }),
         });
         const j = await res.json().catch(() => ({}));
         if (!res.ok || j.error) {
             window.alert(j.error || `Could not add rule (${res.status})`);
-            return;
+            return false;
         }
-        setDraft('');
-        loadRules();
+        return true;
     };
 
-    const saveEdit = async (id) => {
-        const t = editText.trim();
-        if (!t || t.length > 300) return;
+    const updateRule = async (id, text) => {
         const res = await fetch(`${base}/api/rules/${id}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rule_text: t }),
+            body: JSON.stringify({ rule_text: text }),
         });
         const j = await res.json().catch(() => ({}));
         if (!res.ok || j.error) {
             window.alert(j.error || 'Update failed');
-            return;
+            return false;
         }
-        setEditingId(null);
-        loadRules();
+        savedTextRef.current.set(id, text);
+        return true;
     };
 
     const softDelete = async (id) => {
         await fetch(`${base}/api/rules/${id}`, { method: 'DELETE' });
         loadRules();
+    };
+
+    const commitSavedRow = async (id, text) => {
+        const t = text.trim();
+        if (!t || t.length > HARD_RULE_MAX) return;
+        if (savedTextRef.current.get(id) === t) return;
+        const ok = await updateRule(id, t);
+        if (ok) {
+            setRules((prev) => prev.map((r) => (r.id === id ? { ...r, rule_text: t } : r)));
+        }
+    };
+
+    const commitDraftRow = async (clientId, text) => {
+        const t = text.trim();
+        if (!t || t.length > HARD_RULE_MAX) return;
+        const ok = await createRule(t);
+        if (!ok) return;
+        setDrafts((prev) => prev.filter((d) => d._clientId !== clientId));
+        await loadRules();
     };
 
     if (!String(scopeKey || '').trim()) return null;
@@ -116,103 +145,94 @@ export default function LibraryRulesSection({
                 </p>
             ) : (
                 <>
-                    {rules.length ? (
                     <EtRowList className="et-library-rules__list">
-                        {rules.map((r) =>
-                            editingId === r.id ? (
-                                <EtRowItem key={r.id}>
-                                    <EtRow
-                                        className="et-row--relationship"
-                                        actions={(
-                                            <>
-                                                <GhostButton
-                                                    type="button"
-                                                    className="et-icon-action"
-                                                    onClick={() => setEditingId(null)}
-                                                    title="Cancel edit"
-                                                    aria-label="Cancel edit"
-                                                >
-                                                    <Icons.X aria-hidden />
-                                                </GhostButton>
-                                                <GhostButton
-                                                    type="button"
-                                                    className="et-icon-action"
-                                                    onClick={() => saveEdit(r.id)}
-                                                    title="Save rule"
-                                                    aria-label="Save rule"
-                                                >
-                                                    <Icons.Check aria-hidden />
-                                                </GhostButton>
-                                            </>
-                                        )}
-                                    >
+                        {rules.map((r) => (
+                            <EtRowItem key={r.id}>
+                                <EtRow
+                                    className="et-row--relationship et-row--flush"
+                                    actions={(
+                                        <GhostButton
+                                            type="button"
+                                            className="et-icon-action et-icon-action--remove"
+                                            onClick={() => softDelete(r.id)}
+                                            title="Remove rule"
+                                            aria-label="Remove rule"
+                                        >
+                                            <Icons.Trash aria-hidden />
+                                        </GhostButton>
+                                    )}
+                                >
+                                    <div className="et-library-rules__field">
                                         <textarea
-                                            className="et-library-rules__edit"
-                                            value={editText}
-                                            maxLength={300}
-                                            onChange={(e) => setEditText(e.target.value)}
+                                            className="et-studio-textarea et-library-rules__edit"
+                                            value={r.rule_text || ''}
+                                            maxLength={HARD_RULE_MAX}
                                             rows={2}
+                                            onChange={(e) => {
+                                                const v = e.target.value;
+                                                setRules((prev) => prev.map((row) => (
+                                                    row.id === r.id ? { ...row, rule_text: v } : row
+                                                )));
+                                            }}
+                                            onBlur={(e) => void commitSavedRow(r.id, e.target.value)}
+                                            placeholder="Characters cannot fly unless a technique grants flight."
                                         />
-                                        <span className="et-library-rules__counter">{editText.length}/300</span>
-                                    </EtRow>
-                                </EtRowItem>
-                            ) : (
-                                <EtRowItem key={r.id}>
-                                    <EtRow
-                                        actions={(
-                                            <>
-                                                <GhostButton
-                                                    type="button"
-                                                    className="et-icon-action"
-                                                    onClick={() => {
-                                                        setEditingId(r.id);
-                                                        setEditText(r.rule_text || '');
-                                                    }}
-                                                    title="Edit rule"
-                                                    aria-label="Edit rule"
-                                                >
-                                                    <Icons.Edit aria-hidden />
-                                                </GhostButton>
-                                                <GhostButton
-                                                    type="button"
-                                                    className="et-icon-action et-icon-action--remove"
-                                                    onClick={() => softDelete(r.id)}
-                                                    title="Remove rule"
-                                                    aria-label="Remove rule"
-                                                >
-                                                    <Icons.Trash aria-hidden />
-                                                </GhostButton>
-                                            </>
-                                        )}
-                                    >
-                                        <span className="et-row__title et-library-rules__text">{r.rule_text}</span>
-                                    </EtRow>
-                                </EtRowItem>
-                            ),
-                        )}
+                                        <span className="et-library-rules__counter">
+                                            {String(r.rule_text || '').length}/{HARD_RULE_MAX}
+                                        </span>
+                                    </div>
+                                </EtRow>
+                            </EtRowItem>
+                        ))}
+                        {drafts.map((d) => (
+                            <EtRowItem key={d._clientId}>
+                                <EtRow
+                                    className="et-row--relationship et-row--flush"
+                                    actions={(
+                                        <GhostButton
+                                            type="button"
+                                            className="et-icon-action et-icon-action--remove"
+                                            onClick={() => setDrafts((prev) => prev.filter((x) => x._clientId !== d._clientId))}
+                                            title="Remove rule"
+                                            aria-label="Remove rule"
+                                        >
+                                            <Icons.Trash aria-hidden />
+                                        </GhostButton>
+                                    )}
+                                >
+                                    <div className="et-library-rules__field">
+                                        <textarea
+                                            className="et-studio-textarea et-library-rules__edit"
+                                            value={d.rule_text || ''}
+                                            maxLength={HARD_RULE_MAX}
+                                            rows={2}
+                                            onChange={(e) => {
+                                                const v = e.target.value;
+                                                setDrafts((prev) => prev.map((row) => (
+                                                    row._clientId === d._clientId ? { ...row, rule_text: v } : row
+                                                )));
+                                            }}
+                                            onBlur={(e) => void commitDraftRow(d._clientId, e.target.value)}
+                                            placeholder="Characters cannot fly unless a technique grants flight."
+                                        />
+                                        <span className="et-library-rules__counter">
+                                            {String(d.rule_text || '').length}/{HARD_RULE_MAX}
+                                        </span>
+                                    </div>
+                                </EtRow>
+                            </EtRowItem>
+                        ))}
                     </EtRowList>
-                    ) : null}
-                    <div className="et-library-rules__add">
-                        <textarea
-                            className="et-library-rules__draft"
-                            placeholder="Add a rule…"
-                            value={draft}
-                            maxLength={300}
-                            onChange={(e) => setDraft(e.target.value)}
-                            rows={2}
-                        />
-                        <span className="et-library-rules__counter">{draft.length}/300</span>
-                        <GhostButton
-                            type="button"
-                            className="et-icon-action"
-                            disabled={!draft.trim()}
-                            onClick={addRule}
-                            title="Add rule"
-                            aria-label="Add rule"
-                        >
-                            <Icons.Plus aria-hidden />
-                        </GhostButton>
-                    </div>
+                    <GhostButton
+                        type="button"
+                        className="et-studio-add-rel-btn et-btn--ghost et-btn--block et-btn--icon"
+                        onClick={() => setDrafts((prev) => [...prev, newDraftRow()])}
+                        disabled={scopeId == null}
+                        title="Add rule"
+                        aria-label="Add rule"
+                    >
+                        <Icons.Plus className="et-studio-chip__icon" aria-hidden />
+                    </GhostButton>
                 </>
             )}
         </div>

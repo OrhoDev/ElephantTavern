@@ -8,6 +8,7 @@ import LoreSectionsEditor, { loreSectionsFromWorldRules } from './components/Lor
 import LocationsEditor from './components/LocationsEditor';
 import SecretsEditor, { normalizeSecretFormRows, serializeSecretsForSave } from './components/SecretsEditor';
 import ScenariosEditor from './components/ScenariosEditor';
+import HardRulesEditor, { normalizeHardRuleFormRows } from './components/HardRulesEditor';
 import EntityTriggersEditor from './components/EntityTriggersEditor';
 import NarratorExamplesEditor from './components/NarratorExamplesEditor';
 import WorldSimulationPanel, { WorldLoreLayersPanel, simulationFromConfig, configPatchFromSimulation } from './components/WorldSimulationPanel';
@@ -127,6 +128,7 @@ export default function WorldEditor({
     const [locationRows, setLocationRows] = useState([]);
     const [secretRows, setSecretRows] = useState([]);
     const [scenarioRows, setScenarioRows] = useState([]);
+    const [hardRuleRows, setHardRuleRows] = useState([]);
     const [lintIssues, setLintIssues] = useState([]);
     const [lintBusy, setLintBusy] = useState(false);
     const [worldLoreData, setWorldLoreData] = useState({});
@@ -206,6 +208,11 @@ export default function WorldEditor({
         setScenarioRows(Array.isArray(d.starting_scenarios) ? d.starting_scenarios.map((row, i) => ({
             ...row,
             _clientId: row?._clientId || `scenario-loaded-${i}`,
+        })) : []);
+        setHardRuleRows(Array.isArray(d.hard_rules) ? d.hard_rules.map((row, i) => ({
+            _clientId: row?._clientId || row?.id || `hard-rule-loaded-${i}`,
+            id: String(row?.id || '').trim(),
+            text: String(row?.text || row?.rule_text || '').trim(),
         })) : []);
         setWorldLoreData(d.world_lore && typeof d.world_lore === 'object' ? d.world_lore : {});
         setExamplesData(d.examples && typeof d.examples === 'object' ? d.examples : {});
@@ -426,6 +433,13 @@ export default function WorldEditor({
         mechanicsRef.current = nextMech;
         loreRef.current = nextLore;
         if (parsed.character_schema) setSchemaRows(nextSchema);
+        if (parsed.hard_rules != null) {
+            try {
+                setHardRuleRows(normalizeHardRuleFormRows(parsed.hard_rules));
+            } catch {
+                /* ignore malformed hard_rules on config paste */
+            }
+        }
         onDirtyChange?.(true);
         return null;
     }, [mechanics, lore, schemaRows, displayName, onDirtyChange]);
@@ -629,6 +643,24 @@ export default function WorldEditor({
         });
         if (!scenarioRes.ok) {
             if (!silent) notify?.(await scenarioRes.text() || 'Could not save scenarios', 'error');
+            return false;
+        }
+        const hardRulesRes = await fetch(`${base}/api/studio/world/hard-rules`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                world_id: worldId,
+                hard_rules: hardRuleRows
+                    .filter((row) => String(row.text || '').trim())
+                    .map((row) => {
+                        const text = String(row.text || '').trim();
+                        const id = String(row.id || '').trim();
+                        return id ? { id, text } : { text };
+                    }),
+            }),
+        });
+        if (!hardRulesRes.ok) {
+            if (!silent) notify?.(await hardRulesRes.text() || 'Could not save hard rules', 'error');
             return false;
         }
         if (schemaRows.some((r) => String(r.name || '').trim())) {
@@ -906,7 +938,7 @@ export default function WorldEditor({
         return true;
     }, [
         base, worldId, mechanics, lore, simulation, displayName, loreSections, introMessage,
-        locationRows, secretRows, scenarioRows, schemaRows, techniquePatches, itemPatches, worldLoreData, examplesData,
+        locationRows, secretRows, scenarioRows, hardRuleRows, schemaRows, techniquePatches, itemPatches, worldLoreData, examplesData,
         techniqueIds, itemIds, trackIds, worldCharIds, pendingTechniqueCatalog, pendingTechniqueProvision,
         pendingItemCatalog, pendingItemProvision, onDirtyChange, notify, runLint, pendingArchitectSections,
         schemaSuggest, techniqueSuggest, itemSuggest, reloadCatalogFromServer, onSchemaSaved,
@@ -1976,6 +2008,11 @@ export default function WorldEditor({
                 <ScenariosEditor
                     scenarios={scenarioRows}
                     onChange={(rows) => { setScenarioRows(rows); onDirtyChange?.(true); }}
+                />
+
+                <HardRulesEditor
+                    hardRules={hardRuleRows}
+                    onChange={(rows) => { setHardRuleRows(rows); onDirtyChange?.(true); }}
                 />
 
                 <LoreSectionsEditor

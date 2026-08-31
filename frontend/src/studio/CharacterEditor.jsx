@@ -1051,22 +1051,6 @@ export default function CharacterEditor({
                         </label>
                     </>
                 ) : null}
-                <section className="et-studio-section">
-                    <StudioSectionTitle hint="The model must not break these.">
-                        Hard rules
-                    </StudioSectionTitle>
-                    {String(char.name || '').trim() ? (
-                        <LibraryRulesSection
-                            apiBase={apiBase}
-                            title=""
-                            scope="character"
-                            scopeKey={char.name}
-                            worldId={editingContext}
-                        />
-                    ) : (
-                        <p className="et-studio-muted">Name required.</p>
-                    )}
-                </section>
             </div>
             <div className="et-studio-editor__col et-studio-editor__col--fields">
                 <div className="et-studio-editor__head" data-et-tour="studio-char-toolbar">
@@ -1318,6 +1302,24 @@ export default function CharacterEditor({
                     secrets={char.secrets || []}
                     onChange={(rows) => setChar((c) => ({ ...c, secrets: rows }))}
                 />
+
+                <StudioPanelGroup
+                    title="Hard rules"
+                    hint="The model must not break these."
+                    defaultOpen={false}
+                >
+                    {String(char.name || '').trim() ? (
+                        <LibraryRulesSection
+                            apiBase={apiBase}
+                            title=""
+                            scope="character"
+                            scopeKey={char.name}
+                            worldId={editingContext}
+                        />
+                    ) : (
+                        <p className="et-studio-muted">Name required.</p>
+                    )}
+                </StudioPanelGroup>
 
                 {!isGlobalContext ? (
                     <StudioPanelGroup

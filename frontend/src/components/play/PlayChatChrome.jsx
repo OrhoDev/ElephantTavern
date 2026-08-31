@@ -34,6 +34,7 @@ import { loadStreamNarrationPref, saveStreamNarrationPref } from '../../utils/pl
 import { loadChronoClockFormat, persistChronoClockFormat, PROSE_SIZES } from '../../utils/playPreferences';
 import { persistDirectStatPref } from './AdvancedPanel';
 import { useNarrowLayout } from '../../hooks/useNarrowLayout';
+import { useNotifications } from '../../context/NotificationContext';
 
 import { API_BASE } from '../../utils/apiBase';
 
@@ -300,6 +301,7 @@ function PlayChatChrome({
     const trackSelectOptions = useMemo(() => playTrackSelectOptions(tracks), [tracks]);
     const [chronoClockFormat, setChronoClockFormat] = useState(() => loadChronoClockFormat());
     const narrowPlay = useNarrowLayout();
+    const { notify } = useNotifications();
 
     const closePlayDrawers = useCallback(() => {
         setLeftWingOpen(false);
@@ -681,7 +683,8 @@ function PlayChatChrome({
     const applySamplingPrefs = useCallback(() => {
         pushPrefs(prefsDraft);
         setPrefsSaved({ ...prefsDraft });
-    }, [prefsDraft, pushPrefs]);
+        notify('Sampling prefs saved', 'success');
+    }, [prefsDraft, pushPrefs, notify]);
 
     const setStreamNarrationEnabled = useCallback((enabled) => {
         const on = Boolean(enabled);

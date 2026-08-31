@@ -678,7 +678,11 @@ function Studio({
                     linkContext={modalTarget.linkContext}
                     allWorlds={worlds}
                     onClose={() => setModalTarget(null)}
-                    onCreated={() => setRefreshToken((n) => n + 1)}
+                    onCreated={(created) => {
+                        setRefreshToken((n) => n + 1);
+                        const edited = Boolean(modalTarget.existing?.id) || created?.world_patch;
+                        notify(edited ? 'Technique saved' : 'Technique created', 'success');
+                    }}
                 />
             )}
             {modalTarget?.type === 'item' && (
@@ -689,7 +693,10 @@ function Studio({
                     linkContext={modalTarget.linkContext}
                     allWorlds={worlds}
                     onClose={() => setModalTarget(null)}
-                    onCreated={() => setRefreshToken((n) => n + 1)}
+                    onCreated={() => {
+                        setRefreshToken((n) => n + 1);
+                        notify(modalTarget.existing?.id ? 'Item saved' : 'Item created', 'success');
+                    }}
                 />
             )}
             {modalTarget?.type === 'status' && (
@@ -698,7 +705,10 @@ function Studio({
                     apiBase={apiBase}
                     existing={modalTarget.existing}
                     onClose={() => setModalTarget(null)}
-                    onCreated={() => setRefreshToken((n) => n + 1)}
+                    onCreated={() => {
+                        setRefreshToken((n) => n + 1);
+                        notify(modalTarget.existing?.id ? 'Status saved' : 'Status created', 'success');
+                    }}
                 />
             )}
             {modalTarget?.type === 'track' && (
@@ -708,7 +718,10 @@ function Studio({
                     existing={modalTarget.existing}
                     linkContext={modalTarget.linkContext}
                     onClose={() => setModalTarget(null)}
-                    onCreated={() => setRefreshToken((n) => n + 1)}
+                    onCreated={() => {
+                        setRefreshToken((n) => n + 1);
+                        notify(modalTarget.existing?.id ? 'Track saved' : 'Track created', 'success');
+                    }}
                 />
             )}
 

@@ -53,9 +53,10 @@ context, canonical saves/events, rebuildable indexes) are listed in
 `DATABASE_AND_STATE.md`. Do not add a sixth live copy of the same fact.
 
 **World rules vs hard rules:** `world.json` prose is loaded into
-`StateManager.world_rules` and injected as narrator/referee baseline. SQLite
-`rules` (Studio Hard rules) are optional compiled triggers; Ashfall ships none.
-Technique retrieval does not emit world-rule documents.
+`StateManager.world_rules` and injected as narrator/referee baseline.
+World-scoped hard rules live in `hard_rules.json` and sync into SQLite `rules`
+for compile/trigger gating; character-scoped rules stay on character cards.
+Ashfall ships none. Technique retrieval does not emit world-rule documents.
 
 ## Canonical entry points
 

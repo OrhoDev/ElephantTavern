@@ -134,8 +134,9 @@ The referee receives:
 - Authored `world.json` prose (`StateManager.world_rules`) as baseline.
 - Scene.
 - Available player techniques.
-- Optional SQLite hard-rule rows (Studio → Rules). Ashfall ships none; the
-  LLM hard-rule block is empty until the user adds rules.
+- Optional hard rules from `hard_rules.json` (synced to SQLite) plus
+  character-scoped Rules API rows. Ashfall ships none; the LLM hard-rule
+  block is empty until the user adds rules.
 
 Expected output is `VALID`, `INVALID_RULE`, or `INVALID_MECHANIC`. Hard-rule
 violations block the turn; mechanical invalidity is preserved for downstream
@@ -471,7 +472,8 @@ The three rule layers in play today:
 
 - Authored `world.json` prose: always-on narrator/referee baseline, not a retrieval hit.
 - Deterministic Python: technique gates and `code_referee` (cannot-act).
-- Optional SQLite hard rules: compiled triggers, LLM-interpreted only when they fire.
+- Optional hard rules from `hard_rules.json` (synced to SQLite) and
+  character-scoped Rules API rows: compiled triggers, LLM-interpreted only when they fire.
 
 Do not make every social turn expensive merely to compensate for an imprecise gate.
 Instead, run cheap deterministic relevance checks and require fail-closed behavior

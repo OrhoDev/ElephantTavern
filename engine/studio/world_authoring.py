@@ -193,6 +193,7 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
         "locations": load_locations(world_id),
         "secrets": load_secrets(world_id),
         "starting_scenarios": load_scenarios(world_id),
+        "hard_rules": load_hard_rules(world_id, hydrate_from_db=True),
         "characters": char_keys,
         "tracks": track_files,
         "music_metadata": music_meta if isinstance(music_meta, dict) else {},
@@ -622,14 +623,17 @@ def merge_config_import(world_id: str, incoming: Dict[str, Any]) -> None:
         "items",
         "tracks",
         "characters",
-        "hard_rules",
     )
     for key in merge_keys:
         if key in incoming:
             cfg[key] = incoming[key]
     if "character_schema" in incoming:
         cfg["character_schema"] = normalize_character_schema(incoming["character_schema"])
+    # Pack hard rules live in hard_rules.json, not config.json.
+    cfg.pop("hard_rules", None)
     save_config(world_id, cfg)
+    if "hard_rules" in incoming:
+        save_hard_rules(world_id, normalize_hard_rules_list(incoming.get("hard_rules")))
 
 
 def import_world_json_bundle(world_id: str, bundle: Dict[str, Any]) -> Dict[str, Any]:
@@ -699,6 +703,10 @@ def import_world_json_bundle(world_id: str, bundle: Dict[str, Any]) -> Dict[str,
             raw = bundle.get("scenarios")
         save_scenarios(world_id, normalize_scenarios_list(raw if isinstance(raw, list) else []))
         applied.append("scenarios")
+
+    if bundle.get("hard_rules") is not None:
+        save_hard_rules(world_id, normalize_hard_rules_list(bundle.get("hard_rules")))
+        applied.append("hard_rules")
 
     if isinstance(bundle.get("technique_patches"), dict):
         from engine.catalog_patches import merge_technique_patches
@@ -909,6 +917,176 @@ def save_scenarios(world_id: str, scenarios: List[Dict[str, Any]]) -> List[Dict[
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump({"scenarios": rows}, f, indent=2, ensure_ascii=False)
+    return rows
+
+
+HARD_RULE_MAX_CHARS = 300
+
+
+def normalize_hard_rule_entry(raw: Any) -> Optional[Dict[str, str]]:
+    """Normalize one pack hard-rule row to ``{id, text}`` (text ≤ 300 chars)."""
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return None
+        return {"id": "", "text": text[:HARD_RULE_MAX_CHARS]}
+    if not isinstance(raw, dict):
+        return None
+    text = str(
+        raw.get("text")
+        or raw.get("rule_text")
+        or raw.get("rule")
+        or raw.get("body")
+        or ""
+    ).strip()
+    if not text:
+        return None
+    rid = str(raw.get("id") or "").strip()
+    return {"id": rid, "text": text[:HARD_RULE_MAX_CHARS]}
+
+
+def normalize_hard_rules_list(raw: Any) -> List[Dict[str, str]]:
+    """Accept a list, ``{hard_rules: [...]}``, or plain string list; dedupe by text."""
+    if isinstance(raw, dict):
+        raw = raw.get("hard_rules")
+    if not isinstance(raw, list):
+        return []
+    out: List[Dict[str, str]] = []
+    seen: set[str] = set()
+    for row in raw:
+        norm = normalize_hard_rule_entry(row)
+        if not norm:
+            continue
+        key = norm["text"].lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(norm)
+    return out
+
+
+def _hard_rules_from_sqlite(world_id: str) -> List[Dict[str, str]]:
+    from engine.memory_store import get_active_rules, get_entity_id_by_name
+
+    eid = get_entity_id_by_name(world_id, world_id=world_id)
+    if not eid:
+        return []
+    out: List[Dict[str, str]] = []
+    for row in get_active_rules("world", int(eid)):
+        text = str(row.get("rule_text") or "").strip()
+        if text:
+            out.append({"id": "", "text": text[:HARD_RULE_MAX_CHARS]})
+    return out
+
+
+def load_hard_rules(world_id: str, *, hydrate_from_db: bool = False) -> List[Dict[str, str]]:
+    """Load authored world hard rules from ``hard_rules.json`` (pack source of truth).
+
+    Migration order when the file is missing:
+    1. ``config.hard_rules`` (legacy import key) → write ``hard_rules.json`` and drop from config
+    2. Optional SQLite hydrate for Studio when rules were authored only via the live Rules API
+    """
+    path = WORLDS_DIR / world_id / "hard_rules.json"
+    if path.is_file():
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            data = None
+        if data is not None:
+            return normalize_hard_rules_list(data)
+
+    cfg_path = WORLDS_DIR / world_id / "config.json"
+    if cfg_path.is_file():
+        try:
+            cfg = load_config(world_id)
+        except Exception:
+            cfg = {}
+        if isinstance(cfg, dict) and "hard_rules" in cfg:
+            rows = normalize_hard_rules_list(cfg.get("hard_rules"))
+            cfg.pop("hard_rules", None)
+            try:
+                save_config(world_id, cfg)
+            except Exception:
+                pass
+            if rows:
+                # Persist migrated pack without re-entering config merge.
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump({"hard_rules": rows}, f, indent=2, ensure_ascii=False)
+                try:
+                    sync_world_hard_rules_to_db(rows, world_id=world_id)
+                except Exception:
+                    pass
+                return rows
+
+    if hydrate_from_db:
+        return _hard_rules_from_sqlite(world_id)
+    return []
+
+
+def sync_world_hard_rules_to_db(rules: List[Dict[str, str]], *, world_id: str) -> int:
+    """Replace active world-scoped SQLite rules to match the authored pack.
+
+    Pack is authoritative for world scope. Character-scoped rules are untouched.
+    New rows are compiled in the background; removed rows are soft-deleted.
+    """
+    from engine.memory_store import (
+        add_rule,
+        create_entity,
+        delete_rule,
+        ensure_schema,
+        get_active_rules,
+        get_entity_id_by_name,
+    )
+    from engine.rule_compiler import compile_rule_in_background
+
+    ensure_schema()
+    wid = str(world_id or "").strip()
+    if not wid:
+        return 0
+
+    eid = get_entity_id_by_name(wid, world_id=wid)
+    if eid is None:
+        eid = create_entity(wid, "world", is_player=False, world_id=wid)
+    if eid is None:
+        return 0
+
+    desired = normalize_hard_rules_list(rules)
+    desired_texts = {r["text"].strip() for r in desired if r.get("text")}
+    desired_by_lower = {t.lower(): t for t in desired_texts}
+
+    existing = get_active_rules("world", int(eid))
+    existing_by_lower = {
+        str(r.get("rule_text") or "").strip().lower(): r
+        for r in existing
+        if str(r.get("rule_text") or "").strip()
+    }
+
+    synced = 0
+    for text in desired_texts:
+        key = text.lower()
+        if key in existing_by_lower:
+            synced += 1
+            continue
+        rid = add_rule("world", int(eid), text)
+        compile_rule_in_background(rid, text)
+        synced += 1
+
+    for key, row in existing_by_lower.items():
+        if key not in desired_by_lower:
+            delete_rule(int(row["id"]))
+
+    return synced
+
+
+def save_hard_rules(world_id: str, rules: Any) -> List[Dict[str, str]]:
+    rows = normalize_hard_rules_list(rules)
+    path = WORLDS_DIR / world_id / "hard_rules.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"hard_rules": rows}, f, indent=2, ensure_ascii=False)
+    sync_world_hard_rules_to_db(rows, world_id=world_id)
     return rows
 
 

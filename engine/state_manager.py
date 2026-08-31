@@ -91,7 +91,13 @@ class StateManager:
                 self.nce = None
 
         ensure_schema()
-        from engine.studio.world_authoring import load_locations, load_secrets, sync_world_locations_to_db
+        from engine.studio.world_authoring import (
+            load_hard_rules,
+            load_locations,
+            load_secrets,
+            sync_world_hard_rules_to_db,
+            sync_world_locations_to_db,
+        )
 
         self.locations = load_locations(world_name)
         if self.locations:
@@ -99,6 +105,13 @@ class StateManager:
                 sync_world_locations_to_db(self.locations, world_id=world_name)
             except Exception as exc:
                 print(f"[state] location sync failed for '{world_name}': {exc}")
+        self.hard_rules = load_hard_rules(world_name)
+        # File present (even empty) means the pack owns world-scoped rules.
+        if (self.world_path / "hard_rules.json").is_file():
+            try:
+                sync_world_hard_rules_to_db(self.hard_rules, world_id=world_name)
+            except Exception as exc:
+                print(f"[state] hard-rule sync failed for '{world_name}': {exc}")
         self.secrets = load_secrets(world_name)
         if not get_entity_id_by_name(world_name, world_id=world_name):
             print(f"[state] Bootstrapping deterministic state for world '{world_name}'...")
@@ -356,7 +369,13 @@ class StateManager:
         self.universe = get_universe_state(self.world_name)
         self.reload_lore_index()
         self.dialogue_bank = DialogueExchangeBank(self.world_path, self.characters, self.config)
-        from engine.studio.world_authoring import load_locations, load_secrets, sync_world_locations_to_db
+        from engine.studio.world_authoring import (
+            load_hard_rules,
+            load_locations,
+            load_secrets,
+            sync_world_hard_rules_to_db,
+            sync_world_locations_to_db,
+        )
 
         self.locations = load_locations(self.world_name)
         if self.locations:
@@ -364,6 +383,12 @@ class StateManager:
                 sync_world_locations_to_db(self.locations, world_id=self.world_name)
             except Exception as exc:
                 print(f"[state] location sync failed for '{self.world_name}': {exc}")
+        self.hard_rules = load_hard_rules(self.world_name)
+        if (self.world_path / "hard_rules.json").is_file():
+            try:
+                sync_world_hard_rules_to_db(self.hard_rules, world_id=self.world_name)
+            except Exception as exc:
+                print(f"[state] hard-rule sync failed for '{self.world_name}': {exc}")
         self.secrets = load_secrets(self.world_name)
 
     def invalidate_referenced_entity_index(self) -> None:

@@ -1,4 +1,5 @@
-﻿import { Icons } from '../../components/ui/Icons';
+import { Icons } from '../../components/ui/Icons';
+import { useNotifications } from '../../context/NotificationContext';
 
 function sanitizedPortraitRaw(raw) {
     const s = String(raw || '').trim();
@@ -15,6 +16,7 @@ export default function PortraitUpload({
     isCardPortrait,
     onPortraitSaved,
 }) {
+    const { notify } = useNotifications();
     const initials = (name || '?')
         .split(/\s+/)
         .map((s) => s[0])
@@ -70,15 +72,23 @@ export default function PortraitUpload({
                         fd.append('file', f);
                         fd.append('world_id', worldId);
                         fd.append('char_id', charId);
-                        const res = await fetch(`${apiBase.replace(/\/$/, '')}/api/studio/portrait`, {
-                            method: 'POST',
-                            body: fd,
-                        });
-                        if (!res.ok) return;
-                        const d = await res.json();
-                        if (d.portrait_url) {
-                            const busted = `${d.portrait_url}${d.portrait_url.includes('?') ? '&' : '?'}t=${Date.now()}`;
-                            onPortraitSaved?.(busted);
+                        try {
+                            const res = await fetch(`${apiBase.replace(/\/$/, '')}/api/studio/portrait`, {
+                                method: 'POST',
+                                body: fd,
+                            });
+                            if (!res.ok) {
+                                notify(await res.text() || `Portrait upload failed (${res.status})`, 'error');
+                                return;
+                            }
+                            const d = await res.json();
+                            if (d.portrait_url) {
+                                const busted = `${d.portrait_url}${d.portrait_url.includes('?') ? '&' : '?'}t=${Date.now()}`;
+                                onPortraitSaved?.(busted);
+                                notify('Portrait saved', 'success');
+                            }
+                        } catch (err) {
+                            notify(String(err?.message || err), 'error');
                         }
                     }}
                 />

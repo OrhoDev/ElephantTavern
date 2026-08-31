@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import CustomSelect from './ui/CustomSelect';
 import GhostButton from './ui/GhostButton';
 import PrimaryButton from './ui/PrimaryButton';
+import { useNotifications } from '../context/NotificationContext';
 import {
     TASK_GUIDE,
     modelOptionHint,
@@ -381,6 +382,7 @@ function formatTestResult(result) {
 }
 
 function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = false }) {
+    const { notify } = useNotifications();
     const [keys, setKeys] = useState(null);
     const [editing, setEditing] = useState(null);
     const [draft, setDraft] = useState('');
@@ -455,11 +457,13 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
         setEditing(null);
         setDraft('');
         await load();
+        notify('API key saved', 'success');
     };
 
     const handleSaveKey = (keyName, value) => {
         saveKey(keyName, value).catch((err) => {
             setSaveError(err?.message || 'Save failed');
+            notify(err?.message || 'Could not save API key', 'error');
         });
     };
 
@@ -467,6 +471,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
         await fetch(`${apiBase}/api/keys/${keyName}`, { method: 'DELETE' });
         setConfirmClear(null);
         await load();
+        notify('API key cleared', 'success');
     };
 
     if (!keys) return <p className="et-ms-loading">Loading API keys…</p>;
@@ -593,6 +598,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
 }
 
 function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) {
+    const { notify } = useNotifications();
     const [expanded, setExpanded] = useState(false);
     const [assignments, setAssignments] = useState(chain.assignments);
     const [saving, setSaving] = useState(false);
@@ -631,7 +637,11 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) 
             });
             const d = await r.json();
             if (d.error) { setMsg(`Error: ${d.error}`); }
-            else { setMsg('Saved'); onSaved(); setTimeout(() => setMsg(''), 2000); }
+            else {
+                setMsg('');
+                onSaved();
+                notify('Model routing saved', 'success');
+            }
         } catch (e) {
             setMsg(`Error: ${e.message}`);
         } finally {
@@ -643,9 +653,9 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) 
         setSaving(true);
         try {
             await fetch(`${apiBase}/api/settings/models/${task}/reset`, { method: 'POST' });
-            setMsg('Reset to default');
+            setMsg('');
             onReset();
-            setTimeout(() => setMsg(''), 2000);
+            notify('Reset to default', 'success');
         } finally {
             setSaving(false);
         }
@@ -731,6 +741,7 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) 
 }
 
 function BudgetSection({ apiBase, embedded = false }) {
+    const { notify } = useNotifications();
     const [budget, setBudget] = useState(null);
     const [saving, setSaving] = useState(false);
     const [msg, setMsg] = useState('');
@@ -756,7 +767,10 @@ function BudgetSection({ apiBase, embedded = false }) {
             });
             const d = await r.json();
             if (d.error) setMsg(`Error: ${d.error}`);
-            else { setMsg('Saved'); setTimeout(() => setMsg(''), 2000); }
+            else {
+                setMsg('');
+                notify('Budget settings saved', 'success');
+            }
         } catch (e) {
             setMsg(`Error: ${e.message}`);
         } finally {
@@ -829,6 +843,7 @@ function BudgetSection({ apiBase, embedded = false }) {
 }
 
 function EmbeddingSection({ apiBase, providerKeyStatus, hideTitle = false }) {
+    const { notify } = useNotifications();
     const [settings, setSettings] = useState(null);
     const [saving, setSaving] = useState(false);
     const [msg, setMsg] = useState('');
@@ -879,8 +894,8 @@ function EmbeddingSection({ apiBase, providerKeyStatus, hideTitle = false }) {
             });
             const d = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(d.error || 'Save failed');
-            setMsg('Saved');
-            setTimeout(() => setMsg(''), 2000);
+            setMsg('');
+            notify('Embedding settings saved', 'success');
             await load();
             await loadHealth(false);
         } catch (e) {

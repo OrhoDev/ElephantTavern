@@ -897,6 +897,25 @@ class TurnPipeline:
             if not ok:
                 tc.result = {"error": blocker}
                 tc.early_exit = True; return
+            return
+
+        # Soft warn when the player names a Title-Case move that isn't in the catalog.
+        from engine.technique_mechanics import claimed_named_technique, lookup_technique_entry
+
+        catalog = getattr(tc.state, "techniques_catalog", None)
+        claimed = claimed_named_technique(tc.user_input)
+        if claimed and not lookup_technique_entry(claimed, catalog):
+            tc.diagnostics["unknown_player_technique"] = claimed
+        elif rewritten is not None and not use_tid:
+            # `/use Made Up Name` with no catalog match.
+            raw = str(tc.raw_user_input or "").strip()
+            rest = raw.split(None, 1)[1].strip() if raw.lower().startswith("/use") and " " in raw else ""
+            if rest:
+                tip = rest.split(None, 1)[0].strip().strip('"').strip("'")
+                # Prefer multi-word Title Case from the /use rest when present.
+                claimed = claimed_named_technique(f"I use {rest}") or tip
+                if claimed and not lookup_technique_entry(claimed, catalog):
+                    tc.diagnostics["unknown_player_technique"] = claimed
 
     async def _stage_occupancy_encounter(self):
         """Put authored occupants of this place on the roster before narration."""
@@ -1165,12 +1184,19 @@ class TurnPipeline:
     def _apply_npc_technique_rules(self, parsed: dict) -> None:
         """Charge planned NPC technique uses under the player's rules.
 
-        A use the NPC may not make is replaced with a hold instead of being
-        silently paid for, so the narrator never dramatizes a move the
-        mechanics refused.
+        A use the NPC may not make is replaced with a physical abort instead of
+        being silently paid for, so the narrator never dramatizes a move the
+        mechanics refused. Invented Title-Case technique names that are not in
+        the catalog are aborted the same way (no repertoire dumps in prose).
         """
         tc = self.tc
-        from engine.technique_mechanics import commit_technique_use, snapshot_technique_charge_state
+        from engine.technique_mechanics import (
+            NPC_TECHNIQUE_ABORT_ACTION,
+            claimed_named_technique,
+            commit_technique_use,
+            lookup_technique_entry,
+            snapshot_technique_charge_state,
+        )
 
         catalog = getattr(tc.state, "techniques_catalog", None)
         rejected: List[Dict[str, str]] = []
@@ -1186,7 +1212,23 @@ class TurnPipeline:
                 continue
             npc_is_combat, npc_tech = is_combat_move(action, tc.context)
             if not npc_is_combat or not npc_tech:
-                continue
+                claimed = claimed_named_technique(action)
+                if not claimed:
+                    continue
+                # Invented or uncatalogued named move — abort without charging.
+                if lookup_technique_entry(claimed, catalog):
+                    # Catalogued but is_combat_move missed it; try charging by claim.
+                    npc_tech = claimed
+                else:
+                    decision["action"] = NPC_TECHNIQUE_ABORT_ACTION
+                    decision.pop("beat", None)
+                    decision["blocked_technique"] = claimed
+                    rejected.append({
+                        "npc": str(npc_name),
+                        "technique": claimed,
+                        "reason": "unknown_technique",
+                    })
+                    continue
 
             tc.technique_charge_snapshots.append(
                 (npc_char, snapshot_technique_charge_state(npc_char))
@@ -1201,7 +1243,7 @@ class TurnPipeline:
             if ok:
                 continue
 
-            decision["action"] = "holds position, unable to follow through"
+            decision["action"] = NPC_TECHNIQUE_ABORT_ACTION
             decision.pop("beat", None)
             decision["blocked_technique"] = npc_tech
             rejected.append({
@@ -1540,6 +1582,31 @@ class TurnPipeline:
         for evt in tc.turn_events:
             if evt.get("type") == "impact" and evt.get("text"):
                 tc.panels.append({"type": "impact", "text": str(evt["text"])})
+
+        from engine.technique_mechanics import (
+            player_unknown_technique_warning,
+            technique_rejection_warning,
+        )
+
+        catalog = getattr(tc.state, "techniques_catalog", None)
+        unknown_player = str(tc.diagnostics.get("unknown_player_technique") or "").strip()
+        if unknown_player:
+            tc.panels.append({
+                "type": "system",
+                "text": player_unknown_technique_warning(unknown_player),
+            })
+        for rej in tc.diagnostics.get("npc_technique_rejections") or []:
+            if not isinstance(rej, dict):
+                continue
+            tc.panels.append({
+                "type": "system",
+                "text": technique_rejection_warning(
+                    actor=str(rej.get("npc") or "Someone"),
+                    technique=str(rej.get("technique") or ""),
+                    reason=str(rej.get("reason") or ""),
+                    catalog=catalog if isinstance(catalog, dict) else None,
+                ),
+            })
 
         if truth.get("enabled") and not truth.get("ok"):
             bits = [f"{v.get('character', '?')}: matched {v.get('match', '')!r} (state disallows this weapon class)" for v in truth.get("violations", [])]

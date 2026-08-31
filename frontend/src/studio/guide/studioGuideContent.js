@@ -44,8 +44,8 @@ export const STUDIO_GUIDE_SECTIONS = [
             'A world has a slug (folder id) and a display name. The cover image is also used as the Narrator avatar in omniscient world play, so prefer a clear square image.',
             'Layers control what systems run: Mechanics gates combat, techniques, and vitals. Lore retrieval pulls matching world text into the narrator when topics come up.',
             'Narrator orders tell the model what this setting is, what to track, and how to write. Forbidden words block phrases you do not want. Combat labels rename magic, energy, and ultimates for prompts. Opening line is optional session-start copy.',
-            'Lore sections are topic blocks (setting, factions, physics, and so on). Put names and keywords players will mention so retrieval can find them. Locations are optional rooms or sites for /location. Starting scenarios are opening presets shown in Deploy.',
-            'Link library characters into the world cast so Deploy can roster them. Link techniques, items, and tracks the world is allowed to use. Hard rules on the world are always-on constraints checked before narration — write testable sentences, not vague tone notes.',
+            'Lore sections are topic blocks (setting, factions, physics, and so on). Put names and keywords players will mention so retrieval can find them. Locations are optional rooms or sites for /location. Starting scenarios are opening presets shown in Deploy. Hard rules are enforceable world constraints in hard_rules.json — write testable sentences, not vague tone notes; they are not lore.',
+            'Link library characters into the world cast so Deploy can roster them. Link techniques, items, and tracks the world is allowed to use.',
         ],
     },
     {

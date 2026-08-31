@@ -52,7 +52,7 @@ Five kinds of data. Only the first three are simulation truth.
 | Canonical events | `events`, ESE ops, versioned attrs/relations | Ordered memory and analyst-applied facts. |
 | Derived | `events_fts`, `event_vec`, `turns_fts`, NCE index | Rebuildable search. Never authoritative. |
 
-**World rules vs hard rules:** `StateManager.world_rules` is authored `world.json` prose injected as a narrator/referee baseline. SQLite `rules` (Studio Hard rules) are optional compiled triggers for the LLM referee; Ashfall ships none. Technique retrieval does not emit world-rule documents.
+**World rules vs hard rules:** `StateManager.world_rules` is authored `world.json` prose injected as a narrator/referee baseline. World-scoped hard rules are authored in `worlds/<id>/hard_rules.json` (Studio → Hard rules) and synced into SQLite `rules` for compile/trigger gating; character-scoped rules stay on character cards via the Rules API. Ashfall ships none. Technique retrieval does not emit world-rule documents.
 
 **Do not expand:** a sixth live copy of the same fact (frontend, embeddings, summaries, retrieval snippets). Frontend is a projection and must reconcile from the API.
 

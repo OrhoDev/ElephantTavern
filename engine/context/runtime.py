@@ -886,10 +886,17 @@ def build_decision_prompt(context, user_input):
         )
         if combat_b:
             lines.append(f"**Combat Behavior:** {_clamp_plain_text(combat_b, 280)}")
-        base_techniques = ", ".join(npc.get("base_techniques", []))
-        unlocked_techniques = ", ".join(npc.get("state", {}).get("unlocked_techniques", []))
-        techs = ", ".join(filter(None, [base_techniques, unlocked_techniques]))
-        if techs:
+        from engine.catalog_patches import format_technique_id_list
+
+        sm = context.get("state_manager")
+        catalog = getattr(sm, "techniques_catalog", None) if sm is not None else None
+        if not isinstance(catalog, dict):
+            catalog = None
+        tech_ids = list(npc.get("base_techniques") or []) + list(
+            (npc.get("state") or {}).get("unlocked_techniques") or []
+        )
+        techs = format_technique_id_list(tech_ids, catalog=catalog)
+        if techs and techs != "none":
             lines.append(f"**Available Techniques:** {_clamp_plain_text(techs, 320)}")
         from engine.authoring import character_voice_cues_for_intent
 
@@ -1671,7 +1678,9 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     )
     intent_follow_rule = (
         "2. Execute <resolved_npc_actions>: DO / BEAT / AT. "
-        "Write spoken lines yourself from <voice_reference> (BEAT is intent, not quotes)."
+        "Write spoken lines yourself from <voice_reference> (BEAT is intent, not quotes). "
+        "If DO is an aborted mid-motion reset, narrate a physical stumble or missed strike. "
+        "Never say a move is undefined, not in repertoire, or list technique catalog ids."
     )
     npc_dialogue_rule = (
         "1. SOLO SCENE: no quoted dialogue; third-person only. Do not invent speaking NPCs.\n"

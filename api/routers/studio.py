@@ -98,6 +98,11 @@ class StudioWorldScenariosBody(BaseModel):
     scenarios: List[Dict[str, Any]] = []
 
 
+class StudioWorldHardRulesBody(BaseModel):
+    world_id: str
+    hard_rules: List[Any] = []
+
+
 class StudioWorldSaveBody(BaseModel):
     world_id: str
     lore_chunks: List[Any] = []
@@ -112,6 +117,7 @@ StudioWorldSaveBody.model_rebuild()
 StudioWorldLocationsBody.model_rebuild()
 StudioWorldSecretsBody.model_rebuild()
 StudioWorldScenariosBody.model_rebuild()
+StudioWorldHardRulesBody.model_rebuild()
 
 
 class StudioWorldTrackMetaBody(BaseModel):
@@ -908,6 +914,18 @@ def studio_world_save_scenarios(body: StudioWorldScenariosBody):
     rows = save_scenarios(w, list(body.scenarios or []))
     mark_studio_dirty_if_active(GAME_SESSION, w)
     return {"status": "saved", "scenarios": rows}
+
+
+@router.post("/world/hard-rules")
+def studio_world_save_hard_rules(body: StudioWorldHardRulesBody):
+    from engine.studio.world_authoring import mark_studio_dirty_if_active, save_hard_rules, world_exists
+
+    w = body.world_id.strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    rows = save_hard_rules(w, list(body.hard_rules or []))
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "saved", "hard_rules": rows}
 
 
 @router.post("/world/save")

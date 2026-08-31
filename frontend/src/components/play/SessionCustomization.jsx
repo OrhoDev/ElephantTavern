@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import CustomSelect from '../ui/CustomSelect';
 import GhostButton from '../ui/GhostButton';
 import WingSection from './WingSection';
+import { useNotifications } from '../../context/NotificationContext';
 
 import { API_BASE } from '../../utils/apiBase';
 import { chapterNumberFromTurn, getChapterName } from '../../utils/chapterNames';
@@ -40,6 +41,7 @@ export default function SessionCustomization({
     onChronoChange,
     onSessionPrefsChange,
 }) {
+    const { notify } = useNotifications();
     const [prefs, setPrefs] = useState(null);
     const [timeMode, setTimeMode] = useState('5');
     const [customMinutes, setCustomMinutes] = useState('5');
@@ -175,12 +177,14 @@ export default function SessionCustomization({
 
     const applyAtmosphere = () => {
         pushPatch({ weather: weatherDraft, temp: tempDraft }, { immediate: true });
+        notify('Atmosphere saved', 'success');
     };
 
     const applyChapterPacing = () => {
         const n = Math.max(1, Math.min(500, parseInt(String(chapterTurnsDraft), 10) || 20));
         setChapterTurnsDraft(n);
         pushPatch({ chapter_turns: n, chapters_enabled: true }, { immediate: true });
+        notify('Chapter pacing saved', 'success');
     };
 
     const applyChapterName = () => {
@@ -192,6 +196,7 @@ export default function SessionCustomization({
             },
             { immediate: true },
         );
+        notify('Chapter name saved', 'success');
     };
 
     const toggleChapters = (enabled) => {
@@ -201,6 +206,7 @@ export default function SessionCustomization({
     const applyCustomMinutes = () => {
         const n = Math.max(0, parseInt(customMinutes, 10) || 0);
         pushPatch({ chrono_enabled: true, minutes_per_turn: n }, { immediate: true });
+        notify('World time pace saved', 'success');
     };
 
     return (

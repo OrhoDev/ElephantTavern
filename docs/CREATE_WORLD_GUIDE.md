@@ -427,21 +427,21 @@ Copy the full character JSON into the world file and add `"is_override": true`. 
 |---------|--------|
 | Cover | Studio or `worlds/<id>/cover/` |
 | BGM | `library/tracks/` + `config.tracks` ids |
-| Hard rules | Studio **Rules** panel on world or character - one enforceable sentence each |
+| Hard rules | `worlds/<id>/hard_rules.json` (Studio → Hard rules) or character Rules API |
 | Multi-character banter | `worlds/<id>/dialogue_exchanges.jsonl` |
 | Style examples | `worlds/<id>/examples.json` (tiered narrator samples) |
 | Per-world embeddings | `config.rag` (overrides Settings → Embeddings) |
 
 ### Hard rules (referee)
 
-Hard rules are **always-on constraints** checked before narration. Lore belongs in `world.json`; rules belong here.
+Hard rules are **always-on constraints** checked before narration. Lore belongs in `world.json`; enforceable constraints belong in `hard_rules.json` (not lore sections).
 
 | Good rule | Bad rule |
 |-----------|----------|
 | "Characters cannot fly without a technique that grants flight." | "The world feels realistic." |
 | "NPCs cannot read minds unless a technique is active." | "Magic is dangerous." (not testable) |
 
-**Studio:** World editor → **Rules** → add declarative sentences. **Character rules** scope to one card when you need exceptions.
+**File:** `worlds/<id>/hard_rules.json` — Studio World editor → **Hard rules** (form or JSON). Save syncs into SQLite for trigger compile. **Character rules** stay on the character card Rules panel.
 
 **Effect:** Referee LLM can block narration; violations show in **Diagnostics**. If you have no rules, referee skips (`no_rules_defined`).
 
@@ -701,9 +701,9 @@ After saving schema, fill values per character under **World fields** on each ch
 | Content | Where |
 |---------|--------|
 | Setting truth (`setting`, `factions`, …) | `world.json` / Lore sections |
-| Enforceable constraints (“cannot fly without…”) | World editor → **Hard rules** |
+| Enforceable constraints (“cannot fly without…”) | `hard_rules.json` / World editor → **Hard rules** |
 
-Your `forbidden_words` in config are narrator **style bans**; hard rules are referee **logic checks**.
+Your `forbidden_words` in config are narrator **style bans**; hard rules are referee **logic checks**. Max 300 characters per rule. Pack save syncs into SQLite so the referee’s trigger compile path still works.
 
 ---
 

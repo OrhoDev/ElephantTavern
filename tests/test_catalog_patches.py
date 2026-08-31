@@ -27,10 +27,19 @@ def test_format_technique_id_list_with_levels():
     text = format_technique_id_list(
         ["smoke-step", "domain-expansion"],
         {"technique.smoke-step.level": 5},
+        catalog={
+            "smoke-step": {"id": "smoke-step", "name": "Smoke Step"},
+            "domain-expansion": {"id": "domain-expansion", "name": "Domain Expansion"},
+        },
     )
-    assert "smoke-step (Lv 5)" in text
-    assert "domain-expansion" in text
-    assert "(Lv" not in text.split("domain-expansion")[1][:10]
+    assert "Smoke Step (Lv 5)" in text
+    assert "Domain Expansion" in text
+    assert "smoke-step" not in text
+
+
+def test_format_technique_id_list_humanizes_without_catalog():
+    text = format_technique_id_list(["defensive-xiao-lee"])
+    assert text == "Defensive Xiao Lee"
 
 
 def test_merge_technique_patch_applies_at_runtime(tmp_path, monkeypatch):

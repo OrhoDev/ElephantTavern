@@ -3264,6 +3264,14 @@
       padding: 0.35rem 0.45rem;
   }
 
+  .et-library-rules__field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+      width: 100%;
+      min-width: 0;
+  }
+
   .et-library-rules__actions {
       display: flex;
       gap: 0.35rem;

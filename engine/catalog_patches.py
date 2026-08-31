@@ -146,19 +146,51 @@ def technique_levels_from_attrs(attrs: Optional[Dict[str, Any]]) -> Dict[str, An
     return out
 
 
-def format_technique_id_list(technique_ids: List[str], attrs: Optional[Dict[str, Any]] = None) -> str:
-    """Render technique ids with optional SQLite progression levels."""
+def technique_label_for_prompt(
+    technique_id: str,
+    catalog: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Human-facing technique label for prompts (never expose raw kebab ids)."""
+    tid = str(technique_id or "").strip()
+    if not tid:
+        return ""
+    if isinstance(catalog, dict) and catalog:
+        entry = catalog.get(tid)
+        if not isinstance(entry, dict):
+            needle = tid.lower()
+            for key, val in catalog.items():
+                if str(key).lower() == needle and isinstance(val, dict):
+                    entry = val
+                    break
+                if isinstance(val, dict) and str(val.get("id") or "").lower() == needle:
+                    entry = val
+                    break
+        if isinstance(entry, dict):
+            name = str(entry.get("name") or "").strip()
+            if name:
+                return name
+    return tid.replace("-", " ").replace("_", " ").strip().title() or tid
+
+
+def format_technique_id_list(
+    technique_ids: List[str],
+    attrs: Optional[Dict[str, Any]] = None,
+    *,
+    catalog: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Render technique ids as display names with optional SQLite progression levels."""
     levels = technique_levels_from_attrs(attrs)
     parts: List[str] = []
     for raw in technique_ids or []:
         tid = str(raw or "").strip()
         if not tid:
             continue
+        label = technique_label_for_prompt(tid, catalog)
         lvl = levels.get(tid)
         if lvl is not None and str(lvl).strip() != "":
-            parts.append(f"{tid} (Lv {lvl})")
+            parts.append(f"{label} (Lv {lvl})")
         else:
-            parts.append(tid)
+            parts.append(label)
     return ", ".join(parts) if parts else "none"
 
 
