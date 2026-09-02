@@ -5,12 +5,29 @@ import { extractStreamingNarration } from '../utils/streamNarration';
 import { getStreamNarrationEnabled, consumeTurnNdjsonStream } from '../utils/playStreaming';
 import { buildPlayTurnStatusLines, playRailHintsFromDiagnostics } from '../components/play/PlayTurnStatus';
 import { normalizeTurn, withActiveDraftApplied } from '../utils/turnDrafts';
-import { initFetchSignal } from '../utils/initFetchSignal';
 import { isOocSlashCommand } from '../utils/ooc';
 import { useSavedSessionsApi } from './useSavedSessionsApi';
 import { useTimelineOps } from './useTimelineOps';
 
 import { API_BASE } from '../utils/apiBase';
+
+/** AbortSignal helper with timeout + optional parent abort linkage. */
+function initFetchSignal(ms, parentSignal) {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(new DOMException('Init timed out', 'TimeoutError')), ms);
+    const onParentAbort = () => ac.abort(parentSignal.reason);
+    if (parentSignal) {
+        if (parentSignal.aborted) onParentAbort();
+        else parentSignal.addEventListener('abort', onParentAbort, { once: true });
+    }
+    return {
+        signal: ac.signal,
+        cancel: () => {
+            clearTimeout(timer);
+            if (parentSignal) parentSignal.removeEventListener('abort', onParentAbort);
+        },
+    };
+}
 
 function isMechanicalSlashCommand(text) {
     const t = String(text || '').trim();

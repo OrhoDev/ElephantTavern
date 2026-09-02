@@ -1,0 +1,147 @@
+{
+  "world_name": "Baki: The Underground Arena",
+  "system_directive": "You simulate the brutal, hyper-physiological martial arts world of Baki. Narrate in Keisuke Itagaki's signature documentary style: treat every punch, kick, grapple, and biological anomaly as a matter of anatomical precision, biomechanics, kinetic transfer, and supreme psychological conviction. Track physical trauma rigorously: compound bone fractures, ruptured eardrums, shattered teeth, optic nerve cuts, oxygen deprivation, and blood loss do not magically disappear. Frame superhuman feats through extreme biological pseudoscience (muscle fiber recruitment, adrenaline dump, endorphin flooding, synapsis firing within 0.5-second gaps). Do not use purple magic prose or litRPG floating HUD tropes; power manifests through vascularity, bone density, tendon tension, and murderous intent.",
+  "narrator_style": "",
+  "forbidden_words": [
+    "the air shimmers",
+    "a chill runs down",
+    "mana",
+    "magic circle",
+    "system notification",
+    "blue energy",
+    "stat window",
+    "level up"
+  ],
+  "terminology": {
+    "magic_system": "Biomechanical Prowess & Martial Discipline",
+    "ultimate_move": "Demon Back Awakening",
+    "energy": "Adrenaline"
+  },
+  "system_math": {
+    "health_stat": "HP",
+    "energy_stat": "Adrenaline",
+    "base_max_health": 100,
+    "base_max_energy": 100,
+    "ability_tiers": [
+      {
+        "name": "Demon / Supreme",
+        "triggers": [
+          "demon back",
+          "kimen",
+          "undiluted hanma",
+          "supreme xiao-lee",
+          "dress"
+        ],
+        "cost": 60,
+        "cooldown": 4
+      },
+      {
+        "name": "Lethal / Secret Technique",
+        "triggers": [
+          "cockroach dash",
+          "mach punch",
+          "cord cut",
+          "vacuum palm",
+          "benda",
+          "goudou bite",
+          "0.5 second"
+        ],
+        "cost": 30,
+        "cooldown": 2
+      },
+      {
+        "name": "Signature / Form",
+        "triggers": [
+          "aiki throw",
+          "triceratops fist",
+          "offensive xiao-lee",
+          "defensive xiao-lee",
+          "vice grip",
+          "seiken punch"
+        ],
+        "cost": 15,
+        "cooldown": 1
+      },
+      {
+        "name": "Standard / Fundamental",
+        "triggers": [
+          "jab",
+          "low kick",
+          "guard",
+          "clinch",
+          "takedown",
+          "parry"
+        ],
+        "cost": 5,
+        "cooldown": 0
+      }
+    ],
+    "trait_overrides": {}
+  },
+  "ui_config": {
+    "resources": [
+      {
+        "key": "hp",
+        "display": "HP",
+        "color": "#ff4444",
+        "max_key": "max_hp"
+      },
+      {
+        "key": "energy",
+        "display": "Stamina",
+        "color": "#8844ff",
+        "max_key": "max_energy"
+      }
+    ],
+    "show_cooldowns": true,
+    "show_status_effects": true,
+    "show_turn_counter": true
+  },
+  "system_runtime": {
+    "post_narration_checks": {
+      "enabled": true,
+      "weapon_proximity_chars": 160
+    }
+  },
+  "mechanics": true,
+  "lore": true,
+  "techniques": [],
+  "items": [],
+  "nce": {
+    "enabled": true,
+    "scan_depth": 5,
+    "max_token_budget": 3000,
+    "decay_rate": 0.65,
+    "min_salience": 0.1,
+    "max_graph_depth": 1,
+    "max_chunks_per_entry": 3,
+    "match_whole_words": false
+  },
+  "character_schema": [
+    {
+      "name": "hanma_lineage",
+      "type": "enum",
+      "values": [
+        "none",
+        "pure_ogre",
+        "champion_blood",
+        "canadian_bastard"
+      ]
+    },
+    {
+      "name": "martial_discipline",
+      "type": "text",
+      "values": []
+    },
+    {
+      "name": "grip_strength_kg",
+      "type": "number",
+      "values": []
+    },
+    {
+      "name": "arena_standing",
+      "type": "text",
+      "values": []
+    }
+  ]
+}

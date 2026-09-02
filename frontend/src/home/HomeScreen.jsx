@@ -12,7 +12,7 @@ import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import { joinList } from '../utils/inlineText';
 import { resolvePortraitUrl } from '../utils/portraitUrl';
 import { deployPlayerLabel, loadDeployPrefs } from '../utils/deployPrefs';
-import { buildQuickTalkOverrides } from '../utils/quickDeployCharacter';
+import { buildQuickTalkOverrides } from '../utils/playLaunch';
 import { persistTalkLaunch } from '../utils/talkPrefs';
 
 const LS_MRU_WORLDS = 'et_home_mru_worlds';

@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ADAPTIVE_SYSTEMS, PROFILE_ADAPTIVE, loadPlayProfile, systemsDifferFromDefault, systemsForProfile } from './playProfile';
 import { buildWorldLaunchOverrides } from './deployPrefs';
-import { buildQuickDeployOverrides, persistQuickDeployPrefs } from './quickDeployWorld';
-import { buildQuickTalkOverrides } from './quickDeployCharacter';
+import { buildQuickDeployOverrides, buildQuickTalkOverrides, persistQuickDeployPrefs } from './playLaunch';
 import { isValidPlayerLabel, saveTalkPrefs } from './talkPrefs';
 
 function memoryStorage() {

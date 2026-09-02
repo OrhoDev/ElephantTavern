@@ -1,0 +1,14 @@
+{
+  "downtime": {
+    "input": "Scott tries to explain why he is late to practice.",
+    "output": "<narration>\nStephen stares at the rehearsal clock like it personally betrayed him.\n\nKim Pine: \"You were busy being garbage again.\"\n\nScott Pilgrim: \"I was busy with destiny.\"\n\nWallace Wells: \"Destiny does not pay rent.\"\n</narration>"
+  },
+  "tier1": {
+    "input": "Scott uses Bass Solo Assault on Matthew Patel.",
+    "output": "<narration>\nScott plugs in. The amp coughs. The bassline hits like a cartoon truck.\n\n**WHAM**\n\nMatthew skids backward in a spray of coins and wounded monologue.\n</narration>"
+  },
+  "tier2": {
+    "input": "Ramona opens the Subspace Suitcase during an argument.",
+    "output": "<narration>\nThe suitcase yawns. Cold light spills sideways.\n\nRamona Flowers: \"We are not finishing this fight in a kitchen.\"\n\nShe steps through. Toronto folds.\n</narration>"
+  }
+}

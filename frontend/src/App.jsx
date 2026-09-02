@@ -47,7 +47,7 @@ import { isHostBrowser } from './utils/pairToken';
 import { useNarrowLayout } from './hooks/useNarrowLayout';
 import { isPlayNarrow } from './utils/playNarrow';
 import { useVisualViewportInsets } from './hooks/useVisualViewportInsets';
-import { buildQuickDeployOverrides, persistQuickDeployPrefs } from './utils/quickDeployWorld';
+import { buildQuickDeployOverrides, persistQuickDeployPrefs } from './utils/playLaunch';
 import { PROFILE_ADAPTIVE, savePlayProfile } from './utils/playProfile';
 
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';

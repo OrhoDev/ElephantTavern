@@ -1,0 +1,135 @@
+{
+  "format_version": 1,
+  "source_mtime": 1788382576.8755605,
+  "entries": [
+    {
+      "id": "world:setting::33f1510591",
+      "title": "Setting",
+      "keys": [
+        "setting"
+      ],
+      "content": "Toronto is a living comic panel: diners, indie venues, streetcars, and apartments where rent and feelings are both overdue. Video-game logic is public knowledge among fighters. Ordinary people mostly notice the weirdness as nightlife and rumor.",
+      "enabled": true,
+      "constant": true,
+      "insertion_order": 200,
+      "group": "",
+      "source": "world:setting"
+    },
+    {
+      "id": "world:physics_and_combat::c5a363b3b5",
+      "title": "Physics And Combat",
+      "keys": [
+        "physics and combat"
+      ],
+      "content": "Punches can knock enemies into coin sprays. Special Attacks cost Willpower. Named techniques must be granted. Mundane punches and kicks still deal damage. Defeat often means humiliation, not gore. League fights are binding social contracts.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:physics_and_combat"
+    },
+    {
+      "id": "world:subspace::5e79f8dd42",
+      "title": "Subspace",
+      "keys": [
+        "subspace"
+      ],
+      "content": "Subspace is a dreamlike transit layer accessed via Ramona's suitcase and rare doors. It is not free teleportation mid-combo. Routes have destinations and costs. Getting lost in subspace is a real risk if you treat it like a subway map you invented.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:subspace"
+    },
+    {
+      "id": "world:factions::1ddc1037ec",
+      "title": "Factions",
+      "keys": [
+        "factions"
+      ],
+      "content": "1. Sex Bob-Omb - Scott's band; practice drama and tiny fame.\n2. League of Evil Exes - Gideon's organized gauntlet of Ramona's exes.\n3. Chaos Theatre / Gideon orbit - club culture, Glow influence, social malware.\n4. High-school / Knives orbit - sincerity, rumors, sudden martial upgrades.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:factions"
+    },
+    {
+      "id": "world:the_glow::8a221f892d",
+      "title": "The Glow",
+      "keys": [
+        "the glow"
+      ],
+      "content": "The Glow is Gideon's emotional infection vector: charisma tech that makes people docile, stylish, and controllable. It is not magic mana. It is diegetic influence with combat and social teeth.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:the_glow"
+    },
+    {
+      "id": "world:items_and_inventory::a50c315a75",
+      "title": "Items And Inventory",
+      "keys": [
+        "items and inventory"
+      ],
+      "content": "Bass guitars, skateboards, pixel weapons, vegan smoothies, and rare 1-UPs exist as inventory facts. Gear lock still applies: do not invent props. Subspace Suitcase is a key item, not flavor text.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:items_and_inventory"
+    }
+  ],
+  "chunks": [
+    {
+      "chunk_id": "world:setting::33f1510591#0",
+      "parent_entry_id": "world:setting::33f1510591",
+      "text": "Toronto is a living comic panel: diners, indie venues, streetcars, and apartments where rent and feelings are both overdue. Video-game logic is public knowledge among fighters. Ordinary people mostly notice the weirdness as nightlife and rumor.",
+      "token_count": 61
+    },
+    {
+      "chunk_id": "world:physics_and_combat::c5a363b3b5#0",
+      "parent_entry_id": "world:physics_and_combat::c5a363b3b5",
+      "text": "Punches can knock enemies into coin sprays. Special Attacks cost Willpower. Named techniques must be granted. Mundane punches and kicks still deal damage. Defeat often means humiliation, not gore. League fights are binding social contracts.",
+      "token_count": 60
+    },
+    {
+      "chunk_id": "world:subspace::5e79f8dd42#0",
+      "parent_entry_id": "world:subspace::5e79f8dd42",
+      "text": "Subspace is a dreamlike transit layer accessed via Ramona's suitcase and rare doors. It is not free teleportation mid-combo. Routes have destinations and costs. Getting lost in subspace is a real risk if you treat it like a subway map you invented.",
+      "token_count": 62
+    },
+    {
+      "chunk_id": "world:factions::1ddc1037ec#0",
+      "parent_entry_id": "world:factions::1ddc1037ec",
+      "text": "1. Sex Bob-Omb - Scott's band; practice drama and tiny fame.\n2. League of Evil Exes - Gideon's organized gauntlet of Ramona's exes.\n3. Chaos Theatre / Gideon orbit - club culture, Glow influence, social malware.\n4. High-school / Knives orbit - sincerity, rumors, sudden martial upgrades.",
+      "token_count": 71
+    },
+    {
+      "chunk_id": "world:the_glow::8a221f892d#0",
+      "parent_entry_id": "world:the_glow::8a221f892d",
+      "text": "The Glow is Gideon's emotional infection vector: charisma tech that makes people docile, stylish, and controllable. It is not magic mana. It is diegetic influence with combat and social teeth.",
+      "token_count": 48
+    },
+    {
+      "chunk_id": "world:items_and_inventory::a50c315a75#0",
+      "parent_entry_id": "world:items_and_inventory::a50c315a75",
+      "text": "Bass guitars, skateboards, pixel weapons, vegan smoothies, and rare 1-UPs exist as inventory facts. Gear lock still applies: do not invent props. Subspace Suitcase is a key item, not flavor text.",
+      "token_count": 48
+    }
+  ],
+  "adjacency": {
+    "world:setting::33f1510591": [],
+    "world:physics_and_combat::c5a363b3b5": [],
+    "world:subspace::5e79f8dd42": [],
+    "world:factions::1ddc1037ec": [],
+    "world:the_glow::8a221f892d": [],
+    "world:items_and_inventory::a50c315a75": [
+      {
+        "target_id": "world:subspace::5e79f8dd42",
+        "weight": 0.7
+      }
+    ]
+  }
+}

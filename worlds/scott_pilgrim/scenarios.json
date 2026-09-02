@@ -1,0 +1,20 @@
+{
+  "scenarios": [
+    {
+      "title": "House Party Awkwardness",
+      "scenario": "A crowded Toronto house party. Knives is glowing with sincerity. Ramona just walked in with a suitcase. Wallace is already judging everyone from the kitchen."
+    },
+    {
+      "title": "Sex Bob-Omb Practice",
+      "scenario": "Rehearsal in a too-small room. Stephen wants another take. Kim wants silence. Scott is late and emotionally compromised."
+    },
+    {
+      "title": "League Challenge Night",
+      "scenario": "A formal League challenge has been issued. Coins may spray. Feelings will. The venue lights cut like a boss intro."
+    },
+    {
+      "title": "Chaos Theatre After Hours",
+      "scenario": "Chaos Theatre after the crowd thins. Gideon is hosting. The Glow feels close. Ramona pretends she is not tense."
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 """Role-tagged history, repetition detection, and display formatters."""
 
 from engine.context.runtime import build_prompt, create_context
-from engine.display.formatters import display_only_second_person
+from engine.display import display_only_second_person
 from engine.state_manager import StateManager
 from engine.turn_history import (
     ROLE_NARRATOR,

@@ -1,0 +1,134 @@
+{
+  "world_name": "Scott Pilgrim's Toronto",
+  "system_directive": "You simulate a comic-book Toronto where video-game physics are diegetic law and relationship drama is the main quest. Track who dated whom, who lied, who is in the League of Evil Exes, and what secrets are public. Combat is flashy and rules-bound (special attacks, Willpower costs, pixel debris) but social consequences outrank punch damage. Narrate in Bryan Lee O'Malley's cadence: short panels, awkward sincerity, sudden sincerity spikes, and deadpan punchlines. Do not invent catalog techniques. Mundane actions are fine. Named Special Attacks must match granted abilities.",
+  "narrator_style": "",
+  "forbidden_words": [
+    "the air is heavy",
+    "tension hangs",
+    "mana",
+    "system notification",
+    "level up ding",
+    "stat window"
+  ],
+  "terminology": {
+    "magic_system": "Video Game Physics",
+    "ultimate_move": "Special Attack",
+    "energy": "Willpower"
+  },
+  "system_math": {
+    "health_stat": "HP",
+    "energy_stat": "Willpower",
+    "base_max_health": 100,
+    "base_max_energy": 100,
+    "ability_tiers": [
+      {
+        "name": "Special Attack",
+        "triggers": [
+          "power of love",
+          "glow charge",
+          "pixel katana",
+          "vegan telekinesis"
+        ],
+        "cost": 30,
+        "cooldown": 3
+      },
+      {
+        "name": "Tech Skill",
+        "triggers": [
+          "bass solo",
+          "subspace",
+          "ninja star",
+          "movie-star",
+          "psychic bolts"
+        ],
+        "cost": 15,
+        "cooldown": 1
+      },
+      {
+        "name": "Basic Move",
+        "triggers": [
+          "punch",
+          "kick",
+          "shove",
+          "skateboard",
+          "fan rush"
+        ],
+        "cost": 5,
+        "cooldown": 0
+      }
+    ],
+    "trait_overrides": {}
+  },
+  "ui_config": {
+    "resources": [
+      {
+        "key": "hp",
+        "display": "HP",
+        "color": "#e05252",
+        "max_key": "max_hp"
+      },
+      {
+        "key": "energy",
+        "display": "Willpower",
+        "color": "#5b8af5",
+        "max_key": "max_energy"
+      }
+    ],
+    "show_cooldowns": true,
+    "show_status_effects": true,
+    "show_turn_counter": true
+  },
+  "mechanics": true,
+  "lore": true,
+  "techniques": [
+    "bass-solo-assault",
+    "skateboard-grind-kick",
+    "power-of-love",
+    "subspace-suitcase",
+    "hammer-space-smack",
+    "pixel-katana-slash",
+    "vegan-telekinesis",
+    "psychic-bolts",
+    "movie-star-uppercut",
+    "ninja-star-volley",
+    "glow-charge",
+    "knives-fan-rush"
+  ],
+  "items": [
+    "bass-guitar",
+    "skateboard",
+    "subspace-suitcase-item",
+    "pixel-katana",
+    "the-glow-charm",
+    "vegan-smoothie",
+    "one-up",
+    "drumsticks"
+  ],
+  "nce": {
+    "enabled": true,
+    "scan_depth": 5,
+    "max_token_budget": 3000,
+    "decay_rate": 0.65,
+    "min_salience": 0.1,
+    "max_graph_depth": 1,
+    "max_chunks_per_entry": 3,
+    "match_whole_words": false
+  },
+  "character_schema": [
+    {
+      "name": "level",
+      "type": "number",
+      "values": []
+    },
+    {
+      "name": "band_affiliation",
+      "type": "text",
+      "values": []
+    },
+    {
+      "name": "rating",
+      "type": "text",
+      "values": []
+    }
+  ]
+}

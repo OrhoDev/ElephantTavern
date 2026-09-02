@@ -106,12 +106,13 @@ def test_technique_rejection_warning_copy():
     )
 
     unknown = technique_rejection_warning(
-        actor="Retsu Kaioh",
+        actor="Retsu",
         technique="Crushing Fist",
         reason="unknown_technique",
     )
-    assert "isn't a known technique" in unknown
-    assert "Retsu Kaioh" in unknown
+    assert unknown == (
+        '⚠ Retsu tried "Crushing Fist", which isn\'t a known technique. Continue anyways?'
+    )
 
     locked = technique_rejection_warning(
         actor="Rook",
@@ -121,7 +122,24 @@ def test_technique_rejection_warning_copy():
     )
     assert "not unlocked" in locked
     assert "Ember Lance" in locked
+    assert "Continue anyways?" in locked
 
     player = player_unknown_technique_warning("Crushing Fist")
     assert "isn't a known technique" in player
     assert "/use" in player
+
+
+def test_blocked_technique_narrator_plan_omits_move_name():
+    from engine.context import format_npc_decisions_for_narrator
+    from engine.technique_mechanics import NPC_TECHNIQUE_ABORT_ACTION, NPC_TECHNIQUE_ABORT_NARRATOR_NOTE
+
+    plan = {
+        "Retsu": {
+            "action": NPC_TECHNIQUE_ABORT_ACTION,
+            "blocked_technique": "Crushing Fist",
+        }
+    }
+    text = format_npc_decisions_for_narrator(plan)
+    assert "Crushing Fist" not in text
+    assert NPC_TECHNIQUE_ABORT_ACTION in text
+    assert NPC_TECHNIQUE_ABORT_NARRATOR_NOTE in text

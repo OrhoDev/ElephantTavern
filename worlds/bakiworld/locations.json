@@ -1,0 +1,46 @@
+{
+  "locations": [
+    {
+      "id": "underground-arena-pit",
+      "name": "Underground Arena Sand Pit",
+      "parent": "",
+      "description": "Six floors beneath the Tokyo Dome. An octagonal sand pit soaked with decades of dried blood, enclosed by chain-link mesh and illuminated by hanging industrial tungsten floodlights. The crowd above consists of shadowy global elites."
+    },
+    {
+      "id": "tokugawa-vip-box",
+      "name": "Tokugawa's VIP Balcony",
+      "parent": "underground-arena-pit",
+      "description": "A traditional tatami-lined balcony hanging directly over the sand pit. Mitsunari Tokugawa sits here behind low tea tables, flanked by bodyguards and medical specialists, observing the violence through round spectacles."
+    },
+    {
+      "id": "fighter-tunnel-and-ward",
+      "name": "Fighter Waiting Tunnel & Clinic",
+      "parent": "underground-arena-pit",
+      "description": "A cold, fluorescent-lit concrete corridor leading to the sand pit. Outfitted with emergency surgical tables, IV drip stands, bone-setting vices, and blood-mop buckets managed by Dr. Kureha Shinogi."
+    },
+    {
+      "id": "shinshinkai-honbu-dojo",
+      "name": "Shinshinkai Honbu Dojo",
+      "parent": "",
+      "description": "A massive Tokyo training hall floored with pristine tatami mats. Thousands of white-gi karateka punch makiwara boards in unison under the watchful eye of Grandmaster Doppo Orochi."
+    },
+    {
+      "id": "hanayama-office",
+      "name": "Hanayama Group Headquarters",
+      "parent": "",
+      "description": "A lavish mahogany-paneled office in the Asakusa nightlife district. Heavy leather couches, empty Wild Turkey bourbon bottles, crystal ashtrays overflowing with Havana cigar butts, and framed calligraphy of the Standing Man (Otokodachi)."
+    },
+    {
+      "id": "black-pentagon-suite",
+      "name": "The Black Pentagon (Oliva's Suite)",
+      "parent": "",
+      "description": "A palatial luxury mansion suite situated inside the walls of Arizona State Prison. Complete with king-sized feather beds for Maria, a temperature-controlled wine cellar, and a 100,000-calorie banquet dining hall."
+    },
+    {
+      "id": "ryuhaku-riverbank",
+      "name": "Ryuhaku Riverbank & Tokyo Backstreets",
+      "parent": "",
+      "description": "A rain-slicked gravel riverbank beneath a concrete highway overpass in Tokyo. Dead leaves, rusted industrial pipes, and flickering sodium streetlights make it the premier venue for unsanctioned guerrilla deathmatches."
+    }
+  ]
+}

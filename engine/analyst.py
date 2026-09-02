@@ -1206,10 +1206,7 @@ def execute_analyst_pipeline(
             if not subject_name or not predicate or not object_name:
                 return None
                 
-            # Resolve only against the active scene roster (char_entities). Do NOT fall back to a
-            # global, unscoped get_entity_id_by_name lookup here: that let a hallucinated/copied
-            # name (e.g. a fictional few-shot example name that happens to collide with a real
-            # library character) silently mutate an unrelated entity's persistent state.
+            # Scene roster only (no global name lookup; prevents cross-entity mutation).
             subj_id = resolve_entity(subject_name, char_entities)
             obj_id = resolve_entity(object_name, char_entities)
 

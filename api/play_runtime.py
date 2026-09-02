@@ -501,7 +501,7 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
         try:
             from engine.analyst import execute_analyst_pipeline
             from engine.agenda_manager import tick_agendas
-            from engine.analyst_routing import make_analyst_ask_fns, make_classifier_ask_fns
+            from engine.llm_router import make_analyst_ask_fns, make_classifier_ask_fns
             from engine.ese_apply import apply_ghost_commands_after_analyst, persist_applied_ese_ops
             from engine.memory_store import (
                 ensure_memory_event_id,

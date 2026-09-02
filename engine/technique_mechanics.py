@@ -22,6 +22,12 @@ from typing import Any, Dict, List, Optional, Tuple
 logger = logging.getLogger(__name__)
 
 NPC_TECHNIQUE_ABORT_ACTION = "aborts the attack mid-motion and resets stance"
+# Appended to narrator DO lines when a technique gate stripped a named move.
+# Do not include the blocked technique name here — naming it invites dramatization.
+NPC_TECHNIQUE_ABORT_NARRATOR_NOTE = (
+    "NOTE technique gate: empty physical miss or stumble only; "
+    "do not invent, name, or meta-describe any technique"
+)
 
 
 def technique_rejection_warning(
@@ -39,14 +45,14 @@ def technique_rejection_warning(
     label = technique_label_for_prompt(raw, catalog) if raw else "that technique"
     why = str(reason or "").strip().lower()
     if why == "unknown_technique" or "unknown" in why:
-        return f'⚠ {who} tried "{label}", which isn\'t a known technique. Treated as a missed strike.'
+        return f'⚠ {who} tried "{label}", which isn\'t a known technique. Continue anyways?'
     if "not unlocked" in why:
-        return f"⚠ {who} can't use {label} (not unlocked). Treated as a missed strike."
+        return f"⚠ {who} can't use {label} (not unlocked). Continue anyways?"
     if "cooldown" in why:
-        return f"⚠ {who} can't use {label} (on cooldown). Treated as a missed strike."
+        return f"⚠ {who} can't use {label} (on cooldown). Continue anyways?"
     if "needs" in why or "energy" in why or "mp" in why:
-        return f"⚠ {who} can't use {label} (not enough energy). Treated as a missed strike."
-    return f"⚠ {who} can't use {label} right now. Treated as a missed strike."
+        return f"⚠ {who} can't use {label} (not enough energy). Continue anyways?"
+    return f"⚠ {who} can't use {label} right now. Continue anyways?"
 
 
 def player_unknown_technique_warning(technique: str) -> str:

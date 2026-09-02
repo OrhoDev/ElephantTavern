@@ -172,3 +172,30 @@ def test_throttled_request_is_retried_then_succeeds(monkeypatch):
     result = engine_groq._do_ask_request("http://x", {}, {})
     assert result.status_code == 200
     assert len(calls) == 2
+
+
+def test_ask_error_json_with_nb_hyphen_is_not_system_error(monkeypatch):
+    from engine import engine_groq
+
+    class _Err:
+        status_code = 500
+
+        def json(self):
+            return {"error": {"message": "ash\u2011light"}}
+
+    monkeypatch.setattr(engine_groq, "_do_ask_request", lambda *_a, **_k: _Err())
+    content, _p, _c, _s = engine_groq.ask("hi", api_key="gsk_test")
+    assert content.startswith("API Error:")
+    assert not content.startswith("System Error:")
+
+
+def test_ask_unexpected_exception_is_api_error_not_system_error(monkeypatch):
+    from engine import engine_groq
+
+    def boom(*_a, **_k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(engine_groq, "_do_ask_request", boom)
+    content, _p, _c, _s = engine_groq.ask("hi", api_key="gsk_test")
+    assert content.startswith("API Error:")
+    assert not content.startswith("System Error:")

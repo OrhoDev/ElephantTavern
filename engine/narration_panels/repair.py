@@ -106,7 +106,7 @@ def extract_narration_text_fallback(raw: str) -> str:
     """Last-resort display text from malformed structured output."""
     doc = parse_narration_with_repair(raw)
     if doc:
-        from engine.narration_panels.formatters import format_narration_document_as_legacy_text
+        from engine.narration_panels.splice import format_narration_document_as_legacy_text
 
         return format_narration_document_as_legacy_text(doc)
 

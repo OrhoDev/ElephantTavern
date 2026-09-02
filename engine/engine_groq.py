@@ -1,3 +1,4 @@
+import logging
 import re
 import requests
 import time
@@ -5,6 +6,8 @@ from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_excep
 
 from engine.hard_rules import REF_VALIDATE_SYSTEM, compose_validate_prompt
 from engine.keys import get_key
+
+logger = logging.getLogger(__name__)
 
 TEMPERATURE = 0.4
 
@@ -229,7 +232,7 @@ def ask(
         
         if response.status_code == 429:
             detail = _rate_limit_detail(response)
-            print(f"\n[GROQ] [WARN] RATE LIMIT. {detail}")
+            logger.warning("[GROQ] RATE LIMIT. %s", detail)
             return f"ERROR: Rate Limit. {detail}", 0, 0, detail
             
         if response.status_code == 400 and schema:
@@ -243,7 +246,7 @@ def ask(
 
         if response.status_code != 200:
             response_json = response.json()
-            print(f"[GROQ] [ERROR] API ERROR ({response.status_code}): {response_json}")
+            logger.error("[GROQ] API ERROR (%s): %s", response.status_code, response_json)
             return f"API Error: {response_json}", 0, 0, ""
 
         response_json = response.json()
@@ -256,11 +259,11 @@ def ask(
         return content, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0), ""
 
     except requests.exceptions.RequestException as e:
-        print(f"[GROQ] [ERROR] All retry attempts failed. Network/API Error: {e}")
+        logger.error("[GROQ] Network/API Error: %s", e)
         return f"API Error: Network failure ({type(e).__name__})", 0, 0, ""
     except Exception as e:
-        print(f"[GROQ] [CRITICAL] Unexpected error in ask(): {e}")
-        return f"System Error: {str(e)}", 0, 0, ""
+        logger.exception("[GROQ] Unexpected error in ask()")
+        return f"API Error: {e}", 0, 0, ""
 
 async def ask_stream(
     prompt,
@@ -351,7 +354,7 @@ async def ask_stream(
 
         if response.status_code == 429:
             detail = _rate_limit_detail(response)
-            print(f"\n[GROQ] [WARN] RATE LIMIT. {detail}")
+            logger.warning("[GROQ] RATE LIMIT. %s", detail)
             yield f"API Error: Rate Limit. {detail}"
             return
 
@@ -410,7 +413,7 @@ async def ask_stream(
                 response.close()
             except Exception:
                 pass
-            print(f"[GROQ] [WARN] Empty stream for {model_id}; retrying sync ask()")
+            logger.warning("[GROQ] Empty stream for %s; retrying sync ask()", model_id)
             content, p_tok, c_tok, _status = ask(
                 prompt,
                 system=system,
@@ -432,6 +435,7 @@ async def ask_stream(
                 return
             yield content or "API Error: empty stream response"
     except Exception as e:
+        logger.exception("[GROQ] Unexpected error in ask_stream()")
         yield f"\n[Stream Error: {e}]"
 
 def validate(

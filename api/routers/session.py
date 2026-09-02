@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from api.deps import get_game_context
+from api.state import get_game_context
 from api.localhost_guard import require_localhost
 from api.init_runtime import (
     _default_session_label_for_init,

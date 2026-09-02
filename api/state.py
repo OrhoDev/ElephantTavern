@@ -6,6 +6,8 @@ from collections import OrderedDict
 from contextlib import contextmanager
 from typing import Any, Dict, Iterator, Optional
 
+from fastapi import HTTPException
+
 from engine.state_manager import StateManager
 
 from api.validators import default_world_slug as _default_world_slug
@@ -13,16 +15,25 @@ from api.validators import default_world_slug as _default_world_slug
 # Global session - fine for single-player local use.
 GAME_SESSION: Dict[str, Any] = {}
 
+
+def get_game_context() -> Dict[str, Any]:
+    """Return active play context or raise 400 if the session is not initialized."""
+    ctx = GAME_SESSION.get("context")
+    if not ctx:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+    return ctx
+
+
+def require_context() -> Dict[str, Any]:
+    """Alias for get_game_context()."""
+    return get_game_context()
+
 GLOBAL_STATUS: Dict[str, Any] = {"groq": "ACTIVE", "reset_time": ""}
 
-# One process-global session means two overlapping mutations interleave reads and writes
-# on the same context dict, so the loser silently overwrites the winner. The guard admits
-# one mutation at a time and rejects the rest rather than queueing them: a queued second
-# turn would have been composed against state the player never saw.
+# Single-session lock: reject overlapping mutations (see KNOWN_DEFECTS D8).
 _MUTATION_GUARD = threading.Lock()
 _ACTIVE_MUTATION: Optional[str] = None
 
-# Bounded because it lives for the process lifetime; only recent retries need to hit.
 _MAX_REMEMBERED_REQUESTS = 32
 
 

@@ -136,3 +136,27 @@ def beats_to_segments(beats: List[dict]) -> List[dict]:
         else:
             segments.append({"type": "narration", "text": text})
     return merge_consecutive_narration(segments)
+
+
+def format_segment_as_legacy_text(segment: dict) -> str:
+    """Deterministic legacy punctuation wrapper for one narration segment."""
+    seg_type = str(segment.get("type") or "narration").strip()
+    text = str(segment.get("text") or "").strip()
+    if not text:
+        return ""
+    if seg_type == "dialogue":
+        return f'"{text}"'
+    return text
+
+
+def format_segments_as_legacy_text(segments: List[dict]) -> str:
+    """Paragraph-joined legacy text for FTS / export."""
+    parts = [format_segment_as_legacy_text(s) for s in segments if str(s.get("text") or "").strip()]
+    return "\n\n".join(parts).strip()
+
+
+def format_narration_document_as_legacy_text(doc: dict) -> str:
+    narration = str(doc.get("narration") or "")
+    dialogue = doc.get("dialogue") or []
+    segments = splice_narration_and_dialogue(narration, dialogue)
+    return format_segments_as_legacy_text(segments)

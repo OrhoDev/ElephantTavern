@@ -20,7 +20,6 @@ import PlayChatSpinner from './play/PlayChatSpinner';
 import './play/playMessagePencil.css';
 import TurnTimelineActions from './play/TurnTimelineActions';
 import MessageBubbleActions from './play/MessageBubbleActions';
-import { isContinuationTurn, continuationTurnLabel } from '../utils/continuation';
 import {
     aiCardPortraitRole,
     cardPortraitKey,
@@ -29,6 +28,14 @@ import {
     loadShowChatPortraits,
     setCardPortraitOverride,
 } from '../utils/chatCardPortraits';
+
+function isContinuationTurn(turn) {
+    return Boolean(turn?.continuation);
+}
+
+function continuationTurnLabel() {
+    return 'Continue scene';
+}
 
 function isMechanicalCommandPanel(panel) {
     if (!panel || (panel.type !== 'system' && panel.type !== 'sys_event')) return false;

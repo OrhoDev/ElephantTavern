@@ -3,10 +3,17 @@
     "id": "bleeding",
     "name": "Bleeding",
     "description": "Open wound — loses HP each turn.",
-    "tags": ["injury", "dot"],
+    "tags": [
+      "injury",
+      "dot"
+    ],
     "mechanics": {
       "block_techniques": false,
-      "tick": { "mode": "lose", "amount": 5, "stat": "hp" },
+      "tick": {
+        "mode": "lose",
+        "amount": 5,
+        "stat": "hp"
+      },
       "adjust": null,
       "duration_default": 3,
       "auto_expire": true
@@ -16,10 +23,17 @@
     "id": "poisoned",
     "name": "Poisoned",
     "description": "Toxin in the blood — loses HP each turn.",
-    "tags": ["ailment", "dot"],
+    "tags": [
+      "ailment",
+      "dot"
+    ],
     "mechanics": {
       "block_techniques": false,
-      "tick": { "mode": "lose", "amount": 10, "stat": "hp" },
+      "tick": {
+        "mode": "lose",
+        "amount": 10,
+        "stat": "hp"
+      },
       "adjust": null,
       "duration_default": 4,
       "auto_expire": true
@@ -29,10 +43,17 @@
     "id": "burning",
     "name": "Burning",
     "description": "On fire — heavy HP loss each turn.",
-    "tags": ["element", "dot"],
+    "tags": [
+      "element",
+      "dot"
+    ],
     "mechanics": {
       "block_techniques": false,
-      "tick": { "mode": "lose", "amount": 15, "stat": "hp" },
+      "tick": {
+        "mode": "lose",
+        "amount": 15,
+        "stat": "hp"
+      },
       "adjust": null,
       "duration_default": 3,
       "auto_expire": true
@@ -42,7 +63,9 @@
     "id": "stunned",
     "name": "Stunned",
     "description": "Cannot use techniques while dazed.",
-    "tags": ["control"],
+    "tags": [
+      "control"
+    ],
     "mechanics": {
       "block_techniques": true,
       "tick": null,

@@ -24,7 +24,7 @@ from engine.inventory import add_item, remove_item, ensure_state_inventory, form
 from engine.narration_checks import run_post_narration_checks
 from engine.combat_state import suppress_defeated_dialogue, sync_incapacitation_from_hp, is_defeated
 from engine.analyst import execute_analyst_pipeline
-from engine.analyst_routing import apply_classification_to_diagnostics, make_analyst_ask_fns, make_classifier_ask_fns
+from engine.llm_router import apply_classification_to_diagnostics, make_analyst_ask_fns, make_classifier_ask_fns
 from engine.memory_store import (
     advance_world_time,
     get_entity_id_by_name,
@@ -1429,7 +1429,7 @@ class TurnPipeline:
 
         tc.final_output, narration_parse = _extract_narration_from_response(tc.response)
         if tc.narration_document:
-            from engine.narration_panels.formatters import format_narration_document_as_legacy_text
+            from engine.narration_panels.splice import format_narration_document_as_legacy_text
 
             tc.final_output = format_narration_document_as_legacy_text(tc.narration_document)
             narration_parse = {
@@ -1576,23 +1576,18 @@ class TurnPipeline:
                 characters=tc.context.get("characters") or [],
             )
 
-        for panel in beat_panels:
-            tc.panels.append(panel)
-
-        for evt in tc.turn_events:
-            if evt.get("type") == "impact" and evt.get("text"):
-                tc.panels.append({"type": "impact", "text": str(evt["text"])})
-
         from engine.technique_mechanics import (
             player_unknown_technique_warning,
             technique_rejection_warning,
         )
 
         catalog = getattr(tc.state, "techniques_catalog", None)
+        # Surface technique gates before prose so the soft-fail is obvious.
         unknown_player = str(tc.diagnostics.get("unknown_player_technique") or "").strip()
         if unknown_player:
             tc.panels.append({
                 "type": "system",
+                "subtype": "technique_rejection",
                 "text": player_unknown_technique_warning(unknown_player),
             })
         for rej in tc.diagnostics.get("npc_technique_rejections") or []:
@@ -1600,6 +1595,7 @@ class TurnPipeline:
                 continue
             tc.panels.append({
                 "type": "system",
+                "subtype": "technique_rejection",
                 "text": technique_rejection_warning(
                     actor=str(rej.get("npc") or "Someone"),
                     technique=str(rej.get("technique") or ""),
@@ -1607,6 +1603,13 @@ class TurnPipeline:
                     catalog=catalog if isinstance(catalog, dict) else None,
                 ),
             })
+
+        for panel in beat_panels:
+            tc.panels.append(panel)
+
+        for evt in tc.turn_events:
+            if evt.get("type") == "impact" and evt.get("text"):
+                tc.panels.append({"type": "impact", "text": str(evt["text"])})
 
         if truth.get("enabled") and not truth.get("ok"):
             bits = [f"{v.get('character', '?')}: matched {v.get('match', '')!r} (state disallows this weapon class)" for v in truth.get("violations", [])]
@@ -1879,8 +1882,6 @@ class TurnPipeline:
                 }
                 self.tc.context["_fast_path"] = {"eligible": True, "reason": fast_reason}
             else:
-                # Context survives across turns. Never let a previous trivial turn make
-                # referenced-entity retrieval or analyst gating treat this turn as fast.
                 self.tc.context.pop("_fast_path", None)
 
             t0 = time.monotonic()

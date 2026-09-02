@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from engine.inventory import item_prompt_blurb
 from engine.catalog_text import compile_technique_description, format_status_blurb
 from engine.embedding import embed_text, probe_embedder
-from engine.memory_embedding import cosine_similarity
+from engine.embedding import cosine_similarity
 from engine.relationship_context import relationship_bridge_suffix
 from engine.location_context import (
     build_roster_location_map,

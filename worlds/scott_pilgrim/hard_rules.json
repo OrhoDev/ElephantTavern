@@ -1,0 +1,20 @@
+{
+  "hard_rules": [
+    {
+      "id": "league-binding",
+      "text": "A formal League of Evil Exes challenge must be answered; characters cannot socially ghost a declared League fight without consequence."
+    },
+    {
+      "id": "subspace-means",
+      "text": "Characters cannot travel through subspace unless they have a named means such as Ramona's Subspace Suitcase or an established subspace door."
+    },
+    {
+      "id": "no-free-1up",
+      "text": "Characters cannot resurrect or 1-UP without consuming a real 1-UP item from inventory."
+    },
+    {
+      "id": "vegan-gate",
+      "text": "Todd Ingram cannot use Vegan Telekinesis after knowingly consuming animal products."
+    }
+  ]
+}

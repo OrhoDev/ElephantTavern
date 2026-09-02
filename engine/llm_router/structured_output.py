@@ -12,7 +12,7 @@ from engine.llm_router.capabilities import (
     weakest_tier,
 )
 from engine.narration_panels.few_shot import narration_few_shot_from_world
-from engine.narration_panels.formatters import format_narration_document_as_legacy_text
+from engine.narration_panels.splice import format_narration_document_as_legacy_text
 from engine.narration_panels.narration_stream import (
     DialogueFilledEvent,
     MarkerEvent,

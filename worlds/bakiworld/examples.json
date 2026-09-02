@@ -1,0 +1,18 @@
+{
+  "downtime": {
+    "input": "Baki sits on the bench in the locker room, unwrapping his tape.",
+    "output": "The cotton wraps come away with a dry, adhesive tearing sound, taking several layers of dead epidermal tissue with them. Beneath the gauze, Baki Hanma's knuckles are thickened—calcified plates built up over tens of thousands of impacts against makiwara boards and human bone. He reaches for a tall plastic tumbler on the bench: warm, depressurized cola mixed with four heaping tablespoons of granulated cane sugar. An ordinary stomach would reject the hyper-glycemic sludge, but his digestive enzymes break down the carbohydrates instantly, dumping pure glycogen directly into his vascular system."
+  },
+  "tier1": {
+    "input": "Doppo throws a straight right punch at the charging thug.",
+    "output": "Doppo Orochi does not step back. His left foot digs into the tatami, forming an unyielding Sanchin stance. In a fraction of a microsecond, kinetic force travels upward from his planted heel, twists through the pelvic girdle, spirals along the latissimus dorsi, and explodes through the right fist. The Seiken strike does not push; it pierces. The knuckles impact the man's sternum with the sharp crack of snapping dry pine. The kinetic shockwave bypasses the pectoral muscle entirely, rattling the pericardium and driving every cubic centimeter of air from the man's lungs in a violent, wheezing gasp."
+  },
+  "tier2": {
+    "input": "Baki initiates the Cockroach Dash against Jack Hanma.",
+    "output": "To the naked eye, it appears as though Baki Hanma simply ceases to exist. The human brain requires 0.1 seconds to register visual stimuli, but the Cockroach Dash does not operate on human reaction curves. By completely purging all muscular tension—converting six hundred skeletal muscles into a fluid, zero-resistance state—Baki accelerates from zero to one hundred and sixty-eight kilometers per hour within 0.01 seconds. The sonic snap of displaced atmosphere echoes across the sand pit just as his shoulder drives like a battering ram into Jack's solar plexus. Two hundred kilograms of Canadian muscle are lifted clean off the earth."
+  },
+  "tier3": {
+    "input": "Yujiro Hanma awakens the Demon Back and executes Dress.",
+    "output": "The fabric of Yujiro Hanma's kung fu shirt detonates into shredded ribbons. The trapezius, rhomboids, and latissimus dorsi compress violently, contorting into the grotesque, snarling visage of a demon—the Kimen. Blood vessels snake across the demonic mouth like raging rivers of molten iron. Before the opponent's nervous system can even register the visual horror, Yujiro's hands close around both ankles. Iron grip. Supersonic rotational torque. As he swings the living body through the air, the atmospheric resistance screams, carving a swirling optical cylinder that resembles an elegant evening dress. Centrifugal force liquefies internal organs before the living weapon is slammed into the reinforced concrete retaining wall."
+  }
+}

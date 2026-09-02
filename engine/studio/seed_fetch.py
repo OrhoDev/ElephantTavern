@@ -1,8 +1,4 @@
-"""Resolve https links in an Architect seed into article text.
-
-Not a crawl: at most a few URLs, same character budget the architect already uses.
-Fetched text is untrusted import data. Fail closed — leave the URL in the seed.
-"""
+"""Resolve https links in an Architect seed into article text (untrusted; fail closed)."""
 
 from __future__ import annotations
 
@@ -246,10 +242,11 @@ def _ok_row(url: str, title: str, text: str, source: str) -> Dict[str, Any]:
 def _assert_public_host(host: str) -> None:
     try:
         ipaddress.ip_address(host)
-        _assert_public_ip(host)
-        return
     except ValueError:
         pass
+    else:
+        _assert_public_ip(host)
+        return
     try:
         infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     except socket.gaierror as exc:

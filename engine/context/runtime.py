@@ -44,18 +44,6 @@ from engine.inventory import (
 from engine.agenda_manager import get_active_agendas
 from engine.analyst_attributes import filter_attributes_for_prompt
 from engine.message_format import format_episodic_turn_content, format_user_action_for_prompt
-from engine.context.chrono import (
-    advance_chrono,
-    chrono_prompt_block as _chrono_prompt_block,
-    format_clock as _format_clock,
-    should_surface_time,
-)
-from engine.context.session_blocks import (
-    global_inventory_prompt_block as _global_inventory_prompt_block,
-    narration_length_hint as _narration_length_hint,
-    session_atmosphere_block as _session_atmosphere_block,
-)
-
 from engine.context.session_persist import (
     SAVES_DIR,
     delete_session,
@@ -73,6 +61,13 @@ from engine.context.prompt_blocks import (
     _build_deterministic_state_block,
     _build_scene_social_map,
     _char_to_narrator_block,
+    advance_chrono,
+    chrono_prompt_block as _chrono_prompt_block,
+    format_clock as _format_clock,
+    global_inventory_prompt_block as _global_inventory_prompt_block,
+    narration_length_hint as _narration_length_hint,
+    session_atmosphere_block as _session_atmosphere_block,
+    should_surface_time,
 )
 
 
@@ -716,6 +711,11 @@ def format_npc_decisions_for_narrator(parsed: dict) -> str:
             parts.append(f"BEAT {beat}")
         if target:
             parts.append(f"AT {target}")
+        # Technique was refused — reinforce abort without naming the blocked move.
+        if str(dec.get("blocked_technique") or "").strip():
+            from engine.technique_mechanics import NPC_TECHNIQUE_ABORT_NARRATOR_NOTE
+
+            parts.append(NPC_TECHNIQUE_ABORT_NARRATOR_NOTE)
         if parts:
             lines.append(f"- {name}: " + " | ".join(parts))
     return "\n".join(lines)
@@ -1668,8 +1668,6 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     npc_names.sort(key=str.lower)
     npc_string = ", ".join(npc_names) if npc_names else "None"
     solo_scene = not eligible
-    # defeated_block was historically built but never injected into the user prompt;
-    # critical_directive below still covers the all-down case.
     all_npc_down = bool(defeated) and not eligible
     critical_directive = (
         "CRITICAL: Every NPC is DEFEATED this turn. Write NO NPC dialogue and NO voluntary NPC actions - only injury, silence, environment, or the player's consequences.\n"
@@ -1679,8 +1677,10 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     intent_follow_rule = (
         "2. Execute <resolved_npc_actions>: DO / BEAT / AT. "
         "Write spoken lines yourself from <voice_reference> (BEAT is intent, not quotes). "
-        "If DO is an aborted mid-motion reset, narrate a physical stumble or missed strike. "
-        "Never say a move is undefined, not in repertoire, or list technique catalog ids."
+        "If DO is an aborted mid-motion reset (or NOTE technique gate is present), "
+        "narrate only a physical stumble, mistimed swing, or empty miss — "
+        "no named techniques, no 'not in repertoire / undefined move' meta, "
+        "no catalog ids, and do not invent what technique they meant to use."
     )
     npc_dialogue_rule = (
         "1. SOLO SCENE: no quoted dialogue; third-person only. Do not invent speaking NPCs.\n"
@@ -2002,7 +2002,7 @@ Start immediately with story prose — no XML tags.
     )
     final_prompt, hard_cap_debug = hard_cap_prompt(assembled_prompt, prompt_cap)
     hard_cap_debug["estimated_tokens"] = estimate_tokens(final_prompt)
-    # System prompt is uncapped (separate request field) — report size for hygiene.
+    # System prompt is uncapped (separate request field); report size for hygiene.
     system_text = str(context.get("system") or "")
     hard_cap_debug["system_chars"] = len(system_text)
     hard_cap_debug["system_estimated_tokens"] = estimate_tokens(system_text) if system_text else 0

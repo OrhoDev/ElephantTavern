@@ -70,6 +70,15 @@ def test_validate_fetch_url_accepts_https_public_host(monkeypatch):
     assert out.startswith("https://en.wikipedia.org/wiki/Kim_Pine")
 
 
+def test_validate_fetch_url_rejects_loopback_even_if_dns_lies(monkeypatch):
+    monkeypatch.setattr(
+        "engine.studio.seed_fetch.socket.getaddrinfo",
+        lambda *_a, **_k: [(0, 0, 0, "", ("1.1.1.1", 443))],
+    )
+    with pytest.raises(ValueError):
+        validate_fetch_url("https://127.0.0.1/secret")
+
+
 def test_mediawiki_target_wikipedia_and_fandom():
     wp = mediawiki_target("https://en.wikipedia.org/wiki/Kim_Pine")
     assert wp == ("https://en.wikipedia.org/w/api.php", "Kim_Pine")
@@ -177,3 +186,21 @@ def test_fetch_url_text_html_fallback(monkeypatch):
     assert row["ok"] is True
     assert row["source"] == "html"
     assert "Indie band" in row["text"]
+
+
+def test_get_bytes_rejects_redirect_to_loopback(monkeypatch):
+    from engine.studio.seed_fetch import SeedFetchError, _get_bytes
+
+    monkeypatch.setattr(
+        "engine.studio.seed_fetch.socket.getaddrinfo",
+        lambda *_a, **_k: [(0, 0, 0, "", ("1.1.1.1", 443))],
+    )
+
+    def fake_get(url, **_kwargs):
+        if "example.com" in url:
+            return _FakeResp(status=302, location="https://127.0.0.1/secret")
+        raise AssertionError(f"unexpected url {url}")
+
+    monkeypatch.setattr("engine.studio.seed_fetch.requests.get", fake_get)
+    with pytest.raises(SeedFetchError):
+        _get_bytes("https://example.com/wiki/Trap")

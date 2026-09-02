@@ -5,6 +5,8 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -16,18 +18,57 @@ logger = logging.getLogger(__name__)
 CHECKPOINT_SCHEMA_VERSION = 1
 ESE_OPS_FORMAT_VERSION = 1
 
-# Checkpoints are dense because the ESE ledger does not carry every deterministic
-# mechanic (energy, cooldowns, statuses, inventory, clock). Reconstructing a turn between
-# checkpoints therefore loses whatever the ledger omits, while a checkpoint is an exact
-# snapshot. Writing one per turn makes recent rewind exact by construction instead of
-# depending on every mutation site remembering to emit a replay command.
+# In-process LRU for materialized event-sourced session state.
+_CACHE: "OrderedDict[Tuple[int, int], Dict[str, Any]]" = OrderedDict()
+_MAX_CACHE_ENTRIES = 8
+_CACHE_LOCK = threading.RLock()
+
+
+def _cache_key(session_event_id: int, turn_number: int) -> Tuple[int, int]:
+    return (int(session_event_id), int(turn_number))
+
+
+def get_cached_state(session_event_id: int, turn_number: int) -> Optional[Dict[str, Any]]:
+    k = _cache_key(session_event_id, turn_number)
+    with _CACHE_LOCK:
+        if k not in _CACHE:
+            return None
+        _CACHE.move_to_end(k)
+        return copy.deepcopy(_CACHE[k])
+
+
+def set_cached_state(session_event_id: int, turn_number: int, state: Dict[str, Any]) -> None:
+    k = _cache_key(session_event_id, turn_number)
+    with _CACHE_LOCK:
+        _CACHE[k] = copy.deepcopy(state)
+        _CACHE.move_to_end(k)
+        while len(_CACHE) > _MAX_CACHE_ENTRIES:
+            _CACHE.popitem(last=False)
+
+
+def invalidate_session(session_event_id: int, *, after_turn: Optional[int] = None) -> None:
+    eid = int(session_event_id)
+    with _CACHE_LOCK:
+        doomed = []
+        for k in _CACHE:
+            if k[0] != eid:
+                continue
+            if after_turn is None or k[1] > int(after_turn):
+                doomed.append(k)
+        for k in doomed:
+            _CACHE.pop(k, None)
+
+
+def clear_cache() -> None:
+    with _CACHE_LOCK:
+        _CACHE.clear()
+
+# Dense by default: ESE omits some mechanics (see docs/architecture/KNOWN_DEFECTS.md D2).
 DEFAULT_CHECKPOINT_INTERVAL = 1
 HIGH_LOAD_CHECKPOINT_INTERVAL = 20
 LOAD_COUNT_SHRINK_THRESHOLD = 10
 
-# Retention bands, counted back from the newest checkpointed turn. Rewind demand is
-# recency-biased: exact granularity near the play head, coarsening with age. Thinning an
-# old band does not lose the session; those turns return to checkpoint-plus-replay.
+# Retention from newest checkpoint: dense near head, coarser with age.
 DENSE_RETENTION_TURNS = 50
 MEDIUM_RETENTION_TURNS = 250
 MEDIUM_RETENTION_STRIDE = 10
@@ -607,7 +648,6 @@ def hydrate_event_sourced_session(
     Replay ese_ledger into ``context`` for event-sourced saves (checkpoint + short replay).
     Uses in-process LRU cache when the same (session, turn) was loaded recently.
     """
-    from engine.memory_cache import get_cached_state, set_cached_state
     from engine.memory_modes import is_event_sourced_session
     from engine.memory_store import ensure_memory_event_id
 
@@ -652,7 +692,6 @@ def apply_event_sourced_rewind(
     target_turn: int,
 ) -> Dict[str, Any]:
     """Purge forward memory rows and replay simulation state to ``target_turn``."""
-    from engine.memory_cache import invalidate_session
     from engine.memory_modes import is_event_sourced_context
     from engine.memory_store import ensure_memory_event_id
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from engine.narration_panels.formatters import format_segment_as_legacy_text
+from engine.narration_panels.splice import format_segment_as_legacy_text
 from engine.narration_panels.narration_stream import StreamEvent
 
 

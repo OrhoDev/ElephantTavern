@@ -16,7 +16,7 @@ import logging
 import re
 import time
 from contextvars import ContextVar
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from engine.keys import get_key, ollama_url
 from engine.llm_router.cooldowns import (
@@ -542,3 +542,29 @@ async def ask_stream(
             diagnostics["provider_cooldowns_s"] = cooldowns
 
     yield f"[All providers failed for task '{task}']"
+
+
+# --- Analyst / classifier ask wrappers (formerly analyst_routing) ---
+
+
+def make_analyst_ask_fns(routing_cfg: Any) -> Callable:
+    def analyst_fn(prompt, system="", **kw):
+        content, _, _, _ = ask_sync("analyst", prompt, system, routing_config=routing_cfg, **kw)
+        return content, 0, 0, ""
+
+    return analyst_fn
+
+
+def make_classifier_ask_fns(routing_cfg: Any) -> Callable:
+    def classifier_fn(prompt, system="", **kw):
+        content, _, _, _ = ask_sync("classifier", prompt, system, routing_config=routing_cfg, **kw)
+        return content, 0, 0, ""
+
+    return classifier_fn
+
+
+def apply_classification_to_diagnostics(diagnostics: dict, analyst_out: dict) -> None:
+    clf = analyst_out.get("classification")
+    if clf:
+        diagnostics["classifier"] = clf
+

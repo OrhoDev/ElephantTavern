@@ -77,7 +77,11 @@ snapshot so a later hard-rule block does not keep the cost. The player receives 
 refusal as a turn error; a refused NPC use is stripped from the intent plan
 (`_apply_npc_technique_rules` also drops `beat`) and reported in
 `diagnostics.npc_technique_rejections`, so the narrator never dramatizes a move the
-mechanics rejected and the NPC never pays for one.
+mechanics rejected and the NPC never pays for one. The player-facing system panel
+names the refused move (for example
+`⚠ Retsu tried "Crushing Fist", which isn't a known technique. Continue anyways?`);
+the narrator plan must not include that name — only the abort DO line plus a gate
+NOTE that demands an empty physical miss with no repertoire meta.
 
 Named techniques match when the player writes the catalog name (word boundaries, not
 substrings) or prefixes the turn with `/use TechniqueName`. Mundane kinetic acts

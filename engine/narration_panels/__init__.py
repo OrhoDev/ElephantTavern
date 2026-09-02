@@ -8,11 +8,6 @@ from engine.narration_panels.dispatch import (
     segment_to_panel,
     segments_to_panels,
 )
-from engine.narration_panels.formatters import (
-    format_narration_document_as_legacy_text,
-    format_segment_as_legacy_text,
-    format_segments_as_legacy_text,
-)
 from engine.narration_panels.legacy_prose import narration_to_panels as prose_narration_to_panels
 from engine.narration_panels.narration_stream import (
     DialogueFilledEvent,
@@ -23,7 +18,12 @@ from engine.narration_panels.narration_stream import (
 )
 from engine.narration_panels.repair import parse_narration_with_repair
 from engine.narration_panels.schemas import build_narration_schema, validate_patched_panels
-from engine.narration_panels.splice import splice_narration_and_dialogue
+from engine.narration_panels.splice import (
+    format_narration_document_as_legacy_text,
+    format_segment_as_legacy_text,
+    format_segments_as_legacy_text,
+    splice_narration_and_dialogue,
+)
 
 __all__ = [
     "DialogueFilledEvent",

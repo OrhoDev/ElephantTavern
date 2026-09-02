@@ -6,16 +6,78 @@ All callers should use embed_text() / probe_embedder() - never block the turn pi
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
+import requests
 
 from engine.keys import get_key, get_ollama_base_url, ollama_url
 
 logger = logging.getLogger(__name__)
+
+
+def _ollama_http_embed(text: str, model: str, url: str, timeout: float = 8.0) -> List[float]:
+    """Low-level Ollama embedding HTTP (used by Lane B / auto-fallback)."""
+    text = (text or "").strip()
+    if not text:
+        return []
+    payload = {"model": model, "prompt": text}
+    try:
+        r = requests.post(f"{url.rstrip('/')}/api/embeddings", json=payload, timeout=timeout)
+        if r.ok:
+            data = r.json()
+            emb = data.get("embedding")
+            if isinstance(emb, list):
+                return emb
+    except Exception:
+        pass
+    try:
+        r = requests.post(
+            f"{url.rstrip('/')}/api/embed",
+            json={"model": model, "input": text},
+            timeout=timeout,
+        )
+        if r.ok:
+            data = r.json()
+            arr = data.get("embeddings")
+            if isinstance(arr, list) and arr and isinstance(arr[0], list):
+                return arr[0]
+    except Exception:
+        pass
+    return []
+
+
+def cosine_similarity(a: List[float], b: List[float]) -> float:
+    if not a or not b or len(a) != len(b):
+        return 0.0
+    dot = 0.0
+    na = 0.0
+    nb = 0.0
+    for x, y in zip(a, b):
+        dot += x * y
+        na += x * x
+        nb += y * y
+    if na <= 0 or nb <= 0:
+        return 0.0
+    return dot / (na ** 0.5 * (nb ** 0.5))
+
+
+def probe_ollama_embed(url: str, timeout: float = 0.6) -> bool:
+    try:
+        r = requests.get(f"{url.rstrip('/')}/api/tags", timeout=timeout)
+        return bool(r.ok)
+    except Exception:
+        return False
+
+
+def embedding_json(vec: List[float]) -> Optional[str]:
+    if not vec:
+        return None
+    return json.dumps(vec)
 
 DEFAULT_OLLAMA_MODEL = "nomic-embed-text"
 DEFAULT_OPENAI_MODEL = "text-embedding-3-small"
@@ -52,8 +114,6 @@ def _cached_ollama_reachable(url: str) -> bool:
     if now < _ollama_probe_until:
         return _ollama_probe_ok
     try:
-        from engine.memory_embedding import probe_ollama_embed
-
         _ollama_probe_ok = bool(probe_ollama_embed(url, timeout=0.4))
     except Exception:
         _ollama_probe_ok = False
@@ -318,9 +378,7 @@ def _embed_with_settings(text: str, settings: EmbeddingSettings) -> Optional[Lis
 
 
 def _embed_ollama(text: str, settings: EmbeddingSettings) -> Optional[List[float]]:
-    from engine.memory_embedding import embed_text
-
-    vec = embed_text(text, settings.model, settings.ollama_url, timeout=settings.timeout)
+    vec = _ollama_http_embed(text, settings.model, settings.ollama_url, timeout=settings.timeout)
     return vec if vec else None
 
 

@@ -450,3 +450,147 @@ def _build_active_relations_block(context) -> str:
         lines.append(f"{r['subject']} -> {r['object']}: {r['predicate']} (strength={r['strength']}, valence={r['valence']})")
     
     return "\n".join(lines)
+
+
+# --- Session atmosphere / inventory / narration length ---
+
+
+def session_atmosphere_block(context) -> str:
+    """Player-set weather / temperature labels from session customization."""
+    sp = context.get("session_prefs") if isinstance(context.get("session_prefs"), dict) else {}
+    weather = str(sp.get("weather") or "").strip()
+    temp = str(sp.get("temp") or "").strip()
+    if not weather and not temp:
+        return ""
+    lines = []
+    if weather:
+        lines.append(f"Weather: {weather}")
+    if temp:
+        lines.append(f"Temperature: {temp}")
+    return "<session_atmosphere>\n" + "\n".join(lines) + "\n</session_atmosphere>\n"
+
+
+def narration_length_hint(context) -> str:
+    """Map session verbosity + response_length to a narrator directive."""
+    sp = context.get("session_prefs") if isinstance(context.get("session_prefs"), dict) else {}
+    pref = str(sp.get("narration_verbosity") or "").strip().lower()
+    rl = str(context.get("response_length") or "medium").strip().lower()
+    if pref not in {"brief", "normal", "vivid"}:
+        pref = {"short": "brief", "medium": "normal", "long": "vivid"}.get(rl, "normal")
+    return {
+        "brief": "Narration length: brief — at least 2–4 tight sentences; still resolve the beat fully.",
+        "normal": "Narration length: standard — one full paragraph (roughly 4–8 sentences); complete the beat before stopping.",
+        "vivid": "Narration length: vivid — a rich paragraph with sensory detail and emotional texture; end promptly once the beat lands.",
+    }.get(pref, "Narration length: standard — one full paragraph (roughly 4–8 sentences).")
+
+
+def global_inventory_prompt_block(context) -> str:
+    systems = context.get("systems") or {}
+    if systems.get("inventory", True) is False:
+        return ""
+    if not bool(context.get("use_inventory", True)):
+        return ""
+    rp_style = str(context.get("rp_style") or "balanced").strip().lower()
+    if rp_style in {"romance", "slice", "slice_of_life"}:
+        return ""
+    inv = context.get("global_inventory") or []
+    if not inv:
+        return ""
+    parts = []
+    for it in inv[:30]:
+        if isinstance(it, dict):
+            nm = str(it.get("name") or it.get("id") or "?")
+            qty = int(it.get("qty", 1) or 1)
+            parts.append(f"{nm} ×{qty}" if qty != 1 else nm)
+        else:
+            parts.append(str(it))
+    rendered = ", ".join(parts) if parts else "none"
+    return f"""<global_inventory>
+{rendered}
+</global_inventory>
+"""
+
+
+# --- World clock / chrono tracker ---
+
+_TIME_HINT_TOKENS = {
+    "time",
+    "clock",
+    "noon",
+    "midnight",
+    "sunrise",
+    "sunset",
+    "morning",
+    "evening",
+    "night",
+    "tomorrow",
+    "today",
+    "yesterday",
+    "later",
+    "schedule",
+    "appointment",
+    "train",
+    "bus",
+    "deadline",
+    "curfew",
+    "open",
+    "closed",
+}
+
+_DOW_NAMES = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+
+
+def format_clock(minutes: int) -> str:
+    m = int(minutes) % (24 * 60)
+    hh = m // 60
+    mm = m % 60
+    return f"{hh:02d}:{mm:02d}"
+
+
+def advance_chrono(context, turns: int = 1) -> dict:
+    """
+    Deterministic chrono tick. Called once per completed turn.
+    """
+    ch = context.setdefault("chrono", {})
+    if not ch.get("enabled", False):
+        return ch
+    per_turn = int(ch.get("minutes_per_turn", 5))
+    if per_turn <= 0:
+        return ch
+    add = max(0, int(turns)) * per_turn
+    cur = int(ch.get("minutes", 0)) + add
+    day = int(ch.get("day", 1))
+    while cur >= 24 * 60:
+        cur -= 24 * 60
+        day += 1
+    ch["minutes"] = cur
+    ch["day"] = day
+    return ch
+
+
+def should_surface_time(user_input: str, npc_decisions: str = "", narration: str = "") -> bool:
+    blob = f"{user_input} {npc_decisions} {narration}".lower()
+    return any(tok in blob for tok in _TIME_HINT_TOKENS)
+
+
+def chrono_prompt_block(context, user_input: str, npc_decisions: str) -> str:
+    """Authoritative in-world clock when chrono tracking is enabled."""
+    ch = context.get("chrono") or {}
+    if not ch.get("enabled", False):
+        return ""
+    day = max(1, int(ch.get("day", 1)))
+    minutes = max(0, min(24 * 60 - 1, int(ch.get("minutes", 0))))
+    start_weekday = int(ch.get("start_weekday", 0)) % 7
+    dow = _DOW_NAMES[(start_weekday + day - 1) % 7]
+    salient = should_surface_time(user_input, npc_decisions, "")
+    extra = (
+        "This turn is time-sensitive - reflect the clock in prose when it matters."
+        if salient
+        else "Use this clock for continuity; mention time only when it naturally matters."
+    )
+    return f"""<world_time>
+Day: {day} ({dow})
+Clock: {format_clock(minutes)}
+{extra}
+</world_time>
+"""

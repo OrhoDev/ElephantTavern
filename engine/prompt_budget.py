@@ -1,15 +1,4 @@
-"""
-Waterfall token budget for `build_prompt`.
-
-The prompt is allocated in tiers: fixed scaffolding (Tier 1) is non-negotiable,
-the dialogue bank gets a fixed reservation (Tier 2), and what's left is split
-between retrievers (Tier 3): techniques first (small slice), then the
-NCE / session-memory pool with a 70/30 default split. Empty memory donates its
-budget back to NCE.
-
-We work in characters as a v1 proxy for tokens (~4 chars/token). Switching to
-a real tokenizer is a one-line change inside `_estimate`.
-"""
+"""Waterfall token budget for `build_prompt` (tiered char budget; see architecture docs)."""
 
 from __future__ import annotations
 
