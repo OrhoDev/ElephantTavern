@@ -3,7 +3,7 @@ import { scoreMusicMood } from '../utils/playPreferences';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
 import { extractStreamingNarration } from '../utils/streamNarration';
 import { getStreamNarrationEnabled, consumeTurnNdjsonStream } from '../utils/playStreaming';
-import { buildPlayTurnStatusLines, playRailHintsFromDiagnostics } from '../components/play/PlayTurnStatus';
+import { buildPlayTurnProof, emptyTurnProof, playRailHintsFromDiagnostics } from '../components/play/PlayTurnStatus';
 import { normalizeTurn, withActiveDraftApplied } from '../utils/turnDrafts';
 import { isOocSlashCommand } from '../utils/ooc';
 import { useSavedSessionsApi } from './useSavedSessionsApi';
@@ -46,7 +46,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
     const [turnLog, setTurnLog] = useState([]);
     const [eventLog, setEventLog] = useState([]);
     const [lastDiagnostics, setLastDiagnostics] = useState(null);
-    const [playTurnStatusLines, setPlayTurnStatusLines] = useState([]);
+    const [playTurnProof, setPlayTurnProof] = useState(emptyTurnProof);
     const [playRailHints, setPlayRailHints] = useState({ diagnostics: false, cast: false });
     const playRailHintTimerRef = useRef(null);
 
@@ -116,6 +116,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                 }
                 if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
                 if (data.chrono) setChronoState(data.chrono);
+                if (typeof data.world_state === 'string') setWorldState(data.world_state);
 
                 const pending = Boolean(data.pending_analyst);
                 const merged = Boolean(data.analyst?.deferred_state_merged);
@@ -123,7 +124,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                     ? data.analyst.summary_lines.filter(Boolean)
                     : [];
 
-                if (!pending && (merged || summary.length)) {
+                if (!pending && (merged || summary.length || data.turn_diagnostics?.analyst_pipeline)) {
                     if (summary.length) {
                         onNotify?.(summary.join(', '), 'info', 6000);
                     }
@@ -132,14 +133,63 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                         setLastDiagnostics((prev) => {
                             const next = {
                                 ...(prev && typeof prev === 'object' ? prev : {}),
-                                analyst_pipeline: td.analyst_pipeline ?? prev?.analyst_pipeline,
-                                agenda_tick: td.agenda_tick ?? prev?.agenda_tick,
-                                turn_rail: td.turn_rail ?? prev?.turn_rail,
-                                deferred_state_merged: td.deferred_state_merged ?? prev?.deferred_state_merged,
+                                analyst_pipeline: td.analyst_pipeline != null
+                                    ? td.analyst_pipeline
+                                    : prev?.analyst_pipeline,
+                                agenda_tick: td.agenda_tick != null ? td.agenda_tick : prev?.agenda_tick,
+                                turn_rail: td.turn_rail != null ? td.turn_rail : prev?.turn_rail,
+                                deferred_state_merged: td.deferred_state_merged != null
+                                    ? td.deferred_state_merged
+                                    : prev?.deferred_state_merged,
                             };
-                            setPlayTurnStatusLines(buildPlayTurnStatusLines(next));
+                            setPlayTurnProof(buildPlayTurnProof(next));
                             bumpPlayRailHints(next);
                             return next;
+                        });
+                        const turnNo = Number(data.turn_count);
+                        setTurns((prev) => {
+                            if (!prev.length) return prev;
+                            let targetIdx = prev.length - 1;
+                            if (Number.isFinite(turnNo)) {
+                                const found = prev.findIndex((t) => Number(t?.turn) === turnNo);
+                                if (found >= 0) targetIdx = found;
+                            }
+                            const out = [...prev];
+                            const cur = out[targetIdx] || {};
+                            const nextDiag = {
+                                ...(cur.diagnostics && typeof cur.diagnostics === 'object' ? cur.diagnostics : {}),
+                                analyst_pipeline: td.analyst_pipeline ?? cur.diagnostics?.analyst_pipeline,
+                                agenda_tick: td.agenda_tick ?? cur.diagnostics?.agenda_tick,
+                                turn_rail: td.turn_rail ?? cur.diagnostics?.turn_rail,
+                                deferred_state_merged: td.deferred_state_merged ?? cur.diagnostics?.deferred_state_merged,
+                            };
+                            let nextTurn = { ...cur, diagnostics: nextDiag };
+                            if (Array.isArray(data.characters)) nextTurn.characters = data.characters;
+                            if (typeof data.scene === 'string' && data.scene.trim()) nextTurn.scene = data.scene;
+                            if (Array.isArray(cur.drafts) && cur.drafts.length) {
+                                const dIdx = Math.max(
+                                    0,
+                                    Math.min(cur.drafts.length - 1, Number(cur.active_draft_index ?? 0) || 0),
+                                );
+                                const drafts = cur.drafts.map((d, i) => (
+                                    i === dIdx
+                                        ? {
+                                            ...d,
+                                            diagnostics: nextDiag,
+                                            ...(Array.isArray(data.characters) ? { characters: data.characters } : {}),
+                                            ...(typeof data.scene === 'string' && data.scene.trim()
+                                                ? { scene: data.scene }
+                                                : {}),
+                                        }
+                                        : d
+                                ));
+                                nextTurn = withActiveDraftApplied(
+                                    { ...nextTurn, drafts, active_draft_index: dIdx },
+                                    dIdx,
+                                );
+                            }
+                            out[targetIdx] = nextTurn;
+                            return out;
                         });
                     }
                 }
@@ -320,7 +370,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             replaceOrAppendTurn(normalizedTurn);
             if (data.diagnostics) {
                 setLastDiagnostics(data.diagnostics);
-                setPlayTurnStatusLines(buildPlayTurnStatusLines(data.diagnostics));
+                setPlayTurnProof(buildPlayTurnProof(data.diagnostics));
                 bumpPlayRailHints(data.diagnostics);
                 pollSessionLiveAfterAnalyst(data.diagnostics);
             }
@@ -687,7 +737,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                 if (typeof d.scene === 'string' && d.scene.trim()) {
                     resolvedScene = d.scene.trim();
                 }
-                setPlayTurnStatusLines([]);
+                setPlayTurnProof(emptyTurnProof());
                 setPlayRailHints({ diagnostics: false, cast: false });
                 entered = true;
             } else {
@@ -738,7 +788,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         setScene('');
         setTurnLog([]);
         setEventLog([]);
-        setPlayTurnStatusLines([]);
+        setPlayTurnProof(emptyTurnProof());
         setPlayRailHints({ diagnostics: false, cast: false });
         setSessionId(null);
         setChatMode('');
@@ -874,6 +924,11 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                     const data = await res.json().catch(() => ({}));
                     if (data.error) throw new Error(data.error);
                     patchTurnByTurnNumber(data);
+                    if (data.diagnostics) {
+                        setPlayTurnProof(buildPlayTurnProof(data.diagnostics));
+                        bumpPlayRailHints(data.diagnostics);
+                        pollSessionLiveAfterAnalyst(data.diagnostics);
+                    }
                     return;
                 }
                 let completed = false;
@@ -903,6 +958,11 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                             return;
                         }
                         patchTurnByTurnNumber(evt);
+                        if (evt?.diagnostics) {
+                            setPlayTurnProof(buildPlayTurnProof(evt.diagnostics));
+                            bumpPlayRailHints(evt.diagnostics);
+                            pollSessionLiveAfterAnalyst(evt.diagnostics);
+                        }
                     },
                 });
                 if (streamError) throw streamError;
@@ -934,7 +994,14 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         } finally {
             setLoading(false);
         }
-    }, [loading, turns, patchTurnByTurnNumber, submitTurn]);
+    }, [
+        loading,
+        turns,
+        patchTurnByTurnNumber,
+        submitTurn,
+        bumpPlayRailHints,
+        pollSessionLiveAfterAnalyst,
+    ]);
 
     const patchLatestTurn = useCallback(async (patchBody) => {
         if (loading) return;
@@ -1000,9 +1067,14 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             const data = await res.json().catch(() => ({}));
             if (!res.ok || data.error) return;
             patchTurnByTurnNumber(data);
+            if (data.diagnostics) {
+                setPlayTurnProof(buildPlayTurnProof(data.diagnostics));
+                bumpPlayRailHints(data.diagnostics);
+                pollSessionLiveAfterAnalyst(data.diagnostics);
+            }
         } catch { /* draft select sync failed */ }
         finally { setDraftBusyTurnIdx(null); }
-    }, [turns.length, patchTurnByTurnNumber]);
+    }, [turns.length, patchTurnByTurnNumber, bumpPlayRailHints, pollSessionLiveAfterAnalyst]);
 
     const patchCharacter = useCallback(async (payload) => {
         try {
@@ -1076,7 +1148,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         turnLog,
         eventLog,
         lastDiagnostics,
-        playTurnStatusLines,
+        playTurnProof,
         playRailHints,
         chronoState,
         sessionPrefs,

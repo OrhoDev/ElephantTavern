@@ -26,6 +26,7 @@ from api.play_runtime import (
     _sync_turn_entry_active_fields,
     _sanitize_turn_log_for_persistence,
     launch_deferred_analyst,
+    replace_turn_analyst_ledger,
 )
 from api.state import (
     GAME_SESSION,
@@ -42,8 +43,14 @@ from api.state import (
 from engine.context import save_session
 from engine.context.runtime import get_active_character
 from engine.narration_panels import validate_patched_panels
+from engine.play_profile import defer_analyst_for_systems, enable_strict_analyst_runtime
 
 router = APIRouter(tags=["play"])
+
+
+def _play_defer_analyst(ctx: dict) -> bool:
+    enable_strict_analyst_runtime(ctx)
+    return defer_analyst_for_systems(ctx.get("systems") if isinstance(ctx, dict) else None)
 
 
 class TurnRequest(BaseModel):
@@ -243,7 +250,7 @@ async def _play_turn_locked(req: TurnRequest):
     from engine.pipeline import TurnPipeline
 
     if not req.stream:
-        pipeline = TurnPipeline(user_input, ctx, defer_analyst=True)
+        pipeline = TurnPipeline(user_input, ctx, defer_analyst=_play_defer_analyst(ctx))
         turn_data = await pipeline.run()
         payload = _persist_turn_from_data(
             user_input,
@@ -260,7 +267,7 @@ async def _play_turn_locked(req: TurnRequest):
         user_input,
         ctx,
         stream_events=queue,
-        defer_analyst=True,
+        defer_analyst=_play_defer_analyst(ctx),
     )
 
     async def _run_pipeline():
@@ -503,7 +510,12 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
     from engine.pipeline import TurnPipeline
 
     if not req.stream:
-        pipeline = TurnPipeline(user_input, base_ctx, sampling=sampling, defer_analyst=True)
+        pipeline = TurnPipeline(
+            user_input,
+            base_ctx,
+            sampling=sampling,
+            defer_analyst=_play_defer_analyst(base_ctx),
+        )
         turn_data = await pipeline.run()
         return _finalize_regenerate(
             turn_data,
@@ -519,7 +531,7 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
         base_ctx,
         sampling=sampling,
         stream_events=queue,
-        defer_analyst=True,
+        defer_analyst=_play_defer_analyst(base_ctx),
     )
 
     async def _run_pipeline():
@@ -701,6 +713,45 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
     live = GAME_SESSION.get("context")
     if isinstance(live, dict):
         live["_analyst_generation"] = gen
+
+    active_draft = drafts[idx] if isinstance(drafts[idx], dict) else {}
+    draft_diag = dict(active_draft.get("diagnostics") or {})
+    ap = draft_diag.get("analyst_pipeline") if isinstance(draft_diag.get("analyst_pipeline"), dict) else {}
+    pending = bool(
+        ap.get("deferred")
+        or ap.get("reason") == "queued_background"
+    ) and str(ap.get("status") or "") not in ("success", "skipped")
+    ese_ledger = ap.get("ese_ledger") if isinstance(ap.get("ese_ledger"), dict) else None
+    if isinstance(live, dict):
+        if ese_ledger is not None and not pending:
+            replace_turn_analyst_ledger(
+                live_ctx=live,
+                ese_ledger=ese_ledger,
+                turn_no=latest_turn_no,
+            )
+        elif pending:
+            try:
+                from engine.memory_store import ensure_memory_event_id
+                from engine.memory_replay import purge_session_memory_at_turn
+
+                sid = ensure_memory_event_id(live)
+                purge_session_memory_at_turn(int(sid), int(latest_turn_no))
+            except Exception as ex:
+                print(f"[draft/select] pending purge: {ex}")
+        try:
+            client_chars = sanitize_characters_for_client(
+                live.get("characters") or [],
+                _play_world_id(live),
+                user_character=str(live.get("user_character") or ""),
+                persona_id=str(live.get("persona_id") or ""),
+                memory_isolated=bool(live.get("memory_isolated")),
+                play_context=live,
+            )
+            if isinstance(drafts[idx], dict):
+                drafts[idx]["characters"] = client_chars
+            _sync_turn_entry_active_fields(latest_entry)
+        except Exception as ex:
+            print(f"[draft/select] character sanitize: {ex}")
 
     sid = _autosave_game_session_turn_log()
     payload = _public_turn_payload(latest_entry)

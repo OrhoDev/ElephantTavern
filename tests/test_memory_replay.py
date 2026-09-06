@@ -15,6 +15,7 @@ from engine.memory_replay import (
     hydrate_event_sourced_session,
     maybe_write_checkpoint,
     purge_session_memory_after_turn,
+    purge_session_memory_at_turn,
     replay_session_to_context,
     resolve_lineage_segments,
     seed_event_sourced_session,
@@ -133,6 +134,71 @@ def test_rewind_purge_forward_events(mem_db):
     conn.close()
     assert ev_count == 1
     assert cp_count == 0
+
+
+def test_purge_session_memory_at_turn_replaces_same_turn_only(mem_db):
+    ctx = _ctx("at-turn-sess", turn=5)
+    sid = normalize_memory_event_id("at-turn-sess", ctx)
+    ts = int(datetime.now().timestamp())
+    conn = sqlite3.connect(str(mem_db))
+    conn.row_factory = sqlite3.Row
+    # Prior turn stays.
+    conn.execute(
+        "INSERT INTO events (session_id, turn_number, type, content, created_at) VALUES (?, 4, 'action', 'prior', ?)",
+        (sid, ts),
+    )
+    conn.execute(
+        "INSERT INTO checkpoints (session_id, turn_number, schema_version, state_json, created_at) VALUES (?, 4, ?, ?, ?)",
+        (sid, CHECKPOINT_SCHEMA_VERSION, json.dumps({"turn_count": 4}), ts),
+    )
+    # Turn 5 draft A: mood + milestone + checkpoint.
+    conn.execute(
+        "INSERT INTO entities (name, type, world_id) VALUES ('Kim Pine', 'character', 'test')",
+    )
+    eid = conn.execute("SELECT id FROM entities WHERE name = 'Kim Pine'").fetchone()[0]
+    cur = conn.execute(
+        """
+        INSERT INTO attributes (entity_id, key, value, value_type, confidence, source, session_id, turn_number, created_at)
+        VALUES (?, 'status.mood', 'annoyed', 'str', 1.0, 'analyst', ?, 5, ?)
+        """,
+        (eid, sid, ts + 1),
+    )
+    mood_a = cur.lastrowid
+    conn.execute(
+        "INSERT INTO events (session_id, turn_number, type, content, created_at) VALUES (?, 5, 'milestone', 'A only', ?)",
+        (sid, ts + 1),
+    )
+    conn.execute(
+        "INSERT INTO checkpoints (session_id, turn_number, schema_version, state_json, created_at) VALUES (?, 5, ?, ?, ?)",
+        (sid, CHECKPOINT_SCHEMA_VERSION, json.dumps({"turn_count": 5}), ts + 1),
+    )
+    conn.commit()
+    conn.close()
+
+    purge_session_memory_at_turn(sid, 5)
+    conn = sqlite3.connect(str(mem_db))
+    conn.row_factory = sqlite3.Row
+    assert conn.execute(
+        "SELECT COUNT(*) FROM events WHERE session_id = ? AND turn_number = 5",
+        (sid,),
+    ).fetchone()[0] == 0
+    assert conn.execute(
+        "SELECT COUNT(*) FROM events WHERE session_id = ? AND turn_number = 4",
+        (sid,),
+    ).fetchone()[0] == 1
+    assert conn.execute(
+        "SELECT COUNT(*) FROM checkpoints WHERE session_id = ? AND turn_number = 5",
+        (sid,),
+    ).fetchone()[0] == 0
+    assert conn.execute(
+        "SELECT COUNT(*) FROM checkpoints WHERE session_id = ? AND turn_number = 4",
+        (sid,),
+    ).fetchone()[0] == 1
+    assert conn.execute(
+        "SELECT COUNT(*) FROM attributes WHERE id = ?",
+        (mood_a,),
+    ).fetchone()[0] == 0
+    conn.close()
 
 
 def test_maybe_write_checkpoint_interval(mem_db, monkeypatch):

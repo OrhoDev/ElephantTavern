@@ -345,6 +345,7 @@ def _default_session_prefs() -> Dict[str, Any]:
         "weather": "",
         "temp": "",
         "narration_verbosity": "normal",
+        "prose_format": "asterisk",
     }
 
 
@@ -455,6 +456,89 @@ def write_turn_checkpoint(context: Dict[str, Any]) -> bool:
 _persist_turn_from_data = persist_turn_from_data
 
 
+def _store_post_analyst_draft_context(
+    *,
+    turn_no: int,
+    draft_index: int,
+    live_ctx: Dict[str, Any],
+    latest_diag: Dict[str, Any],
+) -> None:
+    """Persist post-analyst RAM + diagnostics onto the active draft slot."""
+    turn_log = GAME_SESSION.get("turn_log") or []
+    if not turn_log:
+        return
+    latest = turn_log[-1]
+    if int(latest.get("turn") or 0) != int(turn_no):
+        return
+    drafts = latest.get("drafts")
+    if isinstance(drafts, list) and 0 <= draft_index < len(drafts) and isinstance(drafts[draft_index], dict):
+        drafts[draft_index]["diagnostics"] = copy.deepcopy(latest_diag)
+        try:
+            drafts[draft_index]["characters"] = sanitize_characters_for_client(
+                live_ctx.get("characters") or [],
+                _play_world_id(live_ctx),
+                user_character=str(live_ctx.get("user_character") or ""),
+                persona_id=str(live_ctx.get("persona_id") or ""),
+                memory_isolated=bool(live_ctx.get("memory_isolated")),
+                play_context=live_ctx,
+            )
+        except Exception:
+            drafts[draft_index]["characters"] = copy.deepcopy(live_ctx.get("characters") or [])
+        if isinstance(live_ctx.get("scene"), str):
+            drafts[draft_index]["scene"] = live_ctx.get("scene")
+        if "world_state" in live_ctx:
+            drafts[draft_index]["world_state"] = copy.deepcopy(live_ctx.get("world_state"))
+        if "global_inventory" in live_ctx:
+            drafts[draft_index]["global_inventory"] = copy.deepcopy(live_ctx.get("global_inventory"))
+        if "chrono" in live_ctx:
+            drafts[draft_index]["chrono"] = copy.deepcopy(live_ctx.get("chrono"))
+
+    runtime = latest.get("_runtime")
+    if not isinstance(runtime, dict):
+        runtime = GAME_SESSION.get("latest_turn_runtime")
+    if not isinstance(runtime, dict):
+        return
+    draft_contexts = runtime.setdefault("draft_contexts", [])
+    if not isinstance(draft_contexts, list):
+        draft_contexts = []
+        runtime["draft_contexts"] = draft_contexts
+    while len(draft_contexts) <= draft_index:
+        draft_contexts.append({})
+    draft_contexts[draft_index] = _context_for_runtime_snapshot(live_ctx)
+    latest["_runtime"] = _clone_runtime_dict(runtime)
+    GAME_SESSION["latest_turn_runtime"] = runtime
+    _sync_turn_entry_active_fields(latest)
+
+
+def replace_turn_analyst_ledger(
+    *,
+    live_ctx: Dict[str, Any],
+    ese_ledger: Dict[str, Any],
+    turn_no: int,
+) -> bool:
+    """Purge same-turn durable writes, then persist ``ese_ledger`` for turn ``turn_no``."""
+    from engine.ese_apply import persist_applied_ese_ops
+    from engine.memory_replay import purge_session_memory_at_turn
+    from engine.memory_store import ensure_memory_event_id
+
+    if not isinstance(live_ctx, dict):
+        return False
+    try:
+        persisted_sid = ensure_memory_event_id(live_ctx)
+        purge_session_memory_at_turn(int(persisted_sid), int(turn_no))
+        persist_applied_ese_ops(
+            ese_ledger if isinstance(ese_ledger, dict) else {},
+            live_ctx,
+            session_id=persisted_sid,
+            turn_number=int(turn_no),
+            push_character_vitals=True,
+        )
+        return True
+    except Exception as ex:
+        print(f"[analyst] replace_turn_analyst_ledger: {ex}")
+        return False
+
+
 def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: Dict[str, Any], turn_no: int) -> None:
     from api.state import current_analyst_generation
 
@@ -503,6 +587,7 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
             from engine.agenda_manager import tick_agendas
             from engine.llm_router import make_analyst_ask_fns, make_classifier_ask_fns
             from engine.ese_apply import apply_ghost_commands_after_analyst, persist_applied_ese_ops
+            from engine.memory_replay import purge_session_memory_at_turn, purge_session_memory_after_turn
             from engine.memory_store import (
                 ensure_memory_event_id,
             )
@@ -547,22 +632,30 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
             live_ctx = GAME_SESSION.get("context")
             state_merged = False
             persist_ok = False
+            persisted_sid = None
             if _identity_allows_commit(live_ctx):
-                mem_isolated = bool(live_ctx.get("memory_isolated"))
                 persist_ok = True
-                if not run_sandbox_only and not mem_isolated:
-                    try:
-                        ese_ledger = analyst_out.get("ese_ledger") or {}
-                        persist_applied_ese_ops(
-                            ese_ledger,
-                            context_snapshot,
-                            session_id=ensure_memory_event_id(live_ctx),
-                            turn_number=int(turn_no),
-                            push_character_vitals=True,
-                        )
-                    except Exception as ex:
-                        persist_ok = False
-                        print(f"[analyst] deferred persist_applied_ese_ops: {ex}")
+                try:
+                    ese_ledger = analyst_out.get("ese_ledger") or {}
+                    persisted_sid = ensure_memory_event_id(live_ctx)
+                    purge_session_memory_at_turn(int(persisted_sid), int(turn_no))
+                    persist_applied_ese_ops(
+                        ese_ledger,
+                        context_snapshot,
+                        session_id=persisted_sid,
+                        turn_number=int(turn_no),
+                        push_character_vitals=True,
+                    )
+                except Exception as ex:
+                    persist_ok = False
+                    print(f"[analyst] deferred persist_applied_ese_ops: {ex}")
+                if persist_ok and not _identity_allows_commit(GAME_SESSION.get("context")):
+                    persist_ok = False
+                    if persisted_sid is not None:
+                        try:
+                            purge_session_memory_after_turn(int(persisted_sid), int(turn_no) - 1)
+                        except Exception as ex:
+                            print(f"[analyst] deferred identity-fail ESE purge: {ex}")
                 if persist_ok and _identity_allows_commit(GAME_SESSION.get("context")):
                     live_ctx = GAME_SESSION.get("context")
                     checkpoint_ctx = live_ctx
@@ -580,11 +673,19 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                         )
                     if is_character_dm:
                         try:
-                            from engine.dm_sandbox import maybe_promote_sandbox_lore
+                            from engine.dm_sandbox import maybe_mint_sandbox_location, maybe_promote_sandbox_lore
 
                             sandbox_out = maybe_promote_sandbox_lore(
                                 live_ctx, list(analyst_out.get("extractions") or [])
                             )
+                            scene_label = str(live_ctx.get("scene") or "").strip()
+                            if scene_label:
+                                maybe_mint_sandbox_location(live_ctx, scene_label)
+                            for ext in analyst_out.get("extractions") or []:
+                                if not isinstance(ext, dict) or not ext.get("committed"):
+                                    continue
+                                if str(ext.get("attribute") or "") == "location.current":
+                                    maybe_mint_sandbox_location(live_ctx, str(ext.get("new_value") or ""))
                         except Exception as ex:
                             sandbox_out = {"error": str(ex)}
                     if tick_agendas and not run_sandbox_only:
@@ -592,11 +693,10 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                             agenda_out = tick_agendas(memory_sid, live_ctx, _routed_ask_fn)
                         except Exception:
                             agenda_out = []
-                    if not run_sandbox_only:
-                        try:
-                            autosave_game_session_turn_log()
-                        except Exception as ex:
-                            print(f"[analyst] deferred autosave: {ex}")
+                    try:
+                        autosave_game_session_turn_log()
+                    except Exception as ex:
+                        print(f"[analyst] deferred autosave: {ex}")
 
             turn_log = GAME_SESSION.get("turn_log") or []
             if turn_log:
@@ -620,10 +720,19 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
 
                         patch_turn_rail_analyst(latest_diag, analyst_identity)
                     latest["diagnostics"] = latest_diag
-                    drafts = latest.get("drafts")
-                    idx = int(latest.get("active_draft_index") or 0)
-                    if isinstance(drafts, list) and 0 <= idx < len(drafts) and isinstance(drafts[idx], dict):
-                        drafts[idx]["diagnostics"] = copy.deepcopy(latest_diag)
+                    live_now = GAME_SESSION.get("context")
+                    if isinstance(live_now, dict) and persist_ok:
+                        _store_post_analyst_draft_context(
+                            turn_no=int(turn_no),
+                            draft_index=launch_draft_index,
+                            live_ctx=live_now,
+                            latest_diag=latest_diag,
+                        )
+                    else:
+                        drafts = latest.get("drafts")
+                        idx = int(latest.get("active_draft_index") or 0)
+                        if isinstance(drafts, list) and 0 <= idx < len(drafts) and isinstance(drafts[idx], dict):
+                            drafts[idx]["diagnostics"] = copy.deepcopy(latest_diag)
         except Exception as ex:
             print(f"[analyst] deferred worker failed: {ex}")
         finally:

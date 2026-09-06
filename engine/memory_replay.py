@@ -345,6 +345,36 @@ def clear_session_scoped_rows(session_event_id: int) -> None:
         conn.execute("DELETE FROM relations WHERE session_id = ?", (session_event_id,))
 
 
+def _delete_event_side_tables(conn, doomed_ids: list[int]) -> None:
+    if not doomed_ids:
+        return
+    placeholders = ",".join("?" * len(doomed_ids))
+    conn.execute(f"DELETE FROM events_fts WHERE rowid IN ({placeholders})", doomed_ids)
+    try:
+        conn.execute(
+            f"DELETE FROM event_embeddings WHERE event_id IN ({placeholders})",
+            doomed_ids,
+        )
+    except Exception:
+        pass
+    try:
+        from engine.memory_store import _delete_event_vec_rows
+
+        _delete_event_vec_rows(conn, doomed_ids)
+    except Exception:
+        pass
+
+
+def _restore_superseded_attributes(conn, doomed_attr_ids: list[int]) -> None:
+    if not doomed_attr_ids:
+        return
+    placeholders = ",".join("?" * len(doomed_attr_ids))
+    conn.execute(
+        f"UPDATE attributes SET superseded_by = NULL WHERE superseded_by IN ({placeholders})",
+        doomed_attr_ids,
+    )
+
+
 def purge_session_memory_after_turn(session_event_id: int, target_turn: int) -> None:
     from engine.memory_store import memory_transaction
 
@@ -365,22 +395,16 @@ def purge_session_memory_after_turn(session_event_id: int, target_turn: int) -> 
             "DELETE FROM checkpoints WHERE session_id = ? AND turn_number > ?",
             (session_event_id, target_turn),
         )
-        if doomed_ids:
-            placeholders = ",".join("?" * len(doomed_ids))
-            conn.execute(f"DELETE FROM events_fts WHERE rowid IN ({placeholders})", doomed_ids)
-            try:
-                conn.execute(
-                    f"DELETE FROM event_embeddings WHERE event_id IN ({placeholders})",
-                    doomed_ids,
-                )
-            except Exception:
-                pass
-            try:
-                from engine.memory_store import _delete_event_vec_rows
-
-                _delete_event_vec_rows(conn, doomed_ids)
-            except Exception:
-                pass
+        _delete_event_side_tables(conn, doomed_ids)
+        attr_rows = conn.execute(
+            """
+            SELECT id FROM attributes
+            WHERE session_id = ? AND COALESCE(turn_number, 0) > ?
+            """,
+            (session_event_id, target_turn),
+        ).fetchall()
+        doomed_attr_ids = [int(r["id"]) for r in attr_rows]
+        _restore_superseded_attributes(conn, doomed_attr_ids)
         conn.execute(
             """
             DELETE FROM attributes
@@ -397,6 +421,77 @@ def purge_session_memory_after_turn(session_event_id: int, target_turn: int) -> 
             conn.execute(
                 "DELETE FROM relations WHERE session_id = ? AND created_at > ?",
                 (session_event_id, cutoff),
+            )
+
+
+def purge_session_memory_at_turn(session_event_id: int, turn_number: int) -> None:
+    """Drop durable writes for exactly ``turn_number`` (regen same-turn replace)."""
+    from engine.memory_store import memory_transaction
+
+    turn_number = int(turn_number)
+    with memory_transaction() as conn:
+        cur = conn.execute(
+            """
+            SELECT id FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) = ?
+            """,
+            (session_event_id, turn_number),
+        )
+        doomed_ids = [int(r["id"]) for r in cur.fetchall()]
+
+        row_bounds = conn.execute(
+            """
+            SELECT MIN(created_at) AS lo, MAX(created_at) AS hi
+            FROM events
+            WHERE session_id = ? AND COALESCE(turn_number, 0) = ?
+            """,
+            (session_event_id, turn_number),
+        ).fetchone()
+        lo = row_bounds["lo"] if row_bounds else None
+        hi = row_bounds["hi"] if row_bounds else None
+        prev_hi = conn.execute(
+            """
+            SELECT MAX(created_at) AS ts FROM events
+            WHERE session_id = ? AND COALESCE(turn_number, 0) < ?
+            """,
+            (session_event_id, turn_number),
+        ).fetchone()
+        prev_cutoff = prev_hi["ts"] if prev_hi and prev_hi["ts"] is not None else None
+
+        conn.execute(
+            "DELETE FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) = ?",
+            (session_event_id, turn_number),
+        )
+        conn.execute(
+            "DELETE FROM checkpoints WHERE session_id = ? AND turn_number = ?",
+            (session_event_id, turn_number),
+        )
+        _delete_event_side_tables(conn, doomed_ids)
+
+        attr_rows = conn.execute(
+            """
+            SELECT id FROM attributes
+            WHERE session_id = ? AND COALESCE(turn_number, 0) = ?
+            """,
+            (session_event_id, turn_number),
+        ).fetchall()
+        doomed_attr_ids = [int(r["id"]) for r in attr_rows]
+        _restore_superseded_attributes(conn, doomed_attr_ids)
+        conn.execute(
+            """
+            DELETE FROM attributes
+            WHERE session_id = ? AND COALESCE(turn_number, 0) = ?
+            """,
+            (session_event_id, turn_number),
+        )
+
+        if lo is not None and hi is not None:
+            rel_lo = (prev_cutoff + 1) if prev_cutoff is not None else lo
+            conn.execute(
+                """
+                DELETE FROM relations
+                WHERE session_id = ? AND created_at >= ? AND created_at <= ?
+                """,
+                (session_event_id, rel_lo, hi),
             )
 
 
@@ -489,7 +584,7 @@ def replay_events(
             replay_mode=True,
         )
         applied_total += len(ops)
-    if persist and not bool(context.get("memory_isolated")):
+    if persist:
         for char in context.get("characters") or []:
             if isinstance(char, dict):
                 try:
