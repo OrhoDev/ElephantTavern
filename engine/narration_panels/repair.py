@@ -57,7 +57,7 @@ def parse_narration_with_repair(
 ) -> Optional[Dict[str, Any]]:
     """Try spliced document, repaired JSON, then legacy beats[] conversion."""
     text = str(raw or "").strip()
-    if not text or text.startswith("[") or text.startswith("API Error"):
+    if not text or text.startswith("[") or not text.startswith("{"):
         return None
 
     for candidate in (text, repair_narration_json_text(text)):

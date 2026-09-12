@@ -223,12 +223,9 @@ def _last_narrator_narration_string(history: list) -> str:
 
 def _output_contract_narration() -> str:
     return """<output_contract>
-Respond with a single JSON object only: {"narration": "...", "dialogue": [...]}.
-narration is one flowing prose string covering description, action, and thought — not
-spoken lines. Embed [[Dn:SpeakerName]] markers where each dialogue line interrupts.
-dialogue is an array of {"id": "Dn", "speaker": <roster name>, "text": <spoken words>}.
-Use standard JSON — double-quoted keys and string values. No quotation marks inside
-dialogue text, no beats array, no action/thought types, no XML tags.
+Write natural, flowing prose. Mix dialogue, action, and thought organically to create a cinematic flow.
+Always use standard double quotes for spoken dialogue.
+Do not use JSON formatting or robotic prefixes. Just write the story.
 Props match <active_entities> Inventory and Appearance — <history> does not override them.
 </output_contract>"""
 

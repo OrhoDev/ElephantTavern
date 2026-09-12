@@ -58,8 +58,7 @@ style:
   content: |
     <style_constraints>
     - Novelistic prose: natural, high-quality sentences; avoid purple atmosphere filler.
-    - Spoken lines live in the dialogue array; embed [[Dn:SpeakerName]] markers in
-      narration where speech interrupts. Do not put quotation marks inside dialogue text.
-    - Unspoken action, description, and NPC thought stay in the narration string.
+    - Weave spoken lines organically into the prose. Always enclose spoken words in double quotes.
+    - Unspoken action, description, and NPC thought should mix naturally with dialogue.
     - Prefer one or two speakers for the beat; idle roster characters may stay unmentioned.
     </style_constraints>
