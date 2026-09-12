@@ -1,6 +1,5 @@
 import { useCallback } from 'react';
 import { API_BASE } from '../utils/apiBase';
-import { userInputFromTurnLog } from '../utils/turnEditing';
 import { normalizeTurn } from '../utils/turnDrafts';
 
 /**
@@ -104,17 +103,11 @@ export function useTimelineOps({
                     };
                 }
                 applyPlayPayload(data, data.session_id);
-                const rewindDraft = userInputFromTurnLog(data.turn_log || [], n);
-                setInput(rewindDraft);
-                if (rewindDraft) {
-                    requestAnimationFrame(() => {
-                        document.querySelector('.input-field')?.focus?.();
-                    });
-                }
+                setInput('');
                 setIsSetup?.(true);
                 setNavActiveView?.('CHAT');
                 await refetchSessions();
-                return { ok: true, rewindDraft };
+                return { ok: true };
             } catch {
                 return { ok: false, error: 'network' };
             } finally {
@@ -164,17 +157,11 @@ export function useTimelineOps({
                     };
                 }
                 applyPlayPayload(data, data.session_id);
-                const rewindDraft = userInputFromTurnLog(data.turn_log || [], target);
-                setInput(rewindDraft);
-                if (rewindDraft) {
-                    requestAnimationFrame(() => {
-                        document.querySelector('.input-field')?.focus?.();
-                    });
-                }
+                setInput('');
                 setIsSetup?.(true);
                 setNavActiveView?.('CHAT');
                 await refetchSessions();
-                return { ok: true, rewindDraft };
+                return { ok: true };
             } catch {
                 return { ok: false, error: 'network' };
             } finally {
