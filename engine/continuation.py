@@ -49,27 +49,39 @@ def capture_pending_narration(context: dict) -> str:
     return last_narration_from_history(context.get("history") or [])
 
 
-def format_continuation_user_action(anchor: str = "") -> str:
+def format_continuation_user_action(anchor: str = "", player_name: str = "") -> str:
     anchor = str(anchor or "").strip()
+    player = str(player_name or "the player character").strip()
+    autonomy = (
+        f"CRITICAL: You are FORBIDDEN from writing {player}'s spoken dialogue, "
+        f"internal thoughts, or voluntary physical actions. {player} is completely "
+        "absent from this beat. Focus ONLY on NPCs and the environment."
+    )
     if anchor:
         return (
             "<continuation>\n"
             "<anchor_narration>\n"
             f"{_escape_xml_text(anchor)}\n"
             "</anchor_narration>\n"
-            "The player does not act this beat. Continue the scene immediately from the anchor: "
-            "resolve open dialogue, reactions, and physical beats. Do not repeat the anchor verbatim.\n"
+            f"{autonomy}\n"
+            "Continue the scene from the anchor: advance NPC dialogue, reactions, "
+            "and the environment. Do not repeat the anchor verbatim.\n"
             "</continuation>"
         )
     return (
         "<continuation>\n"
-        "The player does not act this beat. Continue from the last narrator line in <history>.\n"
+        f"{autonomy}\n"
+        "Continue from the last narrator line in <history>. Advance NPC dialogue, "
+        "reactions, and the environment.\n"
         "</continuation>"
     )
 
 
-def continuation_directive_block() -> str:
+def continuation_directive_block(player_name: str = "") -> str:
+    player = str(player_name or "the player character").strip()
     return (
-        "0c. CONTINUATION: No player action this beat — advance NPCs and the scene from the anchor. "
-        "Pick up unfinished lines, reactions, and tension; do not stall or re-describe the same closing beat.\n"
+        f"0c. CONTINUATION: {player} is OFF-SCREEN this beat. You MUST NOT write "
+        f"{player}'s dialogue, thoughts, or voluntary actions. Focus entirely on "
+        "NPCs advancing the scene — pick up unfinished lines, reactions, and tension. "
+        "Do not stall or re-describe the same closing beat.\n"
     )

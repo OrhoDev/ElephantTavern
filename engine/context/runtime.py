@@ -1867,9 +1867,9 @@ user_character={user_cn}
 
     continuation_directive = ""
     if is_continuation_turn(context):
-        continuation_directive = continuation_directive_block()
+        continuation_directive = continuation_directive_block(player_name=user_cn)
     user_action_block = (
-        format_continuation_user_action(str(context.get("_continuation_anchor") or ""))
+        format_continuation_user_action(str(context.get("_continuation_anchor") or ""), player_name=user_cn)
         if is_continuation_turn(context)
         else format_user_action_for_prompt(user_cn, user_input)
     )
