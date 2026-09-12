@@ -73,6 +73,8 @@ def test_link_same_character_into_multiple_worlds(isolated_library_worlds):
     library_manager.link_character_to_world("mha", "maki")
 
     assert library_manager.worlds_linked_to_character("maki") == ["jjk", "mha"]
+    index = cs.build_worlds_linked_index()
+    assert cs.worlds_linked_to_character("maki", index=index) == ["jjk", "mha"]
     assert library_manager.character_link_mode("jjk", "maki") == "stub"
     assert library_manager.character_link_mode("mha", "maki") == "stub"
 

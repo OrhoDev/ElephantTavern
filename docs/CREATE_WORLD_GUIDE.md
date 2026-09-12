@@ -13,7 +13,7 @@ Step-by-step guide for building a playable ElephantTavern world: lore, character
 1. **Studio → Worlds → New** - slug + display name → Save (mechanics + lore on by default; empty technique/item allow-lists ready).
 2. **Lore** - paste setting into world sections (or Analyst on a prose dump) → Save lore.
 3. **Techniques / Items** - create in library tabs; saving a character with grants **auto-adds** missing ids to the world allow-list (or use lint **Add to world** one-click fixes).
-4. **Characters → Standalone → New** (or Import card) - appearance, speech, combat, grants → portrait → Save.
+4. **Characters → Standalone → New** (or Home / Studio **Import** for a SillyTavern PNG/JSON card) - appearance, speech, combat, grants → portrait → Save.
 5. **World → Link library character…** for each cast member.
 6. **Lint** in the World editor (integrity + one-click fixes) → Save → **Home** and click the world card to open Deploy.
 
@@ -493,9 +493,9 @@ Optional opening presets players can pick from when deploying a world.
 ]
 ```
 
-**Studio:** World editor → **Starting Scenarios** panel. Add scenarios (title + opening guidance).
+**Studio:** World editor → **Starting Scenarios** panel. Add scenarios (title + opening). The opening text is the session starting message when that preset is picked.
 
-**Deploy usage:** Step 2 of deployment wizard shows scenario picker if the world has scenarios defined. Chosen text becomes `starting_scenario` for turn 0.
+**Deploy usage:** Step 2 of deployment wizard shows scenario picker if the world has scenarios defined. Chosen text becomes the visible `world_intro` and `starting_scenario` for turn 0. No pick keeps `world.json` `intro_message`.
 
 ### `examples.json` (narrator style samples)
 

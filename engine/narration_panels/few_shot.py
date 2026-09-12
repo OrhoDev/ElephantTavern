@@ -92,27 +92,90 @@ def _generic_spliced_few_shot() -> Dict[str, str]:
     }
 
 
+def _roster_name_keys(roster: Optional[List[dict]]) -> set[str]:
+    keys: set[str] = set()
+    for row in roster or []:
+        if not isinstance(row, dict):
+            continue
+        for field in ("name", "char_key", "character_id", "id", "display_name"):
+            val = str(row.get(field) or "").strip().lower()
+            if val:
+                keys.add(val)
+    return keys
+
+
+def _dialogue_speakers_fit_roster(
+    doc: Dict[str, Any],
+    roster: Optional[List[dict]],
+) -> bool:
+    """
+    Reject world vignettes whose named speakers are not in the live cast.
+
+    Custom apartment scenes must not inherit Sex Bob-Omb practice-room examples
+    that introduce off-roster characters (or missing-bandmate bits).
+    """
+    names = _roster_name_keys(roster)
+    if not names:
+        return True
+    skip = {"narrator", "challenger", "veteran", "player", "user", "dm"}
+    for entry in doc.get("dialogue") or []:
+        if not isinstance(entry, dict):
+            continue
+        speaker = str(entry.get("speaker") or "").strip().lower()
+        if not speaker or speaker in skip:
+            continue
+        if speaker in names:
+            continue
+        if any(speaker in n or n in speaker for n in names):
+            continue
+        return False
+    return True
+
+
 def narration_few_shot_from_world(
     example: Optional[Dict[str, str]],
     *,
     tier: str = "",
     roster: Optional[List[dict]] = None,
     allow_generic_fallback: bool = False,
+    prefer_generic: bool = False,
 ) -> Optional[Dict[str, str]]:
     """
     Build few-shot from world's examples.json entry in spliced format.
+
+    prefer_generic: use the scene-neutral format example (repetition reprime).
+    World vignettes teach content, not just shape — unsafe for custom scenarios.
     Returns None when no example is available and generic fallback is disallowed.
+
+    On success, the returned dict includes `_source` (`world`|`generic`) for
+    diagnostics; callers must strip it before sending to the LLM.
     """
+    _ = tier  # retained for call-site compatibility
+
+    def _generic() -> Optional[Dict[str, str]]:
+        if not allow_generic_fallback:
+            return None
+        shot = _generic_spliced_few_shot()
+        shot["_source"] = "generic"
+        return shot
+
+    if prefer_generic:
+        return _generic()
+
     if not example or not isinstance(example, dict):
-        return _generic_spliced_few_shot() if allow_generic_fallback else None
+        return _generic()
 
     inp = str(example.get("input") or "").strip()
     out_prose = str(example.get("output") or "").strip()
     if not inp or not out_prose:
-        return _generic_spliced_few_shot() if allow_generic_fallback else None
+        return _generic()
 
     doc = prose_example_to_narration_document(out_prose, roster=roster)
+    if not _dialogue_speakers_fit_roster(doc, roster):
+        return _generic()
+
     return {
         "input": inp,
         "output": json.dumps(doc, ensure_ascii=False),
+        "_source": "world",
     }

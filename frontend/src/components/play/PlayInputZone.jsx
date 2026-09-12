@@ -9,9 +9,10 @@ const MAX_ROWS = 16;
 export default function PlayInputZone({
     input,
     loading,
-    playTurnStatusLines,
+    playTurnProof,
     slash,
     onSubmit,
+    analystStrict = false,
 }) {
     const textareaRef = useRef(null);
     const {
@@ -49,8 +50,11 @@ export default function PlayInputZone({
     }, [input, syncTextareaHeight]);
 
     return (
-        <div className="input-zone">
-            <PlayTurnStatus lines={playTurnStatusLines} />
+        <div className="input-zone" data-et-tour="play-input">
+            <PlayTurnStatus proof={playTurnProof} />
+            {loading && analystStrict ? (
+                <p className="play-turn-status" role="status">Saving what happened…</p>
+            ) : null}
             {showSlashCommandMenu && (
                 <div ref={commandMenuRef} className="et-slash-menu">
                     <ul className="et-combobox__list et-combobox__list--up" role="listbox" aria-label="Slash commands">

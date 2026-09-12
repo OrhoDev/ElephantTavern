@@ -11,7 +11,8 @@ export function BootstrapProvider({ children }) {
     const initialHealthDoneRef = useRef(false);
 
     const loadHealth = useCallback(async () => {
-        if (!initialHealthDoneRef.current) {
+        const isInitial = !initialHealthDoneRef.current;
+        if (isInitial) {
             setBootstrapDone(false);
         }
         const pingWithRetry = async (tries = 3) => {
@@ -30,13 +31,24 @@ export function BootstrapProvider({ children }) {
         };
         try {
             if (!(await pingWithRetry())) throw new Error('ping failed');
-            const r = await fetch(`${API_BASE}/api/health`, { signal: AbortSignal.timeout(12000) });
-            if (!r.ok) throw new Error('bad status');
-            setHealth(await r.json());
             setServerUnreachable(false);
+            // Unlock the shell as soon as the API is alive. Key/Ollama readiness
+            // can finish in the background without holding a blank boot screen.
+            if (isInitial) {
+                initialHealthDoneRef.current = true;
+                setBootstrapDone(true);
+            }
+            try {
+                const r = await fetch(`${API_BASE}/api/health`, { signal: AbortSignal.timeout(12000) });
+                if (r.ok) {
+                    setHealth(await r.json());
+                }
+            } catch {
+                /* ping already proved the process is up */
+            }
         } catch {
             setServerUnreachable(true);
-            if (!initialHealthDoneRef.current) {
+            if (isInitial) {
                 setHealth(null);
             }
         } finally {

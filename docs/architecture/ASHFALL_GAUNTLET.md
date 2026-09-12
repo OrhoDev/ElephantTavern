@@ -1,0 +1,45 @@
+# Ashfall release gauntlet
+
+Technical release probe for memory retrieval, NCE lore packing, and Character DM
+sandbox isolation. This is maintainer documentation, not a product pitch.
+
+## What it proves
+
+Against a live API (default `http://127.0.0.1:8000`) with a working narrator
+provider, the script:
+
+1. Plants a unique watchword in a world session, buries it under distractor turns,
+   then paraphrase-recalls it and checks retrieval diagnostics.
+2. Probes NCE lore activation on a forced lore beat.
+3. Opens a Character DM session with a different secret and asserts that secret
+   does not appear in world retrieval (sandbox firewall).
+
+Outputs are dated JSON + Markdown under `logs/ashfall_release_gauntlet_*.{json,md}`.
+Those reports are the source of truth for a run. Treat check names such as
+`memory:watchword_in_retrieval` as lab labels, not UI copy.
+
+## How to run
+
+```bash
+# API must already be up with keys / models configured
+python scripts/ashfall_release_gauntlet.py
+python scripts/ashfall_release_gauntlet.py --base http://127.0.0.1:8000
+```
+
+Optional SVG summary for attach-to-PR / lab notes (not README bait):
+
+```bash
+python scripts/render_gauntlet_scorecard.py
+# default: newest logs/ashfall_release_gauntlet_*.json → docs/media/gauntlet-scorecard.svg
+python scripts/render_gauntlet_scorecard.py --input docs/media/gauntlet-sample.json
+```
+
+`docs/media/gauntlet-sample.json` is a checked-in fixture for the renderer unit test.
+Live CI does not run this gauntlet automatically.
+
+## Relation to product proof
+
+Player-visible proof of state and memory lives in the play UI (Changed / Remembered
+strip and Logs wing). This gauntlet is the release lab that backs those claims for
+engineers. See [AGENT_ARCHITECTURE.md](AGENT_ARCHITECTURE.md) for the projection vs
+SQLite truth rule.

@@ -140,10 +140,25 @@ def test_narrator_prompt_sizes_and_no_dead_defeated_tag():
     ctx = _ashfallish_ctx(combat=False)
     prompt = build_prompt(ctx, "I ask Mira about the toll argument.")
     assert "<defeated_npcs>" not in prompt
+    assert "SCENE ROSTER (not a speaking checklist)" in prompt
+    assert "ALLOWED TO ACT/SPEAK:" not in prompt
+    assert "LAW_7" in prompt
+    assert "1d. DECISION:" in prompt
     assert len(prompt) < 22000, f"narrator user too large: {len(prompt)}"
     dbg = ctx.get("_last_prompt_budget_debug") or {}
     assert "estimated_tokens" in dbg
     assert "system_chars" in dbg
+
+
+def test_narrator_combat_with_intent_keeps_allowed_act_line():
+    ctx = _ashfallish_ctx(combat=True)
+    prompt = build_prompt(
+        ctx,
+        "I hold the runner.",
+        npc_decisions="- Mira Ashford: DO flanks | BEAT cover | AT runner",
+    )
+    assert "ALLOWED TO ACT/SPEAK:" in prompt
+    assert "SCENE ROSTER (not a speaking checklist)" not in prompt
 
 
 def test_analyst_extractor_prompt_is_compact():

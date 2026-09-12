@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
-import GhostButton from '../ui/GhostButton';
-import { Icons } from '../ui/Icons';
+import ModalCloseButton from '../ui/ModalCloseButton';
 import CharacterDetailContent from './CharacterDetailContent';
 
 export default function CharacterDetailModal({
@@ -43,15 +42,11 @@ export default function CharacterDetailModal({
                     <h2 id="wing-char-modal-title" className="et-modal__title">
                         {character.name}
                     </h2>
-                    <GhostButton
-                        type="button"
-                        className="et-draft-btn et-draft-btn--icon wing-char-modal__close"
+                    <ModalCloseButton
                         onClick={onClose}
-                        title="Close"
-                        aria-label="Close character details"
-                    >
-                        <Icons.X className="et-draft-icon" aria-hidden />
-                    </GhostButton>
+                        className="wing-char-modal__close"
+                        label="Close character details"
+                    />
                 </header>
                 <div className="et-modal__body wing-char-modal__body">
                     <CharacterDetailContent

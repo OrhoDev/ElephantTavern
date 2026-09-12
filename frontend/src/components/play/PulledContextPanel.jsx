@@ -121,9 +121,9 @@ export default function PulledContextPanel({
         return (
             <section className="analyst-section pulled-context">
                 <header className="analyst-header">
-                    <span className="analyst-title">Injected context</span>
+                    <span className="analyst-title">What was brought back</span>
                 </header>
-                <div className="analyst-muted">Nothing extra was injected this turn.</div>
+                <div className="analyst-muted">Nothing extra was pulled into this turn.</div>
             </section>
         );
     }
@@ -131,12 +131,66 @@ export default function PulledContextPanel({
     return (
         <section className="analyst-section pulled-context">
             <header className="analyst-header">
-                <span className="analyst-title">Injected context</span>
+                <span className="analyst-title">What was brought back</span>
             </header>
+
+            {hasMemory ? (
+                <div className="pulled-context-group">
+                    <h4 className="pulled-context-group__label">Earlier in this chat</h4>
+                    {memory.broadened ? (
+                        <p className="diag-meta wing-muted">Search was widened to find a match.</p>
+                    ) : null}
+                    <div className="diag-snippet-list">
+                        {memoryHits.map((hit, idx) => (
+                            <ExpandableSnippet
+                                key={`${hit.id || idx}-${hit.turn_number || 0}`}
+                                title={hit.turn_number != null ? `Turn ${hit.turn_number}` : (hit.type || 'Memory')}
+                                text={hit.snippet || ''}
+                            />
+                        ))}
+                        {!memoryHits.length && memoryBlock ? (
+                            <ExpandableSnippet title="What came back" text={memoryBlock} previewLen={120} />
+                        ) : null}
+                    </div>
+                </div>
+            ) : null}
+
+            {hasRecall ? (
+                <div className="pulled-context-group">
+                    <h4 className="pulled-context-group__label">Milestones</h4>
+                    <div className="diag-snippet-list">
+                        {recallHits.map((hit, idx) => (
+                            <ExpandableSnippet
+                                key={`recall-${hit.turn_number}-${idx}`}
+                                title={hit.turn_number ? `Turn ${hit.turn_number}` : `Recall ${idx + 1}`}
+                                text={hit.snippet || ''}
+                            />
+                        ))}
+                    </div>
+                </div>
+            ) : null}
+
+            {hasNce ? (
+                <div className="pulled-context-group">
+                    <h4 className="pulled-context-group__label">Lore</h4>
+                    <div className="diag-snippet-list">
+                        {nceSelected.map((hit) => (
+                            <ExpandableSnippet
+                                key={`${hit.entry_id}-${hit.chunk_id}`}
+                                title={humanTitle(hit.title)}
+                                text={hit.snippet || hit.title || ''}
+                            />
+                        ))}
+                        {immediateLore && !nceSelected.length ? (
+                            <ExpandableSnippet text={immediateLore} previewLen={120} />
+                        ) : null}
+                    </div>
+                </div>
+            ) : null}
 
             {hasScene ? (
                 <div className="pulled-context-group">
-                    <h4 className="pulled-context-group__label">Scene</h4>
+                    <h4 className="pulled-context-group__label">People in the scene</h4>
                     <ul className="diag-char-list">
                         {activeCards.map((card) => {
                             const roster = resolveRosterChar(card.title, characters);
@@ -169,7 +223,7 @@ export default function PulledContextPanel({
 
             {hasTech ? (
                 <div className="pulled-context-group">
-                    <h4 className="pulled-context-group__label">Techniques</h4>
+                    <h4 className="pulled-context-group__label">Moves</h4>
                     <div className="diag-snippet-list">
                         {techHits.map((hit, idx) => (
                             <ExpandableSnippet
@@ -182,63 +236,9 @@ export default function PulledContextPanel({
                 </div>
             ) : null}
 
-            {hasMemory ? (
-                <div className="pulled-context-group">
-                    <h4 className="pulled-context-group__label">Memory</h4>
-                    {memory.broadened ? (
-                        <p className="diag-meta wing-muted">Broadened query</p>
-                    ) : null}
-                    <div className="diag-snippet-list">
-                        {memoryHits.map((hit, idx) => (
-                            <ExpandableSnippet
-                                key={`${hit.id || idx}-${hit.turn_number || 0}`}
-                                title={hit.turn_number != null ? `Turn ${hit.turn_number}` : (hit.type || 'Memory')}
-                                text={hit.snippet || ''}
-                            />
-                        ))}
-                        {!memoryHits.length && memoryBlock ? (
-                            <ExpandableSnippet title="Memory block" text={memoryBlock} previewLen={120} />
-                        ) : null}
-                    </div>
-                </div>
-            ) : null}
-
-            {hasRecall ? (
-                <div className="pulled-context-group">
-                    <h4 className="pulled-context-group__label">Recall</h4>
-                    <div className="diag-snippet-list">
-                        {recallHits.map((hit, idx) => (
-                            <ExpandableSnippet
-                                key={`recall-${hit.turn_number}-${idx}`}
-                                title={hit.turn_number ? `Turn ${hit.turn_number}` : `Recall ${idx + 1}`}
-                                text={hit.snippet || ''}
-                            />
-                        ))}
-                    </div>
-                </div>
-            ) : null}
-
-            {hasNce ? (
-                <div className="pulled-context-group">
-                    <h4 className="pulled-context-group__label">Lore</h4>
-                    <div className="diag-snippet-list">
-                        {nceSelected.map((hit) => (
-                            <ExpandableSnippet
-                                key={`${hit.entry_id}-${hit.chunk_id}`}
-                                title={humanTitle(hit.title)}
-                                text={hit.snippet || hit.title || ''}
-                            />
-                        ))}
-                        {immediateLore && !nceSelected.length ? (
-                            <ExpandableSnippet text={immediateLore} previewLen={120} />
-                        ) : null}
-                    </div>
-                </div>
-            ) : null}
-
             {hasRef ? (
                 <div className="pulled-context-group">
-                    <h4 className="pulled-context-group__label">Referenced</h4>
+                    <h4 className="pulled-context-group__label">Mentioned</h4>
                     <div className="diag-snippet-list">
                         {refHits.map((hit, idx) => {
                             const line = String(hit.line || '').replace(/^\[[^\]]+\]\s*/, '').trim();
@@ -264,7 +264,7 @@ export default function PulledContextPanel({
             {hasWorld ? (
                 <div className="pulled-context-group">
                     <h4 className="pulled-context-group__label">World</h4>
-                    <ExpandableSnippet title="World context" text={worldContext} previewLen={120} />
+                    <ExpandableSnippet title="World notes" text={worldContext} previewLen={120} />
                 </div>
             ) : null}
         </section>

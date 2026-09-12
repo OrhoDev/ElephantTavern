@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 USER_TOKEN_RE = re.compile(
     r'([\u0022\u201c\u00ab][^\u0022\u201d\u00bb]+[\u0022\u201d\u00bb]'
     r"|(?<!\S)(?:'(?:[^']|'[a-zA-Z])*'|\u2018(?:[^\u2018\u2019]|'[a-zA-Z])*\u2019)"
+    r"|\*[\u0022\u201c][^\u0022\u201d*]+[\u0022\u201d]\*"
     r"|\*\*[^*]+\*\*"
     r"|\*[^*]+\*)",
     re.IGNORECASE,
@@ -18,6 +19,9 @@ USER_TOKEN_RE = re.compile(
 
 DIALOGUE_TOKEN_RE = re.compile(r'^[\u0022\u201c\u00ab][^\u0022\u201d\u00bb]+[\u0022\u201d\u00bb]$')
 THOUGHT_TOKEN_RE = re.compile(r"^(?:'(?:[^']|'[a-zA-Z])*'|\u2018(?:[^\u2018\u2019]|'[a-zA-Z])*\u2019)$")
+ASTERISK_THOUGHT_TOKEN_RE = re.compile(
+    r"^\*[\u0022\u201c][^\u0022\u201d*]+[\u0022\u201d]\*$"
+)
 ACTION_TOKEN_RE = re.compile(r"^\*[^*]+\*$")
 ACTION_EMPHASIS_TOKEN_RE = re.compile(r"^\*\*[^*]+\*\*$")
 
@@ -62,10 +66,21 @@ def _narration_from_gap(raw_slice: str, has_prior: bool) -> Optional[Dict[str, s
     return {"type": "narration", "text": text}
 
 
+def _strip_asterisk_thought(text: str) -> str:
+    t = str(text or "").strip()
+    if t.startswith("*") and t.endswith("*") and len(t) >= 4:
+        t = t[1:-1].strip()
+    if len(t) >= 2 and t[0] in '"“' and t[-1] in '"”':
+        return t[1:-1].strip()
+    return strip_user_thought_quotes(t)
+
+
 def _sole_segment_type(src: str) -> str:
     t = str(src or "").strip()
     if DIALOGUE_TOKEN_RE.match(t):
         return "dialogue"
+    if ASTERISK_THOUGHT_TOKEN_RE.match(t):
+        return "thought"
     if THOUGHT_TOKEN_RE.match(t):
         return "thought"
     if ACTION_EMPHASIS_TOKEN_RE.match(t):
@@ -79,6 +94,8 @@ def _segment_from_token(tok: str) -> Optional[Dict[str, str]]:
     t = str(tok or "").strip()
     if ACTION_EMPHASIS_TOKEN_RE.match(t):
         return {"type": "action_emphasis", "text": t[2:-2].strip()}
+    if ASTERISK_THOUGHT_TOKEN_RE.match(t):
+        return {"type": "thought", "text": _strip_asterisk_thought(t)}
     if ACTION_TOKEN_RE.match(t):
         return {"type": "action", "text": t[1:-1].strip()}
     if DIALOGUE_TOKEN_RE.match(t):
@@ -115,6 +132,8 @@ def parse_user_input_segments(input_text: str) -> List[Dict[str, str]]:
     if kind == "dialogue":
         return [{"type": "dialogue", "text": src[1:-1].strip()}]
     if kind == "thought":
+        if ASTERISK_THOUGHT_TOKEN_RE.match(src):
+            return [{"type": "thought", "text": _strip_asterisk_thought(src)}]
         return [{"type": "thought", "text": strip_user_thought_quotes(src)}]
     if kind == "action_emphasis":
         return [{"type": "action_emphasis", "text": src[2:-2].strip()}]

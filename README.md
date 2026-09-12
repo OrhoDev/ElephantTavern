@@ -1,74 +1,72 @@
 # ElephantTavern
 
-ElephantTavern is a self-hosted AI roleplay **simulation** engine. It is **not** a chat frontend. Core design:
+AI roleplay that remembers what happened.
 
-> **Narration quality from the LLM. Simulation truth from the database.**
+Long chats on Character.ai tend to lose the plot, the names, who is in the room and sometimes even where you are. Local frontends like SillyTavern give you your keys and your cards, which is a huge step, but long campaigns can still slide for the same reason. Most setups stuff as much history as they can into one prompt and hope the model holds it. Eventually context slips, details invent themselves, and the campaign gets wobbly.
 
-Where conventional chat frontends dump everything into one context window and hope the model remembers, ElephantTavern extracts facts, stores them in local SQLite, and enforces HP, inventory, techniques, and rules before the next prompt is built.
+ElephantTavern is a local AI roleplay engine built for that gap. If you are coming from Character.ai or SillyTavern, the day-to-day loop still feels familiar. You bring your own models, you can import the cards you already have, and the engine takes on more of the bookkeeping so a long story has somewhere solid to live.
 
-## Quick start (recommended)
+## How it works
 
-**Prerequisites:** Python 3.10+, Node.js 18+, and at least one of: a Groq/OpenAI/Anthropic/Gemini key, or a local [Ollama](https://ollama.com) instance.
+The main model's job is to write the scene. After it finishes, a lighter follow-up pass (the analyst) reads what happened and saves the hard facts to a local SQLite database: HP changes, item pickups, location moves, someone getting mad at you, and so on.
 
-**Prefer an installer?** Windows and macOS self-contained builds are documented in [docs/INSTALLER.md](docs/INSTALLER.md). Local Windows: `dist/installer/ElephantTavern-Setup-x64.exe`. macOS DMGs are produced by GitHub Actions (`Release desktop`). Dev workflow below remains the primary path for contributors.
+On the next turn the engine reads that database and puts the current state into the prompt. If you dropped a sword three hours ago, it is already gone from the record before the model starts writing again. You still get creative narration. Underneath it is closer to a tabletop sheet that keeps score.
+
+You can open a **character DM** for a one-on-one with a single card, or open a **world** for a shared campaign with places, cast, lore, and optional moves. SillyTavern PNG/JSON cards import if you already have a library. Keys and saves stay on your machine.
+
+## Features
+
+- **Permanent play state.** Inventory, health, locations, and relationships persist across long chats. Actions have consequences that stick.
+- **Worlds and character DMs.** Run a campaign pack with locations, cast, and abilities, or keep it casual with a one-on-one card chat.
+- **Dynamic pacing.** Light social turns stay lean. When fights and rules matter, the engine applies costs, cooldowns, and checks.
+- **Bring your own models.** OpenAI, Anthropic, Gemini, Groq, OpenRouter, or private offline play with Ollama.
+- **SillyTavern compatible.** Import the PNG/JSON character cards you already use.
+- **Continuation.** Keep the scene moving without typing filler.
+- **Edit in-app.** Worlds and characters are ordinary files you can change in the app or on disk.
+
+A sample world ships with the app, so once a key is in you can try a demo chat from Home right away.
+
+## Get started
+
+
+
+### Installer (Windows / macOS)
+
+Download the latest release from the [Releases page](https://github.com/OrhoDev/OrhoRPEngine/releases) (`ElephantTavern-Setup-x64.exe` or the matching macOS `.dmg`). Install the app, open Settings / Models, paste in an API key or point it at Ollama, and you are ready. More detail is in [docs/INSTALLER.md](docs/INSTALLER.md).
+
+### Run from source
+
+Requires Python 3.10+ and Node 18+.
 
 ```bash
-# 1. Clone
 git clone https://github.com/OrhoDev/OrhoRPEngine.git
 cd OrhoRPEngine
 
-# 2. Python deps (use a venv)
 python -m venv .venv
 # Windows: .venv\Scripts\activate
 # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-
-# 3. Node deps (root + frontend)
 npm run setup
 
-# 4. Keys
 copy .env.example .env   # Windows
 # cp .env.example .env   # macOS/Linux
-# Edit .env — at minimum set GROQ_API_KEY (or another provider)
+# add at least one API key to .env
 
-# 5. Run API + UI together
 npm start
 ```
 
-Open **http://localhost:5173**. API listens on **http://127.0.0.1:8000**. On a phone: Settings → **Phone**, same Wi-Fi, scan the QR to **pair**. Keys stay on the PC. Pairing tokens live in a local `pairings.json` (gitignored) on the host — they are not part of the repository. A phone is fine for chatting and sending turns; the full play experience is on the computer running the server. Do not turn Windows Firewall off.
+UI at [http://localhost:5173](http://localhost:5173), API at [http://127.0.0.1:8000](http://127.0.0.1:8000). Free-tier providers can use the preset under Settings / Models. A phone on the same Wi-Fi can pair from Settings / Phone. Keys stay on the PC. Leave Windows Firewall on.
 
-**Fastest first play:** Home → **Crossing Gate** (seeded demo chat), or import a SillyTavern PNG/JSON card for a one-on-one Character DM chat.
+## Why I built this
 
-**Settings tip:** Settings → Models → **Apply free-tier stack** if you are on Groq / free OpenAI-compat providers.
+I started ElephantTavern in May as a small personal project consisting of Python, one JSON file, and a rough HTML UI, mostly so my own long roleplays would stop losing the plot. Keeping creativity in the model and lasting state in a database worked well enough that the project grew a real UI and an open-source release. If you are coming from Character.ai or SillyTavern and that memory wall is why you are here, you are exactly who this is for.
 
-## Features
+## Docs
 
-* **Authoritative database** — HP, energy, inventory, relationships in a deterministic SQLite graph
-* **Multi-stage turn pipeline** — referee → NPC intent → narration → analyst extraction
-* **Continuation** — advance the scene without typing filler (“I wait…”)
-* **Technique enforcement** — moves validated against world catalogs and cooldowns
-* **Character DM sandbox** — 1-on-1 lore chats isolated from shared world state
-* **RAG & memory lanes** — NCE lore, episodic memory, technique retrieval
-* **Flexible routing** — OpenAI, Anthropic, Groq, Gemini, OpenAI-compatible hosts, Ollama
+Engineering: [Architecture](docs/architecture/AGENT_ARCHITECTURE.md), [Database](docs/architecture/DATABASE_AND_STATE.md), [AI path](docs/architecture/AI_INTERACTIONS.md).
 
-## Documentation
-
-**Players and authors**
-
-* [User Guide](docs/USER_GUIDE.md) — play, deploy, slash commands, continuation, timeline
-* [Installer (Windows / macOS)](docs/INSTALLER.md) — self-contained desktop builds
-* [Authoring Guide](docs/AUTHORING_GUIDE.md) — quality rules for worlds, characters, techniques (wiki→content AIs too)
-* [Create World Guide](docs/CREATE_WORLD_GUIDE.md) — first world walkthrough
-* [World Bundle Reference](docs/WORLD_BUNDLE_REFERENCE.md) — on-disk shapes
-
-**Developers**
-
-* [Architecture](docs/architecture/AGENT_ARCHITECTURE.md) — engine entry point
-* [Database and state](docs/architecture/DATABASE_AND_STATE.md)
-* [AI interactions](docs/architecture/AI_INTERACTIONS.md)
+Playing and writing: [User Guide](docs/USER_GUIDE.md), [Authoring](docs/AUTHORING_GUIDE.md), [Create a world](docs/CREATE_WORLD_GUIDE.md), [World bundles](docs/WORLD_BUNDLE_REFERENCE.md).
 
 ## License
 
-[MIT](LICENSE)
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+[MIT](LICENSE). See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).

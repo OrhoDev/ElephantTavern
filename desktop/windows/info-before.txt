@@ -1,0 +1,5 @@
+Install finishes quickly. When it is done, ElephantTavern opens in your browser.
+
+Before you chat, open Settings and add an API key, or point at Ollama if you run models on this computer.
+
+If you want to play from a phone on this Wi-Fi, allow the one-time firewall prompt for Private networks. Leave Windows Firewall on.

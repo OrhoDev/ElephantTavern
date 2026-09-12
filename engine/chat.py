@@ -443,9 +443,10 @@ def _session_prefs(context) -> dict:
         "weather": "",
         "temp": "",
         "narration_verbosity": "normal",
+        "prose_format": "asterisk",
     })
     if not isinstance(sp, dict):
-        sp = {"chapter_turns": 20, "chapter_names": {}, "weather": "", "temp": "", "narration_verbosity": "normal"}
+        sp = {"chapter_turns": 20, "chapter_names": {}, "weather": "", "temp": "", "narration_verbosity": "normal", "prose_format": "asterisk"}
         context["session_prefs"] = sp
     return sp
 
@@ -904,6 +905,26 @@ def handle_command(cmd_input, context, turn_events=None):
                     "type": "system",
                     "text": f"World time set to {_format_clock_from_minutes(mins)}.",
                 })
+    elif command == "/pass":
+        match = re.match(r'^(?:(\d+)h)?\s*(?:(\d+)m)?$', rest.strip())
+        if not match or not rest.strip():
+            if turn_events is not None:
+                turn_events.append({"type": "system", "text": "Usage: /pass 8h, /pass 30m, /pass 1h30m"})
+        else:
+            h_str, m_str = match.groups()
+            h = int(h_str) if h_str else 0
+            m = int(m_str) if m_str else 0
+            total_mins = h * 60 + m
+            if total_mins > 0:
+                from engine.memory_store import advance_world_clock
+                advance_world_clock(context.get("session_id"), total_mins, context)
+                if turn_events is not None:
+                    time_str = []
+                    if h > 0:
+                        time_str.append(f"{h} hour{'s' if h > 1 else ''}")
+                    if m > 0:
+                        time_str.append(f"{m} minute{'s' if m > 1 else ''}")
+                    turn_events.append({"type": "system", "text": f"*Time advances by {' and '.join(time_str)}.*"})
     elif command == "/day":
         try:
             day_n = max(1, int(rest.strip()))
@@ -923,6 +944,13 @@ def handle_command(cmd_input, context, turn_events=None):
                 turn_events.append({"type": "system", "text": "Usage: /location Market square"})
         else:
             context["scene"] = label
+            if str(context.get("chat_mode") or "").lower() == "character_dm":
+                try:
+                    from engine.dm_sandbox import maybe_mint_sandbox_location
+
+                    maybe_mint_sandbox_location(context, label)
+                except Exception:
+                    pass
             # Keep per-character location.current in step with the scene, or the
             # analyst's next read still sees everyone at the old place.
             try:

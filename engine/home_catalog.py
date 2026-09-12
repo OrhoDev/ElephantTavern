@@ -182,7 +182,11 @@ def _library_key_already_listed(char_key: str, listed_keys: set[str]) -> bool:
     return False
 
 
-def _append_library_only_personas(personas_out: List[Dict[str, Any]]) -> None:
+def _append_library_only_personas(
+    personas_out: List[Dict[str, Any]],
+    *,
+    link_index: Optional[Dict[str, List[str]]] = None,
+) -> None:
     """
     Surface global library characters on Home in the Library shelf.
 
@@ -205,7 +209,7 @@ def _append_library_only_personas(personas_out: List[Dict[str, Any]]) -> None:
         name = (cdata.get("name") or ck or "?").strip()
         port_url = resolve_play_portrait_url(cdata.get("portrait"), "standalone", ck) or ""
         char_type = str(cdata.get("type") or "character").strip().lower()
-        linked_worlds = cs.worlds_linked_to_character(ck)
+        linked_worlds = cs.worlds_linked_to_character(ck, index=link_index)
         personas_out.append(
             {
                 "world_id": "standalone",
@@ -222,8 +226,13 @@ def _append_library_only_personas(personas_out: List[Dict[str, Any]]) -> None:
 
 
 def build_home_catalog() -> Dict[str, Any]:
+    from engine.player_instance import is_persona_instance_entry
+    from engine.studio.world_authoring import load_locations, load_scenarios
+
     worlds_out: List[Dict[str, Any]] = []
     personas_out: List[Dict[str, Any]] = []
+    # One pass over world character files; reused for every persona row below.
+    link_index = cs.build_worlds_linked_index()
 
     for wid in list_world_ids():
         wdir = WORLDS_DIR / wid
@@ -232,9 +241,6 @@ def build_home_catalog() -> Dict[str, Any]:
 
         techs = _load_json(wdir / "techniques.json")
         tech_n = len(techs) if isinstance(techs, dict) else 0
-
-        from engine import character_storage as cs
-        from engine.player_instance import is_persona_instance_entry
 
         char_ids = [
             cid
@@ -253,8 +259,6 @@ def build_home_catalog() -> Dict[str, Any]:
         if isinstance(wjson, dict):
             intro_message = str(wjson.get("intro_message") or "").strip()
         default_scene = str(cfg.get("default_scene") or wjson.get("default_scene") or "").strip()
-
-        from engine.studio.world_authoring import load_locations, load_scenarios
 
         location_rows = [
             {
@@ -310,12 +314,12 @@ def build_home_catalog() -> Dict[str, Any]:
                     "type": char_type,
                     "type_badge": _infer_persona_badge(merged_for_badge, str(char_key)),
                     "portrait": port_url,
-                    "linked_worlds": cs.worlds_linked_to_character(str(char_key)),
+                    "linked_worlds": cs.worlds_linked_to_character(str(char_key), index=link_index),
                     "starting_scenarios": normalize_starting_scenarios(merged_for_badge),
                 }
             )
 
-    _append_library_only_personas(personas_out)
+    _append_library_only_personas(personas_out, link_index=link_index)
 
     library_personas_out: List[Dict[str, Any]] = []
     try:
@@ -337,7 +341,7 @@ def build_home_catalog() -> Dict[str, Any]:
                     "type": "persona",
                     "type_badge": "Persona",
                     "portrait": port_url,
-                    "linked_worlds": cs.worlds_linked_to_character(cid),
+                    "linked_worlds": cs.worlds_linked_to_character(cid, index=link_index),
                     "default_persona": row.get("default_persona") is True,
                     "is_default": row.get("is_default") is True or row.get("default_persona") is True,
                 }

@@ -26,16 +26,20 @@ import {
 import GlobalNavbar from './components/nav/GlobalNavbar';
 import ProductTour from './onboarding/ProductTour';
 import {
+    CHAT_GUIDE_STEPS,
     MODELS_GUIDE_STEPS,
     STUDIO_GUIDE_STEPS,
     TOUR_STEPS,
+    clearChatTourDone,
     clearTourDone,
+    isChatTourDone,
     isTourDone,
 } from './onboarding/tourSteps';
 import { ChatGateView, SettingsView } from './views/NavViews';
 import Studio from './studio/Studio';
 import StudioGuidePanel from './studio/guide/StudioGuidePanel';
 import PrimaryButton from './components/ui/PrimaryButton';
+import EtInlineSpinner from './components/ui/EtInlineSpinner';
 import { Icons } from './components/ui/Icons';
 import { findCharacterByName } from './components/CharacterHoverTip';
 import PairClaimGate from './components/PairClaimGate';
@@ -49,6 +53,7 @@ import { isPlayNarrow } from './utils/playNarrow';
 import { useVisualViewportInsets } from './hooks/useVisualViewportInsets';
 import { buildQuickDeployOverrides, persistQuickDeployPrefs } from './utils/playLaunch';
 import { PROFILE_ADAPTIVE, savePlayProfile } from './utils/playProfile';
+import { setBootSplashVisible } from './utils/bootSplash';
 
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
 const LS_ET_WORLD_SELECTED = 'ET_WORLD_SELECTED';
@@ -108,7 +113,7 @@ function AppContent() {
         turnLog,
         eventLog,
         lastDiagnostics,
-        playTurnStatusLines,
+        playTurnProof,
         playRailHints,
         chronoState, setChronoState,
         sessionPrefs, setSessionPrefs,
@@ -132,6 +137,7 @@ function AppContent() {
         selectDraftAtTurn,
         patchCharacter,
         fetchSessionsOnMount,
+        refetchSessions,
         renameSession: _hookRenameSession,
         deleteSession,
         exportSession,
@@ -162,7 +168,7 @@ function AppContent() {
     }, [userChar, characters, userCharLabel, setUserCharLabel]);
 
     const [navActiveView, setNavActiveView] = useState('HOME');
-    /** @type {[{ steps: object[], persist: boolean } | null, function]} */
+    /** @type {[{ steps: object[], persist: boolean | 'product' | 'chat' } | null, function]} */
     const [tourPack, setTourPack] = useState(null);
     const [studioGuideOpen, setStudioGuideOpen] = useState(false);
     const [isForgeMenuOpen, setIsForgeMenuOpen] = useState(false);
@@ -172,6 +178,8 @@ function AppContent() {
 
     const [cachedCatalog, setCachedCatalog] = useState({ worlds: [], personas: [], library_personas: [], resume: null });
     const [catalogHydrated, setCatalogHydrated] = useState(false);
+    /** Boot splash gate — true after the first catalog attempt finishes (ok or fail). */
+    const [catalogBootSettled, setCatalogBootSettled] = useState(false);
 
     const onCatalogLoaded = useCallback((newCat) => {
         setCachedCatalog(newCat);
@@ -179,9 +187,15 @@ function AppContent() {
     }, []);
 
     useEffect(() => {
-        if (!catalogHydrated || isTourDone() || tourPack) return;
-        setTourPack({ steps: TOUR_STEPS, persist: true });
-    }, [catalogHydrated, tourPack]);
+        if (!catalogHydrated || !sessionsLoaded || isTourDone() || tourPack) return;
+        setTourPack({ steps: TOUR_STEPS, persist: 'product' });
+    }, [catalogHydrated, sessionsLoaded, tourPack]);
+
+    useEffect(() => {
+        if (!catalogHydrated || !sessionsLoaded || !isTourDone() || isChatTourDone() || tourPack) return;
+        if (navActiveView !== 'CHAT' || !isSetup || !sessionId) return;
+        setTourPack({ steps: CHAT_GUIDE_STEPS, persist: 'chat' });
+    }, [catalogHydrated, sessionsLoaded, tourPack, navActiveView, isSetup, sessionId]);
 
     const [studioCharacters, setStudioCharacters] = useState([]);
     const [studioWorlds, setStudioWorlds] = useState([]);
@@ -228,7 +242,7 @@ function AppContent() {
     useEffect(() => {
         if (!bootstrapDone || serverUnreachable || !health?.has_any_backend) return;
         const w = worldName.trim().toLowerCase();
-        if (!w || w.startsWith('dm_')) return;
+        if (!w || w.startsWith('dm_') || w === 'unknown') return;
         let cancelled = false;
         (async () => {
             try {
@@ -726,7 +740,41 @@ function AppContent() {
         )
         : '';
 
-    useEffect(() => { fetchSessionsOnMount(); }, [fetchSessionsOnMount]);
+    useEffect(() => {
+        if (!bootstrapDone || serverUnreachable) return;
+        fetchSessionsOnMount();
+    }, [bootstrapDone, serverUnreachable, fetchSessionsOnMount]);
+
+    useEffect(() => {
+        if (!bootstrapDone || serverUnreachable || catalogBootSettled) return;
+        let cancelled = false;
+        (async () => {
+            // Spooling returns null until catalogBootSettled. On failure leave
+            // catalogHydrated false so HomeScreen can mount and retry fetchCatalog.
+            try {
+                const r = await fetch(`${API_BASE}/api/home/catalog`, {
+                    signal: AbortSignal.timeout(15000),
+                });
+                if (cancelled) return;
+                if (!r.ok) return;
+                const d = await r.json();
+                if (cancelled) return;
+                onCatalogLoaded({
+                    worlds: Array.isArray(d.worlds) ? d.worlds : [],
+                    personas: Array.isArray(d.personas) ? d.personas : [],
+                    library_personas: Array.isArray(d.library_personas) ? d.library_personas : [],
+                    resume: d.resume || null,
+                });
+            } catch {
+                /* HomeScreen fetchCatalog retries after splash clears */
+            } finally {
+                if (!cancelled) setCatalogBootSettled(true);
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [bootstrapDone, serverUnreachable, catalogBootSettled, onCatalogLoaded]);
 
     const loadSession = useCallback(async (sid) => {
         const id = String(sid || '').trim();
@@ -915,7 +963,7 @@ function AppContent() {
 
     const startProductTour = () => {
         clearTourDone();
-        setTourPack({ steps: TOUR_STEPS, persist: true });
+        setTourPack({ steps: TOUR_STEPS, persist: 'product' });
         void navigateView('HOME');
     };
 
@@ -935,13 +983,34 @@ function AppContent() {
         void navigateView('SETTINGS');
     };
 
+    const startChatGuide = () => {
+        clearChatTourDone();
+        setTourPack({ steps: CHAT_GUIDE_STEPS, persist: 'chat' });
+        void navigateView('CHAT');
+    };
+
     const endTour = () => {
         setTourPack(null);
     };
 
-    /** Tour-aware navigation: switch screen, then optionally focus a Studio entry. */
+    /** Tour-aware navigation: switch screen, then optionally focus a Studio entry or Chat drawer. */
     const navigateTour = useCallback(async (view, step) => {
         await navigateView(view);
+        if (view === 'CHAT' && step?.playFocus != null) {
+            const focus = step.playFocus;
+            if (focus === 'left') {
+                setRightWingOpen(false);
+                setLeftWingTab('social');
+                setLeftWingOpen(true);
+            } else if (focus === 'right') {
+                setLeftWingOpen(false);
+                setRightWingTab('vitals');
+                setRightWingOpen(true);
+            } else {
+                setLeftWingOpen(false);
+                setRightWingOpen(false);
+            }
+        }
         if (view !== 'STUDIO' || !step?.studioFocus) return;
         const focus = step.studioFocus;
         if (focus === 'character') {
@@ -963,10 +1032,10 @@ function AppContent() {
             else setStudioOpenTarget({ type: 'section', section: 'worlds' });
             return;
         }
-        if (['characters', 'worlds', 'techniques', 'items', 'tracks'].includes(focus)) {
+        if (['characters', 'worlds', 'techniques', 'items', 'tracks', 'status'].includes(focus)) {
             setStudioOpenTarget({ type: 'section', section: focus });
         }
-    }, [navigateView, studioCharacters, studioWorlds]);
+    }, [navigateView, studioCharacters, studioWorlds, setLeftWingOpen, setLeftWingTab, setRightWingOpen, setRightWingTab]);
 
     // Phone Settings shows device prefs only, so the Models guide has no targets.
     const simplifiedSettings = narrowLayout || !isHostBrowser();
@@ -979,8 +1048,10 @@ function AppContent() {
                   ? { onHelp: null, helpLabel: 'Help' }
                   : { onHelp: startModelsGuide, helpLabel: 'Models guide' }
               : navActiveView === 'HOME'
-                ? { onHelp: startProductTour, helpLabel: 'App tour' }
-                : { onHelp: null, helpLabel: 'Help' };
+                ? { onHelp: startProductTour, helpLabel: 'Getting started' }
+                : navActiveView === 'CHAT'
+                  ? { onHelp: startChatGuide, helpLabel: 'Around Chat' }
+                  : { onHelp: null, helpLabel: 'Help' };
 
     const forgePick = (creationType) => {
         setIsForgeMenuOpen(false);
@@ -1035,14 +1106,22 @@ function AppContent() {
     const shellAmbient =
         navActiveView === 'STUDIO' ? 'studio' : navActiveView === 'SETTINGS' ? 'settings' : 'home';
 
+    const homeStillLoading =
+        !isSetup
+        && navActiveView === 'HOME'
+        && (!sessionsLoaded || !catalogBootSettled);
+    const spoolingHome = !isSetup && !serverUnreachable && (!bootstrapDone || homeStillLoading);
+
+    useEffect(() => {
+        // One static splash for the whole boot. Hide it for real UI (home, errors, play).
+        setBootSplashVisible(spoolingHome);
+    }, [spoolingHome]);
+
+    useEffect(() => {
+        if (serverUnreachable) setBootSplashVisible(false);
+    }, [serverUnreachable]);
+
     if (!isSetup) {
-        if (!bootstrapDone && !serverUnreachable) {
-                                return (
-                <div className="app-shell app-shell--setup" data-ambient="home">
-                    <div className="et-bootstrap-loading">Connecting…</div>
-                        </div>
-            );
-        }
         if (serverUnreachable) {
             return (
                 <div className="app-shell app-shell--setup et-server-down" data-ambient="home">
@@ -1061,13 +1140,19 @@ function AppContent() {
                             Retry
                         </PrimaryButton>
                     </div>
-                                        </div>
+                </div>
             );
         }
+
+        if (spoolingHome) {
+            return null;
+        }
+
         const homeScreen = (
             <HomeScreen
                 apiBase={API_BASE}
                 savedSessions={savedSessions}
+                sessionsLoaded={sessionsLoaded}
                 loadSession={loadSession}
                 launchFromHome={(overrides) => performInit(null, overrides)}
                 setWorldName={setWorldName}
@@ -1093,6 +1178,7 @@ function AppContent() {
                 onStudioImportCharacter={(worldId) =>
                     openStudioFromHome({ type: 'import_character', worldId })
                 }
+                refetchSessions={refetchSessions}
                 initialCatalog={cachedCatalog}
                 initialHydrated={catalogHydrated}
                 onCatalogLoaded={onCatalogLoaded}
@@ -1104,7 +1190,8 @@ function AppContent() {
         const setupBody =
             navActiveView === 'CHAT' ? (
                 loading || hasResumableChat ? (
-                    <div className="et-bootstrap-loading" aria-busy="true">
+                    <div className="et-bootstrap-loading" role="status" aria-live="polite" aria-busy="true">
+                        <EtInlineSpinner />
                         Opening chat…
                     </div>
                 ) : (
@@ -1326,7 +1413,7 @@ function AppContent() {
                                     <div ref={scrollRef} className="scroll-host">
                                         {turns.length === 0 && !loading && (
                                             <div className="play-empty-wrap">
-                                                <p className="empty empty--play">Say something to begin.</p>
+                                                <p className="empty empty--play">Say something whenever you are ready.</p>
                                             </div>
                                         )}
                                         {turns.length === 0 && loading && (
@@ -1372,9 +1459,10 @@ function AppContent() {
                 <PlayInputZone
                     input={input}
                     loading={loading}
-                    playTurnStatusLines={playTurnStatusLines}
+                    playTurnProof={playTurnProof}
                     slash={slash}
                     onSubmit={submitTurn}
+                    analystStrict={Boolean(sessionSystems?.analyst_strict)}
                 />
             </div>
                             }

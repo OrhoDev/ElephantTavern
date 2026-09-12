@@ -10,6 +10,22 @@ from engine.narration_panels.schemas import MARKER_RE
 
 logger = logging.getLogger(__name__)
 
+# Catches the literal "Dn" marker the model sometimes emits when it treats "Dn"
+# as a fixed token instead of "D<number>".  Also catches "DN" (caps variant).
+_LITERAL_DN_RE = re.compile(r"\[\[D[nN]:([^\]]*)\]\]")
+
+
+def normalize_markers(narration: str) -> str:
+    """Renumber any literal ``[[Dn:Speaker]]`` markers to ``[[D1:Speaker]]``, etc."""
+    counter = 0
+
+    def _replace(m: re.Match) -> str:
+        nonlocal counter
+        counter += 1
+        return f"[[D{counter}:{m.group(1)}]]"
+
+    return _LITERAL_DN_RE.sub(_replace, narration)
+
 SEGMENT_TYPES = frozenset({"narration", "dialogue"})
 
 
@@ -60,8 +76,13 @@ def splice_narration_and_dialogue(narration: str, dialogue: List[dict]) -> List[
     Split narration on [[Dn:Speaker]] markers and interleave dialogue rows.
     Orphan dialogue lines (no marker) are appended at the end in array order.
     """
-    narration_text = str(narration or "")
+    narration_text = normalize_markers(str(narration or ""))
     dialogue_rows = list(dialogue or [])
+    # Also renumber any literal "Dn" ids in the dialogue array to match.
+    if _LITERAL_DN_RE.search(str(narration or "")):
+        for i, row in enumerate(dialogue_rows):
+            if isinstance(row, dict) and str(row.get("id") or "").strip() in ("Dn", "DN"):
+                dialogue_rows[i] = dict(row, id=f"D{i + 1}")
     dialogue_by_id: Dict[str, dict] = {}
     for row in dialogue_rows:
         if not isinstance(row, dict):

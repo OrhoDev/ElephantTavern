@@ -1,5 +1,7 @@
 /** Lightweight turn feedback above the input — not the Diagnostics wing. */
 
+import { buildPlayTurnProof, proofHasContent } from './turnProofCopy';
+
 export function playRailHintsFromDiagnostics(diagnostics) {
     if (!diagnostics || typeof diagnostics !== 'object') {
         return { diagnostics: false, cast: false };
@@ -16,66 +18,38 @@ export function playRailHintsFromDiagnostics(diagnostics) {
     return { diagnostics: hasDiag, cast };
 }
 
+/** @deprecated Prefer buildPlayTurnProof. Kept for older call sites. */
 export function buildPlayTurnStatusLines(diagnostics) {
-    const lines = [];
-    const mem = diagnostics?.memory_retrieval;
-    const hitCount = Number(mem?.bm25_hits ?? 0);
-    if (hitCount > 0) {
-        lines.push(`Recalled ${hitCount} ${hitCount === 1 ? 'memory' : 'memories'}`);
-    }
-
-    const nce = diagnostics?.nce;
-    const forced = Array.isArray(nce?.intent_forced) ? nce.intent_forced : [];
-    if (forced.length) {
-        const label = forced.slice(0, 2).join(', ');
-        lines.push(`NCE: ${label}${forced.length > 2 ? '…' : ''} lore loaded`);
-    } else {
-        const prefetch = diagnostics?.nce_intent_prefetch;
-        const matched = Array.isArray(prefetch?.matched) ? prefetch.matched : [];
-        if (matched.length) {
-            const names = matched
-                .map((m) => String(m.title || m.entry_id || '?').trim())
-                .filter(Boolean)
-                .slice(0, 2);
-            if (names.length) lines.push(`NCE: ${names.join(', ')}`);
-        }
-    }
-
-    const rejections = diagnostics?.npc_technique_rejections;
-    if (Array.isArray(rejections) && rejections.length) {
-        const n = rejections.length;
-        lines.push(`${n} technique${n === 1 ? '' : 's'} refused`);
-    }
-
-    const routes = Array.isArray(diagnostics?.llm_routes) ? diagnostics.llm_routes : [];
-    const fallbacks = routes.filter((r) => r && r.fallback_used && r.provider);
-    if (fallbacks.length) {
-        const bits = fallbacks.map((r) => {
-            const stage = String(r.stage || 'llm');
-            const who = r.model ? `${r.provider}/${r.model}` : String(r.provider);
-            return `${stage} → ${who}`;
-        });
-        lines.push(`Fell back: ${bits.join('; ')}`);
-    } else {
-        const narrator = routes.find((r) => r && r.stage === 'narrator' && r.provider);
-        if (narrator) {
-            lines.push(narrator.model ? `${narrator.provider}/${narrator.model}` : String(narrator.provider));
-        }
-    }
-
-    return lines;
+    const proof = buildPlayTurnProof(diagnostics);
+    return [...(proof.changed || []), ...(proof.remembered || [])];
 }
 
-export default function PlayTurnStatus({ lines = [] }) {
-    const visibleLines = (lines || []).filter((l) => l && String(l).trim());
-    if (!visibleLines.length) return null;
+export { buildPlayTurnProof, emptyTurnProof } from './turnProofCopy';
+
+function ProofGroup({ label, lines }) {
+    const visible = (lines || []).filter((l) => l && String(l).trim());
+    if (!visible.length) return null;
     return (
-        <div className="play-turn-status" role="status" aria-live="polite">
-            {visibleLines.map((line, i) => (
-                <span key={`${i}-${line}`} className="play-turn-status__line">
+        <div className="play-turn-status__group">
+            <span className="play-turn-status__label">{label}</span>
+            {visible.map((line, i) => (
+                <span key={`${label}-${i}-${line}`} className="play-turn-status__line">
                     {line}
                 </span>
             ))}
+        </div>
+    );
+}
+
+export default function PlayTurnStatus({ proof = null, lines = [] }) {
+    const grouped = proof && typeof proof === 'object'
+        ? proof
+        : { changed: [], remembered: (lines || []).filter((l) => l && String(l).trim()) };
+    if (!proofHasContent(grouped)) return null;
+    return (
+        <div className="play-turn-status" role="status" aria-live="polite">
+            <ProofGroup label="Changed" lines={grouped.changed} />
+            <ProofGroup label="Remembered" lines={grouped.remembered} />
         </div>
     );
 }

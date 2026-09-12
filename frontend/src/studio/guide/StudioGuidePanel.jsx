@@ -1,7 +1,6 @@
 import { useEffect, useId, useState } from 'react';
-import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
-import { Icons } from '../../components/ui/Icons';
+import ModalCloseButton from '../../components/ui/ModalCloseButton';
 import { STUDIO_GUIDE_SECTIONS } from './studioGuideContent';
 import './studioGuide.css';
 
@@ -55,15 +54,7 @@ export default function StudioGuidePanel({ open, onClose, onStartTour }) {
                                 Show tour
                             </PrimaryButton>
                         ) : null}
-                        <GhostButton
-                            type="button"
-                            className="et-icon-action"
-                            onClick={onClose}
-                            title="Close"
-                            aria-label="Close guide"
-                        >
-                            <Icons.X aria-hidden />
-                        </GhostButton>
+                        <ModalCloseButton onClick={onClose} label="Close guide" />
                     </div>
                 </header>
 

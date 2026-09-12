@@ -97,23 +97,42 @@ def _normalize_and_validate_model_assignments(task: str, raw_assignments: Any) -
 
 @router.get("/settings/models")
 def get_model_settings():
-    """Return current routing config for all tasks."""
-    from engine.model_config import get_routing_config
-    config = get_routing_config()
-    return {
-        task: {
-            "assignments": [
-                {
-                    "provider": a.provider,
-                    "model": a.model,
-                    "max_tokens": a.max_tokens,
-                    "temperature": a.temperature,
-                }
-                for a in chain.assignments
-            ]
+    """Return stored routing config for all tasks, plus the live routing mode."""
+    from engine.model_config import get_routing_config, get_stored_routing_config, load_routing_mode
+
+    def _payload(config):
+        return {
+            task: {
+                "assignments": [
+                    {
+                        "provider": a.provider,
+                        "model": a.model,
+                        "max_tokens": a.max_tokens,
+                        "temperature": a.temperature,
+                    }
+                    for a in chain.assignments
+                ]
+            }
+            for task, chain in config.items()
         }
-        for task, chain in config.items()
-    }
+
+    payload = _payload(get_stored_routing_config())
+    payload["routing_mode"] = load_routing_mode()
+    payload["live"] = _payload(get_routing_config())
+    return payload
+
+
+@router.post("/settings/models/routing-mode")
+def set_routing_mode_route(payload: dict, request: Request):
+    """Switch live routing between saved cloud chains and Ollama-only overlay."""
+    require_localhost(request)
+    from engine.model_config import save_routing_mode
+
+    try:
+        mode = save_routing_mode((payload or {}).get("mode"))
+        return {"status": "saved", "mode": mode}
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
 
 
 @router.post("/settings/models/apply-free-tier")
@@ -277,6 +296,32 @@ def update_budget_settings(payload: dict, request: Request):
         return {"status": "saved"}
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=400)
+
+@router.get("/settings/gemini-safety")
+def get_gemini_safety_settings():
+    """Gemini SDK block threshold. ElephantTavern does not add a host-side content filter."""
+    from engine.gemini_safety import DEFAULT_THRESHOLD, load_gemini_safety_threshold
+
+    threshold = load_gemini_safety_threshold()
+    return {
+        "threshold": threshold,
+        "default": DEFAULT_THRESHOLD,
+        "host_filters": False,
+    }
+
+
+@router.post("/settings/gemini-safety")
+def update_gemini_safety_settings(payload: dict, request: Request):
+    """Least-restrictive (none) or BLOCK_ONLY_HIGH. Localhost-only."""
+    require_localhost(request)
+    from engine.gemini_safety import save_gemini_safety_threshold
+
+    try:
+        threshold = save_gemini_safety_threshold((payload or {}).get("threshold"))
+        return {"status": "saved", "threshold": threshold, "host_filters": False}
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
 
 @router.get("/settings/embedding")
 def get_embedding_settings():

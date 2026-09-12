@@ -9,6 +9,7 @@ detail live beside this file:
 - `DATABASE_AND_STATE.md`
 - `AI_INTERACTIONS.md`
 - `TECHNOLOGY_BENCHMARK_2026.md`
+- `ASHFALL_GAUNTLET.md` — live memory / lore / Character DM release probe
 - `KNOWN_DEFECTS.md` — residual defects (D1–D12 narratives are historical; use the
   remediation table).
 
@@ -27,6 +28,27 @@ ElephantTavern is a local-first AI roleplay simulation engine:
 - Derived memory, embeddings, FTS indexes, summaries, and UI projections must not
   become authoritative state.
 
+**Non-goals:** do not move the simulation graph into browser WASM; do not add a
+creator storefront; do not scrape live Character.ai chats; do not run log-off
+world simulation (“the King moved while you were away”) until import and a
+durable clock exist. Closest current clock is `tick_agendas` after a completed
+player turn.
+
+**Migration import:** Home and Studio accept SillyTavern V2/V3 PNG/JSON cards
+(existing ingest). Chat JSONL and CAI Tools transferable JSON
+(`histories` / `msgs` / `src.is_human`) become Character DM sessions via
+`engine/chat_import.py` and `api/routers/import_chats.py`. Imported prose is history, not simulation truth.
+Regex/WI/scripts from ST are dropped. C.ai character defs are often stubs.
+After import, the player may opt in to a sandbox-only memory scan
+(`engine/import_memory_scan.py`) that runs the Character DM analyst over the
+parked turn_log and persists ESE onto that session's private `memory_session_id`;
+it never writes shared world ESE and never assigns `GAME_SESSION` unless the
+parked session is already live.
+
+**Host content stance:** ElephantTavern does not add a host-side NSFW classifier.
+Gemini’s SDK threshold is user-controlled (`engine/gemini_safety.py`); default
+is least-restrictive (`BLOCK_NONE`). Providers may still refuse.
+
 ## Adaptive play
 
 Full-engine sessions use one **adaptive** profile (`engine/play_profile.py`). Depth
@@ -35,7 +57,7 @@ are not relevant. Legacy `casual` / `simulation` values load as the same systems
 **Deploy** is content setup (persona or world character, cast, location, optional scenario, systems). Character Deploy still folds testing overrides under Advanced; world Deploy shows Systems on the last step. Character DM is a sandbox topology: inventory,
 techniques, and rules stay on; occupancy and semantic/shared Lane R stay off.
 
-**Talk** is the character action and **Play** is the world action. Character cards one-click Talk and omit `starting_scenario`. World cards open Deploy. Only an explicit scenario pick in Deploy sends `starting_scenario`.
+**Talk** is the character action and **Play** is the world action. Character cards one-click Talk and omit `starting_scenario`. World cards open Deploy. Only an explicit scenario pick in Deploy sends `starting_scenario`, which becomes the visible session opening (replacing `intro_message`) and turn-0 narrator guidance.
 
 **Phone / LAN:** Desktop builds bind `0.0.0.0:8000` and serve the same SPA. The PC browser still opens `http://127.0.0.1:8000`. Settings → Phone mints a short-lived claim code and a QR of that claim URL (not a durable device token). Unpaired LAN clients get 403 on protected `/api/*` (`api/pairing_gate.py`); loopback is exempt. After claim, the phone sends `Authorization: Bearer` or cookie `et_pair`. Pairing never grants key, model, budget, or embedding writes — those stay localhost-only (`api/localhost_guard.py`). Vite-proxied phones are not localhost: the guard honors `X-Forwarded-For` / `X-Real-IP`, and Vite still refuses `/api/keys` and `/api/admin` from non-loopback peers. Packaged Windows Setup adds inbound allow **ElephantTavern Phone Access** for `ElephantTavern.exe` TCP 8000 on the **Private** profile; never disable Windows Firewall. `/api/lan` `listening` is a same-machine TCP probe and cannot see firewall or phone routing. `npm start` keeps uvicorn on loopback and uses Vite's LAN listener (`frontend/vite.config.js` `server.host`); a Node inbound Block drops the phone even when `listening` is true. `--host 127.0.0.1` on the desktop launcher disables phone reachability. Packaged desktop (`ELEPHANTTAVERN_DESKTOP=1`) disables `/docs`, `/redoc`, and `/openapi.json`.
 
@@ -45,7 +67,9 @@ techniques, and rules stay on; occupancy and semantic/shared Lane R stay off.
 
 **Structural narrow behaviour** belongs in components, not CSS: `hooks/useNarrowLayout.js` is the single source (same signal as `html.et-narrow`) and components use it when a phone needs a different tree rather than different styling. Current cases: raw-JSON surfaces (`studio/components/StudioJsonEdit.jsx`, `JsonPasteImport.jsx`, plus the JSON/Export/Import actions in `CharacterEditor.jsx` and `WorldEditor.jsx`) render nothing, and `studio/Studio.jsx` renders either the list or the editor instead of both, with `StudioSidebar` sections always expanded. Hiding such a surface with `display: none` is not equivalent — the state behind it stays live — so gate the render, and keep the underlying capability reachable from a desktop-width client.
 
-Fresh installs seed one authored chat `demo_ashfall_crossing` (Jordan Reed at Crossing Gate) via `engine/demo_session.py` at API startup. Deleting it writes `saves/.skip_demo_ashfall_crossing` so it is not recreated. Ashfall Crossing is a normal world pack, not a Home "Try demo" badge. The seed never assigns `GAME_SESSION`.
+**First-run teaching is in-app.** Setup.exe stays a thin install that opens the SPA. The setup spotlight (`frontend/src/onboarding/ProductTour.jsx`, `et_product_tour_v6`) is setup-first: welcome is Set up or Skip, then API keys (or Ollama). A separate Chat layout tour (`et_chat_tour_v1`) runs once on first Chat after setup and from **?** on Chat (side strips, panels, story area, input). Worlds / Characters / Studio / Forge are not part of first-run setup; they stay behind **?** guides and Home shelf ledes. There is no installer wizard, name prompt, or mascot chat.
+
+Fresh installs seed two authored chats via `engine/demo_session.py` at API startup: `demo_ashfall_crossing` (Jordan Reed at Crossing Gate, world Play) and `demo_talk_ren` (Jordan Reed at Ren's stall, Character DM). Deleting either writes its own skip file (`saves/.skip_demo_ashfall_crossing` / `saves/.skip_demo_talk_ren`) so that one is not recreated. Ashfall Crossing is a normal world pack, not a Home "Try demo" badge. Neither seed assigns `GAME_SESSION`.
 
 The core design principle is sound and current: separate probabilistic generation
 from deterministic state. Authority kinds (authored JSON, live `GAME_SESSION`
@@ -84,6 +108,7 @@ Ashfall ships none. Technique retrieval does not emit world-rule documents.
 
 Canonical Python modules live under their public names: `engine/model_config.py`,
 `engine/prompt_budget.py`, `engine/dm_sandbox.py`, `engine/authoring.py`,
+`engine/chat_import.py`, `engine/import_memory_scan.py`, `engine/gemini_safety.py`,
 `engine/provider_tests.py`, `engine/nce/models.py`. The package `engine.context`
 is the public barrel; `engine.context.runtime` is a submodule, not a shim.
 
@@ -130,9 +155,13 @@ The authoritative stage order is `TurnPipeline.run` in
 11. Return a provisional turn to the API.
 12. Append and autosave the turn. Inline analyst (if any) may persist immediately;
     otherwise checkpoint waits for the deferred worker.
-13. Launch the deferred analyst on a **snapshot**. Commit to live context and SQLite
-    only when session id, `analyst_generation`, regen nonce, draft index, and
-    `live_turn == turn_no` still match. Merge includes inventory and `scene`.
+13. Launch the deferred analyst on a **snapshot** unless `systems.analyst_strict` is
+    on. Strict Mode uses the same post-narration pipeline inline (`defer_analyst=False`,
+    `persist_changes=True`, and `token_economy.analyst_validate_retry`) so the HTTP
+    turn waits for the database write. It is not a pre-apply PDVA loop. Default play
+    still commits from the deferred worker only when session id, `analyst_generation`,
+    regen nonce, draft index, and `live_turn == turn_no` still match. Merge includes
+    inventory and `scene`.
 14. On the next accepted input, finalize the prior provisional narration into
     canonical history and episodic memory.
 
@@ -176,6 +205,13 @@ must be preserved explicitly in future changes.
 React mirrors backend state and periodically reconciles deferred analyst updates
 through `/api/session/live`. The frontend is not authoritative, although it contains
 duplicated normalization and domain-projection logic.
+
+**Player-visible proof is also a projection.** The quiet Changed / Remembered strip
+above the chat box (`PlayTurnStatus`) and the Logs wing (`AnalystLogs`,
+`PulledContextPanel`) summarize the last turn's committed extractions and retrieval
+hits so the architecture can be seen, not only felt. They must never become a second
+source of truth: SQLite and the live play context remain canonical. Empty turns hide
+the strip.
 
 ## Retrieval architecture
 
@@ -267,15 +303,19 @@ rows.
 
 ## Character DM and isolation
 
-Character DM creates a private `dm_*` world sandbox. It marks memory isolated,
-disables shared event-sourced/global memory and Lane R occupancy, restricts the roster
-to the persona and target NPC, and promotes lore only into the sandbox. Inventory,
-techniques, and rules validation stay on unless Advanced overrides turn them off.
-Imported character lorebooks are copied into the sandbox so Talk still sees them.
-Branches copy the sandbox.
+Character DM is a private world, not a thin chat. It creates a `dm_*` sandbox,
+marks `memory_isolated` as a **cross-world leak firewall** (not a memory off
+switch), and gives the chat its own `memory_session_id`. That session runs
+event-sourced memory (ESE, episodic commit, narrator retrieval) the same way
+world Play does, keyed only to that id. Lane R occupancy stays off, the roster
+stays the persona and target NPC, and lore promotion plus scene-location minting
+write only the sandbox. Inventory, techniques, and rules validation stay on
+unless Advanced overrides turn them off. Imported character lorebooks are copied
+into the sandbox so Talk still sees them. Branches copy the sandbox.
 
-Agents must preserve this firewall in retrieval, analyst writes, session branching,
-and world/library imports.
+Agents must preserve this firewall in retrieval, analyst writes, session
+branching, and world/library imports. Do not persist `metadata.world` as
+`unknown`; prefer `sandbox_world_id`.
 
 ## Architectural strengths
 
@@ -302,10 +342,14 @@ Closed items from the 2026-08-15 hotspot list and later audits live in
 - Schema changes are still ad hoc `CREATE`/`ALTER` at startup, not an ordered
   revision ledger.
 - Dense checkpoints (`checkpoint_interval` default 1) apply to new event-sourced
-  play. Character DM and `memory_isolated` sessions stay snapshot-based.
+  play, including Character DM on its private session id. Legacy non-DM isolated
+  snapshots stay snapshot-based until migrated. Old Talk saves hydrate from the
+  JSON snapshot, then persist ESE from later turns; do not fake a ledger for
+  RAM-only history.
 - Deferred analyst identity is generation + regen nonce + draft index + exact turn.
   `persist_changes=False` still mutates the snapshot; SQLite waits for identity,
-  then live merge.
+  then live merge. If ESE persist commits and identity then fails, that turn's
+  session rows are purged (`purge_session_memory_after_turn`) and merge is skipped.
 - ESE persist is one `memory_transaction`; live roster/scene publish follows commit.
 - `diagnostics.turn_rail` is a projection of occupancy, referee, intent, narration,
   and analyst decisions the pipeline already made. It is not a second GM.
@@ -336,8 +380,10 @@ Closed items from the 2026-08-15 hotspot list and later audits live in
     Architect seed URLs are fetched into the seed box first (`engine/studio/seed_fetch.py`);
     they are not a crawl and they do not become play-time retrieval truth.
 15. Frontend state is a projection and must reconcile from backend truth.
-16. Characters, items, statuses, and locations are authored, never invented at play
+16. Characters, items, and statuses are authored, never invented at play
     time; a model-reported change that resolves against no catalog entry is dropped.
+    Locations are authored in world Play. Character DM may mint a scene place into
+    its private sandbox catalog only.
 17. Who is in the scene is decided by code before narration; the narrator dramatizes
     an arrival it has been given and introduces nobody else.
 18. Every actor obeys the same mechanics: NPC technique use goes through the same

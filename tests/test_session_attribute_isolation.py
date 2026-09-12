@@ -69,6 +69,50 @@ def test_new_session_does_not_inherit_old_location(tmp_path, monkeypatch):
     assert kim_row.get("current_location") == "Jack and Kim's apartment"
 
 
+def test_seed_creates_entities_for_new_roster_members(tmp_path, monkeypatch):
+    """Starting cast without prior memory rows still get the session scene."""
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ensure_schema()
+
+    create_entity("Kim Pine", "character", world_id="test")
+    new_ctx = {
+        "memory_session_id": "session_cast",
+        "turn_count": 0,
+        "scene": "Toronto house party",
+        "memory_isolated": False,
+        "world": "test",
+        "characters": [
+            {"name": "Kim Pine"},
+            {"name": "Knives Chau"},
+            {"name": "Ramona Flowers"},
+        ],
+    }
+    new_sid = ensure_memory_event_id(new_ctx)
+    assert seed_session_roster_locations(new_ctx) == 3
+
+    out = sanitize_characters_for_client(
+        new_ctx["characters"],
+        "scott",
+        play_context=new_ctx,
+    )
+    by_name = {r["name"]: r.get("current_location") for r in out}
+    assert by_name["Kim Pine"] == "Toronto house party"
+    assert by_name["Knives Chau"] == "Toronto house party"
+    assert by_name["Ramona Flowers"] == "Toronto house party"
+
+    from engine.memory_store import get_entity_ids_by_names, resolve_entity_attributes_bulk
+
+    ids = get_entity_ids_by_names(
+        ["Kim Pine", "Knives Chau", "Ramona Flowers"],
+        world_id="test",
+    )
+    assert len(ids) == 3
+    attrs = resolve_entity_attributes_bulk(list(ids.values()), session_event_id=new_sid, max_turn=0)
+    for eid in ids.values():
+        assert attrs[eid].get("location.current") == "Toronto house party"
+
+
 def test_knowledge_and_inventory_are_session_scoped(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
     monkeypatch.setattr("engine.memory_store._schema_ready", False)

@@ -155,11 +155,14 @@ When truncation is required the cap cuts on block/tag boundaries. It keeps
 the cap, original/final lengths, omitted characters, estimated tokens, and strategy under
 `prompt_budget`.
 
-**D12 — real, explicit fast-path gating.** The analyst still runs by default on social,
-non-combat, and short turns. A new `systems.analyst_fast_path` toggle defaults to `false`
-in every play profile and existing save. When explicitly enabled, only a turn that passes
+**D12 — real, explicit fast-path gating.** The analyst still runs by default on
+material turns. A `systems.analyst_fast_path` toggle defaults to `false` in every
+play profile and existing save. When explicitly enabled, only a turn that passes
 the existing short, action-free `_is_fast_path_eligible` heuristic skips the analyst
-before extractor work. The master `systems.analyst` toggle remains authoritative.
+before extractor work. Independently, stable turns without a material-state signal
+skip with reason `no_material_change` (reuse last committed attrs/mood). Strict
+state commit keeps the analyst on. The master `systems.analyst` toggle remains
+authoritative.
 
 The per-turn `_fast_path` context marker is also cleared on ineligible turns; previously a
 trivial prior turn could leave stale eligibility visible to later retrieval logic.

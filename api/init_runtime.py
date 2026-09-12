@@ -248,8 +248,6 @@ def sanitize_turn_log_for_client(
 
 def _inject_persona_bootstrap(context: Dict[str, Any], persona: Dict[str, Any]) -> None:
     """Persist persona facts into typed memory stores at session start."""
-    if bool(context.get("memory_isolated")):
-        return
     sid = str(context.get("memory_session_id") or "").strip()
     if not sid:
         return
@@ -526,10 +524,12 @@ def _derive_bootstrap_messages(
     is_character_dm: bool,
     target_seed: Optional[Dict[str, Any]],
     user_display_name: str = "",
+    starting_scenario: str = "",
 ) -> Dict[str, str]:
     """
     Compute optional startup messages shown before the first user action.
-    - world intro_message: world.json top-level key
+    - Deployed starting_scenario replaces world intro_message when present
+    - world intro_message: world.json top-level key (used when no scenario)
     - character first message: first_message / first_mes ({{user}}/{{char}} expanded)
     """
     from engine.authoring import expand_dialogue_placeholders
@@ -539,7 +539,15 @@ def _derive_bootstrap_messages(
     world_slug = str(getattr(state, "world_name", "") or "").strip()
 
     try:
-        if not standalone_mode:
+        scenario = str(starting_scenario or "").strip()
+        if scenario:
+            out["world_intro"] = expand_dialogue_placeholders(
+                scenario,
+                user=user_name,
+                character_name="",
+                world=world_slug,
+            )
+        elif not standalone_mode:
             wr = getattr(state, "world_rules", {}) or {}
             wi = str(wr.get("intro_message") or "").strip()
             if wi:

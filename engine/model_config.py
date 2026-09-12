@@ -73,7 +73,11 @@ class FallbackChain:
 
 # Retired provider model IDs → current replacements (applied on load + defaults).
 RETIRED_CHAT_MODELS: dict[tuple[str, str], str] = {
-    ("groq", "llama-3.3-70b-versatile"): "openai/gpt-oss-120b",
+    # Groq Llama storytelling models are gone; gpt-oss-120b was a poor creative stand-in.
+    # Utility Groq slots fall back to the smaller oss model (not used as narrator default).
+    ("groq", "llama-3.3-70b-versatile"): "openai/gpt-oss-20b",
+    ("groq", "openai/gpt-oss-120b"): "openai/gpt-oss-20b",
+    ("groq", "qwen/qwen3.6-27b"): "openai/gpt-oss-20b",
     ("groq", "llama-3.1-8b-instant"): "openai/gpt-oss-20b",
     ("gemini", "gemini-2.0-flash"): "gemini-3.5-flash",
     ("gemini", "gemini-2.0-flash-001"): "gemini-3.5-flash",
@@ -93,24 +97,41 @@ def normalize_chat_model_id(provider: str, model: str) -> str:
     return RETIRED_CHAT_MODELS.get((p, m), m)
 
 
+# Groq no longer hosts a strong storytelling model for free/dev; these IDs were
+# used as creative stand-ins and should not remain on the narrator chain.
+_GROQ_UTILITY_MODELS = frozenset({
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "qwen/qwen3.6-27b",
+})
+
+
+def _chain_uses_groq_utility_creative(chain: FallbackChain) -> bool:
+    return any(
+        str(a.provider or "").strip().lower() == "groq"
+        and str(a.model or "").strip() in _GROQ_UTILITY_MODELS
+        for a in (chain.assignments or [])
+    )
+
+
 DEFAULT_ROUTING: dict[str, FallbackChain] = {
     "classifier": FallbackChain([
-        ModelAssignment("ollama", "llama3.2:3b", max_tokens=100, temperature=0.0),
-        ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=100, temperature=0.0),
-        ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=100, temperature=0.0),
+        ModelAssignment("ollama", "llama3.2:3b", max_tokens=256, temperature=0.0),
+        ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=256, temperature=0.0),
+        ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=256, temperature=0.0),
     ]),
 
     "analyst": FallbackChain([
-        ModelAssignment("groq", "openai/gpt-oss-120b", max_tokens=800, temperature=0.1),
         ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=800, temperature=0.1),
+        ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=800, temperature=0.1),
         ModelAssignment("ollama", "llama3.1:8b", max_tokens=800, temperature=0.1),
         ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=800, temperature=0.1),
     ]),
 
     "referee": FallbackChain([
-        ModelAssignment("ollama", "llama3.2:3b", max_tokens=200, temperature=0.0),
-        ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=200, temperature=0.0),
-        ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=200, temperature=0.0),
+        ModelAssignment("ollama", "llama3.2:3b", max_tokens=384, temperature=0.0),
+        ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=384, temperature=0.0),
+        ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=384, temperature=0.0),
     ]),
 
     "intent": FallbackChain([
@@ -122,8 +143,8 @@ DEFAULT_ROUTING: dict[str, FallbackChain] = {
     "narrator": FallbackChain([
         ModelAssignment("anthropic", "claude-sonnet-4-6", max_tokens=1000, temperature=0.8),
         ModelAssignment("openai", "gpt-4o", max_tokens=1000, temperature=0.8),
-        ModelAssignment("groq", "openai/gpt-oss-120b", max_tokens=1000, temperature=0.8),
         ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=1000, temperature=0.8),
+        ModelAssignment("sambanova", "Meta-Llama-3.3-70B-Instruct", max_tokens=1000, temperature=0.8),
         ModelAssignment("ollama", "llama3.1:8b", max_tokens=1000, temperature=0.8),
     ]),
 
@@ -219,6 +240,100 @@ def apply_free_tier_routing_preset() -> list[str]:
         save_task_config(task, chain)
         updated.append(task)
     return updated
+
+
+ROUTING_MODE_CLOUD = "cloud"
+ROUTING_MODE_LOCAL = "local"
+ROUTING_MODE_TASK = "routing_mode"
+_ROUTING_META_TASKS = frozenset({"budget", "embedding", "gemini_safety", ROUTING_MODE_TASK})
+
+LOCAL_NARRATOR_MODEL = "llama3.1:8b"
+LOCAL_UTILITY_MODEL = "llama3.2:3b"
+LOCAL_EMBED_MODEL = "nomic-embed-text"
+
+
+def build_local_routing() -> dict[str, FallbackChain]:
+    """Ollama-only chains. Does not persist; used as a live overlay in local mode."""
+    narrator = FallbackChain([
+        ModelAssignment("ollama", LOCAL_NARRATOR_MODEL, max_tokens=1000, temperature=0.8),
+    ])
+    utility = FallbackChain([
+        ModelAssignment("ollama", LOCAL_UTILITY_MODEL, max_tokens=256, temperature=0.0),
+    ])
+    intent = FallbackChain([
+        ModelAssignment("ollama", LOCAL_NARRATOR_MODEL, max_tokens=300, temperature=0.2),
+    ])
+    structured = FallbackChain([
+        ModelAssignment("ollama", LOCAL_NARRATOR_MODEL, max_tokens=800, temperature=0.1),
+    ])
+    memo = FallbackChain([
+        ModelAssignment("ollama", LOCAL_NARRATOR_MODEL, max_tokens=400, temperature=0.3),
+    ])
+    return {
+        "classifier": utility,
+        "referee": utility,
+        "intent": intent,
+        "analyst": structured,
+        "narrator": narrator,
+        "architect": memo,
+        "summarizer": memo,
+        "embedder": FallbackChain([
+            ModelAssignment("ollama", LOCAL_EMBED_MODEL, max_tokens=0, temperature=0.0),
+        ]),
+    }
+
+
+def load_routing_mode() -> str:
+    """cloud (saved chains) or local (Ollama overlay). Stored assignments are not rewritten."""
+    try:
+        _ensure_model_config_table()
+        conn = _get_db()
+        try:
+            row = conn.execute(
+                "SELECT config_json FROM model_config WHERE task = ?",
+                (ROUTING_MODE_TASK,),
+            ).fetchone()
+        finally:
+            conn.close()
+        if not row:
+            return ROUTING_MODE_CLOUD
+        data = json.loads(row["config_json"] or "{}")
+        mode = str(data.get("mode") or ROUTING_MODE_CLOUD).strip().lower()
+        if mode == ROUTING_MODE_LOCAL:
+            return ROUTING_MODE_LOCAL
+    except Exception as e:
+        logger.warning("[model_config] Could not load routing mode: %s", e)
+    return ROUTING_MODE_CLOUD
+
+
+def save_routing_mode(mode: str) -> str:
+    raw = str(mode or "").strip().lower()
+    if raw not in (ROUTING_MODE_CLOUD, ROUTING_MODE_LOCAL):
+        raise ValueError("routing mode must be 'cloud' or 'local'")
+    _ensure_model_config_table()
+    payload = json.dumps({"mode": raw})
+    conn = _get_db()
+    try:
+        conn.execute(
+            """
+            INSERT INTO model_config (task, config_json, updated_at)
+            VALUES (?, ?, unixepoch())
+            ON CONFLICT(task) DO UPDATE SET
+                config_json = excluded.config_json,
+                updated_at  = excluded.updated_at
+            """,
+            (ROUTING_MODE_TASK, payload),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return raw
+
+
+def _apply_local_overlay(stored: dict[str, FallbackChain]) -> dict[str, FallbackChain]:
+    out = dict(stored)
+    out.update(build_local_routing())
+    return out
 
 
 @dataclass
@@ -339,6 +454,13 @@ def load_embedding_config() -> EmbeddingConfig:
     return EmbeddingConfig()
 
 
+def effective_embedding_config() -> EmbeddingConfig:
+    """Live embedder settings. Local mode forces Ollama without rewriting saved config."""
+    if load_routing_mode() == ROUTING_MODE_LOCAL:
+        return EmbeddingConfig("ollama", LOCAL_EMBED_MODEL, 768)
+    return load_embedding_config()
+
+
 def save_embedding_config(embedding: EmbeddingConfig) -> None:
     """Persist global embedding settings under task='embedding'."""
     provider = str(embedding.embedding_provider or "auto").strip().lower()
@@ -395,12 +517,8 @@ def _ensure_model_config_table() -> None:
         conn.close()
 
 
-def get_routing_config() -> dict[str, FallbackChain]:
-    """
-    Load the active routing config.
-    DB overrides take precedence over defaults.  Missing tasks fall back to DEFAULT_ROUTING.
-    Retired provider model IDs are rewritten to current replacements and persisted.
-    """
+def _load_stored_routing_config() -> dict[str, FallbackChain]:
+    """DB overrides over DEFAULT_ROUTING. Never applies the local-mode overlay."""
     try:
         _ensure_model_config_table()
         conn = _get_db()
@@ -417,8 +535,7 @@ def get_routing_config() -> dict[str, FallbackChain]:
     config = dict(DEFAULT_ROUTING)
     for row in rows:
         task = row["task"]
-        # Budget settings share this table but use a different JSON shape.
-        if task in ("budget", "embedding") or task not in DEFAULT_ROUTING:
+        if task in _ROUTING_META_TASKS or task not in DEFAULT_ROUTING:
             continue
         try:
             data = json.loads(row["config_json"])
@@ -440,6 +557,9 @@ def get_routing_config() -> dict[str, FallbackChain]:
                 else:
                     migrated.append(a)
             chain = FallbackChain(migrated)
+            if task in ("narrator", "analyst") and _chain_uses_groq_utility_creative(chain):
+                chain = DEFAULT_ROUTING[task]
+                changed = True
             config[task] = chain
             if changed:
                 try:
@@ -454,6 +574,22 @@ def get_routing_config() -> dict[str, FallbackChain]:
         except Exception as e:
             logger.warning(f"[model_config] Bad config for task '{task}': {e}")
     return config
+
+
+def get_stored_routing_config() -> dict[str, FallbackChain]:
+    """Saved task chains without the local-mode overlay."""
+    return _load_stored_routing_config()
+
+
+def get_routing_config() -> dict[str, FallbackChain]:
+    """
+    Live routing. DB overrides take precedence over defaults; local mode overlays
+    Ollama-only chains without rewriting saved assignments.
+    """
+    stored = _load_stored_routing_config()
+    if load_routing_mode() == ROUTING_MODE_LOCAL:
+        return _apply_local_overlay(stored)
+    return stored
 
 
 def save_task_config(task: str, chain: FallbackChain) -> None:

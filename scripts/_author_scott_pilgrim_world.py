@@ -799,13 +799,17 @@ SCENARIOS = {
                 "A crowded Toronto house party. Knives is glowing with sincerity. Ramona just "
                 "walked in with a suitcase. Wallace is already judging everyone from the kitchen."
             ),
+            "location": "Toronto house party",
+            "characters": ["Knives Chau", "Ramona Flowers", "Wallace Wells"],
         },
         {
             "title": "Sex Bob-Omb Practice",
             "scenario": (
-                "Rehearsal in a too-small room. Stephen wants another take. Kim wants silence. "
-                "Scott is late and emotionally compromised."
+                "Rehearsal in a too-small practice room. Stephen wants another take. Kim wants less talking. "
+                "Scott has not shown up yet."
             ),
+            "location": "Sex Bob-Omb practice room",
+            "characters": ["Stephen Stills", "Kim Pine"],
         },
         {
             "title": "League Challenge Night",
@@ -813,6 +817,8 @@ SCENARIOS = {
                 "A formal League challenge has been issued. Coins may spray. Feelings will. "
                 "The venue lights cut like a boss intro."
             ),
+            "location": "Lee's Palace",
+            "characters": ["Ramona Flowers", "Knives Chau"],
         },
         {
             "title": "Chaos Theatre After Hours",
@@ -820,19 +826,20 @@ SCENARIOS = {
                 "Chaos Theatre after the crowd thins. Gideon is hosting. The Glow feels close. "
                 "Ramona pretends she is not tense."
             ),
+            "location": "Chaos Theatre",
+            "characters": ["Gideon Graves", "Ramona Flowers"],
         },
     ]
 }
 
 EXAMPLES = {
     "downtime": {
-        "input": "Scott tries to explain why he is late to practice.",
+        "input": "Where's Scott?",
         "output": (
             "<narration>\n"
-            "Stephen stares at the rehearsal clock like it personally betrayed him.\n\n"
-            "Kim Pine: \"You were busy being garbage again.\"\n\n"
-            "Scott Pilgrim: \"I was busy with destiny.\"\n\n"
-            "Wallace Wells: \"Destiny does not pay rent.\"\n"
+            "Kim keeps tuning without looking up.\n\n"
+            "Kim Pine: \"Late. Again.\"\n\n"
+            "Stephen Stills: \"If he ghosts the gig I'm replacing him with a chair.\"\n"
             "</narration>"
         ),
     },

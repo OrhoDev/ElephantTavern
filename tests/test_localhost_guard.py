@@ -34,6 +34,14 @@ def test_lan_peer_cannot_change_models():
     assert r.status_code == 403
 
 
+def test_lan_peer_cannot_toggle_local_routing_mode():
+    r = _client("10.0.0.8").post(
+        "/api/settings/models/routing-mode",
+        json={"mode": "local"},
+    )
+    assert r.status_code == 403
+
+
 def test_lan_peer_cannot_install_groq_override():
     r = _client("192.168.1.20").post(
         "/api/session_ui_prefs",

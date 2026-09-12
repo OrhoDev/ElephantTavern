@@ -589,11 +589,29 @@
 
   .et-bootstrap-loading {
       min-height: 40vh;
-      display: flex;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
+      gap: 0.55rem;
+      width: 100%;
       color: var(--setup-muted);
       font-size: 0.9rem;
+  }
+
+  /* Full-bleed boot gate: no page gutter / chrome that reads as a bordered box. */
+  .app-shell--setup.et-spooling-shell {
+      padding: 0;
+      align-items: center;
+      justify-content: center;
+  }
+
+  .et-bootstrap-loading--page {
+      min-height: 100vh;
+      min-height: 100dvh;
+      margin: 0;
+      border: none;
+      box-shadow: none;
+      background: transparent;
   }
 
   .et-first-run-grid {
@@ -2095,6 +2113,52 @@
       max-width: 100%;
       width: 100%;
       box-sizing: border-box;
+  }
+
+  .regular-turn--prose-asterisk .rt-narration,
+  .regular-turn--prose-asterisk .rt-play-user-seg--narration,
+  .regular-turn--prose-asterisk .rt-play-user-seg--action,
+  .regular-turn--prose-asterisk .rt-play-user-seg--action-emphasis {
+      font-style: italic;
+      font-family: inherit;
+      font-weight: 400;
+      letter-spacing: normal;
+  }
+
+  .regular-turn--prose-asterisk .rt-play-user-mixed .rt-play-user-seg--action:not(.rt-play-user-seg--inline),
+  .regular-turn--prose-asterisk .rt-play-user-mixed .rt-play-user-seg--action-emphasis:not(.rt-play-user-seg--inline) {
+      border-left: none;
+      padding-left: 0;
+      margin-left: 0;
+  }
+
+  .regular-turn--prose-asterisk .rt-play-user-seg--thought::before,
+  .regular-turn--prose-asterisk .rt-thought-body::before {
+      content: '"';
+  }
+
+  .regular-turn--prose-asterisk .rt-play-user-seg--thought::after,
+  .regular-turn--prose-asterisk .rt-thought-body::after {
+      content: '"';
+  }
+
+  .regular-turn--prose-novel .rt-play-user-seg--action,
+  .regular-turn--prose-novel .rt-play-user-seg--action-emphasis {
+      font-family: inherit;
+      font-weight: 400;
+      letter-spacing: normal;
+  }
+
+  .regular-turn--prose-novel .rt-play-user-mixed .rt-play-user-seg--action:not(.rt-play-user-seg--inline),
+  .regular-turn--prose-novel .rt-play-user-mixed .rt-play-user-seg--action-emphasis:not(.rt-play-user-seg--inline) {
+      border-left: none;
+      padding-left: 0;
+  }
+
+  .regular-turn--prose-script .rt-narration,
+  .regular-turn--prose-script .rt-play-user-seg--narration,
+  .regular-turn--prose-script .rt-play-user-seg--action {
+      font-style: italic;
   }
 
   /* Inline quoted speech in narration (intro / mixed prose) - same coral as dialogue lines */

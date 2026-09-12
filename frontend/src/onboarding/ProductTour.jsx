@@ -2,10 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import { useNarrowLayout } from '../hooks/useNarrowLayout';
-import { TOUR_STEPS, markTourDone } from './tourSteps';
+import { TOUR_STEPS, markTourDone, markChatTourDone } from './tourSteps';
 import './productTour.css';
 
-const PAD = 8;
+const PAD_TIGHT = 3;
+const PAD_FULL = 6;
 const MEASURE_ATTEMPTS = 20;
 const MEASURE_GAP_MS = 50;
 
@@ -14,24 +15,26 @@ function measureTarget(selectorKey, { full = false } = {}) {
     const el = document.querySelector(`[data-et-tour="${selectorKey}"]`);
     if (!el) return null;
     try {
-        // Center so tall panels (sidebar, editor columns) fit the hole.
-        el.scrollIntoView({ block: 'center', inline: 'nearest' });
+        // Tall panels (API keys): pin to the top so the hole can use the viewport.
+        // Smaller chrome targets stay centered.
+        el.scrollIntoView({ block: full ? 'start' : 'center', inline: 'nearest' });
     } catch {
         /* ignore */
     }
     const r = el.getBoundingClientRect();
     if (r.width < 2 && r.height < 2) return null;
+    const pad = full ? PAD_FULL : PAD_TIGHT;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const top = Math.max(PAD, Math.min(r.top - PAD, vh - PAD * 2));
-    const left = Math.max(PAD, Math.min(r.left - PAD, vw - PAD * 2));
-    const rawW = r.width + PAD * 2;
-    const rawH = r.height + PAD * 2;
+    const top = Math.max(pad, Math.min(r.top - pad, vh - pad * 2));
+    const left = Math.max(pad, Math.min(r.left - pad, vw - pad * 2));
+    const rawW = r.width + pad * 2;
+    const rawH = r.height + pad * 2;
     // Prefer the real element size. Soft caps only for huge targets without fullTarget.
     const softMaxW = full ? vw : Math.floor(vw * 0.94);
     const softMaxH = full ? vh : Math.floor(vh * 0.88);
-    const width = Math.max(24, Math.min(rawW, softMaxW, vw - left - PAD));
-    const height = Math.max(24, Math.min(rawH, softMaxH, vh - top - PAD));
+    const width = Math.max(24, Math.min(rawW, softMaxW, vw - left - pad));
+    const height = Math.max(24, Math.min(rawH, softMaxH, vh - top - pad));
     return {
         top,
         left,
@@ -73,8 +76,9 @@ function tooltipStyle(narrow) {
 
 /**
  * Spotlight tour. Backdrop / → / Enter advance; ← back; Esc skip.
+ * Welcome step uses Set up / Skip buttons (no tap-outside advance).
  * Tooltip buttons stay available for Back / Skip / Next.
- * On a phone there is no Next button: any tap outside Back / Skip advances.
+ * On a phone there is no Next button after welcome: any tap outside Back / Skip advances.
  */
 export default function ProductTour({
     active,
@@ -110,8 +114,14 @@ export default function ProductTour({
     useLayoutEffect(() => {
         if (!active || !step) return undefined;
         let cancelled = false;
-        let timer = 0;
+        const timers = [];
+        const later = (fn, ms) => {
+            const id = window.setTimeout(fn, ms);
+            timers.push(id);
+            return id;
+        };
         const opts = step.fullTarget ? { full: true } : {};
+        const drawerFocus = Boolean(step.playFocus && step.playFocus !== 'none');
 
         const run = async () => {
             if (step.view && typeof onNavigateRef.current === 'function') {
@@ -120,7 +130,7 @@ export default function ProductTour({
             if (cancelled) return;
 
             // Give Studio openTarget / section switches a beat to mount anchors.
-            const startDelay = step.studioFocus || step.openTarget ? 80 : 0;
+            const startDelay = step.studioFocus || step.openTarget || step.playFocus ? 80 : 0;
 
             const tryMeasure = (attempt = 0) => {
                 if (cancelled) return;
@@ -131,13 +141,18 @@ export default function ProductTour({
                 const next = measureTarget(step.target, opts);
                 setRect(next);
                 if (!next && attempt < MEASURE_ATTEMPTS) {
-                    timer = window.setTimeout(() => tryMeasure(attempt + 1), MEASURE_GAP_MS);
-                } else if (next && attempt === 0 && (step.studioFocus || step.openTarget)) {
-                    // Remeasure once after layout settles for focus switches.
-                    timer = window.setTimeout(() => {
+                    later(() => tryMeasure(attempt + 1), MEASURE_GAP_MS);
+                } else if (next && (step.studioFocus || step.openTarget || drawerFocus)) {
+                    later(() => {
                         if (cancelled) return;
                         setRect(measureTarget(step.target, opts));
-                    }, 120);
+                    }, drawerFocus ? 320 : 120);
+                    if (drawerFocus) {
+                        later(() => {
+                            if (cancelled) return;
+                            setRect(measureTarget(step.target, opts));
+                        }, 520);
+                    }
                 }
             };
 
@@ -149,7 +164,7 @@ export default function ProductTour({
             };
 
             if (startDelay) {
-                timer = window.setTimeout(kick, startDelay);
+                later(kick, startDelay);
             } else {
                 kick();
             }
@@ -158,10 +173,38 @@ export default function ProductTour({
         void run();
         return () => {
             cancelled = true;
-            if (timer) window.clearTimeout(timer);
+            timers.forEach((id) => window.clearTimeout(id));
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [active, stepId]);
+
+    useEffect(() => {
+        if (!active || !step?.target) return undefined;
+        let cancelled = false;
+        let timer = 0;
+        const attach = (attempt = 0) => {
+            if (cancelled) return;
+            const el = document.querySelector(`[data-et-tour="${step.target}"]`);
+            if (!el) {
+                if (attempt < MEASURE_ATTEMPTS) {
+                    timer = window.setTimeout(() => attach(attempt + 1), MEASURE_GAP_MS);
+                }
+                return;
+            }
+            el.classList.add('et-tour-target');
+            requestAnimationFrame(() => {
+                if (!cancelled) refresh();
+            });
+        };
+        attach();
+        return () => {
+            cancelled = true;
+            if (timer) window.clearTimeout(timer);
+            document.querySelectorAll('.et-tour-target').forEach((node) => {
+                node.classList.remove('et-tour-target');
+            });
+        };
+    }, [active, stepId, step?.target, refresh]);
 
     useEffect(() => {
         if (!active) return undefined;
@@ -175,7 +218,8 @@ export default function ProductTour({
     }, [active, refresh]);
 
     const finish = useCallback(() => {
-        if (persistDone) markTourDone();
+        if (persistDone === true || persistDone === 'product') markTourDone();
+        if (persistDone === 'chat') markChatTourDone();
         onComplete?.();
     }, [onComplete, persistDone]);
 
@@ -190,6 +234,8 @@ export default function ProductTour({
     const back = useCallback(() => {
         setIndex((i) => Math.max(0, i - 1));
     }, []);
+
+    const choiceWelcome = Boolean(step?.choiceWelcome);
 
     useEffect(() => {
         if (!active) return undefined;
@@ -217,8 +263,10 @@ export default function ProductTour({
 
     const hole = rect;
     const tip = tooltipStyle(narrow);
+    const tapAdvance = narrow && !choiceWelcome;
 
     const onSurfaceClick = (e) => {
+        if (choiceWelcome) return;
         // Back / Skip ran their own handler; advancing on the same tap would undo it.
         if (e.target.closest?.('button')) return;
         // A phone has no Next button, so the card itself advances too.
@@ -244,7 +292,7 @@ export default function ProductTour({
                                 y={hole.top}
                                 width={hole.width}
                                 height={hole.height}
-                                rx="10"
+                                rx="8"
                                 fill="black"
                             />
                         ) : null}
@@ -255,14 +303,14 @@ export default function ProductTour({
                     y="0"
                     width="100%"
                     height="100%"
-                    fill="rgba(0,0,0,0.72)"
+                    fill="rgba(0,0,0,0.78)"
                     mask="url(#et-tour-hole-mask)"
                 />
             </svg>
 
             {hole ? (
                 <div
-                    className="et-tour__ring"
+                    className={`et-tour__ring${step.fullTarget ? ' et-tour__ring--focus' : ''}`}
                     style={{
                         top: hole.top,
                         left: hole.left,
@@ -273,7 +321,7 @@ export default function ProductTour({
             ) : null}
 
             <div
-                className={`et-tour__tooltip${narrow ? ' et-tour__tooltip--tap' : ''}`}
+                className={`et-tour__tooltip${tapAdvance ? ' et-tour__tooltip--tap' : ''}${choiceWelcome ? ' et-tour__tooltip--welcome' : ''}`}
                 style={tip}
             >
                 <p className="et-tour__step">
@@ -283,6 +331,17 @@ export default function ProductTour({
                     {step.title}
                 </h2>
                 <p className="et-tour__body">{step.body}</p>
+                {choiceWelcome ? (
+                    <div className="et-tour__welcome">
+                        <button type="button" className="et-tour__welcome-go" onClick={next}>
+                            <span className="et-tour__welcome-go-label">Continue</span>
+                            <span className="et-tour__welcome-go-hint">Takes a minute</span>
+                        </button>
+                        <button type="button" className="et-tour__welcome-skip" onClick={finish}>
+                            Skip
+                        </button>
+                    </div>
+                ) : (
                 <div className="et-tour__actions">
                     <GhostButton type="button" className="et-tour__skip" onClick={finish}>
                         Skip
@@ -293,7 +352,7 @@ export default function ProductTour({
                                 Back
                             </GhostButton>
                         ) : null}
-                        {narrow ? (
+                        {tapAdvance ? (
                             <span className="et-tour__tap-hint">
                                 {index >= total - 1 ? 'Tap to finish' : 'Tap to continue'}
                             </span>
@@ -308,6 +367,7 @@ export default function ProductTour({
                         )}
                     </div>
                 </div>
+                )}
             </div>
         </div>
     );

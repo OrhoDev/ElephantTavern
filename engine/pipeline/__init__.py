@@ -24,6 +24,7 @@ from engine.inventory import add_item, remove_item, ensure_state_inventory, form
 from engine.narration_checks import run_post_narration_checks
 from engine.combat_state import suppress_defeated_dialogue, sync_incapacitation_from_hp, is_defeated
 from engine.analyst import execute_analyst_pipeline
+from engine.play_profile import enable_strict_analyst_runtime
 from engine.llm_router import apply_classification_to_diagnostics, make_analyst_ask_fns, make_classifier_ask_fns
 from engine.memory_store import (
     advance_world_time,
@@ -143,6 +144,66 @@ def _is_fast_path_eligible(message: str) -> tuple[bool, str]:
     return True, "fast_path_eligible"
 
 
+# Conservative cues that durable analyst state may have moved. Misses are OK
+# (we still run); false hits only cost an LLM call.
+_MATERIAL_STATE_RE = re.compile(
+    r"(?ix)"
+    r"(?:"
+    r"\b(?:"
+    r"left|leaves|leaving|arrived|arrives|entered|enters|exited|exits|"
+    r"walked\s+away|drove\s+off|hopped\s+in|got\s+in|got\s+out|"
+    r"handed|gave|taken|took|picked\s+up|dropped|packed|unpacked|grabbed|"
+    r"drew|sheathed|holstered|equipped|unequipped|"
+    r"punched|kicked|stabbed|shot|bled|bleeding|wounded|collapsed|dodged|blocked|"
+    r"yelled|shouted|screamed|snapped|sobbed|cried|apologiz(?:e|ed|ing)|"
+    r"slapped|kissed|hugged|threatened|confessed|betrayed|refused|agreed|"
+    r"stormed\s+off|slammed|broke\s+down|"
+    r"we(?:'re| are)\s+going|let'?s\s+go|i(?:'m| am)\s+leaving"
+    r")\b"
+    r"|/(?:damage|heal|spawn)\b"
+    r"|\[SYS_COMMAND"
+    r")"
+)
+
+
+def _turn_has_material_state_signal(
+    *,
+    user_input: str = "",
+    narration: str = "",
+    context: Optional[Dict[str, Any]] = None,
+    diagnostics: Optional[Dict[str, Any]] = None,
+) -> tuple[bool, str]:
+    """Heuristic: should the analyst run because durable state may have changed?"""
+    ctx = context or {}
+    diag = diagnostics or {}
+    dpr = diag.get("dpr") if isinstance(diag.get("dpr"), dict) else {}
+    if str(dpr.get("mode") or "").lower() == "combat" or bool(ctx.get("combat_active")):
+        return True, "combat_mode"
+    if bool(dpr.get("is_combat_move") or dpr.get("kinetic_input")):
+        return True, "combat_input"
+    if ctx.get("_turn_allowed_spawns"):
+        return True, "allowed_spawns"
+    ghosts = diag.get("pending_ghost_commands")
+    if isinstance(ghosts, list) and any(str(g or "").strip() for g in ghosts):
+        return True, "ghost_commands"
+    intent = str(diag.get("npc_decisions") or "").strip()
+    if intent and re.search(r"\b(?:DO|BEAT|AT)\b", intent):
+        return True, "resolved_npc_actions"
+    blob = f"{user_input or ''}\n{narration or ''}"
+    if _MATERIAL_STATE_RE.search(blob):
+        return True, "material_cue"
+    turn_events = diag.get("turn_events")
+    if not isinstance(turn_events, list):
+        turn_events = []
+    for evt in turn_events:
+        if not isinstance(evt, dict):
+            continue
+        et = str(evt.get("type") or "").lower()
+        if et in ("impact", "spawn", "combat_impact"):
+            return True, f"turn_event:{et}"
+    return False, "stable_turn"
+
+
 def _active_npc_roster(context: Dict[str, Any]) -> List[Dict[str, Any]]:
     from engine.context import is_session_player
 
@@ -234,19 +295,25 @@ def _should_skip_analyst(
     systems: Optional[Dict[str, Any]],
     *,
     fast_path_eligible: bool = False,
+    material_change: bool = True,
 ) -> tuple[bool, str]:
     """
     Decide whether to run the analyst.
 
-    The analyst remains on by default, including social and non-combat turns. The cheap
-    fast-path heuristic becomes a real gate only when ``systems.analyst_fast_path`` is
-    explicitly enabled. This makes the optimization functional without silently changing
-    extraction coverage for existing saves or normal play profiles.
+    The analyst remains on by default for material turns. Stable social turns
+    (no material-state signal) skip so we reuse last committed attrs/moods.
+    The cheap fast-path heuristic becomes an extra gate only when
+    ``systems.analyst_fast_path`` is explicitly enabled. ``systems.analyst_strict``
+    keeps the analyst on even if other gates would skip.
     """
+    if (systems or {}).get("analyst_strict"):
+        return False, "analyst_strict"
     if (systems or {}).get("analyst") is False:
         return True, "systems_analyst_off"
     if (systems or {}).get("analyst_fast_path") is True and fast_path_eligible:
         return True, "opt_in_fast_path"
+    if not material_change:
+        return True, "no_material_change"
     return False, "analyst_enabled"
 
 
@@ -720,6 +787,9 @@ class TurnPipeline:
                     c_tok,
                     provider=route.get("provider", ""),
                     model=route.get("model", ""),
+                    skipped=list(route.get("skipped") or []),
+                    failed=list(route.get("failed") or []),
+                    fallback_used=bool(route.get("fallback_used")),
                 )
             except Exception:
                 pass
@@ -791,6 +861,9 @@ class TurnPipeline:
                         c_tok,
                         provider=route.get("provider", ""),
                         model=route.get("model", ""),
+                        skipped=list(route.get("skipped") or []),
+                        failed=list(route.get("failed") or []),
+                        fallback_used=bool(route.get("fallback_used")),
                     )
                 except Exception:
                     pass
@@ -1258,18 +1331,21 @@ class TurnPipeline:
     async def _stage_sync_math(self):
         tc = self.tc
         _mem_sid = (tc.context.get("memory_session_id") or "").strip()
-        mem_isolated = bool(tc.context.get("memory_isolated"))
         turn_num = tc.context.get("turn_count", 0)
-        defer_db_push = bool(self.defer_analyst) and not mem_isolated
+        defer_db_push = bool(self.defer_analyst)
         for char in tc.context["characters"]:
             sync_incapacitation_from_hp(char)
-            if push_state_to_db and not mem_isolated and not defer_db_push:
+            if push_state_to_db and not defer_db_push:
+                try:
+                    wid = world_id_from_context(tc.context)
+                except ValueError:
+                    continue
                 await asyncio.to_thread(
                     push_state_to_db,
                     char,
                     session_id=_mem_sid,
                     turn_number=turn_num,
-                    world_id=world_id_from_context(tc.context),
+                    world_id=wid,
                 )
 
     def _apply_narration_safety_filters(self):
@@ -1359,19 +1435,52 @@ class TurnPipeline:
             nar_temp = float(tc.sampling.get("narration_temperature") if tc.sampling and tc.sampling.get("narration_temperature") is not None else inf.get("narration_temperature", 0.35))
             nar_kw = _nar_router_kw(nar_temp)
             use_few_shot = force_few_shot or not te.get("skip_narration_few_shot")
+            # Repetition reprime needs format/pacing only. World examples.json
+            # vignettes (e.g. Scott-late Sex Bob-Omb) must not override a custom
+            # starting_scenario or off-roster cast.
+            prefer_generic = bool(force_few_shot)
+            few_shot_source = "none"
             if use_few_shot and nar_kw.get("json_schema"):
                 from engine.llm_router.structured_output import narration_few_shot_from_world_entry
 
                 converted = narration_few_shot_from_world_entry(
-                    few_shot,
+                    None if prefer_generic else few_shot,
                     tier=tc.tier,
                     roster=tc.context.get("characters") or [],
                     allow_generic_fallback=force_few_shot,
+                    prefer_generic=prefer_generic,
                 )
                 if converted:
+                    few_shot_source = str(converted.pop("_source", "world") or "world")
                     nar_kw["few_shot"] = converted
-            elif use_few_shot and few_shot is not None:
+            elif use_few_shot and few_shot is not None and not prefer_generic:
                 nar_kw["few_shot"] = few_shot
+                few_shot_source = "world_raw"
+            fs = nar_kw.get("few_shot")
+            scenario_prev = " ".join(
+                str(tc.context.get("starting_scenario") or "").split()
+            ).strip()
+            if len(scenario_prev) > 160:
+                scenario_prev = scenario_prev[:159] + "…"
+            tc.diagnostics["starting_scenario_preview"] = scenario_prev
+            if isinstance(fs, dict):
+                def _fs_preview(val, n=180):
+                    s = " ".join(str(val or "").split()).strip()
+                    return s if len(s) <= n else s[: n - 1] + "…"
+
+                tc.diagnostics["narration_few_shot"] = {
+                    "used": True,
+                    "reprime": bool(force_few_shot),
+                    "source": few_shot_source,
+                    "input_preview": _fs_preview(fs.get("input")),
+                    "output_preview": _fs_preview(fs.get("output"), 240),
+                }
+            else:
+                tc.diagnostics["narration_few_shot"] = {
+                    "used": False,
+                    "reprime": bool(force_few_shot),
+                    "source": few_shot_source,
+                }
             t_llm = time.monotonic()
             tc.response, tc.status = await self._narrator_llm_call(
                 tc.narration_prompt,
@@ -1481,6 +1590,13 @@ class TurnPipeline:
         if scene_update_match:
             new_scene = scene_update_match.group(1).strip()
             if new_scene and new_scene.lower() != "none":
+                if str(tc.context.get("chat_mode") or "").lower() == "character_dm":
+                    try:
+                        from engine.dm_sandbox import maybe_mint_sandbox_location
+
+                        maybe_mint_sandbox_location(tc.context, new_scene)
+                    except Exception:
+                        pass
                 from engine.location_context import build_location_index, resolve_location_node
 
                 sm = tc.context.get("state_manager")
@@ -1654,6 +1770,7 @@ class TurnPipeline:
 
         _mem_sid = (tc.context.get("memory_session_id") or "").strip()
         mem_isolated = bool(tc.context.get("memory_isolated"))
+        enable_strict_analyst_runtime(tc.context)
         systems = tc.context.get("systems") or {}
         memory_enabled = systems.get("memory", True) is not False
         is_character_dm = str(tc.context.get("chat_mode") or "").lower() == "character_dm"
@@ -1662,9 +1779,25 @@ class TurnPipeline:
         fast_path_eligible = bool(
             (tc.diagnostics.get("fast_path") or {}).get("eligible")
         )
+        material_hit, material_reason = _turn_has_material_state_signal(
+            user_input=tc.user_input,
+            narration=tc.final_output,
+            context=tc.context,
+            diagnostics={
+                **tc.diagnostics,
+                "npc_decisions": tc.npc_decisions,
+                "turn_events": tc.turn_events,
+                "pending_ghost_commands": tc.pending_ghost_commands,
+            },
+        )
+        tc.diagnostics["analyst_material"] = {
+            "hit": material_hit,
+            "reason": material_reason,
+        }
         skip_analyst, analyst_reason = _should_skip_analyst(
             systems,
             fast_path_eligible=fast_path_eligible,
+            material_change=material_hit,
         )
         tc.diagnostics["analyst_skip"] = {"skipped": skip_analyst, "reason": analyst_reason}
         ref_skip = (tc.diagnostics.get("referee_skip") or {}).get("skipped", False)
@@ -1737,7 +1870,7 @@ class TurnPipeline:
                     tc.context,
                     _routed_ask_fn,
                     classifier_ask_fn=_classifier_ask_fn,
-                    persist_changes=not run_sandbox_only_analyst,
+                    persist_changes=True,
                     intent_plan=intent_block,
                     turn_events=tc.turn_events,
                 )
@@ -1745,11 +1878,14 @@ class TurnPipeline:
                 apply_classification_to_diagnostics(tc.diagnostics, analyst_out)
                 if is_character_dm:
                     try:
-                        from engine.dm_sandbox import maybe_promote_sandbox_lore
+                        from engine.dm_sandbox import maybe_mint_sandbox_location, maybe_promote_sandbox_lore
 
                         tc.diagnostics["sandbox_lore"] = maybe_promote_sandbox_lore(
                             tc.context, list(analyst_out.get("extractions") or [])
                         )
+                        scene_label = str(tc.context.get("scene") or "").strip()
+                        if scene_label:
+                            maybe_mint_sandbox_location(tc.context, scene_label)
                     except Exception as ex:
                         tc.diagnostics["sandbox_lore"] = {"error": str(ex)}
             except Exception as e:
@@ -1842,6 +1978,12 @@ class TurnPipeline:
     async def run(self):
         llm_debug.begin_turn_log()
         self.tc.diagnostics["systems"] = dict(self.tc.context.get("systems") or {})
+        try:
+            from engine.model_config import load_routing_mode
+
+            self.tc.diagnostics["routing_mode"] = load_routing_mode()
+        except Exception:
+            self.tc.diagnostics["routing_mode"] = "cloud"
         if self.tc.context.get("chat_mode"):
             self.tc.diagnostics["chat_mode"] = self.tc.context.get("chat_mode")
         stage_timing_ms: Dict[str, int] = {}
@@ -1952,3 +2094,19 @@ class TurnPipeline:
             if log:
                 self.tc.diagnostics["llm_raw_responses"] = log
                 self.tc.diagnostics["llm_routes"] = llm_debug.summarize_llm_routes(log)
+            try:
+                from engine.turn_console import log_turn_console
+
+                res = self.tc.result if isinstance(self.tc.result, dict) else {}
+                log_turn_console(
+                    user_input=self.tc.user_input,
+                    narration=str(
+                        (res.get("narration_text") if res else None)
+                        or self.tc.final_output
+                        or ""
+                    ),
+                    diagnostics=self.tc.diagnostics,
+                    result=res,
+                )
+            except Exception:
+                logger.exception("turn console dump failed")

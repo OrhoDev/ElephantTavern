@@ -30,6 +30,8 @@ def world_slug_looks_corrupt(s: Any) -> bool:
     t = str(s or "").strip()
     if not t:
         return True
+    if t.lower() in {"unknown", "none", "null"}:
+        return True
     # Python reprs and other bracket junk are never valid world slugs on disk
     if len(t) > 2 and t[0] == "<" and t.endswith(">"):
         return True
@@ -41,9 +43,18 @@ def world_slug_looks_corrupt(s: Any) -> bool:
 
 
 def _infer_world_from_session_id(session_id: str) -> str:
-    """Best-effort: ids are often `{world_slug}_{sceneOrLabel}_{timestamp}`."""
+    """Best-effort: ids are often `{world_slug}_{sceneOrLabel}_{timestamp}` or `dm_<hex>_...`."""
     sid = str(session_id or "").strip()
-    if not sid or "_" not in sid:
+    if not sid:
+        return ""
+    if sid.lower().startswith("dm_"):
+        parts = sid.split("_")
+        if len(parts) >= 2 and parts[1].strip():
+            candidate = f"dm_{parts[1].strip()}"
+            if not world_slug_looks_corrupt(candidate):
+                return candidate[:160]
+        return ""
+    if "_" not in sid:
         return ""
     first = sid.split("_", 1)[0].strip()
     if first and not world_slug_looks_corrupt(first):
@@ -59,16 +70,24 @@ def coerce_session_world_slug(
     session_id: Optional[str] = None,
 ) -> str:
     """
-    Return a JSON-safe world id string. Prefer the first non-corrupt candidate:
-    raw_world, sql_world, then common keys on persisted context, then session_id prefix.
+    Return a JSON-safe world id string. Prefer sandbox id, then raw/sql world,
+    then common context keys, then a ``dm_*`` prefix inferred from session_id.
+    ``unknown`` is treated as empty, not a valid slug.
     """
     ctx = context if isinstance(context, dict) else {}
-    ctx_keys = ("world", "standalone_world", "world_id")
-    candidates: List[Any] = [raw_world, sql_world]
-    for k in ctx_keys:
+    candidates: List[Any] = []
+    sandbox = ctx.get("sandbox_world_id")
+    if sandbox:
+        candidates.append(sandbox)
+    candidates.extend([raw_world, sql_world])
+    for k in ("world", "standalone_world", "world_id"):
         if k in ctx:
             candidates.append(ctx.get(k))
     candidates.append(_infer_world_from_session_id(session_id or ""))
+    for k in ("source_world_id", "target_world_id"):
+        val = ctx.get(k)
+        if str(val or "").strip().lower().startswith("dm_"):
+            candidates.append(val)
 
     for c in candidates:
         s = str(c or "").strip()

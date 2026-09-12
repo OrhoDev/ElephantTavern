@@ -7,6 +7,7 @@ import {
     stripPairFromUrl,
     writePairToken,
 } from '../utils/pairToken';
+import { setBootSplashVisible } from '../utils/bootSplash';
 import PrimaryButton from './ui/PrimaryButton';
 import './phoneAccess.css';
 
@@ -56,7 +57,13 @@ export default function PairClaimGate({ children }) {
         }
     }, [needed, ready, claim]);
 
-    if (!needed || ready) return children;
+    const showPairUi = needed && !ready;
+
+    useEffect(() => {
+        if (showPairUi) setBootSplashVisible(false);
+    }, [showPairUi]);
+
+    if (!showPairUi) return children;
 
     return (
         <div className="app-shell app-shell--setup et-pair-gate" data-ambient="home">

@@ -1,9 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import '../studio.css';
 import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
+import ModalCloseButton from '../../components/ui/ModalCloseButton';
 import CustomSelect from '../../components/ui/CustomSelect';
 
-export default function CharacterImportModal({ apiBase, open, onClose, defaultWorldId, worlds, onImported }) {
+function worldIdOf(entry) {
+    if (!entry) return '';
+    if (typeof entry === 'string') return entry.trim();
+    return String(entry.id || entry.world_id || '').trim();
+}
+
+export default function CharacterImportModal({
+    apiBase,
+    open,
+    onClose,
+    defaultWorldId,
+    worlds,
+    onImported,
+    onImportedChat,
+    initialFile = null,
+    initialTab = '',
+}) {
     const base = apiBase.replace(/\/$/, '');
     const [tab, setTab] = useState('card');
     const [worldId, setWorldId] = useState('standalone');
@@ -12,6 +30,9 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
     const [cardErr, setCardErr] = useState('');
     const [paste, setPaste] = useState('');
     const [pasteErr, setPasteErr] = useState('');
+    const [chatFile, setChatFile] = useState(null);
+    const [chatPreview, setChatPreview] = useState(null);
+    const [chatErr, setChatErr] = useState('');
     const [busy, setBusy] = useState(false);
     const [replaceExisting, setReplaceExisting] = useState(false);
 
@@ -25,22 +46,31 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
 
     useEffect(() => {
         if (!open) return;
-        setWorldId(defaultWorldId && worlds?.includes(defaultWorldId) ? defaultWorldId : 'standalone');
-        setTab('card');
-        setFile(null);
+        setWorldId(defaultWorldId && String(defaultWorldId).trim() ? String(defaultWorldId).trim() : 'standalone');
+        const startTab = initialTab === 'chat' || initialTab === 'paste' || initialTab === 'card' ? initialTab : 'card';
+        setTab(startTab);
+        setFile(startTab === 'card' ? initialFile : null);
         setPreview(null);
         setCardErr('');
         setPaste('');
         setPasteErr('');
+        setChatFile(startTab === 'chat' ? initialFile : null);
+        setChatPreview(null);
+        setChatErr('');
         setBusy(false);
         setReplaceExisting(false);
-    }, [open, defaultWorldId, worlds]);
+    }, [open, defaultWorldId, initialFile, initialTab]);
 
     const worldOptions = useMemo(() => {
-        const s = new Set((worlds || []).filter(Boolean));
-        if (defaultWorldId && defaultWorldId.trim()) {
-            s.add(defaultWorldId.trim());
+        const s = new Set();
+        for (const w of worlds || []) {
+            const id = worldIdOf(w);
+            if (id) s.add(id);
         }
+        if (defaultWorldId && String(defaultWorldId).trim()) {
+            s.add(String(defaultWorldId).trim());
+        }
+        s.add('standalone');
         return [...s].sort((a, b) => String(a).localeCompare(String(b))).map((w) => ({ label: w, value: w }));
     }, [worlds, defaultWorldId]);
 
@@ -72,14 +102,48 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
         [base, worldId],
     );
 
+    const runChatPreview = useCallback(
+        async (f) => {
+            setChatErr('');
+            setChatPreview(null);
+            if (!f) return;
+            const fd = new FormData();
+            fd.append('file', f);
+            const r = await fetch(`${base}/api/import/chat/preview`, { method: 'POST', body: fd });
+            const data = await r.json().catch(() => ({}));
+            if (!r.ok || data.error) {
+                const detail = data.detail;
+                setChatErr(typeof detail === 'string' ? detail : data.error || `HTTP ${r.status}`);
+                return;
+            }
+            setChatPreview(data);
+        },
+        [base],
+    );
+
     useEffect(() => {
         if (!open || !file) return;
         void runCardPreview(file);
     }, [worldId]);
 
+    useEffect(() => {
+        if (!open || tab !== 'card' || !file) return;
+        void runCardPreview(file);
+    }, [open, tab, file, runCardPreview]);
+
+    useEffect(() => {
+        if (!open || tab !== 'chat' || !chatFile) return;
+        void runChatPreview(chatFile);
+    }, [open, tab, chatFile, runChatPreview]);
+
     const onPickFile = (f) => {
         setFile(f || null);
         if (f) void runCardPreview(f);
+    };
+
+    const onPickChatFile = (f) => {
+        setChatFile(f || null);
+        if (f) void runChatPreview(f);
     };
 
     const confirmCardImport = async () => {
@@ -151,39 +215,67 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
         }
     };
 
+    const confirmChatImport = async () => {
+        if (!chatFile || busy) return;
+        setBusy(true);
+        setChatErr('');
+        try {
+            const fd = new FormData();
+            fd.append('file', chatFile);
+            const r = await fetch(`${base}/api/import/chat`, { method: 'POST', body: fd });
+            const data = await r.json().catch(() => ({}));
+            if (!r.ok || data.error) {
+                const detail = data.detail;
+                setChatErr(typeof detail === 'string' ? detail : data.error || `HTTP ${r.status}`);
+                setBusy(false);
+                return;
+            }
+            onImportedChat?.(data);
+            onClose?.();
+        } catch (e) {
+            setChatErr(String(e));
+        } finally {
+            setBusy(false);
+        }
+    };
+
     if (!open) return null;
 
     const pv = preview?.preview || {};
+    const chatRows = Array.isArray(chatPreview?.chats) ? chatPreview.chats : [];
 
     return (
         <div
             className="et-studio-import-overlay"
             role="dialog"
             aria-modal="true"
-            aria-label="Import character"
+            aria-label="Import"
         >
             <button type="button" className="et-studio-import-backdrop" onClick={() => !busy && onClose?.()} aria-label="Close" />
             <div className="et-studio-import-panel glass specular-edge">
                 <div className="et-studio-import-panel__head">
-                    <span className="et-studio-import-title">Import character</span>
-                    <GhostButton type="button" disabled={busy} className="et-studio-import-close" onClick={() => onClose?.()}>
-                        ×
-                    </GhostButton>
+                    <span className="et-studio-import-title">Import</span>
+                    <ModalCloseButton disabled={busy} className="et-studio-import-close" onClick={() => onClose?.()} />
                 </div>
-                <div className="et-studio-import-world">
-                    <span className="et-studio-import-lbl">Target world</span>
-                    <CustomSelect
-                        value={worldId}
-                        onChange={(v) => setWorldId(v || 'standalone')}
-                        options={worldOptions}
-                        searchable={worldOptions.length > 4}
-                        sortOptions
-                        searchPlaceholder="Search worlds…"
-                    />
-                </div>
+                {tab !== 'chat' ? (
+                    <div className="et-studio-import-world">
+                        <span className="et-studio-import-lbl">Target world</span>
+                        <CustomSelect
+                            value={worldId}
+                            onChange={(v) => setWorldId(v || 'standalone')}
+                            options={worldOptions}
+                            searchable={worldOptions.length > 4}
+                            sortOptions
+                            searchPlaceholder="Search worlds…"
+                        />
+                    </div>
+                ) : null}
                 <div className="et-studio-import-tabs">
                     <GhostButton type="button" className={`et-studio-import-tab ${tab === 'card' ? 'active' : ''}`} onClick={() => setTab('card')}>
                         Upload card
+                    </GhostButton>
+                    <GhostButton type="button" className={`et-studio-import-tab ${tab === 'chat' ? 'active' : ''}`} onClick={() => setTab('chat')}>
+                        Import chat
                     </GhostButton>
                     <GhostButton type="button" className={`et-studio-import-tab ${tab === 'paste' ? 'active' : ''}`} onClick={() => setTab('paste')}>
                         Paste text
@@ -191,7 +283,19 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
                 </div>
                 {tab === 'card' ? (
                     <div className="et-studio-import-body">
-                        <label className="et-studio-import-drop">
+                        <label
+                            className="et-studio-import-drop"
+                            onDragOver={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                            }}
+                            onDrop={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const f = e.dataTransfer?.files?.[0];
+                                if (f) onPickFile(f);
+                            }}
+                        >
                             <input
                                 type="file"
                                 accept=".png,.json,image/png,application/json"
@@ -200,9 +304,9 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
                                 onChange={(e) => onPickFile(e.target.files?.[0] || null)}
                             />
                             <span className="et-studio-import-drop__title">
-                                {file ? file.name : 'Upload PNG or JSON card'}
+                                {file ? file.name : 'Drop a PNG or JSON card'}
                             </span>
-                            <span className="et-studio-import-drop__hint">Click to choose a file</span>
+                            <span className="et-studio-import-drop__hint">PNG or JSON card</span>
                         </label>
                         {cardErr ? <p className="et-studio-import-err">{cardErr}</p> : null}
                         {preview ? (
@@ -216,10 +320,6 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
                                     <span>{[pv.spec, pv.spec_version].filter(Boolean).join(' ') || '-'}</span>
                                 </div>
                                 <div className="et-studio-import-preview__row">
-                                    <span className="et-studio-import-meta">Destination</span>
-                                    <span>{worldId || 'standalone'}</span>
-                                </div>
-                                <div className="et-studio-import-preview__row">
                                     <span className="et-studio-import-meta">Id</span>
                                     <span>{pv.planned_char_id || '-'}</span>
                                 </div>
@@ -231,23 +331,6 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
                                     <span className="et-studio-import-meta">Portrait</span>
                                     <span>{pv.has_portrait ? 'PNG card art' : 'none'}</span>
                                 </div>
-                                {pv.alternate_greeting_count ? (
-                                    <div className="et-studio-import-preview__row">
-                                        <span className="et-studio-import-meta">Alternates</span>
-                                        <span>{pv.alternate_greeting_count} mapped as optional scenarios</span>
-                                    </div>
-                                ) : null}
-                                {pv.mapped_appearance ? (
-                                    <p className="et-studio-import-snippet">{String(pv.mapped_appearance).slice(0, 220)}</p>
-                                ) : null}
-                                {Array.isArray(pv.empty_et_fields) && pv.empty_et_fields.length ? (
-                                    <p className="et-studio-import-snippet">
-                                        Empty ElephantTavern fields: {pv.empty_et_fields.join(', ')}
-                                    </p>
-                                ) : null}
-                                {(pv.warnings || []).map((w) => (
-                                    <p key={w} className="et-studio-import-err">{w}</p>
-                                ))}
                                 {pv.collision ? (
                                     <label className="et-studio-import-drop__hint">
                                         <input
@@ -263,6 +346,52 @@ export default function CharacterImportModal({ apiBase, open, onClose, defaultWo
                         ) : null}
                         <PrimaryButton type="button" disabled={!file || busy} onClick={() => confirmCardImport()}>
                             {busy ? 'Importing…' : 'Import'}
+                        </PrimaryButton>
+                    </div>
+                ) : tab === 'chat' ? (
+                    <div className="et-studio-import-body">
+                        <label
+                            className="et-studio-import-drop"
+                            onDragOver={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                            }}
+                            onDrop={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const f = e.dataTransfer?.files?.[0];
+                                if (f) onPickChatFile(f);
+                            }}
+                        >
+                            <input
+                                type="file"
+                                accept=".jsonl,.json,application/json"
+                                disabled={busy}
+                                className="et-studio-hidden-input"
+                                onChange={(e) => onPickChatFile(e.target.files?.[0] || null)}
+                            />
+                            <span className="et-studio-import-drop__title">
+                                {chatFile ? chatFile.name : 'Drop ST JSONL or CAI Tools JSON'}
+                            </span>
+                            <span className="et-studio-import-drop__hint">Click to choose a file</span>
+                        </label>
+                        {chatErr ? <p className="et-studio-import-err">{chatErr}</p> : null}
+                        {chatPreview ? (
+                            <div className="et-studio-import-preview">
+                                <div className="et-studio-import-preview__row">
+                                    <span className="et-studio-import-meta">Format</span>
+                                    <span>{chatPreview.format === 'cai_tools' ? 'CAI Tools JSON' : 'SillyTavern JSONL'}</span>
+                                </div>
+                                {chatRows.map((c, i) => (
+                                    <div key={`${c.title || c.character_name || i}`} className="et-studio-import-preview__row">
+                                        <span className="et-studio-import-meta">{c.character_name || 'Chat'}</span>
+                                        <span>{c.message_count || 0} messages</span>
+                                    </div>
+                                ))}
+                            </div>
+                        ) : null}
+                        <PrimaryButton type="button" disabled={!chatFile || busy} onClick={() => confirmChatImport()}>
+                            {busy ? 'Importing…' : 'Import chats'}
                         </PrimaryButton>
                     </div>
                 ) : (

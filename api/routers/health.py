@@ -50,7 +50,7 @@ def api_health() -> Dict[str, Any]:
     github_models = bool(get_key("GITHUB_MODELS_TOKEN"))
     gemini = bool(get_key("GEMINI_API_KEY"))
 
-    ollama = _probe_ollama(1.0)
+    ollama = _probe_ollama(0.35)
 
     has_cloud = any((
         groq, openai, openrouter, anthropic, cerebras, sambanova,
@@ -60,16 +60,16 @@ def api_health() -> Dict[str, Any]:
 
     if not has_any:
         status = "no_backend"
-        message = "No AI backend. Add a key or start Ollama."
+        message = "No AI service yet. Add a key in Settings, or start Ollama on this computer."
     elif has_cloud and ollama:
         status = "ok"
-        message = "Cloud + Ollama ready."
+        message = "Ready — cloud keys and Ollama are both available."
     elif has_cloud:
         status = "ok"
-        message = "Cloud ready."
+        message = "Ready — at least one cloud key is set."
     else:
         status = "degraded"
-        message = "Ollama only (no Groq key)."
+        message = "Using Ollama only. Add a cloud key in Settings if you want a backup."
 
     return {
         "status": status,

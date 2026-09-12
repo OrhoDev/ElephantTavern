@@ -1,36 +1,62 @@
-  .et-type-screen-title {
-      font-size: 16px;
-      font-weight: 500;
-      color: var(--text);
-  }
+/* UI chrome type ladder — uses tokens from tokens.css */
 
-  .et-type-section-label {
-      font-size: 10px;
-      font-weight: 500;
-      letter-spacing: 0.04em;
-      color: var(--text-muted);
-  }
+.et-type-panel-title,
+.et-type-screen-title {
+  font-family: var(--font-sans);
+  font-size: var(--text-title);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
 
-  .et-type-body {
-      font-size: 13px;
-      font-weight: 400;
-      color: var(--text);
-  }
+.et-type-section {
+  font-family: var(--font-sans);
+  font-size: var(--text-section);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--text-primary, var(--text));
+}
 
-  .et-type-meta {
-      font-size: 11px;
-      font-weight: 400;
-      color: var(--text-secondary);
-  }
+.et-type-section-label {
+  font-family: var(--font-sans);
+  font-size: var(--text-label);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
 
-  .et-type-btn {
-      font-size: 12px;
-      font-weight: 500;
-      font-family: var(--font-ui);
-      letter-spacing: 0.01em;
-  }
+.et-type-body {
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: 400;
+  color: var(--text);
+}
 
-  .et-type-data {
-      font-size: 12px;
-      font-weight: 500;
-  }
+.et-type-row-title {
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.et-type-meta {
+  font-family: var(--font-sans);
+  font-size: var(--text-meta);
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.et-type-btn {
+  font-size: var(--text-btn);
+  font-weight: 500;
+  font-family: var(--font-ui);
+  letter-spacing: 0.01em;
+}
+
+.et-type-data {
+  font-size: var(--text-btn);
+  font-weight: 500;
+  font-family: var(--font-sans);
+}

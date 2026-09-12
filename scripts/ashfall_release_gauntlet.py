@@ -12,6 +12,11 @@ provider. Writes dated JSON + MD under logs/.
 Usage:
   python scripts/ashfall_release_gauntlet.py
   python scripts/ashfall_release_gauntlet.py --base http://127.0.0.1:8000
+
+See docs/architecture/ASHFALL_GAUNTLET.md. Optional SVG summary for lab notes:
+
+  python scripts/render_gauntlet_scorecard.py
+  # writes docs/media/gauntlet-scorecard.svg from the newest logs JSON
 """
 
 from __future__ import annotations

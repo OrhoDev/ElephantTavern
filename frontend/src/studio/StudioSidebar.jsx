@@ -312,6 +312,7 @@ export default function StudioSidebar({
                     </div>
                 </NavSection>
 
+                <div className="et-studio-nav-libraries" data-et-tour="studio-nav-libraries">
                 <LibraryNavLink
                     id="techniques"
                     title="Techniques"
@@ -344,6 +345,7 @@ export default function StudioSidebar({
                     onCreate={onNewTrack}
                     createTitle="New track"
                 />
+                </div>
             </nav>
         </aside>
     );

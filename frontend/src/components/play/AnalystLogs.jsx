@@ -3,6 +3,7 @@ import { collectRawModelOutput } from '../../utils/dialoguePlaceholders';
 import { API_BASE } from '../../utils/apiBase';
 import PulledContextPanel from './PulledContextPanel';
 import { shouldShowCombatVitals } from '../../utils/combatVitals';
+import { formatProofExtraction } from './turnProofCopy';
 
 function budgetRows(waterfall) {
     if (!waterfall || typeof waterfall !== 'object') return [];
@@ -33,29 +34,22 @@ function resolveCombat(diagnostics, extractions) {
 }
 
 function formatExtractionLine(ext) {
-    const t = ext?.type;
-    if (t === 'combat_state') {
-        return `Combat ${ext.combat_active ? 'On' : 'Off'}`;
-    }
-    if (t === 'vitals_delta') {
-        return `${ext.entity}: ${ext.impact_severity || 'hit'}${ext.condition_applied ? ` (${ext.condition_applied})` : ''}`;
-    }
-    if (t === 'relation') {
-        return `${ext.subject} → ${ext.predicate} → ${ext.object}`;
-    }
-    if (t === 'milestone') {
-        return String(ext.content || 'milestone');
-    }
-    if (t === 'attribute') {
-        return `${ext.entity} ${ext.attribute} → ${String(ext.new_value ?? '')}`;
-    }
-    if (t === 'spawn_entity') {
-        return `Spawn ${ext.entity_id || ext.spawned_name || '?'}`;
-    }
-    if (t === 'despawn_entity') {
-        return `Despawn ${ext.entity_id || ext.despawned_name || '?'}`;
-    }
-    return JSON.stringify(ext);
+    return formatProofExtraction(ext) || JSON.stringify(ext);
+}
+
+function BudgetBar({ waterfall }) {
+    const cap = Number(waterfall?.total_cap);
+    const memory = Number(waterfall?.memory_budget);
+    const lore = Number(waterfall?.nce_budget);
+    if (!Number.isFinite(cap) || cap <= 0) return null;
+    const memPct = Number.isFinite(memory) ? Math.max(0, Math.min(100, (memory / cap) * 100)) : 0;
+    const lorePct = Number.isFinite(lore) ? Math.max(0, Math.min(100 - memPct, (lore / cap) * 100)) : 0;
+    return (
+        <div className="diag-budget-bar" aria-hidden>
+            <span className="diag-budget-bar__mem" style={{ width: `${memPct}%` }} />
+            <span className="diag-budget-bar__lore" style={{ width: `${lorePct}%` }} />
+        </div>
+    );
 }
 
 /** Internal analyst flags are not user-facing copy. */
@@ -125,71 +119,19 @@ export default function AnalystLogs({
 
     return (
         <div className="analyst-logs analyst-logs--simple">
-            <section className="diag-status-strip">
-                <div className="diag-kv">
-                    <span className="diag-kv__label">Combat</span>
-                    <span className={`diag-kv__value ${combat === 'On' ? 'is-on' : ''}`}>
-                        {combat || '—'}
-                    </span>
-                </div>
-                {budget.length ? (
-                    <div className="diag-budget">
-                        <div className="diag-budget__label">Budget</div>
-                        <div className="diag-budget__grid">
-                            {budget.map((row) => (
-                                <div key={row.key} className="diag-budget__cell">
-                                    <span className="diag-budget__name">{row.label}</span>
-                                    <span className="diag-budget__num">{formatBudgetNum(row.value)}</span>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                ) : null}
-                {diagnostics.waterfall_error ? (
-                    <div className="diag-summary__warn">{String(diagnostics.waterfall_error)}</div>
-                ) : null}
-            </section>
-
-            {Array.isArray(diagnostics.llm_routes) && diagnostics.llm_routes.length ? (
-                <section className="analyst-section">
-                    <header className="analyst-header">
-                        <span className="analyst-title">Routes</span>
-                    </header>
-                    <ul className="diag-extraction-list">
-                        {diagnostics.llm_routes.map((row, idx) => {
-                            const who = row.model ? `${row.provider}/${row.model}` : (row.provider || '—');
-                            const hops = [];
-                            if (row.fallback_used) hops.push('fallback');
-                            const skipped = Array.isArray(row.skipped) ? row.skipped.filter(Boolean) : [];
-                            const failed = Array.isArray(row.failed) ? row.failed.filter(Boolean) : [];
-                            if (skipped.length) hops.push(`skipped ${skipped.join(', ')}`);
-                            if (failed.length) hops.push(`failed ${failed.join(', ')}`);
-                            const extra = hops.length ? ` (${hops.join('; ')})` : '';
-                            return (
-                                <li key={`${row.stage}-${idx}`} className="diag-extraction-row">
-                                    <span className="diag-extraction-text">
-                                        {row.stage || 'llm'}: {who}{extra}
-                                    </span>
-                                </li>
-                            );
-                        })}
-                    </ul>
-                </section>
-            ) : null}
-
             <section className="analyst-section">
                 <header className="analyst-header">
-                    <span className="analyst-title">State updates</span>
+                    <span className="analyst-title">What changed</span>
                     {analystPending ? (
-                        <span className="analyst-status status-skip">Background…</span>
+                        <span className="analyst-status status-skip">Still catching up…</span>
                     ) : null}
                     {pipeline?.validate_retry?.attempted ? (
-                        <span className="analyst-status status-skip">Validate retry</span>
+                        <span className="analyst-status status-skip">Checked again</span>
                     ) : null}
                 </header>
                 {combatFromUpdates.length === 0 && stateUpdates.length === 0 ? (
                     <div className="analyst-muted">
-                        {analystPending ? 'Analyst running in background…' : 'No state changes.'}
+                        {analystPending ? 'The engine is still writing down what happened…' : 'Nothing in the database changed this turn.'}
                     </div>
                 ) : (
                     <ul className="diag-extraction-list">
@@ -237,6 +179,61 @@ export default function AnalystLogs({
                 onOpenStudioCharacter={onOpenStudioCharacter}
                 showVitals={showVitals}
             />
+
+            <section className="diag-status-strip">
+                <div className="diag-kv">
+                    <span className="diag-kv__label">Fighting</span>
+                    <span className={`diag-kv__value ${combat === 'On' ? 'is-on' : ''}`}>
+                        {combat === 'On' ? 'Yes' : combat === 'Off' ? 'No' : '—'}
+                    </span>
+                </div>
+                {budget.length ? (
+                    <div className="diag-budget">
+                        <div className="diag-budget__label">How much of the prompt</div>
+                        <BudgetBar waterfall={diagnostics.waterfall} />
+                        <div className="diag-budget__grid">
+                            {budget.map((row) => (
+                                <div key={row.key} className="diag-budget__cell">
+                                    <span className="diag-budget__name">
+                                        {row.key === 'nce' ? 'Lore' : row.key === 'tech' ? 'Moves' : row.label}
+                                    </span>
+                                    <span className="diag-budget__num">{formatBudgetNum(row.value)}</span>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                ) : null}
+                {diagnostics.waterfall_error ? (
+                    <div className="diag-summary__warn">{String(diagnostics.waterfall_error)}</div>
+                ) : null}
+            </section>
+
+            {Array.isArray(diagnostics.llm_routes) && diagnostics.llm_routes.length ? (
+                <section className="analyst-section">
+                    <header className="analyst-header">
+                        <span className="analyst-title">Models used</span>
+                    </header>
+                    <ul className="diag-extraction-list">
+                        {diagnostics.llm_routes.map((row, idx) => {
+                            const who = row.model ? `${row.provider}/${row.model}` : (row.provider || '—');
+                            const hops = [];
+                            if (row.fallback_used) hops.push('used a backup');
+                            const skipped = Array.isArray(row.skipped) ? row.skipped.filter(Boolean) : [];
+                            const failed = Array.isArray(row.failed) ? row.failed.filter(Boolean) : [];
+                            if (skipped.length) hops.push(`skipped ${skipped.join(', ')}`);
+                            if (failed.length) hops.push(`failed ${failed.join(', ')}`);
+                            const extra = hops.length ? ` (${hops.join('; ')})` : '';
+                            return (
+                                <li key={`${row.stage}-${idx}`} className="diag-extraction-row">
+                                    <span className="diag-extraction-text">
+                                        {row.stage || 'llm'}: {who}{extra}
+                                    </span>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </section>
+            ) : null}
 
             {agendas.length > 0 ? (
                 <section className="analyst-section">

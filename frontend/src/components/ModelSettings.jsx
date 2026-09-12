@@ -4,11 +4,7 @@ import GhostButton from './ui/GhostButton';
 import PrimaryButton from './ui/PrimaryButton';
 import { useNotifications } from '../context/NotificationContext';
 import {
-    TASK_GUIDE,
-    modelOptionHint,
-    modelOptionTitle,
     providerOptions,
-    taskGuide,
 } from '../utils/modelGuide';
 
 const PRICE_PER_1K = {
@@ -52,9 +48,16 @@ const TASK_TOKENS = {
     embedder:   { input: 0,    output: 0   },
 };
 
-const TASK_LABELS = Object.fromEntries(
-    Object.entries(TASK_GUIDE).map(([k, v]) => [k, v.label]),
-);
+const TASK_LABELS = {
+    narrator: 'Narrator',
+    intent: 'Intent (NPC)',
+    referee: 'Referee',
+    classifier: 'Classifier',
+    analyst: 'Analyst',
+    summarizer: 'Summarizer',
+    architect: 'Generate with AI',
+    embedder: 'Embedder',
+};
 
 const ALLOWED_PROVIDERS = [
     'cerebras', 'groq', 'sambanova', 'openrouter', 'mistral', 'github_models', 'cohere',
@@ -77,9 +80,9 @@ const PROVIDER_MODELS = {
         'nomic-embed-text',
     ],
     groq: [
-        'openai/gpt-oss-120b',
-        'openai/gpt-oss-20b',
         'qwen/qwen3.6-27b',
+        'openai/gpt-oss-20b',
+        'openai/gpt-oss-120b',
     ],
     anthropic: [
         'claude-haiku-4-5-20251001',
@@ -142,10 +145,10 @@ function validateAssignments(task, assignments) {
 }
 
 const EMBEDDING_PROVIDERS = [
-    { id: 'auto', label: 'Auto (OpenAI → Gemini → Ollama)' },
-    { id: 'ollama', label: 'Ollama (local)' },
+    { id: 'auto', label: 'Auto' },
+    { id: 'ollama', label: 'Ollama' },
     { id: 'openai', label: 'OpenAI' },
-    { id: 'gemini', label: 'Google Gemini' },
+    { id: 'gemini', label: 'Gemini' },
 ];
 
 const EMBEDDING_MODEL_DEFAULTS = {
@@ -219,9 +222,8 @@ function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
         ...presets.map((m) => ({
             value: m,
             label: m,
-            hint: modelOptionHint(m),
         })),
-        { value: CUSTOM_MODEL_VALUE, label: 'Custom model…', hint: 'Exact id from provider docs' },
+        { value: CUSTOM_MODEL_VALUE, label: 'Custom…' },
     ];
     return (
         <div className="et-ms-assign-row">
@@ -229,7 +231,7 @@ function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
             <CustomSelect
                 className="et-ms-provider-select"
                 value={provider}
-                listMinWidth="22rem"
+                listMinWidth="14rem"
                 listClassName="et-combobox__list--ms-provider"
                 onChange={(nextProvider) => {
                     onChange({
@@ -240,7 +242,7 @@ function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
                 }}
                 options={providerOptions()}
             />
-            <div className="et-ms-model-cell" title={model && model !== CUSTOM_MODEL_VALUE ? modelOptionTitle(model) : undefined}>
+            <div className="et-ms-model-cell">
                 <CustomSelect
                     className="et-ms-model-select"
                     value={modelSelectValue}
@@ -299,16 +301,16 @@ function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
 }
 
 const KEY_ORDER = [
-    'CEREBRAS_API_KEY',
-    'GROQ_API_KEY',
-    'SAMBANOVA_API_KEY',
-    'OPENROUTER_API_KEY',
-    'MISTRAL_API_KEY',
-    'GITHUB_MODELS_TOKEN',
-    'COHERE_API_KEY',
-    'GEMINI_API_KEY',
-    'ANTHROPIC_API_KEY',
     'OPENAI_API_KEY',
+    'ANTHROPIC_API_KEY',
+    'GEMINI_API_KEY',
+    'OPENROUTER_API_KEY',
+    'GROQ_API_KEY',
+    'MISTRAL_API_KEY',
+    'CEREBRAS_API_KEY',
+    'SAMBANOVA_API_KEY',
+    'COHERE_API_KEY',
+    'GITHUB_MODELS_TOKEN',
     'OLLAMA_BASE_URL',
 ];
 
@@ -675,14 +677,14 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) 
                 >
                     ▼
                 </span>
-                <span className="et-ms-task-label" title={taskGuide(task)?.user || undefined}>
+                <span className="et-ms-task-label">
                     {TASK_LABELS[task] || task}
                 </span>
                 <span className="et-ms-task-model">
                     {primary.model || '-'}
                     <span
                         className={providerBadgeClass}
-                        title={providerTip}
+                        title={providerTip || undefined}
                     >
                         {(keyStatus === 'missing' || keyStatus === 'warn') && <span className="et-ms-provider-warn" aria-hidden>⚠</span>}
                         {keyStatus === 'fail' && <span className="et-ms-provider-warn" aria-hidden>✕</span>}
@@ -722,7 +724,7 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) 
                             onClick={() =>
                                 setAssignments((prev) => [
                                     ...prev,
-                                    { provider: 'groq', model: 'llama-3.1-8b-instant', max_tokens: 512, temperature: 0.1 },
+                                    { provider: 'gemini', model: 'gemini-3.5-flash', max_tokens: 512, temperature: 0.1 },
                                 ])
                             }
                         >
@@ -958,18 +960,13 @@ function EmbeddingSection({ apiBase, providerKeyStatus, hideTitle = false }) {
                         <p className="et-ms-embedding-status__line">
                             Active:{' '}
                             <span className="et-ms-embedding-status__model">{summary.model}</span>
-                            {summary.dims ? ` · ${summary.dims} dimensions` : ''}
+                            {summary.dims ? ` · ${summary.dims}d` : ''}
                         </p>
                     ) : (
                         <p className="et-ms-embedding-status__line">
                             {health?.message || 'No provider configured.'}
                         </p>
                     )}
-                    {summary.fallbacks ? (
-                        <p className="et-ms-keys-hint et-ms-embedding-status__fallback">
-                            Then try: {summary.fallbacks}
-                        </p>
-                    ) : null}
                     {health?.message && (health.deep || !health.available) && summary.available ? (
                         <p className="et-ms-keys-hint et-ms-keys-hint--warn">{health.message}</p>
                     ) : null}
@@ -1041,6 +1038,72 @@ function CostSummary({ config, embedded = false }) {
     );
 }
 
+function ContentSafetySection({ apiBase, hideTitle = false }) {
+    const { notify } = useNotifications();
+    const [threshold, setThreshold] = useState('none');
+    const [loaded, setLoaded] = useState(false);
+    const [saving, setSaving] = useState(false);
+
+    const load = useCallback(async () => {
+        try {
+            const r = await fetch(`${apiBase}/api/settings/gemini-safety`);
+            if (!r.ok) throw new Error('Failed to load');
+            const d = await r.json();
+            setThreshold(d.threshold === 'high' ? 'high' : 'none');
+        } catch {
+            setThreshold('none');
+        } finally {
+            setLoaded(true);
+        }
+    }, [apiBase]);
+
+    useEffect(() => { load(); }, [load]);
+
+    const save = async (next) => {
+        setSaving(true);
+        try {
+            const r = await fetch(`${apiBase}/api/settings/gemini-safety`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ threshold: next }),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.error || 'Save failed');
+            setThreshold(d.threshold === 'high' ? 'high' : 'none');
+            notify('Gemini safety setting saved', 'success');
+        } catch (e) {
+            notify(e.message || 'Save failed', 'error');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    if (!loaded) return <p className="et-ms-loading">Loading content settings…</p>;
+
+    return (
+        <div className="et-ms-budget">
+            {!hideTitle ? <h3 className="et-ms-section-title">Content</h3> : null}
+            <label className="et-ms-budget-field">
+                <span className="et-ms-budget-label">Gemini safety</span>
+                <CustomSelect
+                    className="et-ms-provider-select"
+                    value={threshold}
+                    disabled={saving}
+                    onChange={(next) => {
+                        const v = next === 'high' ? 'high' : 'none';
+                        setThreshold(v);
+                        void save(v);
+                    }}
+                    options={[
+                        { value: 'none', label: 'Least restrictive' },
+                        { value: 'high', label: 'Block high-risk' },
+                    ]}
+                />
+            </label>
+        </div>
+    );
+}
+
 function MsCollapsiblePanel({
     title,
     actions = null,
@@ -1089,12 +1152,14 @@ export default function ModelSettings({ apiBase }) {
     const [providerTests, setProviderTests] = useState({});
     const [applyingFreeTier, setApplyingFreeTier] = useState(false);
     const [freeTierMsg, setFreeTierMsg] = useState('');
+    const [switchingLocal, setSwitchingLocal] = useState(false);
 
     const handleTestResult = useCallback((provider, result) => {
         setProviderTests((prev) => ({ ...prev, [provider]: result }));
     }, []);
 
     const providerKeyStatus = providerStatusFromKeys(keysSnapshot, providerTests);
+    const localMode = config?.routing_mode === 'local';
 
     const loadConfig = useCallback(async () => {
         try {
@@ -1104,6 +1169,26 @@ export default function ModelSettings({ apiBase }) {
     }, [base]);
 
     useEffect(() => { loadConfig(); }, [loadConfig]);
+
+    const toggleLocalMode = async () => {
+        setSwitchingLocal(true);
+        setFreeTierMsg('');
+        const next = localMode ? 'cloud' : 'local';
+        try {
+            const r = await fetch(`${base}/api/settings/models/routing-mode`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mode: next }),
+            });
+            const d = await r.json();
+            if (!r.ok) throw new Error(d.error || 'Could not switch routing mode');
+            await loadConfig();
+        } catch (e) {
+            setFreeTierMsg(e.message || 'Could not switch routing mode');
+        } finally {
+            setSwitchingLocal(false);
+        }
+    };
 
     const applyFreeTier = async () => {
         setApplyingFreeTier(true);
@@ -1136,17 +1221,31 @@ export default function ModelSettings({ apiBase }) {
                 />
             </MsCollapsiblePanel>
 
+            <MsCollapsiblePanel title="Content" defaultOpen>
+                <ContentSafetySection apiBase={base} hideTitle />
+            </MsCollapsiblePanel>
+
             <MsCollapsiblePanel
                 title="Model assignments"
                 tourKey="settings-assign"
                 actions={(
+                    <>
+                    <GhostButton
+                        onClick={toggleLocalMode}
+                        disabled={switchingLocal}
+                        aria-pressed={localMode}
+                        title="Ollama only"
+                    >
+                        {switchingLocal ? 'Switching…' : (localMode ? 'Local mode on' : 'Local mode')}
+                    </GhostButton>
                     <GhostButton
                         onClick={applyFreeTier}
-                        disabled={applyingFreeTier}
-                        title="Cerebras → Groq → SambaNova → OpenRouter → Mistral → GitHub → Cohere → Gemini → Ollama"
+                        disabled={applyingFreeTier || localMode}
+                        title="Apply free-tier provider order"
                     >
                         {applyingFreeTier ? 'Applying…' : 'Apply free-tier preset'}
                     </GhostButton>
+                    </>
                 )}
             >
                 {freeTierMsg ? <p className="et-ms-cost-note">{freeTierMsg}</p> : null}

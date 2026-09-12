@@ -7,6 +7,8 @@ from engine.play_profile import (
     apply_play_profile_to_context,
     base_systems_for_profile,
     default_token_economy_preset,
+    defer_analyst_for_systems,
+    enable_strict_analyst_runtime,
     merge_systems,
     normalize_play_profile,
 )
@@ -27,6 +29,7 @@ def test_legacy_aliases_share_adaptive_systems():
     assert adaptive["memory"] is True
     assert adaptive["analyst"] is True
     assert adaptive["analyst_fast_path"] is False
+    assert adaptive["analyst_strict"] is False
     assert adaptive["inventory"] is True
     assert adaptive["techniques"] is True
     assert adaptive["encounters"] is True
@@ -74,3 +77,30 @@ def test_apply_play_profile_stamps_adaptive_on_context():
     assert ctx["play_profile"] == PROFILE_ADAPTIVE
     apply_play_profile_to_context(ctx, "casual")
     assert ctx["play_profile"] == PROFILE_ADAPTIVE
+
+
+def test_analyst_strict_forces_analyst_and_disables_fast_path():
+    merged = merge_systems(
+        PROFILE_ADAPTIVE,
+        {"analyst_strict": True, "analyst": False, "analyst_fast_path": True},
+    )
+    assert merged["analyst_strict"] is True
+    assert merged["analyst"] is True
+    assert merged["analyst_fast_path"] is False
+
+
+def test_defer_analyst_off_only_when_strict():
+    assert defer_analyst_for_systems({}) is True
+    assert defer_analyst_for_systems({"analyst_strict": False}) is True
+    assert defer_analyst_for_systems({"analyst_strict": True}) is False
+
+
+def test_enable_strict_analyst_runtime_sets_validate_retry():
+    ctx = {
+        "systems": {"analyst_strict": True, "analyst": False, "analyst_fast_path": True},
+        "token_economy": {"analyst_validate_retry": False},
+    }
+    enable_strict_analyst_runtime(ctx)
+    assert ctx["systems"]["analyst"] is True
+    assert ctx["systems"]["analyst_fast_path"] is False
+    assert ctx["token_economy"]["analyst_validate_retry"] is True

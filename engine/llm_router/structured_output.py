@@ -54,12 +54,14 @@ def narration_few_shot_from_world_entry(
     tier: str = "",
     roster: Optional[List[dict]] = None,
     allow_generic_fallback: bool = False,
+    prefer_generic: bool = False,
 ) -> Optional[Dict[str, str]]:
     return narration_few_shot_from_world(
         example,
         tier=tier,
         roster=roster,
         allow_generic_fallback=allow_generic_fallback,
+        prefer_generic=prefer_generic,
     )
 
 

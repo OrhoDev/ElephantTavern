@@ -1,6 +1,6 @@
 /** Product / contextual tours. */
 
-export const TOUR_LS_KEY = 'et_product_tour_v3';
+export const TOUR_LS_KEY = 'et_product_tour_v6';
 
 export function isTourDone() {
     try {
@@ -35,89 +35,137 @@ export function clearTourDone() {
  *   view?: 'HOME'|'STUDIO'|'SETTINGS'|'CHAT',
  *   placement?: 'bottom'|'top'|'left'|'right'|'auto',
  *   fullTarget?: boolean,
- *   studioFocus?: 'character'|'world'|'techniques'|'items'|'tracks'|'characters'|'worlds',
+ *   studioFocus?: 'character'|'world'|'techniques'|'items'|'tracks'|'status'|'characters'|'worlds',
+ *   playFocus?: 'none'|'left'|'right',
+ *   choiceWelcome?: boolean,
  * }} TourStep
  */
 
-/** @type {TourStep[]} */
+/**
+ * First-run setup only. Worlds / Characters / Studio / Forge live behind ?.
+ * @type {TourStep[]}
+ */
 export const TOUR_STEPS = [
     {
         id: 'welcome',
-        title: 'Welcome to ElephantTavern',
-        body: 'A short walk through Home, Studio, and Settings. Click the dimmed area or press Next to continue. Skip anytime. Later, the ? in the top-right opens a guide for the screen you are on.',
+        title: 'One small step first',
+        body: 'Before you can chat, ElephantTavern needs a way to talk to an AI. That usually means pasting a key from a service you already use, or pointing at Ollama if you keep models on this computer. Everything else can wait until later.',
         view: 'HOME',
         placement: 'bottom',
-    },
-    {
-        id: 'nav-home',
-        title: 'Home',
-        body: 'Worlds, characters, and recent chats live here. Start play from a card on the shelves below.',
-        target: 'nav-home',
-        view: 'HOME',
-        placement: 'bottom',
-    },
-    {
-        id: 'home-worlds',
-        title: 'Worlds',
-        body: 'World packs with lore and cast. Ashfall Crossing is included as a playable world. New world opens Studio. First-time installs also seed a Crossing Gate chat under Recent.',
-        target: 'home-worlds',
-        view: 'HOME',
-        placement: 'auto',
-    },
-    {
-        id: 'home-characters',
-        title: 'Characters',
-        body: 'People you can chat with or edit. Create, import, and browse use the same paths as Studio and Forge.',
-        target: 'home-characters',
-        view: 'HOME',
-        placement: 'auto',
-    },
-    {
-        id: 'nav-forge',
-        title: 'Forge (+)',
-        body: 'Quick create for a world, character, persona, technique, item, or track. Opens Studio ready to fill in the new entry.',
-        target: 'nav-forge',
-        view: 'HOME',
-        placement: 'bottom',
-    },
-    {
-        id: 'nav-studio',
-        title: 'Studio',
-        body: 'Where you author content on disk. It reopens your last edit. Use ? while in Studio for a longer walkthrough.',
-        target: 'nav-studio',
-        view: 'HOME',
-        placement: 'bottom',
-    },
-    {
-        id: 'nav-settings',
-        title: 'Settings',
-        body: 'API keys and model routing. Chat needs a provider key or a running Ollama instance.',
-        target: 'nav-settings',
-        view: 'SETTINGS',
-        placement: 'bottom',
+        choiceWelcome: true,
     },
     {
         id: 'settings-keys',
-        title: 'API keys',
-        body: 'Add a key and test the row. Free-tier routing is under Model assignments. Use ? here for the Models guide.',
+        title: 'Where your keys live',
+        body: 'This list is the only setup you really need. Pick a row, paste a key, press Test, and stop when one of them says Ready. If you already run models on this PC, scroll to the Ollama row at the bottom and use that instead.',
         target: 'settings-keys',
         view: 'SETTINGS',
         placement: 'auto',
-    },
-    {
-        id: 'nav-chat',
-        title: 'Chat',
-        body: 'Your active session. Stays disabled until you start or resume from Home. Font, BGM, and god mode are in Chat drawers.',
-        target: 'nav-chat',
-        view: 'HOME',
-        placement: 'bottom',
+        fullTarget: true,
     },
     {
         id: 'finish',
         title: 'You are set',
-        body: 'Open Ashfall or any character card to play. The ? control stays in the top-right on Home, Studio, and Settings when you want a guide again.',
+        body: 'On Home you will see two starter chats, Crossing Gate and Ren\'s stall, ready whenever you are. The question mark in the top bar opens a short guide for whatever screen you are looking at.',
         view: 'HOME',
         placement: 'bottom',
+    },
+];
+
+export const CHAT_TOUR_LS_KEY = 'et_chat_tour_v1';
+
+export function isChatTourDone() {
+    try {
+        return localStorage.getItem(CHAT_TOUR_LS_KEY) === 'done';
+    } catch {
+        return true;
+    }
+}
+
+export function markChatTourDone() {
+    try {
+        localStorage.setItem(CHAT_TOUR_LS_KEY, 'done');
+    } catch {
+        /* ignore */
+    }
+}
+
+export function clearChatTourDone() {
+    try {
+        localStorage.removeItem(CHAT_TOUR_LS_KEY);
+    } catch {
+        /* ignore */
+    }
+}
+
+/**
+ * Chat layout walkthrough (rails, stage, input). Auto once after setup; also from ?.
+ * @type {TourStep[]}
+ */
+export const CHAT_GUIDE_STEPS = [
+    {
+        id: 'chat-welcome',
+        title: 'How Chat is laid out',
+        body: 'The story sits in the middle. The strip on the left opens people, look and feel, lore, and the rules for this chat. The strip on the right opens your character sheet, history, sampling, and logs. You type your next line in the box at the bottom.',
+        view: 'CHAT',
+        placement: 'bottom',
+        playFocus: 'none',
+    },
+    {
+        id: 'chat-left-rail',
+        title: 'The left strip',
+        body: 'Cast shows who is in the scene right now. Look is for layout and sound. Lore holds notes about people and the setting. Rules lists the hard limits this session is supposed to respect.',
+        target: 'play-rail-left',
+        view: 'CHAT',
+        placement: 'right',
+        playFocus: 'none',
+    },
+    {
+        id: 'chat-left-drawer',
+        title: 'Opening a side panel',
+        body: 'Tap an icon on either strip and a panel slides over the story. Close it with the X, or by tapping the dimmed area behind it. On a phone the same icons sit along the edges.',
+        target: 'play-drawer-left',
+        view: 'CHAT',
+        placement: 'right',
+        playFocus: 'left',
+        fullTarget: true,
+    },
+    {
+        id: 'chat-stage',
+        title: 'Where the story appears',
+        body: 'Narration and dialogue show up here as you play. Scroll up to reread earlier turns. When you have scrolled away from the latest line, a button appears so you can jump back down.',
+        target: 'play-stage',
+        view: 'CHAT',
+        placement: 'left',
+        playFocus: 'none',
+        fullTarget: true,
+    },
+    {
+        id: 'chat-right-rail',
+        title: 'The right strip',
+        body: 'You shows health and inventory when this world tracks them. History lets you jump to earlier turns. Sample adjusts how wild or steady the writing feels. Logs opens after a turn if you want to see what the engine did behind the scenes.',
+        target: 'play-rail-right',
+        view: 'CHAT',
+        placement: 'left',
+        playFocus: 'none',
+    },
+    {
+        id: 'chat-input',
+        title: 'Your next line',
+        body: 'Type what you want to say or do, then send. Commands start with a slash if you need them. Little status notes can appear above the box when something in the scene is worth flagging.',
+        target: 'play-input',
+        view: 'CHAT',
+        placement: 'top',
+        playFocus: 'none',
+        fullTarget: true,
+    },
+    {
+        id: 'chat-done',
+        title: 'That is the chat screen',
+        body: 'You can open the question mark on Chat anytime to see this walkthrough again. Home Setup is for keys, and Studio and Settings each have their own guides.',
+        view: 'CHAT',
+        placement: 'bottom',
+        playFocus: 'none',
     },
 ];
 
@@ -129,15 +177,15 @@ export const TOUR_STEPS = [
 export const STUDIO_GUIDE_STEPS = [
     {
         id: 'studio-welcome',
-        title: 'Studio guide',
-        body: 'Studio writes the same JSON Play loads. Use ? for the written Studio guide, or Show tour for a short walkthrough of the catalog and editors.',
+        title: 'Welcome to Studio',
+        body: 'Studio is where you write the people, places, and extras that chats can use. The question mark opens a longer written guide, and Show tour walks you through the list and the editors.',
         view: 'STUDIO',
         placement: 'bottom',
     },
     {
         id: 'studio-sidebar',
-        title: 'Catalog',
-        body: 'Left column: Characters, Worlds, Techniques, Items, and Tracks. Pick a row to open it in the editor. Studio restores your last non-draft selection next time.',
+        title: 'Your library list',
+        body: 'The left column lists Characters, Worlds, Techniques, Items, and Tracks. Click a row to open it. Next time you come back, Studio tries to reopen the last thing you were working on.',
         target: 'studio-sidebar',
         view: 'STUDIO',
         placement: 'right',
@@ -145,8 +193,8 @@ export const STUDIO_GUIDE_STEPS = [
     },
     {
         id: 'studio-actions',
-        title: 'Create',
-        body: 'Cast chips make characters and personas. World & library chips start worlds, techniques, items, and tracks. Forge (+) in the navbar does the same from anywhere.',
+        title: 'Making something new',
+        body: 'The chips up here start a new character, persona, world, technique, item, or track. The plus button in the top bar does the same from anywhere in the app.',
         target: 'studio-actions',
         view: 'STUDIO',
         placement: 'right',
@@ -154,8 +202,8 @@ export const STUDIO_GUIDE_STEPS = [
     },
     {
         id: 'studio-filters',
-        title: 'Character filters',
-        body: 'Search and filter by world. Personas are player identities; characters are cast. Scope All groups by world when you are not searching.',
+        title: 'Finding people',
+        body: 'You can search by name and narrow the list to one world. Personas are who you play as. Characters are everyone else in the cast. When the filter is set to All and you are not searching, people are grouped by world.',
         target: 'studio-char-filters',
         view: 'STUDIO',
         studioFocus: 'characters',
@@ -164,8 +212,8 @@ export const STUDIO_GUIDE_STEPS = [
     },
     {
         id: 'studio-editing-context',
-        title: 'Editing context',
-        body: 'Global Template edits the shared library card. A world name saves a local patch for that world only. Opening from a world can lock the context.',
+        title: 'Shared card or world-only',
+        body: 'Global Template changes the shared version of a character. Choosing a world name saves a version that only applies in that world. If you opened someone from a world, this choice may already be locked.',
         target: 'studio-editing-context',
         view: 'STUDIO',
         studioFocus: 'character',
@@ -174,8 +222,8 @@ export const STUDIO_GUIDE_STEPS = [
     },
     {
         id: 'studio-char-form',
-        title: 'Character form',
-        body: 'Identity, Appearance, Voice, Background, and Dialogue are collapsible panels. Use Generate with AI from a pasted seed to fill prose. Save writes the character JSON.',
+        title: 'Filling in a character',
+        body: 'Identity, look, voice, background, and dialogue live in fold-out sections. You can paste a rough idea and use Generate with AI to flesh out the writing, then Save when you are happy with it.',
         target: 'studio-char-panels',
         view: 'STUDIO',
         studioFocus: 'character',
@@ -184,8 +232,8 @@ export const STUDIO_GUIDE_STEPS = [
     },
     {
         id: 'studio-char-toolbar',
-        title: 'Save and tools',
-        body: 'Save, Lint, Form/JSON, Import, and Export live in the editor head. Unsaved changes ask before you switch entries.',
+        title: 'Saving and checking',
+        body: 'Save, Lint, Form or JSON, Import, and Export sit at the top of the editor. If you have unsaved changes, Studio asks before you jump to someone else.',
         target: 'studio-char-toolbar',
         view: 'STUDIO',
         studioFocus: 'character',
@@ -194,8 +242,8 @@ export const STUDIO_GUIDE_STEPS = [
     },
     {
         id: 'studio-world-toolbar',
-        title: 'World toolbar',
-        body: 'Save World writes config, lore, and links. Lint checks cast and allow-lists. Incomplete worlds warn on save but still save if you confirm. Export packs a .etw; Import loads one.',
+        title: 'Saving a world',
+        body: 'Save World writes the setting, lore, and who belongs in it. Lint looks for missing cast or links. Incomplete worlds can still save after you confirm. Export packs a shareable file; Import brings one in.',
         target: 'studio-world-toolbar',
         view: 'STUDIO',
         studioFocus: 'world',
@@ -204,8 +252,8 @@ export const STUDIO_GUIDE_STEPS = [
     },
     {
         id: 'studio-world-seed',
-        title: 'World prose and cast',
-        body: 'Left column: paste a premise and Generate with AI, link library characters into cast, then attach techniques, items, and tracks when Mechanics is on.',
+        title: 'Premise and cast',
+        body: 'On the left you can paste a premise and generate with AI, then link people from your library into the cast. When mechanics are on, you can also attach techniques, items, and music.',
         target: 'studio-world-seed',
         view: 'STUDIO',
         studioFocus: 'world',
@@ -214,8 +262,8 @@ export const STUDIO_GUIDE_STEPS = [
     },
     {
         id: 'studio-world-layers',
-        title: 'Lore and simulation',
-        body: 'Right column: cover and name, Lore/Mechanics toggles, simulation voice, locations, scenarios, and lore sections. Section ids become keys in world.json.',
+        title: 'Lore and how it plays',
+        body: 'On the right you set the cover and name, turn lore and mechanics on or off, and fill in locations, opening scenes, and lore sections. Those sections are what the chat can look up later.',
         target: 'studio-world-fields',
         view: 'STUDIO',
         studioFocus: 'world',
@@ -224,18 +272,17 @@ export const STUDIO_GUIDE_STEPS = [
     },
     {
         id: 'studio-libraries',
-        title: 'Global libraries',
-        body: 'Techniques, items, and tracks are shared assets. Create them here, then link them into worlds or grant them on characters. Play only sees what a world allows.',
+        title: 'Shared extras',
+        body: 'Techniques, items, statuses, and tracks live in these shared libraries. Make them here, then attach them to worlds or give them to characters. A chat only sees what that world has allowed.',
         target: 'studio-nav-libraries',
         view: 'STUDIO',
         studioFocus: 'techniques',
         placement: 'right',
-        fullTarget: true,
     },
     {
         id: 'studio-done',
-        title: 'Done',
-        body: 'Build order tip: world shell → lore → libraries → characters → link cast → lint → play from Home. Open ? anytime for this guide, or read docs/CREATE_WORLD_GUIDE.md for the full written version.',
+        title: 'A simple order that works',
+        body: 'A comfortable path is: start the world, write lore, add library extras, create people, link the cast, run Lint, then play from Home. Open the question mark anytime for this guide, or read the longer written guide in the docs if you want every detail.',
         view: 'STUDIO',
         placement: 'bottom',
     },
@@ -245,23 +292,23 @@ export const STUDIO_GUIDE_STEPS = [
 export const MODELS_GUIDE_STEPS = [
     {
         id: 'models-welcome',
-        title: 'Models guide',
-        body: 'Keys unlock providers. Assignments choose which model runs each task. Budget limits how much history fits in a turn.',
+        title: 'Models and cost',
+        body: 'Keys tell ElephantTavern which AI services you can reach. Assignments pick which model handles writing, listening, and the quieter background jobs. The budget controls how much past conversation fits into each turn.',
         view: 'SETTINGS',
         placement: 'bottom',
     },
     {
         id: 'models-keys',
         title: 'API keys',
-        body: 'Add Groq, OpenAI, Anthropic, Gemini, or point at local Ollama. Test a row after saving. Chat will not run without a key or Ollama.',
+        body: 'Add a key for OpenAI, Anthropic, Google, OpenRouter, Groq, or another row you use, then press Test. Ollama sits at the bottom if you run models on this computer. Chat needs at least one ready row before it will go.',
         target: 'settings-keys',
         view: 'SETTINGS',
         placement: 'auto',
     },
     {
         id: 'models-assign',
-        title: 'Model assignments',
-        body: 'Narrator writes prose. Intent reads the player. Other tasks handle rules and memory. Primary and fallbacks cover outages. Apply free-tier preset fills a cheap chain.',
+        title: 'Who does which job',
+        body: 'The narrator writes the story. Other jobs quietly handle understanding your line, rules, and memory. You can set a main model and backups so a busy service does not stop the chat. Apply free-tier preset fills in a thrifty starter chain for you.',
         target: 'settings-assign',
         view: 'SETTINGS',
         placement: 'auto',
@@ -269,15 +316,15 @@ export const MODELS_GUIDE_STEPS = [
     {
         id: 'models-usage',
         title: 'Usage and budget',
-        body: 'Rough cost per turn and how much memory stays in the prompt. Raise the budget for longer scenes; lower it to save tokens.',
+        body: 'This section shows a rough sense of cost per turn and how much memory stays in view. Raise the budget when scenes run long. Lower it when you want to spend less.',
         target: 'settings-usage',
         view: 'SETTINGS',
         placement: 'auto',
     },
     {
         id: 'models-done',
-        title: 'Done',
-        body: 'Play prefs such as font and Smart BGM live in Chat drawers. Open ? on Settings to run this guide again.',
+        title: 'One more place for prefs',
+        body: 'Things like font and scene music live in the Chat side panels, not here. Open the question mark on Settings anytime to walk through this guide again.',
         view: 'SETTINGS',
         placement: 'bottom',
     },

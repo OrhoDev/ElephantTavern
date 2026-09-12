@@ -475,10 +475,38 @@ def load_character(world_id: str, char_id: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def worlds_linked_to_character(char_id: str) -> List[str]:
+def build_worlds_linked_index() -> Dict[str, List[str]]:
+    """
+    One filesystem pass: character id / library link target → world ids.
+
+    Prefer this over calling ``worlds_linked_to_character`` in a loop (that
+    rescans every world entry for every character).
+    """
+    buckets: Dict[str, Set[str]] = {}
+    for wid in list_world_ids():
+        if wid == STANDALONE_SLUG:
+            continue
+        for world_cid in list_world_character_ids(wid):
+            buckets.setdefault(str(world_cid), set()).add(wid)
+            entry = load_world_entry(wid, world_cid)
+            if not isinstance(entry, dict):
+                continue
+            target = resolve_link_target(entry, world_cid)
+            if target and str(target) != str(world_cid):
+                buckets.setdefault(str(target), set()).add(wid)
+    return {key: sorted(worlds) for key, worlds in buckets.items()}
+
+
+def worlds_linked_to_character(
+    char_id: str,
+    *,
+    index: Optional[Dict[str, List[str]]] = None,
+) -> List[str]:
     cid = (char_id or "").strip()
     if not cid:
         return []
+    if index is not None:
+        return list(index.get(cid) or [])
     linked: Set[str] = set()
     for wid in list_world_ids():
         if wid == STANDALONE_SLUG:

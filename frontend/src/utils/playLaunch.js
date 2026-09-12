@@ -27,14 +27,13 @@ export function buildQuickDeployOverrides({
     const prefs = loadDeployPrefs(wid);
     const cast = worldCastFromCatalog(catalog, wid);
     const scene = defaultSceneForWorld(world, prefs);
-    const npcKeys = Array.isArray(prefs.npcKeys) ? prefs.npcKeys : [];
 
     const pcWorldCharId = pickDefaultWorldPc(cast, prefs) || pickSoleCastMember(cast);
     if (pcWorldCharId) {
         return buildWorldLaunchOverrides({
             world,
             pcWorldCharId,
-            npcKeys,
+            npcKeys: [],
             scene,
             playProfile: PROFILE_ADAPTIVE,
             systems: { ...ADAPTIVE_SYSTEMS },
@@ -49,14 +48,14 @@ export function buildQuickDeployOverrides({
     return buildWorldLaunchOverrides({
         world,
         personaId,
-        npcKeys,
+        npcKeys: [],
         scene,
         playProfile: PROFILE_ADAPTIVE,
         systems: { ...ADAPTIVE_SYSTEMS },
     });
 }
 
-export function persistQuickDeployPrefs(world, overrides, { npcKeys } = {}) {
+export function persistQuickDeployPrefs(world, overrides) {
     const wid = String(world?.id || '').toLowerCase();
     if (!wid) return;
     const pcKey = String(overrides?.user_character || '').trim().toLowerCase();
@@ -69,7 +68,7 @@ export function persistQuickDeployPrefs(world, overrides, { npcKeys } = {}) {
             shellKey: pcKey,
             personaId: null,
             scene: sanitizeSceneLabel(overrides.scene, world) || overrides.scene,
-            npcKeys: npcKeys || overrides.characters?.filter((c) => c !== pcKey) || [],
+            npcKeys: [],
             startingScenario: '',
             startingScenarioKey: 'custom',
         });
@@ -82,7 +81,7 @@ export function persistQuickDeployPrefs(world, overrides, { npcKeys } = {}) {
         personaId,
         shellKey: null,
         scene: sanitizeSceneLabel(overrides.scene, world) || overrides.scene,
-        npcKeys: npcKeys || overrides.characters?.filter((c) => c !== personaId) || [],
+        npcKeys: [],
         startingScenario: '',
         startingScenarioKey: 'custom',
     });

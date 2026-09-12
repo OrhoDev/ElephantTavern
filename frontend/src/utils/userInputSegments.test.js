@@ -66,6 +66,23 @@ describe('parseUserInputSegments', () => {
         ]);
     });
 
+    it('parses quotes inside asterisks as thought', () => {
+        expect(parseUserInputSegments('*"He will not last."*')).toEqual([
+            { type: 'thought', text: 'He will not last.' },
+        ]);
+    });
+
+    it('splits action, thought-in-asterisks, and dialogue', () => {
+        const segs = parseUserInputSegments(
+            '*Retsu lunges.* *"Too slow."* "You swung at wind."',
+        );
+        expect(segs).toEqual([
+            { type: 'action', text: 'Retsu lunges.' },
+            { type: 'thought', text: 'Too slow.' },
+            { type: 'dialogue', text: 'You swung at wind.' },
+        ]);
+    });
+
     it('treats plain text as narration', () => {
         expect(parseUserInputSegments('Jordan scans the crowd.')).toEqual([
             { type: 'narration', text: 'Jordan scans the crowd.' },

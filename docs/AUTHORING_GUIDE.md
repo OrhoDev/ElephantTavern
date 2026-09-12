@@ -588,7 +588,8 @@ Use when spatial tracking matters (mansions, dungeons, multi-room hubs). Lore pl
 
 ### Starting scenarios (`scenarios.json`)
 
-Deploy picker presets:
+Deploy picker presets. A picked scenario is shown as the session starting message
+(replacing `intro_message`); leave it unpicked to keep the world intro.
 
 ```json
 [

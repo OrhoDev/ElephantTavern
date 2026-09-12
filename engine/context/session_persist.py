@@ -66,22 +66,28 @@ def _context_for_persistence(context) -> dict:
 def save_session(context, session_id=None, label=None, turn_log=None):
     from datetime import datetime
     
-    if not session_id:
-        session_id = _generate_session_id(
-            context.get("state_manager", {}).world_name if hasattr(context.get("state_manager"), "world_name") else "unknown",
-            context.get("scene", "untitled"),
-            label
-        )
-    
-    save_data = _context_for_persistence(context)
-
-    sm = context.get("state_manager")
-    world_name = "unknown"
+    sm = context.get("state_manager") if isinstance(context, dict) else None
+    sm_world = ""
     if sm is not None and hasattr(sm, "world_name"):
         wn = getattr(sm, "world_name", None)
         if isinstance(wn, str) and wn.strip():
-            world_name = wn.strip()
-    world_name = coerce_session_world_slug(world_name, context=context, session_id=str(session_id))
+            sm_world = wn.strip()
+
+    if not session_id:
+        world_for_id = coerce_session_world_slug(sm_world, context=context)
+        if not world_for_id or world_for_id.lower() == "unknown":
+            world_for_id = str((context or {}).get("sandbox_world_id") or "session").strip() or "session"
+        session_id = _generate_session_id(
+            world_for_id,
+            context.get("scene", "untitled") if isinstance(context, dict) else "untitled",
+            label
+        )
+
+    save_data = _context_for_persistence(context)
+    world_name = coerce_session_world_slug(sm_world, context=context, session_id=str(session_id))
+    saved_world = str(save_data.get("world") or "").strip()
+    if not saved_world or saved_world.lower() == "unknown":
+        save_data["world"] = world_name
 
     meta = {
         "session_id": session_id,

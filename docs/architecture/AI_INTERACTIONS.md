@@ -29,7 +29,8 @@ normalize to the same systems). Enabled systems still skip LLM work when the tur
 does not need them: social DPR skips referee/intent, occupancy only runs on a
 qualifying world site change, and Character DM keeps Lane R / encounters off as
 sandbox isolation rather than a lighter quality mode. Optional starting scenarios are
-init-only narrator guidance and are never auto-applied on Talk/Play.
+init-only: they become the visible session opening (replacing `intro_message`) and
+turn-0 narrator guidance, and are never auto-applied on Talk/Play.
 
 ## Architect seed ingest
 
@@ -121,10 +122,13 @@ fast-path hint. It controls whether referee and intent calls are eligible.
 Current behavior:
 
 - Social DPR skips referee validation.
-- Social DPR skips NPC intent.
+- Social DPR skips NPC intent (narrator owns dialogue and may invent concrete
+  NPC actions when `<resolved_npc_actions>` is empty; LAW_2 only freezes DO/BEAT/AT
+  rows when intent ran. Idle-actor LAW_7 still applies).
 - Combat intent runs only when at least two active NPCs need coordination.
 - Analyst runs unless the systems toggle disables it; the fast-path flag does not
-  directly prevent extraction.
+  directly prevent extraction. Classifier/analyst still need a working utility
+  model route — empty gpt-oss completions are treated as router failures.
 
 See `engine/pipeline/__init__.py:230-305`.
 
@@ -176,7 +180,7 @@ The prompt includes:
 - World lore and rules.
 - Character profiles and active deterministic state.
 - Active relations and social map.
-- Scene, atmosphere, chronology, inventory, and session snapshot.
+- Scene, atmosphere, chronology (only when time is salient), inventory, and session snapshot.
 - Permission-gated techniques.
 - NCE lore.
 - Episodic memory and session recall.
@@ -187,6 +191,9 @@ The prompt includes:
 - Resolved NPC intent.
 - Voice reference **or** dialogue-bank ensemble examples (not both at full size —
   card `<voice_reference>` wins when present).
+- Turn-frame act/speak directive: in social mode with no resolved intent, the
+  roster is labeled as a non-checklist scene cast (LAW_7 idle actors) so the
+  narrator focuses on 1–2 speakers instead of roll-calling every NPC.
 
 Live narrator **system** text is compiled from `engine/prompts/library.yaml`
 (`compile_system_prompt`), not the legacy `local`/`api` templates in
@@ -232,17 +239,34 @@ Legacy prose/XML/beats parsing remains as compatibility fallback.
 
 ### 7. Post-turn and analyst
 
-After valid narration, the pipeline advances state and prepares a deferred analyst
-payload. The API appends/autosaves the provisional turn and launches a daemon worker.
+After valid narration, the pipeline advances state and prepares analyst work.
+Default HTTP play queues a deferred payload: the API appends/autosaves the
+provisional turn and launches a daemon worker. `systems.analyst_strict` (Deploy:
+Strict state commit) instead runs the analyst inline before the turn returns,
+with `analyst_validate_retry` on and the fast / material gates off. Extraction
+still happens after narration, not as a pre-apply schema loop.
+
+Before extract, `_should_skip_analyst` may skip the call so last committed
+attrs/moods are reused: `systems.analyst` off; opt-in `analyst_fast_path` on a
+short action-free line; or no material-state signal (`no_material_change`) when
+the turn lacks combat, spawn, ghost commands, resolved DO/BEAT intent, impact
+events, or clear cue words (leave/arrive, handoffs, yell/apology/slap, etc.).
+Diagnostics record `analyst_material` (`hit` / `reason`). Social extractor
+prompts require `status.mood` only on clear emotional beats; banter should
+return `{"changes":[]}`.
 
 The deferred snapshot is a proposal. `execute_analyst_pipeline` runs with
 `persist_changes=False` (RAM on the snapshot only; no `create_entity` minting).
 `launch_deferred_analyst` commits live roster/inventory/scene plus SQLite only when
 all of these still match: `GAME_SESSION.session_id`, `memory_session_id`,
 `analyst_generation`, `_regen_nonce`, `active_draft_index` on the matching turn-log
-row, and `live_turn == turn_no`. Rewind, load, init, branch, regenerate, and draft
-select bump `analyst_generation`. `persist_changes=False` is not a dry run of live
-state: it still mutates the snapshot. Treating it as “no writes” without the
+row, and `live_turn == turn_no`. Before commit it purges durable writes for that
+exact turn (`purge_session_memory_at_turn`) so regenerate drafts replace prior
+same-turn analyst state instead of stacking moods/milestones. Rewind, load, init,
+branch, regenerate, and draft select bump `analyst_generation`. Draft select also
+replays the selected draft's `ese_ledger` into SQLite (or purges turn-N rows while
+that draft's analyst is still pending). `persist_changes=False` is not a dry run of
+live state: it still mutates the snapshot. Treating it as “no writes” without the
 identity gate would not close rewind/regen races.
 
 The analyst receives:
@@ -284,8 +308,9 @@ The extractor prompt uses a compact type list plus a minimal anonymous shape
 example; Python allowlists remain authoritative. Output shape stays
 `{"changes":[...]}`. A catalog must resolve or the change does not happen.
 
-The frontend polls `/api/session/live` because analyst changes may arrive after
-narration is visible.
+The frontend polls `/api/session/live` when the analyst was deferred, because
+those changes may arrive after narration is visible. Strict Mode skips that poll:
+the turn response already includes committed extractions.
 
 ## Model routing
 
@@ -311,6 +336,12 @@ Provider adapters:
 The router uses direct HTTP/provider adapters rather than official OpenAI or Anthropic
 SDK dependencies. This reduces SDK coupling but makes capability parity, schema
 translation, usage accounting, and API evolution the project's responsibility.
+
+`routing_mode` (`cloud` | `local`) is a live overlay in `model_config`, not a rewrite
+of saved task chains. Local mode routes every pipeline task through Ollama
+(`llama3.1:8b` narrator/analyst, `llama3.2:3b` utility, `nomic-embed-text` embeddings)
+and ignores cloud keys until switched off. Settings still edit the stored cloud chain.
+Toggle: Settings → Model assignments → Local mode (`POST /api/settings/models/routing-mode`).
 
 ### Required routing contract
 
@@ -499,8 +530,9 @@ false in every play profile and existing save, so social and non-combat turns co
 run the analyst normally. When explicitly enabled, only turns accepted by the existing
 short, action-free `_is_fast_path_eligible` heuristic skip before extractor work.
 Diagnostics report `opt_in_fast_path`, and the master `systems.analyst` toggle remains
-authoritative. Ineligible turns clear the context marker so eligibility cannot leak from
-a prior trivial turn.
+authoritative. `systems.analyst_strict` keeps the analyst on even if the fast gate is
+also set, and runs the extractor inline before the turn unlocks. Ineligible turns clear
+the context marker so eligibility cannot leak from a prior trivial turn.
 
 Risks:
 

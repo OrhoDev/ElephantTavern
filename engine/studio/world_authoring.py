@@ -4,6 +4,7 @@ import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from engine.authoring import WORLDS_DIR
+from engine.character_scenarios import normalize_scenario_entry
 from engine.studio.media_manager import (
     list_world_track_files,
     load_music_metadata_file,
@@ -868,20 +869,8 @@ def save_secrets(world_id: str, secrets: Any) -> List[Dict[str, Any]]:
     return rows
 
 
-def normalize_scenario_entry(raw: Any) -> Optional[Dict[str, str]]:
-    if not isinstance(raw, dict):
-        return None
-    scenario = str(
-        raw.get("scenario") or raw.get("scene") or raw.get("description") or ""
-    ).strip()
-    if not scenario:
-        return None
-    title = str(raw.get("title") or raw.get("name") or "Scenario").strip() or "Scenario"
-    return {"title": title, "scenario": scenario}
-
-
-def normalize_scenarios_list(scenarios: List[Any]) -> List[Dict[str, str]]:
-    out: List[Dict[str, str]] = []
+def normalize_scenarios_list(scenarios: List[Any]) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
     seen: set[str] = set()
     for row in scenarios or []:
         norm = normalize_scenario_entry(row)
@@ -895,7 +884,7 @@ def normalize_scenarios_list(scenarios: List[Any]) -> List[Dict[str, str]]:
     return out
 
 
-def load_scenarios(world_id: str) -> List[Dict[str, str]]:
+def load_scenarios(world_id: str) -> List[Dict[str, Any]]:
     path = WORLDS_DIR / world_id / "scenarios.json"
     if not path.is_file():
         return []
@@ -911,7 +900,7 @@ def load_scenarios(world_id: str) -> List[Dict[str, str]]:
     return []
 
 
-def save_scenarios(world_id: str, scenarios: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+def save_scenarios(world_id: str, scenarios: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     rows = normalize_scenarios_list(scenarios)
     path = WORLDS_DIR / world_id / "scenarios.json"
     path.parent.mkdir(parents=True, exist_ok=True)

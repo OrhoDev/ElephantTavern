@@ -2,7 +2,7 @@
 # Optional codesign + notarize for ElephantTavern.app / .dmg
 #
 # Env (required for signing):
-#   ELEPHANTTAVERN_APPLE_IDENTITY   e.g. "Developer ID Application: OrhoDev (TEAMID)"
+#   ELEPHANTTAVERN_APPLE_IDENTITY   e.g. "Developer ID Application: Orho (TEAMID)"
 # Env (required for notarize):
 #   ELEPHANTTAVERN_APPLE_ID         Apple ID email
 #   ELEPHANTTAVERN_APPLE_TEAM_ID    10-char Team ID

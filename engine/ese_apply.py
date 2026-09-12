@@ -390,6 +390,13 @@ def apply_ese_ops(
                 change["new_value"] = known
             if attribute == "location.current":
                 loc = str(change.get("new_value") or "").strip()
+                if loc:
+                    try:
+                        from engine.dm_sandbox import maybe_mint_sandbox_location
+
+                        maybe_mint_sandbox_location(context, loc)
+                    except Exception:
+                        pass
                 if loc and not _location_is_authored(loc, context):
                     change["committed"] = False
                     change["flag"] = "location_not_in_catalog"
@@ -487,6 +494,14 @@ def apply_ese_ops(
             change["spawned_name"] = spawned_name
             context["_turn_witnesses"] = witnesses_from_context(context)
             applied_ops.append(change)
+            continue
+
+        if op_type == "time_skip":
+            from engine.memory_store import advance_world_clock
+            mins = int(change.get("minutes_passed") or 0)
+            if mins > 0:
+                advance_world_clock(session_id, mins, context)
+                applied_ops.append(change)
             continue
 
         if op_type == "despawn_entity":
@@ -612,7 +627,7 @@ def persist_applied_ese_ops(
             elif op_type == "milestone":
                 content = str(change.get("content") or "").strip()
                 if content:
-                    log_event(
+                    event_id = log_event(
                         session_id=session_id,
                         turn_number=turn_no,
                         event_type="milestone",
@@ -621,6 +636,15 @@ def persist_applied_ese_ops(
                         witnesses=witnesses,
                         conn=db,
                     )
+                    if event_id:
+                        import threading
+                        from engine.memory_retrieval import _embed_and_store_event
+                        sm_cfg = getattr(context.get("state_manager"), "config", None)
+                        threading.Thread(
+                            target=_embed_and_store_event,
+                            args=(event_id, content, sm_cfg),
+                            daemon=True,
+                        ).start()
             elif op_type == "combat_state":
                 evidence = str(change.get("evidence") or "").strip()
                 log_event(

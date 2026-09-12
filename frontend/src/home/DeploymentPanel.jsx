@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import GhostButton from '../components/ui/GhostButton';
 import HomeCardButton from '../components/ui/HomeCardButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
-import { Icons } from '../components/ui/Icons';
+import ModalCloseButton from '../components/ui/ModalCloseButton';
 import LibraryRulesSection from '../components/library/LibraryRulesSection';
 import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import { resolvePortraitUrl } from '../utils/portraitUrl';
@@ -29,27 +29,43 @@ function slugifyPersonaName(name) {
         .slice(0, 48) || 'player';
 }
 
-function scoreCharacterMru(savedSessions, worldId, charKey, charName) {
-    const targetWorld = String(worldId || '').toLowerCase();
-    const key = String(charKey || '').toLowerCase();
-    const name = String(charName || '').toLowerCase();
-    let score = 0;
-    (savedSessions || []).forEach((s, idx) => {
-        if (String(s.world || '').toLowerCase() !== targetWorld) return;
-        const u = String(s.user_character || '').toLowerCase();
-        if (!u) return;
-        const matches = u === key || u === name || (name && (u.includes(name) || name.includes(u)));
-        if (matches) score += Math.max(1, 1000 - idx);
-    });
-    return score;
-}
-
 function portraitUrlFor(entry, apiBase, worldId) {
     return resolvePortraitUrl(entry?.portrait, apiBase, worldId || entry?.world_id || '');
 }
 
 function charLabel(entry) {
     return String(entry?.name || entry?.char_key || entry?.char_id || '').trim();
+}
+
+function catalogCharacterMatches(entry, needle) {
+    const n = String(needle || '').trim().toLowerCase();
+    if (!n) return false;
+    return [entry?.char_key, entry?.char_id, entry?.name]
+        .map((x) => String(x || '').trim().toLowerCase())
+        .filter(Boolean)
+        .includes(n);
+}
+
+function resolveScenarioCast(wanted, catalogChars, excludeKey) {
+    const needles = Array.isArray(wanted) ? wanted : [];
+    if (!needles.length) return null;
+    const exclude = String(excludeKey || '').trim().toLowerCase();
+    const matched = [];
+    const seen = new Set();
+    needles.forEach((needle) => {
+        const found = (catalogChars || []).find((c) => {
+            const key = String(c.char_key || c.char_id || '').trim().toLowerCase();
+            const id = key || charLabel(c).toLowerCase();
+            if (exclude && key === exclude) return false;
+            if (seen.has(id)) return false;
+            return catalogCharacterMatches(c, needle);
+        });
+        if (!found) return;
+        const id = String(found.char_key || found.char_id || charLabel(found)).toLowerCase();
+        seen.add(id);
+        matched.push(found);
+    });
+    return matched;
 }
 
 function personaOptionPortrait(persona, apiBase) {
@@ -162,27 +178,23 @@ export default function DeploymentPanel({
         return rows
             .filter((r) => String(r.world_id || '').toLowerCase() === worldId)
             .filter((r) => String(r.type || '').toLowerCase() !== 'persona')
-            .map((r) => ({
-                ...r,
-                mruScore: scoreCharacterMru(savedSessions, worldId, r.char_key, r.name),
-            }))
-            .sort((a, b) => {
-                if (b.mruScore !== a.mruScore) return b.mruScore - a.mruScore;
-                return charLabel(a).localeCompare(charLabel(b));
-            });
-    }, [catalog?.personas, world?.id, savedSessions]);
+            .slice()
+            .sort((a, b) => charLabel(a).localeCompare(charLabel(b), undefined, { sensitivity: 'base' }));
+    }, [catalog?.personas, world?.id]);
 
     const libraryPersonas = useMemo(() => {
         const fromCatalog = catalog?.library_personas;
-        if (Array.isArray(fromCatalog) && fromCatalog.length) return fromCatalog;
-        return (personaOptions || []).map((p) => ({
-            char_id: p.char_id,
-            char_key: p.char_id,
-            name: p.name,
-            portrait: p.portrait_url || p.portrait,
-            world_id: 'standalone',
-            type: 'persona',
-        }));
+        const rows = Array.isArray(fromCatalog) && fromCatalog.length
+            ? fromCatalog
+            : (personaOptions || []).map((p) => ({
+                char_id: p.char_id,
+                char_key: p.char_id,
+                name: p.name,
+                portrait: p.portrait_url || p.portrait,
+                world_id: 'standalone',
+                type: 'persona',
+            }));
+        return [...rows].sort((a, b) => charLabel(a).localeCompare(charLabel(b), undefined, { sensitivity: 'base' }));
     }, [catalog?.library_personas, personaOptions]);
 
     const filteredPc = useMemo(() => {
@@ -194,9 +206,10 @@ export default function DeploymentPanel({
     useEffect(() => {
         if (mode !== 'world' || !world?.id) return;
         const prefs = loadDeployPrefs(world.id);
-        const npcKeyList = Array.isArray(prefs.npcKeys) ? prefs.npcKeys : [];
         const source = prefs.pcSource || 'persona';
 
+        // Persona (who you play) is sticky. Starting NPCs are not — restoring them
+        // made every Deploy feel like a leftover cast instead of a fresh setup.
         if (source === 'world_character' && prefs.shellKey) {
             const shell = String(prefs.shellKey).trim().toLowerCase();
             const match = allCharsInWorld.find(
@@ -220,11 +233,7 @@ export default function DeploymentPanel({
             }
         }
 
-        if (npcKeyList.length) {
-            setSelectedNpcs(
-                allCharsInWorld.filter((c) => npcKeyList.includes(String(c.char_key || '').toLowerCase())),
-            );
-        }
+        setSelectedNpcs([]);
         const nextScene = defaultSceneForWorld(world, prefs);
         setScene(nextScene);
         // Restore a saved scene that names a real location as a list selection, so it
@@ -317,6 +326,37 @@ export default function DeploymentPanel({
     const showLocationSearch = structuredLocations.length > SEARCH_MIN_ROWS;
 
     const activeScenarioPresets = mode === 'world' ? worldScenarioPresets : characterScenarios;
+
+    const applyScenarioDeployFields = (preset) => {
+        if (!preset || typeof preset !== 'object') return;
+        // Location can apply immediately for preview. Scenario cast is merged with
+        // the user's Starting characters picks only when the session actually starts.
+        if (Object.prototype.hasOwnProperty.call(preset, 'location')) {
+            const loc = String(preset.location || '').trim();
+            if (loc) {
+                const match = structuredLocations.find(
+                    (row) => row.name.toLowerCase() === loc.toLowerCase(),
+                );
+                if (match) {
+                    setSelectedStructuredLocation(match.name);
+                    if (mode === 'world') setScene(match.name);
+                    else setLocation(match.name);
+                } else {
+                    // Free-text / Somewhere else: clear structured pick, then set text.
+                    setSelectedStructuredLocation('');
+                    if (mode === 'world') setScene(loc);
+                    else setLocation(loc);
+                }
+            }
+        }
+    };
+
+    const selectScenarioKey = (key) => {
+        setSelectedScenarioKey(key);
+        if (key === 'custom') return;
+        const preset = (activeScenarioPresets || [])[Number(key)];
+        if (preset) applyScenarioDeployFields(preset);
+    };
 
     /**
      * The scenario actually sent to init. Presets are referenced by key rather
@@ -427,7 +467,7 @@ export default function DeploymentPanel({
         saveDeployPrefs(wid, {
             pcSource,
             scene: scene.trim() || 'Open scene',
-            npcKeys: selectedNpcs.map((c) => String(c.char_key || c.name || '').toLowerCase()).filter(Boolean),
+            npcKeys: [],
             startingScenario: '',
             startingScenarioKey: 'custom',
             ...patch,
@@ -453,9 +493,26 @@ export default function DeploymentPanel({
 
     const startWorldSession = () => {
         const wid = String(world?.id || '').toLowerCase();
-        const npcKeys = selectedNpcs
+        const pcExcludeKey = pcSource === 'world_character' && selectedPc
+            ? String(selectedPc.char_key || selectedPc.name || '').toLowerCase()
+            : String(selectedPersona?.char_id || selectedPersona?.char_key || '').toLowerCase();
+        const userNpcKeys = selectedNpcs
             .map((c) => String(c.char_key || c.name || '').toLowerCase())
             .filter(Boolean);
+        let scenarioNpcKeys = [];
+        if (selectedScenarioKey !== 'custom') {
+            const preset = (activeScenarioPresets || [])[Number(selectedScenarioKey)];
+            const names = Array.isArray(preset?.characters) ? preset.characters : [];
+            const resolved = resolveScenarioCast(names, allCharsInWorld, pcExcludeKey);
+            if (resolved?.length) {
+                scenarioNpcKeys = resolved
+                    .map((c) => String(c.char_key || c.name || '').toLowerCase())
+                    .filter(Boolean);
+            }
+        }
+        // User Starting characters + scenario cast, de-duped. Scenario select must not
+        // wipe earlier picks; both lists are combined only when Play runs.
+        const npcKeys = [...new Set([...userNpcKeys, ...scenarioNpcKeys])];
         const scenarioText = effectiveScenario;
         const sceneText = (selectedStructuredLocation || scene).trim() || 'Open scene';
         const scenarioPatch = {
@@ -463,16 +520,16 @@ export default function DeploymentPanel({
         };
 
         if (pcSource === 'world_character' && selectedPc) {
-        const pcKey = String(selectedPc.char_key || selectedPc.name || '').toLowerCase();
+            const pcKey = String(selectedPc.char_key || selectedPc.name || '').toLowerCase();
             persistWorldDeployPrefs({
                 pcSource: 'world_character',
                 shellKey: pcKey,
                 personaId: null,
                 ...scenarioPatch,
             });
-        onLaunchInit({
+            onLaunchInit({
                 world: wid,
-            user_character: pcKey,
+                user_character: pcKey,
                 characters: [...new Set([pcKey, ...npcKeys].filter((k) => k !== pcKey))],
                 scene: sceneText,
                 ...(chaptersEnabled
@@ -483,8 +540,8 @@ export default function DeploymentPanel({
                     : { chapters_enabled: false }),
                 ...(scenarioText ? { starting_scenario: scenarioText } : {}),
                 ...(dmName.trim() ? { session_label: dmName.trim() } : {}),
-            use_inventory: Boolean(systems.inventory),
-            systems,
+                use_inventory: Boolean(systems.inventory),
+                systems,
                 play_profile: PROFILE_ADAPTIVE,
                 skipRosterCheck: true,
             });
@@ -644,12 +701,32 @@ export default function DeploymentPanel({
             if (key === 'referenced_entities' && !next.referenced_entities) {
                 next.referenced_entities_semantic = false;
             }
+            if (next.analyst_strict) {
+                next.analyst = true;
+                next.analyst_fast_path = false;
+            }
+            if (key === 'analyst' && !next.analyst) {
+                next.analyst_strict = false;
+                next.analyst_fast_path = false;
+            }
+            if (key === 'analyst_fast_path' && next.analyst_fast_path) {
+                next.analyst_strict = false;
+            }
             return next;
         });
     };
 
     const resetSystems = () => {
         setSystems(systemsForProfile(PROFILE_ADAPTIVE, { characterDm: mode === 'persona' }));
+    };
+
+    const renderSearchSlot = (input, { reserveEmpty = false } = {}) => {
+        if (!input && !reserveEmpty) return null;
+        return (
+            <div className={`et-home-deploy-search-slot${input ? '' : ' is-empty'}`}>
+                {input || <span className="et-home-deploy-search-slot__spacer" aria-hidden />}
+            </div>
+        );
     };
 
     const renderLocationFields = ({
@@ -666,18 +743,21 @@ export default function DeploymentPanel({
         <>
             <h4 className="et-home-deploy-subhead">Location</h4>
             {hasStructured ? (
+                <>
+                {renderSearchSlot(
+                    showLocationSearch ? (
+                        <input
+                            type="text"
+                            className="et-home-deploy-search"
+                            placeholder="Search…"
+                            value={locationQuery}
+                            onChange={(e) => setLocationQuery(e.target.value)}
+                            aria-label="Search locations"
+                        />
+                    ) : null,
+                )}
                 <div className="et-home-deploy-list-scroll et-home-deploy-list-scroll--npc">
                     <div className="et-home-deploy-npc-list">
-                        {showLocationSearch ? (
-                            <input
-                                type="text"
-                                className="et-home-deploy-search"
-                                placeholder="Search…"
-                                value={locationQuery}
-                                onChange={(e) => setLocationQuery(e.target.value)}
-                                aria-label="Search locations"
-                            />
-                        ) : null}
                         {filteredStructuredLocations.map((loc) => {
                             const active = selectedStructuredLocation === loc.name;
                             return (
@@ -706,8 +786,10 @@ export default function DeploymentPanel({
                             className={`et-home-deploy-loc-row ${isCustom ? 'is-selected' : ''}`}
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() => {
-                                setSelectedStructuredLocation('');
-                                onValueChange('');
+                                if (selectedStructuredLocation) {
+                                    setSelectedStructuredLocation('');
+                                    onValueChange('');
+                                }
                             }}
                         >
                             <span className="et-home-deploy-loc-text">
@@ -717,12 +799,14 @@ export default function DeploymentPanel({
                         </GhostButton>
                     </div>
                 </div>
+                </>
             ) : null}
             {isCustom ? (
                 <input
+                    key={`deploy-custom-loc-${selectedScenarioKey}-${String(value || '')}`}
                     id={textInputId}
                     type="text"
-                    className="et-home-deploy-search et-home-deploy-scene-input"
+                    className="et-home-deploy-search et-home-deploy-scene-input et-home-deploy-custom-loc"
                     value={value}
                     onChange={(e) => onValueChange(e.target.value)}
                     placeholder={placeholder}
@@ -737,29 +821,38 @@ export default function DeploymentPanel({
         fieldId,
         presets = [],
         loading = false,
-        placeholder = 'Opening tone and stakes…',
+        placeholder = 'This opening is shown as the starting message…',
     }) => (
         <>
             <h4 className="et-home-deploy-subhead">Scenario</h4>
             {loading ? (
                 <p className="et-home-deploy-hint">Loading scenarios…</p>
             ) : null}
+            {presets.length ? renderSearchSlot(null, { reserveEmpty: showLocationSearch }) : null}
             {presets.length ? (
                 <div className="et-home-deploy-list-scroll et-home-deploy-list-scroll--npc">
                     <div className="et-home-deploy-list">
                         {presets.map((preset, i) => {
                             const key = String(i);
                             const active = selectedScenarioKey === key;
+                            const cast = Array.isArray(preset.characters) ? preset.characters.filter(Boolean) : [];
+                            const loc = String(preset.location || '').trim();
                             return (
                                 <GhostButton
                                     key={key}
                                     type="button"
                                     className={`et-home-deploy-row ${active ? 'is-selected' : ''}`}
                                     onMouseDown={(e) => e.preventDefault()}
-                                    onClick={() => setSelectedScenarioKey(key)}
+                                    onClick={() => selectScenarioKey(key)}
                                 >
                                     <span className="et-home-deploy-row__main">{preset.title}</span>
-                                    <span className="et-home-deploy-row__sub">{preset.scenario}</span>
+                                    <span className="et-home-deploy-row__sub et-home-deploy-row__opening">{preset.scenario}</span>
+                                    {loc ? (
+                                        <span className="et-home-deploy-row__meta">Location: {loc}</span>
+                                    ) : null}
+                                    {cast.length ? (
+                                        <span className="et-home-deploy-row__meta">Characters: {cast.join(', ')}</span>
+                                    ) : null}
                                 </GhostButton>
                             );
                         })}
@@ -767,18 +860,18 @@ export default function DeploymentPanel({
                             type="button"
                             className={`et-home-deploy-row ${selectedScenarioKey === 'custom' ? 'is-selected' : ''}`}
                             onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => setSelectedScenarioKey('custom')}
+                            onClick={() => selectScenarioKey('custom')}
                         >
                             <span className="et-home-deploy-row__main">Write my own</span>
                         </GhostButton>
                     </div>
                 </div>
             ) : null}
-            {selectedScenarioKey === 'custom' ? (
+            {selectedScenarioKey === 'custom' || !presets.length ? (
                 <textarea
                     id={fieldId}
                     className="et-home-deploy-search et-home-deploy-scene-input et-home-deploy-scenario-textarea"
-                    rows={3}
+                    rows={2}
                     value={startingScenario}
                     onChange={(e) => setStartingScenario(e.target.value)}
                     placeholder={placeholder}
@@ -789,35 +882,38 @@ export default function DeploymentPanel({
     );
 
     const renderChapterRow = (inputId) => (
-        <div className="et-home-deploy-chapter-row">
-            <label className="et-home-deploy-toggle">
-                <input
-                    type="checkbox"
-                    checked={chaptersEnabled}
-                    onChange={(e) => {
-                        const on = e.target.checked;
-                        setChaptersEnabled(on);
-                        if (!on) setChapterName('');
-                    }}
-                />
-                <span>Track chapters</span>
-            </label>
-            {chaptersEnabled ? (
-                <input
-                    id={inputId}
-                    type="text"
-                    className="et-home-deploy-search et-home-deploy-chapter-input"
-                    value={chapterName}
-                    onChange={(e) => setChapterName(e.target.value)}
-                    placeholder="Chapter 1 title (optional)"
-                    aria-label="Chapter title"
-                />
-            ) : null}
+        <div className="et-home-deploy-meta-field">
+            <span className="et-home-deploy-subhead">Chapters</span>
+            <div className="et-home-deploy-chapter-row">
+                <label className="et-home-deploy-toggle">
+                    <input
+                        type="checkbox"
+                        checked={chaptersEnabled}
+                        onChange={(e) => {
+                            const on = e.target.checked;
+                            setChaptersEnabled(on);
+                            if (!on) setChapterName('');
+                        }}
+                    />
+                    <span>Track chapters</span>
+                </label>
+                {chaptersEnabled ? (
+                    <input
+                        id={inputId}
+                        type="text"
+                        className="et-home-deploy-search et-home-deploy-chapter-input"
+                        value={chapterName}
+                        onChange={(e) => setChapterName(e.target.value)}
+                        placeholder="Chapter 1 title (optional)"
+                        aria-label="Chapter title"
+                    />
+                ) : null}
+            </div>
         </div>
     );
 
     const renderChatNameField = (inputId, placeholder) => (
-        <>
+        <div className="et-home-deploy-meta-field">
             <label className="et-home-deploy-subhead" htmlFor={inputId}>
                 Chat name
             </label>
@@ -829,7 +925,7 @@ export default function DeploymentPanel({
                 onChange={(e) => setDmName(e.target.value)}
                 placeholder={placeholder}
             />
-        </>
+        </div>
     );
 
     const renderAdvanced = (scope, scopeKey, { alwaysOpen = false, worldId = '' } = {}) => {
@@ -848,12 +944,22 @@ export default function DeploymentPanel({
                 <label><input type="checkbox" checked={!!systems.npc_intent} onChange={() => toggleSystem('npc_intent')} /> NPC intent</label>
                 <label><input type="checkbox" checked={!!systems.rules_validation} onChange={() => toggleSystem('rules_validation')} /> Rules validation</label>
                 <label><input type="checkbox" checked={!!systems.analyst} onChange={() => toggleSystem('analyst')} /> Analyst</label>
+                    <label title="Wait for the database write before the turn unlocks. Slower, tighter.">
+                        <input
+                            type="checkbox"
+                            checked={!!systems.analyst_strict}
+                            onChange={() => toggleSystem('analyst_strict')}
+                            disabled={!systems.analyst}
+                        />
+                        {' '}
+                        Strict state commit
+                    </label>
                     <label title="Opt-in: skip Analyst only for short, action-free turns">
                         <input
                             type="checkbox"
                             checked={!!systems.analyst_fast_path}
                             onChange={() => toggleSystem('analyst_fast_path')}
-                            disabled={!systems.analyst}
+                            disabled={!systems.analyst || !!systems.analyst_strict}
                         />
                         {' '}
                         Analyst fast gate
@@ -936,20 +1042,18 @@ export default function DeploymentPanel({
                     <h2 className="et-home-deploy-title">
                         {mode === 'world' ? world?.display_name || world?.id || 'World' : charLabel(persona)}
                     </h2>
-                    <span className="et-home-deploy-step">
-                        {mode === 'persona'
-                            ? `${personaDisplayStep} / ${personaStepTotal}`
-                            : `${worldStepLabel ? `${worldStepLabel}, ` : ''}${worldDisplayStep} / ${worldStepTotal}`}
-                    </span>
-                    <GhostButton
-                        type="button"
-                        className="et-home-deploy-close et-icon-action"
-                        onClick={onClose}
-                        title="Close"
-                        aria-label="Close deployment panel"
-                    >
-                        <Icons.X aria-hidden />
-                    </GhostButton>
+                    <div className="et-home-deploy-head__end">
+                        <span className="et-home-deploy-step">
+                            {mode === 'persona'
+                                ? `${personaDisplayStep} / ${personaStepTotal}`
+                                : `${worldStepLabel ? `${worldStepLabel}, ` : ''}${worldDisplayStep} / ${worldStepTotal}`}
+                        </span>
+                        <ModalCloseButton
+                            onClick={onClose}
+                            title="Close"
+                            aria-label="Close deployment panel"
+                        />
+                    </div>
                 </div>
 
                 {mode === 'world' ? (
@@ -986,7 +1090,8 @@ export default function DeploymentPanel({
                                         {narrow && pcSource !== 'persona' ? null : (
                                         <>
                                         <h4 className="et-home-deploy-subhead">Choose your persona</h4>
-                                        {libraryPersonas.length > SEARCH_MIN_ROWS ? (
+                                        {renderSearchSlot(
+                                            libraryPersonas.length > SEARCH_MIN_ROWS ? (
                                             <input
                                                 type="text"
                                                 className="et-home-deploy-search"
@@ -994,7 +1099,8 @@ export default function DeploymentPanel({
                                                 value={personaQuery}
                                                 onChange={(e) => setPersonaQuery(e.target.value)}
                                             />
-                                        ) : null}
+                                            ) : null,
+                                        )}
                                         <div className="et-home-deploy-list-scroll et-home-deploy-list-scroll--pc">
                                             <div className="et-home-deploy-npc-list">
                                                 {filteredLibraryPersonas.length ? filteredLibraryPersonas.map((p) => {
@@ -1075,7 +1181,8 @@ export default function DeploymentPanel({
                                         {narrow && pcSource !== 'world_character' ? null : (
                                         <>
                                         <h4 className="et-home-deploy-subhead">Play as a world character</h4>
-                                {allCharsInWorld.length > SEARCH_MIN_ROWS ? (
+                                        {renderSearchSlot(
+                                            allCharsInWorld.length > SEARCH_MIN_ROWS ? (
                                 <input
                                     type="text"
                                     className="et-home-deploy-search"
@@ -1083,7 +1190,8 @@ export default function DeploymentPanel({
                                     value={pcQuery}
                                     onChange={(e) => setPcQuery(e.target.value)}
                                 />
-                                ) : null}
+                                            ) : null,
+                                        )}
                                 <div className="et-home-deploy-list-scroll et-home-deploy-list-scroll--pc">
                                     <div className="et-home-deploy-npc-list">
                                                 {filteredPc.length ? filteredPc.map((c) => {
@@ -1126,7 +1234,8 @@ export default function DeploymentPanel({
                                 {narrow && step === 1 ? null : (
                                 <div className="et-home-deploy-col et-home-deploy-col--cast">
                                 <h4 className="et-home-deploy-subhead">NPCs in scene</h4>
-                                {filteredNpc.length > SEARCH_MIN_ROWS || npcQuery ? (
+                                {renderSearchSlot(
+                                    filteredNpc.length > SEARCH_MIN_ROWS || npcQuery ? (
                                 <input
                                     type="text"
                                     className="et-home-deploy-search"
@@ -1134,7 +1243,8 @@ export default function DeploymentPanel({
                                     value={npcQuery}
                                     onChange={(e) => setNpcQuery(e.target.value)}
                                 />
-                                ) : null}
+                                    ) : null,
+                                )}
                                 <div className="et-home-deploy-list-scroll et-home-deploy-list-scroll--npc">
                                     <div className="et-home-deploy-npc-list">
                                         {filteredNpc.map((c) => {
@@ -1187,13 +1297,13 @@ export default function DeploymentPanel({
                                         Back
                                     </GhostButton>
                                     )}
-                                    <PrimaryButton
+                                    <GhostButton
                                         type="button"
                                         disabled={!canProceedWorld || personaCreateBusy}
                                         onClick={playWorldNowFromStep1}
                                     >
-                                        Play
-                                    </PrimaryButton>
+                                        Play now
+                                    </GhostButton>
                                     <PrimaryButton
                                         type="button"
                                         disabled={!canProceedWorld || personaCreateBusy}
@@ -1204,7 +1314,7 @@ export default function DeploymentPanel({
                                 </div>
                             </section>
                         ) : (
-                            <section className="et-home-deploy-section">
+                            <section className="et-home-deploy-section et-home-deploy-section--scene">
                                 <div className="et-home-deploy-split">
                                     <div className="et-home-deploy-col">
                                         {renderScenarioFields({
@@ -1221,13 +1331,14 @@ export default function DeploymentPanel({
                                         })}
                                     </div>
                                 </div>
-                                {renderChatNameField(
-                                    'et-deploy-world-chat-name',
-                                    `e.g. ${world?.display_name || 'World'}, opening`,
-                                )}
-                                {renderChapterRow('et-deploy-world-chapter-name')}
+                                <div className="et-home-deploy-meta-row">
+                                    {renderChatNameField(
+                                        'et-deploy-world-chat-name',
+                                        `e.g. ${world?.display_name || 'World'}, opening`,
+                                    )}
+                                    {renderChapterRow('et-deploy-world-chapter-name')}
+                                </div>
                                 {renderAdvanced('world', String(world?.id || '').trim().toLowerCase(), {
-                                    alwaysOpen: true,
                                     worldId: String(world?.id || '').trim().toLowerCase(),
                                 })}
                                 <div className="et-home-deploy-actions">
@@ -1345,14 +1456,14 @@ export default function DeploymentPanel({
                                 </div>
                             </section>
                         ) : (
-                            <section className="et-home-deploy-section">
+                            <section className="et-home-deploy-section et-home-deploy-section--scene">
                                 <div className="et-home-deploy-split">
                                     <div className="et-home-deploy-col">
                                         {renderScenarioFields({
                                             fieldId: 'et-deploy-starting-scenario',
                                             presets: characterScenarios,
                                             loading: scenariosLoading,
-                                            placeholder: 'Opening tone and relationship…',
+                                            placeholder: 'This opening is shown as the starting message…',
                                         })}
                                     </div>
                                     <div className="et-home-deploy-col">
@@ -1363,11 +1474,13 @@ export default function DeploymentPanel({
                                         })}
                                     </div>
                                 </div>
-                                {renderChatNameField(
-                                    'et-deploy-dm-name',
-                                    `e.g. ${charLabel(persona) || 'Maki'}, late night`,
-                                )}
-                                {renderChapterRow('et-deploy-chapter-name')}
+                                <div className="et-home-deploy-meta-row">
+                                    {renderChatNameField(
+                                        'et-deploy-dm-name',
+                                        `e.g. ${charLabel(persona) || 'Maki'}, late night`,
+                                    )}
+                                    {renderChapterRow('et-deploy-chapter-name')}
+                                </div>
                                 {renderAdvanced('character', charLabel(persona), { worldId: 'standalone' })}
                                 <div className="et-home-deploy-actions">
                                     <GhostButton type="button" onClick={goPersonaBackFromScenario}>Back</GhostButton>

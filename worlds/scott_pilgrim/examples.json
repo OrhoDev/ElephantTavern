@@ -1,7 +1,7 @@
 {
   "downtime": {
-    "input": "Scott tries to explain why he is late to practice.",
-    "output": "<narration>\nStephen stares at the rehearsal clock like it personally betrayed him.\n\nKim Pine: \"You were busy being garbage again.\"\n\nScott Pilgrim: \"I was busy with destiny.\"\n\nWallace Wells: \"Destiny does not pay rent.\"\n</narration>"
+    "input": "Where's Scott?",
+    "output": "<narration>\nKim keeps tuning without looking up.\n\nKim Pine: \"Late. Again.\"\n\nStephen Stills: \"If he ghosts the gig I'm replacing him with a chair.\"\n</narration>"
   },
   "tier1": {
     "input": "Scott uses Bass Solo Assault on Matthew Patel.",

@@ -14,10 +14,12 @@
 6. [Inventory](#6-inventory)
 7. [Character DM Mode](#7-character-dm-mode)
 8. [Sessions and Saves](#8-sessions-and-saves)
-9. [Token Economy Presets](#9-token-economy-presets)
-10. [Music Moods](#10-music-moods)
-11. [Feedback System](#11-feedback-system)
-12. [Troubleshooting](#12-troubleshooting)
+9. [Importing from SillyTavern and Character.ai](#9-importing-from-sillytavern-and-characterai)
+10. [Token Economy Presets](#10-token-economy-presets)
+11. [Music Moods](#11-music-moods)
+12. [Feedback System](#12-feedback-system)
+13. [Providers and content](#13-providers-and-content)
+14. [Troubleshooting](#14-troubleshooting)
 
 ---
 
@@ -27,8 +29,9 @@
 2. Open the browser to the frontend URL.
 3. **Talk:** click a character card. If a persona or saved player name exists, chat starts immediately. If the name gate cannot be satisfied, Deploy opens so you can set a name.
 4. **Play:** click a world card to open Deploy. Pick a persona or a world character, NPCs, place, optional scenario, then Play.
-5. **Demo chat:** Fresh installs show **Crossing Gate** under Latest / Recent. Open it to play Ashfall Crossing as Jordan Reed. Ashfall remains a normal world on the Worlds shelf.
-6. Type your action in the input box and press **Enter**.
+5. **Demo chats:** Fresh installs show **Crossing Gate** (Play, Jordan Reed at the gate) and **Ren's stall** (Talk, a private chat with Ren Carver) under Latest / Recent. Ashfall remains a normal world on the Worlds shelf. Deleting a demo does not bring that one back.
+6. **Import:** On Home, click **Import** or drop a SillyTavern PNG/JSON card, a chat `.jsonl`, or a CAI Tools JSON export onto the page.
+7. Type your action in the input box and press **Enter**.
 
 Full-engine play is one adaptive session: memory, lore, inventory, and techniques stay available and only incur work when the turn needs them. World Deploy shows **Systems** on the last step. Character Deploy keeps testing overrides under **Advanced**. Character Talk never auto-picks a starting scenario; world Play only sends one if you pick it in Deploy.
 
@@ -45,9 +48,9 @@ One full-engine profile. Referee, NPC intent, occupancy, and referenced-entity b
 Shared-world sessions: combat math, technique gating, authored world rules, optional Studio hard rules, the Analyst writing to the world graph, occupancy arrivals, and session memory.
 
 ### Character DM
-One-on-one conversation with a single character in an isolated sandbox. Inventory, techniques, and rules stay on. Occupancy and shared Lane R stay off so the sandbox cannot leak world catalog blurbs. Select a character card to **Talk**, or finish Deploy if you still need a player name.
+One-on-one conversation with a single character in a private sandbox world (`dm_*`). Inventory, techniques, and rules stay on. The analyst writes event-sourced memory (milestones, relations) for that chat only, and the sandbox may mint scene places. Occupancy and shared Lane R stay off so the chat cannot leak into Ashfall or any other pack. Select a character card to **Talk**, or finish Deploy if you still need a player name.
 
-Key difference: analyst extractions stay inside the sandbox — they do not touch the shared world database.
+Key difference: it is a full private world, not lore-only chat. Extractions stay inside the sandbox.
 
 ### Mobile / phone
 Settings → **Phone**: QR of a short-lived **pairing** URL (same Wi-Fi). Desktop installs listen on the LAN; `npm start` uses Vite's LAN URL. After you scan, the phone claims a device token; unpaired devices on the network cannot call play, saves, or Studio. Keys stay on the PC.
@@ -157,10 +160,10 @@ Sometimes you want the scene to advance **without** your character acting. The *
 After a turn completes, you have several options to refine or redo it:
 
 ### Regenerate
-Click the **circular regenerate icon** (curved arrow) on the last assistant message. The engine re-runs only the narration LLM call, keeping the same player action and analyst state. Useful when the prose feels off but the game state is correct.
+Click the **circular regenerate icon** (curved arrow) on the last assistant message. The engine re-runs narration **and** the analyst for that turn. Each regenerate creates a new draft; the **active draft** owns simulation state (moods, milestones, vitals) for that turn. Discarded drafts keep their prose and their own analyst snapshot, but they do not remain mixed into live SQLite.
 
 ### Draft carousel
-When regenerate is in progress, a **numbered badge** (e.g., `1 / 3`) appears. Click the **arrow buttons** to browse earlier attempts. Click **regenerate** again to create a new draft. The badge grows as you generate more options—useful for picking the best prose variant.
+When regenerate is in progress, a **numbered badge** (e.g., `1 / 3`) appears. Click the **arrow buttons** to browse earlier attempts. Click **regenerate** again to create a new draft. Switching drafts restores that draft's analyst state for the turn. The badge grows as you generate more options—useful for picking the best prose variant.
 
 ### Edit assistant message
 Click the **pencil icon** on any assistant narration block. You can edit the text directly in a textarea, then **Save** to apply your version to the game state (analyst will not re-extract; you are authoring the final narration).
@@ -197,6 +200,7 @@ Before you launch play (or anytime from the **Settings** wrench in the bottom-le
 | **Scene description** | How the opening scene is narrated (name or custom text) |
 | **Chapter length** | How many turns before an auto-chapter-break (`/chapter` breaks manually) |
 | **Time of day** | Session starts at this clock time (e.g., noon); `/time` advances it per turn |
+| **Prose format** | How play text is shown: Asterisks (SillyTavern default), Novel, or Script |
 | **Day of week** | Starting day; `/day` cycles it |
 | **Weather** | Starting weather condition; `/weather` changes it mid-scene |
 | **Vitals color scheme** | HP/energy bar colors and theme |
@@ -234,9 +238,9 @@ Add items with `/give "<Character>" "<Item>"` or by authoring the character's st
 
 ## 7. Character DM Mode
 
-1. On Home, click a character card (**Talk**) or finish Deploy if you still need a player name.
+1. On Home, click a character card (**Talk**) or finish Deploy if you still need a player name. Fresh installs already have **Ren's stall** under Recent as a Talk example next to **Crossing Gate**.
 2. A private sandbox world is created (named `dm_<id>`). The character card, kit, and lorebook are copied; occupancy and shared Lane R stay off.
-3. Play as normal. Milestones and relations the analyst extracts are written to the sandbox's `world.json` and become lore for future turns.
+3. Play as normal. Event-sourced memory for this chat (milestones, relations) is stored on the sandbox session. The analyst may mint scene places into the sandbox `locations.json`. Lore promotion writes the sandbox `world.json`.
 4. The sandbox is deleted when you delete the save.
 
 Character DM is a sandbox, not a lighter quality mode. Inventory, techniques, and rules stay available. The narrator still follows the character's voice; world occupancy cannot walk in.
@@ -250,7 +254,8 @@ Sessions are stored in SQLite (`saves/engine.db`) and the `saves/` folder (JSON 
 - **Auto-save:** Every turn the session context is updated in memory. Explicit `/save` writes it to disk.
 - **Load:** From the Home screen, click an existing session card.
 - **Export:** From the session header → Export. Produces a portable JSON bundle.
-- **Import:** Home → Import Session.
+- **Import ElephantTavern session JSON:** Home drop, or the existing session import file picker.
+- **Import SillyTavern / Character.ai chats:** see [§9](#9-importing-from-sillytavern-and-characterai).
 - **Rename:** Click the session title to edit it inline.
 - **Continue saved branch:** Session cards show branch labels if forked; click to resume.
 
@@ -258,7 +263,21 @@ Sessions are stored in SQLite (`saves/engine.db`) and the `saves/` folder (JSON 
 
 ---
 
-## 9. Token Economy Presets
+## 9. Importing from SillyTavern and Character.ai
+
+Home and Studio share the same Import modal. Drop files on Home, or use **Import** on the Characters shelf.
+
+**SillyTavern cards (PNG / JSON):** V1 JSON and V2–V3 PNG cards ingest into the library the same way Studio Character Import always did. Lorebook on the card maps. Talk from Home after import.
+
+**SillyTavern chats:** Export a chat as JSON/JSONL (`data/chats/<char>/<file>.jsonl`). User lines become `user_action` panels (markup kept). Character lines become narration/dialogue panels (lossy). The result is a Character DM session with isolated memory. Swipes, regex, World Info scripts, and other extras are dropped. Lorebook belongs on the card, not on the chat log.
+
+**Character.ai (CAI Tools JSON):** Export chats with [CAI Tools](https://github.com/irsat000/CAI-Tools) transferable JSON (`histories` → `msgs` with `src.is_human` and `text`). That is the same path SillyTavern documents. Drop the `.json` on Home or in Import chat. Character definitions are usually thin (name only). Import creates a stub card plus history; drop a PNG or paste a definition in Studio if you have one. GDPR emailed ZIPs and live C.ai scrapes are not supported.
+
+Imported history is playable and searchable (FTS on turns). It is not shared world memory. After import, ElephantTavern asks whether to **scan** the chat into the character's private sandbox memory (relationship notes, milestones, and that session's own event-sourced memory). Choose **Not now** to keep history only.
+
+---
+
+## 10. Token Economy Presets
 
 Token economy controls how much context is sent to the LLM per turn. Available presets:
 
@@ -272,7 +291,7 @@ Set the preset on session init from the **Advanced** section, or configure a wor
 
 ---
 
-## 10. Music Moods
+## 11. Music Moods
 
 The narrator emits a `<music_mood>` tag each turn. Values you may see:
 
@@ -286,7 +305,7 @@ The narrator emits a `<music_mood>` tag each turn. Values you may see:
 
 ---
 
-## 11. Feedback System
+## 12. Feedback System
 
 After any turn you can type `/good` or `/bad [note]`. The engine stores your feedback linked to the world:
 
@@ -297,7 +316,21 @@ Feedback is per-world and accumulates across sessions.
 
 ---
 
-## 12. Troubleshooting
+## 13. Providers and content
+
+ElephantTavern does **not** add a host-side NSFW or morality filter. The only narration “safety” pass strips **defeated-NPC dialogue**. World `forbidden_words` are **style clichés**, not themes.
+
+Your **provider** may still refuse or mute:
+
+- **Gemini:** Settings → Content → Gemini safety. Default is **least restrictive** (SDK `BLOCK_NONE`) so the app is not stricter than your key. Google can still apply account or model limits.
+- **OpenAI / Anthropic / Groq / OpenRouter:** each has its own policy. BYOK does not repeal it.
+- **Local Ollama:** uncensored only if the weights are.
+
+Route conflict/romance play to local models or an uncensored OpenRouter model. The kernel prompt is not a jailbreak; player-boundary LAW_1 stays.
+
+---
+
+## 14. Troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---------|-------------|-----|

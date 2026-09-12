@@ -4,18 +4,20 @@
  * Conventions (left-to-right, no nesting):
  * - plain text → narration
  * - "..." → dialogue
- * - '...' → thought
- * - *...* → action
+ * - *"..."* → thought (SillyTavern)
+ * - '...' → thought (legacy)
+ * - *...* → action / description
  * - **...** → emphasized action
  */
 
 const USER_TOKEN_RE = new RegExp(
-    String.raw`([\u0022\u201c\u00ab][^\u0022\u201d\u00bb]+[\u0022\u201d\u00bb]|(?<=^|\s)(?:'(?:[^']|'[a-zA-Z])*'|\u2018(?:[^\u2018\u2019]|'[a-zA-Z])*\u2019)|\*\*[^*]+\*\*|\*[^*]+\*)`,
+    String.raw`([\u0022\u201c\u00ab][^\u0022\u201d\u00bb]+[\u0022\u201d\u00bb]|(?<=^|\s)(?:'(?:[^']|'[a-zA-Z])*'|\u2018(?:[^\u2018\u2019]|'[a-zA-Z])*\u2019)|\*[\u0022\u201c][^\u0022\u201d*]+[\u0022\u201d]\*|\*\*[^*]+\*\*|\*[^*]+\*)`,
     'gi',
 );
 
 const DIALOGUE_TOKEN_RE = /^[\u0022\u201c\u00ab][^\u0022\u201d\u00bb]+[\u0022\u201d\u00bb]$/;
 const THOUGHT_TOKEN_RE = /^(?:'(?:[^']|'[a-zA-Z])*'|\u2018(?:[^\u2018\u2019]|'[a-zA-Z])*\u2019)$/;
+const ASTERISK_THOUGHT_TOKEN_RE = /^\*[\u0022\u201c][^\u0022\u201d*]+[\u0022\u201d]\*$/;
 const ACTION_TOKEN_RE = /^\*[^*]+\*$/;
 const ACTION_EMPHASIS_TOKEN_RE = /^\*\*[^*]+\*\*$/;
 
@@ -36,9 +38,12 @@ export function userBodyForPlay(raw, userName = '') {
 /** Strip outer ' or ' curly quotes from a thought span. */
 export function stripUserThoughtQuotes(text) {
     let t = String(text || '').trim();
-    if (!/^['\u2018]/.test(t)) return t;
+    if (t.startsWith('*') && t.endsWith('*') && t.length >= 4) {
+        t = t.slice(1, -1).trim();
+    }
+    if (!/^['\u2018\u0022\u201c]/.test(t)) return t;
     const open = t[0];
-    const close = open === '\u2018' ? '\u2019' : "'";
+    const close = open === '\u2018' ? '\u2019' : open === '\u201c' ? '\u201d' : open === '\u0022' ? '"' : "'";
     t = t.slice(1);
     t = t.replace(new RegExp(`${close}([.!?…,;:])$`), '$1');
     if (t.endsWith(close)) t = t.slice(0, -1);
@@ -51,6 +56,7 @@ export const stripUserActionQuotes = stripUserThoughtQuotes;
 function soleSegmentType(src) {
     const t = String(src || '').trim();
     if (DIALOGUE_TOKEN_RE.test(t)) return 'dialogue';
+    if (ASTERISK_THOUGHT_TOKEN_RE.test(t)) return 'thought';
     if (THOUGHT_TOKEN_RE.test(t)) return 'thought';
     if (ACTION_EMPHASIS_TOKEN_RE.test(t)) return 'action_emphasis';
     if (ACTION_TOKEN_RE.test(t)) return 'action';
@@ -61,6 +67,9 @@ function segmentFromToken(tok) {
     const t = String(tok || '').trim();
     if (ACTION_EMPHASIS_TOKEN_RE.test(t)) {
         return { type: 'action_emphasis', text: t.slice(2, -2).trim() };
+    }
+    if (ASTERISK_THOUGHT_TOKEN_RE.test(t)) {
+        return { type: 'thought', text: stripUserThoughtQuotes(t) };
     }
     if (ACTION_TOKEN_RE.test(t)) {
         return { type: 'action', text: t.slice(1, -1).trim() };

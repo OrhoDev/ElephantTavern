@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from engine.agenda_manager import get_active_agendas
 from engine.analyst_attributes import filter_attributes_for_prompt
 from engine.inventory import format_inventory_for_prompt
@@ -359,17 +361,19 @@ _SUPPRESSED_ATTR_CATEGORIES = frozenset({"profile", "legacy", "world", "procedur
 
 def _build_deterministic_state_block(context) -> str:
     """Bulk-fetch active character attributes from the DB for the prompt state block."""
-    if bool(context.get("memory_isolated")):
-        return "Isolated session - no shared state graph."
     chars = context.get("characters") or []
     session_id = context.get("memory_session_id")
     te = context.get("token_economy") or {}
     max_chars = int(te.get("max_state_chars") or 3000)
 
+    try:
+        wid = world_id_from_context(context)
+    except ValueError:
+        return "No dynamic entity state tracked."
+
     agendas_by_name: dict = {}
     if get_active_agendas and session_id:
         try:
-            wid = world_id_from_context(context)
             agendas = get_active_agendas(session_id, world_id=wid)
         except ValueError:
             agendas = []
@@ -378,7 +382,7 @@ def _build_deterministic_state_block(context) -> str:
 
     char_names = [c.get("name") for c in chars if c.get("name")]
     name_to_eid = (
-        get_entity_ids_by_names(char_names, world_id=world_id_from_context(context))
+        get_entity_ids_by_names(char_names, world_id=wid)
         if char_names
         else {}
     )
@@ -437,9 +441,7 @@ def _build_deterministic_state_block(context) -> str:
     return result
 
 def _build_active_relations_block(context) -> str:
-    """Fetch active relationships from the DB."""
-    if bool(context.get("memory_isolated")):
-        return "Isolated session - no shared relations."
+    """Fetch active relationships from the DB for this session."""
     session_id = context.get("memory_session_id")
     rels = get_active_relations(session_id, context)
     if not rels:
@@ -513,29 +515,16 @@ def global_inventory_prompt_block(context) -> str:
 
 # --- World clock / chrono tracker ---
 
-_TIME_HINT_TOKENS = {
-    "time",
-    "clock",
-    "noon",
-    "midnight",
-    "sunrise",
-    "sunset",
-    "morning",
-    "evening",
-    "night",
-    "tomorrow",
-    "today",
-    "yesterday",
-    "later",
-    "schedule",
-    "appointment",
-    "train",
-    "bus",
-    "deadline",
-    "curfew",
-    "open",
-    "closed",
-}
+# Word-boundary hints only. Avoid broad tokens ("later", "open", "today") that
+# false-trigger clock prose on ordinary social turns.
+_TIME_HINT_RE = re.compile(
+    r"(?i)(?<![a-z0-9])("
+    r"what\s+time|clock|o'?clock|noon|midnight|sunrise|sunset|"
+    r"morning|evening|tonight|tomorrow|yesterday|"
+    r"schedule|appointment|deadline|curfew|"
+    r"\d{1,2}:\d{2}"
+    r")(?![a-z0-9])"
+)
 
 _DOW_NAMES = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
 
@@ -544,7 +533,25 @@ def format_clock(minutes: int) -> str:
     m = int(minutes) % (24 * 60)
     hh = m // 60
     mm = m % 60
-    return f"{hh:02d}:{mm:02d}"
+    ampm = "AM" if hh < 12 else "PM"
+    hh_12 = hh % 12
+    if hh_12 == 0:
+        hh_12 = 12
+    return f"{hh_12:02d}:{mm:02d} {ampm}"
+
+
+def get_fuzzy_time_string(time_minutes: int) -> str:
+    m = int(time_minutes) % (24 * 60)
+    if m < 300:
+        return "Late Night"
+    elif m < 720:
+        return "Morning"
+    elif m < 1020:
+        return "Afternoon"
+    elif m < 1200:
+        return "Evening"
+    else:
+        return "Night"
 
 
 def advance_chrono(context, turns: int = 1) -> dict:
@@ -569,28 +576,30 @@ def advance_chrono(context, turns: int = 1) -> dict:
 
 
 def should_surface_time(user_input: str, npc_decisions: str = "", narration: str = "") -> bool:
-    blob = f"{user_input} {npc_decisions} {narration}".lower()
-    return any(tok in blob for tok in _TIME_HINT_TOKENS)
+    blob = f"{user_input} {npc_decisions} {narration}"
+    return bool(_TIME_HINT_RE.search(blob))
 
 
 def chrono_prompt_block(context, user_input: str, npc_decisions: str) -> str:
-    """Authoritative in-world clock when chrono tracking is enabled."""
+    """In-world clock for the narrator only when time is actually salient.
+
+    Chrono still advances in the pipeline every turn; we simply avoid feeding
+    ``Clock: HH:MM`` into social prose prompts (models otherwise narrate the dial).
+    """
     ch = context.get("chrono") or {}
     if not ch.get("enabled", False):
+        return ""
+    if not should_surface_time(user_input, npc_decisions, ""):
         return ""
     day = max(1, int(ch.get("day", 1)))
     minutes = max(0, min(24 * 60 - 1, int(ch.get("minutes", 0))))
     start_weekday = int(ch.get("start_weekday", 0)) % 7
     dow = _DOW_NAMES[(start_weekday + day - 1) % 7]
-    salient = should_surface_time(user_input, npc_decisions, "")
-    extra = (
-        "This turn is time-sensitive - reflect the clock in prose when it matters."
-        if salient
-        else "Use this clock for continuity; mention time only when it naturally matters."
-    )
+    fuzzy_band = get_fuzzy_time_string(minutes)
+    formatted_time = format_clock(minutes)
     return f"""<world_time>
 Day: {day} ({dow})
-Clock: {format_clock(minutes)}
-{extra}
+Current Time: {fuzzy_band} (Approximately {formatted_time})
+Time is salient this turn — use the clock only if it changes a decision or answer; do not inventory clock hands as filler.
 </world_time>
 """

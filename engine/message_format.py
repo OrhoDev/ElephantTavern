@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+from typing import Any, Dict, List
+
 from engine.user_input_segments import (
     _escape_xml_text,
     format_segments_for_prompt,
@@ -11,17 +14,28 @@ from engine.user_input_segments import (
 )
 
 MESSAGE_FORMAT_PROMPT_BLOCK = """<message_format>
-Player lines in <user_action> use plaintext markup OR structured tags:
+Player lines in <user_action> use SillyTavern-style plaintext markup OR structured tags:
+- Asterisks *...* = action or description (not spoken).
 - Double quotes "..." = spoken dialogue (read aloud).
-- Single quotes '...' = internal thought (not spoken).
-- Asterisks *...* = character action or physical beat (not spoken).
-- Plain unmarked prose = player narration (scene framing, description).
+- Quotes inside asterisks *"..."* = internal thought (not spoken).
+- Single quotes '...' = internal thought (legacy; same as *"..."*).
+- Plain unmarked prose = player narration (scene framing).
 When structured, <user_action> contains <player_narration>, <player_thought>, <player_dialogue>, and <player_action> children — honor each role; do not speak player_thought aloud; do not invent dialogue beyond player_dialogue.
 Out-of-character notes appear in <player_directive> (never in-world speech). Obey them for this turn.
 Do not wrap an entire mixed message in one outer pair of quotes.
 Player name-tags in history and <user_action> use the active display label (never the generic word "User").
 </message_format>
 """
+
+PROSE_FORMATS = ("asterisk", "novel", "script")
+DEFAULT_PROSE_FORMAT = "asterisk"
+
+
+def normalize_prose_format(raw: Any) -> str:
+    v = str(raw or "").strip().lower()
+    if v in PROSE_FORMATS:
+        return v
+    return DEFAULT_PROSE_FORMAT
 
 
 def prefix_player_content_for_prompt(content: str, player_label: str) -> str:
@@ -91,3 +105,53 @@ def format_user_action_for_prompt(speaker: str, raw: str) -> str:
     if segments_have_markup(segments, body):
         return format_segments_for_prompt(who, segments)
     return f"{who}: {_escape_xml_text(body)}"
+
+
+_OPENING_QUOTE_RE = re.compile(
+    r'[\u0022\u201c\u00ab]([^"\u201d\u00bb]*)[\u0022\u201d\u00bb]'
+)
+_WRAPPED_ASTERISK_RE = re.compile(r"\*([^*]+)\*")
+_LONE_ASTERISK_LINE_RE = re.compile(r"(?m)^\s*\*\s*$")
+
+
+def strip_orphan_asterisks(text: str) -> str:
+    """Unwrap matched *pairs* and drop leftover orphan asterisks."""
+    s = _LONE_ASTERISK_LINE_RE.sub("", str(text or ""))
+    s = _WRAPPED_ASTERISK_RE.sub(r"\1", s)
+    s = s.replace("*", "")
+    s = re.sub(r"\n{3,}", "\n\n", s)
+    return s.strip()
+
+
+def opening_message_to_panels(text: str, speaker: str) -> List[Dict[str, Any]]:
+    """Split an ST/Chub first_mes blob into narration and dialogue panels.
+
+    Quoted speech becomes dialogue (quote interior only). Attribution and
+    asterisk action stay narration. ``subtype: opening`` is set on the first
+    panel only.
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        return []
+    who = str(speaker or "Character").strip() or "Character"
+    panels: List[Dict[str, Any]] = []
+    pos = 0
+    for match in _OPENING_QUOTE_RE.finditer(raw):
+        before = strip_orphan_asterisks(raw[pos:match.start()])
+        if before:
+            panels.append({"type": "narration", "text": before})
+        quote = str(match.group(1) or "").strip()
+        if quote:
+            panels.append({"type": "dialogue", "speaker": who, "text": quote})
+        pos = match.end()
+    rest = strip_orphan_asterisks(raw[pos:])
+    if rest:
+        panels.append({"type": "narration", "text": rest})
+    if not panels:
+        cleaned = strip_orphan_asterisks(raw)
+        if cleaned:
+            panels.append({"type": "narration", "text": cleaned})
+    if panels:
+        panels[0]["subtype"] = "opening"
+    return panels
+

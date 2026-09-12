@@ -88,8 +88,8 @@ def _load_world_characters_map(world_id: str) -> Dict[str, Any]:
     return out
 
 
-def worlds_linked_to_character(char_id: str) -> List[str]:
-    return cs.worlds_linked_to_character(char_id)
+def worlds_linked_to_character(char_id: str, *, index=None) -> List[str]:
+    return cs.worlds_linked_to_character(char_id, index=index)
 
 
 def character_link_mode(world_id: str, char_id: str) -> str:

@@ -45,6 +45,7 @@ from api.state import (
 )
 from api.validators import default_world_slug as _default_world_slug
 from engine.chapter_prefs import apply_init_chapter_names, chapter_names_from_prefs, set_chapter_name
+from engine.message_format import normalize_prose_format, opening_message_to_panels
 from engine.context import (
     _generate_session_id,
     create_context,
@@ -62,7 +63,12 @@ from engine.play_profile import (
     default_token_economy_preset,
     merge_systems,
 )
-from engine.session_store import coerce_session_world_slug, replace_session_turn_index
+from engine.session_store import (
+    coerce_session_world_slug,
+    persist_session,
+    replace_session_turn_index,
+    world_slug_looks_corrupt,
+)
 from engine.state_manager import StateManager, close_state_manager
 from engine.timeline_ops import (
     branch_label,
@@ -214,6 +220,7 @@ def _default_session_prefs() -> Dict[str, Any]:
         "weather": "",
         "temp": "",
         "narration_verbosity": "normal",
+        "prose_format": "asterisk",
     }
 
 
@@ -233,6 +240,7 @@ def _play_prefs_from_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
         "weather": str(sp.get("weather") or ""),
         "temp": str(sp.get("temp") or ""),
         "narration_verbosity": str(sp.get("narration_verbosity") or "normal"),
+        "prose_format": normalize_prose_format(sp.get("prose_format")),
         "response_length": str(ctx.get("response_length") or "medium"),
         "hp_color": str(sp.get("hp_color") or ""),
         "energy_color": str(sp.get("energy_color") or ""),
@@ -278,6 +286,8 @@ def _apply_play_prefs_patch(ctx: Dict[str, Any], body: SessionPlayPrefsBody) -> 
         if v in {"brief", "normal", "vivid"}:
             sp["narration_verbosity"] = v
             ctx["response_length"] = {"brief": "short", "normal": "medium", "vivid": "long"}.get(v, "medium")
+    if body.prose_format is not None:
+        sp["prose_format"] = normalize_prose_format(body.prose_format)
     if body.hp_color is not None:
         sp["hp_color"] = str(body.hp_color).strip()[:20]
     if body.energy_color is not None:
@@ -337,6 +347,7 @@ class SessionPlayPrefsBody(BaseModel):
     weather: Optional[str] = None
     temp: Optional[str] = None
     narration_verbosity: Optional[str] = None
+    prose_format: Optional[str] = None
     hp_color: Optional[str] = None
     energy_color: Optional[str] = None
     token_economy_preset: Optional[str] = None
@@ -711,18 +722,19 @@ def init_game(req: InitRequest):
         is_character_dm=is_character_dm,
         target_seed=target_seed,
         user_display_name=str(GAME_SESSION["context"].get("user_character_label") or "").strip(),
+        starting_scenario=str(
+            (GAME_SESSION.get("context") or {}).get("starting_scenario") or ""
+        ).strip(),
     )
     bootstrap_panels: List[Dict[str, Any]] = []
     if bootstrap["world_intro"]:
         bootstrap_panels.append({"type": "system", "subtype": "world_intro", "text": bootstrap["world_intro"]})
     if bootstrap["character_first_message"]:
-        bootstrap_panels.append(
-            {
-                "type": "dialogue",
-                "subtype": "opening",
-                "speaker": bootstrap["character_first_speaker"] or "Character",
-                "text": bootstrap["character_first_message"],
-            }
+        bootstrap_panels.extend(
+            opening_message_to_panels(
+                bootstrap["character_first_message"],
+                bootstrap["character_first_speaker"] or "Character",
+            )
         )
     if bootstrap_panels:
         bootstrap_entry: Dict[str, Any] = {
@@ -936,6 +948,7 @@ def _load_game_unlocked(req: LoadRequest):
         or is_dm_sandbox_world(sandbox_world_id)
     )
 
+    world_was_placeholder = world_slug_looks_corrupt(meta.get("world"))
     if is_dm and is_dm_sandbox_world(sandbox_world_id):
         wn = sandbox_world_id
     else:
@@ -946,7 +959,17 @@ def _load_game_unlocked(req: LoadRequest):
         )
         if is_dm_sandbox_world(wn):
             sandbox_world_id = wn
-        elif wn == "unknown":
+        elif is_dm:
+            # Never attach the default shared world to a Character DM save.
+            if world_slug_looks_corrupt(wn):
+                inferred = coerce_session_world_slug(
+                    "",
+                    context=ctx_data if isinstance(ctx_data, dict) else {},
+                    session_id=str(req.session_id),
+                )
+                if inferred and not world_slug_looks_corrupt(inferred):
+                    wn = inferred
+        elif world_slug_looks_corrupt(wn):
             wn = _default_world_slug()
 
     state = StateManager(world_name=wn)
@@ -1127,10 +1150,13 @@ def _load_game_unlocked(req: LoadRequest):
         except Exception as ex:
             print(f"[memory] migration skip: {ex}")
 
-        from engine.memory_modes import is_event_sourced_session
-        from engine.memory_replay import hydrate_event_sourced_session
+        from engine.memory_modes import enable_event_sourced_mode, is_event_sourced_session
+        from engine.memory_replay import hydrate_event_sourced_session, write_checkpoint
 
-        if is_event_sourced_session(context, meta):
+        had_ese = is_event_sourced_session(context, meta)
+        if is_dm:
+            enable_event_sourced_mode(context)
+        if had_ese:
             try:
                 hydrate_event_sourced_session(
                     context,
@@ -1140,6 +1166,12 @@ def _load_game_unlocked(req: LoadRequest):
                 )
             except Exception as ex:
                 print(f"[memory] event-sourced replay on load: {ex}")
+        elif is_dm:
+            # Snapshot stays canonical for old RAM-only Talk saves; later turns persist ESE.
+            try:
+                write_checkpoint(context, turn_number=int(context.get("turn_count") or 0))
+            except Exception as ex:
+                print(f"[memory] character DM checkpoint seed: {ex}")
 
         lbl = ctx_data.get("user_character_label")
         if isinstance(lbl, str) and lbl.strip():
@@ -1171,6 +1203,14 @@ def _load_game_unlocked(req: LoadRequest):
         if isinstance(latest_loaded, dict):
             _coerce_latest_runtime(latest_loaded)
     sync_ui_prefs_into_context()
+
+    if is_dm and world_was_placeholder and wn and not world_slug_looks_corrupt(wn):
+        meta = {**meta, "world": wn}
+        session_data["metadata"] = meta
+        try:
+            persist_session(session_data, bump_updated_at=False)
+        except Exception as ex:
+            print(f"[session] repair Character DM world slug: {ex}")
 
     client_turn_log = sanitize_turn_log_for_client(GAME_SESSION["turn_log"], play_world)
 
@@ -1428,7 +1468,8 @@ def branch_session(body: TimelineTurnBody):
     from engine.memory_store import ensure_memory_event_id
 
     parent_event_sourced = is_event_sourced_session(live, parent_meta)
-    if parent_event_sourced or str(parent_meta.get("memory_mode") or "").strip() == "event_sourced":
+    is_dm_branch = str(merged.get("chat_mode") or "").lower() == "character_dm"
+    if parent_event_sourced or is_dm_branch or str(parent_meta.get("memory_mode") or "").strip() == "event_sourced":
         enable_event_sourced_mode(merged)
         merged["memory_session_id"] = new_sid
         merged.pop("memory_event_id", None)

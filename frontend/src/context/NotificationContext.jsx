@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
-import GhostButton from '../components/ui/GhostButton';
+import ModalCloseButton from '../components/ui/ModalCloseButton';
 import { Icons } from '../components/ui/Icons';
 
 const NotificationContext = createContext(null);
@@ -81,15 +81,12 @@ export function NotificationProvider({ children }) {
                             {toast.type === 'warning' && <Icons.AlertTriangle />}
                         </div>
                         <div className="et-toast__message">{toast.message}</div>
-                        <GhostButton
-                            type="button"
-                            className="et-toast__close et-btn--icon et-btn--ghost"
-                            onClick={() => removeToast(toast.id)}
+                        <ModalCloseButton
+                            className="et-toast__close"
+                            label="Dismiss notification"
                             title="Dismiss"
-                            aria-label="Dismiss notification"
-                        >
-                            <Icons.X className="w-3.5 h-3.5" aria-hidden />
-                        </GhostButton>
+                            onClick={() => removeToast(toast.id)}
+                        />
                     </div>
                 ))}
             </div>

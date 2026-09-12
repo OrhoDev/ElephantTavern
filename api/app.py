@@ -15,6 +15,7 @@ from api.routers import (
     catalog,
     health,
     import_cards,
+    import_chats,
     library,
     pair,
     play,
@@ -74,9 +75,10 @@ def _run_startup() -> None:
     except Exception as ex:
         print(f"[memory] schema init: {ex}")
     try:
-        from engine.demo_session import seed_demo_session_if_needed
+        from engine.demo_session import seed_demo_session_if_needed, seed_demo_talk_session_if_needed
 
         seed_demo_session_if_needed()
+        seed_demo_talk_session_if_needed()
     except Exception as ex:
         print(f"[sessions] Demo seed skipped: {ex}")
 
@@ -209,6 +211,7 @@ def create_app() -> FastAPI:
     app.include_router(catalog.router, prefix="/api")
     app.include_router(authoring.router, prefix="/api")
     app.include_router(import_cards.router, prefix="/api")
+    app.include_router(import_chats.router, prefix="/api")
     app.include_router(rules.router, prefix="/api")
     app.include_router(universe.router, prefix="/api")
     app.include_router(library.router, prefix="/api")

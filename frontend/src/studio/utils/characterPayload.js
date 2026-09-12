@@ -69,10 +69,7 @@ export function mergeParsedIntoCharForm(parsed, prev = {}) {
         first_message: p.first_message != null ? String(p.first_message) : (prev.first_message || ''),
         scenario: p.scenario != null ? String(p.scenario) : (prev.scenario || ''),
         starting_scenarios: Array.isArray(p.starting_scenarios)
-            ? p.starting_scenarios.map((row, i) => ({
-                title: String(row?.title || `Scenario ${i + 1}`),
-                scenario: String(row?.scenario || row?.scene || row?.description || '').trim(),
-            })).filter((row) => row.scenario)
+            ? sanitizeStartingScenariosForSave(p.starting_scenarios)
             : (prev.starting_scenarios || []),
         mes_example: p.mes_example != null
             ? String(p.mes_example)

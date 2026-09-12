@@ -36,18 +36,18 @@ class _EnvPathProxy:
 # Writable .env (AppData when packaged; repo root in dev). Always re-resolves.
 ENV_PATH = _EnvPathProxy()
 
-# The canonical set of keys ElephantTavern manages
+# The canonical set of keys ElephantTavern manages (UI list order follows KEY_ORDER in ModelSettings).
 MANAGED_KEYS: dict[str, dict[str, str]] = {
-    "ANTHROPIC_API_KEY": {"provider": "anthropic", "label": "Anthropic", "prefix": "sk-ant-"},
     "OPENAI_API_KEY": {"provider": "openai", "label": "OpenAI", "prefix": "sk-"},
-    "GROQ_API_KEY": {"provider": "groq", "label": "Groq", "prefix": "gsk_"},
+    "ANTHROPIC_API_KEY": {"provider": "anthropic", "label": "Anthropic", "prefix": "sk-ant-"},
     "GEMINI_API_KEY": {"provider": "gemini", "label": "Google AI Studio", "prefix": "AI"},
+    "OPENROUTER_API_KEY": {"provider": "openrouter", "label": "OpenRouter", "prefix": "sk-or-"},
+    "GROQ_API_KEY": {"provider": "groq", "label": "Groq", "prefix": "gsk_"},
+    "MISTRAL_API_KEY": {"provider": "mistral", "label": "Mistral", "prefix": ""},
     "CEREBRAS_API_KEY": {"provider": "cerebras", "label": "Cerebras", "prefix": "csk-"},
     "SAMBANOVA_API_KEY": {"provider": "sambanova", "label": "SambaNova", "prefix": ""},
-    "OPENROUTER_API_KEY": {"provider": "openrouter", "label": "OpenRouter", "prefix": "sk-or-"},
-    "MISTRAL_API_KEY": {"provider": "mistral", "label": "Mistral", "prefix": ""},
-    "GITHUB_MODELS_TOKEN": {"provider": "github_models", "label": "GitHub Models", "prefix": "github_pat_"},
     "COHERE_API_KEY": {"provider": "cohere", "label": "Cohere", "prefix": ""},
+    "GITHUB_MODELS_TOKEN": {"provider": "github_models", "label": "GitHub Models", "prefix": "github_pat_"},
     "OLLAMA_BASE_URL": {"provider": "ollama", "label": "Ollama URL", "prefix": "http"},
 }
 

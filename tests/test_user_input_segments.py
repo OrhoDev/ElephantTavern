@@ -73,6 +73,23 @@ def test_action_emphasis():
     ]
 
 
+def test_asterisk_quoted_thought():
+    assert parse_user_input_segments('*"He will not last."*') == [
+        {"type": "thought", "text": "He will not last."}
+    ]
+
+
+def test_asterisk_action_thought_dialogue():
+    segs = parse_user_input_segments(
+        '*Retsu lunges.* *"Too slow."* "You swung at wind."'
+    )
+    assert segs == [
+        {"type": "action", "text": "Retsu lunges."},
+        {"type": "thought", "text": "Too slow."},
+        {"type": "dialogue", "text": "You swung at wind."},
+    ]
+
+
 def test_plain_narration():
     assert parse_user_input_segments("Jordan scans the crowd.") == [
         {"type": "narration", "text": "Jordan scans the crowd."}

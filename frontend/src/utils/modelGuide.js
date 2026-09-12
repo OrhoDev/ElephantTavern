@@ -1,17 +1,17 @@
-/** User-facing + technical copy for Models & Cost settings. */
+/** Labels for Models & Cost settings. */
 
 export const PROVIDER_OPTIONS = [
-    { value: 'cerebras', label: 'Cerebras', hint: 'Fast, high daily volume' },
-    { value: 'groq', label: 'Groq', hint: 'Very fast, watch TPM on long turns' },
-    { value: 'sambanova', label: 'SambaNova', hint: 'Free tier, no card on file' },
-    { value: 'openrouter', label: 'OpenRouter', hint: 'Broad models, :free slugs rotate' },
-    { value: 'mistral', label: 'Mistral', hint: 'Experiment plan, ~2 RPM overflow' },
-    { value: 'github_models', label: 'GitHub Models', hint: 'Occasional quality pass' },
-    { value: 'cohere', label: 'Cohere', hint: 'Last resort, 1k calls/mo trial' },
-    { value: 'gemini', label: 'Google AI Studio', hint: 'Gemini, fast Flash models' },
-    { value: 'ollama', label: 'Ollama (local)', hint: 'Free, runs on your PC' },
-    { value: 'anthropic', label: 'Anthropic', hint: 'Claude, strong prose' },
-    { value: 'openai', label: 'OpenAI', hint: 'GPT, reliable API' },
+    { value: 'cerebras', label: 'Cerebras' },
+    { value: 'groq', label: 'Groq' },
+    { value: 'sambanova', label: 'SambaNova' },
+    { value: 'openrouter', label: 'OpenRouter' },
+    { value: 'mistral', label: 'Mistral' },
+    { value: 'github_models', label: 'GitHub Models' },
+    { value: 'cohere', label: 'Cohere' },
+    { value: 'gemini', label: 'Google AI Studio' },
+    { value: 'ollama', label: 'Ollama (local)' },
+    { value: 'anthropic', label: 'Anthropic' },
+    { value: 'openai', label: 'OpenAI' },
 ];
 
 export function providerOptions() {
@@ -97,19 +97,19 @@ export const MODEL_GUIDE = {
     },
     'llama-3.3-70b-versatile': {
         user: 'Retired Groq model',
-        technical: 'Retired Aug 2026. Use openai/gpt-oss-120b or qwen/qwen3.6-27b instead.',
+        technical: 'Retired Aug 2026. Narrator defaults use Gemini/Claude; Groq utility uses openai/gpt-oss-20b.',
     },
     'openai/gpt-oss-20b': {
         user: 'Fast Groq utility',
-        technical: 'Groq gpt-oss-20b. Replacement for llama-3.1-8b-instant (referee, intent, classifier).',
+        technical: 'Groq gpt-oss-20b. Utility/fallback only — not a storytelling narrator default.',
     },
     'openai/gpt-oss-120b': {
-        user: 'Strong Groq default',
-        technical: 'Groq gpt-oss-120b. Replacement for llama-3.3-70b-versatile (narrator, analyst). Streams well.',
+        user: 'Retired Groq routing default',
+        technical: 'Retired for ElephantTavern creative routing (weak prose). Migrates to openai/gpt-oss-20b on Groq utility slots.',
     },
     'qwen/qwen3.6-27b': {
-        user: 'Groq Qwen alternative',
-        technical: 'Groq-hosted Qwen3.6 27B. Alternate replacement for retired Llama 3.3 70B.',
+        user: 'Optional Groq model',
+        technical: 'Groq-hosted Qwen3.6 27B. Available in the model list; not the narrator default.',
     },
     'claude-haiku-4-5-20251001': {
         user: 'Fast Claude, utility',

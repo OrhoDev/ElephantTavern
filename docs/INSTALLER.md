@@ -9,7 +9,7 @@ ElephantTavern ships self-contained desktop builds: a packaged Python engine tha
    - **macOS:** `ElephantTavern-*-arm64.dmg` (Apple Silicon) or `*-x64.dmg` (Intel)
 2. Install / open the app. Your browser should open automatically.
 3. Open **Settings → Models & Cost → API Keys** and add at least one provider key (or point at Ollama).
-4. **Phone:** Settings → **Phone**, same Wi-Fi, scan the QR to **pair**. Setup may prompt UAC once to add Windows Firewall rule **ElephantTavern Phone Access** (inbound allow for `ElephantTavern.exe`, TCP **8000**, **Private** profile only). Do **not** turn Windows Firewall off. The portable `.zip` does not add this rule — allow the exe on Private networks if the phone cannot connect.
+4. **Phone:** Settings → **Phone**, same Wi-Fi, scan the QR to **pair**. Setup may prompt UAC once to add Windows Firewall rule **ElephantTavern Phone Access** (inbound allow for `ElephantTavern.exe`, TCP **8000**, **Private** profile only). Do **not** turn Windows Firewall off. The portable `.zip` does not add this rule automatically; run `add-firewall-rule.bat` from the unzipped folder (UAC once) or allow the exe on Private networks if the phone cannot connect.
 
 ### Data location
 
@@ -34,7 +34,7 @@ Never disable Windows Firewall. The Windows **Setup.exe** adds (and uninstall re
 
 Per-user installs request elevation once (`runas`) for that `netsh` call. If you cancel UAC, the phone may be blocked until you reinstall or allow ElephantTavern on Private networks in Windows Security.
 
-**Portable zip** does not run Inno Setup, so it does not create the rule. Allow `ElephantTavern.exe` on Private yourself, or use Setup.exe.
+**Portable zip** does not run Inno Setup, so it does not create the rule. Prefer Setup.exe for phone use. The zip includes `README-PORTABLE.txt` and `add-firewall-rule.bat`, which adds the same **ElephantTavern Phone Access** rule (inbound TCP **8000**, Private only) for `ElephantTavern.exe` next to the script. Closing the browser tab does not stop the engine; end `ElephantTavern.exe` when you are done. Data still lives in `%APPDATA%\ElephantTavern`, not next to the unzipped files.
 
 There is **no** shipped firewall allow for `node.exe`. That matters only for `npm start` (Vite on :5173).
 
@@ -77,6 +77,7 @@ pip install -r requirements-packaging.txt
 
 # Windows host → Setup.exe + portable zip
 python desktop/build_desktop.py --platform win
+# The builder resolves npm.cmd on Windows (CreateProcess does not).
 
 # Re-wrap existing PyInstaller output only
 python desktop/build_desktop.py --platform win --installer-only
@@ -87,13 +88,34 @@ python desktop/build_desktop.py --platform mac
 
 Artifacts land under `dist/installer/`.
 
-Windows Setup.exe needs [Inno Setup](https://jrsoftware.org/isinfo.php) (`ISCC`). If installed on `D:\`, the builder auto-detects `D:\Inno Setup 7`, or set `ELEPHANTTAVERN_ISCC`.
+Windows Setup.exe needs [Inno Setup](https://jrsoftware.org/isinfo.php) (`ISCC`). If installed on `D:\`, the builder auto-detects `D:\Inno Setup 7`, or set `ELEPHANTTAVERN_ISCC`. Locally, a missing ISCC prints a warning and still writes the portable zip. On CI (`CI=true`) or with `ELEPHANTTAVERN_REQUIRE_SETUP=1`, missing ISCC **fails the build** so Setup.exe cannot be skipped silently.
 
 **macOS cannot be built on Windows.** Use a Mac or GitHub Actions (`Release desktop` workflow).
 
+### Packaged Windows smoke
+
+After `python desktop/build_desktop.py --platform win`, confirm `dist/installer/ElephantTavern-Setup-x64.exe` and `ElephantTavern-portable-x64.zip`. The zip must contain `README-PORTABLE.txt` and `add-firewall-rule.bat` at the same level as `ElephantTavern.exe`.
+
+Walk a real Setup install (fresh or clean `%APPDATA%\ElephantTavern` if you need to re-see seed worlds and the tour):
+
+1. Run Setup.exe (per-user). Optional UAC once for the firewall rule.
+2. Finish with **Launch** checked (default). The exe starts and the browser opens to `http://127.0.0.1:8000`.
+3. First-run tour (`et_product_tour_v6`): **Set up** → API keys → finish.
+4. Home **Recent** shows Crossing Gate and Ren's stall; **Ashfall Crossing** is on the Worlds shelf.
+5. Open Settings → API keys (or take one turn if a key is already present).
+6. Uninstall: Start Menu shortcut is gone, and Windows Firewall no longer has **ElephantTavern Phone Access**.
+
+Quit any existing `ElephantTavern.exe` or `npm start` on port 8000 before Launch, or the new process cannot bind. A `/VERYSILENT` install skips the firewall UAC prompt, so the phone rule is not added until you run the GUI Setup or `add-firewall-rule.bat`. Unsigned local builds may hit SmartScreen (**More info** → **Run anyway**). If ISCC is missing, the local builder will not produce Setup.exe (CI would fail instead).
+
+Gaps that do not block this checklist (SmartScreen reputation, no signing cert on the machine) can stay as log notes. Fix only if they stop the walk.
+
 ### Code signing
 
-Signing is **opt-in** (`--sign` or CI `sign: true`). Without certs, builds succeed unsigned.
+Local signing is **opt-in** (`--sign`). Without certs, local builds succeed unsigned.
+
+**Tag releases** (`git push` of a `v*` tag): the `Release desktop` workflow **signs automatically when the secrets below are configured**. If a secret is missing, that platform still succeeds **unsigned** and the job log says so.
+
+**Actions → Release desktop → Run workflow:** leave **sign** at `false` for an explicit unsigned rebuild even when secrets exist. Set **sign** to `true` only when you want to force-import certs (that path **fails** if the secrets are missing).
 
 #### Windows (Authenticode)
 
@@ -137,7 +159,7 @@ python desktop/build_desktop.py --platform mac --sign
 | `macos-13` | `ElephantTavern-*-x64.dmg` |
 | `macos-14` | `ElephantTavern-*-arm64.dmg` |
 
-Enable **sign** on the workflow form only after adding secrets:
+Repo secrets used for signing:
 
 | Secret | Purpose |
 |--------|---------|
@@ -148,7 +170,7 @@ Enable **sign** on the workflow form only after adding secrets:
 | `APPLE_IDENTITY` | Codesign identity string |
 | `APPLE_ID` / `APPLE_TEAM_ID` / `APPLE_APP_PASSWORD` | Notarytool |
 
-Pushing a `v*` tag also builds and attaches artifacts to a GitHub Release.
+Pushing a `v*` tag builds, signs when those secrets are present, and attaches artifacts to a GitHub Release. Windows CI installs Inno Setup; if `ISCC` is still missing the job fails instead of publishing portable-only.
 
 ### Desktop shell (browser vs Tauri)
 
@@ -158,4 +180,4 @@ v1 opens the system browser against `127.0.0.1:8000`. The process listens on `0.
 
 ### Product tour (fresh install)
 
-On first launch the UI runs a skippable spotlight tour. Click the dim overlay (or → / Enter) to advance; ← goes back; Esc / Skip exits. Completion: `localStorage` `et_product_tour_v3=done`. **?** in the top-right nav opens contextual guides (Home = app tour, Studio = Studio guide, Settings = Models guide). Studio restores the last edited entry, or opens the first character/world if none. Written world walkthrough: [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md).
+On first launch the UI shows a welcome choice: **Set up** (recommended) or **Skip**. Set up is a short spotlight that opens **Settings → API keys** (the only required post-install step: one provider key or Ollama). Skip marks the tour done. After welcome, click the dim overlay (or → / Enter) to advance; ← goes back; Esc / Skip exits. Completion: `localStorage` `et_product_tour_v6=done`. The first time you open Chat after that, a separate layout tour covers the side strips, panels, story area, and input box (`et_chat_tour_v1`). **?** opens contextual guides (Home = Getting started, Chat = Around Chat, Studio = Studio guide, Settings = Models guide). Worlds / Characters / Forge teaching stays on shelf copy and those guides, not the first-run path. Studio restores the last edited entry, or opens the first character/world if none. Written world walkthrough: [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md).

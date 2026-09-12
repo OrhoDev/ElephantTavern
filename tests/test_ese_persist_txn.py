@@ -259,6 +259,97 @@ def test_deferred_persist_failure_leaves_live_roster_unchanged(monkeypatch):
     GAME_SESSION.update(saved)
 
 
+def test_deferred_identity_fail_after_ese_persist_purges_and_skips_merge(tmp_path, monkeypatch):
+    _isolate_db(tmp_path, monkeypatch)
+    import api.play_runtime as pr
+    from api.state import GAME_SESSION
+    from engine.memory_store import ensure_memory_event_id
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    live_ctx = {
+        "turn_count": 5,
+        "memory_session_id": "ese-identity-fail",
+        "characters": [{"name": "A", "character_id": "a", "state": {"stats": {"hp": 100}}}],
+        "scene": "Hall",
+        "combat_active": False,
+        "world": "standalone",
+    }
+    sid = ensure_memory_event_id(live_ctx)
+    GAME_SESSION["context"] = live_ctx
+    GAME_SESSION["session_id"] = "save-1"
+    GAME_SESSION["turn_log"] = [{"turn": 5, "active_draft_index": 0, "diagnostics": {}}]
+    GAME_SESSION["analyst_generation"] = 0
+
+    merged = []
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: merged.append("checkpoint"))
+    monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-1")
+    monkeypatch.setattr(
+        pr,
+        "merge_character_roster_from_snapshot",
+        lambda *a, **k: merged.append("merge") or False,
+    )
+    monkeypatch.setattr(
+        "engine.analyst.execute_analyst_pipeline",
+        lambda *a, **k: {
+            "extractions": [],
+            "ese_ledger": {
+                "applied_ops": [
+                    {
+                        "type": "milestone",
+                        "content": "The hall falls silent.",
+                        "committed": True,
+                    }
+                ]
+            },
+            "vitals_applied": {},
+        },
+    )
+    monkeypatch.setattr(
+        "engine.ese_apply.apply_ghost_commands_after_analyst",
+        lambda commands, ctx, vitals: ([], vitals),
+    )
+
+    from engine.ese_apply import persist_applied_ese_ops as real_persist
+
+    wrote = []
+
+    def _persist_then_swap(*args, **kwargs):
+        real_persist(*args, **kwargs)
+        wrote.append(_counts(int(kwargs["session_id"])))
+        GAME_SESSION["session_id"] = "save-other"
+
+    monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", _persist_then_swap)
+
+    purged = []
+    from engine.memory_replay import purge_session_memory_after_turn as real_purge
+
+    def _purge(session_event_id, target_turn):
+        purged.append((int(session_event_id), int(target_turn)))
+        return real_purge(session_event_id, target_turn)
+
+    monkeypatch.setattr("engine.memory_replay.purge_session_memory_after_turn", _purge)
+
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    pr.launch_deferred_analyst(
+        deferred_payload={"message": "x", "memory_session_id": "ese-identity-fail"},
+        context_snapshot=dict(live_ctx),
+        turn_no=5,
+    )
+    threads[0]()
+
+    assert wrote and wrote[0]["events"] >= 1
+    assert purged == [(int(sid), 4)]
+    assert _counts(sid)["events"] == 0
+    assert "merge" not in merged
+    diag = ((GAME_SESSION.get("turn_log") or [{}])[-1].get("diagnostics") or {})
+    assert diag.get("deferred_state_merged") is not True
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+
+
 class _CapturingThread:
     def __init__(self, sink):
         self._sink = sink

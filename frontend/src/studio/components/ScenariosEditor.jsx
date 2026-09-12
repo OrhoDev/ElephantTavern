@@ -5,9 +5,10 @@ import { JsonToggleButton, JsonEditorPane } from './JsonPasteImport';
 import StudioPanelGroup from './StudioPanelGroup';
 import { useDebouncedEffect } from '../utils/useDebouncedEffect';
 import { jsonEditorValue, WORLD_JSON_EXAMPLES } from '../utils/_worldImport';
+import { normalizeScenarioCharacters } from '../utils/startingScenarios';
 
 function emptyRow(clientId) {
-    return { _clientId: clientId, title: '', scenario: '' };
+    return { _clientId: clientId, title: '', scenario: '', location: '', characters: [] };
 }
 
 function rowKey(row, index) {
@@ -16,11 +17,29 @@ function rowKey(row, index) {
 
 function scenariosForJson(rows) {
     return (rows || [])
-        .map((row) => ({
-            title: String(row?.title || '').trim(),
-            scenario: String(row?.scenario || '').trim(),
-        }))
-        .filter((row) => row.title || row.scenario);
+        .map((row) => {
+            const title = String(row?.title || '').trim();
+            const scenario = String(row?.scenario || '').trim();
+            const location = String(row?.location || '').trim();
+            const characters = normalizeScenarioCharacters(row?.characters);
+            if (!title && !scenario && !location && !characters.length) return null;
+            return {
+                title,
+                scenario,
+                ...(location ? { location } : {}),
+                ...(characters.length ? { characters } : {}),
+            };
+        })
+        .filter(Boolean);
+}
+
+function characterSelected(selected, entry) {
+    const id = String(entry?.char_id || entry?.char_key || '').trim().toLowerCase();
+    const name = String(entry?.name || '').trim().toLowerCase();
+    return (selected || []).some((item) => {
+        const key = String(item || '').trim().toLowerCase();
+        return Boolean(key) && (key === id || key === name);
+    });
 }
 
 export function normalizeScenarioFormRows(parsed) {
@@ -36,14 +55,26 @@ export function normalizeScenarioFormRows(parsed) {
         _clientId: row?._clientId || `scenario-${i}`,
         title: String(row?.title || '').trim(),
         scenario: String(row?.scenario || row?.opening || '').trim(),
+        location: String(row?.location || '').trim(),
+        characters: normalizeScenarioCharacters(row?.characters),
     }));
 }
 
-export default function ScenariosEditor({ scenarios, onChange }) {
+export default function ScenariosEditor({ scenarios, onChange, roster = [], locations = [] }) {
     const nextClientId = useRef(0);
     const [jsonMode, setJsonMode] = useState(false);
     const [jsonText, setJsonText] = useState('');
     const [jsonErr, setJsonErr] = useState('');
+
+    const rosterEntries = (roster || [])
+        .map((entry) => ({
+            char_id: String(entry?.char_id || entry?.char_key || '').trim(),
+            name: String(entry?.name || entry?.char_id || entry?.char_key || '').trim(),
+        }))
+        .filter((entry) => entry.name);
+    const locationNames = (locations || [])
+        .map((row) => String(row?.name || '').trim())
+        .filter(Boolean);
 
     const addRow = () => {
         nextClientId.current += 1;
@@ -52,6 +83,21 @@ export default function ScenariosEditor({ scenarios, onChange }) {
     const update = (i, field, value) => {
         const next = (scenarios || []).map((row, j) => (j === i ? { ...row, [field]: value } : row));
         onChange(next);
+    };
+    const toggleCharacter = (i, entry) => {
+        const row = (scenarios || [])[i] || {};
+        const current = normalizeScenarioCharacters(row.characters);
+        const label = entry.name;
+        const selected = characterSelected(current, entry);
+        const nextChars = selected
+            ? current.filter((item) => {
+                const key = String(item || '').trim().toLowerCase();
+                const id = entry.char_id.toLowerCase();
+                const name = entry.name.toLowerCase();
+                return key !== id && key !== name;
+            })
+            : [...current, label];
+        update(i, 'characters', nextChars);
     };
     const remove = (i) => onChange((scenarios || []).filter((_, j) => j !== i));
 
@@ -78,7 +124,7 @@ export default function ScenariosEditor({ scenarios, onChange }) {
     return (
         <StudioPanelGroup
             title="Scenarios"
-            hint="Opening presets for players."
+            hint="Opening is the first message. Location and characters fill Deploy when set; leave them blank to keep whatever the player already picked."
             defaultOpen={false}
             trail={scenarios?.length ? String(scenarios.length) : null}
             actions={<JsonToggleButton active={jsonMode} onClick={toggleJson} title="Edit scenarios.json" />}
@@ -120,6 +166,54 @@ export default function ScenariosEditor({ scenarios, onChange }) {
                                                 placeholder="They are packing to leave."
                                             />
                                         </label>
+                                        <label className="et-studio-field">
+                                            <span className="et-studio-field__l">Location</span>
+                                            <input
+                                                type="text"
+                                                className="et-studio-input"
+                                                list={`et-scenario-locs-${rowKey(row, i)}`}
+                                                value={row.location || ''}
+                                                onChange={(e) => update(i, 'location', e.target.value)}
+                                                placeholder="Crossing Gate"
+                                            />
+                                            {locationNames.length ? (
+                                                <datalist id={`et-scenario-locs-${rowKey(row, i)}`}>
+                                                    {locationNames.map((name) => (
+                                                        <option key={name} value={name} />
+                                                    ))}
+                                                </datalist>
+                                            ) : null}
+                                        </label>
+                                        <div className="et-studio-field">
+                                            <span className="et-studio-field__l">Characters</span>
+                                            {rosterEntries.length ? (
+                                                <div className="et-studio-toggles">
+                                                    {rosterEntries.map((entry) => {
+                                                        const checked = characterSelected(row.characters, entry);
+                                                        const boxId = `${rowKey(row, i)}-${entry.char_id || entry.name}`;
+                                                        return (
+                                                            <label key={boxId} className="et-studio-check" htmlFor={boxId}>
+                                                                <input
+                                                                    id={boxId}
+                                                                    type="checkbox"
+                                                                    checked={checked}
+                                                                    onChange={() => toggleCharacter(i, entry)}
+                                                                />
+                                                                {entry.name}
+                                                            </label>
+                                                        );
+                                                    })}
+                                                </div>
+                                            ) : null}
+                                            <input
+                                                type="text"
+                                                className="et-studio-input"
+                                                value={normalizeScenarioCharacters(row.characters).join(', ')}
+                                                onChange={(e) => update(i, 'characters', normalizeScenarioCharacters(e.target.value))}
+                                                placeholder={rosterEntries.length ? 'Or type names, comma separated' : 'Names or keys, comma separated'}
+                                                aria-label="Scenario characters"
+                                            />
+                                        </div>
                                     </div>
                                     <GhostButton
                                         type="button"

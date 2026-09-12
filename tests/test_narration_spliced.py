@@ -184,10 +184,64 @@ def test_narration_few_shot_generic_fallback_on_reprime():
 
     shot = narration_few_shot_from_world(None, allow_generic_fallback=True)
     assert shot is not None
+    assert shot.pop("_source") == "generic"
     doc = json.loads(shot["output"])
     assert "Challenger" in doc["dialogue"][0]["speaker"]
     assert "Julie" not in shot["output"]
     assert "Kim Pine" not in shot["output"]
+
+
+def test_narration_few_shot_prefer_generic_ignores_world_vignette():
+    from engine.narration_panels.few_shot import narration_few_shot_from_world
+
+    example = {
+        "input": "Where's Scott?",
+        "output": (
+            "<narration>\nKim keeps tuning without looking up.\n\n"
+            'Kim Pine: "Late. Again."\n\n'
+            'Stephen Stills: "If he ghosts the gig I\'m replacing him with a chair."\n'
+            "</narration>"
+        ),
+    }
+    shot = narration_few_shot_from_world(
+        example,
+        roster=[{"name": "Kim Pine"}, {"name": "Stephen Stills"}],
+        allow_generic_fallback=True,
+        prefer_generic=True,
+    )
+    assert shot is not None
+    assert shot.pop("_source") == "generic"
+    assert "Where's Scott?" not in shot["input"]
+    assert "Late. Again." not in shot["output"]
+
+
+def test_narration_few_shot_rejects_off_roster_speakers():
+    from engine.narration_panels.few_shot import narration_few_shot_from_world
+
+    example = {
+        "input": "Where's Scott?",
+        "output": (
+            "<narration>\nKim keeps tuning without looking up.\n\n"
+            'Kim Pine: "Late. Again."\n\n'
+            'Stephen Stills: "If he ghosts the gig I\'m replacing him with a chair."\n'
+            "</narration>"
+        ),
+    }
+    # Custom cast: Kim + Jack — Stephen must not ride in via world example.
+    assert (
+        narration_few_shot_from_world(
+            example,
+            roster=[{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+        )
+        is None
+    )
+    fallback = narration_few_shot_from_world(
+        example,
+        roster=[{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+        allow_generic_fallback=True,
+    )
+    assert fallback is not None
+    assert fallback.pop("_source") == "generic"
 
 
 def test_narration_few_shot_converts_world_prose_example():
@@ -202,6 +256,7 @@ def test_narration_few_shot_converts_world_prose_example():
     }
     shot = narration_few_shot_from_world(example, roster=[{"name": "Reed"}])
     assert shot is not None
+    assert shot.pop("_source") == "world"
     doc = json.loads(shot["output"])
     assert "[[D1:" in doc["narration"]
     assert doc["dialogue"][0]["text"].startswith("Welcome back")

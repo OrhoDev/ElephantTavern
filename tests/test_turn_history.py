@@ -100,9 +100,11 @@ def test_build_prompt_injects_pacing_directive_on_repetition():
 
 
 def test_select_pacing_directive_rotates():
-    assert select_pacing_directive({"turn_count": 0}) != select_pacing_directive({"turn_count": 1}) or len(
-        select_pacing_directive({"turn_count": 0})
-    ) > 0
+    a = select_pacing_directive({"turn_count": 0})
+    b = select_pacing_directive({"turn_count": 1})
+    assert a.startswith("[SYSTEM_DIRECTIVE:")
+    assert "room inventory" in a.lower() or "story beat" in a.lower() or "grounding" in a.lower()
+    assert a != b or len(a) > 0
 
 
 def test_display_only_second_person_preserves_quotes():

@@ -415,3 +415,55 @@ def maybe_promote_sandbox_lore(
         pass
 
     return {"promoted": len(promoted), "turn": turn_no}
+
+
+def maybe_mint_sandbox_location(context: Dict[str, Any], label: str) -> Dict[str, Any]:
+    """
+    Append a newly named scene place to the Character DM sandbox location catalog.
+
+    World Play stays catalog-gated. This is sandbox-only authoring: it never writes
+    ``source_world_id`` / a non-``dm_*`` world.
+    """
+    if str(context.get("chat_mode") or "").lower() != "character_dm":
+        return {"skipped": True, "reason": "not_character_dm"}
+    name = str(label or "").strip()
+    if not name or name.lower() in {"none", "unknown"}:
+        return {"skipped": True, "reason": "empty"}
+
+    wid = str(context.get("sandbox_world_id") or "").strip().lower()
+    sm = context.get("state_manager")
+    sm_world = str(getattr(sm, "world_name", "") or "").strip().lower() if sm is not None else ""
+    if not is_dm_sandbox_world(wid) and is_dm_sandbox_world(sm_world):
+        wid = sm_world
+    if not is_dm_sandbox_world(wid):
+        return {"skipped": True, "reason": "no_sandbox"}
+
+    source = str(context.get("source_world_id") or context.get("target_world_id") or "").strip().lower()
+    if source and wid == source and not is_dm_sandbox_world(source):
+        return {"skipped": True, "reason": "would_write_source"}
+
+    root = sandbox_path(wid)
+    if not root.is_dir():
+        return {"skipped": True, "reason": "sandbox_missing"}
+
+    from engine.studio.world_authoring import load_locations, normalize_location_entry, save_locations
+
+    existing = load_locations(wid)
+    needle = name.lower()
+    for row in existing:
+        if str(row.get("name") or "").strip().lower() == needle:
+            return {"minted": False, "reason": "duplicate", "id": row.get("id"), "name": row.get("name")}
+        if str(row.get("id") or "").strip().lower() == needle:
+            return {"minted": False, "reason": "duplicate", "id": row.get("id"), "name": row.get("name")}
+
+    new_row = normalize_location_entry({"name": name})
+    if not new_row:
+        return {"skipped": True, "reason": "invalid"}
+    rows = existing + [new_row]
+    save_locations(wid, rows)
+    if sm is not None and sm_world == wid:
+        try:
+            sm.locations = rows
+        except Exception:
+            pass
+    return {"minted": True, "id": new_row["id"], "name": new_row["name"], "world_id": wid}

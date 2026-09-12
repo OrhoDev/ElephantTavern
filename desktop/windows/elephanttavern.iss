@@ -10,7 +10,7 @@
 #endif
 
 #define MyAppName "ElephantTavern"
-#define MyAppPublisher "OrhoDev"
+#define MyAppPublisher "Orho"
 #define MyAppURL "https://github.com/OrhoDev/OrhoRPEngine"
 #define MyAppExeName "ElephantTavern.exe"
 
@@ -22,13 +22,24 @@
 AppId={{E7A1B2C3-D4E5-4F60-9A1B-2C3D4E5F6071}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
+AppComments=Local AI roleplay on your computer. Opens in your browser; add a key under Settings before you chat.
+AppCopyright=Copyright (C) 2026 {#MyAppPublisher}
+VersionInfoVersion={#MyAppVersion}
+VersionInfoProductVersion={#MyAppVersion}
+VersionInfoDescription=ElephantTavern Setup
+VersionInfoProductName={#MyAppName}
+VersionInfoCompany={#MyAppPublisher}
+VersionInfoCopyright=Copyright (C) 2026 {#MyAppPublisher}
+VersionInfoOriginalFileName=ElephantTavern-Setup-x64.exe
 DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 LicenseFile={#RepoRoot}\LICENSE
+InfoBeforeFile={#RepoRoot}\desktop\windows\info-before.txt
 OutputDir={#RepoRoot}\dist\installer
 OutputBaseFilename=ElephantTavern-Setup-x64
 SetupIconFile={#RepoRoot}\frontend\public\favicon.ico
@@ -45,6 +56,9 @@ SignedUninstaller=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Messages]
+ReadyLabel1=Setup is ready to install ElephantTavern for this user account. It finishes quickly, then the app opens in your browser. Add a key under Settings before you chat. Phone play on this Wi-Fi needs the Private firewall allow.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

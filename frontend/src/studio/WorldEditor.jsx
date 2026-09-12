@@ -36,6 +36,7 @@ import {
     worldDraftHasContent,
 } from './utils/_worldImport';
 import { importSummary, postBulkLink, postLibraryImport } from './utils/jsonBulk';
+import { sanitizeStartingScenariosForSave, normalizeScenarioCharacters } from './utils/startingScenarios';
 import EntityCombobox from '../components/ui/EntityCombobox';
 import CoverUpload from './components/CoverUpload';
 import CustomSelect from '../components/ui/CustomSelect';
@@ -207,6 +208,8 @@ export default function WorldEditor({
         setSecretRows(normalizeSecretFormRows(d.secrets));
         setScenarioRows(Array.isArray(d.starting_scenarios) ? d.starting_scenarios.map((row, i) => ({
             ...row,
+            location: String(row?.location || '').trim(),
+            characters: normalizeScenarioCharacters(row?.characters),
             _clientId: row?._clientId || `scenario-loaded-${i}`,
         })) : []);
         setHardRuleRows(Array.isArray(d.hard_rules) ? d.hard_rules.map((row, i) => ({
@@ -633,12 +636,7 @@ export default function WorldEditor({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 world_id: worldId,
-                scenarios: scenarioRows
-                    .filter((row) => String(row.scenario || '').trim())
-                    .map((row) => ({
-                        title: String(row.title || '').trim(),
-                        scenario: String(row.scenario || '').trim(),
-                    })),
+                scenarios: sanitizeStartingScenariosForSave(scenarioRows),
             }),
         });
         if (!scenarioRes.ok) {
@@ -2008,6 +2006,8 @@ export default function WorldEditor({
                 <ScenariosEditor
                     scenarios={scenarioRows}
                     onChange={(rows) => { setScenarioRows(rows); onDirtyChange?.(true); }}
+                    roster={inWorldChars}
+                    locations={locationRows}
                 />
 
                 <HardRulesEditor

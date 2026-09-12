@@ -18,7 +18,9 @@ export function useSavedSessionsApi({
 
     const fetchSessionsOnMount = useCallback(async () => {
         try {
-            const res = await fetch(`${API_BASE}/api/sessions`);
+            const res = await fetch(`${API_BASE}/api/sessions`, {
+                signal: AbortSignal.timeout(15000),
+            });
             const data = await res.json();
             setSavedSessions(data.sessions || []);
         } catch {

@@ -8,16 +8,21 @@ import CustomSelect from '../components/ui/CustomSelect';
 import GhostButton from '../components/ui/GhostButton';
 import HomeCardButton from '../components/ui/HomeCardButton';
 import CharacterBrowseModal from './CharacterBrowseModal';
+import RecentChatsModal from './RecentChatsModal';
+import ModalCloseButton from '../components/ui/ModalCloseButton';
+import CharacterImportModal from '../studio/components/CharacterImportModal';
 import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import { joinList } from '../utils/inlineText';
 import { resolvePortraitUrl } from '../utils/portraitUrl';
 import { deployPlayerLabel, loadDeployPrefs } from '../utils/deployPrefs';
 import { buildQuickTalkOverrides } from '../utils/playLaunch';
 import { persistTalkLaunch } from '../utils/talkPrefs';
+import { promptAndScanImportedChats } from '../utils/importMemoryScan';
+import EtInlineSpinner from '../components/ui/EtInlineSpinner';
 
 const LS_MRU_WORLDS = 'et_home_mru_worlds';
-const LS_MRU_PERSONAS = 'et_home_mru_personas';
-const RECENT_CHATS_DESKTOP = 24;
+/** Horizontal shelf preview; full list opens in All chats. */
+const RECENT_CHATS_SHELF = 12;
 const SHELF_NARROW_PREVIEW = 5;
 
 function previewShelf(items, { narrow, expanded }) {
@@ -68,13 +73,12 @@ function sortWorldsByMru(worlds, order) {
     return [...(worlds || [])].sort((a, b) => pos(a.id) - pos(b.id));
 }
 
-function sortPersonasByMru(personas, order) {
-    const pid = (p) => `${p.world_id}::${p.char_key}`;
-    const pos = (p) => {
-        const i = order.indexOf(pid(p));
-        return i === -1 ? 10000 : i;
-    };
-    return [...(personas || [])].sort((a, b) => pos(a) - pos(b));
+function sortPersonasAlpha(personas) {
+    return [...(personas || [])].sort((a, b) => {
+        const an = String(a?.name || a?.char_key || '').trim();
+        const bn = String(b?.name || b?.char_key || '').trim();
+        return an.localeCompare(bn, undefined, { sensitivity: 'base' });
+    });
 }
 
 function catalogPersonaImageUrl(persona, apiBase) {
@@ -256,6 +260,7 @@ function EmptyGhostCard({ variant, icon, label, hint, onClick, disabled = false,
 function HomeScreen({
     apiBase,
     savedSessions,
+    sessionsLoaded = false,
     loadSession,
     launchFromHome,
     setWorldName: _setWorldName,
@@ -274,7 +279,8 @@ function HomeScreen({
     onStudioForgeWorld,
     onStudioForgeCharacter,
     onStudioForgePersona,
-    onStudioImportCharacter,
+    onStudioImportCharacter: _onStudioImportCharacter,
+    refetchSessions,
     initialCatalog,
     initialHydrated,
     onCatalogLoaded,
@@ -291,12 +297,25 @@ function HomeScreen({
     const [deploy, setDeploy] = useState(null);
     const [charSetupWorld, setCharSetupWorld] = useState(null);
     const [browseOpen, setBrowseOpen] = useState(false);
+    const [chatsBrowseOpen, setChatsBrowseOpen] = useState(false);
     const [expandedShelves, setExpandedShelves] = useState({});
     const toggleShelf = (key) => {
         setExpandedShelves((prev) => ({ ...prev, [key]: !prev[key] }));
     };
     const [activePersonaWorld, setActivePersonaWorld] = useState('all');
     const [catalogRefreshing, setCatalogRefreshing] = useState(false);
+    const [importOpen, setImportOpen] = useState(false);
+    const [importTab, setImportTab] = useState('card');
+    const [importFile, setImportFile] = useState(null);
+    const [homeDragOver, setHomeDragOver] = useState(false);
+    const [launchingKey, setLaunchingKey] = useState(null);
+    const dragDepthRef = useRef(0);
+
+    const launchBusy = Boolean(loading || launchingKey);
+
+    useEffect(() => {
+        if (!loading) setLaunchingKey(null);
+    }, [loading]);
 
     const onCatalogLoadedRef = useRef(onCatalogLoaded);
     onCatalogLoadedRef.current = onCatalogLoaded;
@@ -343,16 +362,22 @@ function HomeScreen({
         fetchCatalog();
     }, [apiBase, initialHydrated, fetchCatalog]);
 
+    useEffect(() => {
+        if (!initialHydrated || !initialCatalog) return;
+        setCatalog(initialCatalog);
+        setCatalogHydrated(true);
+    }, [initialHydrated, initialCatalog]);
+
     const mruW = readMru(LS_MRU_WORLDS);
-    const mruP = readMru(LS_MRU_PERSONAS);
 
     const sortedWorlds = useMemo(
         () => sortWorldsByMru(catalog.worlds, mruW),
         [catalog.worlds, mruW],
     );
+    // World character shelves stay A–Z; recent chats / worlds keep MRU.
     const sortedPersonas = useMemo(
-        () => sortPersonasByMru(catalog.personas, mruP),
-        [catalog.personas, mruP],
+        () => sortPersonasAlpha(catalog.personas),
+        [catalog.personas],
     );
     const personaWorldFilters = useMemo(() => {
         const counts = new Map();
@@ -413,19 +438,24 @@ function HomeScreen({
     };
 
     const launchCharacterTalk = (p) => {
-        if (loading) return;
-        bumpMru(LS_MRU_PERSONAS, `${p.world_id}::${p.char_key}`);
+        if (launchBusy) return;
+        const key = `${p.world_id}::${p.char_key}`;
         const overrides = buildQuickTalkOverrides({ persona: p, catalog });
         if (!overrides) {
             setDeploy({ mode: 'persona', persona: p });
             return;
         }
+        setLaunchingKey(key);
         persistTalkLaunch(overrides);
-        launchFromHome(overrides);
+        void Promise.resolve(launchFromHome(overrides)).catch(() => {
+            setLaunchingKey(null);
+        });
     };
 
     const renderPersonaCard = (p) => {
         const portrait = catalogPersonaImageUrl(p, apiBase);
+        const key = `${p.world_id}::${p.char_key}`;
+        const isLaunching = launchingKey === key;
         const initials =
             p.name
                 ?.split(' ')
@@ -435,10 +465,11 @@ function HomeScreen({
                 .toUpperCase() || '?';
         return (
             <HomeCardButton
-                key={`${p.world_id}::${p.char_key}`}
+                key={key}
                 type="button"
-                className="et-home-card et-home-card--persona"
-                disabled={loading}
+                className={`et-home-card et-home-card--persona${isLaunching ? ' is-launching' : ''}`}
+                disabled={launchBusy}
+                aria-busy={isLaunching || undefined}
                 onClick={() => launchCharacterTalk(p)}
             >
                 <div className="et-home-card__body">
@@ -447,6 +478,12 @@ function HomeScreen({
                     ) : (
                         <div className="et-home-card__monogram">{initials}</div>
                     )}
+                    {isLaunching ? (
+                        <div className="et-home-card__launch" role="status">
+                            <EtInlineSpinner className="et-home-card__launch-spinner" />
+                            <span className="et-home-card__launch-label">Opening…</span>
+                        </div>
+                    ) : null}
                 </div>
                 <div className="et-home-card__info">
                     <span className="et-home-card__title">{p.name}</span>
@@ -456,7 +493,7 @@ function HomeScreen({
         );
     };
 
-    const renderPersonaGroup = (id, label, list) => {
+    const renderPersonaGroup = (id, label, list, appendImport = false) => {
         if (!list.length) return null;
         const key = `chars:${id}`;
         const expanded = Boolean(expandedShelves[key]);
@@ -470,7 +507,10 @@ function HomeScreen({
                     </span>
                 </div>
                 <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--tall et-home-shelf__rail--scroll">
-                    <div className="et-home-shelf__strip">{visible.map(renderPersonaCard)}</div>
+                    <div className="et-home-shelf__strip">
+                        {visible.map(renderPersonaCard)}
+                        {appendImport ? emptyCharacterImport : null}
+                    </div>
                 </HomeShelfRail>
                 <ShelfMoreButton
                     items={list}
@@ -499,12 +539,129 @@ function HomeScreen({
         }
     }, [pendingWorldDeployId, catalogHydrated, catalog?.worlds, onPendingWorldDeployHandled]);
 
+    const openImportModal = useCallback((tab = 'card', file = null) => {
+        setImportTab(tab);
+        setImportFile(file);
+        setImportOpen(true);
+    }, []);
+
     const handleBrowseCharacters = () => {
         if (!sortedPersonas.length) {
-            onStudioImportCharacter?.('standalone');
+            openImportModal('card');
             return;
         }
         setBrowseOpen(true);
+    };
+
+    const afterCardImported = async (info) => {
+        await fetchCatalog();
+        const name = info?.name ? String(info.name) : 'Character';
+        notify(
+            info?.reviewRequired
+                ? `${name} added to the library. Open Studio if you want to fill empty ElephantTavern fields.`
+                : `${name} added to the library. Talk from Home.`,
+            'success',
+        );
+    };
+
+    const afterChatImported = async (data) => {
+        await Promise.all([fetchCatalog(), refetchSessions?.()]);
+        const sessions = Array.isArray(data?.sessions) ? data.sessions : [];
+        const n = sessions.length;
+        const stub = sessions.some((s) => s?.stub) || data?.stub_recommended;
+        notify(
+            n === 1
+                ? `Imported chat with ${sessions[0]?.char_name || 'character'}.`
+                : `Imported ${n} chats.`,
+            'success',
+        );
+        if (stub) {
+            notify(
+                'Some CAI Tools exports only include names. Drop a SillyTavern PNG if you have the card.',
+                'info',
+            );
+        }
+        (data?.warnings || []).slice(0, 3).forEach((w) => notify(String(w), 'info'));
+        void promptAndScanImportedChats(apiBase, sessions, { confirm: modalConfirm, notify });
+    };
+
+    const onHomeDragEnter = (e) => {
+        if (!e.dataTransfer?.types?.includes('Files')) return;
+        e.preventDefault();
+        dragDepthRef.current += 1;
+        setHomeDragOver(true);
+    };
+
+    const onHomeDragLeave = (e) => {
+        if (!e.dataTransfer?.types?.includes('Files')) return;
+        e.preventDefault();
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+        if (dragDepthRef.current === 0) setHomeDragOver(false);
+    };
+
+    const onHomeDragOver = (e) => {
+        if (!e.dataTransfer?.types?.includes('Files')) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+    };
+
+    const onHomeDrop = (e) => {
+        e.preventDefault();
+        dragDepthRef.current = 0;
+        setHomeDragOver(false);
+        const f = e.dataTransfer?.files?.[0];
+        if (!f) return;
+        void (async () => {
+            const n = String(f.name || '').toLowerCase();
+            if (n.endsWith('.zip')) {
+                notify('Use a CAI Tools JSON export, not a ZIP.', 'error');
+                return;
+            }
+            if (n.endsWith('.jsonl')) {
+                openImportModal('chat', f);
+                return;
+            }
+            if (n.endsWith('.png')) {
+                openImportModal('card', f);
+                return;
+            }
+            let head = '';
+            try {
+                head = await f.slice(0, 500).text();
+            } catch {
+                head = '';
+            }
+            if (head.includes('ElephantTavern') || (head.includes('"turn_log"') && head.includes('"metadata"'))) {
+                const fd = new FormData();
+                fd.append('file', f);
+                try {
+                    const r = await fetch(`${apiBase.replace(/\/$/, '')}/api/import/ingest`, { method: 'POST', body: fd });
+                    const data = await r.json().catch(() => ({}));
+                    if (!r.ok) {
+                        notify(typeof data.detail === 'string' ? data.detail : 'Could not import that file.', 'error');
+                        return;
+                    }
+                    if (data.kind === 'session' || data.session_id) {
+                        await Promise.all([fetchCatalog(), refetchSessions?.()]);
+                        notify('Imported ElephantTavern session.', 'success');
+                        return;
+                    }
+                    if (data.kind === 'chat' || data.sessions) {
+                        await afterChatImported(data);
+                        return;
+                    }
+                    await afterCardImported(data);
+                } catch (err) {
+                    notify(String(err), 'error');
+                }
+                return;
+            }
+            if (head.includes('"histories"') || head.includes('"mes"') || head.includes('is_user')) {
+                openImportModal('chat', f);
+                return;
+            }
+            openImportModal('card', f);
+        })();
     };
 
     const handleBrowsePick = (p) => {
@@ -522,6 +679,71 @@ function HomeScreen({
         const worldId = String(persona?.world_id || '').trim() || 'standalone';
         onStudioOpenCharacter?.(worldId, charKey);
     };
+
+    const confirmDeletePersona = useCallback(
+        (persona) => {
+            void (async () => {
+                const charKey = String(persona?.char_key || persona?.char_id || '').trim();
+                if (!charKey) return;
+                const scopeWorld = String(persona?.world_id || '').trim() || 'standalone';
+                const isLibrary = !scopeWorld || scopeWorld === 'standalone';
+                const label = String(persona?.name || charKey).trim() || charKey;
+                const ok = await modalConfirm({
+                    title: isLibrary ? 'Delete character' : 'Remove from world',
+                    message: isLibrary
+                        ? `Delete "${label}" from the library?`
+                        : `Remove "${label}" from "${scopeWorld}"? Library copy stays.`,
+                    confirmText: isLibrary ? 'Delete' : 'Remove',
+                    type: 'danger',
+                });
+                if (!ok) return;
+
+                const deleteRequest = async (resolve) => {
+                    const res = await fetch(`${apiBase}/api/studio/character/delete`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            world_id: scopeWorld,
+                            char_key: charKey,
+                            ...(resolve ? { resolve } : {}),
+                        }),
+                    });
+                    const txt = await res.text();
+                    let data = {};
+                    try {
+                        data = JSON.parse(txt);
+                    } catch {
+                        data = { detail: txt };
+                    }
+                    return { res, data, txt };
+                };
+
+                try {
+                    let { res, data, txt } = await deleteRequest();
+                    if (data?.status === 'needs_resolve' && Array.isArray(data.links) && data.links.length) {
+                        const worlds = data.links.map((l) => l.world_id).filter(Boolean).join(', ');
+                        const purge = await modalConfirm({
+                            title: 'Linked in other worlds',
+                            message: `"${label}" is linked in: ${worlds}. Purge those world copies, or decouple (freeze merged state locally)?`,
+                            confirmText: 'Purge world copies',
+                            cancelText: 'Decouple & delete library',
+                            type: 'danger',
+                        });
+                        ({ res, data, txt } = await deleteRequest(purge ? 'purge' : 'decouple'));
+                    }
+                    if (!res.ok) {
+                        notify(data?.detail || txt || `Delete failed (${res.status})`, 'error');
+                        return;
+                    }
+                    notify(isLibrary ? 'Character deleted' : 'Removed from world', 'success');
+                    await fetchCatalog();
+                } catch (e) {
+                    notify(String(e?.message || e || 'Delete failed'), 'error');
+                }
+            })();
+        },
+        [apiBase, fetchCatalog, modalConfirm, notify],
+    );
 
     const resumeSnapshot = catalog.resume;
     const resumePortrait = useMemo(() => {
@@ -593,7 +815,7 @@ function HomeScreen({
         },
         [exportSession],
     );
-    const recentChats = useMemo(() => {
+    const allChats = useMemo(() => {
         const rows = Array.isArray(savedSessions) ? savedSessions : [];
         const seen = new Set();
         const out = [];
@@ -608,6 +830,7 @@ function HomeScreen({
                 user_character: String(s?.user_character || ''),
                 chat_mode: String(s?.chat_mode || ''),
                 target_character_id: String(s?.target_character_id || ''),
+                target_character_name: String(s?.target_character_name || ''),
                 target_world_id: String(s?.target_world_id || ''),
                 sandbox_world_id: String(s?.sandbox_world_id || ''),
                 source_world_id: String(s?.source_world_id || ''),
@@ -615,16 +838,25 @@ function HomeScreen({
                 is_branch: Boolean(s?.is_branch),
                 branch_point_turn: s?.branch_point_turn ?? null,
                 demo: Boolean(s?.demo) || sid === 'demo_ashfall_crossing',
+                updated_at: s?.updated_at || s?.created_at || '',
             });
-            if (out.length >= RECENT_CHATS_DESKTOP) break;
         }
         return out;
     }, [savedSessions]);
 
+    const recentChats = useMemo(
+        () => allChats.slice(0, RECENT_CHATS_SHELF),
+        [allChats],
+    );
+
+    // Catalog used to take ~2s (O(n²) world-link scans). With that fixed, only wait
+    // for catalog + sessions so Recent chats do not pop in after Characters.
+    const homeReady = catalogHydrated && sessionsLoaded;
+
     const visibleRecentChats = useMemo(() => {
-        if (!narrow || expandedShelves.recent) return recentChats;
+        if (!narrow) return recentChats;
         return recentChats.slice(0, SHELF_NARROW_PREVIEW);
-    }, [narrow, expandedShelves.recent, recentChats]);
+    }, [narrow, recentChats]);
 
     const userWorlds = useMemo(
         () => sortedWorlds.filter(isUserWorld),
@@ -675,8 +907,10 @@ function HomeScreen({
         <EmptyGhostCard
             variant="persona"
             icon="↗"
-            label="Import card"
-            onClick={() => onStudioImportCharacter?.('standalone')}
+            label="Import"
+            hint="PNG, JSON, or JSONL"
+            title="Card or chat"
+            onClick={() => openImportModal('card')}
         />
     );
 
@@ -698,9 +932,30 @@ function HomeScreen({
         </>
     );
 
+    const lastFilledPersonaGroupId = (() => {
+        if ((personasByWorld.get('__none') || []).length) return '__none';
+        for (let i = personaWorldFilters.length - 1; i >= 0; i -= 1) {
+            const id = personaWorldFilters[i].id;
+            if ((personasByWorld.get(id) || []).length) return id;
+        }
+        return '';
+    })();
+
     return (
         <div className="setup-wrap et-home-wrap">
-            <div className="et-home-root">
+            {!homeReady ? null : (
+            <div
+                className={`et-home-root${homeDragOver ? ' et-home-root--drop' : ''}`}
+                onDragEnter={onHomeDragEnter}
+                onDragLeave={onHomeDragLeave}
+                onDragOver={onHomeDragOver}
+                onDrop={onHomeDrop}
+            >
+                {homeDragOver ? (
+                    <div className="et-home-drop-overlay" aria-hidden="true">
+                        Drop card or chat
+                    </div>
+                ) : null}
                 {isDemoMode && (
                     <div className="setup-demo-banner">
                         API offline.
@@ -712,19 +967,22 @@ function HomeScreen({
                 {initError ? (
                     <div className="et-home-banner et-home-banner--err">
                         {initError}
-                        <GhostButton type="button" className="et-home-banner__dismiss" onClick={onDismissInitError}>
-                            ×
-                        </GhostButton>
+                        <ModalCloseButton
+                            className="et-home-banner__dismiss"
+                            label="Dismiss"
+                            onClick={onDismissInitError}
+                        />
                     </div>
                 ) : null}
 
-                {!catalogHydrated ? (
-                    <p className="et-home-loading" aria-busy="true">
-                        Loading library…
+                {launchingKey ? (
+                    <p className="et-home-launch-status" role="status" aria-live="polite">
+                        <EtInlineSpinner />
+                        Opening chat…
                     </p>
                 ) : null}
 
-                {catalogHydrated && !resumeSnapshot ? (
+                {!resumeSnapshot ? (
                     <header className="et-home-hero">
                         <h1 className="et-home-hero__title">ElephantTavern</h1>
                         <p className="et-home-hero__lead">
@@ -733,7 +991,7 @@ function HomeScreen({
                     </header>
                 ) : null}
 
-                {catalogHydrated && resumeSnapshot ? (
+                {resumeSnapshot ? (
                     <section className="et-home-shelf" aria-labelledby="et-shelf-latest">
                         <div className="et-home-shelf__head">
                             <h2 id="et-shelf-latest" className="et-home-shelf__title">
@@ -743,7 +1001,7 @@ function HomeScreen({
                         <div className="et-home-shelf__strip">
                             <HomeSessionCardShell
                                 className="et-home-session-card-wrap--latest"
-                                menuDisabled={loading}
+                                menuDisabled={launchBusy}
                                 onRename={() =>
                                     openRenameSession(
                                         resumeSnapshot.session_id,
@@ -757,7 +1015,7 @@ function HomeScreen({
                                     type="button"
                                     className="et-home-card et-home-card--recent et-home-card--latest"
                                     onClick={onResumeDeck}
-                                    disabled={loading}
+                                    disabled={launchBusy}
                                 >
                                     <div className="et-home-card__body">
                                         {resumePortrait ? (
@@ -786,6 +1044,18 @@ function HomeScreen({
                             <h2 id="et-shelf-recent" className="et-home-shelf__title">
                                 Recent chats
                             </h2>
+                            <div className="et-home-shelf__actions">
+                                <GhostButton
+                                    type="button"
+                                    className="et-home-shelf__refresh"
+                                    onClick={() => setChatsBrowseOpen(true)}
+                                    title="Browse every saved chat"
+                                >
+                                    {allChats.length > recentChats.length
+                                        ? `View all (${allChats.length})`
+                                        : 'View all'}
+                                </GhostButton>
+                            </div>
                         </div>
                         <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--scroll">
                             <div className="et-home-shelf__strip">
@@ -795,7 +1065,7 @@ function HomeScreen({
                                         <HomeSessionCardShell
                                             key={chat.session_id}
                                             className="et-home-session-card-wrap--recent"
-                                            menuDisabled={loading}
+                                            menuDisabled={launchBusy}
                                             onRename={() => openRenameSession(chat.session_id, chat.title)}
                                             onExport={() => runExportSession(chat.session_id)}
                                             onDelete={() => confirmDeleteSession(chat.session_id)}
@@ -803,6 +1073,7 @@ function HomeScreen({
                                             <HomeCardButton
                                                 type="button"
                                                 className="et-home-card et-home-card--recent"
+                                                disabled={launchBusy}
                                                 onClick={() => loadSession(chat.session_id)}
                                             >
                                                 <div className="et-home-card__body">
@@ -821,31 +1092,25 @@ function HomeScreen({
                                 })}
                             </div>
                         </HomeShelfRail>
-                        <ShelfMoreButton
-                            items={recentChats}
-                            expanded={Boolean(expandedShelves.recent)}
-                            narrow={narrow}
-                            onToggle={() => toggleShelf('recent')}
-                        />
                     </section>
                 ) : null}
 
-                {catalogHydrated ? (
-                <>
                 <section className="et-home-shelf et-home-shelf--worlds" aria-labelledby="et-shelf-worlds" data-et-tour="home-worlds">
                     <div className="et-home-shelf__head">
                         <h2 id="et-shelf-worlds" className="et-home-shelf__title">
                             Worlds
                         </h2>
-                        <GhostButton
-                            type="button"
-                            className="et-home-shelf__refresh"
-                            onClick={refreshLibrary}
-                            disabled={loading || catalogRefreshing}
-                            title="Reload shelf"
-                        >
-                            {catalogRefreshing ? 'Refreshing…' : 'Refresh library'}
-                        </GhostButton>
+                        <div className="et-home-shelf__actions">
+                            <GhostButton
+                                type="button"
+                                className="et-home-shelf__refresh"
+                                onClick={refreshLibrary}
+                                disabled={loading || catalogRefreshing}
+                                title="Reload shelf"
+                            >
+                                {catalogRefreshing ? 'Refreshing…' : 'Refresh library'}
+                            </GhostButton>
+                        </div>
                     </div>
                     <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--scroll et-home-shelf__rail--worlds">
                         <div className="et-home-shelf__strip">
@@ -862,7 +1127,7 @@ function HomeScreen({
                                             key={w.id}
                                             type="button"
                                             className="et-home-card et-home-card--world"
-                                            disabled={loading}
+                                            disabled={launchBusy}
                                             onClick={() => openWorldDeploy(w)}
                                         >
                                                 <div className="et-home-card__body">
@@ -919,41 +1184,53 @@ function HomeScreen({
                         <h2 id="et-shelf-personas" className="et-home-shelf__title">
                             Characters
                         </h2>
-                        {sortedPersonas.length > 0 ? (
+                        <div className="et-home-shelf__actions">
                             <GhostButton
                                 type="button"
                                 className="et-home-shelf__refresh"
-                                onClick={handleBrowseCharacters}
-                                title="Browse all characters"
+                                onClick={() => openImportModal('card')}
+                                title="Card or chat"
                             >
-                                Browse all
+                                Import
                             </GhostButton>
-                        ) : null}
-                        {sortedPersonas.length > 0 ? (
-                            <div
-                                className="et-home-shelf__filter-wrap"
-                                role="group"
-                                aria-labelledby="et-persona-world-filter-label"
-                            >
-                                <span className="et-home-shelf__filter-label" id="et-persona-world-filter-label">
-                                    World
-                                </span>
+                            {sortedPersonas.length > 0 ? (
+                                <GhostButton
+                                    type="button"
+                                    className="et-home-shelf__refresh"
+                                    onClick={handleBrowseCharacters}
+                                    title="Browse all characters"
+                                >
+                                    Browse all
+                                </GhostButton>
+                            ) : null}
+                            {sortedPersonas.length > 0 ? (
                                 <CustomSelect
                                     value={activePersonaWorld}
                                     onChange={setActivePersonaWorld}
                                     options={worldFilterOptions}
                                     className="et-home-world-select"
                                     placeholder="Filter by world"
+                                    aria-label="Filter characters by world"
                                 />
-                            </div>
-                        ) : null}
+                            ) : null}
+                        </div>
                     </div>
                     {activePersonaWorld === 'all' ? (
                         <div className="et-home-personas-by-world">
                             {personaWorldFilters.map((f) =>
-                                renderPersonaGroup(f.id, f.label, personasByWorld.get(f.id) || []),
+                                renderPersonaGroup(
+                                    f.id,
+                                    f.label,
+                                    personasByWorld.get(f.id) || [],
+                                    lastFilledPersonaGroupId === f.id,
+                                ),
                             )}
-                            {renderPersonaGroup('__none', 'Other', personasByWorld.get('__none') || [])}
+                            {renderPersonaGroup(
+                                '__none',
+                                'Other',
+                                personasByWorld.get('__none') || [],
+                                lastFilledPersonaGroupId === '__none',
+                            )}
                             {!sortedPersonas.length ? (
                                 <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--tall et-home-shelf__rail--scroll">
                                     <div className="et-home-shelf__strip">{characterEmptyRow}</div>
@@ -964,12 +1241,17 @@ function HomeScreen({
                         <>
                             <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--tall et-home-shelf__rail--scroll">
                                 <div className="et-home-shelf__strip">
-                                    {visiblePersonas.length
-                                        ? previewShelf(visiblePersonas, {
-                                              narrow,
-                                              expanded: Boolean(expandedShelves[`chars-filter:${activePersonaWorld}`]),
-                                          }).map(renderPersonaCard)
-                                        : characterEmptyRow}
+                                    {visiblePersonas.length ? (
+                                        <>
+                                            {previewShelf(visiblePersonas, {
+                                                narrow,
+                                                expanded: Boolean(expandedShelves[`chars-filter:${activePersonaWorld}`]),
+                                            }).map(renderPersonaCard)}
+                                            {emptyCharacterImport}
+                                        </>
+                                    ) : (
+                                        characterEmptyRow
+                                    )}
                                 </div>
                             </HomeShelfRail>
                             <ShelfMoreButton
@@ -981,9 +1263,8 @@ function HomeScreen({
                         </>
                     )}
                 </section>
-                </>
-                ) : null}
             </div>
+            )}
 
             {charSetupWorld ? (
                 <div className="et-home-deploy-overlay" role="dialog" aria-modal="true">
@@ -998,14 +1279,7 @@ function HomeScreen({
                             <h2 className="et-home-deploy-title">
                                 Set up character, {charSetupWorld.display_name || charSetupWorld.id}
                             </h2>
-                            <GhostButton
-                                type="button"
-                                className="et-home-deploy-close et-icon-action"
-                                onClick={() => setCharSetupWorld(null)}
-                                aria-label="Close"
-                            >
-                                ×
-                            </GhostButton>
+                            <ModalCloseButton onClick={() => setCharSetupWorld(null)} />
                         </div>
                         <section className="et-home-deploy-section">
                             {(catalog.library_personas || []).length ? (
@@ -1040,10 +1314,47 @@ function HomeScreen({
                     personas={sortedPersonas}
                     worlds={catalog.worlds}
                     apiBase={apiBase}
+                    menuDisabled={launchBusy}
                     onClose={() => setBrowseOpen(false)}
                     onPick={handleBrowsePick}
+                    onEdit={(p) => {
+                        setBrowseOpen(false);
+                        onEditPersonaInStudio(p);
+                    }}
+                    onDelete={confirmDeletePersona}
                 />
             ) : null}
+            {chatsBrowseOpen ? (
+                <RecentChatsModal
+                    chats={allChats}
+                    getPortrait={(chat) => resolveSessionCardPortrait(chat, catalog, apiBase)}
+                    renderInfo={renderSessionCardInfo}
+                    monogram={sessionCardMonogram}
+                    menuDisabled={launchBusy}
+                    onClose={() => setChatsBrowseOpen(false)}
+                    onOpen={(sid) => {
+                        setChatsBrowseOpen(false);
+                        loadSession(sid);
+                    }}
+                    onRename={openRenameSession}
+                    onExport={runExportSession}
+                    onDelete={confirmDeleteSession}
+                />
+            ) : null}
+            <CharacterImportModal
+                apiBase={apiBase}
+                open={importOpen}
+                onClose={() => {
+                    setImportOpen(false);
+                    setImportFile(null);
+                }}
+                defaultWorldId="standalone"
+                worlds={catalog.worlds}
+                initialFile={importFile}
+                initialTab={importTab}
+                onImported={afterCardImported}
+                onImportedChat={afterChatImported}
+            />
             {deploy?.mode === 'world' ? (
                 <DeploymentPanel
                     apiBase={apiBase}

@@ -114,6 +114,7 @@ export default function PlayTurnList({
                         sessionId={sessionId}
                         portraitScope={portraitScope}
                         targetCharacterId={targetCharacterId}
+                        sessionPrefs={sessionPrefs}
                     />
                 )}
             </div>

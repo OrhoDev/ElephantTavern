@@ -2,6 +2,7 @@ import logging
 import re
 import requests
 import time
+from typing import Any, Optional
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type, retry_if_result
 
 from engine.hard_rules import REF_VALIDATE_SYSTEM, compose_validate_prompt
@@ -25,6 +26,20 @@ def _is_gpt_oss_model(model_id: str) -> bool:
     return m.startswith("openai/gpt-oss") or "/gpt-oss-" in m
 
 
+def _message_text_from_choice(message: Optional[dict]) -> str:
+    """Prefer ``content``; fall back to reasoning fields when gpt-oss leaves content empty."""
+    if not isinstance(message, dict):
+        return ""
+    content = message.get("content")
+    if content is not None and str(content).strip():
+        return str(content)
+    for key in ("reasoning", "reasoning_content"):
+        alt = message.get(key)
+        if alt is not None and str(alt).strip():
+            return str(alt)
+    return str(content or "")
+
+
 def _apply_gpt_oss_options(payload: dict, model_id: str, **kwargs) -> None:
     """Keep answer tokens in ``content`` — gpt-oss otherwise burns the budget on reasoning."""
     if not _is_gpt_oss_model(model_id):
@@ -37,6 +52,14 @@ def _apply_gpt_oss_options(payload: dict, model_id: str, **kwargs) -> None:
     if effort is None:
         effort = "low"
     payload["reasoning_effort"] = str(effort).strip().lower() or "low"
+    # Short utility calls (classifier/referee) need headroom: gpt-oss still spends
+    # completion tokens on internal reasoning even when include_reasoning is false.
+    try:
+        mt = int(payload.get("max_tokens") or 0)
+    except (TypeError, ValueError):
+        mt = 0
+    if 0 < mt < 256:
+        payload["max_tokens"] = 256
 
 
 def _parse_duration(text):
@@ -186,7 +209,7 @@ def ask(
     if not key:
         return "API Error: No GROQ_API_KEY configured.", 0, 0, ""
 
-    model_id = (model or "").strip() or "openai/gpt-oss-120b"
+    model_id = (model or "").strip() or "openai/gpt-oss-20b"
     payload = {
         "model": model_id,
         "messages": messages,
@@ -253,7 +276,8 @@ def ask(
         if "choices" not in response_json:
             return "API Error: Malformed response from Groq", 0, 0, ""
 
-        content = response_json["choices"][0]["message"]["content"]
+        message = response_json["choices"][0].get("message") or {}
+        content = _message_text_from_choice(message)
         usage = response_json.get("usage", {})
         
         return content, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0), ""
@@ -296,7 +320,7 @@ async def ask_stream(
         yield "API Error: No GROQ_API_KEY configured."
         return
 
-    model_id = (model or "").strip() or "openai/gpt-oss-120b"
+    model_id = (model or "").strip() or "openai/gpt-oss-20b"
     payload = {
         "model": model_id,
         "messages": messages,
@@ -396,7 +420,12 @@ async def ask_stream(
                         if not choices:
                             continue
                         delta = choices[0].get("delta") or {}
-                        chunk = delta.get("content") or ""
+                        chunk = (
+                            delta.get("content")
+                            or delta.get("reasoning")
+                            or delta.get("reasoning_content")
+                            or ""
+                        )
                         if chunk:
                             yielded = True
                             yield chunk

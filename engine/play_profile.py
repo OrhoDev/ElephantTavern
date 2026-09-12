@@ -22,6 +22,7 @@ _ADAPTIVE_SYSTEMS: Dict[str, bool] = {
     "rules_validation": True,
     "analyst": True,
     "analyst_fast_path": False,
+    "analyst_strict": False,
     "memory": True,
     "encounters": True,
     "referenced_entities": True,
@@ -83,7 +84,36 @@ def merge_systems(
                 out[key] = val
     if not out.get("referenced_entities"):
         out["referenced_entities_semantic"] = False
+    apply_analyst_strict_guards(out)
     return out
+
+
+def apply_analyst_strict_guards(systems: Dict[str, bool]) -> None:
+    """In-place: Strict Mode keeps the analyst on and turns the fast skip off."""
+    if not systems.get("analyst_strict"):
+        return
+    systems["analyst"] = True
+    systems["analyst_fast_path"] = False
+
+
+def defer_analyst_for_systems(systems: Optional[Dict[str, Any]]) -> bool:
+    """HTTP play defers the analyst unless Strict Mode is on."""
+    return not bool((systems or {}).get("analyst_strict"))
+
+
+def enable_strict_analyst_runtime(context: Dict[str, Any]) -> None:
+    """Force analyst plus validate-retry when ``systems.analyst_strict`` is set."""
+    systems = context.get("systems")
+    if not isinstance(systems, dict):
+        return
+    apply_analyst_strict_guards(systems)
+    if not systems.get("analyst_strict"):
+        return
+    te = context.get("token_economy")
+    if not isinstance(te, dict):
+        context["token_economy"] = {"analyst_validate_retry": True}
+        return
+    te["analyst_validate_retry"] = True
 
 
 def apply_play_profile_to_context(

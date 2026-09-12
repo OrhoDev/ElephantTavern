@@ -6,6 +6,10 @@
   cursor: pointer;
 }
 
+.et-tour:has(.et-tour__tooltip--welcome) {
+  cursor: default;
+}
+
 .et-tour__mask {
   position: absolute;
   inset: 0;
@@ -16,12 +20,32 @@
 
 .et-tour__ring {
   position: fixed;
-  border: 2px solid color-mix(in srgb, var(--accent, #c4a35a) 80%, white);
-  border-radius: 10px;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  border: 2px solid color-mix(in srgb, var(--accent, #c4a35a) 88%, white);
+  border-radius: 8px;
+  box-shadow:
+    0 0 0 3px rgba(0, 0, 0, 0.55),
+    0 0 0 1px color-mix(in srgb, var(--accent, #c4a35a) 45%, transparent);
   pointer-events: none;
   z-index: 10051;
   transition: top 0.2s ease, left 0.2s ease, width 0.2s ease, height 0.2s ease;
+}
+
+.et-tour__ring--focus {
+  border-width: 3px;
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 4px rgba(0, 0, 0, 0.62),
+    0 12px 40px rgba(0, 0, 0, 0.45);
+}
+
+/* Studio cards only: lift the measured panel so the cutout reads as a surface. */
+.et-ms-panel.et-tour-target {
+  background: var(--surface, #161616) !important;
+  border-radius: 12px !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, #c4a35a) 28%, var(--border, #333));
+  margin-top: 0.5rem;
+  padding: 0.85rem 1rem 1rem !important;
+  border-top: none !important;
 }
 
 .et-tour__tooltip {
@@ -151,4 +175,65 @@ html.et-narrow .et-tour__skip.et-btn {
   letter-spacing: 0.01em;
   color: var(--muted, #999);
   white-space: nowrap;
+}
+
+.et-tour__welcome {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: auto;
+  padding-top: 1rem;
+}
+
+.et-tour__welcome-go,
+.et-tour__welcome-skip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  width: 100%;
+  margin: 0;
+  padding: 0.7rem 0.85rem;
+  border-radius: 10px;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.et-tour__welcome-go {
+  border: 1px solid color-mix(in srgb, var(--accent, #c4a35a) 55%, var(--border, #333));
+  background: color-mix(in srgb, var(--accent, #c4a35a) 16%, var(--surface, #161616));
+  color: var(--foreground, #f2f2f2);
+}
+
+.et-tour__welcome-go-label {
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.et-tour__welcome-go-hint {
+  font-size: 0.75rem;
+  color: var(--muted, #b0b0b0);
+}
+
+.et-tour__welcome-skip {
+  border: 1px solid var(--border, #333);
+  background: transparent;
+  color: var(--muted, #b0b0b0);
+  font-size: 0.9rem;
+  font-weight: 550;
+}
+
+html.et-narrow .et-tour__welcome {
+  padding-top: 0.65rem;
+  gap: 0.4rem;
+}
+
+html.et-narrow .et-tour__welcome-go,
+html.et-narrow .et-tour__welcome-skip {
+  padding: 0.55rem 0.7rem;
+}
+
+html.et-narrow .et-tour__welcome-go-label {
+  font-size: 0.88rem;
 }

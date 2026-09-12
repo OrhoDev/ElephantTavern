@@ -30,8 +30,16 @@ from desktop.version import app_version  # noqa: E402
 
 def _run(cmd: list[str], **kwargs) -> None:
     kwargs.setdefault("cwd", str(ROOT))
-    print("+", " ".join(cmd))
-    subprocess.check_call(cmd, **kwargs)
+    resolved = list(cmd)
+    if resolved:
+        exe = str(resolved[0])
+        # Windows CreateProcess does not apply PATHEXT; npm/npx are *.cmd shims.
+        if not Path(exe).is_file():
+            found = shutil.which(exe)
+            if found:
+                resolved[0] = found
+    print("+", " ".join(str(part) for part in resolved))
+    subprocess.check_call(resolved, **kwargs)
 
 
 def build_frontend() -> None:
@@ -97,10 +105,40 @@ def _find_iscc() -> str | None:
     return None
 
 
+PORTABLE_WINDOWS_EXTRAS = ("README-PORTABLE.txt", "add-firewall-rule.bat")
+
+
+def _require_windows_setup() -> bool:
+    """CI and ELEPHANTTAVERN_REQUIRE_SETUP=1 must produce Setup.exe, not portable-only."""
+    require = (os.environ.get("ELEPHANTTAVERN_REQUIRE_SETUP") or "").strip().lower()
+    if require in ("1", "true", "yes"):
+        return True
+    ci = (os.environ.get("CI") or "").strip().lower()
+    return ci in ("1", "true", "yes")
+
+
+def _portable_windows_extra_paths() -> list[Path]:
+    extras_dir = ROOT / "desktop" / "windows"
+    missing: list[Path] = []
+    found: list[Path] = []
+    for name in PORTABLE_WINDOWS_EXTRAS:
+        path = extras_dir / name
+        if path.is_file():
+            found.append(path)
+        else:
+            missing.append(path)
+    if missing:
+        raise SystemExit(
+            "Missing portable extras:\n  " + "\n  ".join(str(path) for path in missing)
+        )
+    return found
+
+
 def _zip_portable_windows() -> Path | None:
     app_dir = ROOT / "dist" / "ElephantTavern"
     if not app_dir.is_dir():
         return None
+    extras = _portable_windows_extra_paths()
     out_dir = ROOT / "dist" / "installer"
     out_dir.mkdir(parents=True, exist_ok=True)
     zip_path = out_dir / "ElephantTavern-portable-x64.zip"
@@ -111,6 +149,8 @@ def _zip_portable_windows() -> Path | None:
         for path in app_dir.rglob("*"):
             if path.is_file():
                 zf.write(path, path.relative_to(app_dir))
+        for extra in extras:
+            zf.write(extra, extra.name)
     return zip_path
 
 
@@ -140,8 +180,15 @@ def build_windows_installer(*, sign: bool, version: str) -> None:
     iss = ROOT / "desktop" / "windows" / "elephanttavern.iss"
     iscc = _find_iscc()
     if not iscc:
+        if _require_windows_setup():
+            raise SystemExit(
+                "Inno Setup (ISCC) not found — refusing to skip Setup.exe "
+                "(CI or ELEPHANTTAVERN_REQUIRE_SETUP=1).\n"
+                "  Install Inno Setup 6+ or set ELEPHANTTAVERN_ISCC to your ISCC.exe path.\n"
+                "  Example: $env:ELEPHANTTAVERN_ISCC = 'D:\\Inno Setup 7\\ISCC.exe'"
+            )
         print("WARNING: Inno Setup (ISCC) not found — skipping Setup.exe.")
-        print("  Install Inno Setup or set ELEPHANTTAVERN_ISCC to your ISCC.exe path.")
+        print("  Install Inno Setup 6+ or set ELEPHANTTAVERN_ISCC to your ISCC.exe path.")
         print("  Example: $env:ELEPHANTTAVERN_ISCC = 'D:\\Inno Setup 7\\ISCC.exe'")
         _zip_portable_windows()
         return

@@ -49,6 +49,7 @@ export default function CustomSelect({
     searchPlaceholder = 'Search…',
     listMinWidth,
     listClassName = '',
+    'aria-label': ariaLabel,
 }) {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
@@ -204,6 +205,7 @@ export default function CustomSelect({
                 disabled={disabled}
                 aria-expanded={open}
                 aria-haspopup="listbox"
+                aria-label={ariaLabel || undefined}
             >
                 {selectedOption ? (
                     <span className="et-combobox__value">{selectedOption.label}</span>

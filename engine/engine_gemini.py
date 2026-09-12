@@ -1,4 +1,4 @@
-﻿"""
+"""
 Google AI Studio (Gemini) provider - thin wrapper around the unified google-genai SDK.
 Returns the same 4-tuple (content, prompt_tokens, completion_tokens, status)
 as other engine modules so all callers are uniform.
@@ -17,18 +17,40 @@ DEFAULT_MODEL = "gemini-3.5-flash"
 TEMPERATURE = 0.5
 
 
+def _safety_threshold_enum(types_mod):
+    """Map stored threshold to the Gemini SDK enum. Default is least-restrictive."""
+    from engine.gemini_safety import THRESHOLD_HIGH, load_gemini_safety_threshold
+
+    block = types_mod.HarmBlockThreshold
+    if load_gemini_safety_threshold() == THRESHOLD_HIGH:
+        return getattr(block, "BLOCK_ONLY_HIGH", block.BLOCK_NONE)
+    return getattr(block, "BLOCK_NONE", getattr(block, "OFF", block.BLOCK_ONLY_HIGH))
+
+
+def _safety_categories(types_mod):
+    harm = types_mod.HarmCategory
+    names = (
+        "HARM_CATEGORY_HARASSMENT",
+        "HARM_CATEGORY_HATE_SPEECH",
+        "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+        "HARM_CATEGORY_DANGEROUS_CONTENT",
+        "HARM_CATEGORY_CIVIC_INTEGRITY",
+    )
+    out = []
+    for name in names:
+        cat = getattr(harm, name, None)
+        if cat is not None:
+            out.append(cat)
+    return out
+
+
 def _safety_settings():
     from google.genai import types
 
+    threshold = _safety_threshold_enum(types)
     return [
-        types.SafetySetting(
-            category=types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-            threshold=types.HarmBlockThreshold.BLOCK_ONLY_HIGH,
-        ),
-        types.SafetySetting(
-            category=types.HarmCategory.HARM_CATEGORY_HARASSMENT,
-            threshold=types.HarmBlockThreshold.BLOCK_ONLY_HIGH,
-        ),
+        types.SafetySetting(category=cat, threshold=threshold)
+        for cat in _safety_categories(types)
     ]
 
 

@@ -1,4 +1,4 @@
-/* Design tokens — spacing and z-index ladder (load before typography/layout). */
+/* Design tokens — spacing, type scale, z-index (load before typography/layout). */
 
 :root {
   --space-1: 4px;
@@ -7,6 +7,23 @@
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
+
+  /* Semantic spacing aliases for UI chrome rhythm */
+  --space-tight: var(--space-1);
+  --space-stack: var(--space-2);
+  --space-section: var(--space-4);
+  --space-panel: var(--space-5);
+
+  /*
+   * UI chrome type ladder (not Play prose / manga).
+   * Prefer these over one-off rem/px in panel CSS.
+   */
+  --text-title: 1.1rem;
+  --text-section: 0.95rem;
+  --text-body: 0.9rem;
+  --text-meta: 0.78rem;
+  --text-label: 0.68rem;
+  --text-btn: 0.75rem;
 
   /*
    * Z-index ladder — use these tokens instead of magic numbers.

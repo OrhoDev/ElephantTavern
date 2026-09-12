@@ -16,6 +16,7 @@ import { annotateDialogueHeaders, expandMixedNarrationBlocks, stripLeadingSpeake
 import { sanitizeSpeakerName } from '../utils/speakerNames';
 import { classifyUserPlayInput } from '../utils/userInputClassify';
 import { splitPlayerOoc } from '../utils/ooc';
+import { normalizeProseFormat } from '../utils/proseFormat';
 import PlayChatSpinner from './play/PlayChatSpinner';
 import './play/playMessagePencil.css';
 import TurnTimelineActions from './play/TurnTimelineActions';
@@ -338,6 +339,7 @@ export default function RegularTurn({
     portraitScope = '',
     targetCharacterId = '',
     showChatPortraits = true,
+    sessionPrefs = null,
 }) {
     const [portraitRev, setPortraitRev] = useState(0);
     const globalShowPortraits = showChatPortraits && loadShowChatPortraits();
@@ -346,6 +348,7 @@ export default function RegularTurn({
     const isCharacterDm = isCharacterDmSession(chatMode, worldName);
     const isOmniscientWorldPlay =
         !isCharacterDm && String(worldName || '').trim().toLowerCase() !== 'standalone';
+    const proseFormat = normalizeProseFormat(sessionPrefs?.prose_format);
 
     const portraitSessionKey = String(portraitScope || sessionId || 'local').trim() || 'local';
     const userPortraitKey = cardPortraitKey(portraitSessionKey, idx, 'user');
@@ -642,7 +645,7 @@ export default function RegularTurn({
         );
         return (
             <div
-                className={`regular-turn regular-turn--play${
+                className={`regular-turn regular-turn--play regular-turn--prose-${proseFormat}${
                     isOmniscientWorldPlay ? '' : ' regular-turn--play-conversation'
                 }`}
             >
@@ -929,7 +932,7 @@ export default function RegularTurn({
     }
 
     return (
-        <div className="regular-turn">
+        <div className={`regular-turn regular-turn--prose-${proseFormat}`}>
             <div className="rt-turn-label">TURN {idx + 1}</div>
 
             <div className="rt-turn-card">

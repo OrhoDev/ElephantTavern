@@ -219,8 +219,9 @@ the committed transaction.
 
 ## Checkpoints and replay
 
-This path applies only when `context["memory_mode"] == "event_sourced"`. Legacy and
-isolated sessions continue to restore from serialized context/runtime snapshots.
+This path applies only when `context["memory_mode"] == "event_sourced"`. Legacy
+sessions without that mode continue to restore from serialized context/runtime
+snapshots.
 
 `engine/memory_replay.py` checkpoints selected context keys:
 
@@ -235,7 +236,8 @@ isolated sessions continue to restore from serialized context/runtime snapshots.
 - `_pending_turn` (uncommitted last turn; dropped on hydrate if the snapshot has none).
 
 Default `checkpoint_interval` is 1 (schema default and new event-sourced sessions).
-Character DM and `memory_isolated` sessions do not enable event-sourced mode.
+Character DM enables event-sourced mode on its private `memory_session_id`;
+`memory_isolated` means do not read or write another world's graph, not "skip SQLite."
 Materialization starts from a checkpoint and replays ESE ledger operations through
 lineage segments.
 
@@ -249,9 +251,14 @@ otherwise. The worker runs the pipeline with `persist_changes=False` on a snapsh
 (RAM mutations on the copy only; `create_entity` is not called on the play path).
 It aborts before the pipeline when the live session id already differs, and
 re-verifies `analyst_generation`, `_regen_nonce`, `active_draft_index`, and
-`live_turn == turn_no` before `persist_applied_ese_ops`. After that transaction
-commits it re-checks identity, then merges roster/inventory/scene/`_turn_witnesses`
-and `_secret_discoveries`.
+`live_turn == turn_no` before `persist_applied_ese_ops`. Before persisting, the
+worker calls `purge_session_memory_at_turn` so a regenerate draft **replaces**
+same-turn attributes/events/relations/checkpoints from a discarded draft rather
+than stacking them. After that transaction commits it re-checks identity, then
+merges roster/inventory/scene/`_turn_witnesses` and `_secret_discoveries`, and
+stores the post-analyst context on `draft_contexts[active_draft_index]`.
+Draft select restores that context and replays the draft's `ese_ledger` (or purges
+turn-N rows if the draft's analyst is still pending).
 Persist failure skips the merge. `persist_changes=False` is not a no-write switch
 for live state.
 

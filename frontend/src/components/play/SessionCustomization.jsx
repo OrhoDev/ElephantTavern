@@ -6,6 +6,7 @@ import { useNotifications } from '../../context/NotificationContext';
 
 import { API_BASE } from '../../utils/apiBase';
 import { chapterNumberFromTurn, getChapterName } from '../../utils/chapterNames';
+import { PROSE_FORMAT_OPTIONS, normalizeProseFormat } from '../../utils/proseFormat';
 
 const TIME_PRESETS = [
     { label: 'Frozen (clock off)', value: 'off' },
@@ -396,6 +397,16 @@ export default function SessionCustomization({
                     onChange={(v) => pushPatch({ narration_verbosity: v })}
                     options={VERBOSITY_OPTIONS}
                 />
+            </section>
+
+            <section className="wing-custom-section">
+                <div className="hud-audio-label">Prose format</div>
+                <CustomSelect
+                    value={normalizeProseFormat(p.prose_format || sessionPrefs?.prose_format)}
+                    onChange={(v) => pushPatch({ prose_format: v })}
+                    options={PROSE_FORMAT_OPTIONS}
+                />
+                <p className="wing-muted">Asterisks wrap description and action. Quotes are speech. Quotes inside asterisks are thoughts.</p>
             </section>
 
             <section className="wing-custom-section">

@@ -192,8 +192,6 @@ def resolve_entity_attributes_for_context(
 ) -> Dict[int, Dict[str, Any]]:
     if not entity_ids:
         return {}
-    if bool((context or {}).get("memory_isolated")):
-        return {}
     session_event_id = resolve_memory_event_id(context)
     if not session_event_id:
         return get_active_attributes_bulk(entity_ids)

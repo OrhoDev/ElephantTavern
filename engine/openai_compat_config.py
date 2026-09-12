@@ -84,7 +84,7 @@ FREE_TIER_PROVIDER_PRIORITY = (
 
 FREE_TIER_DEFAULT_MODELS: Dict[str, str] = {
     "cerebras": "gpt-oss-120b",
-    "groq": "openai/gpt-oss-120b",
+    "groq": "openai/gpt-oss-20b",
     "sambanova": "Meta-Llama-3.3-70B-Instruct",
     "openrouter": "meta-llama/llama-3.3-70b-instruct:free",
     "mistral": "mistral-small-latest",

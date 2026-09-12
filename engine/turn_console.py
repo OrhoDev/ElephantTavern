@@ -1,0 +1,340 @@
+"""Colored per-turn console dump for play debugging.
+
+Shows narration, routes/models, tokens, memory hits, analyst skip/deltas, and
+timing — distinct from uvicorn access lines.
+
+Enable (default on outside pytest): TURN_CONSOLE=1
+Disable: TURN_CONSOLE=0
+Raw LLM bodies still use LLM_DEBUG=1 (engine.llm_debug).
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import sys
+from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger("elephanttavern.turn")
+
+_RESET = "\033[0m"
+_BOLD = "\033[1m"
+_DIM = "\033[2m"
+_CYAN = "\033[96m"
+_MAGENTA = "\033[95m"
+_YELLOW = "\033[93m"
+_GREEN = "\033[92m"
+_RED = "\033[91m"
+_WHITE = "\033[97m"
+
+_ANSI_READY = False
+
+
+def turn_console_enabled() -> bool:
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return False
+    raw = str(os.environ.get("TURN_CONSOLE", "1") or "1").strip().lower()
+    return raw not in {"0", "false", "off", "no"}
+
+
+def _want_color() -> bool:
+    if str(os.environ.get("NO_COLOR", "") or "").strip():
+        return False
+    if str(os.environ.get("FORCE_COLOR", "") or "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
+        return True
+    try:
+        return bool(sys.stderr.isatty())
+    except Exception:
+        return False
+
+
+def _ensure_windows_ansi() -> None:
+    global _ANSI_READY
+    if _ANSI_READY or sys.platform != "win32":
+        _ANSI_READY = True
+        return
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.GetStdHandle(-11)  # STD_OUTPUT_HANDLE
+        mode = ctypes.c_uint32()
+        if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            kernel32.SetConsoleMode(handle, mode.value | 0x0004)  # ENABLE_VIRTUAL_TERMINAL_PROCESSING
+        err = kernel32.GetStdHandle(-12)  # STD_ERROR_HANDLE
+        if kernel32.GetConsoleMode(err, ctypes.byref(mode)):
+            kernel32.SetConsoleMode(err, mode.value | 0x0004)
+    except Exception:
+        pass
+    _ANSI_READY = True
+
+
+def _c(text: str, *codes: str) -> str:
+    if not _want_color():
+        return text
+    _ensure_windows_ansi()
+    return f"{''.join(codes)}{text}{_RESET}"
+
+
+def _clip(text: Any, limit: int = 900) -> str:
+    s = str(text or "").replace("\r\n", "\n").strip()
+    if len(s) <= limit:
+        return s
+    return s[: limit - 1] + "…"
+
+
+def _indent_block(text: str, prefix: str = "    ") -> List[str]:
+    body = str(text or "").rstrip()
+    if not body:
+        return [f"{prefix}(empty)"]
+    return [f"{prefix}{line}" for line in body.splitlines()]
+
+
+def _format_routes(routes: Any) -> str:
+    if not isinstance(routes, list) or not routes:
+        return "(none)"
+    by_stage: Dict[str, dict] = {}
+    for row in routes:
+        if not isinstance(row, dict):
+            continue
+        stage = str(row.get("stage") or "").strip()
+        if not stage:
+            continue
+        # Later entries win (stream path may log then pipeline re-records).
+        by_stage[stage] = row
+    bits: List[str] = []
+    for stage, row in by_stage.items():
+        provider = str(row.get("provider") or "")
+        model = str(row.get("model") or "")
+        route = f"{provider}/{model}" if provider or model else "?"
+        fb = " [fallback]" if row.get("fallback_used") else ""
+        bits.append(f"{stage}={route}{fb}")
+    return ", ".join(bits) if bits else "(none)"
+
+
+def _format_route_fallbacks(routes: Any) -> List[str]:
+    """Show skipped/failed providers so chain fall-through is visible."""
+    lines: List[str] = []
+    if not isinstance(routes, list):
+        return lines
+    seen: set[str] = set()
+    for row in routes:
+        if not isinstance(row, dict):
+            continue
+        stage = str(row.get("stage") or "?")
+        skipped = [str(x) for x in (row.get("skipped") or []) if str(x).strip()]
+        failed = [str(x) for x in (row.get("failed") or []) if str(x).strip()]
+        if not skipped and not failed:
+            continue
+        key = f"{stage}|{'|'.join(skipped)}|{'|'.join(failed)}"
+        if key in seen:
+            continue
+        seen.add(key)
+        if skipped:
+            lines.append(f"    {stage} skipped: {', '.join(skipped)}")
+        if failed:
+            lines.append(f"    {stage} failed: {', '.join(failed)}")
+    return lines
+
+
+def _format_few_shot(fs: Any) -> List[str]:
+    if not isinstance(fs, dict):
+        return []
+    if not fs.get("used"):
+        if fs.get("reprime"):
+            return ["  few-shot: reprime requested but no example loaded"]
+        return []
+    source = str(fs.get("source") or "").strip()
+    src_bit = f" source={source}" if source else ""
+    lines = [
+        f"  few-shot: used"
+        f"{' (repetition reprime)' if fs.get('reprime') else ''}"
+        f"{src_bit}"
+    ]
+    inp = str(fs.get("input_preview") or "").strip()
+    out = str(fs.get("output_preview") or "").strip()
+    if inp:
+        lines.append(f"    example in: {_clip(inp, 160)}")
+    if out:
+        lines.append(f"    example out: {_clip(out, 220)}")
+    return lines
+
+
+def _format_starting_scenario(preview: Any) -> List[str]:
+    text = str(preview or "").strip()
+    if not text:
+        return []
+    return [f"  starting_scenario: {_clip(text, 180)}"]
+
+
+def _format_memory(mem: Any) -> List[str]:
+    if not isinstance(mem, dict) or not mem:
+        return ["  memory: (none)"]
+    lines = [
+        "  memory: "
+        f"hits={mem.get('hit_count', 0)} "
+        f"mode={mem.get('mode') or '?'} "
+        f"bm25={mem.get('bm25_candidates', 0)} "
+        f"sem={mem.get('semantic_candidates', 0)} "
+        f"fused={mem.get('fused_count', 0)}"
+    ]
+    q = str(mem.get("query_preview") or "").strip()
+    if q:
+        lines.append(f"    query: {_clip(q, 160)}")
+    for hit in (mem.get("hits") or [])[:6]:
+        if not isinstance(hit, dict):
+            continue
+        snip = _clip(hit.get("snippet") or "", 140)
+        lines.append(
+            f"    · turn={hit.get('turn_number')} "
+            f"src={hit.get('source') or hit.get('type') or '?'} "
+            f"{snip}"
+        )
+    return lines
+
+
+def _format_analyst(diag: Dict[str, Any]) -> List[str]:
+    skip = diag.get("analyst_skip") if isinstance(diag.get("analyst_skip"), dict) else {}
+    material = diag.get("analyst_material") if isinstance(diag.get("analyst_material"), dict) else {}
+    pipe = diag.get("analyst_pipeline") if isinstance(diag.get("analyst_pipeline"), dict) else {}
+    lines = [
+        "  analyst: "
+        f"skip={skip.get('skipped')} ({skip.get('reason') or '-'}) "
+        f"material={material.get('hit')} ({material.get('reason') or '-'})"
+    ]
+    if pipe.get("deferred"):
+        lines.append("    deferred=True (background)")
+    if pipe.get("skipped"):
+        lines.append("    pipeline skipped")
+    if pipe.get("error"):
+        lines.append(f"    error={_clip(pipe.get('error'), 200)}")
+    extractions = pipe.get("extractions")
+    if isinstance(extractions, list) and extractions:
+        lines.append(f"    changes={len(extractions)}")
+        for ext in extractions[:8]:
+            if not isinstance(ext, dict):
+                continue
+            et = str(ext.get("type") or "?")
+            if et == "attribute":
+                lines.append(
+                    f"    · attr {ext.get('entity')} "
+                    f"{ext.get('attribute')}: {ext.get('old_value')} → {ext.get('new_value')}"
+                )
+            elif et == "relation":
+                lines.append(
+                    f"    · rel {ext.get('subject')} "
+                    f"{ext.get('predicate')} {ext.get('object')}"
+                )
+            elif et == "vitals_delta":
+                lines.append(
+                    f"    · vitals {ext.get('entity')} "
+                    f"sev={ext.get('impact_severity')} ce={ext.get('ce_delta')}"
+                )
+            else:
+                lines.append(f"    · {et} {_clip(ext, 120)}")
+    return lines
+
+
+def format_turn_console_lines(
+    *,
+    user_input: str = "",
+    narration: str = "",
+    diagnostics: Optional[Dict[str, Any]] = None,
+    result: Optional[Dict[str, Any]] = None,
+) -> List[str]:
+    diag = diagnostics if isinstance(diagnostics, dict) else {}
+    res = result if isinstance(result, dict) else {}
+    turn = res.get("turn_count")
+    if turn is None:
+        turn = (diag.get("chrono") or {}).get("after", {}).get("turn")
+    dpr = diag.get("dpr") if isinstance(diag.get("dpr"), dict) else {}
+    tokens = diag.get("turn_tokens") if isinstance(diag.get("turn_tokens"), dict) else {}
+    timing = diag.get("stage_timing_ms") if isinstance(diag.get("stage_timing_ms"), dict) else {}
+    stages = diag.get("llm_stages") if isinstance(diag.get("llm_stages"), dict) else {}
+
+    header = (
+        f"TURN #{turn if turn is not None else '?'} "
+        f"mode={dpr.get('mode') or '?'} "
+        f"tokens={tokens.get('prompt', 0)}P/{tokens.get('completion', 0)}C "
+        f"total={timing.get('total_ms', '?')}ms"
+        f"{' local' if str(diag.get('routing_mode') or '') == 'local' else ''}"
+    )
+    lines = [
+        "",
+        _c("═" * 64, _BOLD, _MAGENTA),
+        _c(f"  {header}", _BOLD, _CYAN),
+        _c("═" * 64, _BOLD, _MAGENTA),
+        _c(f"  routes: {_format_routes(diag.get('llm_routes'))}", _YELLOW),
+    ]
+    fb_lines = _format_route_fallbacks(diag.get("llm_routes"))
+    if fb_lines:
+        lines.append(_c("  fallback chain:", _YELLOW))
+        lines.extend(fb_lines)
+    lines.extend([
+        f"  stages: referee={stages.get('referee')} intent={stages.get('intent')} "
+        f"narrator={stages.get('narrator')} analyst={stages.get('analyst')}",
+    ])
+
+    lines.append(_c("  player:", _GREEN, _BOLD))
+    lines.extend(_indent_block(_clip(user_input, 1200)))
+
+    npc = str(diag.get("npc_decisions_raw") or "").strip()
+    if not npc and isinstance(diag.get("npc_decisions_parsed"), dict):
+        npc = str(diag.get("npc_decisions_parsed") or "").strip()
+    if npc and npc != "{}":
+        lines.append(_c("  intent:", _YELLOW))
+        lines.extend(_indent_block(_clip(npc, 600)))
+
+    narr = narration or res.get("narration_text") or ""
+    lines.append(_c("  narration:", _WHITE, _BOLD))
+    lines.extend(_indent_block(_clip(narr, 2500)))
+
+    lines.extend(_format_starting_scenario(diag.get("starting_scenario_preview")))
+    lines.extend(_format_few_shot(diag.get("narration_few_shot")))
+    lines.extend(_format_memory(diag.get("memory_retrieval")))
+    lines.extend(_format_analyst(diag))
+
+    rail = diag.get("turn_rail")
+    if isinstance(rail, list) and rail:
+        bits = []
+        for chip in rail:
+            if isinstance(chip, dict):
+                bits.append(f"{chip.get('id')}={'ran' if chip.get('ran') else chip.get('reason') or 'skip'}")
+        if bits:
+            lines.append(f"  rail: {', '.join(bits)}")
+
+    if res.get("error") or diag.get("error_type"):
+        lines.append(_c(f"  error: {res.get('error') or diag.get('error_type')}", _RED, _BOLD))
+
+    lines.append(_c("═" * 64, _DIM, _MAGENTA))
+    lines.append("")
+    return lines
+
+
+def log_turn_console(
+    *,
+    user_input: str = "",
+    narration: str = "",
+    diagnostics: Optional[Dict[str, Any]] = None,
+    result: Optional[Dict[str, Any]] = None,
+) -> None:
+    if not turn_console_enabled():
+        return
+    lines = format_turn_console_lines(
+        user_input=user_input,
+        narration=narration,
+        diagnostics=diagnostics,
+        result=result,
+    )
+    # Print like [PIPELINE] lines so it always shows next to uvicorn access logs,
+    # independent of logger level configuration.
+    text = "\n".join(lines)
+    try:
+        print(text, file=sys.stderr, flush=True)
+    except Exception:
+        logger.info("%s", text)

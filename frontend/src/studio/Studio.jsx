@@ -17,6 +17,7 @@ import TrackModal from './components/TrackModal';
 import CharacterImportModal from './components/CharacterImportModal';
 import DeploymentPanel from '../home/DeploymentPanel';
 import { loadStudioLast, saveStudioLast } from './studioLast';
+import { promptAndScanImportedChats } from '../utils/importMemoryScan';
 
 let _lastFetchTime = 0;
 
@@ -211,7 +212,8 @@ function Studio({
                 || t.section === 'worlds'
                 || t.section === 'techniques'
                 || t.section === 'items'
-                || t.section === 'tracks')
+                || t.section === 'tracks'
+                || t.section === 'status')
         ) {
             setSection(t.section);
             setSelectedKey(null);
@@ -657,7 +659,7 @@ function Studio({
                 onClose={() => setCharacterImportOpen(false)}
                 defaultWorldId={characterImportWorld}
                 worlds={worlds}
-                onImported={({ worldId, charId }) => {
+                onImported={({ worldId, charId, name }) => {
                     setCharacterImportOpen(false);
                     void refreshLists();
                     setMobileBrowse(false);
@@ -667,6 +669,15 @@ function Studio({
                     setSelectedKey(`c:${worldId}:${charId}`);
                     setDefaultType('character');
                     setCharacterScope('all');
+                    notify(name ? `Imported ${name}` : 'Character imported', 'success');
+                }}
+                onImportedChat={(data) => {
+                    setCharacterImportOpen(false);
+                    void refreshLists();
+                    const sessions = Array.isArray(data?.sessions) ? data.sessions : [];
+                    const n = sessions.length;
+                    notify(n === 1 ? 'Imported chat. Open it from Home.' : `Imported ${n} chats. Open them from Home.`, 'success');
+                    void promptAndScanImportedChats(base, sessions, { confirm: modalConfirm, notify });
                 }}
             />
 

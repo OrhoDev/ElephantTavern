@@ -11,15 +11,17 @@ def seed_session_roster_locations(context: Dict[str, Any]) -> int:
     """
     Write turn-0 ``location.current`` for every roster character into this session only.
     Prevents stale locations from prior saves leaking into a new play session.
+
+    Creates missing character entities so starting cast members (not only characters
+    that already exist in memory) all receive the session scene as their place.
     """
-    if bool(context.get("memory_isolated")):
-        return 0
     scene = str(context.get("scene") or "").strip()
     if not scene:
         return 0
 
     from engine.memory_store import (
         bulk_set_attributes,
+        create_entity,
         ensure_memory_event_id,
         get_entity_ids_by_names,
         world_id_from_context,
@@ -36,7 +38,16 @@ def seed_session_roster_locations(context: Dict[str, Any]) -> int:
     if not names:
         return 0
 
-    name_to_eid = get_entity_ids_by_names(names, world_id=world_id_from_context(context))
+    try:
+        world_id = world_id_from_context(context)
+    except ValueError:
+        return 0
+
+    name_to_eid = get_entity_ids_by_names(names, world_id=world_id)
+    for nm in names:
+        if nm in name_to_eid:
+            continue
+        name_to_eid[nm] = create_entity(nm, "character", world_id=world_id)
     if not name_to_eid:
         return 0
 
@@ -58,8 +69,6 @@ def seed_session_roster_locations(context: Dict[str, Any]) -> int:
 
 def seed_session_roster_mood_reset(context: Dict[str, Any]) -> int:
     """Clear session-scoped mood/condition attrs at session start (optional baseline)."""
-    if bool(context.get("memory_isolated")):
-        return 0
     from engine.memory_store import (
         bulk_set_attributes,
         ensure_memory_event_id,
@@ -76,7 +85,10 @@ def seed_session_roster_mood_reset(context: Dict[str, Any]) -> int:
     ]
     if not names:
         return 0
-    name_to_eid = get_entity_ids_by_names(names, world_id=world_id_from_context(context))
+    try:
+        name_to_eid = get_entity_ids_by_names(names, world_id=world_id_from_context(context))
+    except ValueError:
+        return 0
     mood_keys = [k for k in ALLOWED_EXACT_KEYS if k.startswith("status.")]
     changes = []
     for eid in name_to_eid.values():

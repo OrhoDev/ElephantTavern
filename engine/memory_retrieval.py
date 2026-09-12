@@ -85,7 +85,7 @@ def search_events_bm25(
                     e.id,
                     e.turn_number,
                     e.type,
-                    e.content,
+                    snippet(events_fts, -1, '**', '**', '...', 64) AS content,
                     e.session_id,
                     e.memory_tier,
                     rank
@@ -105,7 +105,7 @@ def search_events_bm25(
                     e.id,
                     e.turn_number,
                     e.type,
-                    e.content,
+                    snippet(events_fts, -1, '**', '**', '...', 64) AS content,
                     e.session_id,
                     e.memory_tier,
                     rank
@@ -162,7 +162,7 @@ def search_events_bm25_witnessed(
                     e.id,
                     e.turn_number,
                     e.type,
-                    e.content,
+                    snippet(events_fts, -1, '**', '**', '...', 64) AS content,
                     e.session_id,
                     e.memory_tier,
                     rank
@@ -183,7 +183,7 @@ def search_events_bm25_witnessed(
                     e.id,
                     e.turn_number,
                     e.type,
-                    e.content,
+                    snippet(events_fts, -1, '**', '**', '...', 64) AS content,
                     e.session_id,
                     e.memory_tier,
                     rank
@@ -298,10 +298,13 @@ def search_events_semantic(
                     e.session_id,
                     v.distance
                 FROM event_vec v
-                JOIN events e ON v.rowid = e.id
+                JOIN events m ON v.rowid = m.id
+                JOIN events e ON e.session_id = m.session_id
+                             AND e.turn_number = m.turn_number
+                             AND e.type = 'turn'
                 WHERE v.embedding MATCH ?
                   AND k = ?
-                  AND e.session_id = ?
+                  AND m.session_id = ?
                 ORDER BY v.distance
                 """,
                 (query_vec, limit, session_id),
@@ -317,7 +320,10 @@ def search_events_semantic(
                     e.session_id,
                     v.distance
                 FROM event_vec v
-                JOIN events e ON v.rowid = e.id
+                JOIN events m ON v.rowid = m.id
+                JOIN events e ON e.session_id = m.session_id
+                             AND e.turn_number = m.turn_number
+                             AND e.type = 'turn'
                 WHERE v.embedding MATCH ?
                   AND k = ?
                 ORDER BY v.distance
@@ -363,10 +369,13 @@ def search_events_semantic_witnessed(
                     e.session_id,
                     v.distance
                 FROM event_vec v
-                JOIN events e ON v.rowid = e.id
+                JOIN events m ON v.rowid = m.id
+                JOIN events e ON e.session_id = m.session_id
+                             AND e.turn_number = m.turn_number
+                             AND e.type = 'turn'
                 WHERE v.embedding MATCH ?
                   AND k = ?
-                  AND e.session_id = ?
+                  AND m.session_id = ?
                   {_WITNESS_FILTER_SQL}
                 ORDER BY v.distance
                 """,
@@ -383,7 +392,10 @@ def search_events_semantic_witnessed(
                     e.session_id,
                     v.distance
                 FROM event_vec v
-                JOIN events e ON v.rowid = e.id
+                JOIN events m ON v.rowid = m.id
+                JOIN events e ON e.session_id = m.session_id
+                             AND e.turn_number = m.turn_number
+                             AND e.type = 'turn'
                 WHERE v.embedding MATCH ?
                   AND k = ?
                   {_WITNESS_FILTER_SQL}
@@ -677,16 +689,36 @@ def query_relations_recursive(
                     r.valence AS valence,
                     1 AS depth,
                     s.name || ' --' || r.predicate || '--> ' || o.name AS chain,
-                    r.strength AS compounded_strength
+                    r.strength AS compounded_strength,
+                    '|' || s.name || '|' || o.name || '|' AS visited
                 FROM relations r
                 JOIN entities s ON r.subject_id = s.id
                 JOIN entities o ON r.object_id = o.id
                 WHERE s.name = ?
                   AND r.superseded_by IS NULL
+                  
                 UNION ALL
+                
+                SELECT
+                    o.name AS start_name,
+                    s.name AS end_name,
+                    '<' || r.predicate || '--' AS predicate,
+                    r.valence AS valence,
+                    1 AS depth,
+                    o.name || ' <--' || r.predicate || '-- ' || s.name AS chain,
+                    r.strength AS compounded_strength,
+                    '|' || o.name || '|' || s.name || '|' AS visited
+                FROM relations r
+                JOIN entities s ON r.subject_id = s.id
+                JOIN entities o ON r.object_id = o.id
+                WHERE o.name = ?
+                  AND r.superseded_by IS NULL
+
+                UNION ALL
+
                 SELECT
                     c.start_name,
-                    o.name,
+                    o.name AS end_name,
                     r.predicate,
                     r.valence,
                     c.depth + 1,
@@ -694,20 +726,42 @@ def query_relations_recursive(
                     CASE
                         WHEN (c.compounded_strength * r.strength) > 1.0 THEN 1.0
                         ELSE c.compounded_strength * r.strength
-                    END
+                    END,
+                    c.visited || o.name || '|'
                 FROM chain c
                 JOIN entities mid ON mid.name = c.end_name
                 JOIN relations r ON r.subject_id = mid.id AND r.superseded_by IS NULL
                 JOIN entities o ON r.object_id = o.id
                 WHERE c.depth < ?
+                  AND instr(c.visited, '|' || o.name || '|') = 0
+
+                UNION ALL
+
+                SELECT
+                    c.start_name,
+                    s.name AS end_name,
+                    '<' || r.predicate || '--' AS predicate,
+                    r.valence,
+                    c.depth + 1,
+                    c.chain || ' <--' || r.predicate || '-- ' || s.name,
+                    CASE
+                        WHEN (c.compounded_strength * r.strength) > 1.0 THEN 1.0
+                        ELSE c.compounded_strength * r.strength
+                    END,
+                    c.visited || s.name || '|'
+                FROM chain c
+                JOIN entities mid ON mid.name = c.end_name
+                JOIN relations r ON r.object_id = mid.id AND r.superseded_by IS NULL
+                JOIN entities s ON r.subject_id = s.id
+                WHERE c.depth < ?
+                  AND instr(c.visited, '|' || s.name || '|') = 0
             )
             SELECT start_name, end_name, predicate, valence, depth, chain, compounded_strength
             FROM chain
-            WHERE depth > 0
             ORDER BY compounded_strength DESC, depth ASC
             LIMIT ?
             """,
-            (start, depth, cap),
+            (start, start, depth, depth, cap),
         ).fetchall()
         return [dict(r) for r in rows]
     except Exception as e:

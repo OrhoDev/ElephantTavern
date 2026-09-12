@@ -852,7 +852,8 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   color: inherit;
 }
 
-.et-toast__close.et-btn {
+.et-toast__close.et-btn,
+.et-toast__close.et-modal-close {
   min-height: auto;
   min-width: auto;
   padding: 0.15rem;
@@ -862,7 +863,8 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   color: var(--text-muted);
 }
 
-.et-toast__close.et-btn:hover:not(:disabled) {
+.et-toast__close.et-btn:hover:not(:disabled),
+.et-toast__close.et-modal-close:hover:not(:disabled) {
   background: var(--state-hover-bg);
   border-color: transparent;
   color: var(--text);
@@ -907,12 +909,12 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
 }
 
 .et-modal__header {
-  padding: 1.5rem 1.5rem 1rem;
+  padding: var(--space-panel) var(--space-panel) var(--space-section);
 }
 
 .et-modal__title {
   margin: 0;
-  font-size: 1.1rem;
+  font-size: var(--text-title);
   font-weight: 600;
   color: var(--text);
   font-family: var(--font-sans);

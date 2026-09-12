@@ -317,7 +317,7 @@ def compile_system_prompt(
         (user_char or "").strip().lower(),
         protocol_key,
         bool(economy.get("compact_narration_system")),
-        3,  # bump when narration output contract changes
+        4,  # bump when narration output contract / library.yaml revision changes
     )
     cached = _SYSTEM_PROMPT_CACHE.get(cache_key)
     if cached is not None:
@@ -375,7 +375,8 @@ def _starting_scenario_prompt_block(context: dict, turn_count: int = 0) -> str:
         return ""
     return (
         "<starting_scenario>\n"
-        "Opening guidance for tone, stakes, and how to approach the start — not a script.\n"
+        "This opening was already shown to the player as the session start. "
+        "Continue from that situation; do not reprint or re-stage it.\n"
         "Honor CURRENT LOCATION in <session_snapshot>; do not relocate the scene unless the player moves.\n"
         f"{text}\n"
         "</starting_scenario>\n\n"
@@ -470,6 +471,7 @@ def create_context(
             "weather": "",
             "temp": "",
             "narration_verbosity": "normal",
+        "prose_format": "asterisk",
         },
         "inference": {},
         "memory_session_id": str(uuid.uuid4()),
@@ -551,10 +553,9 @@ def _episodic_turn_content_complete(user_input: str, narration: str) -> bool:
 def commit_episodic_for_pending_turn(context) -> bool:
     """
     Persist episodic memory when a provisional turn is committed to <history>.
-    Skips isolated sessions, empty narration, and duplicate graph-only rows.
+    Writes this context's ``memory_session_id`` only. Skips empty narration
+    and duplicate graph-only rows.
     """
-    if bool(context.get("memory_isolated")):
-        return False
     systems = context.get("systems") or {}
     if systems.get("memory") is False:
         return False
@@ -596,17 +597,6 @@ def commit_episodic_for_pending_turn(context) -> bool:
             content,
             witnesses=witnesses,
         )
-        if event_id:
-            import threading
-
-            from engine.memory_retrieval import _embed_and_store_event
-
-            sm_cfg = getattr(context.get("state_manager"), "config", None)
-            threading.Thread(
-                target=_embed_and_store_event,
-                args=(event_id, content, sm_cfg),
-                daemon=True,
-            ).start()
         return bool(event_id)
     except Exception:
         return False
@@ -797,8 +787,6 @@ def _witnessed_memory_lines_for_npc(
     limit: int = 3,
 ) -> str:
     """Episodic hits this NPC personally witnessed (intent stage only)."""
-    if bool(context.get("memory_isolated")):
-        return ""
     name = str(npc_name or "").strip()
     if not name:
         return ""
@@ -1234,11 +1222,10 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     eid_list = list(name_to_eid.values())
     char_attrs_by_eid = resolve_entity_attributes_for_context(eid_list, context) if eid_list else {}
     char_locations = collect_scene_character_locations(active_sorted, name_to_eid, char_attrs_by_eid)
-    parent_map = (
-        {}
-        if bool(context.get("memory_isolated"))
-        else get_location_parent_map(world_id=world_id_from_context(context))
-    )
+    try:
+        parent_map = get_location_parent_map(world_id=world_id_from_context(context))
+    except ValueError:
+        parent_map = {}
     session_snapshot_text = build_session_snapshot_text(
         context.get("scene", ""),
         active_sorted,
@@ -1320,7 +1307,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     _mem_broaden_dbg: dict = {}
     _injectable: dict = {}
     _mem_lane_dbg: dict = {}
-    if not bool(context.get("memory_isolated")):
+    if _mem_session:
         from engine.memory_retrieval import (
             broaden_memory_query,
             filter_episodic_hits_for_prompt,
@@ -1669,6 +1656,20 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     npc_string = ", ".join(npc_names) if npc_names else "None"
     solo_scene = not eligible
     all_npc_down = bool(defeated) and not eligible
+    dpr_mode = str(context.get("_dpr_mode") or "").strip().lower()
+    social_idle = dpr_mode != "combat" and not (npc_decisions or "").strip()
+    if social_idle and npc_names:
+        act_speak_line = (
+            f"SCENE ROSTER (not a speaking checklist): {npc_string}. "
+            "Focus on 1–2 characters engaged by <user_action>; others may stay idle/unmentioned (LAW_7)."
+        )
+        decision_rule = (
+            "1d. DECISION: If <user_action> asks go/stay/yes-no or presses to move on, "
+            "NPCs choose this tick and narration starts the consequence — no clock/Scott deferral.\n"
+        )
+    else:
+        act_speak_line = f"ALLOWED TO ACT/SPEAK: {npc_string}"
+        decision_rule = ""
     critical_directive = (
         "CRITICAL: Every NPC is DEFEATED this turn. Write NO NPC dialogue and NO voluntary NPC actions - only injury, silence, environment, or the player's consequences.\n"
         if all_npc_down
@@ -1824,12 +1825,15 @@ user_character={user_cn}
     if _use_dramatic_protocol(context):
         prose_variety_rule = (
             "1c. Vary physical blocking every turn — do NOT copy sighs, posture, sweater, drumstick, "
-            "or counter-lean beats verbatim from <history>. Match voice from <voice_reference> with fresh stage business.\n"
+            "or counter-lean beats verbatim from <history>. Match voice from <voice_reference> with fresh stage business. "
+            "Focus on 1–2 speakers; idle roster NPCs may stay unmentioned (LAW_7).\n"
         )
     elif str(context.get("_dpr_mode") or "").strip().lower() != "combat":
         prose_variety_rule = (
-            "1c. PROGRESSION: Do not repeat physical descriptions, room layouts, weather, or clothing from <history>. "
-            "Each turn needs fresh blocking or a new beat. NPCs speak at most two sentences unless interrupted.\n"
+            "1c. PROGRESSION: Do not repeat physical descriptions, room layouts, weather, clothing, "
+            "or clock/floorboard filler from <history>. Advance the beat: answer <user_action>, "
+            "change who speaks, or move a decision. Focus on 1–2 speakers; other roster NPCs may "
+            "stay idle/unmentioned (LAW_7). Active speakers: at most two sentences each unless interrupted.\n"
         )
 
     regen_directive = ""
@@ -1853,7 +1857,8 @@ user_character={user_cn}
         regen_directive = (
             f"0b. REGENERATION nonce={regen_nonce}: Produce a materially different narration — "
             "new physical blocking, different sentence openings, different prop/gesture focus, "
-            "and different dialogue wording. Keep the same speakers and scene facts; change the beat.\n"
+            "and different dialogue wording. Keep scene facts; change the beat and which "
+            "characters speak (LAW_7 — do not roll-call every roster NPC).\n"
             f"{avoid_block}"
         )
 
@@ -1926,8 +1931,8 @@ user_character={user_cn}
     opening_guidance_rule = ""
     if str(context.get("starting_scenario") or "").strip() and int(turn_count or 0) == 0:
         opening_guidance_rule = (
-            "0. Honor <starting_scenario> for opening tone and stakes; "
-            "establish CURRENT LOCATION from <session_snapshot> in prose.\n"
+            "0. The session already opened with <starting_scenario>; continue from it. "
+            "Do not reprint that opening. Establish CURRENT LOCATION from <session_snapshot>.\n"
         )
 
     _pb_ms["assembly_ms"] = int((time.monotonic() - _pb_last) * 1000)
@@ -1984,10 +1989,10 @@ rp_style={rp_style}
 {voice_reference_block}{resolved_block}{ensemble_block}
 
 {solo_scene_block}[DIRECTIVE: RESOLVE STATE]
-ALLOWED TO ACT/SPEAK: {npc_string}
+{act_speak_line}
 FORBIDDEN TO ACT/SPEAK: {user_cn}
 
-{player_directive_rule}{encounter_rule}{critical_directive}{opening_guidance_rule}{regen_directive}{continuation_directive}{pacing_directive}{npc_dialogue_rule}{prose_variety_rule}{intent_follow_rule if (npc_decisions and not solo_scene) else ''}
+{player_directive_rule}{encounter_rule}{critical_directive}{opening_guidance_rule}{regen_directive}{continuation_directive}{pacing_directive}{npc_dialogue_rule}{decision_rule}{prose_variety_rule}{intent_follow_rule if (npc_decisions and not solo_scene) else ''}
 3. Gear lock: Inventory/Appearance props only (no invented carried items; history loses to Inventory).
 4. Style: {style_hint}. {length_hint}
 {kinetic_directive}

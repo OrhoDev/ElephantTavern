@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="200" viewBox="0 0 960 200" role="img" aria-label="A turn checks rules, writes the scene, extracts facts, then saves. Not one giant context dump.">
+  <rect width="960" height="200" fill="#141416"/>
+  <text x="24" y="28" fill="#E4E4E7" font-family="Inter, system-ui, sans-serif" font-size="15" font-weight="600">A turn is a spine, not a bigger window</text>
+  <g>
+    <rect x="24" y="52" width="210" height="124" rx="8" fill="#1C1C1E" stroke="#2A2A2E"/>
+    <text x="40" y="88" fill="#71717A" font-family="Inter, system-ui, sans-serif" font-size="11" letter-spacing="1.2">CHECK</text>
+    <text x="40" y="118" fill="#E4E4E7" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">Rules first</text>
+    <text x="40" y="144" fill="#A1A1AA" font-family="Inter, system-ui, sans-serif" font-size="13">Can this even happen?</text>
+  </g>
+  <g>
+    <rect x="258" y="52" width="210" height="124" rx="8" fill="#1C1C1E" stroke="#2A2A2E"/>
+    <text x="274" y="88" fill="#71717A" font-family="Inter, system-ui, sans-serif" font-size="11" letter-spacing="1.2">WRITE</text>
+    <text x="274" y="118" fill="#E4E4E7" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">Tell the scene</text>
+    <text x="274" y="144" fill="#A1A1AA" font-family="Inter, system-ui, sans-serif" font-size="13">The model only narrates.</text>
+  </g>
+  <g>
+    <rect x="492" y="52" width="210" height="124" rx="8" fill="#1C1C1E" stroke="#2A2A2E"/>
+    <text x="508" y="88" fill="#71717A" font-family="Inter, system-ui, sans-serif" font-size="11" letter-spacing="1.2">EXTRACT</text>
+    <text x="508" y="118" fill="#E4E4E7" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">Name the facts</text>
+    <text x="508" y="144" fill="#A1A1AA" font-family="Inter, system-ui, sans-serif" font-size="13">Place, bag, mood, promise.</text>
+  </g>
+  <g>
+    <rect x="726" y="52" width="210" height="124" rx="8" fill="#1C1C1E" stroke="#2A2A2E"/>
+    <text x="742" y="88" fill="#71717A" font-family="Inter, system-ui, sans-serif" font-size="11" letter-spacing="1.2">SAVE</text>
+    <text x="742" y="118" fill="#E4E4E7" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600">SQLite holds it</text>
+    <text x="742" y="144" fill="#A1A1AA" font-family="Inter, system-ui, sans-serif" font-size="13">Next prompt is spoon-fed.</text>
+  </g>
+</svg>

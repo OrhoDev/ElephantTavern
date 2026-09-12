@@ -13,12 +13,13 @@ ROLE_NARRATOR = "narrator"
 HistoryEntry = Union[str, Dict[str, Any]]
 
 PACING_DIRECTIVES = [
-    "[SYSTEM_DIRECTIVE: Narration has stalled. Expand the physical scene — "
-    "environment, atmosphere, character posture — before any dialogue.]",
-    "[SYSTEM_DIRECTIVE: The last few turns have compressed. Slow down: show "
-    "what the space looks and feels like before advancing the action.]",
-    "[SYSTEM_DIRECTIVE: Re-anchor the scene. Describe surroundings and "
-    "character body language in detail before the next line of dialogue.]",
+    "[SYSTEM_DIRECTIVE: Narration is looping. Break the loop with a new story beat — "
+    "answer the player's last line, change who speaks, or advance a decision. "
+    "Do not pad with room inventory (clocks, floorboards, air, furniture).]",
+    "[SYSTEM_DIRECTIVE: The last few turns repeated staging. Prefer dialogue and "
+    "consequence over another tour of the space. One grounding detail max.]",
+    "[SYSTEM_DIRECTIVE: Re-anchor on the player's question or action. Advance "
+    "relationships or information; skip redundant posture/prop choreography.]",
 ]
 
 

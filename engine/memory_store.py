@@ -6,6 +6,7 @@ This module is the public barrel. Implementation lives in sibling modules:
 `memory_schema`, `memory_identity`, `memory_attributes`, `memory_events`.
 """
 from __future__ import annotations
+from typing import Optional, Dict, Any
 
 from engine.memory_schema import (
     DB_PATH as _SCHEMA_DB_PATH,
@@ -80,6 +81,21 @@ from engine.memory_events import (
     replace_turn_episodic_event,
     _delete_event_vec_rows,
 )
+
+def advance_world_clock(session_id: Optional[int], minutes: int, context: Optional[Dict[str, Any]] = None) -> None:
+    """Helper to manually push the SQLite world clock forward (and optionally update live context)."""
+    if not minutes:
+        return
+    advance_world_time(minutes)
+    if context is not None:
+        ch = context.setdefault("chrono", {})
+        ch_mins = int(ch.get("minutes", 0)) + minutes
+        ch_day = int(ch.get("day", 1))
+        while ch_mins >= 24 * 60:
+            ch_mins -= 24 * 60
+            ch_day += 1
+        ch["minutes"] = ch_mins
+        ch["day"] = ch_day
 
 # Tests monkeypatch these on the barrel.
 DB_PATH = _SCHEMA_DB_PATH

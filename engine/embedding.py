@@ -142,9 +142,14 @@ def _rag(config: Optional[dict]) -> dict:
 
 def _effective_rag(config: Optional[dict]) -> dict:
     """Merge global Settings embedding defaults with per-world config.json rag overrides."""
-    from engine.model_config import load_embedding_config
+    from engine.model_config import (
+        LOCAL_EMBED_MODEL,
+        ROUTING_MODE_LOCAL,
+        effective_embedding_config,
+        load_routing_mode,
+    )
 
-    global_emb = load_embedding_config()
+    global_emb = effective_embedding_config()
     world_rag = _rag(config)
     merged: Dict[str, Any] = {
         "embedding_provider": global_emb.embedding_provider,
@@ -154,6 +159,10 @@ def _effective_rag(config: Optional[dict]) -> dict:
     for key in ("embed_timeout_sec", "ollama_url"):
         if key in world_rag and world_rag[key] not in (None, ""):
             merged[key] = world_rag[key]
+    if load_routing_mode() == ROUTING_MODE_LOCAL:
+        merged["embedding_provider"] = "ollama"
+        merged["embedding_model"] = LOCAL_EMBED_MODEL
+        return merged
     if str(world_rag.get("embedding_provider") or "").strip():
         merged["embedding_provider"] = world_rag["embedding_provider"]
     if str(world_rag.get("embedding_model") or "").strip():

@@ -26,3 +26,35 @@ def test_bootstrap_first_message_expands_user_and_char():
     assert "{{user}}" not in msg
     assert "{{char}}" not in msg
     assert out["character_first_speaker"] == "Jack Doyle"
+    assert out["world_intro"] == ""
+
+
+class _WorldState:
+    world_name = "ashfall_crossing"
+    world_rules = {"intro_message": "Ash drifts over the default crossing."}
+
+
+def test_bootstrap_scenario_replaces_world_intro():
+    out = _derive_bootstrap_messages(
+        state=_WorldState(),
+        standalone_mode=False,
+        is_character_dm=False,
+        target_seed=None,
+        user_display_name="Jordan",
+        starting_scenario="Tokugawa taps his cane. {{user}} is already in the sand.",
+    )
+    assert "Tokugawa taps his cane" in out["world_intro"]
+    assert "Jordan" in out["world_intro"]
+    assert "default crossing" not in out["world_intro"]
+    assert "{{user}}" not in out["world_intro"]
+
+
+def test_bootstrap_world_intro_used_when_no_scenario():
+    out = _derive_bootstrap_messages(
+        state=_WorldState(),
+        standalone_mode=False,
+        is_character_dm=False,
+        target_seed=None,
+        user_display_name="Jordan",
+    )
+    assert out["world_intro"] == "Ash drifts over the default crossing."

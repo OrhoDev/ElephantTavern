@@ -266,7 +266,7 @@ Ids in `config.techniques`, `character.base_techniques`, and library must **matc
 | File | When to use |
 |------|-------------|
 | `locations.json` | Structured spatial nodes (rooms, areas with parent map) for multi-room scenes |
-| `scenarios.json` | Opening scenario presets for deploy wizard picker |
+| `scenarios.json` | Opening presets; a picked scenario is the session starting message |
 | `hard_rules.json` | World-scoped referee constraints (`{ "hard_rules": [{ "id"?, "text" }] }`); synced to SQLite on save/load |
 | `examples.json` | Tiered few-shot narration (`downtime`, `tier1`, …) |
 | `dialogue_exchanges.jsonl` | Multi-character style reference lines |

@@ -8,7 +8,6 @@ import {
     Palette,
     UsersThree,
     Wrench,
-    X,
 } from '@phosphor-icons/react';
 import { useSpring, animated } from '@react-spring/web';
 import { useCallback, useEffect, useMemo, useRef, useState, memo } from 'react';
@@ -22,6 +21,7 @@ import WingSection from './WingSection';
 import CharacterDetailPanel from './CharacterDetailPanel';
 import CharacterDetailModal from './CharacterDetailModal';
 import GhostButton from '../ui/GhostButton';
+import ModalCloseButton from '../ui/ModalCloseButton';
 import CustomSelect from '../ui/CustomSelect';
 import InteractiveItem from '../ui/InteractiveItem';
 import { Icons } from '../ui/Icons';
@@ -704,6 +704,7 @@ function PlayChatChrome({
     return (
         <div className="play-workspace">
             <aside className="play-rail play-rail--left glass specular-edge" aria-label="Story wing">
+                <div className="play-rail-icons" data-et-tour="play-rail-left">
                 <RailIcon label="Cast in scene" shortLabel="Cast" active={leftWingOpen && leftWingTab === 'social'} highlight={!!playRailHints?.cast} onClick={() => selectLeft('social')}>
                     <UsersThree size={RAIL_ICON} aria-hidden />
                 </RailIcon>
@@ -726,13 +727,15 @@ function PlayChatChrome({
                 <RailIcon label="Hard rules" shortLabel="Rules" active={leftWingOpen && leftWingTab === 'hard-rules'} onClick={() => selectLeft('hard-rules')}>
                     <Gavel size={RAIL_ICON} aria-hidden />
                 </RailIcon>
+                </div>
             </aside>
 
-            <main className="play-narrative-stage">
+            <main className="play-narrative-stage" data-et-tour="play-stage">
                 <div className="play-stage-inner">{narrative}</div>
             </main>
 
             <aside className="play-rail play-rail--right right-rail glass specular-edge" aria-label="Engine wing">
+                <div className="play-rail-icons" data-et-tour="play-rail-right">
                 <RailIcon label="Character, time & inventory" shortLabel="You" active={rightWingOpen && rightWingTab === 'vitals'} onClick={() => selectRight('vitals')}>
                     <Info size={RAIL_ICON} aria-hidden />
                 </RailIcon>
@@ -745,6 +748,7 @@ function PlayChatChrome({
                 <RailIcon label="Diagnostics" shortLabel="Logs" active={rightWingOpen && rightWingTab === 'memory'} highlight={!!playRailHints?.diagnostics} onClick={() => selectRight('memory')}>
                     <Lightbulb size={RAIL_ICON} aria-hidden />
                 </RailIcon>
+                </div>
             </aside>
 
             {(leftWingOpen || rightWingOpen) ? (
@@ -764,7 +768,7 @@ function PlayChatChrome({
                     pointerEvents: leftWingOpen ? 'auto' : 'none',
                 }}
             >
-                    <div className="play-drawer-inner">
+                    <div className="play-drawer-inner" data-et-tour="play-drawer-left">
                         <header className="play-drawer-head">
                             <h2 className="play-drawer-title">
                                 {leftWingTab === 'social' && 'Cast'}
@@ -772,14 +776,11 @@ function PlayChatChrome({
                                 {leftWingTab === 'ambiance' && 'Customization'}
                                 {leftWingTab === 'hard-rules' && 'Hard rules'}
                             </h2>
-                            <GhostButton
-                                type="button"
+                            <ModalCloseButton
                                 className="play-drawer-close"
-                                aria-label="Close panel"
+                                label="Close panel"
                                 onClick={closePlayDrawers}
-                            >
-                                <X size={20} aria-hidden />
-                            </GhostButton>
+                            />
                         </header>
                         <div className="play-drawer-body">
                             {leftWingTab === 'social' && (
@@ -1090,14 +1091,11 @@ function PlayChatChrome({
                                 {rightWingTab === 'vitals' && 'You'}
                                 {rightWingTab === 'memory' && 'Diagnostics'}
                             </h2>
-                            <GhostButton
-                                type="button"
+                            <ModalCloseButton
                                 className="play-drawer-close"
-                                aria-label="Close panel"
+                                label="Close panel"
                                 onClick={closePlayDrawers}
-                            >
-                                <X size={20} aria-hidden />
-                            </GhostButton>
+                            />
                         </header>
                         <div className="play-drawer-body">
                             {rightWingTab === 'history' && (() => {
@@ -1343,7 +1341,10 @@ function PlayChatChrome({
                                                     ['intent', 'NPC decisions'],
                                                     ['referee', 'Referee'],
                                                 ].map(([task, label]) => {
-                                                    const chain = routingSummary[task];
+                                                    const src = routingSummary.live && typeof routingSummary.live === 'object'
+                                                        ? routingSummary.live
+                                                        : routingSummary;
+                                                    const chain = src[task];
                                                     const primary = chain?.assignments?.[0];
                                                     const prov = primary?.provider === 'ollama' ? 'local' : primary?.provider;
                                                     const line = primary

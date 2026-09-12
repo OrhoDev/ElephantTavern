@@ -1,0 +1,28 @@
+{
+  "started": "2026-09-04T00:00:00+00:00",
+  "finished": "2026-09-04T00:08:00+00:00",
+  "commit": "sample000000",
+  "base": "http://127.0.0.1:8000",
+  "world": "ashfall_crossing",
+  "aborted": false,
+  "summary": {
+    "checks_ok": 6,
+    "checks_fail": 0,
+    "checks_warn": 1,
+    "turns_ok": 12,
+    "turns_total": 12,
+    "features_fail": [],
+    "features_warn": ["memory:retrieval_lane_active"]
+  },
+  "checks": [
+    {"name": "memory:watchword_in_retrieval", "ok": true, "detail": "paraphrase recall hit", "severity": "info"},
+    {"name": "memory:retrieval_lane_active", "ok": false, "detail": "soft: lane quiet on one turn", "severity": "warn"},
+    {"name": "nce:lore_probe", "ok": true, "detail": "forced lore present", "severity": "info"},
+    {"name": "dm:secret_isolated", "ok": true, "detail": "Character DM secret stayed in the sandbox", "severity": "info"},
+    {"name": "dm:no_world_leak", "ok": true, "detail": "world retrieval did not see the DM secret", "severity": "info"},
+    {"name": "world:session_survived", "ok": true, "detail": "world session still playable", "severity": "info"},
+    {"name": "turns:all_ok", "ok": true, "detail": "12/12 turns returned narration", "severity": "info"}
+  ],
+  "turns": [],
+  "meta": {"commit": "sample000000"}
+}

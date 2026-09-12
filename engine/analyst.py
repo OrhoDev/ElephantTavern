@@ -95,6 +95,9 @@ _TYPE_ALIASES = {
     "despawn entity": "despawn_entity",
     "despawn": "despawn_entity",
     "remove_entity": "despawn_entity",
+    "time_skip": "time_skip",
+    "time skip": "time_skip",
+    "timeskip": "time_skip",
 }
 
 
@@ -108,6 +111,8 @@ def _infer_change_type(item: dict) -> Optional[str]:
         return "relation"
     if item.get("impact_severity") is not None or item.get("hp_delta") is not None:
         return "vitals_delta"
+    if item.get("minutes_passed") is not None:
+        return "time_skip"
     if item.get("combat_active") is not None:
         return "combat_state"
     if str(item.get("type") or "").strip().lower() in {"spawn_entity", "despawn_entity"}:
@@ -272,6 +277,12 @@ class DespawnEntityChange(BaseModel):
     evidence: Optional[str] = None
 
 
+class TimeSkipChange(BaseModel):
+    type: Literal['time_skip']
+    minutes_passed: int
+    confidence: float
+
+
 ExtractionChange = Union[
     AttributeChange,
     RelationChange,
@@ -281,6 +292,7 @@ ExtractionChange = Union[
     CombatStateChange,
     SpawnEntityChange,
     DespawnEntityChange,
+    TimeSkipChange,
 ]
 
 class AnalystExtraction(BaseModel):
@@ -303,6 +315,8 @@ def _validate_change_item(norm: dict) -> Optional[ExtractionChange]:
             return SpawnEntityChange.model_validate(norm)
         if norm.get("type") == "despawn_entity":
             return DespawnEntityChange.model_validate(norm)
+        if norm.get("type") == "time_skip":
+            return TimeSkipChange.model_validate(norm)
         if norm.get("type") == "lore_invalidate":
             return LoreInvalidateChange.model_validate(norm)
     except ValidationError:
@@ -565,6 +579,7 @@ def run_extractor(
         f'{MAX_ATTRIBUTE_CHANGES_PER_TURN})',
         'relation (named social edge; prefer over mood-only for trust/betrayal/hatred)',
         'milestone / lore_invalidate (irreversible story or world retire)',
+        'time_skip (only when narration explicitly describes a significant passage of time e.g. sleeping/traveling; output total time passed in minutes)',
     ]
     if not social_turn:
         type_lines.insert(
@@ -583,16 +598,31 @@ def run_extractor(
     )
 
     if social_turn:
+        mood_rule = (
+            "MOOD: Emit status.mood / emotional_state ONLY on a clear emotional beat "
+            "(yell, snap, apology, slap, kiss, confession, open hostility/affection, "
+            "storming off). Banter, posture, tone micro-tells, waiting, and atmospheric "
+            "silence → omit mood. Prefer {\"changes\":[]} when nothing durable moved."
+        )
         example_changes = """[
-    {"type": "attribute", "entity": "NPC", "attribute": "status.mood", "old_value": "calm", "new_value": "annoyed", "confidence": 0.9},
+    {"type": "attribute", "entity": "NPC", "attribute": "status.mood", "old_value": "calm", "new_value": "furious", "confidence": 0.9},
     {"type": "relation", "subject": "NPC", "predicate": "hostile_toward", "object": "PC", "strength": 0.8, "valence": "negative", "confidence": 0.85}
   ]"""
+        example_note = (
+            "Shape example is a CLEAR beat (anger + hostility). "
+            "Quiet/banter turns should return {\"changes\":[]} instead."
+        )
     else:
+        mood_rule = (
+            "MOOD: status.mood only when prose shows a clear emotional shift — not "
+            "routine combat focus or micro-tells."
+        )
         example_changes = """[
     {"type": "combat_state", "combat_active": true, "evidence": "blow landed", "confidence": 0.9},
     {"type": "vitals_delta", "entity": "NPC", "impact_severity": "medium", "ce_delta": -15, "condition_applied": "none", "condition_removed": "none", "confidence": 0.9},
     {"type": "attribute", "entity": "NPC", "attribute": "inventory.item_id", "old_value": true, "new_value": false, "confidence": 0.9}
   ]"""
+        example_note = "Shape example (replace NPC/PC with real roster names):"
 
     prompt = f"""Extract durable world-state deltas. Return ONLY {{"changes":[...]}}.
 Python allowlists discard invalid keys/entities — do not invent catalog ids or names.
@@ -602,6 +632,7 @@ TYPES (lowercase "type" on every change):
 
 ATTRIBUTE KEYS: {attr_keys}
 Reuse Known Schema keys verbatim. Skip micro-narration (posture/eyes/grip). Prefer 0-2 attrs on banter.
+{mood_rule}
 Use roster/message names only — never TargetNPC, Player, or template placeholders.
 Empty turn -> {{"changes": []}}.
 {roster_line}{world_line}{object_line}{witness_line}
@@ -610,7 +641,7 @@ Known Schema:
 {intent_block}{retry_block}
 Message: {message}
 
-Shape example (replace NPC/PC with real roster names):
+{example_note}
 {{
   "changes": {example_changes}
 }}"""
@@ -947,73 +978,87 @@ def execute_analyst_pipeline(
         idx: str(row.get("status") or "ambiguous") for idx, row in validation_detailed.items()
     }
 
-    validate_retry_info: Dict[str, Any] = {"attempted": False}
-    if te.get("analyst_validate_retry") and validation_targets:
+    max_retries = int(te.get("analyst_validate_max_retries") or 1) if te.get("analyst_validate_retry") else 0
+    max_retries = max(0, min(max_retries, 3))
+    validate_retry_info: Dict[str, Any] = {"attempted": False, "retry_count": 0}
+    
+    retry_count = 0
+    accumulated_feedback = []
+    
+    while retry_count < max_retries and validation_targets:
         contradicted = [
             (idx, ext, validation_detailed.get(idx) or {})
             for idx, ext in validation_targets
             if str((validation_detailed.get(idx) or {}).get("status") or "") == "contradiction"
         ]
-        if contradicted:
-            feedback_lines = []
-            for idx, ext, detail in contradicted[:8]:
-                reason = str(detail.get("reason") or "").strip() or "contradiction"
-                feedback_lines.append(
-                    f"- rejected id={idx} type={ext.get('type')} entity={ext.get('entity') or ext.get('subject') or '?'}: {reason}"
-                )
-            retry_feedback = "Rejected extractions:\n" + "\n".join(feedback_lines)
-            first_contradiction_count = len(contradicted)
-            extractions = run_extractor(
-                message,
-                json.dumps(db_state),
-                ask_fn,
-                roster=chars,
-                witnesses=turn_witnesses,
-                intent_plan=intent_plan,
-                extraction_mode=str(context.get("_dpr_mode") or "combat").strip().lower(),
-                world_roster=world_roster,
-                scene_objects=scene_objects,
-                retry_feedback=retry_feedback,
+        if not contradicted:
+            break
+            
+        retry_count += 1
+        validate_retry_info["attempted"] = True
+        if "first_contradiction_count" not in validate_retry_info:
+            validate_retry_info["first_contradiction_count"] = len(contradicted)
+            validate_retry_info["triggered_by"] = ["contradiction"]
+            
+        feedback_lines = [f"Attempt {retry_count} failures:"]
+        for idx, ext, detail in contradicted[:8]:
+            reason = str(detail.get("reason") or "").strip() or "contradiction"
+            feedback_lines.append(
+                f"- type={ext.get('type')} entity={ext.get('entity') or ext.get('subject') or '?'}: {reason}"
             )
-            extractions = filter_extractions_by_witnesses(
-                extractions, turn_witnesses, exempt_entities=scene_objects
-            )
-            extractions = _dedupe_combat_state(extractions)
-            if not extractions:
-                validate_retry_info = {
-                    "attempted": True,
-                    "triggered_by": ["contradiction"],
-                    "first_contradiction_count": first_contradiction_count,
-                    "final_validated_count": 0,
-                    "empty_after_retry": True,
-                }
-                return {
-                    "status": "skipped",
-                    "reason": "Extractor returned no durable changes after validate retry.",
-                    "classification": {
-                        "state_relevant": False,
-                        "confidence": 0.95,
-                        "categories": [],
-                        "source": "extractor",
-                    },
-                    "validate_retry": validate_retry_info,
-                }
-            classification["state_relevant"] = True
-            bypassed_indices, validation_targets = _build_validation_targets(extractions)
-            validation_detailed = (
-                run_bulk_validator_detailed(validation_targets, db_state, validator_fn)
-                if validation_targets
-                else {}
-            )
-            validation_map = {
-                idx: str(row.get("status") or "ambiguous")
-                for idx, row in validation_detailed.items()
-            }
-            validate_retry_info = {
-                "attempted": True,
-                "triggered_by": ["contradiction"],
-                "first_contradiction_count": first_contradiction_count,
-                "final_validated_count": len(validation_targets),
+        accumulated_feedback.extend(feedback_lines)
+        
+        retry_feedback = "Rejected extractions (do not repeat these):\n" + "\n".join(accumulated_feedback)
+        
+        extractions = run_extractor(
+            message,
+            json.dumps(db_state),
+            ask_fn,
+            roster=chars,
+            witnesses=turn_witnesses,
+            intent_plan=intent_plan,
+            extraction_mode=str(context.get("_dpr_mode") or "combat").strip().lower(),
+            world_roster=world_roster,
+            scene_objects=scene_objects,
+            retry_feedback=retry_feedback,
+        )
+        extractions = filter_extractions_by_witnesses(
+            extractions, turn_witnesses, exempt_entities=scene_objects
+        )
+        extractions = _dedupe_combat_state(extractions)
+        
+        if not extractions:
+            validate_retry_info["final_validated_count"] = 0
+            validate_retry_info["empty_after_retry"] = True
+            break
+            
+        classification["state_relevant"] = True
+        bypassed_indices, validation_targets = _build_validation_targets(extractions)
+        validation_detailed = (
+            run_bulk_validator_detailed(validation_targets, db_state, validator_fn)
+            if validation_targets
+            else {}
+        )
+        validation_map = {
+            idx: str(row.get("status") or "ambiguous")
+            for idx, row in validation_detailed.items()
+        }
+        
+    if validate_retry_info["attempted"]:
+        validate_retry_info["retry_count"] = retry_count
+        if not validate_retry_info.get("empty_after_retry"):
+            validate_retry_info["final_validated_count"] = len(validation_targets)
+        else:
+            return {
+                "status": "skipped",
+                "reason": "Extractor returned no durable changes after validate retry.",
+                "classification": {
+                    "state_relevant": False,
+                    "confidence": 0.95,
+                    "categories": [],
+                    "source": "extractor",
+                },
+                "validate_retry": validate_retry_info,
             }
 
     default_validation = "ambiguous"

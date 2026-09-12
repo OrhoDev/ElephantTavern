@@ -601,9 +601,10 @@
   }
 
   .et-studio-h2 {
-      font-size: 1rem;
+      font-family: var(--font-sans);
+      font-size: var(--text-title);
       font-weight: 600;
-      letter-spacing: 0.02em;
+      letter-spacing: -0.01em;
       text-transform: none;
       color: rgba(255, 255, 255, 0.88);
   }
@@ -611,11 +612,11 @@
   .et-studio-h3 {
       display: flex;
       align-items: center;
-      gap: 0.3rem;
+      gap: var(--space-tight);
       min-width: 0;
-      margin: 0 0 0.5rem;
+      margin: 0 0 var(--space-stack);
       font-family: var(--font-ui);
-      font-size: 14px;
+      font-size: var(--text-section);
       font-weight: 600;
       letter-spacing: 0.01em;
       text-transform: none;
@@ -670,13 +671,13 @@
       width: max-content;
       max-width: 16rem;
       margin-top: 0.2rem;
-      padding: 0.4rem 0.55rem;
+      padding: var(--space-stack) 0.55rem;
       border-radius: var(--radius);
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--text);
       font-family: var(--font-ui);
-      font-size: 12px;
+      font-size: var(--text-btn);
       font-weight: 400;
       line-height: 1.4;
       box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
@@ -692,7 +693,7 @@
   .et-studio-section > .et-studio-h3,
   .et-studio-architect-pending__title.et-studio-h3,
   .et-studio-architect-pending__label.et-studio-h3 {
-      font-size: 14px;
+      font-size: var(--text-section);
       font-weight: 600;
       color: var(--text-secondary);
   }
@@ -774,7 +775,7 @@
       margin: 0;
       flex: 0 1 auto;
       min-width: 0;
-      font-size: 14px;
+      font-size: var(--text-section);
       font-weight: 600;
       letter-spacing: 0.01em;
       color: var(--text);
@@ -1049,35 +1050,35 @@
   .et-studio-stack__item {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
-      gap: 0.45rem 0.65rem;
+      gap: var(--space-stack) var(--space-3);
       align-items: start;
       margin: 0;
-      padding: 0.9rem 0;
+      padding: var(--space-3) 0;
       border: none;
       background: none;
       border-bottom: 1px solid var(--border);
   }
 
   .et-studio-stack__item:first-child {
-      padding-top: 0.15rem;
+      padding-top: var(--space-tight);
   }
 
   .et-studio-stack__item:last-child {
       border-bottom: none;
-      padding-bottom: 0.15rem;
+      padding-bottom: var(--space-tight);
   }
 
   .et-studio-stack__fields {
       display: flex;
       flex-direction: column;
-      gap: 0.55rem;
+      gap: var(--space-stack);
       min-width: 0;
   }
 
   .et-studio-stack__pair {
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      gap: 0.55rem;
+      gap: var(--space-stack);
   }
 
   @media (max-width: 36rem) {
@@ -2491,33 +2492,35 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 0.65rem;
+      margin-bottom: var(--space-3);
   }
 
   .et-studio-import-title {
-      font-size: 0.75rem;
+      font-family: var(--font-sans);
+      font-size: var(--text-section);
       font-weight: 700;
       letter-spacing: 0.01em;
       text-transform: none;
       color: var(--text-secondary);
   }
 
-  .et-studio-import-close.et-btn--ghost {
-      min-height: auto;
-      padding: 0 0.35rem;
+  .et-studio-import-close.et-btn--ghost,
+  .et-studio-import-close.et-modal-close {
+      /* Shared dismiss chrome; keep compact in import header. */
+      min-height: 2rem;
   }
 
   .et-studio-import-world {
       display: flex;
       flex-direction: column;
-      gap: 0.25rem;
-      margin-bottom: 0.65rem;
-      font-size: 0.82rem;
+      gap: var(--space-tight);
+      margin-bottom: var(--space-3);
+      font-size: var(--text-meta);
   }
 
   .et-studio-import-lbl {
       color: var(--text-secondary);
-      font-size: 0.7rem;
+      font-size: var(--text-label);
       letter-spacing: 0.06em;
   }
 

@@ -29,9 +29,9 @@ def is_event_sourced_session(
 
 
 def enable_event_sourced_mode(context: Dict[str, Any]) -> None:
-    """Mark a new session for checkpoint + ese_ledger replay (not legacy JSON authority)."""
-    if bool(context.get("memory_isolated")):
-        return
-    if str(context.get("chat_mode") or "").strip().lower() == "character_dm":
-        return
+    """Mark a session for checkpoint + ese_ledger replay (not legacy JSON authority).
+
+    Character DM uses the same mode on its private ``memory_session_id``.
+    ``memory_isolated`` is a cross-world leak firewall, not a memory off switch.
+    """
     context["memory_mode"] = MEMORY_MODE_EVENT_SOURCED

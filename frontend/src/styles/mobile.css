@@ -22,7 +22,8 @@
 }
 
 .play-drawer-close,
-.play-drawer-close.et-btn--ghost {
+.play-drawer-close.et-btn--ghost,
+.play-drawer-close.et-modal-close {
     display: none;
     flex-shrink: 0;
     min-width: 44px;
@@ -366,6 +367,10 @@ html.et-narrow .et-home-shelf__title {
     font-size: 0.95rem;
 }
 
+html.et-narrow .et-home-shelf__lede {
+    font-size: 0.72rem;
+}
+
 html.et-narrow .et-home-shelf__refresh.et-btn--ghost {
     min-height: 36px;
     font-size: 0.72rem;
@@ -617,6 +622,14 @@ html.et-narrow .play-rail--right {
     left: auto;
 }
 
+html.et-narrow .play-rail-icons {
+    flex-direction: row;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    align-items: stretch;
+}
+
 html.et-narrow .play-rail-spacer {
     display: none;
 }
@@ -814,7 +827,7 @@ html.et-narrow .play-drawer-head::before {
 }
 
 html.et-narrow .play-drawer-title {
-    font-size: 0.95rem;
+    font-size: var(--text-title);
     color: var(--text);
 }
 
@@ -823,7 +836,8 @@ html.et-narrow .play-drawer-body {
 }
 
 html.et-narrow .play-drawer-close,
-html.et-narrow .play-drawer-close.et-btn--ghost {
+html.et-narrow .play-drawer-close.et-btn--ghost,
+html.et-narrow .play-drawer-close.et-modal-close {
     display: inline-flex;
 }
 

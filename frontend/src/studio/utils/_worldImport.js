@@ -760,7 +760,9 @@ export const WORLD_JSON_EXAMPLES = {
     scenarios: `[
   {
     "title": "Ash Arrives",
-    "scenario": "Ash drifts over the crossing. Someone is arguing about tolls at the gate."
+    "scenario": "Ash drifts over the crossing. Someone is arguing about tolls at the gate.",
+    "location": "Crossing Gate",
+    "characters": ["Guild Officer Kesh"]
   }
 ]`,
     secrets: `[

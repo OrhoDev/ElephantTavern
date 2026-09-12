@@ -254,6 +254,44 @@ def test_promote_sandbox_lore_skips_non_dm_context(isolated_worlds):
     assert out == {"skipped": True, "reason": "not_character_dm"}
 
 
+def test_mint_sandbox_location_once_never_writes_source(isolated_worlds, tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "mem.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    from engine.memory_store import ensure_schema
+    from engine.studio.world_authoring import load_locations, save_locations
+
+    ensure_schema()
+    save_locations("jjk", [{"id": "tokyo", "name": "Tokyo"}])
+    info = dm_sandbox.provision_dm_sandbox("jjk", "maki")
+    wid = info["world_id"]
+    ctx = {
+        "chat_mode": "character_dm",
+        "sandbox_world_id": wid,
+        "source_world_id": "jjk",
+        "target_world_id": "jjk",
+    }
+    first = dm_sandbox.maybe_mint_sandbox_location(ctx, "The alley")
+    assert first.get("minted") is True
+    assert first.get("world_id") == wid
+    second = dm_sandbox.maybe_mint_sandbox_location(ctx, "The alley")
+    assert second.get("minted") is False
+    assert second.get("reason") == "duplicate"
+    sandbox_locs = load_locations(wid)
+    assert any(str(r.get("name") or "") == "The alley" for r in sandbox_locs)
+    source_locs = load_locations("jjk")
+    assert any(str(r.get("name") or "") == "Tokyo" for r in source_locs)
+    assert all(str(r.get("name") or "") != "The alley" for r in source_locs)
+
+
+def test_mint_sandbox_location_skips_world_play(isolated_worlds):
+    out = dm_sandbox.maybe_mint_sandbox_location(
+        {"chat_mode": "world", "sandbox_world_id": "dm_abc123abc123", "source_world_id": "jjk"},
+        "Hall",
+    )
+    assert out.get("skipped") is True
+    assert out.get("reason") == "not_character_dm"
+
+
 def test_analyst_firewall_blocks_third_party_create(isolated_worlds):
     """
     The analyst firewall must keep DM sandboxes from registering new entities

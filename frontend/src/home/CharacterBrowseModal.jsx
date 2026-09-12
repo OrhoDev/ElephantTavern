@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
-import GhostButton from '../components/ui/GhostButton';
+import { useCallback, useMemo } from 'react';
 import HomeCardButton from '../components/ui/HomeCardButton';
+import HomeSessionCardShell from './HomeSessionCardMenu';
+import HomeBrowseModal from './HomeBrowseModal';
 import { resolvePortraitUrl } from '../utils/portraitUrl';
 
 function catalogPersonaImageUrl(persona, apiBase) {
@@ -15,105 +16,164 @@ function personaShelfWorldLabel(worldId, worlds) {
     return String(match?.display_name || id).trim() || id;
 }
 
-function personaCardSubtitle(persona, worlds) {
-    const linked = Array.isArray(persona?.linked_worlds)
-        ? persona.linked_worlds.map((w) => String(w || '').trim()).filter(Boolean)
-        : [];
-    if (linked.length === 1) return personaShelfWorldLabel(linked[0], worlds);
-    if (linked.length > 1) {
-        return linked.map((w) => personaShelfWorldLabel(w, worlds)).join(', ');
+function isStandaloneWorld(worldId) {
+    return String(worldId || '').trim().toLowerCase() === 'standalone';
+}
+
+/**
+ * Shelf catalog lists the same person under a world and again under Library.
+ * Browse should show one card per character, with every world in the subtitle.
+ */
+function dedupeBrowsePersonas(personas, worlds) {
+    const byKey = new Map();
+    for (const raw of personas || []) {
+        if (!raw || typeof raw !== 'object') continue;
+        const key = String(raw.char_key || raw.char_id || '').trim().toLowerCase();
+        if (!key) continue;
+        const worldId = String(raw.world_id || '').trim();
+        const linked = Array.isArray(raw.linked_worlds)
+            ? raw.linked_worlds.map((w) => String(w || '').trim()).filter(Boolean)
+            : [];
+        const worldIds = new Set([
+            ...(worldId ? [worldId] : []),
+            ...linked,
+        ]);
+        const prev = byKey.get(key);
+        if (!prev) {
+            byKey.set(key, { ...raw, _worldIds: [...worldIds] });
+            continue;
+        }
+        for (const id of worldIds) prev._worldIds.push(id);
+        prev._worldIds = [...new Set(prev._worldIds.filter(Boolean))];
+        // Prefer a world roster row over a Library-only duplicate.
+        if (isStandaloneWorld(prev.world_id) && !isStandaloneWorld(worldId)) {
+            byKey.set(key, { ...raw, _worldIds: prev._worldIds });
+        }
     }
-    const wid = String(persona?.world_id || '').trim();
-    if (!wid || wid === 'standalone') return 'Library';
-    return personaShelfWorldLabel(wid, worlds);
+
+    const rows = [...byKey.values()].map((p) => {
+        const ids = [...new Set((p._worldIds || []).map((id) => String(id || '').trim()).filter(Boolean))];
+        const labels = ids
+            .map((id) => personaShelfWorldLabel(id, worlds))
+            .filter(Boolean);
+        const uniqueLabels = [...new Set(labels)];
+        const { _worldIds, ...rest } = p;
+        return {
+            ...rest,
+            browseSubtitle: uniqueLabels.length ? uniqueLabels.join(', ') : 'Library',
+        };
+    });
+
+    return rows.sort((a, b) =>
+        String(a.name || a.char_key || '').localeCompare(
+            String(b.name || b.char_key || ''),
+            undefined,
+            { sensitivity: 'base' },
+        ),
+    );
 }
 
 export default function CharacterBrowseModal({
     personas = [],
     worlds = [],
     apiBase,
+    menuDisabled = false,
     onClose,
     onPick,
+    onEdit,
+    onDelete,
 }) {
-    const [query, setQuery] = useState('');
+    const items = useMemo(
+        () => dedupeBrowsePersonas(personas, worlds),
+        [personas, worlds],
+    );
 
-    const filtered = useMemo(() => {
-        const q = query.trim().toLowerCase();
-        const list = Array.isArray(personas) ? personas : [];
-        if (!q) return list;
-        return list.filter((p) => {
-            const name = String(p.name || '').toLowerCase();
-            const key = String(p.char_key || '').toLowerCase();
-            const world = String(p.world_id || '').toLowerCase();
-            return name.includes(q) || key.includes(q) || world.includes(q);
-        });
-    }, [personas, query]);
+    const filterItem = useCallback((p, q) => {
+        const name = String(p.name || '').toLowerCase();
+        const key = String(p.char_key || '').toLowerCase();
+        const sub = String(p.browseSubtitle || '').toLowerCase();
+        const world = String(p.world_id || '').toLowerCase();
+        return name.includes(q) || key.includes(q) || sub.includes(q) || world.includes(q);
+    }, []);
+
+    const getItemKey = useCallback(
+        (p) => String(p.char_key || p.char_id || p.name),
+        [],
+    );
+
+    const renderItem = useCallback(
+        (p, key) => {
+            const portrait = catalogPersonaImageUrl(p, apiBase);
+            const initials =
+                p.name
+                    ?.split(' ')
+                    .map((n) => n[0])
+                    .join('')
+                    .substring(0, 2)
+                    .toUpperCase() || '?';
+            const menuItems = [];
+            if (onEdit) {
+                menuItems.push({
+                    id: 'edit',
+                    label: 'Edit in Studio',
+                    onClick: () => onEdit(p),
+                });
+            }
+            if (onDelete) {
+                menuItems.push({
+                    id: 'delete',
+                    label: 'Delete',
+                    onClick: () => onDelete(p),
+                    danger: true,
+                });
+            }
+            return (
+                <HomeSessionCardShell
+                    key={key}
+                    className="et-home-session-card-wrap--browse"
+                    menuDisabled={menuDisabled}
+                    items={menuItems}
+                >
+                    <HomeCardButton
+                        type="button"
+                        className="et-home-card et-home-card--browse"
+                        disabled={menuDisabled}
+                        onClick={() => onPick(p)}
+                    >
+                        <div className="et-home-card__body">
+                            {portrait ? (
+                                <div
+                                    className="et-home-card__img"
+                                    style={{ backgroundImage: `url(${portrait})` }}
+                                />
+                            ) : (
+                                <div className="et-home-card__monogram">{initials}</div>
+                            )}
+                        </div>
+                        <div className="et-home-card__info">
+                            <span className="et-home-card__title">{p.name}</span>
+                            <span className="et-home-card__sub">{p.browseSubtitle}</span>
+                        </div>
+                    </HomeCardButton>
+                </HomeSessionCardShell>
+            );
+        },
+        [apiBase, menuDisabled, onDelete, onEdit, onPick],
+    );
 
     return (
-        <div className="et-home-deploy-overlay" role="dialog" aria-modal="true" aria-labelledby="et-browse-chars-title">
-            <button type="button" className="et-home-deploy-backdrop" onClick={onClose} aria-label="Close" />
-            <div className="et-home-deploy-panel et-home-deploy-panel--browse">
-                <div className="et-home-deploy-head">
-                    <h2 id="et-browse-chars-title" className="et-home-deploy-title">
-                        Browse characters
-                    </h2>
-                    <GhostButton
-                        type="button"
-                        className="et-home-deploy-close et-icon-action"
-                        onClick={onClose}
-                        aria-label="Close"
-                    >
-                        ×
-                    </GhostButton>
-                </div>
-                <input
-                    className="et-home-browse-search"
-                    placeholder="Search by name or world…"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    aria-label="Search characters"
-                    autoFocus
-                />
-                <div className="et-home-browse-grid">
-                    {filtered.length === 0 ? (
-                        <p className="et-home-deploy-hint">No characters match.</p>
-                    ) : (
-                        filtered.map((p) => {
-                            const portrait = catalogPersonaImageUrl(p, apiBase);
-                            const initials =
-                                p.name
-                                    ?.split(' ')
-                                    .map((n) => n[0])
-                                    .join('')
-                                    .substring(0, 2)
-                                    .toUpperCase() || '?';
-                            return (
-                                <HomeCardButton
-                                    key={`${p.world_id}::${p.char_key}`}
-                                    type="button"
-                                    className="et-home-card et-home-card--persona et-home-card--browse"
-                                    onClick={() => onPick(p)}
-                                >
-                                    <div className="et-home-card__body">
-                                        {portrait ? (
-                                            <div
-                                                className="et-home-card__img"
-                                                style={{ backgroundImage: `url(${portrait})` }}
-                                            />
-                                        ) : (
-                                            <div className="et-home-card__monogram">{initials}</div>
-                                        )}
-                                    </div>
-                                    <div className="et-home-card__info">
-                                        <span className="et-home-card__title">{p.name}</span>
-                                        <span className="et-home-card__sub">{personaCardSubtitle(p, worlds)}</span>
-                                    </div>
-                                </HomeCardButton>
-                            );
-                        })
-                    )}
-                </div>
-            </div>
-        </div>
+        <HomeBrowseModal
+            title="Browse characters"
+            titleId="et-browse-chars-title"
+            searchPlaceholder="Search by name or world…"
+            searchAriaLabel="Search characters"
+            items={items}
+            filterItem={filterItem}
+            getItemKey={getItemKey}
+            noun="character"
+            emptyHint="No characters match."
+            onClose={onClose}
+            renderItem={renderItem}
+        />
     );
 }

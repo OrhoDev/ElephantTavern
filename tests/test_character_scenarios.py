@@ -19,6 +19,31 @@ def test_normalize_starting_scenarios_from_list():
     }
 
 
+def test_normalize_starting_scenarios_keeps_location_and_characters():
+    rows = normalize_starting_scenarios({
+        "starting_scenarios": [
+            {
+                "title": "Gate",
+                "scenario": "Ash at the booth.",
+                "location": "Crossing Gate",
+                "characters": ["Guild Officer Kesh", "mira_ashford", "Guild Officer Kesh"],
+                "noise": 1,
+            },
+            {
+                "title": "Comma cast",
+                "scenario": "Market chatter.",
+                "location": "  ",
+                "characters": "Ren Carver, mira_ashford",
+            },
+        ],
+    })
+    assert rows[0]["location"] == "Crossing Gate"
+    assert rows[0]["characters"] == ["Guild Officer Kesh", "mira_ashford"]
+    assert "noise" not in rows[0]
+    assert "location" not in rows[1]
+    assert rows[1]["characters"] == ["Ren Carver", "mira_ashford"]
+
+
 def test_normalize_starting_scenarios_legacy_scene_key():
     """Legacy cards used ``scene`` for preset text — still readable."""
     rows = normalize_starting_scenarios({
@@ -63,3 +88,14 @@ def test_explicit_analyst_off_wins_over_fast_path():
         {"analyst": False, "analyst_fast_path": True},
         fast_path_eligible=True,
     ) == (True, "systems_analyst_off")
+
+
+def test_analyst_strict_keeps_analyst_on_despite_fast_path():
+    assert _should_skip_analyst(
+        {"analyst": True, "analyst_fast_path": True, "analyst_strict": True},
+        fast_path_eligible=True,
+    ) == (False, "analyst_strict")
+    assert _should_skip_analyst(
+        {"analyst": False, "analyst_strict": True},
+        fast_path_eligible=True,
+    ) == (False, "analyst_strict")
