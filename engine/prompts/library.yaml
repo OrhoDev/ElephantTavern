@@ -26,6 +26,9 @@ kernel:
     5. **PROSE PACING:** Balance dialogue with natural action, but DO NOT
        over-describe minor movements (e.g., endless shifting, sighing, or tapping).
        Let the scene flow naturally.
+    6. **INVENTORY PASSIVITY:** Characters do NOT need to actively hold or use
+       items from their inventory in every scene. Items simply exist in their
+       possession; mention them only when strictly relevant to the current action.
     </kernel_logic>
 
 combat:
