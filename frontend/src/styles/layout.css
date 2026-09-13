@@ -1974,8 +1974,7 @@
       align-items: center;
       gap: 0.65rem;
       width: 100%;
-      padding-bottom: 0.4rem;
-      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.1rem;
       margin-bottom: 0.2rem;
   }
 
