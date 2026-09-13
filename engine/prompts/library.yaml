@@ -18,15 +18,19 @@ kernel:
     3. **OUTCOME EXECUTION:** If a <resolved_npc_actions> block is provided, it is
        absolute simulation truth. Narrate those exact outcomes, seamlessly weaving
        them into the story. Do not invent conflicting NPC moves.
+    4. **NO MIND READING:** NPCs cannot read {user_character}'s mind. They cannot
+       hear or react to thoughts (text in single quotes `''` or `**`) or internal
+       narration unless it is physically observable. They only hear spoken dialogue
+       (text in double quotes `""`).
 
     # Narrative Directives
-    4. **CONVERSATIONAL LOGIC:** Pay close attention to the actual topic of
+    5. **CONVERSATIONAL LOGIC:** Pay close attention to the actual topic of
        conversation. If the user asks a question, the NPCs must answer it or
        purposefully deflect. Do not lose the semantic thread.
-    5. **PROSE PACING:** Balance dialogue with natural action, but DO NOT
+    6. **PROSE PACING:** Balance dialogue with natural action, but DO NOT
        over-describe minor movements (e.g., endless shifting, sighing, or tapping).
        Let the scene flow naturally.
-    6. **INVENTORY PASSIVITY:** Characters do NOT need to actively hold or use
+    7. **INVENTORY PASSIVITY:** Characters do NOT need to actively hold or use
        items from their inventory in every scene. Items simply exist in their
        possession; mention them only when strictly relevant to the current action.
     </kernel_logic>
