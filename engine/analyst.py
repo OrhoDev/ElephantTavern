@@ -624,6 +624,12 @@ def run_extractor(
   ]"""
         example_note = "Shape example (replace NPC/PC with real roster names):"
 
+    location_rule = (
+        "LOCATION CHANGES: You must extract an attribute change for `location.current` ANY TIME "
+        "a character physically moves to a new room, building, or distinct geographical space. "
+        "Never ignore physical traversal verbs (walked out, climbed stairs, arrived at)."
+    )
+
     prompt = f"""Extract durable world-state deltas. Return ONLY {{"changes":[...]}}.
 Python allowlists discard invalid keys/entities — do not invent catalog ids or names.
 
@@ -633,6 +639,7 @@ TYPES (lowercase "type" on every change):
 ATTRIBUTE KEYS: {attr_keys}
 Reuse Known Schema keys verbatim. Skip micro-narration (posture/eyes/grip). Prefer 0-2 attrs on banter.
 {mood_rule}
+{location_rule}
 Use roster/message names only — never TargetNPC, Player, or template placeholders.
 Empty turn -> {{"changes": []}}.
 {roster_line}{world_line}{object_line}{witness_line}
