@@ -73,8 +73,32 @@ export function annotateDialogueHeaders(blocks, characters = [], { soleNpcName =
     const soleKey = soleNpcName
         ? resolveSpeakerKey(soleNpcName, characters) || String(soleNpcName).trim().toLowerCase()
         : '';
+
+    // First pass: merge consecutive dialogue blocks from the same speaker into one.
+    const merged = [];
+    for (const b of blocks || []) {
+        if (
+            b.kind === 'dialogue' &&
+            merged.length > 0 &&
+            merged[merged.length - 1].kind === 'dialogue'
+        ) {
+            const prev = merged[merged.length - 1];
+            const prevKey = resolveSpeakerKey(prev.speaker, characters);
+            const thisKey = resolveSpeakerKey(b.speaker, characters);
+            if (prevKey && thisKey && prevKey === thisKey) {
+                merged[merged.length - 1] = {
+                    ...prev,
+                    text: `${String(prev.text || '').trimEnd()} ${String(b.text || '').trimStart()}`,
+                };
+                continue;
+            }
+        }
+        merged.push(b);
+    }
+
+    // Second pass: annotate headers.
     let lastDialogueKey = '';
-    return (blocks || []).map((b) => {
+    return merged.map((b) => {
         if (b.kind !== 'dialogue') return b;
         const key = resolveSpeakerKey(b.speaker, characters);
         const hideForOneToOne = Boolean(soleKey && key && key === soleKey);

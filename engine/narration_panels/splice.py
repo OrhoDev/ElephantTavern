@@ -54,7 +54,7 @@ def check_narration_chunk_brevity(narration: str, min_avg_chunk_len: int = 150) 
 
 
 def merge_consecutive_narration(segments: List[dict]) -> List[dict]:
-    """Collapse back-to-back narration segments into one paragraph block."""
+    """Collapse back-to-back narration segments and same-speaker dialogue runs."""
     if not segments:
         return []
     out: List[dict] = []
@@ -63,10 +63,19 @@ def merge_consecutive_narration(segments: List[dict]) -> List[dict]:
         text = str(seg.get("text") or "").strip()
         if not text:
             continue
+        # Merge consecutive narration blocks
         if seg_type == "narration" and out and out[-1].get("type") == "narration":
             prev = out[-1]["text"].rstrip()
             out[-1]["text"] = f"{prev}\n\n{text}" if prev else text
             continue
+        # Merge consecutive dialogue lines from the same speaker into one panel
+        if seg_type == "dialogue" and out and out[-1].get("type") == "dialogue":
+            prev_speaker = str(out[-1].get("speaker") or "").strip().lower()
+            this_speaker = str(seg.get("speaker") or "").strip().lower()
+            if prev_speaker == this_speaker:
+                prev_text = out[-1]["text"].rstrip()
+                out[-1]["text"] = f"{prev_text} {text}" if prev_text else text
+                continue
         out.append(dict(seg))
     return out
 
