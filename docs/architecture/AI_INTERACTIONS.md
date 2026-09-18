@@ -107,7 +107,7 @@ travel extract again with the narrator blob so a move that exists only in prose 
 hits the HUD. The analyst may propose the same labels as `location.current`; if that
 is the session player, Python follows with `scene` only (`_sync_scene_to_player_location`)
 and does not restamp the whole roster. NPC `location.current` never moves the scene.
-`engine/encounter.py::try_schedule_encounter` then runs after preflight and before any
+`engine/combat_state/encounter.py::try_schedule_encounter` then runs after preflight and before any
 narrator prompt is built. Occupancy fires on a *site* change, not every room change:
 the site is the root of the `locations.json` parent tree (a leaf with no parent is
 its own site; sibling rooms share the parent). Belonging walks that tree, so a

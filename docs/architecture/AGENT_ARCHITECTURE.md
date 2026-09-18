@@ -288,7 +288,8 @@ condition — and Python decides whether that resolves against authored content:
 
 ### Occupancy encounters
 
-`engine/encounter.py` decides who is present before the narrator writes anything.
+`engine/combat_state/encounter.py` (`engine.encounter` is a compatibility alias)
+decides who is present before the narrator writes anything.
 Occupancy fires when the session enters a new *site* — the root of the authored
 parent tree in `locations.json`, plus any session-invented venues. A leaf with no
 parent (Crossing Gate, or a diner the analyst named this session) is its own site. Rooms that share a parent (Kitchen / Living Room under an apartment) are the
