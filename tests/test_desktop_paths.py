@@ -29,8 +29,8 @@ def test_env_path_tracks_data_dir(monkeypatch, tmp_path):
     assert Path(keys_mod.ENV_PATH).resolve() == (tmp_path / ".env").resolve()
 
 
-def test_system_prompts_live_under_resource_root():
-    path = resource_root() / "system_prompts.json"
+def test_prompt_library_lives_under_resource_root():
+    path = resource_root() / "engine" / "prompts" / "library.yaml"
     assert path.is_file()
 
 

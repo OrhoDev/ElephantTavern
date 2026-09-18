@@ -18,7 +18,6 @@ def build_datas(root: Path) -> list[tuple[str, str]]:
     datas: list[tuple[str, str]] = [
         (str(root / "frontend" / "dist"), "frontend/dist"),
         (str(root / ".env.example"), "."),
-        (str(root / "system_prompts.json"), "."),
         (str(root / "library"), "library"),
         (str(root / "engine" / "prompts"), "engine/prompts"),
     ]
