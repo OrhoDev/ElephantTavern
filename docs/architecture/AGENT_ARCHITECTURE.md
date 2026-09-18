@@ -93,9 +93,12 @@ Ashfall ships none. Technique retrieval does not emit world-rule documents.
 - Post-turn persistence and deferred analyst: `api/play_runtime.py`.
 - Turn orchestration: `engine/pipeline/turn.py::TurnPipeline.run` (public import
   `engine.pipeline`). Stations: `dpr.py`, `narration.py`, `turn_rail.py`.
-- Prompt construction: `engine/context/runtime.py` (`build_prompt`); block builders in
+- Prompt construction: `engine/context/prompts.py` (`build_prompt`); roster
+  identity in `engine/context/roster_labels.py`; session create/history in
+  `engine/context/session_lifecycle.py`; block builders in
   `engine/context/prompt_blocks.py`; session save/load in
-  `engine/context/session_persist.py`. The package `engine.context` is the public barrel.
+  `engine/context/session_persist.py`. `engine.context.runtime` is the
+  compatibility aggregator; the package `engine.context` is the public barrel.
 - Provider routing: `engine/llm_router/`.
 - Deterministic memory/state: `engine/memory_store.py` is the public barrel over
   `engine/memory/` (`schema`, `identity`, `attributes`, `events`). Episodic
@@ -112,7 +115,8 @@ Canonical Python modules live under their public names: `engine/model_config.py`
 `engine/prompt_budget.py`, `engine/dm_sandbox.py`, `engine/authoring.py`,
 `engine/chat_import.py`, `engine/import_memory_scan.py`, `engine/gemini_safety.py`,
 `engine/provider_tests.py`, `engine/nce/models.py`. The package `engine.context`
-is the public barrel; `engine.context.runtime` is a submodule, not a shim.
+is the public barrel; `engine.context.runtime` is the compatibility aggregator
+over `prompts`, `roster_labels`, and `session_lifecycle`.
 
 ## Runtime ownership
 

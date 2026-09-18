@@ -54,7 +54,7 @@ creating multiple canonical memories.
 Primary code:
 
 - `api/routers/play.py`
-- `engine/context/runtime.py:507-620`
+- `engine/context/session_lifecycle.py` (`create_context`, pending-turn commit)
 
 ### 2. Preflight and deterministic mechanics
 
@@ -200,7 +200,7 @@ path. The user prompt omits narrator `message_format` markup and is hard-capped
 
 ### 5. Retrieval plan and prompt assembly
 
-`engine/context/runtime.py::build_prompt` applies token settings, builds deterministic
+`engine/context/prompts.py::build_prompt` (imported via `engine.context.runtime`) applies token settings, builds deterministic
 state, fans out retrieval lanes, and assembles tagged narrator input.
 
 The prompt includes:

@@ -1,0 +1,254 @@
+"""Session context create, history, and pending-turn commit."""
+
+from typing import Optional
+import uuid
+
+from engine.message_format import format_episodic_turn_content
+from engine.context.prompts import compose_narrator_brief, resolve_token_economy
+from engine.context.roster_labels import user_character_label_for_prompt
+
+
+def enqueue_event_embedding(context, event_id, content) -> None:
+    """Background-embed a canonical event when the session has a live embedder."""
+    if not event_id or not context or not context.get("memory_embeddings_enabled"):
+        return
+    text = str(content or "").strip()
+    if not text:
+        return
+    import threading
+    from engine.memory_retrieval import _embed_and_store_event
+
+    sm_cfg = getattr(context.get("state_manager"), "config", None)
+    threading.Thread(
+        target=_embed_and_store_event,
+        args=(event_id, text, sm_cfg),
+        daemon=True,
+    ).start()
+
+
+def create_context(
+    state_manager,
+    characters=[],
+    response_length="medium",
+    user_character="",
+    scene="",
+    starting_scenario: str = "",
+    mode="api",
+    token_economy_preset: Optional[str] = None,
+    rp_style: str = "balanced",
+    use_inventory: Optional[bool] = None,
+    memory_isolated: bool = False,
+):
+    # Live turns rebuild context["system"] via compile_system_prompt (YAML library
+    # + this world narrator brief). Persist the brief so it is not lost.
+    config = state_manager.config
+    brief = compose_narrator_brief(config)
+    system = brief or "You are a roleplay engine."
+
+    token_economy = resolve_token_economy(config, token_economy_preset)
+    max_hist = token_economy.get("max_history_turns")
+    _hist_turns = int(max_hist) if max_hist is not None else 5
+    max_his_size = max(2, _hist_turns * 2)
+    
+    runtime_cfg = (config.get("system_runtime") or {})
+    chrono_cfg = runtime_cfg.get("chrono_tracker") or {}
+    start_minutes = int(chrono_cfg.get("start_minutes", 9 * 60))
+    day_start = int(chrono_cfg.get("start_day", 1))
+    start_weekday = int(chrono_cfg.get("start_weekday", 0)) % 7
+    try:
+        authored_pace = int(chrono_cfg.get("minutes_per_turn", 0) or 0)
+    except (TypeError, ValueError):
+        authored_pace = 0
+    if authored_pace == 5:
+        authored_pace = 0
+
+    if use_inventory is None:
+        use_inventory = rp_style not in {"romance", "slice", "slice_of_life"}
+
+    global_inv_seed = runtime_cfg.get("global_inventory") or []
+    if not isinstance(global_inv_seed, list):
+        global_inv_seed = []
+
+    ctx = {
+        "state_manager": state_manager,
+        "system": system,
+        "narrator_brief": brief,
+        "mode": mode,
+        "history": [],
+        "max_his_size": max_his_size,
+        "important":[],
+        "characters": characters,
+        "response_length": response_length,
+        "world_state": "",
+        "scene": scene,
+        "starting_scenario": str(starting_scenario or "").strip(),
+        "user_character": user_character,
+        "user_character_label": "",
+        "seen_techniques": [],
+        "turn_count": 0,
+        "event_log": [],
+        "token_economy": token_economy,
+        "rp_style": rp_style,
+        "use_inventory": bool(use_inventory),
+        "global_inventory": list(global_inv_seed),
+        "memory_isolated": bool(memory_isolated),
+        "chrono": {
+            "enabled": bool(chrono_cfg.get("enabled", True)),
+            "minutes_per_turn": authored_pace,
+            "tick_opt_in": authored_pace > 0,
+            "day": day_start,
+            "minutes": max(0, min(24 * 60 - 1, start_minutes)),
+            "start_weekday": start_weekday,
+            "last_tick_turn": 0,
+        },
+        "session_prefs": {
+            "chapter_turns": 20,
+            "chapter_names": {},
+            "weather": "",
+            "temp": "",
+            "narration_verbosity": "normal",
+        "prose_format": "asterisk",
+        },
+        "inference": {},
+        "memory_session_id": str(uuid.uuid4()),
+        "memory_migrated": False,
+        "style_sample": "",
+        "memory_embeddings_enabled": False,
+        "nce_active": [],
+        "nce_muted_entries": {},
+        "combat_active": False,
+    }
+    from engine.memory_store import ensure_memory_event_id
+
+    ensure_memory_event_id(ctx)
+    return ctx
+
+
+def add_to_history(context, message):
+    """Append a history row (role-tagged dict or legacy plain string)."""
+    from engine.turn_history import ingest_narrator_turn, ingest_player_turn, normalize_history_entry
+
+    hist = context.setdefault("history", [])
+    if isinstance(message, dict) and message.get("role"):
+        hist.append(normalize_history_entry(message, index=len(hist)))
+    else:
+        text = str(message or "").strip()
+        if not text:
+            return
+        if len(hist) % 2 == 0:
+            hist.append(ingest_player_turn(text))
+        else:
+            hist.append(ingest_narrator_turn(text))
+    if len(hist) > context["max_his_size"]:
+        hist.pop(0)
+
+
+def set_pending_turn(
+    context,
+    user_input: str,
+    narration: str,
+    *,
+    turn_number: int = 0,
+    witnesses: Optional[list] = None,
+) -> None:
+    """Hold the latest turn until the player submits the next input (regen-safe)."""
+    user = str(user_input or "").strip()
+    narr = str(narration or "").strip()
+    if not user and not narr:
+        context.pop("_pending_turn", None)
+        return
+    context["_pending_turn"] = {
+        "user_input": user,
+        "narration": narr,
+        "turn_number": int(turn_number or context.get("turn_count") or 0),
+        "witnesses": list(witnesses or []),
+    }
+
+
+def _episodic_turn_content_complete(user_input: str, narration: str) -> bool:
+    narr = str(narration or "").strip()
+    if not narr:
+        return False
+    if narr == "(No narration block returned.)":
+        return False
+    user = str(user_input or "").strip()
+    return bool(user or narr)
+
+
+def commit_episodic_for_pending_turn(context) -> bool:
+    """
+    Persist episodic memory when a provisional turn is committed to <history>.
+    Writes this context's ``memory_session_id`` only. Skips empty narration
+    and duplicate graph-only rows.
+    """
+    systems = context.get("systems") or {}
+    if systems.get("memory") is False:
+        return False
+
+    pending = context.get("_pending_turn")
+    if not isinstance(pending, dict):
+        return False
+
+    user = str(pending.get("user_input") or "").strip()
+    narr = str(pending.get("narration") or "").strip()
+    if not _episodic_turn_content_complete(user, narr):
+        return False
+
+    from engine.memory_store import replace_turn_episodic_event, resolve_memory_event_id
+
+    mem_sid_int = resolve_memory_event_id(context)
+    if not mem_sid_int:
+        return False
+
+    turn_no = int(pending.get("turn_number") or context.get("turn_count") or 0)
+    if turn_no <= 0:
+        return False
+
+    witnesses = pending.get("witnesses")
+    if not isinstance(witnesses, list) or not witnesses:
+        from engine.witness_utils import witnesses_from_context
+
+        witnesses = witnesses_from_context(context)
+
+    content = format_episodic_turn_content(
+        user_character_label_for_prompt(context),
+        user,
+        narr,
+    )
+    try:
+        event_id = replace_turn_episodic_event(
+            mem_sid_int,
+            turn_no,
+            content,
+            witnesses=witnesses,
+        )
+        enqueue_event_embedding(context, event_id, content)
+        return bool(event_id)
+    except Exception:
+        return False
+
+
+def commit_pending_turn_to_history(context) -> bool:
+    """Commit a provisional turn when the player advances to the next input."""
+    from engine.continuation import is_continuation_turn
+
+    pending = context.get("_pending_turn")
+    if not isinstance(pending, dict):
+        return False
+    user = str(pending.get("user_input") or "").strip()
+    narr = str(pending.get("narration") or "").strip()
+    commit_episodic_for_pending_turn(context)
+    from engine.turn_history import ingest_narrator_turn, ingest_player_turn
+
+    if user and not is_continuation_turn(user):
+        add_to_history(context, ingest_player_turn(user))
+    if narr:
+        add_to_history(context, ingest_narrator_turn(narr))
+    context.pop("_pending_turn", None)
+    return bool((user and not is_continuation_turn(user)) or narr)
+
+def add_to_pinned(context, message):
+    context["important"].append(message)
+
+def unpin(context, message):
+    context["important"].remove(message)

@@ -32,7 +32,7 @@ Status legend (historical, for the 2026-08-15 inspection): **CONFIRMED** /
 | D8 no concurrency guard | Fixed; timeline routes take the same lock | `api/state.py` — `session_mutation`, `api/routers/play.py`, `api/routers/session.py` |
 | D9 turn submission not idempotent | Fixed | `api/state.py` request recall, `frontend/src/hooks/useChatState.jsx` |
 | D10 deletion reads a missing column | Fixed | `engine/session_store.py` |
-| D11 prompt budget is not a cap | Fixed (block-aware user-message ceiling) | `engine/prompt_budget.py`, `engine/context/runtime.py` |
+| D11 prompt budget is not a cap | Fixed (block-aware user-message ceiling) | `engine/prompt_budget.py`, `engine/context/prompts.py` |
 | D12 analyst fast path does not gate | Fixed, opt-in | `engine/pipeline/dpr.py`, play-profile system toggle |
 
 Regressions for the closed defects are in `tests/test_defect_regressions.py`,
