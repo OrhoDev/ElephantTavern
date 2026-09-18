@@ -1,13 +1,13 @@
 ﻿"""Unit tests for studio world analyst coercion (no live LLM)."""
 
-from engine.studio_analyst import (
+from engine.catalog_text import ensure_root_description
+from engine.studio.studio_analyst import (
     PRESET_LORE_SECTION_KEYS,
     _coerce_lore_sections,
     _coerce_suggested_items_list,
     _coerce_suggested_techniques_list,
     _coerce_world_draft,
     _fallback_world_lore_sections,
-    ensure_root_description,
     run_world_analyst,
 )
 
@@ -191,7 +191,7 @@ def test_ensure_root_description_keeps_plain_prose():
 
 
 def test_compile_technique_description_from_structured_fields():
-    from engine.studio_analyst import compile_technique_description
+    from engine.catalog_text import compile_technique_description
 
     out = compile_technique_description({
         "name": "Ember Lance",

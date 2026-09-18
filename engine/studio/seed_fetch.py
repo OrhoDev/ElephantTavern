@@ -53,10 +53,6 @@ def extract_seed_urls(seed: str) -> List[str]:
     return out
 
 
-def seed_has_fetchable_urls(seed: str) -> bool:
-    return bool(extract_seed_urls(seed))
-
-
 def expand_seed_urls(seed: str) -> Dict[str, Any]:
     """Replace each fetchable URL with extracted article text. Does not call the LLM."""
     original = str(seed or "")
