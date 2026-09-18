@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import GhostButton from '../ui/GhostButton';
+import { Icons } from '../ui/Icons';
 
 export default function EngineActiveRules({ apiBase, rightWingOpen, onOpenRulesEditor }) {
     const base = String(apiBase || '').replace(/\/$/, '');
@@ -47,7 +48,10 @@ export default function EngineActiveRules({ apiBase, rightWingOpen, onOpenRulesE
             >
                 <span className="et-engine-active-rules__title">Active rules</span>
                 <span className="et-engine-active-rules__count">{count}</span>
-                <span className="et-engine-active-rules__chev">{expanded ? '▼' : '▶'}</span>
+                <Icons.ChevronRight
+                    className={`et-select-arrow et-engine-active-rules__chev ${expanded ? 'et-select-arrow--open' : ''}`}
+                    aria-hidden
+                />
             </GhostButton>
             {expanded ? (
                 <div className="et-engine-active-rules__body">

@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import CustomSelect from './ui/CustomSelect';
 import GhostButton from './ui/GhostButton';
 import PrimaryButton from './ui/PrimaryButton';
+import TruncText from './ui/TruncText';
+import { Icons } from './ui/Icons';
+import ProseMarkersFields from './play/ProseMarkersFields';
 import { useNotifications } from '../context/NotificationContext';
 import {
     providerOptions,
@@ -43,10 +46,10 @@ const TASK_TOKENS = {
     referee:    { input: 500,  output: 50  },
     classifier: { input: 200,  output: 30  },
     analyst:    { input: 600,  output: 150 },
-    summarizer: { input: 400,  output: 100 },
     architect:  { input: 600,  output: 200 },
-    embedder:   { input: 0,    output: 0   },
 };
+
+const VISIBLE_TASKS = ['narrator', 'intent', 'referee', 'classifier', 'analyst', 'architect'];
 
 const TASK_LABELS = {
     narrator: 'Narrator',
@@ -54,9 +57,7 @@ const TASK_LABELS = {
     referee: 'Referee',
     classifier: 'Classifier',
     analyst: 'Analyst',
-    summarizer: 'Summarizer',
     architect: 'Generate with AI',
-    embedder: 'Embedder',
 };
 
 const ALLOWED_PROVIDERS = [
@@ -106,10 +107,6 @@ const PROVIDER_MODELS = {
         'gemini-2.5-pro',
     ],
 };
-
-function providerLabel(provider) {
-    return provider === 'ollama' ? 'local' : provider;
-}
 
 function defaultModelForProvider(provider) {
     const list = PROVIDER_MODELS[provider] || [];
@@ -210,6 +207,25 @@ function fmt$(n) {
     if (n === 0) return '$0.000';
     if (n < 0.001) return `<$0.001`;
     return `$${n.toFixed(3)}`;
+}
+
+function assignmentIsLocal(assignment, localMode) {
+    if (localMode) return true;
+    return String(assignment?.provider || '').toLowerCase() === 'ollama';
+}
+
+function assignmentCostLabel(task, assignment, localMode) {
+    if (assignmentIsLocal(assignment, localMode)) return { kind: 'local', text: 'local' };
+    const cost = taskCost(task, assignment);
+    if (cost === 0) return { kind: 'free', text: '$0' };
+    return { kind: 'paid', text: fmt$(cost) };
+}
+
+function routingTaskSource(config) {
+    if (config?.routing_mode === 'local' && config.live && typeof config.live === 'object') {
+        return config.live;
+    }
+    return config || {};
 }
 
 function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
@@ -599,7 +615,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
     );
 }
 
-function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) {
+function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus, localMode = false }) {
     const { notify } = useNotifications();
     const [expanded, setExpanded] = useState(false);
     const [assignments, setAssignments] = useState(chain.assignments);
@@ -608,18 +624,21 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) 
 
     const primary = assignments[0] || {};
     const fallbacks = assignments.slice(1);
-    const cost = taskCost(task, primary);
+    const costLabel = assignmentCostLabel(task, primary, localMode);
     const provKey = primary.provider === 'ollama' ? 'ollama' : (primary.provider || '');
     const providerHealth = providerKeyStatus?.[provKey] || { state: 'untested', detail: undefined };
     const keyStatus = providerHealth.state;
-    const providerBadgeClass = keyStatus === 'missing' || keyStatus === 'warn'
-        ? 'et-ms-task-provider et-ms-task-provider--warn'
-        : keyStatus === 'fail'
-            ? 'et-ms-task-provider et-ms-task-provider--fail'
-            : keyStatus === 'untested'
-                ? 'et-ms-task-provider et-ms-task-provider--untested'
-            : 'et-ms-task-provider';
     const providerTip = providerHealth.detail;
+    const showHealth =
+        keyStatus === 'missing' || keyStatus === 'warn' || keyStatus === 'fail';
+    const fallbackLabel = fallbacks.length
+        ? fallbacks.map((f) => f.model || '?').join(' → ')
+        : '';
+    const fallbackSummary = fallbacks.length === 0
+        ? '—'
+        : fallbacks.length === 1
+            ? `1 fallback`
+            : `${fallbacks.length} fallbacks`;
 
     useEffect(() => { setAssignments(chain.assignments); }, [chain]);
 
@@ -671,39 +690,45 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) 
                 onClick={() => setExpanded((v) => !v)}
                 aria-expanded={expanded}
             >
-                <span
+                <Icons.ChevronRight
                     className={`et-select-arrow et-ms-task-arrow ${expanded ? 'et-select-arrow--open' : ''}`}
                     aria-hidden
-                >
-                    ▼
-                </span>
+                />
                 <span className="et-ms-task-label">
                     {TASK_LABELS[task] || task}
                 </span>
                 <span className="et-ms-task-model">
-                    {primary.model || '-'}
-                    <span
-                        className={providerBadgeClass}
-                        title={providerTip || undefined}
-                    >
-                        {(keyStatus === 'missing' || keyStatus === 'warn') && <span className="et-ms-provider-warn" aria-hidden>⚠</span>}
-                        {keyStatus === 'fail' && <span className="et-ms-provider-warn" aria-hidden>✕</span>}
-                        {keyStatus === 'untested' && <span className="et-ms-provider-warn" aria-hidden>•</span>}
-                        {providerLabel(primary.provider || '')}
-                    </span>
+                    {showHealth ? (
+                        <span className="et-ms-provider-warn" title={providerTip || undefined} aria-hidden>
+                            {keyStatus === 'fail' ? '✕' : '⚠'}
+                        </span>
+                    ) : null}
+                    <TruncText className="et-ms-task-model__name">{primary.model || '—'}</TruncText>
                 </span>
-                {fallbacks.length > 0 ? (
-                    <span className="et-ms-task-fallbacks">
-                        → {fallbacks.map((f) => f.model || '?').join(' → ')}
-                    </span>
-                ) : (
-                    <span className="et-ms-task-fallbacks" />
-                )}
-                <span className="et-ms-task-cost">{cost > 0 ? fmt$(cost) : <span className="et-ms-free">local</span>}</span>
+                <TruncText
+                    className="et-ms-task-fallbacks"
+                    titleText={fallbackLabel || undefined}
+                >
+                    {fallbackSummary}
+                </TruncText>
+                <span className="et-ms-task-cost">
+                    {costLabel.kind === 'local' ? (
+                        <span className="et-ms-free">local</span>
+                    ) : costLabel.kind === 'free' ? (
+                        <span className="et-ms-free">$0</span>
+                    ) : (
+                        costLabel.text
+                    )}
+                </span>
             </button>
 
             {expanded && (
                 <div className="et-ms-task-editor">
+                    {localMode ? (
+                        <p className="et-ms-cost-note">
+                            Local mode overlays Ollama at runtime. Turn it off to edit stored cloud chains.
+                        </p>
+                    ) : null}
                     {assignments.map((a, i) => (
                         <AssignmentRow
                             key={i}
@@ -721,6 +746,7 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) 
                     <div className="et-ms-editor-actions">
                         <GhostButton
                             className="et-ms-add-btn"
+                            disabled={localMode}
                             onClick={() =>
                                 setAssignments((prev) => [
                                     ...prev,
@@ -730,8 +756,8 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) 
                         >
                             + Add fallback
                         </GhostButton>
-                        <GhostButton onClick={reset} disabled={saving}>Reset default</GhostButton>
-                        <PrimaryButton onClick={save} disabled={saving}>
+                        <GhostButton onClick={reset} disabled={saving || localMode}>Reset default</GhostButton>
+                        <PrimaryButton onClick={save} disabled={saving || localMode}>
                             {saving ? 'Saving…' : 'Save'}
                         </PrimaryButton>
                         {msg && <span className="et-ms-msg">{msg}</span>}
@@ -742,7 +768,12 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus }) 
     );
 }
 
-function BudgetSection({ apiBase, embedded = false }) {
+function BudgetSection({
+    apiBase,
+    embedded = false,
+    tokenEconomyPreset,
+    setTokenEconomyPreset,
+}) {
     const { notify } = useNotifications();
     const [budget, setBudget] = useState(null);
     const [saving, setSaving] = useState(false);
@@ -813,9 +844,30 @@ function BudgetSection({ apiBase, embedded = false }) {
 
     const fields = (
         <>
+            {typeof setTokenEconomyPreset === 'function' ? (
+                <label className="et-ms-budget-field">
+                    <span className="et-ms-budget-label">Economy preset</span>
+                    <CustomSelect
+                        className="et-ms-provider-select"
+                        value={tokenEconomyPreset || 'off'}
+                        onChange={setTokenEconomyPreset}
+                        options={[
+                            { label: 'Off (default play)', value: 'off' },
+                            { label: 'Moderate (free API)', value: 'moderate' },
+                            { label: 'Aggressive (Groq TPM)', value: 'aggressive' },
+                        ]}
+                    />
+                </label>
+            ) : null}
             {field('History window', 'history_turns', 'int', { min: 1, max: 40, unit: 'turns' })}
             {field('RAG memory cap', 'rag_max_tokens', 'int', { min: 0, max: 4000, unit: 'tokens' })}
             {field('RAG min relevance', 'rag_min_score', 'float', { min: 0, max: 1, step: 0.05 })}
+            {field('Prompt total cap', 'prompt_total_max_chars', 'int', { min: 4000, max: 80000, unit: 'chars' })}
+            {field('Dialogue share', 'waterfall_dialogue_chars', 'int', { min: 0, max: 8000, unit: 'chars' })}
+            {field('Recent history share', 'waterfall_tier1_history_chars', 'int', { min: 0, max: 12000, unit: 'chars' })}
+            {field('Technique share', 'waterfall_technique_share', 'float', { min: 0, max: 1, step: 0.05 })}
+            {field('Lore share', 'waterfall_nce_share', 'float', { min: 0, max: 1, step: 0.05 })}
+            {field('Memory share', 'waterfall_memory_share', 'float', { min: 0, max: 1, step: 0.05 })}
             {field('Max active entities', 'max_active_entities', 'int', { min: 1, max: 20 })}
             {field('Inject all memos', 'inject_inactive_memos', 'checkbox')}
             <div className="et-ms-editor-actions">
@@ -958,9 +1010,11 @@ function EmbeddingSection({ apiBase, providerKeyStatus, hideTitle = false }) {
                     ) : null}
                     {summary.available ? (
                         <p className="et-ms-embedding-status__line">
-                            Active:{' '}
-                            <span className="et-ms-embedding-status__model">{summary.model}</span>
-                            {summary.dims ? ` · ${summary.dims}d` : ''}
+                            Active model {summary.model}
+                            {summary.dims ? ` (${summary.dims}d)` : ''}
+                            {health?.vec_indexable === false
+                                ? ` · sqlite-vec index stays ${health.vec_index_dimensions || 768}d`
+                                : ''}
                         </p>
                     ) : (
                         <p className="et-ms-embedding-status__line">
@@ -985,41 +1039,44 @@ function EmbeddingSection({ apiBase, providerKeyStatus, hideTitle = false }) {
     );
 }
 
-function CostSummary({ config, embedded = false }) {
-    const rows = Object.entries(TASK_TOKENS)
-        .filter(([t]) => t !== 'embedder')
-        .map(([task]) => {
+function CostSummary({ config, embedded = false, localMode = false }) {
+    const rows = VISIBLE_TASKS
+        .map((task) => {
             const chain = config[task];
             if (!chain) return null;
             const primary = chain.assignments[0];
-            const cost = taskCost(task, primary);
-            return { task, primary, cost };
+            const label = assignmentCostLabel(task, primary, localMode);
+            const numeric = assignmentIsLocal(primary, localMode) ? 0 : taskCost(task, primary);
+            return { task, label, numeric };
         })
         .filter(Boolean);
 
-    const total = rows.reduce((s, r) => s + r.cost, 0);
+    const total = rows.reduce((s, r) => s + r.numeric, 0);
 
     const body = (
         <>
             {embedded ? <h4 className="et-ms-subsection-title">Estimated cost per turn</h4> : null}
             <table className="et-ms-cost-table">
                 <tbody>
-                    {rows.map(({ task, primary, cost }) => (
+                    {rows.map(({ task, label }) => (
                         <tr key={task}>
                             <td className="et-ms-cost-task">{TASK_LABELS[task]}</td>
-                            <td className="et-ms-cost-model">{primary.model}</td>
                             <td className="et-ms-cost-val">
-                                {cost === 0 ? <span className="et-ms-free">$0.000</span> : fmt$(cost)}
+                                {label.kind !== 'paid' ? (
+                                    <span className="et-ms-free">{label.text}</span>
+                                ) : (
+                                    label.text
+                                )}
                             </td>
                         </tr>
                     ))}
                     <tr className="et-ms-cost-total">
-                        <td colSpan={2}>Total per turn</td>
-                        <td className="et-ms-cost-val">{fmt$(total)}</td>
+                        <td>Total per turn</td>
+                        <td className="et-ms-cost-val">{localMode ? <span className="et-ms-free">local</span> : fmt$(total)}</td>
                     </tr>
                     <tr className="et-ms-cost-total">
-                        <td colSpan={2}>Per 100 turns</td>
-                        <td className="et-ms-cost-val">{fmt$(total * 100)}</td>
+                        <td>Per 100 turns</td>
+                        <td className="et-ms-cost-val">{localMode ? <span className="et-ms-free">local</span> : fmt$(total * 100)}</td>
                     </tr>
                 </tbody>
             </table>
@@ -1126,12 +1183,10 @@ function MsCollapsiblePanel({
                     onClick={() => setOpen((v) => !v)}
                     aria-expanded={open}
                 >
-                    <span
+                    <Icons.ChevronRight
                         className={`et-select-arrow et-ms-panel__chevron ${open ? 'et-select-arrow--open' : ''}`}
                         aria-hidden
-                    >
-                        ▼
-                    </span>
+                    />
                     <span className="et-ms-section-title et-ms-panel__title">{title}</span>
                 </button>
                 {actions ? (
@@ -1145,7 +1200,11 @@ function MsCollapsiblePanel({
     );
 }
 
-export default function ModelSettings({ apiBase }) {
+export default function ModelSettings({
+    apiBase,
+    tokenEconomyPreset,
+    setTokenEconomyPreset,
+}) {
     const base = (apiBase || '').replace(/\/$/, '');
     const [config, setConfig] = useState(null);
     const [keysSnapshot, setKeysSnapshot] = useState(null);
@@ -1208,10 +1267,14 @@ export default function ModelSettings({ apiBase }) {
 
     if (!config) return <p className="et-ms-loading">Loading model settings…</p>;
 
-    const TASK_ORDER = ['narrator', 'intent', 'referee', 'classifier', 'analyst', 'summarizer', 'architect'];
+    const taskSource = routingTaskSource(config);
 
     return (
         <div className="et-ms-root">
+            <MsCollapsiblePanel title="Writing style" tourKey="settings-prose-markers" defaultOpen>
+                <ProseMarkersFields />
+            </MsCollapsiblePanel>
+
             <MsCollapsiblePanel title="API keys" tourKey="settings-keys">
                 <ApiKeysSection
                     apiBase={base}
@@ -1219,9 +1282,6 @@ export default function ModelSettings({ apiBase }) {
                     onTestResult={handleTestResult}
                     hideTitle
                 />
-            </MsCollapsiblePanel>
-
-            <MsCollapsiblePanel title="Content" defaultOpen>
                 <ContentSafetySection apiBase={base} hideTitle />
             </MsCollapsiblePanel>
 
@@ -1249,27 +1309,33 @@ export default function ModelSettings({ apiBase }) {
                 )}
             >
                 {freeTierMsg ? <p className="et-ms-cost-note">{freeTierMsg}</p> : null}
+                {localMode ? (
+                    <p className="et-ms-cost-note">
+                        Showing live Ollama overlay. Stored cloud chains are unchanged until you turn local mode off.
+                    </p>
+                ) : null}
                 <div className="et-ms-table-header">
                     <span aria-hidden className="et-ms-table-header__chev" />
                     <span>Task</span>
-                    <span>Primary model</span>
+                    <span>Model</span>
                     <span>Fallbacks</span>
-                    <span>Est. cost / turn</span>
+                    <span>Cost</span>
                 </div>
-                {TASK_ORDER.filter((t) => config[t]).map((task) => (
+                {VISIBLE_TASKS.filter((t) => taskSource[t]).map((task) => (
                     <TaskRow
                         key={task}
                         task={task}
-                        chain={config[task]}
+                        chain={taskSource[task]}
                         apiBase={base}
                         providerKeyStatus={providerKeyStatus}
+                        localMode={localMode}
                         onSaved={loadConfig}
                         onReset={loadConfig}
                     />
                 ))}
             </MsCollapsiblePanel>
 
-            <MsCollapsiblePanel title="Embeddings">
+            <MsCollapsiblePanel title="Embeddings" defaultOpen={false}>
                 <EmbeddingSection
                     apiBase={base}
                     providerKeyStatus={providerKeyStatus}
@@ -1279,8 +1345,13 @@ export default function ModelSettings({ apiBase }) {
 
             <MsCollapsiblePanel title="Usage &amp; token budget" className="et-ms-panel--usage" tourKey="settings-usage">
                 <div className="et-ms-usage-grid">
-                    <CostSummary config={config} embedded />
-                    <BudgetSection apiBase={base} embedded />
+                    <CostSummary config={taskSource} embedded localMode={localMode} />
+                    <BudgetSection
+                        apiBase={base}
+                        embedded
+                        tokenEconomyPreset={tokenEconomyPreset}
+                        setTokenEconomyPreset={setTokenEconomyPreset}
+                    />
                 </div>
             </MsCollapsiblePanel>
         </div>

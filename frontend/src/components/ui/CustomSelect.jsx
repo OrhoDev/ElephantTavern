@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useMemo, useLayoutEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { Icons } from './Icons';
 
 function compareLabels(a, b) {
     return String(a || '').localeCompare(String(b || ''), undefined, { sensitivity: 'base' });
@@ -212,7 +213,10 @@ export default function CustomSelect({
                 ) : (
                     <span className="et-combobox__placeholder">{placeholder}</span>
                 )}
-                <span className={`et-select-arrow ${open ? 'et-select-arrow--open' : ''}`}>▼</span>
+                <Icons.ChevronDown
+                    className={`et-select-arrow ${open ? 'et-select-arrow--open' : ''}`}
+                    aria-hidden
+                />
             </button>
             {menu}
         </div>

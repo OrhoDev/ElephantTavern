@@ -1,4 +1,6 @@
-/** Target ──( Role )──► Stance — one compact directed edge from the focal character's POV. */
+import TruncText from '../ui/TruncText';
+
+/** Target ──( Role )──► Stance — compact directed edge, no chips. */
 function EdgeLine({ target, role = '', stance = '', className = '' }) {
     const readable = role
         ? `${target}, role ${role}, stance ${stance}`
@@ -7,23 +9,25 @@ function EdgeLine({ target, role = '', stance = '', className = '' }) {
     return (
         <div className={`wing-rel-edge__main ${className}`.trim()}>
             <span className="et-sr-only">{readable}</span>
-            <span className="wing-rel-target" aria-hidden>
+            <TruncText className="wing-rel-target" aria-hidden>
                 {target}
-            </span>
+            </TruncText>
             <span className="wing-rel-bridge" aria-hidden>
                 {role ? (
                     <>
                         <span className="wing-rel-dash">──(</span>
-                        <span className="wing-rel-role">{role}</span>
+                        <TruncText className="wing-rel-role">{role}</TruncText>
                         <span className="wing-rel-dash">)──►</span>
                     </>
                 ) : (
                     <span className="wing-rel-dash">──►</span>
                 )}
             </span>
-            <span className="wing-rel-stance" aria-hidden>
-                {stance}
-            </span>
+            {stance ? (
+                <TruncText className="wing-rel-stance" aria-hidden>
+                    {stance}
+                </TruncText>
+            ) : null}
         </div>
     );
 }

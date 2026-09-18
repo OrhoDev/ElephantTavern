@@ -56,7 +56,73 @@ export function expandMixedNarrationBlocks(blocks, { characters = [], userCharac
     return out;
 }
 
-/** Remove a redundant `Kim:` / `Kim Pine:` prefix from dialogue body text. */
+/** Normalize quoted dialogue for equality checks (echo detection). */
+export function normalizeDialogueCompare(text) {
+    return String(text || '')
+        .trim()
+        .replace(/^["“«]+|["”»]+$/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+}
+
+/**
+ * Strip one layer of outer dialogue quotes so CSS/marker framing does not
+ * stack a second pair on top of model or typed quotes.
+ */
+export function stripOuterDialogueQuotes(text) {
+    let t = String(text || '').trim();
+    if (t.length < 2) return String(text || '');
+    const pairs = [
+        ['"', '"'],
+        ['\u201c', '\u201d'],
+        ['\u00ab', '\u00bb'],
+        ['\u2018', '\u2019'],
+    ];
+    for (const [open, close] of pairs) {
+        if (t.startsWith(open) && t.endsWith(close) && t.length >= open.length + close.length + 1) {
+            return t.slice(open.length, t.length - close.length).trim();
+        }
+    }
+    return String(text || '');
+}
+
+/**
+ * True when an AI dialogue panel is just echoing the player's spoken line.
+ * Player speech already has its own bubble — never re-show it under Narrator.
+ */
+export function isEchoedPlayerDialogue(panelText, userInput, { speaker = '', userCharacterName = '', characters = [] } = {}) {
+    const userKey = resolveSpeakerKey(userCharacterName, characters)
+        || String(userCharacterName || '').trim().toLowerCase();
+    const speakerKey = resolveSpeakerKey(speaker, characters)
+        || String(speaker || '').trim().toLowerCase();
+    if (userKey && speakerKey && userKey === speakerKey) return true;
+
+    const spoken = normalizeDialogueCompare(userInput);
+    if (!spoken) return false;
+    // User typed dialogue like "Kim?" — compare against panel body.
+    const panel = normalizeDialogueCompare(panelText);
+    if (panel && panel === spoken) return true;
+    // Also match when user_input was the whole quoted line.
+    const userAsDialogue = normalizeDialogueCompare(
+        String(userInput || '').trim().replace(/^["“«]|["”»]$/g, ''),
+    );
+    return Boolean(userAsDialogue && panel && panel === userAsDialogue);
+}
+
+/**
+ * Drop a trailing standalone quote that merely repeats the player's last line.
+ */
+export function stripTrailingEchoedUserQuote(narration, userInput) {
+    const spoken = normalizeDialogueCompare(userInput);
+    if (!spoken) return String(narration || '');
+    const src = String(narration || '');
+    const re = /\n?\s*["“«]([^"”»]+)["”»]\s*$/;
+    const m = src.match(re);
+    if (!m) return src;
+    if (normalizeDialogueCompare(m[1]) !== spoken) return src;
+    return src.slice(0, m.index).replace(/\s+$/, '');
+}
 export function stripLeadingSpeakerPrefix(text, speaker, characters = []) {
     const raw = String(text || '');
     if (!raw.trim() || !speaker) return raw;

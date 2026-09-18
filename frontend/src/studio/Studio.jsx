@@ -1,8 +1,8 @@
 import './studio.css';
 import { useCallback, useEffect, useRef, useState, memo } from 'react';
-import { CaretLeft } from '@phosphor-icons/react';
 import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import { useNotifications } from '../context/NotificationContext';
+import BackLink from '../components/ui/BackLink';
 import StudioSidebar from './StudioSidebar';
 import CharacterEditor from './CharacterEditor';
 import WorldEditor from './WorldEditor';
@@ -141,6 +141,12 @@ function Studio({
                 null;
             setSection('items');
             setModalTarget({ type: 'item', existing: null, linkContext: targetWorld ? { worldId: targetWorld } : null });
+            setSelectedKey(null);
+            setWorldPick(null);
+            setCharPick(null);
+        } else if (forgeIntent === 'status') {
+            setSection('status');
+            setModalTarget({ type: 'status', existing: null });
             setSelectedKey(null);
             setWorldPick(null);
             setCharPick(null);
@@ -499,6 +505,18 @@ function Studio({
         });
     };
 
+    useEffect(() => {
+        const onForge = (e) => {
+            const kind = String(e.detail || '');
+            if (kind === 'technique') onNewTechnique();
+            else if (kind === 'item') onNewItem();
+            else if (kind === 'status') onNewStatus();
+            else if (kind === 'track') onNewTrack();
+        };
+        window.addEventListener('forge', onForge);
+        return () => window.removeEventListener('forge', onForge);
+    });
+
     let main = (
         <div className="et-studio-empty">
             <p>Select a character or world to edit.</p>
@@ -640,14 +658,12 @@ function Studio({
             {showMain ? (
                 <main className="et-studio-main" data-et-tour="studio-main">
                     {narrow ? (
-                        <button
-                            type="button"
+                        <BackLink
                             className="et-studio-back"
                             onClick={() => setMobileBrowse(true)}
                         >
-                            <CaretLeft size={14} weight="bold" aria-hidden />
                             All entries
-                        </button>
+                        </BackLink>
                     ) : null}
                     {main}
                 </main>

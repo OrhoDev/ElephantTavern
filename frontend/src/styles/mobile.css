@@ -657,7 +657,7 @@ html.et-narrow .play-rail-icon-sq {
 
 html.et-narrow .play-rail-icon__tip {
     display: block;
-    font-size: 9.5px;
+    font-size: 0.68rem;
     font-weight: 600;
     opacity: 0.85;
 }
@@ -1142,11 +1142,56 @@ html.et-narrow .et-ms-editor-actions {
 }
 
 html.et-narrow .et-ms-usage-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 1fr;
+}
+
+html.et-narrow .et-ms-keys-header {
+    display: none;
 }
 
 html.et-narrow .et-ms-keys-row {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+        "label status"
+        "value value"
+        "actions actions";
+    gap: 0.35rem 0.55rem;
+    align-items: center;
+    padding: 0.7rem 0;
+}
+
+html.et-narrow .et-ms-keys-label {
+    grid-area: label;
+}
+
+html.et-narrow .et-ms-keys-status {
+    grid-area: status;
+    justify-self: end;
+}
+
+html.et-narrow .et-ms-keys-value {
+    grid-area: value;
+}
+
+html.et-narrow .et-ms-keys-actions {
+    grid-area: actions;
+    justify-content: flex-start;
+}
+
+html.et-narrow .et-ms-budget-field {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.35rem;
+}
+
+html.et-narrow .et-ms-budget-label {
+    width: auto;
+}
+
+html.et-narrow .wing-marker-grid,
+html.et-narrow .wing-color-grid {
+    grid-template-columns: 1fr;
 }
 
 html.et-narrow .et-ms-cost-table {

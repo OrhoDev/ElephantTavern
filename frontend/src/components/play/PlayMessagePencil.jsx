@@ -134,9 +134,10 @@ export default function PlayMessagePencil({
                                 disabled={disabled}
                                 onClick={handleAiSave}
                                 title="Save edited reply"
+                                aria-label="Save edited reply"
                                 className="et-msg-pencil__save"
                             >
-                                Save
+                                <Icons.Check className="et-draft-icon" aria-hidden />
                             </PrimaryButton>
                         )}
                     </div>

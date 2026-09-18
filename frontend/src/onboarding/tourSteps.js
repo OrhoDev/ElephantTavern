@@ -36,7 +36,7 @@ export function clearTourDone() {
  *   placement?: 'bottom'|'top'|'left'|'right'|'auto',
  *   fullTarget?: boolean,
  *   studioFocus?: 'character'|'world'|'techniques'|'items'|'tracks'|'status'|'characters'|'worlds',
- *   playFocus?: 'none'|'left'|'right',
+ *   playFocus?: 'none'|'left'|'right'|'look',
  *   choiceWelcome?: boolean,
  * }} TourStep
  */
@@ -72,7 +72,7 @@ export const TOUR_STEPS = [
     },
 ];
 
-export const CHAT_TOUR_LS_KEY = 'et_chat_tour_v1';
+export const CHAT_TOUR_LS_KEY = 'et_chat_tour_v2';
 
 export function isChatTourDone() {
     try {
@@ -106,7 +106,7 @@ export const CHAT_GUIDE_STEPS = [
     {
         id: 'chat-welcome',
         title: 'How Chat is laid out',
-        body: 'The story sits in the middle. The strip on the left opens people, look and feel, lore, and the rules for this chat. The strip on the right opens your character sheet, history, sampling, and logs. You type your next line in the box at the bottom.',
+        body: 'The story sits in the middle. The strip on the left opens people, this chat\'s look (scene, clock, weather), lore, and the rules. The strip on the right opens your character sheet, history, sampling, and logs. You type your next line in the box at the bottom.',
         view: 'CHAT',
         placement: 'bottom',
         playFocus: 'none',
@@ -114,7 +114,7 @@ export const CHAT_GUIDE_STEPS = [
     {
         id: 'chat-left-rail',
         title: 'The left strip',
-        body: 'Cast shows who is in the scene right now. Look is for layout and sound. Lore holds notes about people and the setting. Rules lists the hard limits this session is supposed to respect.',
+        body: 'Cast shows who is in the scene right now. Look holds what changes this chat as you edit it: scene, clock, weather, chapters, bar colors, narration length, layout, and sound. Lore holds notes about people and the setting. Rules lists the hard limits this session is supposed to respect.',
         target: 'play-rail-left',
         view: 'CHAT',
         placement: 'right',
@@ -128,6 +128,16 @@ export const CHAT_GUIDE_STEPS = [
         view: 'CHAT',
         placement: 'right',
         playFocus: 'left',
+        fullTarget: true,
+    },
+    {
+        id: 'chat-look',
+        title: 'Look, this chat only',
+        body: 'Look is for what takes effect as you change it: the scene line, clock, weather, chapters, narration length, bar colors, layout, and sound. How you wrap action or speech — and the prose colors — live under Settings → Writing style, because they apply to every chat.',
+        target: 'play-drawer-left',
+        view: 'CHAT',
+        placement: 'right',
+        playFocus: 'look',
         fullTarget: true,
     },
     {
@@ -152,7 +162,7 @@ export const CHAT_GUIDE_STEPS = [
     {
         id: 'chat-input',
         title: 'Your next line',
-        body: 'Type what you want to say or do, then send. Commands start with a slash if you need them. Little status notes can appear above the box when something in the scene is worth flagging.',
+        body: 'Type what you want to say or do, then send. Action, speech, and thought use the wrappers in Settings → Writing style (defaults: *action*, "speech", \'thought\'). Commands start with a slash. Little status notes can appear above the box when something in the scene is worth flagging.',
         target: 'play-input',
         view: 'CHAT',
         placement: 'top',
@@ -162,7 +172,7 @@ export const CHAT_GUIDE_STEPS = [
     {
         id: 'chat-done',
         title: 'That is the chat screen',
-        body: 'You can open the question mark on Chat anytime to see this walkthrough again. Home Setup is for keys, and Studio and Settings each have their own guides.',
+        body: 'You can open the question mark on Chat anytime to see this walkthrough again. Writing wrappers and prose colors are under Settings → Writing style. Home Setup is for keys, and Studio has its own guide.',
         view: 'CHAT',
         placement: 'bottom',
         playFocus: 'none',
@@ -292,10 +302,19 @@ export const STUDIO_GUIDE_STEPS = [
 export const MODELS_GUIDE_STEPS = [
     {
         id: 'models-welcome',
-        title: 'Models and cost',
-        body: 'Keys tell ElephantTavern which AI services you can reach. Assignments pick which model handles writing, listening, and the quieter background jobs. The budget controls how much past conversation fits into each turn.',
+        title: 'Settings',
+        body: 'One page for writing style (markers and colors), API keys, which model does which job, embeddings, and how much past conversation fits in a turn.',
         view: 'SETTINGS',
         placement: 'bottom',
+    },
+    {
+        id: 'models-writing',
+        title: 'Writing style',
+        body: 'Wrappers teach the narrator and the play log what signs mean. Empty is unmarked plain text. Defaults are unmarked narration, * for action, " for speech, and \' for thought. Below that, prose colors tint dialogue, thought, action, and emphasis — change them on this device only. Changing wrappers here does not rewrite the open scene — it applies from the next line you send, in every chat.',
+        target: 'settings-prose-markers',
+        view: 'SETTINGS',
+        placement: 'auto',
+        fullTarget: true,
     },
     {
         id: 'models-keys',
@@ -323,8 +342,8 @@ export const MODELS_GUIDE_STEPS = [
     },
     {
         id: 'models-done',
-        title: 'One more place for prefs',
-        body: 'Things like font and scene music live in the Chat side panels, not here. Open the question mark on Settings anytime to walk through this guide again.',
+        title: 'What stays in Chat',
+        body: 'Scene, clock, weather, chapters, bar colors, and narration length stay in Chat → Look, because they change this session as you edit them. Font size and scene music also live in those side panels. Open the question mark on Settings anytime to walk through this guide again.',
         view: 'SETTINGS',
         placement: 'bottom',
     },

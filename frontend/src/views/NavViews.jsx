@@ -2,8 +2,8 @@ import ModelSettings from '../components/ModelSettings';
 import PhoneAccess from '../components/PhoneAccess';
 import CustomSelect from '../components/ui/CustomSelect';
 import PrimaryButton from '../components/ui/PrimaryButton';
+import ProseMarkersFields from '../components/play/ProseMarkersFields';
 import { usePlayPreferences } from '../context/PlayPreferencesProvider';
-import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import { isHostBrowser } from '../utils/pairToken';
 import { FONT_MODES, PROSE_SIZES } from '../utils/playPreferences';
 
@@ -23,8 +23,9 @@ export function ChatGateView({ onGoHome }) {
 /**
  * Phone settings. Keys, model routing, budgets and pairing are localhost-only on
  * the server, so a phone can neither read nor change them — showing them would
- * only produce dead controls and 403s. What is left is device-local: it lives in
- * localStorage on this phone and applies to this browser only.
+ * only produce dead controls and 403s. Device-local prefs (reading, audio, prose
+ * colors) live in this browser's localStorage. Writing markers are app-wide on
+ * the engine and are not host-guarded, so markers + colors stay editable here too.
  */
 function MobileSettingsView() {
     const {
@@ -38,7 +39,6 @@ function MobileSettingsView() {
         setSmartBgmAutoplay,
     } = usePlayPreferences();
 
-    // "Custom import" needs a font file picked on the desktop panel.
     const fontOptions = FONT_MODES.filter((o) => o.value !== 'custom' || fontMode === 'custom');
 
     return (
@@ -53,10 +53,14 @@ function MobileSettingsView() {
                     <span className="et-mobile-settings__label">Font</span>
                     <CustomSelect value={fontMode} onChange={setFontMode} options={fontOptions} />
                 </label>
-                {/* Same prose vars a turn uses, so the choice is visible right here. */}
                 <p className="et-mobile-settings__preview">
                     She stepped through the gate. <em>&quot;We should keep moving.&quot;</em>
                 </p>
+            </section>
+
+            <section className="et-mobile-settings__group" data-et-tour="settings-prose-markers">
+                <h2 className="et-mobile-settings__title">Writing style</h2>
+                <ProseMarkersFields />
             </section>
 
             <section className="et-mobile-settings__group">
@@ -77,9 +81,6 @@ function MobileSettingsView() {
                     />
                     <span>Start music automatically</span>
                 </label>
-                <p className="et-mobile-settings__hint">
-                    These apply to this device only.
-                </p>
             </section>
 
             <section className="et-mobile-settings__group">
@@ -92,31 +93,23 @@ function MobileSettingsView() {
     );
 }
 
-/** Settings: token budget + models. Play prefs live in Chat drawers. */
-export function SettingsView({ apiBase, tokenEconomyPreset, setTokenEconomyPreset }) {
-    const narrow = useNarrowLayout();
-    const isHost = isHostBrowser();
-
-    if (narrow || !isHost) return <MobileSettingsView />;
+/** Single settings page: writing, keys, routing, embeddings, budget. */
+export function SettingsView({
+    apiBase,
+    tokenEconomyPreset,
+    setTokenEconomyPreset,
+}) {
+    // Layout width is not authority: a narrow PC still hosts Phone QR + models.
+    if (!isHostBrowser()) return <MobileSettingsView />;
 
     return (
         <div className="et-nav-view et-settings-advanced">
             <PhoneAccess apiBase={apiBase} />
-            <div className="et-settings-pref-strip">
-                <div className="et-settings-pref-strip__label">
-                    Token budget preset
-                    <CustomSelect
-                        value={tokenEconomyPreset}
-                        onChange={setTokenEconomyPreset}
-                        options={[
-                            { label: 'Off (default play)', value: 'off' },
-                            { label: 'Moderate (free API)', value: 'moderate' },
-                            { label: 'Aggressive (Groq TPM)', value: 'aggressive' },
-                        ]}
-                    />
-                </div>
-            </div>
-            <ModelSettings apiBase={apiBase} />
+            <ModelSettings
+                apiBase={apiBase}
+                tokenEconomyPreset={tokenEconomyPreset}
+                setTokenEconomyPreset={setTokenEconomyPreset}
+            />
         </div>
     );
 }

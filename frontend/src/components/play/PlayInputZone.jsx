@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef } from 'react';
 import GhostButton from '../ui/GhostButton';
 import PrimaryButton from '../ui/PrimaryButton';
 import PlayTurnStatus from './PlayTurnStatus';
+import { usePlayPreferences } from '../../context/PlayPreferencesProvider';
+import { proseInputPlaceholder } from '../../utils/proseMarkers';
 
 const MIN_ROWS = 2;
 const MAX_ROWS = 16;
@@ -14,6 +16,7 @@ export default function PlayInputZone({
     onSubmit,
     analystStrict = false,
 }) {
+    const { proseMarkers } = usePlayPreferences();
     const textareaRef = useRef(null);
     const {
         commandMenuRef,
@@ -116,7 +119,7 @@ export default function PlayInputZone({
                     placeholder={
                         input.startsWith('/')
                             ? 'Slash command…'
-                            : 'Plain narration, "speech", \'thought\', *action*'
+                            : proseInputPlaceholder(proseMarkers)
                     }
                     disabled={loading}
                     autoFocus

@@ -105,6 +105,7 @@ export default function CharacterEditor({
     const techScrollRef = useRef(null);
     const lastTechCount = useRef(0);
     const invScrollRef = useRef(null);
+    const statusScrollRef = useRef(null);
     const [adHocItem, setAdHocItem] = useState('');
     const [seed, setSeed] = useState('');
     const [char, setChar] = useState(emptyCharacter);
@@ -1037,6 +1038,95 @@ export default function CharacterEditor({
                                             </EtRowItem>
                                         );
                                     })}
+                                </EtRowList>
+                            </div>
+                        </section>
+                        <section className="et-studio-section">
+                            <StudioSectionTitle hint="Applied when a new session starts. Turns is how long it lasts (−1 until cleared).">
+                                Starting status
+                            </StudioSectionTitle>
+                            <EntityCombobox
+                                apiBase={apiBase}
+                                endpoint="/api/library/status"
+                                placeholder="Search statuses…"
+                                upwards
+                                onSelect={(st) => {
+                                    const id = String(st.id || st.name || '').trim();
+                                    if (!id) return;
+                                    const current = char.state?.status_effects || {};
+                                    if (Object.keys(current).some((k) => k.toLowerCase() === id.toLowerCase()
+                                        || k.toLowerCase() === String(st.name || '').trim().toLowerCase())) {
+                                        return;
+                                    }
+                                    const def = Number(st.mechanics?.duration_default);
+                                    const turns = Number.isFinite(def) ? def : 3;
+                                    setChar((c) => ({
+                                        ...c,
+                                        state: {
+                                            ...(c.state || {}),
+                                            status_effects: {
+                                                ...(c.state?.status_effects || {}),
+                                                [id]: turns,
+                                            },
+                                        },
+                                    }));
+                                }}
+                                onCreatenew={() => window.dispatchEvent(new CustomEvent('forge', { detail: 'status' }))}
+                            />
+                            <div ref={statusScrollRef} className="et-studio-nav-scroll et-studio-nav-scroll--sm">
+                                <EtRowList>
+                                    {Object.entries(char.state?.status_effects || {}).map(([sid, turns]) => (
+                                        <EtRowItem key={sid}>
+                                            <EtRow
+                                                size="sm"
+                                                actions={(
+                                                    <GhostButton
+                                                        type="button"
+                                                        className="et-icon-action et-icon-action--remove"
+                                                        onClick={() => setChar((c) => {
+                                                            const next = { ...(c.state?.status_effects || {}) };
+                                                            delete next[sid];
+                                                            return {
+                                                                ...c,
+                                                                state: { ...(c.state || {}), status_effects: next },
+                                                            };
+                                                        })}
+                                                        title="Remove status"
+                                                        aria-label="Remove status"
+                                                    >
+                                                        <Icons.Trash aria-hidden />
+                                                    </GhostButton>
+                                                )}
+                                            >
+                                                <div className="et-row__meta">
+                                                    <span className="et-row__title">{sid}</span>
+                                                    <label className="et-studio-inv-count">
+                                                        <span className="et-studio-field__l">Turns</span>
+                                                        <input
+                                                            type="number"
+                                                            min={-1}
+                                                            className="et-studio-input et-studio-input--qty"
+                                                            value={turns ?? 3}
+                                                            onChange={(e) => {
+                                                                const n = parseInt(e.target.value, 10);
+                                                                const v = Number.isFinite(n) ? n : 3;
+                                                                setChar((c) => ({
+                                                                    ...c,
+                                                                    state: {
+                                                                        ...(c.state || {}),
+                                                                        status_effects: {
+                                                                            ...(c.state?.status_effects || {}),
+                                                                            [sid]: v,
+                                                                        },
+                                                                    },
+                                                                }));
+                                                            }}
+                                                        />
+                                                    </label>
+                                                </div>
+                                            </EtRow>
+                                        </EtRowItem>
+                                    ))}
                                 </EtRowList>
                             </div>
                         </section>

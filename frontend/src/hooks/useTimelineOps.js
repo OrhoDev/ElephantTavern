@@ -11,6 +11,7 @@ export function useTimelineOps({
     setInput,
     setCharacters,
     setScene,
+    setSceneDisplay,
     setTurnCount,
     setSessionId,
     setWorldState,
@@ -29,7 +30,17 @@ export function useTimelineOps({
         if (!data || typeof data !== 'object') return;
         const resolvedSid = sid || data.session_id;
         setCharacters(data.characters || []);
-        setScene(data.scene || '');
+        if (typeof setSceneDisplay === 'function') {
+            const raw = data.scene || '';
+            setScene(raw);
+            setSceneDisplay(
+                (typeof data.scene_display === 'string' && data.scene_display.trim())
+                    ? data.scene_display
+                    : raw,
+            );
+        } else {
+            setScene(data.scene || '');
+        }
         setTurnCount(data.turn_count ?? data.metadata?.turn_count ?? 0);
         if (resolvedSid) {
             setSessionId(resolvedSid);
@@ -57,6 +68,7 @@ export function useTimelineOps({
     }, [
         setCharacters,
         setScene,
+        setSceneDisplay,
         setTurnCount,
         setSessionId,
         setWorldState,

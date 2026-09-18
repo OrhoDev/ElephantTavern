@@ -122,15 +122,19 @@ export default function ProductTour({
         };
         const opts = step.fullTarget ? { full: true } : {};
         const drawerFocus = Boolean(step.playFocus && step.playFocus !== 'none');
+        const remountFocus = Boolean(step.studioFocus || step.openTarget || drawerFocus);
 
         const run = async () => {
+            // Drop the previous hole before a view/tab/drawer switch so we do not
+            // spotlight leftover chrome while the next target mounts.
+            if (remountFocus) setRect(null);
             if (step.view && typeof onNavigateRef.current === 'function') {
                 await onNavigateRef.current(step.view, step);
             }
             if (cancelled) return;
 
             // Give Studio openTarget / section switches a beat to mount anchors.
-            const startDelay = step.studioFocus || step.openTarget || step.playFocus ? 80 : 0;
+            const startDelay = remountFocus ? 80 : 0;
 
             const tryMeasure = (attempt = 0) => {
                 if (cancelled) return;
@@ -142,12 +146,12 @@ export default function ProductTour({
                 setRect(next);
                 if (!next && attempt < MEASURE_ATTEMPTS) {
                     later(() => tryMeasure(attempt + 1), MEASURE_GAP_MS);
-                } else if (next && (step.studioFocus || step.openTarget || drawerFocus)) {
+                } else if (next && remountFocus) {
                     later(() => {
                         if (cancelled) return;
                         setRect(measureTarget(step.target, opts));
-                    }, drawerFocus ? 320 : 120);
-                    if (drawerFocus) {
+                    }, drawerFocus || tabFocus ? 320 : 120);
+                    if (drawerFocus || tabFocus) {
                         later(() => {
                             if (cancelled) return;
                             setRect(measureTarget(step.target, opts));

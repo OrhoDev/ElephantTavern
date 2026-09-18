@@ -1,4 +1,5 @@
 import SceneSocialWeb from './SceneSocialWeb';
+import TruncText from '../ui/TruncText';
 import {
     CharacterPortrait,
     InventoryGrid,
@@ -71,9 +72,15 @@ export default function CharacterDetailContent({
                 <div className="wing-char-detail__identity-text">
                     <div className="wing-char-detail__name">{character.name}</div>
                     {character.current_location ? (
-                        <div className="wing-char-detail__location">{character.current_location}</div>
+                        <TruncText
+                            as="div"
+                            className="wing-char-detail__location"
+                            titleText={character.current_location_display || character.current_location}
+                        >
+                            {character.current_location_display || character.current_location}
+                        </TruncText>
                     ) : null}
-                    {isPlayer ? <span className="wing-char-detail__badge">You</span> : null}
+                    {isPlayer ? <span className="wing-char-detail__you">You</span> : null}
                 </div>
             </div>
 

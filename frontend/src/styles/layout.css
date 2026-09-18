@@ -1794,39 +1794,47 @@
   .rt-play-user-seg--thought,
   .rt-play-user-body--thought {
       font-style: italic;
-      color: rgba(196, 188, 218, 0.94);
+      font-weight: 400;
+      color: var(--prose-thought, #8b8b96);
       line-height: 1.5;
   }
 
   .rt-play-user-seg--action,
   .rt-play-user-body--action {
-      font-family: var(--font-ui), system-ui, sans-serif;
-      font-weight: 600;
-      letter-spacing: 0.01em;
-      color: rgba(248, 246, 240, 0.96);
+      font-family: inherit;
+      font-style: italic;
+      font-weight: 400;
+      letter-spacing: normal;
+      color: var(--prose-action, #a9a69c);
       line-height: 1.5;
   }
 
   .rt-play-user-seg--action-emphasis {
-      font-family: var(--font-technical, var(--font-ui), system-ui, sans-serif);
-      font-weight: 800;
-      letter-spacing: 0.04em;
-      color: rgba(255, 224, 180, 0.98);
+      font-family: inherit;
+      font-style: normal;
+      font-weight: 650;
+      letter-spacing: 0.01em;
+      color: var(--prose-emphasis, #f4f4f5);
       line-height: 1.5;
+  }
+
+  .rt-play-user-seg--speaking .rt-play-dialogue-wrap {
+      font-style: normal;
+      font-weight: 500;
   }
 
   .rt-play-user-mixed .rt-play-user-seg--action:not(.rt-play-user-seg--inline) {
       white-space: pre-wrap;
-      border-left: 2px solid rgba(255, 200, 120, 0.45);
-      padding-left: 0.55rem;
-      margin-left: 0.05rem;
+      border-left: none;
+      padding-left: 0;
+      margin-left: 0;
   }
 
   .rt-play-user-mixed .rt-play-user-seg--action-emphasis:not(.rt-play-user-seg--inline) {
       white-space: pre-wrap;
-      border-left: 2px solid rgba(255, 170, 90, 0.55);
-      padding-left: 0.55rem;
-      margin-left: 0.05rem;
+      border-left: none;
+      padding-left: 0;
+      margin-left: 0;
   }
 
   .rt-play-user-mixed .rt-play-user-seg:not(.rt-play-user-seg--inline) {
@@ -1871,7 +1879,10 @@
   }
 
   .regular-turn--play .rt-impact {
-      font-family: var(--font-technical, var(--font-ui), system-ui, sans-serif);
+      font-family: inherit;
+      font-weight: 650;
+      letter-spacing: 0.01em;
+      color: var(--prose-emphasis, #f4f4f5);
   }
 
   /* Reader block roles: description / speaking / thought / action / player / system */
@@ -1910,9 +1921,10 @@
       color: rgba(244, 244, 246, 0.96);
   }
 
-  /* Play dialogue copy: light coral + typographic quotes (AI framed; user uses ProseColored quotes when typed) */
+  /* Play dialogue: typographic quotes for AI; user lines use marker wrap only */
   .regular-turn--play .rt-play-dialogue-wrap {
-      color: #ff8a82;
+      color: var(--prose-dialogue, #ebe8e2);
+      font-weight: 500;
   }
 
   .regular-turn--play .rt-play-dialogue-wrap--framed {
@@ -1921,12 +1933,12 @@
 
   .regular-turn--play .rt-play-dialogue-wrap--framed::before {
       content: open-quote;
-      color: #ff8a82;
+      color: var(--prose-dialogue, #ebe8e2);
   }
 
   .regular-turn--play .rt-play-dialogue-wrap--framed::after {
       content: close-quote;
-      color: #ff8a82;
+      color: var(--prose-dialogue, #ebe8e2);
   }
 
   .regular-turn--play .rt-play-dialogue-wrap .grounded-text-root,
@@ -1942,8 +1954,8 @@
   }
 
   .regular-turn--play .rt-play-dialogue-wrap .grounded-entity {
-      color: color-mix(in srgb, #ff8a82 82%, #fff 18%);
-      border-bottom-color: color-mix(in srgb, #ff8a82 55%, transparent);
+      color: color-mix(in srgb, var(--prose-dialogue, #ebe8e2) 82%, #fff 18%);
+      border-bottom-color: color-mix(in srgb, var(--prose-dialogue, #ebe8e2) 55%, transparent);
   }
 
   .regular-turn--play .rt-play-dialogue-wrap--user-lines .prose-colored .prose-dquote,
@@ -2008,12 +2020,13 @@
   }
 
   .regular-turn--play .rt-speaker-label--thought {
-      color: rgba(200, 190, 220, 0.88);
-      font-weight: 650;
+      color: var(--prose-thought, #8b8b96);
+      font-weight: 600;
+      font-style: italic;
   }
 
   .regular-turn--play .rt-block--play.rt-block--thought {
-      color: rgba(214, 214, 220, 0.84);
+      color: var(--prose-thought, #8b8b96);
   }
 
   .regular-turn--play .rt-thought-row--play-label {
@@ -2023,7 +2036,8 @@
 
   .regular-turn--play .rt-block--play.rt-block--thought .rt-thought-body {
       font-style: italic;
-      color: rgba(208, 208, 214, 0.88);
+      font-weight: 400;
+      color: var(--prose-thought, #8b8b96);
   }
 
   .regular-turn--play .rt-block--play.rt-block--action {
@@ -2053,28 +2067,29 @@
   }
 
   .prose-colored .prose-dquote {
-      color: rgba(244, 244, 246, 0.96);
+      color: var(--prose-dialogue, #ebe8e2);
       font-weight: 500;
   }
 
   .prose-colored .prose-squote {
-      color: rgba(216, 216, 224, 0.96);
-      font-weight: 500;
+      color: var(--prose-thought, #8b8b96);
+      font-style: italic;
+      font-weight: 400;
   }
 
   .prose-colored .prose-asterisk {
-      color: rgba(236, 236, 240, 0.96);
+      color: var(--prose-action, #a9a69c);
       font-style: italic;
-      font-weight: 550;
+      font-weight: 400;
   }
 
   .prose-colored .prose-impact {
-      font-family: var(--font-technical, var(--font-ui), system-ui, sans-serif);
-      font-weight: 800;
-      letter-spacing: 0.04em;
+      font-family: inherit;
+      font-weight: 650;
+      letter-spacing: 0.01em;
       text-transform: none;
       font-style: normal;
-      color: var(--play-fg, var(--text));
+      color: var(--prose-emphasis, #f4f4f5);
   }
 
   .rt-turn-label {
@@ -2114,63 +2129,52 @@
       box-sizing: border-box;
   }
 
-  .regular-turn--prose-asterisk .rt-narration,
-  .regular-turn--prose-asterisk .rt-play-user-seg--narration,
-  .regular-turn--prose-asterisk .rt-play-user-seg--action,
-  .regular-turn--prose-asterisk .rt-play-user-seg--action-emphasis {
+  .regular-turn--play .rt-narration,
+  .regular-turn--play .rt-play-user-seg--narration,
+  .regular-turn--play .rt-play-user-seg--action {
       font-style: italic;
       font-family: inherit;
       font-weight: 400;
       letter-spacing: normal;
   }
 
-  .regular-turn--prose-asterisk .rt-play-user-mixed .rt-play-user-seg--action:not(.rt-play-user-seg--inline),
-  .regular-turn--prose-asterisk .rt-play-user-mixed .rt-play-user-seg--action-emphasis:not(.rt-play-user-seg--inline) {
+  .regular-turn--play .rt-play-user-seg--action-emphasis {
+      font-style: normal;
+      font-family: inherit;
+      font-weight: 650;
+      letter-spacing: 0.01em;
+  }
+
+  .regular-turn--play .rt-play-user-mixed .rt-play-user-seg--action:not(.rt-play-user-seg--inline),
+  .regular-turn--play .rt-play-user-mixed .rt-play-user-seg--action-emphasis:not(.rt-play-user-seg--inline) {
       border-left: none;
       padding-left: 0;
       margin-left: 0;
   }
 
-  .regular-turn--prose-asterisk .rt-play-user-seg--thought::before,
-  .regular-turn--prose-asterisk .rt-thought-body::before {
-      content: '"';
+  .regular-turn--play .rt-prose-mark {
+      opacity: 0.38;
+      font-style: inherit;
+      font-weight: inherit;
+      color: inherit;
   }
 
-  .regular-turn--prose-asterisk .rt-play-user-seg--thought::after,
-  .regular-turn--prose-asterisk .rt-thought-body::after {
-      content: '"';
-  }
-
-  .regular-turn--prose-novel .rt-play-user-seg--action,
-  .regular-turn--prose-novel .rt-play-user-seg--action-emphasis {
-      font-family: inherit;
-      font-weight: 400;
-      letter-spacing: normal;
-  }
-
-  .regular-turn--prose-novel .rt-play-user-mixed .rt-play-user-seg--action:not(.rt-play-user-seg--inline),
-  .regular-turn--prose-novel .rt-play-user-mixed .rt-play-user-seg--action-emphasis:not(.rt-play-user-seg--inline) {
-      border-left: none;
-      padding-left: 0;
-  }
-
-  .regular-turn--prose-script .rt-narration,
-  .regular-turn--prose-script .rt-play-user-seg--narration,
-  .regular-turn--prose-script .rt-play-user-seg--action {
-      font-style: italic;
-  }
-
-  /* Inline quoted speech in narration (intro / mixed prose) - same coral as dialogue lines */
+  /* Inline quoted speech in narration (intro / mixed prose) */
   .regular-turn--play .rt-narration .prose-colored .prose-dquote,
+  .regular-turn--play .rt-narration .prose-colored .prose-dquote .prose-quote-mark {
+      color: var(--prose-dialogue, #ebe8e2);
+  }
+
   .regular-turn--play .rt-narration .prose-colored .prose-squote,
-  .regular-turn--play .rt-narration .prose-colored .prose-quote-mark {
-      color: #ff8a82;
+  .regular-turn--play .rt-narration .prose-colored .prose-squote .prose-quote-mark {
+      color: var(--prose-thought, #8b8b96);
+      font-style: italic;
   }
 
   .regular-turn--play .rt-narration .prose-colored .prose-asterisk {
-      color: rgba(236, 236, 240, 0.96);
+      color: var(--prose-action, #a9a69c);
       font-style: italic;
-      font-weight: 550;
+      font-weight: 400;
   }
 
   .rt-dialogue-row {
@@ -2301,7 +2305,8 @@
   }
 
   .regular-turn--play .rt-dialogue-strip .rt-dialogue-body .grounded-text-root {
-      color: #ff8a82;
+      color: var(--prose-dialogue, #ebe8e2);
+      font-weight: 500;
   }
 
   .rt-thought-body {
@@ -2310,17 +2315,18 @@
 
   .rt-inline-thought {
       font-style: italic;
-      color: #b8b8b8;
+      color: var(--prose-thought, #8b8b96);
   }
 
   .regular-turn--play .rt-inline-thought {
-      color: var(--play-fg-dim, #b4afb6);
+      color: var(--prose-thought, #8b8b96);
   }
 
   .rt-impact {
-      font-weight: 800;
-      letter-spacing: 0.04em;
+      font-weight: 650;
+      letter-spacing: 0.01em;
       text-transform: none;
+      color: var(--prose-emphasis, #f4f4f5);
   }
 
   .rt-system {
@@ -2520,7 +2526,13 @@
       margin-top: 0.15rem;
       font-size: 0.72rem;
       color: var(--text-muted);
+      line-height: 1.3;
       letter-spacing: 0.02em;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      max-width: 100%;
   }
 
   .char-card--compact .cc-preview {
@@ -2642,11 +2654,15 @@
   .et-settings-tabs {
       display: flex;
       gap: 0;
-      padding: 0;
+      padding: 0 1.5rem;
+      max-width: 56rem;
+      width: 100%;
+      margin: 0 auto;
       border-bottom: 1px solid var(--term-border, var(--border));
       flex-shrink: 0;
       background: transparent;
       z-index: 10;
+      box-sizing: border-box;
   }
 
   .et-settings-tab.et-btn {

@@ -42,14 +42,16 @@ function ProofGroup({ label, lines }) {
 }
 
 export default function PlayTurnStatus({ proof = null, lines = [] }) {
-    const grouped = proof && typeof proof === 'object'
-        ? proof
-        : { changed: [], remembered: (lines || []).filter((l) => l && String(l).trim()) };
-    if (!proofHasContent(grouped)) return null;
+    // Changed stays out of the input strip — mood/inventory/location proof above
+    // the box invites players to steer the model. Full extractions remain in Logs.
+    const remembered = proof && typeof proof === 'object'
+        ? (proof.remembered || [])
+        : (lines || []).filter((l) => l && String(l).trim());
+    const visible = { changed: [], remembered };
+    if (!proofHasContent(visible)) return null;
     return (
         <div className="play-turn-status" role="status" aria-live="polite">
-            <ProofGroup label="Changed" lines={grouped.changed} />
-            <ProofGroup label="Remembered" lines={grouped.remembered} />
+            <ProofGroup label="Recalled" lines={remembered} />
         </div>
     );
 }

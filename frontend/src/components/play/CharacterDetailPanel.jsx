@@ -1,3 +1,4 @@
+import BackLink from '../ui/BackLink';
 import GhostButton from '../ui/GhostButton';
 import { Icons } from '../ui/Icons';
 import CharacterDetailContent from './CharacterDetailContent';
@@ -7,7 +8,7 @@ export default function CharacterDetailPanel({
     isPlayer = false,
     onBack,
     onExpand,
-    backLabel = '← Scene',
+    backLabel = 'Scene',
     worldName = '',
     resourceConfig = [],
     showCooldowns = true,
@@ -22,9 +23,9 @@ export default function CharacterDetailPanel({
     return (
         <div className="wing-char-detail">
             <header className="wing-char-detail__head">
-                <GhostButton type="button" className="wing-char-detail__back" onClick={onBack}>
+                <BackLink className="wing-char-detail__back" onClick={onBack}>
                     {backLabel}
-                </GhostButton>
+                </BackLink>
                 <div className="wing-char-detail__head-actions">
                     {onExpand ? (
                         <GhostButton

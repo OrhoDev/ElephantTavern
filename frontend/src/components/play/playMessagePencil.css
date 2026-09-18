@@ -90,10 +90,13 @@
 }
 
 /* Reader layout: user edits happen inside the speech bubble (see RegularTurn). */
-.rt-play-msg__bubble--user-editor {
+.rt-play-msg--user .rt-play-msg__bubble--user-editor {
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
+    width: min(100%, 32rem);
+    min-width: min(100%, 28rem);
+    max-width: 100%;
 }
 
 .rt-play-bubble-edit {
@@ -104,7 +107,7 @@
     border: none;
     background: transparent;
     resize: vertical;
-    min-height: 2.25rem;
+    min-height: 4.5rem;
     font: inherit;
     font-size: inherit;
     line-height: inherit;
@@ -145,4 +148,12 @@
 
 .rt-play-ai-save-btn {
     min-height: auto;
+}
+
+.rt-play-bubble-edit-actions .rt-play-ai-save-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.15rem;
+    padding: 0.32rem 0.55rem;
 }

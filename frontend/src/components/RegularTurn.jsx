@@ -12,11 +12,12 @@ import { isCharacterDmSession } from '../utils/streamNarration';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
 import { parsedNarrationToPlayBlocks } from '../utils/narrationBlocks';
 import { parseUserInputSegments, userBodyForPlay, needsSpaceBetweenSegments } from '../utils/userInputSegments';
-import { annotateDialogueHeaders, expandMixedNarrationBlocks, stripLeadingSpeakerPrefix } from '../utils/dialogueDisplay';
+import { annotateDialogueHeaders, expandMixedNarrationBlocks, isEchoedPlayerDialogue, stripLeadingSpeakerPrefix, stripOuterDialogueQuotes, stripTrailingEchoedUserQuote } from '../utils/dialogueDisplay';
 import { sanitizeSpeakerName } from '../utils/speakerNames';
 import { classifyUserPlayInput } from '../utils/userInputClassify';
 import { splitPlayerOoc } from '../utils/ooc';
-import { normalizeProseFormat } from '../utils/proseFormat';
+import { wrapPair } from '../utils/proseMarkers';
+import { usePlayPreferences } from '../context/PlayPreferencesProvider';
 import PlayChatSpinner from './play/PlayChatSpinner';
 import './play/playMessagePencil.css';
 import TurnTimelineActions from './play/TurnTimelineActions';
@@ -70,6 +71,7 @@ function isIntroPanel(panel, turn) {
 function toBlocks(turn, { userLabel = '', worldName = '', characters = [], soleNpcName = '' } = {}) {
     const blocks = [];
     if (!turn) return blocks;
+    const userInput = String(turn?.user_input || '').trim();
 
     const expandText = (text, speaker = '') =>
         expandDialoguePlaceholders(text || '', {
@@ -78,21 +80,37 @@ function toBlocks(turn, { userLabel = '', worldName = '', characters = [], soleN
             world: worldName,
         });
 
+    const pushNarration = (raw) => {
+        const cleaned = stripTrailingEchoedUserQuote(raw || '', userInput);
+        const sub = parsedNarrationToPlayBlocks(cleaned, { characters, userCharacterName: userLabel });
+        if (sub.length) blocks.push(...sub);
+        else if (cleaned) blocks.push({ kind: 'narration', text: cleaned });
+    };
+
     const panels = turn.panels || [];
     if (panels.length) {
         for (const p of panels) {
             if (p.type === 'user_action') continue;
             if (p.type === 'dialogue') {
                 let speaker = sanitizeSpeakerName(p.speaker, characters);
+                const rawText = p.text || '';
+                if (
+                    isEchoedPlayerDialogue(rawText, userInput, {
+                        speaker,
+                        userCharacterName: userLabel,
+                        characters,
+                    })
+                ) {
+                    continue;
+                }
                 if (speaker && userLabel && speaker.toLowerCase() === userLabel.toLowerCase()) {
-                    speaker = '';
+                    continue;
                 }
                 const text = isIntroPanel(p, turn) ? expandText(p.text, speaker) : p.text || '';
                 const isPlaceholder = Boolean(p.placeholder) && !String(p.text || '').trim();
                 if (isIntroPanel(p, turn)) {
-                    blocks.push({ kind: 'narration', text });
+                    pushNarration(text);
                 } else {
-                    const rawText = p.text || '';
                     const cleanText = speaker
                         ? stripLeadingSpeakerPrefix(rawText, speaker, characters)
                         : rawText;
@@ -107,16 +125,13 @@ function toBlocks(turn, { userLabel = '', worldName = '', characters = [], soleN
                 continue;
             }
             else if (p.type === 'thought' || p.type === 'action') {
-                blocks.push({ kind: 'narration', text: p.text || '' });
+                pushNarration(p.text || '');
             }
             else if (p.type === 'impact' || p.type === 'exclamation') blocks.push({ kind: 'impact', text: p.text || '' });
             else if (p.type === 'system' || p.type === 'sys_event') {
                 if (isMechanicalCommandPanel(p)) continue;
                 if (p.subtype === 'world_intro' || isIntroPanel(p, turn)) {
-                    blocks.push({
-                        kind: 'narration',
-                        text: expandText(p.text),
-                    });
+                    pushNarration(expandText(p.text));
                     continue;
                 }
                 blocks.push({
@@ -127,25 +142,35 @@ function toBlocks(turn, { userLabel = '', worldName = '', characters = [], soleN
                 });
             }
             else if (p.type === 'narration' || p.type === 'explanation') {
-                const sub = parsedNarrationToPlayBlocks(p.text || '', { characters, userCharacterName: userLabel });
-                if (sub.length) blocks.push(...sub);
-                else blocks.push({ kind: 'narration', text: p.text || '' });
+                pushNarration(p.text || '');
             }
         }
         const expanded = expandMixedNarrationBlocks(blocks, {
             characters,
             userCharacterName: userLabel,
+        }).filter((b) => {
+            if (b.kind !== 'dialogue') return true;
+            return !isEchoedPlayerDialogue(b.text, userInput, {
+                speaker: b.speaker,
+                userCharacterName: userLabel,
+                characters,
+            });
         });
         return annotateDialogueHeaders(expanded, characters, { soleNpcName });
     }
 
     if (turn.narration_text) {
-        for (const block of parsedNarrationToPlayBlocks(turn.narration_text, { characters, userCharacterName: userLabel })) {
-            blocks.push(block);
-        }
+        pushNarration(turn.narration_text);
         const expanded = expandMixedNarrationBlocks(blocks, {
             characters,
             userCharacterName: userLabel,
+        }).filter((b) => {
+            if (b.kind !== 'dialogue') return true;
+            return !isEchoedPlayerDialogue(b.text, userInput, {
+                speaker: b.speaker,
+                userCharacterName: userLabel,
+                characters,
+            });
         });
         return annotateDialogueHeaders(expanded, characters, { soleNpcName });
     }
@@ -276,13 +301,28 @@ function PlaySpeakerLabel({ speaker, character, variant = 'speaking' }) {
     return inner;
 }
 
-function PlayUserSegment({ seg, inline = false }) {
+function PlayUserSegment({ seg, inline = false, markers = null }) {
     const Tag = inline ? 'span' : 'div';
+    const wrap = (role, children) => {
+        if (role === 'action') return children;
+        const { open, close } = wrapPair((markers && markers[role]) || '');
+        if (!open && !close) return children;
+        return (
+            <>
+                {open ? <span aria-hidden className="rt-prose-mark">{open}</span> : null}
+                {children}
+                {close ? <span aria-hidden className="rt-prose-mark">{close}</span> : null}
+            </>
+        );
+    };
     if (seg.type === 'dialogue') {
+        const { open, close } = wrapPair((markers && markers.dialogue) || '');
+        // Markers re-frame speech; strip leftover outer quotes so we never show "".
+        const body = (open || close) ? stripOuterDialogueQuotes(seg.text) : seg.text;
         return (
             <Tag className={`rt-play-user-seg rt-play-user-seg--speaking${inline ? ' rt-play-user-seg--inline' : ''}`}>
-                <span className="rt-play-dialogue-wrap rt-play-dialogue-wrap--framed">
-                    {seg.text}
+                <span className="rt-play-dialogue-wrap">
+                    {wrap('dialogue', body)}
                 </span>
             </Tag>
         );
@@ -290,27 +330,27 @@ function PlayUserSegment({ seg, inline = false }) {
     if (seg.type === 'thought') {
         return (
             <Tag className={`rt-play-user-seg rt-play-user-seg--thought${inline ? ' rt-play-user-seg--inline' : ''}`}>
-                {seg.text}
+                {wrap('thought', seg.text)}
             </Tag>
         );
     }
     if (seg.type === 'action_emphasis') {
         return (
             <Tag className={`rt-play-user-seg rt-play-user-seg--action-emphasis${inline ? ' rt-play-user-seg--inline' : ''}`}>
-                {seg.text}
+                {wrap('action', seg.text)}
             </Tag>
         );
     }
     if (seg.type === 'action') {
         return (
             <Tag className={`rt-play-user-seg rt-play-user-seg--action${inline ? ' rt-play-user-seg--inline' : ''}`}>
-                {seg.text}
+                {wrap('action', seg.text)}
             </Tag>
         );
     }
     return (
         <Tag className={`rt-play-user-seg rt-play-user-seg--narration${inline ? ' rt-play-user-seg--inline' : ''}`}>
-            {seg.text}
+            {wrap('narration', seg.text)}
         </Tag>
     );
 }
@@ -348,7 +388,7 @@ export default function RegularTurn({
     const isCharacterDm = isCharacterDmSession(chatMode, worldName);
     const isOmniscientWorldPlay =
         !isCharacterDm && String(worldName || '').trim().toLowerCase() !== 'standalone';
-    const proseFormat = normalizeProseFormat(sessionPrefs?.prose_format);
+    const { proseMarkers } = usePlayPreferences();
 
     const portraitSessionKey = String(portraitScope || sessionId || 'local').trim() || 'local';
     const userPortraitKey = cardPortraitKey(portraitSessionKey, idx, 'user');
@@ -388,12 +428,12 @@ export default function RegularTurn({
     );
 
     const userPlayBody = useMemo(
-        () => userBodyForPlay(userIcRaw, userCharName),
-        [userIcRaw, userCharName],
+        () => userBodyForPlay(userIcRaw, userCharName, proseMarkers),
+        [userIcRaw, userCharName, proseMarkers],
     );
     const userPlaySegments = useMemo(
-        () => (inPlay ? parseUserInputSegments(userPlayBody) : []),
-        [inPlay, userPlayBody],
+        () => (inPlay ? parseUserInputSegments(userPlayBody, proseMarkers) : []),
+        [inPlay, userPlayBody, proseMarkers],
     );
     const userPlayFlowInline = inPlay && !userPlayBody.includes('\n');
     const userPlayKind = inPlay ? classifyUserPlayInput(userPlayBody) : null;
@@ -500,7 +540,7 @@ export default function RegularTurn({
         if (b.kind === 'impact') {
             return (
                 <div key={i} className="rt-impact rt-block rt-block--action rt-block--play">
-                    <ProseColored text={`**${b.text}**`} />
+                    <ProseColored text={`**${b.text}**`} markers={proseMarkers} />
                 </div>
             );
         }
@@ -526,7 +566,10 @@ export default function RegularTurn({
             const ch = speaker ? findCharacterByName(characters, speaker) : null;
             const showStripHeader = isOmniscientWorldPlay && speaker && !b.hideDialogueHeader;
             const showInlineSpeaker = !isOmniscientWorldPlay && speaker && !b.hideDialogueHeader;
-            const dialogueText = stripLeadingSpeakerPrefix(b.text, speaker, characters);
+            const dialogueText = stripOuterDialogueQuotes(
+                stripLeadingSpeakerPrefix(b.text, speaker, characters),
+            );
+            const framed = b.framed !== false;
             return (
                 <div
                     key={i}
@@ -548,10 +591,15 @@ export default function RegularTurn({
                         ) : null}
                         <span
                             className={`rt-play-dialogue-wrap${
-                                b.framed !== false ? ' rt-play-dialogue-wrap--framed' : ''
+                                framed ? ' rt-play-dialogue-wrap--framed' : ''
                             }`}
                         >
-                            <GroundedText text={dialogueText} characters={characters} as="span" />
+                            <GroundedText
+                                text={dialogueText}
+                                characters={characters}
+                                as="span"
+                                decorateQuotes={!framed}
+                            />
                         </span>
                     </div>
                 </div>
@@ -645,7 +693,7 @@ export default function RegularTurn({
         );
         return (
             <div
-                className={`regular-turn regular-turn--play regular-turn--prose-${proseFormat}${
+                className={`regular-turn regular-turn--play${
                     isOmniscientWorldPlay ? '' : ' regular-turn--play-conversation'
                 }`}
             >
@@ -684,7 +732,7 @@ export default function RegularTurn({
                                             spellCheck
                                             disabled={!!messageEdit?.busy}
                                             aria-label="Edit your message"
-                                            rows={Math.min(14, Math.max(2, String(userBubbleDraft).split('\n').length))}
+                                            rows={Math.min(14, Math.max(4, String(userBubbleDraft).split('\n').length))}
                                         />
                                         <div className="rt-play-bubble-edit-actions">
                                             <GhostButton
@@ -698,9 +746,9 @@ export default function RegularTurn({
                                             >
                                                 <Icons.X className="et-draft-icon" aria-hidden />
                                             </GhostButton>
-                                            <GhostButton
+                                            <PrimaryButton
                                                 type="button"
-                                                className="et-draft-btn et-draft-btn--icon et-draft-confirm"
+                                                className="et-msg-pencil__save rt-play-ai-save-btn"
                                                 disabled={
                                                     !!messageEdit?.busy || !String(userBubbleDraft).trim()
                                                 }
@@ -710,7 +758,7 @@ export default function RegularTurn({
                                                 onClick={submitUserBubbleRegen}
                                             >
                                                 <Icons.Check className="et-draft-icon" aria-hidden />
-                                            </GhostButton>
+                                            </PrimaryButton>
                                         </div>
                                     </>
                                 ) : continuationTurn ? (
@@ -738,6 +786,7 @@ export default function RegularTurn({
                                                         <PlayUserSegment
                                                             seg={seg}
                                                             inline={userPlayFlowInline}
+                                                            markers={proseMarkers}
                                                         />
                                                     </Fragment>
                                                 ))}
@@ -826,10 +875,11 @@ export default function RegularTurn({
                                                 className="et-msg-pencil__save rt-play-ai-save-btn"
                                                 disabled={!!messageEdit?.busy || !String(aiBubbleDraft).trim()}
                                                 title="Save edited reply"
+                                                aria-label="Save edited reply"
                                                 onMouseDown={(e) => e.preventDefault()}
                                                 onClick={submitAiBubbleSave}
                                             >
-                                                Save
+                                                <Icons.Check className="et-draft-icon" aria-hidden />
                                             </PrimaryButton>
                                         </div>
                                     </>
@@ -932,13 +982,13 @@ export default function RegularTurn({
     }
 
     return (
-        <div className={`regular-turn regular-turn--prose-${proseFormat}`}>
+        <div className="regular-turn">
             <div className="rt-turn-label">TURN {idx + 1}</div>
 
             <div className="rt-turn-card">
                 {!!userInput && (
                     <div className="rt-user-line">
-                        <strong>{userCharName}:</strong> <ProseColored text={userInput} />
+                        <strong>{userCharName}:</strong> <ProseColored text={userInput} markers={proseMarkers} />
                     </div>
                 )}
 
@@ -947,7 +997,7 @@ export default function RegularTurn({
                         if (b.kind === 'impact') {
                             return (
                                 <div key={i} className="rt-impact rt-block rt-block--action">
-                                    <ProseColored text={`**${b.text}**`} />
+                                    <ProseColored text={`**${b.text}**`} markers={proseMarkers} />
                                 </div>
                             );
                         }
@@ -1008,7 +1058,7 @@ export default function RegularTurn({
                                         )
                                     ) : null}
                                     <div className="rt-thought-body">
-                                        <ProseColored text={thoughtBodyText(b.text)} />
+                                        <ProseColored text={thoughtBodyText(b.text)} markers={proseMarkers} />
                                     </div>
                                 </div>
                             );

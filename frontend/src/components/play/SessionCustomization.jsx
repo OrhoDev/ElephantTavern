@@ -6,7 +6,6 @@ import { useNotifications } from '../../context/NotificationContext';
 
 import { API_BASE } from '../../utils/apiBase';
 import { chapterNumberFromTurn, getChapterName } from '../../utils/chapterNames';
-import { PROSE_FORMAT_OPTIONS, normalizeProseFormat } from '../../utils/proseFormat';
 
 const TIME_PRESETS = [
     { label: 'Frozen (clock off)', value: 'off' },
@@ -39,13 +38,16 @@ export default function SessionCustomization({
     sessionPrefs = null,
     turnCount = 0,
     onSceneChange,
+    onSceneDisplayChange,
     onChronoChange,
     onSessionPrefsChange,
+    playBackgroundDataUrl = '',
+    setPlayBackgroundDataUrl,
 }) {
     const { notify } = useNotifications();
     const [prefs, setPrefs] = useState(null);
-    const [timeMode, setTimeMode] = useState('5');
-    const [customMinutes, setCustomMinutes] = useState('5');
+    const [timeMode, setTimeMode] = useState('pause');
+    const [customMinutes, setCustomMinutes] = useState('0');
     const [sceneDraft, setSceneDraft] = useState(scene || '');
     const [chapterTurnsDraft, setChapterTurnsDraft] = useState(20);
     const [chapterNameDraft, setChapterNameDraft] = useState('');
@@ -54,11 +56,14 @@ export default function SessionCustomization({
     const [hpColorDraft, setHpColorDraft] = useState('#e05252');
     const [energyColorDraft, setEnergyColorDraft] = useState('#5b8af5');
     const debounceRef = useRef(null);
+    const bgFileRef = useRef(null);
     const onSceneChangeRef = useRef(onSceneChange);
+    const onSceneDisplayChangeRef = useRef(onSceneDisplayChange);
     const onChronoChangeRef = useRef(onChronoChange);
     const onSessionPrefsChangeRef = useRef(onSessionPrefsChange);
     useLayoutEffect(() => {
         onSceneChangeRef.current = onSceneChange;
+        onSceneDisplayChangeRef.current = onSceneDisplayChange;
         onChronoChangeRef.current = onChronoChange;
         onSessionPrefsChangeRef.current = onSessionPrefsChange;
     });
@@ -73,8 +78,11 @@ export default function SessionCustomization({
                     setSceneDraft(d.prefs.scene || scene || '');
                     const mode = timeModeFromPrefs(d.prefs);
                     setTimeMode(mode);
-                    if (mode === 'custom') setCustomMinutes(String(d.prefs.minutes_per_turn ?? 5));
+                    if (mode === 'custom') setCustomMinutes(String(d.prefs.minutes_per_turn ?? 0));
                     onSceneChangeRef.current?.(d.prefs.scene || '');
+                    onSceneDisplayChangeRef.current?.(
+                        d.prefs.scene_display || d.prefs.scene || '',
+                    );
                     onChronoChangeRef.current?.(d.chrono || chronoState);
                     onSessionPrefsChangeRef.current?.(d.session_prefs || d.prefs);
                 }
@@ -102,6 +110,11 @@ export default function SessionCustomization({
             .then((d) => {
                 if (d.prefs) setPrefs(d.prefs);
                 if (d.scene != null) onSceneChangeRef.current?.(d.scene);
+                if (d.scene_display != null || d.prefs?.scene_display != null) {
+                    onSceneDisplayChangeRef.current?.(
+                        d.scene_display || d.prefs?.scene_display || d.scene || '',
+                    );
+                }
                 if (d.chrono) onChronoChangeRef.current?.(d.chrono);
                 if (d.session_prefs) onSessionPrefsChangeRef.current?.(d.session_prefs);
             })
@@ -123,13 +136,13 @@ export default function SessionCustomization({
     const applyTimeMode = (mode) => {
         setTimeMode(mode);
         if (mode === 'off') {
-            pushPatch({ chrono_enabled: false, minutes_per_turn: 5 });
+            pushPatch({ chrono_enabled: false, minutes_per_turn: 0 });
         } else if (mode === 'pause') {
             pushPatch({ chrono_enabled: true, minutes_per_turn: 0 });
         } else if (mode === 'custom') {
             // Minutes come from the custom field; this mode switch does not patch yet.
         } else {
-            pushPatch({ chrono_enabled: true, minutes_per_turn: parseInt(mode, 10) || 5 });
+            pushPatch({ chrono_enabled: true, minutes_per_turn: parseInt(mode, 10) || 0 });
         }
     };
 
@@ -212,7 +225,7 @@ export default function SessionCustomization({
 
     return (
         <div className="wing-custom-stack">
-            <WingSection title="Scene & time" defaultOpen>
+            <WingSection id="atmosphere" title="Atmosphere">
             <section className="wing-custom-section">
                 <div className="hud-audio-label">Scene</div>
                 <input
@@ -269,6 +282,48 @@ export default function SessionCustomization({
             </section>
 
             <section className="wing-custom-section">
+                <div className="hud-audio-label">Weather</div>
+                <div className="wing-custom-row wing-custom-row--stack">
+                    <input
+                        className="wing-search wing-custom-input"
+                        value={weatherDraft}
+                        onChange={(e) => setWeatherDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                                e.preventDefault();
+                                applyAtmosphere();
+                            }
+                        }}
+                        placeholder="Weather (e.g. overcast)"
+                        aria-label="Weather"
+                    />
+                    <input
+                        className="wing-search wing-custom-input"
+                        value={tempDraft}
+                        onChange={(e) => setTempDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                                e.preventDefault();
+                                applyAtmosphere();
+                            }
+                        }}
+                        placeholder="Temperature (e.g. chilly)"
+                        aria-label="Temperature"
+                    />
+                </div>
+                <div className="wing-custom-row">
+                    <GhostButton
+                        type="button"
+                        className="wing-custom-apply et-btn--sm"
+                        onClick={applyAtmosphere}
+                        disabled={!atmosphereDirty}
+                    >
+                        Apply atmosphere
+                    </GhostButton>
+                </div>
+            </section>
+
+            <section className="wing-custom-section">
                 <div className="hud-audio-label">Chapters</div>
                 <label className="wing-custom-check">
                     <input
@@ -278,9 +333,6 @@ export default function SessionCustomization({
                     />
                     <span>Track chapters in this chat</span>
                 </label>
-                <p className="wing-muted" style={{ marginTop: '0.35rem', fontSize: '0.72rem' }}>
-                    Off by default. Name chapters and set turn counts.
-                </p>
             </section>
 
             {chaptersEnabled ? (
@@ -346,50 +398,7 @@ export default function SessionCustomization({
             ) : null}
             </WingSection>
 
-            <WingSection title="Atmosphere">
-            <section className="wing-custom-section">
-                <div className="wing-custom-row wing-custom-row--stack">
-                    <input
-                        className="wing-search wing-custom-input"
-                        value={weatherDraft}
-                        onChange={(e) => setWeatherDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                                e.preventDefault();
-                                applyAtmosphere();
-                            }
-                        }}
-                        placeholder="Weather (e.g. overcast)"
-                        aria-label="Weather"
-                    />
-                    <input
-                        className="wing-search wing-custom-input"
-                        value={tempDraft}
-                        onChange={(e) => setTempDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                                e.preventDefault();
-                                applyAtmosphere();
-                            }
-                        }}
-                        placeholder="Temperature (e.g. chilly)"
-                        aria-label="Temperature"
-                    />
-                </div>
-                <div className="wing-custom-row">
-                    <GhostButton
-                        type="button"
-                        className="wing-custom-apply et-btn--sm"
-                        onClick={applyAtmosphere}
-                        disabled={!atmosphereDirty}
-                    >
-                        Apply atmosphere
-                    </GhostButton>
-                </div>
-            </section>
-            </WingSection>
-
-            <WingSection title="Presentation">
+            <WingSection id="presentation" title="Presentation">
             <section className="wing-custom-section">
                 <div className="hud-audio-label">Narration length</div>
                 <CustomSelect
@@ -397,16 +406,6 @@ export default function SessionCustomization({
                     onChange={(v) => pushPatch({ narration_verbosity: v })}
                     options={VERBOSITY_OPTIONS}
                 />
-            </section>
-
-            <section className="wing-custom-section">
-                <div className="hud-audio-label">Prose format</div>
-                <CustomSelect
-                    value={normalizeProseFormat(p.prose_format || sessionPrefs?.prose_format)}
-                    onChange={(v) => pushPatch({ prose_format: v })}
-                    options={PROSE_FORMAT_OPTIONS}
-                />
-                <p className="wing-muted">Asterisks wrap description and action. Quotes are speech. Quotes inside asterisks are thoughts.</p>
             </section>
 
             <section className="wing-custom-section">
@@ -450,6 +449,51 @@ export default function SessionCustomization({
                     </label>
                 </div>
             </section>
+
+            {typeof setPlayBackgroundDataUrl === 'function' ? (
+                <section className="wing-custom-section">
+                    <div className="hud-audio-label">Stage background</div>
+                    <div className="wing-bg-panel">
+                        <input
+                            ref={bgFileRef}
+                            type="file"
+                            accept="image/*"
+                            className="wing-bg-file-input"
+                            style={{ display: 'none' }}
+                            aria-label="Choose background image"
+                            onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (!f) return;
+                                const reader = new FileReader();
+                                reader.onload = () => {
+                                    const r = reader.result;
+                                    setPlayBackgroundDataUrl(typeof r === 'string' ? r : '');
+                                };
+                                reader.readAsDataURL(f);
+                                e.target.value = '';
+                            }}
+                        />
+                        <div className="wing-bg-actions">
+                            <GhostButton
+                                type="button"
+                                className="hud-look-btn et-btn--sm"
+                                onClick={() => bgFileRef.current?.click()}
+                            >
+                                Choose image…
+                            </GhostButton>
+                            {playBackgroundDataUrl ? (
+                                <GhostButton
+                                    type="button"
+                                    className="hud-look-btn et-btn--sm"
+                                    onClick={() => setPlayBackgroundDataUrl('')}
+                                >
+                                    Remove
+                                </GhostButton>
+                            ) : null}
+                        </div>
+                    </div>
+                </section>
+            ) : null}
             </WingSection>
 
         </div>

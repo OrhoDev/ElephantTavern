@@ -35,10 +35,23 @@ function isMechanicalSlashCommand(text) {
     return !isOocSlashCommand(t);
 }
 
+function applySceneFromPayload(data, setScene, setSceneDisplay) {
+    if (!data || typeof data !== 'object') return;
+    if (typeof data.scene === 'string' && data.scene.trim()) {
+        setScene(data.scene);
+    }
+    if (typeof data.scene_display === 'string' && data.scene_display.trim()) {
+        setSceneDisplay(data.scene_display);
+    } else if (typeof data.scene === 'string' && data.scene.trim()) {
+        setSceneDisplay(data.scene);
+    }
+}
+
 export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {}) {
     const [turns, setTurns] = useState([]);
     const [characters, setCharacters] = useState([]);
     const [scene, setScene] = useState('');
+    const [sceneDisplay, setSceneDisplay] = useState('');
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
     const [turnCount, setTurnCount] = useState(0);
@@ -91,14 +104,17 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         }
     }, []);
 
-    const pollSessionLiveAfterAnalyst = useCallback((diagnostics) => {
+    const pollSessionLiveAfterAnalyst = useCallback((diagnostics, meta = {}) => {
         const ap = diagnostics?.analyst_pipeline;
         const deferred = Boolean(ap?.deferred || ap?.reason === 'queued_background');
         if (!deferred) return;
 
         clearAnalystPoll();
         let attempts = 0;
-        const maxAttempts = 15;
+        const maxAttempts = 90;
+        const expectedTurn = Number(meta.turnCount);
+        const expectedDraft = Number(meta.draftIndex);
+        const userInput = String(meta.userInput || '');
 
         const poll = async () => {
             attempts += 1;
@@ -108,11 +124,14 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                 });
                 if (!res.ok) return;
                 const data = await res.json();
+                if (Number.isFinite(expectedTurn) && Number(data.turn_count) !== expectedTurn) {
+                    return;
+                }
                 if (Array.isArray(data.characters)) {
                     setCharacters(data.characters);
                 }
                 if (typeof data.scene === 'string' && data.scene.trim()) {
-                    setScene(data.scene);
+                    applySceneFromPayload(data, setScene, setSceneDisplay);
                 }
                 if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
                 if (data.chrono) setChronoState(data.chrono);
@@ -123,13 +142,25 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                 const summary = Array.isArray(data.analyst?.summary_lines)
                     ? data.analyst.summary_lines.filter(Boolean)
                     : [];
+                const pipelineDone = ['success', 'skipped', 'error', 'failed'].includes(
+                    String(data.analyst?.status || '').toLowerCase(),
+                );
+                const td = data.turn_diagnostics || {};
+                const proofSource = {
+                    analyst_pipeline: td.analyst_pipeline,
+                    explicit_time_skip: td.explicit_time_skip ?? diagnostics.explicit_time_skip,
+                    memory_retrieval: td.memory_retrieval,
+                    recall: td.recall,
+                    turn_rail: td.turn_rail,
+                    deferred_state_merged: td.deferred_state_merged,
+                };
+                setPlayTurnProof(buildPlayTurnProof(proofSource, { userInput }));
 
-                if (!pending && (merged || summary.length || data.turn_diagnostics?.analyst_pipeline)) {
+                if (!pending && (merged || summary.length || pipelineDone || td.analyst_pipeline?.status)) {
                     if (summary.length) {
                         onNotify?.(summary.join(', '), 'info', 6000);
                     }
-                    const td = data.turn_diagnostics;
-                    if (td?.analyst_pipeline || td?.turn_rail) {
+                    if (td?.analyst_pipeline || td?.turn_rail || td?.explicit_time_skip) {
                         setLastDiagnostics((prev) => {
                             const next = {
                                 ...(prev && typeof prev === 'object' ? prev : {}),
@@ -141,8 +172,13 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                                 deferred_state_merged: td.deferred_state_merged != null
                                     ? td.deferred_state_merged
                                     : prev?.deferred_state_merged,
+                                explicit_time_skip: td.explicit_time_skip != null
+                                    ? td.explicit_time_skip
+                                    : (prev?.explicit_time_skip ?? diagnostics.explicit_time_skip),
+                                memory_retrieval: td.memory_retrieval != null
+                                    ? td.memory_retrieval
+                                    : prev?.memory_retrieval,
                             };
-                            setPlayTurnProof(buildPlayTurnProof(next));
                             bumpPlayRailHints(next);
                             return next;
                         });
@@ -156,16 +192,24 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                             }
                             const out = [...prev];
                             const cur = out[targetIdx] || {};
+                            const liveDraft = Number(cur.active_draft_index ?? 0);
+                            if (Number.isFinite(expectedDraft) && liveDraft !== expectedDraft) {
+                                return prev;
+                            }
                             const nextDiag = {
                                 ...(cur.diagnostics && typeof cur.diagnostics === 'object' ? cur.diagnostics : {}),
                                 analyst_pipeline: td.analyst_pipeline ?? cur.diagnostics?.analyst_pipeline,
                                 agenda_tick: td.agenda_tick ?? cur.diagnostics?.agenda_tick,
                                 turn_rail: td.turn_rail ?? cur.diagnostics?.turn_rail,
                                 deferred_state_merged: td.deferred_state_merged ?? cur.diagnostics?.deferred_state_merged,
+                                explicit_time_skip: td.explicit_time_skip
+                                    ?? cur.diagnostics?.explicit_time_skip
+                                    ?? diagnostics.explicit_time_skip,
                             };
                             let nextTurn = { ...cur, diagnostics: nextDiag };
                             if (Array.isArray(data.characters)) nextTurn.characters = data.characters;
                             if (typeof data.scene === 'string' && data.scene.trim()) nextTurn.scene = data.scene;
+                            if (data.chrono) nextTurn.chrono = data.chrono;
                             if (Array.isArray(cur.drafts) && cur.drafts.length) {
                                 const dIdx = Math.max(
                                     0,
@@ -180,6 +224,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                                             ...(typeof data.scene === 'string' && data.scene.trim()
                                                 ? { scene: data.scene }
                                                 : {}),
+                                            ...(data.chrono ? { chrono: data.chrono } : {}),
                                         }
                                         : d
                                 ));
@@ -192,6 +237,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                             return out;
                         });
                     }
+                    return;
                 }
 
                 if (pending && attempts < maxAttempts) {
@@ -204,7 +250,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             }
         };
 
-        analystPollRef.current = setTimeout(poll, 2000);
+        analystPollRef.current = setTimeout(poll, 1500);
     }, [bumpPlayRailHints, clearAnalystPoll, onNotify, setLastDiagnostics]);
 
     useEffect(() => () => clearAnalystPoll(), [clearAnalystPoll]);
@@ -235,7 +281,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         });
         if (normalized.diagnostics) setLastDiagnostics(normalized.diagnostics);
         if (normalized.characters) setCharacters(normalized.characters);
-        if (normalized.scene) setScene(normalized.scene);
+        if (normalized.scene) applySceneFromPayload(normalized, setScene, setSceneDisplay);
         if (normalized.turn_count !== undefined) setTurnCount(normalized.turn_count);
         if (normalized.session_id) setSessionId(normalized.session_id);
         if (Array.isArray(normalized.event_log)) setEventLog(normalized.event_log);
@@ -267,6 +313,8 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         const hadSessionId = Boolean(sessionId);
         if (!isContinuation) setInput('');
         setLoading(true);
+        setPlayTurnProof(emptyTurnProof());
+        clearAnalystPoll();
         let streamTurnIndex = null;
         setTurns((prev) => {
             streamTurnIndex = prev.length;
@@ -370,9 +418,13 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             replaceOrAppendTurn(normalizedTurn);
             if (data.diagnostics) {
                 setLastDiagnostics(data.diagnostics);
-                setPlayTurnProof(buildPlayTurnProof(data.diagnostics));
+                setPlayTurnProof(buildPlayTurnProof(data.diagnostics, { userInput: cur }));
                 bumpPlayRailHints(data.diagnostics);
-                pollSessionLiveAfterAnalyst(data.diagnostics);
+                pollSessionLiveAfterAnalyst(data.diagnostics, {
+                    turnCount: data.turn_count,
+                    userInput: cur,
+                    draftIndex: data.active_draft_index,
+                });
             }
             const analystDeferred = Boolean(
                 data.diagnostics?.analyst_pipeline?.deferred
@@ -384,7 +436,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             if (data.metadata?.target_character_id) {
                 setTargetCharacterId(String(data.metadata.target_character_id).trim().toLowerCase());
             }
-            if (data.scene) setScene(data.scene);
+            if (data.scene) applySceneFromPayload(data, setScene, setSceneDisplay);
             if (data.turn_count !== undefined) setTurnCount(data.turn_count);
             if (data.session_id) {
                 setSessionId(data.session_id);
@@ -493,7 +545,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         } finally {
             setLoading(false);
         }
-    }, [loading, input, sessionId, scene, turnCount]);
+    }, [loading, input, sessionId, scene, turnCount, bumpPlayRailHints, clearAnalystPoll, pollSessionLiveAfterAnalyst]);
 
     const canContinueScene = useMemo(() => {
         if (loading) return false;
@@ -526,7 +578,11 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                     localStorage.setItem('et_world_selected', '1');
                 } catch { /* ignore */ }
                 setCharacters(data.characters || []);
-                setScene(data.scene || '');
+                applySceneFromPayload(
+                    { scene: data.scene || '', scene_display: data.scene_display },
+                    setScene,
+                    setSceneDisplay,
+                );
                 setTurnCount(data.turn_count || 0);
                 setSessionId(sid);
                 setTurnLog(data.turn_log || []);
@@ -737,6 +793,11 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                 if (typeof d.scene === 'string' && d.scene.trim()) {
                     resolvedScene = d.scene.trim();
                 }
+                applySceneFromPayload(
+                    { scene: resolvedScene, scene_display: d.scene_display },
+                    setScene,
+                    setSceneDisplay,
+                );
                 setPlayTurnProof(emptyTurnProof());
                 setPlayRailHints({ diagnostics: false, cast: false });
                 entered = true;
@@ -767,7 +828,11 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             if (stillActive) setLoading(false);
             if (entered) {
                 try { localStorage.setItem('et_world_selected', '1'); } catch { /* ignore */ }
-                setScene(resolvedScene);
+                // scene already applied from payload; keep resolved fallback if init omitted it
+                if (resolvedScene) {
+                    setScene((prev) => prev || resolvedScene);
+                    setSceneDisplay((prev) => prev || resolvedScene);
+                }
                 setIsSetup?.(true);
                 setEventLog([]);
                 setMusicPlaybackActive?.(false);
@@ -786,6 +851,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         setTurns([]);
         setCharacters([]);
         setScene('');
+        setSceneDisplay('');
         setTurnLog([]);
         setEventLog([]);
         setPlayTurnProof(emptyTurnProof());
@@ -879,6 +945,8 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         }
 
         setLoading(true);
+        setPlayTurnProof(emptyTurnProof());
+        clearAnalystPoll();
         setTurns((prev) => {
             const idx = prev.length - 1;
             if (idx < 0) return prev;
@@ -925,9 +993,13 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                     if (data.error) throw new Error(data.error);
                     patchTurnByTurnNumber(data);
                     if (data.diagnostics) {
-                        setPlayTurnProof(buildPlayTurnProof(data.diagnostics));
+                        setPlayTurnProof(buildPlayTurnProof(data.diagnostics, { userInput: nextUserInput }));
                         bumpPlayRailHints(data.diagnostics);
-                        pollSessionLiveAfterAnalyst(data.diagnostics);
+                        pollSessionLiveAfterAnalyst(data.diagnostics, {
+                            turnCount: data.turn_count ?? turnSnapshot?.turn,
+                            userInput: nextUserInput,
+                            draftIndex: data.active_draft_index,
+                        });
                     }
                     return;
                 }
@@ -959,9 +1031,13 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                         }
                         patchTurnByTurnNumber(evt);
                         if (evt?.diagnostics) {
-                            setPlayTurnProof(buildPlayTurnProof(evt.diagnostics));
+                            setPlayTurnProof(buildPlayTurnProof(evt.diagnostics, { userInput: nextUserInput }));
                             bumpPlayRailHints(evt.diagnostics);
-                            pollSessionLiveAfterAnalyst(evt.diagnostics);
+                            pollSessionLiveAfterAnalyst(evt.diagnostics, {
+                                turnCount: evt.turn_count ?? turnSnapshot?.turn,
+                                userInput: nextUserInput,
+                                draftIndex: evt.active_draft_index,
+                            });
                         }
                     },
                 });
@@ -1001,6 +1077,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         submitTurn,
         bumpPlayRailHints,
         pollSessionLiveAfterAnalyst,
+        clearAnalystPoll,
     ]);
 
     const patchLatestTurn = useCallback(async (patchBody) => {
@@ -1067,10 +1144,19 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             const data = await res.json().catch(() => ({}));
             if (!res.ok || data.error) return;
             patchTurnByTurnNumber(data);
+            const draftUserInput = String(
+                data.user_input || turns[turnIdx]?.user_input || '',
+            );
             if (data.diagnostics) {
-                setPlayTurnProof(buildPlayTurnProof(data.diagnostics));
+                setPlayTurnProof(buildPlayTurnProof(data.diagnostics, {
+                    userInput: draftUserInput,
+                }));
                 bumpPlayRailHints(data.diagnostics);
-                pollSessionLiveAfterAnalyst(data.diagnostics);
+                pollSessionLiveAfterAnalyst(data.diagnostics, {
+                    turnCount: data.turn_count,
+                    userInput: draftUserInput,
+                    draftIndex: data.active_draft_index,
+                });
             }
         } catch { /* draft select sync failed */ }
         finally { setDraftBusyTurnIdx(null); }
@@ -1122,6 +1208,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         setInput,
         setCharacters,
         setScene,
+        setSceneDisplay,
         setTurnCount,
         setSessionId,
         setWorldState,
@@ -1141,6 +1228,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         turns,
         characters,
         scene,
+        sceneDisplay,
         input,
         loading,
         turnCount,
@@ -1164,6 +1252,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         setTurns,
         setCharacters,
         setScene,
+        setSceneDisplay,
         setInput,
         setLoading,
         setTurnCount,

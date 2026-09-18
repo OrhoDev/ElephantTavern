@@ -98,6 +98,7 @@ function AppContent() {
         fontMode, setFontMode,
         customFont, setCustomFont,
         proseSize, setProseSize,
+        proseColors,
         viewMode, setViewMode,
         playBackgroundDataUrl, setPlayBackgroundDataUrl,
     } = usePlayPreferences();
@@ -106,6 +107,8 @@ function AppContent() {
         turns,
         characters,
         scene, setScene,
+        sceneDisplay,
+        setSceneDisplay,
         input,
         loading,
         turnCount,
@@ -413,10 +416,21 @@ function AppContent() {
 
 
     const scrollRef = useRef(null);
+    const scrollHostEpochRef = useRef(0);
+    const [scrollHostEpoch, setScrollHostEpoch] = useState(0);
     const flashTurnTimerRef = useRef(null);
     const scrollNearBottomRef = useRef(true);
     const [flashTurnIdx, setFlashTurnIdx] = useState(null);
     const [showJumpBottom, setShowJumpBottom] = useState(false);
+
+    const setScrollHostRef = useCallback((node) => {
+        scrollRef.current = node;
+        if (node) {
+            scrollHostEpochRef.current += 1;
+            setScrollHostEpoch(scrollHostEpochRef.current);
+            scrollNearBottomRef.current = true;
+        }
+    }, []);
 
     const updateScrollFab = useCallback(() => {
         const el = scrollRef.current;
@@ -435,8 +449,8 @@ function AppContent() {
     }, []);
 
     useEffect(() => {
-        applyPlayPreferences({ fontMode, customFont, proseSize });
-    }, [fontMode, customFont, proseSize]);
+        applyPlayPreferences({ fontMode, customFont, proseSize, proseColors });
+    }, [fontMode, customFont, proseSize, proseColors]);
 
     useEffect(() => {
         persistFontMode(fontMode);
@@ -594,21 +608,29 @@ function AppContent() {
         return () => el.removeEventListener('scroll', updateScrollFab);
     }, [updateScrollFab, turns.length, isSetup]);
 
-    // Pin to latest message when opening/loading a chat. Depends on isSetup/sessionId
-    // because turns often land before the scroll host is mounted.
+    // Pin to latest message when opening/loading a chat, or when the scroll host remounts
+    // (e.g. leaving Settings and returning to Chat) — not only when the session id changes.
     const lastPinnedSessionRef = useRef(null);
+    const lastPinnedEpochRef = useRef(0);
     useLayoutEffect(() => {
-        if (!isSetup) return undefined;
+        if (!isSetup || navActiveView !== 'CHAT') return undefined;
         const el = scrollRef.current;
         if (!el) return undefined;
 
         const sessionChanged = sessionId && sessionId !== lastPinnedSessionRef.current;
+        const hostRemounted = scrollHostEpoch > 0 && scrollHostEpoch !== lastPinnedEpochRef.current;
         if (sessionChanged) {
             lastPinnedSessionRef.current = sessionId;
             scrollNearBottomRef.current = true;
         }
+        if (hostRemounted) {
+            lastPinnedEpochRef.current = scrollHostEpoch;
+            scrollNearBottomRef.current = true;
+        }
 
-        if (!(scrollNearBottomRef.current || loading || sessionChanged)) return undefined;
+        if (!(scrollNearBottomRef.current || loading || sessionChanged || hostRemounted)) {
+            return undefined;
+        }
 
         const pin = () => {
             if (!scrollRef.current) return;
@@ -616,13 +638,18 @@ function AppContent() {
             setShowJumpBottom(false);
         };
         pin();
-        // Second frame catches late layout (portraits, wrapping, fonts).
         const raf = requestAnimationFrame(() => {
             pin();
             requestAnimationFrame(pin);
         });
-        return () => cancelAnimationFrame(raf);
-    }, [turns, loading, isSetup, sessionId]);
+        const t1 = window.setTimeout(pin, 60);
+        const t2 = window.setTimeout(pin, 180);
+        return () => {
+            cancelAnimationFrame(raf);
+            window.clearTimeout(t1);
+            window.clearTimeout(t2);
+        };
+    }, [turns, loading, isSetup, sessionId, navActiveView, scrollHostEpoch]);
 
     useEffect(() => {
         if (!isSetup || loading) return undefined;
@@ -1002,6 +1029,10 @@ function AppContent() {
                 setRightWingOpen(false);
                 setLeftWingTab('social');
                 setLeftWingOpen(true);
+            } else if (focus === 'look') {
+                setRightWingOpen(false);
+                setLeftWingTab('ambiance');
+                setLeftWingOpen(true);
             } else if (focus === 'right') {
                 setLeftWingOpen(false);
                 setRightWingTab('vitals');
@@ -1037,8 +1068,8 @@ function AppContent() {
         }
     }, [navigateView, studioCharacters, studioWorlds, setLeftWingOpen, setLeftWingTab, setRightWingOpen, setRightWingTab]);
 
-    // Phone Settings shows device prefs only, so the Models guide has no targets.
-    const simplifiedSettings = narrowLayout || !isHostBrowser();
+    // Phone Settings has no keys/assign/usage targets, so the Settings guide stays off.
+    const simplifiedSettings = !isHostBrowser();
 
     const screenHelp =
         navActiveView === 'STUDIO'
@@ -1046,7 +1077,7 @@ function AppContent() {
             : navActiveView === 'SETTINGS'
               ? simplifiedSettings
                   ? { onHelp: null, helpLabel: 'Help' }
-                  : { onHelp: startModelsGuide, helpLabel: 'Models guide' }
+                  : { onHelp: startModelsGuide, helpLabel: 'Settings guide' }
               : navActiveView === 'HOME'
                 ? { onHelp: startProductTour, helpLabel: 'Getting started' }
                 : navActiveView === 'CHAT'
@@ -1340,6 +1371,7 @@ function AppContent() {
                             worldConfig={worldConfig}
                 characters={characters}
                 scene={scene}
+                sceneDisplay={sceneDisplay}
                             userChar={userChar}
                             userCharLabel={userCharLabel}
                             personaId={personaId}
@@ -1378,6 +1410,7 @@ function AppContent() {
                             chronoState={chronoState}
                             sessionPrefs={sessionPrefs}
                             onSceneChange={setScene}
+                            onSceneDisplayChange={setSceneDisplay}
                             onChronoChange={setChronoState}
                             onSessionPrefsChange={setSessionPrefs}
                             playMode={playMode}
@@ -1410,7 +1443,7 @@ function AppContent() {
                             setPlayBackgroundDataUrl={setPlayBackgroundDataUrl}
                             narrative={
                                 <div className="play-main-column">
-                                    <div ref={scrollRef} className="scroll-host">
+                                    <div ref={setScrollHostRef} className="scroll-host">
                                         {turns.length === 0 && !loading && (
                                             <div className="play-empty-wrap">
                                                 <p className="empty empty--play">Say something whenever you are ready.</p>

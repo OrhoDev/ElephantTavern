@@ -10,14 +10,14 @@ import {
     Wrench,
 } from '@phosphor-icons/react';
 import { useSpring, animated } from '@react-spring/web';
-import { useCallback, useEffect, useMemo, useRef, useState, memo } from 'react';
+import { useCallback, useEffect, useMemo, useState, memo } from 'react';
 import CharacterCard from '../hud/CharacterCard';
 import TurnTracker from '../hud/TurnTracker';
 import HistoryPanel from '../hud/HistoryPanel';
 import AnalystLogs from './AnalystLogs';
 import PlaySessionRulesScroll from './PlaySessionRulesScroll';
 import SessionCustomization from './SessionCustomization';
-import WingSection from './WingSection';
+import WingSection, { WingAccordion } from './WingSection';
 import CharacterDetailPanel from './CharacterDetailPanel';
 import CharacterDetailModal from './CharacterDetailModal';
 import GhostButton from '../ui/GhostButton';
@@ -74,7 +74,6 @@ function RailIcon({ label, shortLabel, active, highlight = false, onClick, child
             type="button"
             className={`play-rail-icon${active ? ' active' : ''}${highlight ? ' is-highlighted' : ''}`}
             onClick={onClick}
-            title={label}
             aria-label={label}
             aria-pressed={active}
         >
@@ -117,6 +116,7 @@ const CHRONO_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 function ChronoLiveBlock({
     chronoState,
     scene,
+    sceneDisplay = '',
     sessionPrefs,
     placement = 'top',
     clockFormat = '12',
@@ -207,7 +207,9 @@ function ChronoLiveBlock({
             <div className="wing-chrono-facts">
                 <div className="wing-chrono-cell">
                     <span className="wing-chrono-lbl">Location</span>
-                    <span className="wing-chrono-val">{scene?.trim() ? scene : '—'}</span>
+                    <span className="wing-chrono-val">
+                        {(sceneDisplay || scene)?.trim() ? (sceneDisplay || scene) : '—'}
+                    </span>
                 </div>
                 <div className="wing-chrono-cell">
                     <span className="wing-chrono-lbl">Weather</span>
@@ -238,6 +240,7 @@ function PlayChatChrome({
     worldConfig,
     characters,
     scene,
+    sceneDisplay = '',
     userChar,
     userCharLabel: _userCharLabel = '',
     personaId = '',
@@ -276,6 +279,7 @@ function PlayChatChrome({
     chronoState,
     sessionPrefs,
     onSceneChange,
+    onSceneDisplayChange,
     onChronoChange,
     onSessionPrefsChange,
     playMode: _playMode,
@@ -297,7 +301,6 @@ function PlayChatChrome({
     playBackgroundDataUrl = '',
     setPlayBackgroundDataUrl,
 }) {
-    const bgFileRef = useRef(null);
     const trackSelectOptions = useMemo(() => playTrackSelectOptions(tracks), [tracks]);
     const [chronoClockFormat, setChronoClockFormat] = useState(() => loadChronoClockFormat());
     const narrowPlay = useNarrowLayout();
@@ -553,6 +556,30 @@ function PlayChatChrome({
     const [charDetailHost, setCharDetailHost] = useState(null);
     const [charModalOpen, setCharModalOpen] = useState(false);
 
+    const samplingHonestyNote = useMemo(() => {
+        const src = routingSummary?.live && typeof routingSummary.live === 'object'
+            ? routingSummary.live
+            : routingSummary;
+        const primary = src?.narrator?.assignments?.[0];
+        const provider = String(primary?.provider || '').toLowerCase();
+        const model = String(primary?.model || '').toLowerCase();
+        if (provider === 'anthropic') {
+            return 'Anthropic does not send Top-P. Temperature still applies.';
+        }
+        if (
+            provider === 'gemini'
+            && (
+                model.includes('gemini-3.6')
+                || model.includes('gemini-3-6')
+                || model.includes('gemini-3.5-flash-lite')
+                || model.includes('gemini-3-5-flash-lite')
+            )
+        ) {
+            return 'This Gemini model ignores temperature and Top-P.';
+        }
+        return '';
+    }, [routingSummary]);
+
     const sceneRoster = useMemo(() => rosterWithoutPlayer || [], [rosterWithoutPlayer]);
 
     const charDetail = useMemo(() => {
@@ -739,7 +766,7 @@ function PlayChatChrome({
                 <RailIcon label="Character, time & inventory" shortLabel="You" active={rightWingOpen && rightWingTab === 'vitals'} onClick={() => selectRight('vitals')}>
                     <Info size={RAIL_ICON} aria-hidden />
                 </RailIcon>
-                <RailIcon label="History" shortLabel="History" active={rightWingOpen && rightWingTab === 'history'} onClick={() => selectRight('history')}>
+                <RailIcon label="History" shortLabel="Past" active={rightWingOpen && rightWingTab === 'history'} onClick={() => selectRight('history')}>
                     <ClockClockwise size={RAIL_ICON} aria-hidden />
                 </RailIcon>
                 <RailIcon label="Sampling" shortLabel="Sample" active={rightWingOpen && rightWingTab === 'settings'} onClick={() => selectRight('settings')}>
@@ -788,7 +815,7 @@ function PlayChatChrome({
                                     <CharacterDetailPanel
                                         {...charDetailProps}
                                         onBack={closeCharacterDetail}
-                                        backLabel="← Cast"
+                                        backLabel="Cast"
                                     />
                                 ) : (
                                 <>
@@ -919,8 +946,8 @@ function PlayChatChrome({
                                 </div>
                             )}
                             {leftWingTab === 'ambiance' && (
-                                <>
-                                    <WingSection title="Layout & look" defaultOpen>
+                                <WingAccordion defaultOpenId="layout">
+                                    <WingSection id="layout" title="Layout & look" defaultOpen>
                                     <div className="hud-look">
                                         <div className="hud-look-row">
                                             <GhostButton type="button" className="hud-look-btn et-btn--sm" onClick={toggleView} title="Layout">
@@ -981,7 +1008,7 @@ function PlayChatChrome({
                                         </div>
                                     </div>
                                     </WingSection>
-                                    <WingSection title="Sound & music" defaultOpen>
+                                    <WingSection id="sound" title="Sound & music">
                                     <div className="hud-audio">
                                         <div className="hud-audio-row">
                                             <GhostButton
@@ -1020,53 +1047,13 @@ function PlayChatChrome({
                                         sessionPrefs={sessionPrefs}
                                         turnCount={turnCount}
                                         onSceneChange={onSceneChange}
+                                        onSceneDisplayChange={onSceneDisplayChange}
                                         onChronoChange={onChronoChange}
                                         onSessionPrefsChange={onSessionPrefsChange}
+                                        playBackgroundDataUrl={playBackgroundDataUrl}
+                                        setPlayBackgroundDataUrl={setPlayBackgroundDataUrl}
                                     />
-                                    {setPlayBackgroundDataUrl && (
-                                        <WingSection title="Stage background">
-                                        <div className="wing-bg-panel">
-                                            <input
-                                                ref={bgFileRef}
-                                                type="file"
-                                                accept="image/*"
-                                                className="wing-bg-file-input"
-                                                style={{ display: 'none' }}
-                                                aria-label="Choose background image"
-                                                onChange={(e) => {
-                                                    const f = e.target.files?.[0];
-                                                    if (!f) return;
-                                                    const reader = new FileReader();
-                                                    reader.onload = () => {
-                                                        const r = reader.result;
-                                                        setPlayBackgroundDataUrl(typeof r === 'string' ? r : '');
-                                                    };
-                                                    reader.readAsDataURL(f);
-                                                    e.target.value = '';
-                                                }}
-                                            />
-                                            <div className="wing-bg-actions">
-                                                <GhostButton
-                                                    type="button"
-                                                    className="hud-look-btn et-btn--sm"
-                                                    onClick={() => bgFileRef.current?.click()}
-                                                >
-                                                    Choose image…
-                                                </GhostButton>
-                                                {playBackgroundDataUrl ? (
-                                                    <GhostButton
-                                                        type="button"
-                                                        className="hud-look-btn et-btn--sm"
-                                                        onClick={() => setPlayBackgroundDataUrl('')}
-                                                    >
-                                                        Remove
-                                                    </GhostButton>
-                                                ) : null}
-                                            </div>
-                                        </div>
-                                        </WingSection>
-                                    )}
-                                </>
+                                </WingAccordion>
                             )}
                             {leftWingTab === 'hard-rules' && (
                                 <PlaySessionRulesScroll apiBase={API_BASE} worldName={worldName} characters={characters} />
@@ -1256,7 +1243,7 @@ function PlayChatChrome({
                                     <CharacterDetailPanel
                                         {...charDetailProps}
                                         onBack={closeCharacterDetail}
-                                        backLabel="← Character"
+                                        backLabel="Character"
                                     />
                                 ) : (
                                 <>
@@ -1293,6 +1280,7 @@ function PlayChatChrome({
                                     <ChronoLiveBlock
                                         chronoState={chronoState}
                                         scene={scene}
+                                        sceneDisplay={sceneDisplay}
                                         sessionPrefs={sessionPrefs}
                                         placement="top"
                                         clockFormat={chronoClockFormat}
@@ -1363,12 +1351,9 @@ function PlayChatChrome({
                                         <p className="wing-muted">Loading routes…</p>
                                     )}
 
-                                    <WingSection title="Narration delivery" defaultOpen>
+                                    <>
                                     <section className="wing-custom-section">
-                                    <label
-                                        className="wing-set-toggle"
-                                        title="On by default. Streams narrator text as it generates."
-                                    >
+                                    <label className="wing-set-toggle">
                                         <input
                                             type="checkbox"
                                             checked={streamNarration}
@@ -1377,9 +1362,6 @@ function PlayChatChrome({
                                         <span>Stream narration as it generates</span>
                                     </label>
                                     </section>
-                                    </WingSection>
-
-                                    <WingSection title="Sampling" defaultOpen>
                                     <section className="wing-custom-section wing-sampling-sliders">
 
                                     <label className="wing-set-label">
@@ -1435,6 +1417,9 @@ function PlayChatChrome({
                                         value={prefsDraft.top_p ?? 0.95}
                                         onChange={(e) => patchPrefsDraft({ top_p: parseFloat(e.target.value) })}
                                     />
+                                    {samplingHonestyNote ? (
+                                        <p className="wing-muted wing-sampling-honesty">{samplingHonestyNote}</p>
+                                    ) : null}
                                     <div className="wing-custom-row">
                                         <GhostButton
                                             type="button"
@@ -1446,7 +1431,7 @@ function PlayChatChrome({
                                         </GhostButton>
                                     </div>
                                     </section>
-                                    </WingSection>
+                                    </>
 
                                 </>
                             )}

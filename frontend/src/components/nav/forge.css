@@ -340,7 +340,7 @@
       border-bottom: none;
   }
 
-  /* Phone settings: device-local prefs only (see views/NavViews.jsx). */
+  /* Phone settings: device-local reading/audio plus app-wide writing markers. */
   .et-mobile-settings {
       display: flex;
       flex-direction: column;

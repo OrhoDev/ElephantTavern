@@ -94,6 +94,12 @@
   --play-accent: var(--accent);
   --play-accent-dim: var(--accent);
   --play-accent-soft: hsla(var(--hue-accent), var(--sat-accent), var(--lit-accent), 0.1);
+
+  /* Styled RP prose (overridable from Settings → Writing style) */
+  --prose-dialogue: #ebe8e2;
+  --prose-thought: #8b8b96;
+  --prose-action: #a9a69c;
+  --prose-emphasis: #f4f4f5;
   --play-fg: var(--text);
   --play-fg-dim: var(--text-secondary);
   --play-chat-max: min(calc(100vw - 140px), max(22rem, calc(100vw - 740px)));
@@ -675,8 +681,10 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
 }
 
 .et-select-arrow {
-  font-size: 0.6rem;
-  opacity: 0.5;
+  width: 0.85rem;
+  height: 0.85rem;
+  flex-shrink: 0;
+  opacity: 0.55;
   transition: transform 0.2s;
   margin-left: 0.5rem;
 }

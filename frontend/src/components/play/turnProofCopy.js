@@ -5,6 +5,10 @@ const STRIP_TYPES = new Set([
     'relation',
     'milestone',
     'attribute',
+    'time_skip',
+    'combat_state',
+    'spawn_entity',
+    'despawn_entity',
 ]);
 
 function displayName(value, fallback = 'Someone') {
@@ -27,11 +31,51 @@ function isFalsyFlag(value) {
     return value === false || value === 0 || value === 'false' || value === 'none' || value === '';
 }
 
+function isQueuedStub(pipeline) {
+    if (!pipeline || typeof pipeline !== 'object') return false;
+    const reason = String(pipeline.reason || '');
+    const status = String(pipeline.status || '');
+    return Boolean(pipeline.deferred && (reason === 'queued_background' || status === 'pending' || !status));
+}
+
+function extractionIsCommitted(ext) {
+    if (!ext || typeof ext !== 'object') return false;
+    if (ext.committed === false) return false;
+    if (ext.committed === true) return true;
+    // Legacy rows without a committed flag still count if they have a type.
+    return Boolean(ext.type);
+}
+
+export function formatTimeSkipLine(payload) {
+    if (!payload || typeof payload !== 'object') return '';
+    const label = String(payload.label || '').trim();
+    const weekday = String(payload.weekday || '').trim();
+    if (label && (weekday || label.includes(','))) {
+        return `Time skipped to ${label}.`;
+    }
+    if (label) return `Time skip: ${label}`;
+    const mins = Number(payload.minutes_passed);
+    if (!Number.isFinite(mins) || mins <= 0) return '';
+    const dayMins = 24 * 60;
+    if (mins >= dayMins && mins % dayMins === 0) {
+        const days = mins / dayMins;
+        return `Time skip: ${days} day${days === 1 ? '' : 's'}.`;
+    }
+    if (mins >= 60 && mins % 60 === 0) {
+        const hours = mins / 60;
+        return `Time skip: ${hours} hour${hours === 1 ? '' : 's'}.`;
+    }
+    return `Time skip: ${mins} min.`;
+}
+
 /**
  * One consumer-facing sentence for a committed extraction, or empty if it should stay hidden.
  */
 export function formatProofExtraction(ext) {
     const t = ext?.type;
+    if (t === 'time_skip') {
+        return formatTimeSkipLine(ext);
+    }
     if (t === 'vitals_delta') {
         const who = displayName(ext.entity);
         const sev = String(ext.impact_severity || 'hit').replace(/_/g, ' ');
@@ -81,8 +125,9 @@ export function formatProofExtraction(ext) {
 
 export function stripWorthyExtractions(diagnostics) {
     const pipeline = diagnostics?.analyst_pipeline || {};
+    if (isQueuedStub(pipeline)) return [];
     const rows = Array.isArray(pipeline.extractions) ? pipeline.extractions : [];
-    return rows.filter((ext) => STRIP_TYPES.has(ext?.type));
+    return rows.filter((ext) => STRIP_TYPES.has(ext?.type) && extractionIsCommitted(ext));
 }
 
 function clipSnippet(text, max = 88) {
@@ -92,51 +137,74 @@ function clipSnippet(text, max = 88) {
     return `${t.slice(0, Math.max(1, max - 1))}…`;
 }
 
-export function rememberedLines(diagnostics, { max = 2 } = {}) {
+function normalizeRecallText(text) {
+    return String(text || '')
+        .replace(/\[([^\]]+)\]/g, '$1')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+}
+
+function snippetIsCurrentInput(snippet, userInput) {
+    const needle = normalizeRecallText(userInput);
+    const hay = normalizeRecallText(snippet);
+    if (!needle || !hay) return false;
+    if (hay === needle) return true;
+    if (needle.length >= 12 && hay.includes(needle.slice(0, 80))) return true;
+    if (hay.length >= 12 && needle.includes(hay.slice(0, 80))) return true;
+    return false;
+}
+
+export function rememberedLines(diagnostics, { max = 2, userInput = '' } = {}) {
     const mem = diagnostics?.memory_retrieval || {};
     const hits = Array.isArray(mem.hits) ? mem.hits : [];
     const recallHits = Array.isArray(diagnostics?.recall?.selected) ? diagnostics.recall.selected : [];
+    const hitCount = Number(mem.hit_count ?? 0);
+    if (!(hitCount > 0) && hits.length === 0 && recallHits.length === 0) {
+        return [];
+    }
     const lines = [];
     for (const hit of [...hits, ...recallHits]) {
-        const snippet = clipSnippet(hit?.snippet);
+        const raw = String(hit?.snippet || '').trim();
+        if (!raw) continue;
+        if (snippetIsCurrentInput(raw, userInput)) continue;
+        const snippet = clipSnippet(raw);
         if (!snippet) continue;
         const turn = hit.turn_number != null ? `From earlier (turn ${hit.turn_number}): ` : '';
         lines.push(`${turn}${snippet}`);
         if (lines.length >= max) break;
-    }
-    if (!lines.length) {
-        const n = Number(mem.hit_count ?? mem.bm25_hits ?? 0);
-        if (Number.isFinite(n) && n > 0) {
-            lines.push(
-                n === 1
-                    ? 'Brought back one earlier moment from this chat.'
-                    : `Brought back ${n} earlier moments from this chat.`,
-            );
-        }
     }
     return lines.slice(0, max);
 }
 
 export function changedLines(diagnostics, { max = 2 } = {}) {
     const lines = [];
+    const skipLine = formatTimeSkipLine(diagnostics?.explicit_time_skip);
+    if (skipLine) lines.push(skipLine);
+    const loc = diagnostics?.explicit_location_move;
+    if (loc && typeof loc === 'object') {
+        const label = String(loc.label || '').trim();
+        if (label) lines.push(`Now at ${label}.`);
+    }
     for (const ext of stripWorthyExtractions(diagnostics)) {
         const line = formatProofExtraction(ext);
         if (!line) continue;
+        if (lines.includes(line)) continue;
         lines.push(line);
         if (lines.length >= max) break;
     }
-    return lines;
+    return lines.slice(0, max);
 }
 
 export function emptyTurnProof() {
     return { changed: [], remembered: [] };
 }
 
-export function buildPlayTurnProof(diagnostics) {
+export function buildPlayTurnProof(diagnostics, opts = {}) {
     if (!diagnostics || typeof diagnostics !== 'object') return emptyTurnProof();
     return {
         changed: changedLines(diagnostics, { max: 2 }),
-        remembered: rememberedLines(diagnostics, { max: 2 }),
+        remembered: rememberedLines(diagnostics, { max: 2, userInput: opts.userInput || '' }),
     };
 }
 

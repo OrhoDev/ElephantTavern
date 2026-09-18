@@ -192,8 +192,11 @@
 
   .et-guided__back {
       margin-top: 1.25rem;
-      font-size: 0.85rem;
-      color: var(--muted);
+  }
+
+  .et-guided__back.et-back-link,
+  .et-guided__back .et-back-link {
+      font-size: 0.95rem;
   }
 
   .et-guided__error {

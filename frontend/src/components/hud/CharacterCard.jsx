@@ -1,5 +1,6 @@
 import { useRef, useEffect, useState, useMemo } from 'react';
 import GhostButton from '../ui/GhostButton';
+import TruncText from '../ui/TruncText';
 import { normalizeInventoryList } from './inventoryUi';
 import { normalizeStatusEffects } from '../../utils/statusUi';
 import { resolvePortraitUrl } from '../../utils/portraitUrl';
@@ -94,6 +95,9 @@ export default function CharacterCard({
     const previewLine = useMemo(() => compactPreviewLine(character), [character]);
     const invList = useMemo(() => normalizeInventoryList(character), [character]);
     const currentLocation = String(character?.current_location || '').trim();
+    const currentLocationDisplay = String(
+        character?.current_location_display || character?.current_location || '',
+    ).trim();
     const sceneLoc = String(sceneLocation || '').trim();
     const showLocationLine = Boolean(
         showLocation
@@ -195,14 +199,18 @@ export default function CharacterCard({
                 <div className="cc-name-wrap">
                     <div className={`cc-name ${isCompact ? 'cc-name--compact' : ''}`}>{character.name}</div>
                     {showLocationLine ? (
-                        <div className="cc-location" title={currentLocation}>
-                            {currentLocation}
-                        </div>
+                        <TruncText
+                            as="div"
+                            className="cc-location"
+                            titleText={currentLocationDisplay || currentLocation}
+                        >
+                            {currentLocationDisplay || currentLocation}
+                        </TruncText>
                     ) : null}
                     {showPreview && previewLine ? (
-                        <div className="cc-preview" title={previewLine}>
+                        <TruncText as="div" className="cc-preview" titleText={previewLine}>
                             {previewLine}
-                        </div>
+                        </TruncText>
                     ) : null}
                 </div>
             </div>

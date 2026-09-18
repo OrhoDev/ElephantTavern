@@ -71,22 +71,24 @@ export default function HistoryPanel({
 
     const dialogueResults = useMemo(() => {
         if (!turnLog?.length) return [];
-        if (!query.trim()) return turnLog;
-
-        const lower = query.toLowerCase();
-        return turnLog.filter((entry) => {
-            if (entry.user_input?.toLowerCase().includes(lower)) return true;
-            if (entry.scene?.toLowerCase().includes(lower)) return true;
-            if (
-                entry.panels?.some((p) => {
-                    if (p.text?.toLowerCase().includes(lower)) return true;
-                    if (p.speaker?.toLowerCase().includes(lower)) return true;
-                    return false;
-                })
-            )
-                return true;
-            return false;
-        });
+        const source = !query.trim()
+            ? turnLog
+            : turnLog.filter((entry) => {
+                const lower = query.toLowerCase();
+                if (entry.user_input?.toLowerCase().includes(lower)) return true;
+                if (entry.scene?.toLowerCase().includes(lower)) return true;
+                if (
+                    entry.panels?.some((p) => {
+                        if (p.text?.toLowerCase().includes(lower)) return true;
+                        if (p.speaker?.toLowerCase().includes(lower)) return true;
+                        return false;
+                    })
+                )
+                    return true;
+                return false;
+            });
+        // Latest turn first in the History drawer.
+        return [...source].reverse();
     }, [query, turnLog]);
 
     const highlightMatch = (text, q) => {

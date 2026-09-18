@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
     annotateDialogueHeaders,
     expandMixedNarrationBlocks,
+    isEchoedPlayerDialogue,
     resolveSpeakerKey,
     stripLeadingSpeakerPrefix,
+    stripOuterDialogueQuotes,
+    stripTrailingEchoedUserQuote,
 } from './dialogueDisplay';
 
 const roster = [
@@ -75,5 +78,40 @@ describe('stripLeadingSpeakerPrefix', () => {
         const roster = [{ name: 'Kim Pine' }];
         expect(stripLeadingSpeakerPrefix('Kim: "Hello."', 'Kim Pine', roster)).toBe('"Hello."');
         expect(stripLeadingSpeakerPrefix('Kim Pine: Hello.', 'Kim Pine', roster)).toBe('Hello.');
+    });
+});
+
+describe('stripOuterDialogueQuotes', () => {
+    it('removes one outer quote layer so framing does not stack', () => {
+        expect(stripOuterDialogueQuotes('"Fair enough, man."')).toBe('Fair enough, man.');
+        expect(stripOuterDialogueQuotes('“Fair enough, man.”')).toBe('Fair enough, man.');
+        expect(stripOuterDialogueQuotes('Fair enough, man.')).toBe('Fair enough, man.');
+    });
+});
+
+describe('player dialogue echo filters', () => {
+    it('detects player-attributed dialogue panels', () => {
+        expect(
+            isEchoedPlayerDialogue('Kim?', '"Kim?"', {
+                speaker: 'Scott Pilgrim',
+                userCharacterName: 'Scott Pilgrim',
+                characters: [{ name: 'Scott Pilgrim' }, { name: 'Kim Pine' }],
+            }),
+        ).toBe(true);
+    });
+
+    it('detects anonymous panels that match the user line', () => {
+        expect(isEchoedPlayerDialogue('Kim?', '"Kim?"', {})).toBe(true);
+        expect(isEchoedPlayerDialogue('Kim?', 'Kim?', {})).toBe(true);
+        expect(isEchoedPlayerDialogue('Not that', '"Kim?"', {})).toBe(false);
+    });
+
+    it('strips a trailing echoed quote from narration prose', () => {
+        const prose =
+            'She keeps her gaze on the floorboards.\n"Kim?"';
+        expect(stripTrailingEchoedUserQuote(prose, '"Kim?"')).toBe(
+            'She keeps her gaze on the floorboards.',
+        );
+        expect(stripTrailingEchoedUserQuote(prose, '"Hello?"')).toBe(prose);
     });
 });

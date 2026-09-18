@@ -75,20 +75,7 @@ export default function RelationshipList({
                 <EtRowList>
                     {triples.map((row, i) => (
                         <EtRowItem key={i}>
-                            <EtRow
-                                className="et-row--relationship et-row--flush"
-                                actions={(
-                                    <GhostButton
-                                        type="button"
-                                        className="et-icon-action et-icon-action--remove"
-                                        onClick={() => remove(i)}
-                                        title="Remove relationship"
-                                        aria-label="Remove relationship"
-                                    >
-                                        <Icons.Trash aria-hidden />
-                                    </GhostButton>
-                                )}
-                            >
+                            <EtRow className="et-row--relationship et-row--flush">
                                 <div className="et-rel-row">
                                     <div className="et-rel-row__main">
                                         <span className="et-row__subject-label">{subjectName || '…'}</span>
@@ -116,6 +103,15 @@ export default function RelationshipList({
                                                     placeholder="friend"
                                                 />
                                             </label>
+                                            <GhostButton
+                                                type="button"
+                                                className="et-icon-action et-icon-action--remove et-rel-remove"
+                                                onClick={() => remove(i)}
+                                                title="Remove relationship"
+                                                aria-label="Remove relationship"
+                                            >
+                                                <Icons.Trash aria-hidden />
+                                            </GhostButton>
                                         </div>
                                     </div>
                                     <label className="et-rel-backstory">

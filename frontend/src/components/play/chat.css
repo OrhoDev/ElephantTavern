@@ -727,9 +727,9 @@
 
   .cc-section-label {
       font-family: var(--font-heading-manga);
-      font-size: .52rem;
+      font-size: 0.72rem;
       color: #888;
-      letter-spacing: .25em;
+      letter-spacing: 0.12em;
       text-transform: none;
       display: block;
       margin-bottom: .35rem;
@@ -737,9 +737,9 @@
 
   .cc-none {
       font-family: var(--font-caption-manga);
-      font-size: .52rem;
+      font-size: 0.72rem;
       color: #444;
-      letter-spacing: .18em;
+      letter-spacing: 0.08em;
       text-transform: none;
   }
 
@@ -2907,7 +2907,7 @@
   }
 
   .wing-char-detail__back {
-      font-size: 0.72rem;
+      margin: 0;
   }
 
   .wing-char-detail__expand {
@@ -2918,6 +2918,29 @@
       display: flex;
       flex-direction: column;
       gap: 0;
+  }
+
+  .wing-char-detail__content--modal .wing-char-detail__name {
+      font-size: 1.2rem;
+  }
+
+  .wing-char-detail__content--modal .wing-char-detail__body {
+      font-size: 0.98rem;
+      line-height: 1.55;
+  }
+
+  .wing-char-detail__content--modal .wing-char-detail__title {
+      font-size: 0.82rem;
+      margin-bottom: 0.45rem;
+  }
+
+  .wing-char-detail__content--modal .wing-char-detail__section {
+      padding: 0.95rem 0;
+  }
+
+  .wing-char-detail__content--modal .wing-char-detail__identity {
+      padding-bottom: 1rem;
+      gap: 0.85rem;
   }
 
   .wing-char-detail__identity {
@@ -2939,8 +2962,8 @@
   .wing-char-detail__name {
       font-family: var(--font-ui);
       font-size: 1rem;
-      font-weight: 600;
-      color: var(--text-primary);
+      font-weight: 550;
+      color: var(--text-secondary);
       line-height: 1.2;
   }
 
@@ -3038,7 +3061,8 @@
   }
 
   .wing-char-modal {
-      max-width: 560px;
+      max-width: min(720px, calc(100vw - 2rem));
+      width: 100%;
   }
 
   .wing-char-modal__header {
@@ -3046,12 +3070,17 @@
       align-items: center;
       justify-content: space-between;
       gap: 0.75rem;
-      padding-bottom: 0.75rem;
+      padding-bottom: 0.85rem;
+  }
+
+  .wing-char-modal__header .et-modal__title {
+      font-size: 1.15rem;
+      font-weight: 650;
   }
 
   .wing-char-modal__body {
       overflow: auto;
-      max-height: min(72vh, 640px);
+      max-height: min(80vh, 760px);
       padding-top: 0;
   }
 
@@ -3059,15 +3088,10 @@
       flex-shrink: 0;
   }
 
-  .wing-char-detail__badge {
-      font-size: 0.62rem;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
+  .wing-char-detail__you {
+      font-size: 0.78rem;
+      font-weight: 500;
       color: var(--text-muted);
-      padding: 0.12rem 0.4rem;
-      border: 1px solid var(--border);
-      border-radius: 3px;
   }
 
   .wing-char-detail__section {
@@ -3082,33 +3106,37 @@
   }
 
   .wing-char-detail__title {
-      margin: 0 0 0.35rem;
+      margin: 0 0 0.4rem;
       font-family: var(--font-ui);
-      font-size: 0.68rem;
+      font-size: 0.78rem;
       font-weight: 600;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.06em;
       text-transform: uppercase;
       color: var(--text-muted);
   }
 
   .wing-char-detail__body {
       margin: 0;
-      font-size: 0.78rem;
-      line-height: 1.45;
+      font-size: 0.88rem;
+      line-height: 1.5;
       color: var(--text-primary);
       white-space: pre-wrap;
   }
 
   .wing-char-detail .wing-rel-edge__main {
-      font-size: 0.66rem;
+      font-size: 0.84rem;
+  }
+
+  .wing-char-detail__content--modal .wing-rel-edge__main {
+      font-size: 0.9rem;
   }
 
   .wing-char-detail .wing-rel-role {
-      max-width: 4.75rem;
+      max-width: 7.5rem;
   }
 
   .wing-char-detail .wing-rel-target {
-      max-width: 38%;
+      max-width: 42%;
   }
 
   .app-shell--play .char-card.char-card--compact .cc-name {
@@ -3236,6 +3264,25 @@
       grid-template-columns: repeat(auto-fill, minmax(2.1rem, 1fr));
       gap: 0.28rem;
       overflow: visible;
+  }
+
+  .app-shell--play .cc-tag-line {
+      margin: 0;
+      padding: 0;
+      font-family: var(--font-body);
+      font-size: 0.72rem;
+      line-height: 1.35;
+      color: var(--text-muted, rgba(255, 255, 255, 0.72));
+      word-break: break-word;
+      overflow-wrap: anywhere;
+  }
+
+  .app-shell--play .cc-tag-line--status {
+      color: var(--text-secondary, rgba(255, 200, 180, 0.85));
+  }
+
+  .app-shell--play .cc-inv-block .cc-tag-line {
+      margin-top: 0.15rem;
   }
 
   .app-shell--play .cc-inv-slot {
