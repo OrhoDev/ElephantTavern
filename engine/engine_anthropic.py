@@ -77,7 +77,7 @@ def ask(
     else:
         system_payload = system or ""
 
-    from engine.structured_output import extract_anthropic_tool_json, pop_json_schema_kwargs
+    from engine.provider_json_schema import extract_anthropic_tool_json, pop_json_schema_kwargs
 
     schema, schema_name, _strict = pop_json_schema_kwargs(kwargs)
     create_kw: dict = {
@@ -158,7 +158,7 @@ async def ask_stream(
     else:
         system_payload = system or ""
 
-    from engine.structured_output import extract_anthropic_tool_json, pop_json_schema_kwargs
+    from engine.provider_json_schema import extract_anthropic_tool_json, pop_json_schema_kwargs
 
     schema, schema_name, _strict = pop_json_schema_kwargs(kwargs)
     stream_kw: dict = {

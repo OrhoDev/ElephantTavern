@@ -238,7 +238,7 @@ def ask(
         except (TypeError, ValueError):
             pass
 
-    from engine.structured_output import apply_groq_schema, groq_json_schema_retry_payload, pop_json_schema_kwargs
+    from engine.provider_json_schema import apply_groq_schema, groq_json_schema_retry_payload, pop_json_schema_kwargs
 
     schema, schema_name, strict = pop_json_schema_kwargs(kwargs)
     if schema:
@@ -343,7 +343,7 @@ async def ask_stream(
         try: payload["presence_penalty"] = float(presence_penalty)
         except (TypeError, ValueError): pass
 
-    from engine.structured_output import apply_groq_schema, pop_json_schema_kwargs
+    from engine.provider_json_schema import apply_groq_schema, pop_json_schema_kwargs
 
     sync_kwargs = dict(kwargs)
     schema, schema_name, strict = pop_json_schema_kwargs(kwargs)
@@ -383,7 +383,7 @@ async def ask_stream(
             return
 
         if response.status_code == 400 and schema:
-            from engine.structured_output import groq_json_schema_retry_payload
+            from engine.provider_json_schema import groq_json_schema_retry_payload
 
             try:
                 err_json = response.json()

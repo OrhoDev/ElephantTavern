@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from engine.structured_output import (
+from engine.provider_json_schema import (
     apply_groq_schema,
     groq_supports_json_schema,
     openai_compatible_response_format,

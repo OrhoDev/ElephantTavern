@@ -547,18 +547,49 @@ async def ask_stream(
 # --- Analyst / classifier ask wrappers (formerly analyst_routing) ---
 
 
-def make_analyst_ask_fns(routing_cfg: Any) -> Callable:
+def _accumulate_usage(sink: Optional[dict], task: str, p_tok: Any, c_tok: Any) -> None:
+    if sink is None:
+        return
+    try:
+        p_i, c_i = int(p_tok or 0), int(c_tok or 0)
+    except (TypeError, ValueError):
+        return
+    sink["prompt_tokens"] = int(sink.get("prompt_tokens") or 0) + p_i
+    sink["completion_tokens"] = int(sink.get("completion_tokens") or 0) + c_i
+    sink["calls"] = int(sink.get("calls") or 0) + 1
+    by_task = sink.setdefault("by_task", {})
+    row = by_task.setdefault(task, {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0})
+    row["prompt_tokens"] += p_i
+    row["completion_tokens"] += c_i
+    row["calls"] += 1
+
+
+def make_analyst_ask_fns(routing_cfg: Any, usage: Optional[dict] = None) -> Callable:
+    """Analyst ask fn that reports real usage.
+
+    These wrappers used to discard the provider's token counts, so every analyst and
+    validator call was billed to the user but shown as zero in turn diagnostics — on a
+    deferred-analyst turn that is a large slice of the actual spend. ``usage`` is an
+    optional dict the caller owns; totals accumulate into it across calls.
+    """
+
     def analyst_fn(prompt, system="", **kw):
-        content, _, _, _ = ask_sync("analyst", prompt, system, routing_config=routing_cfg, **kw)
-        return content, 0, 0, ""
+        content, p_tok, c_tok, status = ask_sync(
+            "analyst", prompt, system, routing_config=routing_cfg, **kw
+        )
+        _accumulate_usage(usage, "analyst", p_tok, c_tok)
+        return content, p_tok, c_tok, status
 
     return analyst_fn
 
 
-def make_classifier_ask_fns(routing_cfg: Any) -> Callable:
+def make_classifier_ask_fns(routing_cfg: Any, usage: Optional[dict] = None) -> Callable:
     def classifier_fn(prompt, system="", **kw):
-        content, _, _, _ = ask_sync("classifier", prompt, system, routing_config=routing_cfg, **kw)
-        return content, 0, 0, ""
+        content, p_tok, c_tok, status = ask_sync(
+            "classifier", prompt, system, routing_config=routing_cfg, **kw
+        )
+        _accumulate_usage(usage, "classifier", p_tok, c_tok)
+        return content, p_tok, c_tok, status
 
     return classifier_fn
 

@@ -91,7 +91,7 @@ def ask(
     if presence_penalty is not None:
         params["presence_penalty"] = float(presence_penalty)
 
-    from engine.structured_output import apply_openai_compatible_schema, pop_json_schema_kwargs
+    from engine.provider_json_schema import apply_openai_compatible_schema, pop_json_schema_kwargs
 
     schema, schema_name, strict = pop_json_schema_kwargs(kwargs)
     if schema:
@@ -153,7 +153,7 @@ async def ask_stream(
 
     # The router picks the incremental JSON path based on this provider's declared
     # structured-output tier, so the schema has to reach the request here too.
-    from engine.structured_output import apply_openai_compatible_schema, pop_json_schema_kwargs
+    from engine.provider_json_schema import apply_openai_compatible_schema, pop_json_schema_kwargs
 
     schema, schema_name, strict = pop_json_schema_kwargs(kwargs)
     if schema:

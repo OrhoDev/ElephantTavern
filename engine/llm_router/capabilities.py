@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Dict, Iterable, Optional
+from typing import Dict, Iterable
 
-from engine.structured_output import groq_supports_json_schema
+from engine.provider_json_schema import groq_supports_json_schema
 
 
 class StructuredOutputTier(str, Enum):
@@ -60,24 +60,3 @@ def weakest_tier(tiers: Iterable[StructuredOutputTier]) -> StructuredOutputTier:
     if not found:
         return StructuredOutputTier.PROMPT_ONLY
     return min(found, key=lambda t: _TIER_STRENGTH.get(t, 0))
-
-
-def response_format_for_tier(
-    tier: StructuredOutputTier,
-    schema: Dict[str, Any],
-    *,
-    schema_name: str = "narration_spliced",
-    strict: bool = True,
-) -> Optional[Dict[str, Any]]:
-    if tier == StructuredOutputTier.JSON_SCHEMA_STRICT:
-        return {
-            "type": "json_schema",
-            "json_schema": {
-                "name": schema_name,
-                "strict": strict,
-                "schema": schema,
-            },
-        }
-    if tier == StructuredOutputTier.JSON_OBJECT:
-        return {"type": "json_object"}
-    return None

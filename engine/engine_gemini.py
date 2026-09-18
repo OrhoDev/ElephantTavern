@@ -114,7 +114,7 @@ def _build_config(
     **kwargs,
 ):
     from google.genai import types
-    from engine.structured_output import pop_json_schema_kwargs, strip_additional_properties
+    from engine.provider_json_schema import pop_json_schema_kwargs, strip_additional_properties
 
     mt = max(int(max_tokens), 256)
     config_kw: dict = {
