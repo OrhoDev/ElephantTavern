@@ -16,7 +16,11 @@ from engine.inventory import (
 
 
 def get_engine(context):
-    """Return the correct (ask, validate) pair based on context mode. Never fails."""
+    """Groq-vs-local ask/validate pair for tests, CLI, and agenda ticks.
+
+    Live narration and analyst LLM calls go through ``engine.llm_router``.
+    Do not add new play-loop stages that bypass the router via this helper.
+    """
     mode = context.get("mode", "api")
     if mode == "api":
         return engine_groq.ask, engine_groq.validate
@@ -972,6 +976,7 @@ def handle_command(cmd_input, context, turn_events=None):
 
 
 def chat(context):
+    """Interactive CLI loop. Not the HTTP play path."""
     while True:
         user_input = input("\nUser: ")
         if user_input.startswith("/exit"): break
@@ -991,6 +996,10 @@ def chat(context):
         print(f"\n[TOKENS]: {result.get('tokens', '')}")
 
 def process_turn(user_input, context, sampling=None):
+    """Synchronous TurnPipeline wrapper for the CLI loop and older tests.
+
+    HTTP play uses ``TurnPipeline`` directly from ``api/routers/play.py``.
+    """
     import asyncio
     from engine.pipeline import TurnPipeline
     pipeline = TurnPipeline(user_input, context, sampling)
