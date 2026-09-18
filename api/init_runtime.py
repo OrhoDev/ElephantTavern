@@ -202,6 +202,18 @@ def sanitize_characters_for_client(
                 loc = location_from_attrs(location_by_eid.get(eid))
                 if loc:
                     row["current_location"] = loc
+                    try:
+                        from engine.location_context import (
+                            format_location_display,
+                            location_index_from_context,
+                        )
+
+                        row["current_location_display"] = format_location_display(
+                            loc,
+                            location_index_from_context(play_context),
+                        )
+                    except Exception:
+                        row["current_location_display"] = loc
         from engine.character_storage import sync_character_relationship_fields
 
         row = sync_character_relationship_fields(row)

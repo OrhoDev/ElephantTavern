@@ -110,6 +110,15 @@ def test_cooldown_blocked_site_is_not_marked_seen():
     assert ctx.get("_encounter_last_location") == last_seen
 
 
+def test_dpr_combat_blocks_occupancy_without_stamping_site():
+    ctx = _context(_dpr_mode="combat")
+    outcome = try_schedule_encounter(ctx)
+    assert outcome["applied"] is False
+    assert outcome["reason"] == "dpr_combat"
+    assert len(ctx["characters"]) == 1
+    assert "_encounter_last_location" not in ctx
+
+
 def test_combat_never_gets_interrupted():
     ctx = _context(combat_active=True)
     outcome = try_schedule_encounter(ctx)
@@ -265,3 +274,37 @@ def test_leaving_the_building_is_a_new_site():
     outcome = try_schedule_encounter(ctx)
     assert outcome["applied"] is True
     assert outcome["names"] == ["Tollkeep Vane"]
+
+
+def test_enter_unauthored_diner_is_not_same_site():
+    from engine.location_context import apply_explicit_location_move
+
+    ctx = _context(scene="Jack and Kim's apartment")
+    try_schedule_encounter(ctx)
+    loc = apply_explicit_location_move(
+        ctx,
+        user_input="*Kim and I enter the burger joint.*",
+        narration="",
+    )
+    assert loc and loc["label"] == "Burger joint"
+    ctx["turn_count"] = 20
+    outcome = try_schedule_encounter(ctx)
+    assert outcome["reason"] != "same_site"
+    assert outcome["reason"] == "no_authored_occupants"
+    assert ctx["scene"] == "Burger joint"
+
+
+def test_bathroom_inside_session_diner_is_same_site():
+    from engine.location_context import apply_explicit_location_move
+
+    ctx = _context(scene="Jack and Kim's apartment")
+    try_schedule_encounter(ctx)
+    apply_explicit_location_move(ctx, user_input="*We enter the burger joint.*", narration="")
+    ctx["turn_count"] = 20
+    try_schedule_encounter(ctx)
+    loc = apply_explicit_location_move(ctx, user_input="*I go to the bathroom.*", narration="")
+    assert loc and loc["label"] == "Bathroom"
+    ctx["turn_count"] = 21
+    outcome = try_schedule_encounter(ctx)
+    assert ctx["scene"] == "Bathroom"
+    assert outcome["reason"] == "same_site"

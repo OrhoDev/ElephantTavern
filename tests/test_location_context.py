@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from engine.location_context import (
+    apply_explicit_location_move,
     belongs_at_site,
     build_location_index,
     build_session_snapshot_text,
     collect_scene_character_locations,
+    commit_scene_move,
+    extract_explicit_location_label,
+    format_location_display,
+    location_index_from_context,
     off_scene_location_clause,
+    register_session_location,
     site_key,
 )
 from engine.memory_store import (
@@ -107,6 +115,17 @@ def test_belongs_at_site_is_containment_not_exact_match():
     assert not belongs_at_site("Ash Flats", "Kitchen", index)
 
 
+def test_format_location_display_joins_parent_and_room():
+    index = build_location_index([
+        {"id": "apartment", "name": "Jack and Kim's Apartment", "parent": ""},
+        {"id": "kitchen", "name": "Kitchen", "parent": "Jack and Kim's Apartment"},
+        {"id": "gate", "name": "Crossing Gate", "parent": ""},
+    ])
+    assert format_location_display("Kitchen", index) == "Jack and Kim's Apartment, Kitchen"
+    assert format_location_display("Crossing Gate", index) == "Crossing Gate"
+    assert format_location_display("Salt Pier", index) == "Salt Pier"
+
+
 def test_get_location_parent_map_from_db(tmp_path, monkeypatch):
     db_path = tmp_path / "loc.db"
     monkeypatch.setattr("engine.memory_store.DB_PATH", db_path)
@@ -167,3 +186,70 @@ def test_lane_r_skips_current_scene_location():
     block, debug = build_referenced_entities_block(context, "Jack and Kim's apartment morning.")
     assert "Jack and Kim's apartment" not in block
     assert "[location]" not in block
+
+
+def test_extract_enter_burger_joint_from_player_action():
+    label = extract_explicit_location_label(
+        "Whatever you say, man. We're close anyways.\n"
+        "*Kim and I enter the burger joint. I know Kim loves burgers.*"
+    )
+    assert label == "Burger joint"
+
+
+def test_apply_explicit_location_move_sets_scene_and_player_current():
+    context = {
+        "scene": "Jack and Kim's apartment",
+        "player_character_id": "jack",
+        "characters": [
+            {
+                "character_id": "jack",
+                "name": "Jack Doyle",
+                "location": {"current": "Jack and Kim's apartment"},
+            }
+        ],
+        "state_manager": SimpleNamespace(locations=[{"name": "Jack and Kim's apartment"}]),
+    }
+    result = apply_explicit_location_move(
+        context,
+        user_input="*Kim and I enter the burger joint.*",
+        narration="",
+    )
+    assert result is not None
+    assert result["label"] == "Burger joint"
+    assert context["scene"] == "Burger joint"
+    assert context["characters"][0]["location"]["current"] == "Burger joint"
+
+
+def test_commit_scene_move_noops_when_already_there():
+    context = {
+        "scene": "Burger joint",
+        "characters": [{"name": "Jack", "location": {"current": "Burger joint"}}],
+    }
+    assert commit_scene_move(context, "Burger joint") is None
+    assert commit_scene_move(context, "Bathroom")["label"] == "Bathroom"
+    assert context["scene"] == "Bathroom"
+    assert context["characters"][0]["location"]["current"] == "Bathroom"
+
+
+def test_bathroom_nests_under_current_scene():
+    context = {"scene": "Burger joint", "session_locations": []}
+    node = register_session_location(context, "bathroom")
+    assert node is not None
+    assert node["name"] == "Bathroom"
+    assert node["parent"] == "Burger joint"
+    assert format_location_display("Bathroom", location_index_from_context(context)) == "Burger joint, Bathroom"
+
+
+def test_diner_is_its_own_site():
+    context = {"scene": "Jack and Kim's apartment", "session_locations": []}
+    node = register_session_location(context, "burger joint")
+    assert node is not None
+    assert node["name"] == "Burger joint"
+    assert not node.get("parent")
+
+
+def test_go_to_bathroom_is_travel_not_invitation():
+    assert extract_explicit_location_label("*I go to the bathroom.*") == "Bathroom"
+    assert extract_explicit_location_label(
+        "Kim, would you like to go to a restaurant next week?"
+    ) is None

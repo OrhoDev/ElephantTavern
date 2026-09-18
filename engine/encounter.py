@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from engine.location_context import (
     belongs_at_site,
-    build_location_index,
+    location_index_from_context,
     loose_location_key as _loose,
     site_key,
 )
@@ -45,8 +45,7 @@ def current_location_label(context: Dict[str, Any]) -> str:
 
 
 def _location_index(context: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
-    sm = context.get("state_manager")
-    return build_location_index(getattr(sm, "locations", None) or [])
+    return location_index_from_context(context)
 
 
 def _authored_whereabouts(record: Dict[str, Any]) -> str:
@@ -163,6 +162,8 @@ def encounter_blocker(context: Dict[str, Any]) -> Optional[str]:
         return "systems_encounters_off"
     if context.get("combat_active"):
         return "combat_active"
+    if str(context.get("_dpr_mode") or "").strip().lower() == "combat":
+        return "dpr_combat"
     label = current_location_label(context)
     if not label:
         return "no_location"
