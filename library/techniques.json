@@ -11,7 +11,11 @@
     ],
     "used_by": [
       "ashfall_crossing"
-    ]
+    ],
+    "mechanics": {
+      "energy_cost": 15,
+      "cooldown": 2
+    }
   },
   "ash-veil": {
     "id": "ash-veil",
@@ -25,7 +29,11 @@
     ],
     "used_by": [
       "ashfall_crossing"
-    ]
+    ],
+    "mechanics": {
+      "energy_cost": 10,
+      "cooldown": 1
+    }
   },
   "rite-of-unbinding": {
     "id": "rite-of-unbinding",
@@ -52,7 +60,11 @@
     ],
     "used_by": [
       "ashfall_crossing"
-    ]
+    ],
+    "mechanics": {
+      "energy_cost": 8,
+      "cooldown": 1
+    }
   },
   "demon-back": {
     "id": "demon-back",
@@ -67,7 +79,7 @@
       "supreme"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "cockroach-dash": {
@@ -83,7 +95,7 @@
       "lethal"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "benda-whiplash": {
@@ -98,7 +110,7 @@
       "lethal"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "zero-point-five-second-rule": {
@@ -114,7 +126,7 @@
       "lethal"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "triceratops-fist": {
@@ -129,7 +141,7 @@
       "signature"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "endorphin-surge": {
@@ -144,7 +156,7 @@
       "neurochemistry"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "mach-punch": {
@@ -160,7 +172,7 @@
       "signature"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "cord-cutting": {
@@ -176,7 +188,7 @@
       "lethal"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "defensive-xiao-lee": {
@@ -192,7 +204,7 @@
       "signature"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "offensive-xiao-lee": {
@@ -207,7 +219,7 @@
       "signature"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "aiki-redirection": {
@@ -223,7 +235,7 @@
       "signature"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "vice-grip-crush": {
@@ -239,7 +251,7 @@
       "signature"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "goudou-titanium-bite": {
@@ -255,7 +267,7 @@
       "lethal"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "dress-human-nunchaku": {
@@ -271,7 +283,7 @@
       "supreme"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "vacuum-palm": {
@@ -286,7 +298,7 @@
       "lethal"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "hitless-blow": {
@@ -302,7 +314,7 @@
       "signature"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "jurassic-apex-ram": {
@@ -318,7 +330,7 @@
       "brawl"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "imaginary-sword-cut": {
@@ -334,7 +346,7 @@
       "neural"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "two-heavens-dual-cleave": {
@@ -349,7 +361,7 @@
       "lethal"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "diamond-grip-crush": {
@@ -365,7 +377,7 @@
       "lethal"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "apnea-rush": {
@@ -381,7 +393,7 @@
       "lethal"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "hidden-implant-blades": {
@@ -397,7 +409,7 @@
       "signature"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "hypnotic-illusion-kata": {
@@ -413,7 +425,7 @@
       "lethal"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "poison-hand-strike": {
@@ -429,7 +441,7 @@
       "lethal"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "environmental-weapon-mastery": {
@@ -445,7 +457,7 @@
       "signature"
     ],
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "bass-solo-assault": {

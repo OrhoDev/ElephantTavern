@@ -67,7 +67,7 @@
     "stackable": true,
     "default_qty": 2,
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "carbonated-coke-and-sugar": {
@@ -85,7 +85,7 @@
     "stackable": true,
     "default_qty": 1,
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "titanium-mouthguard": {
@@ -103,7 +103,7 @@
     "stackable": false,
     "default_qty": 1,
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "hand-rolled-havana-cigar": {
@@ -121,7 +121,7 @@
     "stackable": true,
     "default_qty": 3,
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "kaioh-detox-concoction": {
@@ -139,7 +139,7 @@
     "stackable": false,
     "default_qty": 1,
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "iron-finger-braces": {
@@ -157,7 +157,7 @@
     "stackable": false,
     "default_qty": 1,
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "masterwork-dual-katanas": {
@@ -175,7 +175,7 @@
     "stackable": false,
     "default_qty": 1,
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "micro-titanium-wire-lighter": {
@@ -194,7 +194,7 @@
     "stackable": false,
     "default_qty": 1,
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "flash-powder-capsule": {
@@ -212,7 +212,7 @@
     "stackable": true,
     "default_qty": 2,
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "smoke-grenade-canister": {
@@ -230,7 +230,7 @@
     "stackable": true,
     "default_qty": 1,
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "raw-triceratops-meat": {
@@ -248,7 +248,7 @@
     "stackable": false,
     "default_qty": 1,
     "used_by": [
-      "baki_underground"
+      "bakiworld"
     ]
   },
   "bass-guitar": {
