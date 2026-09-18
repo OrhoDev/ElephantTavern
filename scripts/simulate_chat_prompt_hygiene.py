@@ -26,7 +26,7 @@ HYGIENE_FILES = [
     ROOT / "engine" / "context" / "runtime.py",
     ROOT / "engine" / "analyst.py",
     ROOT / "engine" / "authoring.py",
-    ROOT / "system_prompts.json",
+    ROOT / "engine" / "prompts" / "library.yaml",
 ]
 
 # Scripted Ashfall Crossing chat — mixes social (intent skipped) and combat

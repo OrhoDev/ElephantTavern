@@ -13,7 +13,7 @@ FILES = [
     ROOT / "engine" / "context" / "runtime.py",
     ROOT / "engine" / "analyst.py",
     ROOT / "engine" / "authoring.py",
-    ROOT / "system_prompts.json",
+    ROOT / "engine" / "prompts" / "library.yaml",
 ]
 
 
@@ -107,7 +107,7 @@ for label, combat in (("social", False), ("combat", True)):
         "intent_user": len(intent),
         "narrator_user": len(narrator),
         "analyst_user": len(captured["prompt"]),
-        "decision_system": len((__import__("engine.context.runtime", fromlist=["SYSTEM_PROMPTS"]).SYSTEM_PROMPTS.get("decision") or "")),
+        "decision_system": len((__import__("engine.context.runtime", fromlist=["get_decision_system_prompt"]).get_decision_system_prompt() or "")),
         "narrator_system": len(ctx.get("system") or ""),
         "intent_has_message_format": "message_format" in intent.lower(),
         "intent_has_dialogue_key": '"dialogue":' in intent,
