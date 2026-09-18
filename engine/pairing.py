@@ -17,7 +17,11 @@ from engine.paths import data_root
 
 CLAIM_TTL_SEC = 8 * 60
 _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_CLAIM_FAIL_WINDOW_SEC = 60
+_CLAIM_FAIL_MAX = 8
 _lock = threading.Lock()
+_fail_lock = threading.Lock()
+_fail_buckets: Dict[str, List[float]] = {}
 
 
 def pairing_path() -> Path:
@@ -63,6 +67,46 @@ def _save_unlocked(data: Dict[str, Any]) -> None:
 
 def _mint_code() -> str:
     return "".join(secrets.choice(_CODE_ALPHABET) for _ in range(8))
+
+
+def _peer_key(peer: str) -> str:
+    return str(peer or "").strip()[:128]
+
+
+def claim_is_throttled(peer: str) -> bool:
+    """True when this IP has too many recent failed claim attempts."""
+    key = _peer_key(peer)
+    if not key:
+        return False
+    now = time.time()
+    cutoff = now - _CLAIM_FAIL_WINDOW_SEC
+    with _fail_lock:
+        stamps = [t for t in _fail_buckets.get(key, []) if t >= cutoff]
+        if stamps:
+            _fail_buckets[key] = stamps
+        else:
+            _fail_buckets.pop(key, None)
+        return len(stamps) >= _CLAIM_FAIL_MAX
+
+
+def record_claim_failure(peer: str) -> None:
+    key = _peer_key(peer)
+    if not key:
+        return
+    now = time.time()
+    cutoff = now - _CLAIM_FAIL_WINDOW_SEC
+    with _fail_lock:
+        stamps = [t for t in _fail_buckets.get(key, []) if t >= cutoff]
+        stamps.append(now)
+        _fail_buckets[key] = stamps
+
+
+def record_claim_success(peer: str) -> None:
+    key = _peer_key(peer)
+    if not key:
+        return
+    with _fail_lock:
+        _fail_buckets.pop(key, None)
 
 
 def mint_claim_code() -> Dict[str, Any]:

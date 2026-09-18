@@ -27,10 +27,9 @@ export function isHostBrowser(loc = typeof window === 'undefined' ? null : windo
     return isLoopbackHost(loc.hostname);
 }
 
-export function pairingRequiredHere() {
-    if (typeof window === 'undefined') return false;
-    const host = window.location.hostname;
-    return isPrivateLanHost(host) && !isLoopbackHost(host);
+export function pairingRequiredHere(loc = typeof window === 'undefined' ? null : window.location) {
+    if (!loc) return false;
+    return !isHostBrowser(loc);
 }
 
 export function readPairToken() {

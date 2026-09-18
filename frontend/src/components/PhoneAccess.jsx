@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import GhostButton from './ui/GhostButton';
-import { isPrivateLanHost } from '../utils/pairToken';
+import { isHostBrowser, readPairToken } from '../utils/pairToken';
 import './phoneAccess.css';
 
 function pagePort() {
@@ -21,7 +21,33 @@ export default function PhoneAccess({ apiBase }) {
     const [pair, setPair] = useState(null);
     const [devices, setDevices] = useState([]);
     const [copied, setCopied] = useState(false);
-    const alreadyOnPhone = isPrivateLanHost(window.location.hostname);
+    const [remotePaired, setRemotePaired] = useState(false);
+    const [rotating, setRotating] = useState(false);
+    const hostBrowser = isHostBrowser();
+
+    useEffect(() => {
+        if (hostBrowser) {
+            setRemotePaired(false);
+            return;
+        }
+        const token = readPairToken();
+        if (!token) {
+            setRemotePaired(false);
+            return;
+        }
+        let cancelled = false;
+        fetch(`${base}/api/pair/status`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                if (!cancelled) setRemotePaired(Boolean(data?.paired));
+            })
+            .catch(() => {
+                if (!cancelled) setRemotePaired(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [base, hostBrowser]);
 
     const refresh = useCallback(async () => {
         const port = pagePort();
@@ -47,8 +73,10 @@ export default function PhoneAccess({ apiBase }) {
     }, [base]);
 
     useEffect(() => {
+        if (!hostBrowser || remotePaired) return undefined;
         void refresh();
-    }, [refresh]);
+        return undefined;
+    }, [refresh, hostBrowser, remotePaired]);
 
     useEffect(() => {
         if (!pair?.expires_at) return undefined;
@@ -83,7 +111,17 @@ export default function PhoneAccess({ apiBase }) {
         [base, refresh],
     );
 
-    if (alreadyOnPhone) {
+    const rotateAll = useCallback(async () => {
+        setRotating(true);
+        try {
+            await fetch(`${base}/api/pair/rotate`, { method: 'POST' });
+            await refresh();
+        } finally {
+            setRotating(false);
+        }
+    }, [base, refresh]);
+
+    if (!hostBrowser && remotePaired) {
         return (
             <div className="et-phone-access">
                 <section className="et-ms-panel">
@@ -148,13 +186,23 @@ export default function PhoneAccess({ apiBase }) {
                                     {copied ? 'Copied' : 'Copy'}
                                 </GhostButton>
                             </div>
-                            <GhostButton
-                                type="button"
-                                className="et-phone-access__new"
-                                onClick={() => void refresh()}
-                            >
-                                New code
-                            </GhostButton>
+                            <div className="et-phone-access__actions">
+                                <GhostButton
+                                    type="button"
+                                    className="et-phone-access__new"
+                                    onClick={() => void refresh()}
+                                >
+                                    New code
+                                </GhostButton>
+                                <GhostButton
+                                    type="button"
+                                    className="et-phone-access__rotate"
+                                    disabled={rotating}
+                                    onClick={() => void rotateAll()}
+                                >
+                                    {rotating ? 'Revoking…' : 'Revoke all phones'}
+                                </GhostButton>
+                            </div>
                                 {!listening ? (
                                 <p className="et-ms-keys-hint et-ms-keys-hint--warn">
                                     {loopbackEngine

@@ -65,9 +65,19 @@
     padding: 0.4rem 0.7rem;
 }
 
-.et-phone-access__new.et-btn {
-    align-self: center;
+.et-phone-access__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
     margin-top: 0.1rem;
+}
+
+.et-phone-access__new.et-btn,
+.et-phone-access__rotate.et-btn {
+    align-self: center;
+    margin-top: 0;
     padding: 0.4rem 1rem;
     font-size: 0.78rem;
     border: 1px solid var(--border);
@@ -176,4 +186,17 @@
     .et-phone-access__input {
         max-width: none;
     }
+}
+
+html.et-narrow .et-phone-access {
+    padding-left: 1rem;
+    padding-right: 1rem;
+}
+
+html.et-narrow .et-phone-access__row {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+html.et-narrow .et-phone-access__input {
+    max-width: none;
 }

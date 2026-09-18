@@ -13,6 +13,7 @@ from engine.pairing import token_is_valid
 _PUBLIC_API = frozenset(
     {
         ("GET", "/api/ping"),
+        ("GET", "/api/health"),
         ("POST", "/api/pair/claim"),
         ("GET", "/api/pair/status"),
     }

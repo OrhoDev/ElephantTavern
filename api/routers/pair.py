@@ -13,8 +13,11 @@ from api.pairing_gate import request_is_paired, request_is_pairing_exempt
 from engine.lan_access import lan_access_payload, qr_svg_data_uri
 from engine.pairing import (
     claim_code,
+    claim_is_throttled,
     list_devices,
     mint_claim_code,
+    record_claim_failure,
+    record_claim_success,
     revoke_device,
     rotate_all,
 )
@@ -52,10 +55,15 @@ def pair_status(request: Request) -> Dict[str, Any]:
 
 
 @router.post("/pair/claim")
-def pair_claim(body: ClaimBody):
+def pair_claim(body: ClaimBody, request: Request):
+    peer = str(getattr(getattr(request, "client", None), "host", "") or "")
+    if claim_is_throttled(peer):
+        raise HTTPException(status_code=429, detail="Too many pairing attempts")
     result = claim_code(body.code)
     if not result:
+        record_claim_failure(peer)
         raise HTTPException(status_code=403, detail="Invalid or expired pairing code")
+    record_claim_success(peer)
     response = JSONResponse(result)
     response.set_cookie(
         key=_PAIR_COOKIE,

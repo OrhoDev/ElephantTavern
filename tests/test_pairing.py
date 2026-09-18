@@ -24,7 +24,7 @@ def test_unpaired_lan_cannot_read_studio():
     assert r.status_code == 403
 
 
-def test_ping_and_pair_status_are_public_on_lan():
+def test_ping_pair_status_and_health_are_public_on_lan():
     r = _lan().get("/api/ping")
     assert r.status_code == 200
     s = _lan().get("/api/pair/status")
@@ -33,6 +33,8 @@ def test_ping_and_pair_status_are_public_on_lan():
     assert body["localhost"] is False
     assert body["paired"] is False
     assert body["pairing_required"] is True
+    health = _lan().get("/api/health")
+    assert health.status_code == 200
 
 
 def test_lan_cannot_read_lan_payload():
@@ -105,3 +107,43 @@ def test_paired_phone_can_save_inference_not_keys(tmp_path, monkeypatch):
         json={"groq_api_key": "gsk_should_not_stick"},
     )
     assert groq.status_code == 403
+
+
+def test_wrong_code_does_not_burn_claim(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELEPHANTTAVERN_DATA_DIR", str(tmp_path))
+    pc = _pc()
+    lan = _lan()
+    code = pc.post("/api/pair/code", json={}).json()["code"]
+    typo = lan.post("/api/pair/claim", json={"code": "NOTACODE"})
+    assert typo.status_code == 403
+    claimed = lan.post("/api/pair/claim", json={"code": code})
+    assert claimed.status_code == 200
+    assert claimed.json()["device_token"]
+
+
+def test_claim_failures_throttle_per_peer(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELEPHANTTAVERN_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr("engine.pairing._CLAIM_FAIL_MAX", 3)
+    from engine import pairing as pairing_mod
+
+    pairing_mod._fail_buckets.clear()
+    lan = _lan()
+    for _ in range(3):
+        assert lan.post("/api/pair/claim", json={"code": "WRONGCODE"}).status_code == 403
+    blocked = lan.post("/api/pair/claim", json={"code": "WRONGCODE"})
+    assert blocked.status_code == 429
+    pairing_mod._fail_buckets.clear()
+
+
+def test_rotate_revokes_all_devices(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELEPHANTTAVERN_DATA_DIR", str(tmp_path))
+    pc = _pc()
+    lan = _lan()
+    code = pc.post("/api/pair/code", json={}).json()["code"]
+    token = lan.post("/api/pair/claim", json={"code": code}).json()["device_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    assert lan.get("/api/sessions", headers=headers).status_code == 200
+    rotated = pc.post("/api/pair/rotate")
+    assert rotated.status_code == 200
+    assert rotated.json()["revoked"] >= 1
+    assert lan.get("/api/sessions", headers=headers).status_code == 403
