@@ -67,8 +67,9 @@ def test_build_decision_prompt_schema_uses_beat_not_dialogue():
     ctx["characters"] = [player, npc]
     prompt = build_decision_prompt(ctx, "What do we do?")
     assert '"beat":' in prompt
+    assert '"actions"' in prompt
     assert '"dialogue":' not in prompt
-    assert "BEAT (required)" in prompt
+    assert "BEAT" in prompt
 
 
 def test_build_decision_prompt_includes_bounded_history():
