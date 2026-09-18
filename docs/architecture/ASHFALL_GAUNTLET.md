@@ -39,7 +39,7 @@ Live CI does not run this gauntlet automatically.
 
 ## Relation to product proof
 
-Player-visible proof of state and memory lives in the play UI (Changed / Remembered
-strip and Logs wing). This gauntlet is the release lab that backs those claims for
-engineers. See [AGENT_ARCHITECTURE.md](AGENT_ARCHITECTURE.md) for the projection vs
-SQLite truth rule.
+Player-visible proof of state and memory lives in the play UI (Recalled strip above
+the input; Changed detail in the Logs wing). This gauntlet is the release lab that
+backs those claims for engineers. See [AGENT_ARCHITECTURE.md](AGENT_ARCHITECTURE.md)
+for the projection vs SQLite truth rule.

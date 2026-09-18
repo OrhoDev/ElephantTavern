@@ -56,7 +56,8 @@ after the 2026-08-15/16 work and needed a second pass; some remain residual.
   `/heal`, and only when the analyst did not already apply that vitals class.
   `<scene_update>` must resolve through the location index when one exists.
 - Occupancy `_encounter_last_location` is stamped on applied arrivals,
-  `no_authored_occupants`, and `same_site` — not when combat or cooldown blocked.
+  `no_authored_occupants`, and `same_site` — not when combat, kinetic DPR, or
+  cooldown blocked.
 - Player technique energy/cooldown is snapshotted before charge and restored on a
   later hard-rule block. A refused NPC technique drops `beat`.
 - Analyst `create_entity` minting at high confidence is gone. `spawn_entity`
@@ -83,7 +84,11 @@ after the 2026-08-15/16 work and needed a second pass; some remain residual.
 - **A16.** `pull_state_from_db` stays deleted. The remaining deferred-identity
   hole (session-id only, rewind-in-place merge, regen draft races) is the
   generation/nonce/draft/turn check above, not a revival of pulling DB state
-  over live context.
+  over live context. Default play waits for the in-flight deferred analyst
+  **before** taking the mutation lock; timeout is HTTP 409 plus a generation
+  bump so the worker cannot merge into a turn that already proceeded.
+  Drop-on-identity-fail remains the safety net for rewind and load. The worker
+  publishes under a short mutation lock after the unlocked LLM call.
 - **ESE.** Closed this pass: RAM apply on a copy, one `memory_transaction` for
   events/attrs/relations/vitals/combat-location mint/ledger, then publish.
   Residual: if SQLite commits and deferred identity then fails, live is not
@@ -91,7 +96,14 @@ after the 2026-08-15/16 work and needed a second pass; some remain residual.
   checkpoints still cover a crash after ESE and before autosave.
 - **Routing (P2, not this pass).** Groq often gets `json_object` only; HTTP 400
   retries drop `json_schema` with no caller signal. OpenAI has no real
-  `ask_stream`. Play analyst is prompt-only JSON.
+  `ask_stream`. Play analyst is still prompt-only JSON; invalid extractor JSON
+  is now `status=error` / `reason=invalid_json` instead of a silent empty skip.
+- **Provider sampling.** Anthropic never sends `top_p`. Some Gemini 3.x IDs
+  (`gemini-3.6`, `gemini-3.5-flash-lite`) strip temperature and `top_p` to avoid
+  `INVALID_ARGUMENT`. The Sampling wing notes this for the live narrator; the
+  knobs are not faked at the API.
+- **One live session.** `GAME_SESSION` remains a single process-global play
+  context. Pairing and the session lock do not make the product multi-user.
 
 Do not claim that spawn “confirms occupancy,” that ESE spans multiple SQLite
 commits, or that Anthropic streams drop schema.

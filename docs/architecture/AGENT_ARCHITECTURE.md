@@ -1,6 +1,6 @@
 # ElephantTavern Architecture: Agent Entry Point
 
-Last verified against the working tree: 2026-08-28.
+Last verified against the working tree: 2026-09-18.
 
 This is the first architecture document coding agents should read. It describes the
 current implementation, not only the intended product design. Persistence and AI
@@ -63,11 +63,11 @@ techniques, and rules stay on; occupancy and semantic/shared Lane R stay off.
 
 **Phone layout:** the phone runs the same SPA and the same `App.jsx` tree — there is no separate mobile build. `frontend/src/utils/playNarrow.js` toggles `html.et-narrow` (installed in `main.jsx` before React renders) and every phone rule in `frontend/src/styles/mobile.css` is scoped to that class instead of a bare media query, because component stylesheets (`chat.css`, `home.css`, `forge.css`, `studio.css`) are imported from components and would otherwise win equal-specificity ties. The class is also on when a touch device forces a "Desktop site" viewport, which a `max-width` query alone cannot catch. Layout is bounded to `--vv-height` / `--kb-inset` from `useVisualViewportInsets`, so nothing may set an inline height on `#root`. Narrow mode changes presentation only: same routes, same components, same API calls, and touch must never lose an action that desktop exposes on hover.
 
-**Host-only surfaces:** `localhost_guard` accepts key, model, budget, and pairing calls from loopback only, so UI for those must not render for other clients. `views/NavViews.jsx` swaps Settings for a device-local subset (reading and audio prefs from `PlayPreferencesProvider`, i.e. `localStorage`) when `useNarrowLayout()` is true or `isHostBrowser()` is false; that is the pattern for any future host-only panel. Layout-only signals (`html.et-narrow`) must never be used to decide authority — `isHostBrowser()` mirrors the server guard, the breakpoint only mirrors screen size.
+**Host-only surfaces:** `localhost_guard` accepts key, model, budget, and pairing calls from loopback only, so UI for those must not render for other clients. `views/NavViews.jsx` swaps Settings for a device-local subset (reading and audio prefs from `PlayPreferencesProvider`, i.e. `localStorage`) plus app-wide writing markers (`GET/POST /api/settings/prose_markers`, not host-guarded) when `isHostBrowser()` is false. A narrow PC still gets Phone QR and model routing — layout is not authority. Layout-only signals (`html.et-narrow`) must never be used to decide who may edit keys. `isHostBrowser()` mirrors the server guard; the breakpoint only mirrors screen size. Live session controls that take effect as they are edited (scene, clock, weather, chapters, bar colors, narration length) stay in Chat → Look, not Settings.
 
 **Structural narrow behaviour** belongs in components, not CSS: `hooks/useNarrowLayout.js` is the single source (same signal as `html.et-narrow`) and components use it when a phone needs a different tree rather than different styling. Current cases: raw-JSON surfaces (`studio/components/StudioJsonEdit.jsx`, `JsonPasteImport.jsx`, plus the JSON/Export/Import actions in `CharacterEditor.jsx` and `WorldEditor.jsx`) render nothing, and `studio/Studio.jsx` renders either the list or the editor instead of both, with `StudioSidebar` sections always expanded. Hiding such a surface with `display: none` is not equivalent — the state behind it stays live — so gate the render, and keep the underlying capability reachable from a desktop-width client.
 
-**First-run teaching is in-app.** Setup.exe stays a thin install that opens the SPA. The setup spotlight (`frontend/src/onboarding/ProductTour.jsx`, `et_product_tour_v6`) is setup-first: welcome is Set up or Skip, then API keys (or Ollama). A separate Chat layout tour (`et_chat_tour_v1`) runs once on first Chat after setup and from **?** on Chat (side strips, panels, story area, input). Worlds / Characters / Studio / Forge are not part of first-run setup; they stay behind **?** guides and Home shelf ledes. There is no installer wizard, name prompt, or mascot chat.
+**First-run teaching is in-app.** Setup.exe stays a thin install that opens the SPA. The setup spotlight (`frontend/src/onboarding/ProductTour.jsx`, `et_product_tour_v6`) is setup-first: welcome is Set up or Skip, then API keys (or Ollama). A separate Chat layout tour (`et_chat_tour_v2`) runs once on first Chat after setup and from **?** on Chat (side strips, Look panel, story area, input). Worlds / Characters / Studio / Forge are not part of first-run setup; they stay behind **?** guides and Home shelf ledes. There is no installer wizard, name prompt, or mascot chat.
 
 Fresh installs seed two authored chats via `engine/demo_session.py` at API startup: `demo_ashfall_crossing` (Jordan Reed at Crossing Gate, world Play) and `demo_talk_ren` (Jordan Reed at Ren's stall, Character DM). Deleting either writes its own skip file (`saves/.skip_demo_ashfall_crossing` / `saves/.skip_demo_talk_ren`) so that one is not recreated. Ashfall Crossing is a normal world pack, not a Home "Try demo" badge. Neither seed assigns `GAME_SESSION`.
 
@@ -122,7 +122,10 @@ There is no request-scoped session dependency.
 Mutating routes take `api/state.py::session_mutation` (non-blocking; HTTP 409 when
 busy): `/api/turn`, regenerate, draft select, `/init`, `/load`, `/session/rewind`,
 and `/session/branch`. That serializes the one live session; it is not a multi-user
-or general SQLite write lock. Timeline ops also bump `analyst_generation` so an
+or general SQLite write lock. Turn and regenerate **await deferred-analyst idle
+before** taking the mutation lock so the worker can acquire a short publish window
+for live merge. A wait timeout returns HTTP 409 and bumps `analyst_generation`
+instead of starting the turn. Timeline ops also bump `analyst_generation` so an
 in-flight deferred analyst cannot commit into a rewound or loaded context.
 
 The live context contains a non-serializable `StateManager`, characters and their
@@ -145,24 +148,33 @@ The authoritative stage order is `TurnPipeline.run` in
 1. Preflight slash commands and continuation handling.
 2. Ingest the player turn and compute the fast-path hint.
 3. Apply deterministic combat/technique preflight.
-4. Run the occupancy encounter check (`_stage_occupancy_encounter`).
-5. Prepare validation and retrieval context.
-6. Run eligible referee and NPC-intent calls concurrently.
-7. Block an explicit rule violation.
-8. Build the narrator prompt and request structured narration.
-9. Parse, repair, validate, and splice narration/dialogue panels.
-10. Run post-turn synchronization, including deterministic ticks and analyst setup.
-11. Return a provisional turn to the API.
-12. Append and autosave the turn. Inline analyst (if any) may persist immediately;
+4. Apply DPR (`combat_active`, named technique, or kinetic input) so occupancy
+   can treat a first-strike as combat without waiting for the analyst flag.
+5. Run the occupancy encounter check (`_stage_occupancy_encounter`). Blocked when
+   `combat_active` or `_dpr_mode == combat`; those paths do not stamp last-seen.
+6. Prepare remaining validation and retrieval context (hard-rule gate, referee skip).
+7. Run eligible referee and NPC-intent calls concurrently.
+8. Block an explicit rule violation.
+9. Build the narrator prompt and request structured narration.
+10. Parse, repair, validate, and splice narration/dialogue panels.
+11. Run post-turn synchronization, including deterministic ticks and analyst setup.
+12. Return a provisional turn to the API.
+13. Append and autosave the turn. Inline analyst (if any) may persist immediately;
     otherwise checkpoint waits for the deferred worker.
-13. Launch the deferred analyst on a **snapshot** unless `systems.analyst_strict` is
+14. Launch the deferred analyst on a **snapshot** unless `systems.analyst_strict` is
     on. Strict Mode uses the same post-narration pipeline inline (`defer_analyst=False`,
     `persist_changes=True`, and `token_economy.analyst_validate_retry`) so the HTTP
     turn waits for the database write. It is not a pre-apply PDVA loop. Default play
     still commits from the deferred worker only when session id, `analyst_generation`,
-    regen nonce, draft index, and `live_turn == turn_no` still match. Merge includes
-    inventory and `scene`.
-14. On the next accepted input, finalize the prior provisional narration into
+    regen nonce, draft index, and `live_turn == turn_no` still match. The worker runs
+    the LLM on the snapshot with no lock, then takes `acquire_session_mutation`
+    (`deferred analyst`) for persist/merge/diagnostics/autosave and re-checks identity
+    under that lock. Merge includes inventory and `scene`. The next `/api/turn` or
+    regenerate **waits for that worker to go idle before taking the mutation lock**;
+    timeout is HTTP 409 plus a generation bump, not a fail-open start. Rewind/load
+    still bump generation and cancel merge; they do not wait for a write into a
+    discarded context.
+15. On the next accepted input, finalize the prior provisional narration into
     canonical history and episodic memory.
 
 Important: older documents place state synchronization before narration. The current
@@ -206,12 +218,13 @@ React mirrors backend state and periodically reconciles deferred analyst updates
 through `/api/session/live`. The frontend is not authoritative, although it contains
 duplicated normalization and domain-projection logic.
 
-**Player-visible proof is also a projection.** The quiet Changed / Remembered strip
-above the chat box (`PlayTurnStatus`) and the Logs wing (`AnalystLogs`,
-`PulledContextPanel`) summarize the last turn's committed extractions and retrieval
-hits so the architecture can be seen, not only felt. They must never become a second
-source of truth: SQLite and the live play context remain canonical. Empty turns hide
-the strip.
+**Player-visible proof is also a projection.** The quiet Recalled strip above the
+chat box (`PlayTurnStatus`) and the Logs wing (`AnalystLogs`, `PulledContextPanel`)
+summarize retrieval hits and committed extractions so the architecture can be seen,
+not only felt. The input strip deliberately omits Changed (mood, inventory, location)
+so players are not nudged to steer the model for a preferred state readout; that
+detail stays in Logs. They must never become a second source of truth: SQLite and
+the live play context remain canonical. Empty turns hide the strip.
 
 ## Retrieval architecture
 
@@ -221,7 +234,7 @@ RAG blob:
 - NCE lore activation and packing.
 - Permission-gated technique FTS (catalog name, tags, costs, mechanics keywords; items and statuses on the Lane R mention pass).
 - Episodic memory using BM25 + sqlite-vec fused with RRF.
-- Session-turn recall fallback.
+- Session-turn recall fallback (FTS over the current line only; recent history hits dropped).
 - Witness-scoped NPC memories.
 - Referenced/off-scene entity summaries.
 - Dialogue-bank examples.
@@ -249,18 +262,25 @@ ESE apply-then-publish is one SQLite transaction (`persist_applied_ese_ops` insi
 `memory_transaction`), then a merge onto live context. The write is not held during
 an LLM request.
 
-The analyst's remit is judgment plus catalog confirmation, not authoring. It reports
-what the prose implies — mood, relations, knowledge, movement, possession, condition —
-and Python decides whether that resolves against authored content:
+The analyst's remit is judgment plus catalog confirmation, not world authoring. It
+reports what the prose implies — mood, relations, knowledge, movement, possession,
+condition — and Python decides whether that resolves against authored content:
 
 - `inventory.<item_id>` runs through `add_item`/`remove_item` against the session item
   catalog (`engine/ese_apply.py::_apply_inventory_attribute`). An id that matches no
   authored item is dropped whole, including the SQLite possession flag. An empty
   item catalog also drops the change; invented flags are not kept.
-- `condition_applied` / `condition_removed` run through `apply_status_to_character` and
-  `remove_status_from_character` (`engine/vitals_apply.py`), so a reported effect gets
+- `condition_applied` / `condition_removed` run through `apply_status_to_character`
+  and `remove_status_from_character` (`engine/vitals_apply.py`), so a reported effect gets
   real ticks, blockers, and expiry. An unauthored effect is dropped rather than stored
   as a label with no mechanics. Soft `status.condition` uses the same catalog gate.
+- `location.current` is the exception for *trivial places*: a diner, bathroom, sidewalk,
+  or booth may be kept as a session-scoped node on `context["session_locations"]`
+  (`engine/location_context.py::register_session_location`). Travel language and
+  `/location` write the live scene through `commit_scene_move` (roster
+  `location.current` included). Analyst `location.current` on the session player
+  follows `scene` only. Authored catalog names still win. This does not write
+  `worlds/*/locations.json`. Occupancy still refuses to invent people.
 - `spawn_entity` applies only occupancy-scheduled or player-summoned authored roster
   keys (`context["_turn_allowed_spawns"]`). Prose arrival alone is not confirmation.
   Unresolved names are dropped; the play path does not mint entities.
@@ -269,8 +289,8 @@ and Python decides whether that resolves against authored content:
 
 `engine/encounter.py` decides who is present before the narrator writes anything.
 Occupancy fires when the session enters a new *site* — the root of the authored
-parent tree in `locations.json`. A leaf with no parent (Crossing Gate) is its own
-site. Rooms that share a parent (Kitchen / Living Room under an apartment) are the
+parent tree in `locations.json`, plus any session-invented venues. A leaf with no
+parent (Crossing Gate, or a diner the analyst named this session) is its own site. Rooms that share a parent (Kitchen / Living Room under an apartment) are the
 same site, so walking between them is not an arrival. A character whose
 whereabouts is a child room still belongs at the parent, and someone placed on the
 parent still belongs inside a child room.
@@ -296,8 +316,10 @@ available; empty is valid.
 Authored secrets (`worlds/<id>/secrets.json` and optional `secrets` on a character
 record) are `{id, body, audiences, reveal?}`. Audiences are roster keys or names,
 not witnesses. Session discoveries live on `context["_secret_discoveries"]` and
-rewind with checkpoints. Python injects a secret into NPC intent only when that
-NPC is an audience. Analyst `knowledge.<id>` maps onto the same id when it matches.
+rewind with checkpoints. `tick_secret_reveals` is a deterministic lane for
+authored flag/location/trust conditions; it records a discovery for the player
+without exposing the secret body to the shared combat-intent prompt. Analyst
+`knowledge.<id>` maps onto the same id when it matches.
 Empty new `witnesses_json` (`'[]'`) is nobody; NULL remains public for pre-migration
 rows.
 
@@ -348,8 +370,11 @@ Closed items from the 2026-08-15 hotspot list and later audits live in
   RAM-only history.
 - Deferred analyst identity is generation + regen nonce + draft index + exact turn.
   `persist_changes=False` still mutates the snapshot; SQLite waits for identity,
-  then live merge. If ESE persist commits and identity then fails, that turn's
-  session rows are purged (`purge_session_memory_after_turn`) and merge is skipped.
+  then live merge. The next HTTP turn waits for the in-flight worker before
+  `TurnPipeline.run` so `combat_active` is visible. Identity is also checked
+  before the extractor LLM. If ESE persist commits and identity then fails, that
+  turn's session rows are purged (`purge_session_memory_after_turn`) and merge
+  is skipped.
 - ESE persist is one `memory_transaction`; live roster/scene publish follows commit.
 - `diagnostics.turn_rail` is a projection of occupancy, referee, intent, narration,
   and analyst decisions the pipeline already made. It is not a second GM.

@@ -1,6 +1,6 @@
 # Database and State Architecture
 
-Last verified against the working tree: 2026-08-28.
+Last verified against the working tree: 2026-09-18.
 
 This document explains where ElephantTavern stores truth, how a session is persisted,
 and where current replay and concurrency boundaries are incomplete.
@@ -56,7 +56,9 @@ Five kinds of data. Only the first three are simulation truth.
 
 **Do not expand:** a sixth live copy of the same fact (frontend, embeddings, summaries, retrieval snippets). Frontend is a projection and must reconcile from the API.
 
-World bootstrap (`bootstrap_world_to_db`) writes authored character profile fields, vitals, `inventory.json`, and technique grants (`techniques.base`, `techniques.unlocked`) onto the memory graph. Full technique, item, and status catalogs stay filesystem JSON; Lane M/R build in-memory FTS from those catalogs at load. Do not duplicate catalog prose into SQLite attributes.
+App-wide (not playthrough) prefs such as model routing and RP prose markers live in SQLite `model_config`. They are not session documents and must not be treated as simulation truth.
+
+World bootstrap (`bootstrap_world_to_db`) writes authored character profile fields, vitals, `inventory.json`, and technique grants (`techniques.base`, `techniques.unlocked`) onto the memory graph. It still runs only when the world concept entity is missing (first-time character seeding). Flattened `world.json` prose (`world.{key}` / `world.rule.{section}`) is re-synced on every `StateManager` load and `reload_from_disk` via `sync_world_rules_to_db`, the same cadence as locations and hard rules. Pack-removed keys are tombstoned so a later Studio lore edit cannot leave stale SQLite attributes. Full technique, item, and status catalogs stay filesystem JSON; Lane M/R build in-memory FTS from those catalogs at load. Do not duplicate catalog prose into SQLite attributes. Everyday places the analyst names mid-play (diners, bathrooms) live on `context["session_locations"]` inside the save document, not in `worlds/*/locations.json`. Studio character delete purges that world's entity graph (`purge_character_from_db`: attributes, relations, agendas, voices, memos, scene summaries, character-scoped rules) and does **not** delete episodic `events` or save sessions. Library decouple freezes the card on disk and leaves the world entity in place.
 
 Checkpoints plus ESE replay reconstruct selected context fields. The legacy `sessions` table is a compatibility mirror, not a second save.
 
@@ -155,7 +157,18 @@ Events feed:
 
 The previous provisional narration is committed to episodic memory only when the
 next accepted turn begins. This prevents discarded regeneration drafts from becoming
-canonical.
+canonical. When `memory_embeddings_enabled` is true (embedder probe succeeded on
+init/load), that commit also enqueues `_embed_and_store_event` for the turn row,
+the same path milestones already use. `event_embeddings` is unique on
+`(event_id, model)` so repeat inserts are ignored. `event_vec` stays 768-d; other
+dimensions are stored as embedding metadata and skipped in sqlite-vec until a
+rebuild. Branch clone copies embeddings and vectors with the events.
+
+`rag_min_score` from the token-budget row is applied in retrieval: semantic hits
+below that 0–1 relevance (mapped from sqlite-vec distance) are dropped before
+fusion. FTS/BM25 is unchanged. Token-budget waterfall fields
+(`prompt_total_max_chars` and the dialogue/history/technique/NCE/memory shares)
+are user-visible on Settings → Usage.
 
 ## Live context mechanics
 
@@ -202,8 +215,8 @@ and the `ese_ledger` event share one `memory_transaction` (`BEGIN IMMEDIATE`). W
 accept `conn=` and do not commit when that connection is passed. Persist is write-only
 — it does not re-assign `combat_active` on the context it is given.
 
-Live roster, scene, combat flag, `_turn_witnesses`, and `_secret_discoveries` are
-published only after that
+Live roster, scene, combat flag, chronology (`chrono`), `_turn_witnesses`, and
+`_secret_discoveries` are published only after that
 transaction commits (`merge_character_roster_from_snapshot` for the deferred worker;
 the same merge for inline `persist_changes=True`). If persist raises, live state is
 unchanged.
@@ -215,7 +228,9 @@ after ESE commit and before autosave is recovered by dense checkpoints, same as 
 
 If SQLite commits and the deferred identity re-check then fails, the worker does not
 merge into live. Rewind/purge drops the orphaned rows; the worker does not auto-delete
-the committed transaction.
+the committed transaction. The next `/api/turn` waits for the worker to go idle
+before `TurnPipeline.run`, so a successful merge is visible as `combat_active` on
+the following turn. Identity is also checked before the extractor LLM.
 
 ## Checkpoints and replay
 
@@ -332,7 +347,8 @@ Episodic retrieval in `engine/memory_retrieval.py` / `engine/memory_fusion.py`:
 
 1. Fetches a candidate pool from event FTS/BM25.
 2. Fetches the same-sized pool from sqlite-vec (empty if embeddings are unavailable).
-3. Fuses both lists with reciprocal rank fusion and keeps the top `total_limit`.
+3. Drops semantic hits below `rag_min_score` (token budget), then fuses both
+   lists with reciprocal rank fusion and keeps the top `total_limit`.
 4. Optionally appends relation chains into leftover slots.
 
 `memory_retrieval_mode: legacy_fill` restores BM25-first fill. Both indexes live in
@@ -357,13 +373,19 @@ Current sources of concurrent mutation include:
 - Session load/reset/rewind/branch.
 - Studio dirty reload.
 
-`api/state.py` admits one session mutation at a time. `session_mutation` /
-`acquire_session_mutation` take a non-blocking guard and raise `SessionBusyError`, which
-`/api/turn` surfaces as HTTP 409. Rejecting rather than queueing is deliberate: a queued
-second turn would have been composed against state the player never saw. The streaming
-turn holds the guard until its response generator finishes persisting, not just until the
-`StreamingResponse` is constructed. The same guard wraps `/init`, `/load`,
-`/session/rewind`, `/session/branch`, regenerate, and draft select.
+`api/state.py` admits one session mutation at a time. Play routes use the
+non-blocking form of `acquire_session_mutation` and raise `SessionBusyError` (HTTP 409).
+Rejecting rather than queueing is deliberate: a queued second turn would have been
+composed against state the player never saw. `/api/turn` and regenerate **await
+deferred-analyst idle first**, then take the guard. Waiting under the lock deadlocks
+the worker, which needs a short blocking acquire (`deferred analyst`, 30s) for
+persist/merge/diagnostics/autosave after the unlocked LLM call. If idle wait times out,
+the route bumps `analyst_generation` and returns 409 without starting the turn. The
+streaming turn holds the guard until its response generator finishes persisting, not
+just until the `StreamingResponse` is constructed. The same guard wraps `/init`,
+`/load`, `/session/rewind`, `/session/branch`, regenerate, draft select, and studio
+reload of the active world (`mark_studio_dirty_if_active` reloads immediately when
+the lock is free; otherwise it sets `studio_dirty` for the next-turn fallback).
 
 The same module remembers recent completed `request_id` values. A turn is not safe to
 repeat — a client retry after a dropped stream would advance the turn counter and

@@ -61,7 +61,7 @@ The phone gets a real touch layout, not a shrunken desktop one: navigation moves
 
 **Raw JSON is desktop-only.** The JSON/Form toggles, paste-import bars, and character `.json` Export/Import do not appear on a phone: they are wide monospace textareas for editing a deeply nested document, which no phone keyboard makes pleasant. Everything they reach is editable through the normal fields, and a computer on the same server can still do it.
 
-**Settings on a phone** is deliberately short: text size, font, and scene-music switches, which are stored on the phone itself. Text size and font show a live sample so you can see the choice. Models, API keys, token budgets, and the pairing QR are not shown there, because the server only accepts those from the computer it runs on — the phone already plays with that computer's keys and model routing, so nothing is missing, it is just configured on the PC. Same as SillyTavern: one machine runs the server and holds the keys, phones are browser clients on the LAN.
+**Settings on a phone** is deliberately short: text size, font, and scene-music switches (stored on the phone itself), plus **writing markers** (stored on the engine, same as the PC). Text size and font show a live sample so you can see the choice. Models, API keys, token budgets, and the pairing QR are not shown there, because the server only accepts those from the computer it runs on — the phone already plays with that computer's keys and model routing. Same as SillyTavern: one machine runs the server and holds the keys, phones are browser clients on the LAN.
 
 **Listening** in that panel means this computer accepted a TCP connection to the advertised address. It does **not** mean a phone can reach it — Windows Firewall, Public vs Private network, or a Block on `node.exe` (dev) can still drop the phone. If listening is true but the phone fails, allow ElephantTavern (or Node, for `npm start` only) on **Private** networks. Never disable the firewall.
 
@@ -76,6 +76,7 @@ No world loaded. Scene, characters, and rules are provided entirely by the sessi
 
 | Element | What it shows |
 |---------|--------------|
+| **Look panel** (left strip) | Scene, clock, weather, chapters, narration length, bar colors, layout, and sound — things that change this chat as you edit them |
 | **Narration panels** | The narrator's output, broken into scene / dialogue / action panels |
 | **Vitals bar** | HP, energy (CE), and conditions for all characters in the scene |
 | **Turn counter** | Turns elapsed this session |
@@ -124,7 +125,8 @@ Type `/` at the start of your message to issue a system command. Press space aft
 |---------|--------|
 | `/location "<Place name>"` | Set current location (structured or text) |
 | `/scene "<New scene>"` | Narrate a new location description |
-| `/time <24hr>` | Set time of day (e.g., `/time 14:30`) |
+| `/time <24hr>` | Set the HUD clock (e.g., `/time 14:30` or `/time 870`) |
+| `/pass <span>` | Advance time by a span (e.g., `/pass 8h`, `/pass 30m`, `/pass 1h30m`) |
 | `/day <day name or number>` | Set day of week or date |
 | `/weather "<condition>"` | Set weather condition |
 | `/chapter "<Title>"` | Mark a chapter break in the session |
@@ -193,19 +195,23 @@ At any point, click **Home** to leave play. Your session is auto-saved. When you
 
 ## 4d. Session customization
 
-Before you launch play (or anytime from the **Settings** wrench in the bottom-left), you can customize:
+Open **Look** on the left Chat strip anytime. These controls change this session as you edit them:
 
 | Setting | Effect |
 |---------|--------|
 | **Scene description** | How the opening scene is narrated (name or custom text) |
 | **Chapter length** | How many turns before an auto-chapter-break (`/chapter` breaks manually) |
-| **Time of day** | Session starts at this clock time (e.g., noon); `/time` advances it per turn |
-| **Prose format** | How play text is shown: Asterisks (SillyTavern default), Novel, or Script |
+| **World time** | Clock is frozen by default. Skip in narration, `/time`, `/pass`, or an opt-in minutes-per-turn rate |
 | **Day of week** | Starting day; `/day` cycles it |
 | **Weather** | Starting weather condition; `/weather` changes it mid-scene |
-| **Vitals color scheme** | HP/energy bar colors and theme |
+| **Narration length** | Brief / normal / vivid for this session |
+| **Vitals color scheme** | HP/energy bar colors |
 
-These settings persist across saves for that world.
+These settings persist across saves for that world. Wrappers for action, speech, and thought are not here — they are app-wide under Settings → **Writing**.
+
+## 4e. Writing markers
+
+**Settings → Writing** (on a phone, the Writing markers block on Settings). Four wrappers tell the narrator and the play log how you mark narration, action, speech, and thought. Empty means unmarked plain text. Defaults: unmarked narration, `*` action, `"` speech, `'` thought. They apply to every chat on this engine, not one save, and take effect from the next line you send.
 
 ---
 
