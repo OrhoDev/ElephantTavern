@@ -71,21 +71,12 @@ def migrate_characters_to_library() -> None:
                     pass
 
         if changed_world:
-            import json
-            with open(wpath, "w", encoding="utf-8") as f:
-                json.dump(new_world_chars, f, indent=2, ensure_ascii=False)
+            from engine.atomic_io import write_json_atomic
+
+            write_json_atomic(wpath, new_world_chars)
 
     if changed_lib:
         pass  # library now per-file via save_library_character
-
-
-def _load_world_characters_map(world_id: str) -> Dict[str, Any]:
-    out: Dict[str, Any] = {}
-    for cid in cs.list_world_character_ids(world_id):
-        entry = cs.load_world_entry(world_id, cid)
-        if entry is not None:
-            out[cid] = entry
-    return out
 
 
 def worlds_linked_to_character(char_id: str, *, index=None) -> List[str]:
@@ -94,15 +85,6 @@ def worlds_linked_to_character(char_id: str, *, index=None) -> List[str]:
 
 def character_link_mode(world_id: str, char_id: str) -> str:
     return cs.character_link_mode(world_id, char_id)
-
-
-def _load_library_characters_map() -> Dict[str, Any]:
-    out: Dict[str, Any] = {}
-    for cid in cs.list_library_character_ids():
-        c = cs.load_library_character(cid)
-        if isinstance(c, dict):
-            out[cid] = c
-    return out
 
 
 def list_studio_characters() -> List[Dict[str, Any]]:
@@ -428,6 +410,41 @@ def unlink_character(world_id: str, char_id: str) -> bool:
     return cs.unlink_world(world_id, char_id)
 
 
+def _character_display_name(world_id: str, char_key: str) -> str:
+    card = None
+    wid = (world_id or "").strip().lower()
+    if wid and wid != STANDALONE_SLUG:
+        card = load_character(wid, char_key)
+    if not isinstance(card, dict):
+        card = cs.load_library_character(char_key)
+    if not isinstance(card, dict):
+        card = {}
+    return str(card.get("name") or char_key).strip() or char_key
+
+
+def _purge_character_db_and_dirty(world_id: str, *names: str) -> None:
+    from engine.memory_attributes import purge_character_from_db
+
+    seen = set()
+    for raw in names:
+        name = str(raw or "").strip()
+        key = name.lower()
+        if not name or key in seen:
+            continue
+        seen.add(key)
+        try:
+            purge_character_from_db(world_id, name)
+        except Exception as exc:
+            print(f"[studio] character SQLite purge failed for {world_id}/{name}: {exc}")
+    try:
+        from api.state import GAME_SESSION
+        from engine.studio.world_authoring import mark_studio_dirty_if_active
+
+        mark_studio_dirty_if_active(GAME_SESSION, world_id)
+    except Exception:
+        pass
+
+
 def delete_studio_character(
     world_id: str,
     char_key: str,
@@ -443,6 +460,7 @@ def delete_studio_character(
             return {"status": "not_found", "scope": "library"}
 
         links = cs.find_world_links_to_library_char(ck)
+        display = _character_display_name(STANDALONE_SLUG, ck)
         if links and not resolve:
             return {
                 "status": "needs_resolve",
@@ -454,9 +472,16 @@ def delete_studio_character(
         action = (resolve or "").strip().lower()
         if action == "purge":
             cs.purge_world_links_to_library_char(ck)
+            for hit in links:
+                _purge_character_db_and_dirty(
+                    hit["world_id"], display, hit.get("char_id")
+                )
+            _purge_character_db_and_dirty(STANDALONE_SLUG, display, ck)
         elif action == "decouple":
             for hit in links:
                 cs.decouple_world_entry(hit["world_id"], hit["char_id"])
+        elif not links:
+            _purge_character_db_and_dirty(STANDALONE_SLUG, display, ck)
 
         cs.delete_library_character(ck)
         cs.unlink_world(STANDALONE_SLUG, ck)
@@ -472,8 +497,10 @@ def delete_studio_character(
     if not world_exists(wid):
         raise FileNotFoundError(wid)
 
+    display = _character_display_name(wid, ck)
     ok = unlink_character(wid, ck)
     if ok:
+        _purge_character_db_and_dirty(wid, display, ck)
         remove_existing_portrait_variants(wid, ck)
         return {"status": "removed_from_world", "world_id": wid, "char_key": ck}
     return {"status": "not_found", "world_id": wid, "char_key": ck}

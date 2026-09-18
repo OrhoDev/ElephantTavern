@@ -226,9 +226,11 @@ def _write_lorebook(world_id: str, char_id: str, entries: List[Dict[str, Any]]) 
     world_dir = WORLDS_DIR / world_id
     lb_dir = world_dir / "lorebooks"
     lb_dir.mkdir(parents=True, exist_ok=True)
-    path = lb_dir / f"{char_id}.json"
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump({"character_key": char_id, "entries": entries}, f, indent=2, ensure_ascii=False)
+    from engine.atomic_io import write_json_atomic
+
+    path = write_json_atomic(
+        lb_dir / f"{char_id}.json", {"character_key": char_id, "entries": entries}
+    )
     _recompile_nce_index(world_id)
 
 

@@ -11,16 +11,25 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from engine.atomic_io import write_json_atomic
 from engine.paths import data_root
 
 ROOT_DIR = data_root()
 WORLDS_DIR = ROOT_DIR / "worlds"
 
-SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+# Single source of truth for world ids. Lowercase only, no separators that mean anything
+# to a filesystem: a world id is concatenated onto WORLDS_DIR to form a path, and is also
+# stored as `entities.world_id`. The API layer wraps this in an HTTP 400.
+SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,127}$")
 
 
-def validate_world_slug(slug: str) -> bool:
-    return bool(slug and SLUG_RE.fullmatch(slug.strip()))
+def is_valid_world_slug(slug: str) -> bool:
+    """True when ``slug`` is safe to use as both a directory name and a DB world id."""
+    return bool(slug and SLUG_RE.fullmatch(str(slug).strip()))
+
+
+# Historical name; kept because callers test it as a predicate.
+validate_world_slug = is_valid_world_slug
 
 
 def slugify(name: str) -> str:
@@ -360,8 +369,7 @@ def merge_character_into_file(world_slug: str, key: str, char: Dict[str, Any]) -
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
     data[key] = char
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    write_json_atomic(path, data)
 
 
 def merge_techniques_into_file(world_slug: str, new_techs: Dict[str, str], replace: bool = False) -> int:
@@ -375,8 +383,7 @@ def merge_techniques_into_file(world_slug: str, new_techs: Dict[str, str], repla
     if replace:
         data = {}
     data.update(new_techs)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    write_json_atomic(path, data)
     return len(new_techs)
 
 
@@ -456,31 +463,25 @@ def create_world_bundle(
             {"key": "energy", "display": resource_label, "color": "#8844ff", "max_key": "max_energy"}
         )
 
-    with open(world_dir / "config.json", "w", encoding="utf-8") as f:
-        json.dump(config, f, indent=2, ensure_ascii=False)
+    write_json_atomic(world_dir / "config.json", config)
 
     wkey = (world_json_key or "setting").strip() or "setting"
     world_rules = {wkey: setting_blob.strip() or f"General setting for {display_name}.\n- Establish tone and constraints here."}
-    with open(world_dir / "world.json", "w", encoding="utf-8") as f:
-        json.dump(world_rules, f, indent=2, ensure_ascii=False)
+    write_json_atomic(world_dir / "world.json", world_rules)
 
     if not (world_dir / "characters.json").exists():
-        with open(world_dir / "characters.json", "w", encoding="utf-8") as f:
-            json.dump({}, f, indent=2)
+        write_json_atomic(world_dir / "characters.json", {}, ensure_ascii=True)
 
     if not (world_dir / "techniques.json").exists():
-        with open(world_dir / "techniques.json", "w", encoding="utf-8") as f:
-            json.dump({}, f, indent=2)
+        write_json_atomic(world_dir / "techniques.json", {}, ensure_ascii=True)
 
-    with open(world_dir / "examples.json", "w", encoding="utf-8") as f:
-        json.dump(default_examples_json(), f, indent=2, ensure_ascii=False)
+    write_json_atomic(world_dir / "examples.json", default_examples_json())
 
     uni = world_dir / "universe.json"
     if not uni.exists():
         from engine.universe_manager import _default_universe
 
-        with open(uni, "w", encoding="utf-8") as f:
-            json.dump(_default_universe(), f, indent=2, default=str)
+        write_json_atomic(uni, _default_universe(), ensure_ascii=True, default=str)
 
 
 def list_world_ids(include_dm_sandboxes: bool = False) -> List[str]:

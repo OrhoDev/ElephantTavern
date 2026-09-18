@@ -49,10 +49,10 @@ def get_universe_state(world_name: str) -> dict:
 
 def save_universe_state(world_name: str, universe: dict) -> None:
     """Persist the universe state to disk."""
+    from engine.atomic_io import write_json_atomic
+
     universe["updated_at"] = datetime.now().isoformat()
-    path = _universe_path(world_name)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(universe, f, indent=2, default=str)
+    write_json_atomic(_universe_path(world_name), universe, ensure_ascii=True, default=str)
 
 
 def record_global_event(world_name: str, description: str, session_id: str = None) -> None:

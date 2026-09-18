@@ -58,9 +58,9 @@ def _read_json(path: Path) -> dict:
 
 
 def _write_json(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    from engine.atomic_io import write_json_atomic
+
+    write_json_atomic(path, data)
 
 
 def _read_meta() -> dict:
@@ -987,16 +987,6 @@ def list_tracks() -> List[dict]:
         entry["id"] = tid
         out.append(entry)
     return out
-
-
-def get_track(track_id: str) -> Optional[dict]:
-    all_t = _load_all_tracks()
-    t = all_t.get(track_id)
-    if t is None:
-        return None
-    entry = dict(t)
-    entry["id"] = track_id
-    return entry
 
 
 def create_track(name: str, file_bytes: bytes, filename: str, tags: List[str]) -> dict:

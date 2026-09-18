@@ -3,7 +3,8 @@ import logging
 import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from engine.authoring import WORLDS_DIR
+from engine.atomic_io import write_json_atomic, write_text_atomic
+from engine.authoring import WORLDS_DIR, is_valid_world_slug
 from engine.character_scenarios import normalize_scenario_entry
 from engine.studio.media_manager import (
     list_world_track_files,
@@ -40,7 +41,7 @@ def ensure_standalone_world() -> None:
                 "trait_overrides": {},
             },
         }
-        cfg.write_text(json.dumps(minimal, indent=2, ensure_ascii=False), encoding="utf-8")
+        write_json_atomic(cfg, minimal)
     for name in ("world.json", "techniques.json", "items.json", "examples.json"):
         p = d / name
         if not p.exists():
@@ -51,21 +52,49 @@ def ensure_standalone_world() -> None:
             else:
                 p.write_text("{}", encoding="utf-8")
 
+def world_dir(world_id: str) -> Path:
+    """Resolve ``worlds/<slug>`` after rejecting anything that is not a plain slug.
+
+    Every world path is built here, so a caller that forgot to validate its input cannot
+    reach outside ``worlds/`` with ``..`` or an absolute path. The final containment check
+    is belt-and-braces against a pattern change.
+    """
+    wid = str(world_id or "").strip().lower()
+    if not is_valid_world_slug(wid):
+        raise ValueError(f"invalid world id: {world_id!r}")
+    path = (WORLDS_DIR / wid).resolve()
+    if path != WORLDS_DIR.resolve() and WORLDS_DIR.resolve() not in path.parents:
+        raise ValueError(f"world id escapes the worlds directory: {world_id!r}")
+    return WORLDS_DIR / wid
+
+
 def world_exists(world_id: str) -> bool:
-    wid = (world_id or "").strip().lower()
-    if not wid:
+    try:
+        wdir = world_dir(world_id)
+    except ValueError:
         return False
-    return (WORLDS_DIR / wid).is_dir() and (WORLDS_DIR / wid / "config.json").is_file()
+    return wdir.is_dir() and (wdir / "config.json").is_file()
 
 
 def delete_world_folder(world_id: str) -> None:
-    """Remove worlds/<slug>/ entirely. Refuses standalone."""
+    """Remove worlds/<slug>/ and the SQLite graph it bootstrapped. Refuses standalone."""
     wid = (world_id or "").strip().lower()
     if not wid or wid == STANDALONE_SLUG:
         raise ValueError("cannot delete standalone world")
     if not world_exists(wid):
         raise FileNotFoundError(wid)
     shutil.rmtree(WORLDS_DIR / wid)
+
+    # Disk and DB have to go together: entities are uniquely keyed on (world_id, name),
+    # so a world later re-created under the same slug would adopt the orphaned graph.
+    try:
+        from engine.memory_attributes import purge_world_from_db
+
+        purged = purge_world_from_db(wid)
+        if purged:
+            logger.info("Purged SQLite rows for deleted world %s: %s", wid, purged)
+    except Exception as exc:
+        logger.error("World %s removed from disk but its SQLite rows remain: %s", wid, exc)
 
 def mark_library_dirty_for_used_by(game_session: Dict[str, Any], used_by: List[str]) -> None:
     """Reload active session when a global library entry linked to these worlds changes."""
@@ -76,14 +105,38 @@ def mark_library_dirty_for_used_by(game_session: Dict[str, Any], used_by: List[s
 
 
 def mark_studio_dirty_if_active(game_session: Dict[str, Any], world_id: str) -> None:
+    """Reload the live session from disk when that world is active and idle.
+
+    Mid-turn edits cannot rebuild StateManager under the pipeline, so those stay a
+    dirty flag consumed on the next play turn.
+    """
     ctx = game_session.get("context")
     if not ctx:
         return
     sm = ctx.get("state_manager")
     if sm is None or not hasattr(sm, "world_name"):
         return
-    if str(getattr(sm, "world_name", "")).strip().lower() == str(world_id).strip().lower():
+    if str(getattr(sm, "world_name", "")).strip().lower() != str(world_id).strip().lower():
+        return
+
+    try:
+        from api.state import SessionBusyError, acquire_session_mutation, release_session_mutation
+    except Exception:
         game_session["studio_dirty"] = True
+        return
+
+    try:
+        acquire_session_mutation("studio reload")
+    except SessionBusyError:
+        game_session["studio_dirty"] = True
+        return
+    try:
+        reload_game_session_state_from_disk(game_session)
+    except Exception as ex:
+        logger.warning("Immediate studio reload failed for %s: %s", world_id, ex)
+        game_session["studio_dirty"] = True
+    finally:
+        release_session_mutation()
 
 
 def safe_mark_studio_dirty_if_active(game_session: Dict[str, Any], world_id: str) -> None:
@@ -116,7 +169,11 @@ def reload_game_session_state_from_disk(game_session: Dict[str, Any]) -> None:
     game_session.pop("studio_dirty", None)
 
 def load_config(world_id: str) -> Dict[str, Any]:
-    p = WORLDS_DIR / world_id / "config.json"
+    try:
+        p = world_dir(world_id) / "config.json"
+    except ValueError:
+        # Readers stay tolerant; writers raise so a bad id cannot create a stray folder.
+        return {}
     if not p.is_file():
         return {}
     try:
@@ -126,13 +183,10 @@ def load_config(world_id: str) -> Dict[str, Any]:
         return {}
 
 def save_config(world_id: str, config: Dict[str, Any]) -> None:
-    p = WORLDS_DIR / world_id / "config.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(config, f, indent=2, ensure_ascii=False)
+    write_json_atomic(world_dir(world_id) / "config.json", config)
 
 def studio_world_payload(world_id: str) -> Dict[str, Any]:
-    wdir = WORLDS_DIR / world_id
+    wdir = world_dir(world_id)
     if not wdir.is_dir():
         raise FileNotFoundError(world_id)
     cfg = load_config(world_id)
@@ -202,19 +256,17 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
     }
 
 def write_techniques_file(world_id: str, techniques: Dict[str, Any]) -> None:
-    p = WORLDS_DIR / world_id / "techniques.json"
+    p = world_dir(world_id) / "techniques.json"
     if not p.parent.is_dir():
         raise FileNotFoundError(world_id)
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(techniques, f, indent=2, ensure_ascii=False)
+    write_json_atomic(p, techniques)
 
 
 def write_items_file(world_id: str, items: Dict[str, Any]) -> None:
-    p = WORLDS_DIR / world_id / "items.json"
+    p = world_dir(world_id) / "items.json"
     if not p.parent.is_dir():
         raise FileNotFoundError(world_id)
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(items, f, indent=2, ensure_ascii=False)
+    write_json_atomic(p, items)
 
 def normalize_character_schema(raw: Any) -> List[Dict[str, Any]]:
     """Accept legacy object maps or the canonical list-of-rows shape."""
@@ -240,7 +292,7 @@ def merge_world_lore_sections(
     intro_message: Optional[str] = None,
 ) -> None:
     """Write keyed lore sections to world.json (top-level keys, jjk-style)."""
-    path = WORLDS_DIR / world_id / "world.json"
+    path = world_dir(world_id) / "world.json"
     data: Dict[str, Any] = {}
     if path.is_file():
         try:
@@ -271,9 +323,7 @@ def merge_world_lore_sections(
     if intro_message is not None:
         data["intro_message"] = str(intro_message).strip()
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    write_json_atomic(path, data)
 
     _recompile_nce(world_id)
 
@@ -302,7 +352,7 @@ def merge_world_lore_chunks(
         merge_world_lore_sections(world_id, keyed, intro_message=intro_message)
         return
 
-    path = WORLDS_DIR / world_id / "world.json"
+    path = world_dir(world_id) / "world.json"
     data: Dict[str, Any] = {}
     if path.is_file():
         try:
@@ -322,9 +372,7 @@ def merge_world_lore_chunks(
         data["sections"] = sections
     if intro_message is not None:
         data["intro_message"] = str(intro_message).strip()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    write_json_atomic(path, data)
 
     _recompile_nce(world_id)
 
@@ -352,12 +400,14 @@ def _prepare_technique_for_library(
     enrich: bool = False,
     api_key_override: Optional[str] = None,
 ) -> Dict[str, Any]:
+    from engine.catalog_text import (
+        compile_technique_description,
+        technique_needs_enrichment,
+    )
     from engine.studio_analyst import (
         _coerce_suggested_technique,
-        compile_technique_description,
         merge_technique_suggestion,
         run_technique_analyst,
-        technique_needs_enrichment,
     )
 
     row = _coerce_suggested_technique(suggestion) or {}
@@ -490,7 +540,7 @@ def provision_world_assets(
 
 
 def _read_world_json_file(world_id: str, filename: str, default: Any) -> Any:
-    path = WORLDS_DIR / world_id / filename
+    path = world_dir(world_id) / filename
     if not path.is_file():
         return default
     try:
@@ -511,10 +561,8 @@ def save_world_lore_bundle(world_id: str, data: Dict[str, Any]) -> None:
     entries = data.get("entries")
     if entries is not None and not isinstance(entries, list):
         raise ValueError("world_lore.entries must be an array")
-    path = WORLDS_DIR / world_id / "world_lore.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    path = world_dir(world_id) / "world_lore.json"
+    write_json_atomic(path, data)
     _recompile_nce(world_id)
 
 
@@ -526,10 +574,8 @@ def load_examples(world_id: str) -> Dict[str, Any]:
 def save_examples(world_id: str, data: Dict[str, Any]) -> None:
     if not isinstance(data, dict):
         raise ValueError("examples must be a JSON object")
-    path = WORLDS_DIR / world_id / "examples.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    path = world_dir(world_id) / "examples.json"
+    write_json_atomic(path, data)
 
 
 def normalize_dialogue_exchanges_input(raw: Any) -> List[Dict[str, Any]]:
@@ -555,7 +601,7 @@ def normalize_dialogue_exchanges_input(raw: Any) -> List[Dict[str, Any]]:
 
 
 def load_dialogue_exchanges(world_id: str) -> List[Dict[str, Any]]:
-    path = WORLDS_DIR / world_id / "dialogue_exchanges.jsonl"
+    path = world_dir(world_id) / "dialogue_exchanges.jsonl"
     if not path.is_file():
         return []
     out: List[Dict[str, Any]] = []
@@ -579,12 +625,13 @@ def load_dialogue_exchanges(world_id: str) -> List[Dict[str, Any]]:
 def save_dialogue_exchanges(world_id: str, entries: List[Dict[str, Any]]) -> None:
     if not isinstance(entries, list):
         raise ValueError("dialogue_exchanges must be an array")
-    path = WORLDS_DIR / world_id / "dialogue_exchanges.jsonl"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        for ent in entries:
-            if isinstance(ent, dict):
-                f.write(json.dumps(ent, ensure_ascii=False) + "\n")
+    path = world_dir(world_id) / "dialogue_exchanges.jsonl"
+    body = "".join(
+        json.dumps(ent, ensure_ascii=False) + "\n"
+        for ent in entries
+        if isinstance(ent, dict)
+    )
+    write_text_atomic(path, body)
 
 
 def load_universe_file(world_id: str) -> Dict[str, Any]:
@@ -600,158 +647,6 @@ def save_universe_file(world_id: str, data: Dict[str, Any]) -> None:
     if not isinstance(data, dict):
         raise ValueError("universe must be a JSON object")
     save_universe_state(world_id, data)
-
-
-def merge_config_import(world_id: str, incoming: Dict[str, Any]) -> None:
-    """Merge recognized config.json keys from an import blob."""
-    if not isinstance(incoming, dict):
-        raise ValueError("config must be a JSON object")
-    cfg = load_config(world_id)
-    merge_keys = (
-        "world_name",
-        "system_directive",
-        "narrator_style",
-        "mechanics",
-        "lore",
-        "forbidden_words",
-        "terminology",
-        "system_math",
-        "nce",
-        "rag",
-        "ui_config",
-        "system_runtime",
-        "techniques",
-        "items",
-        "tracks",
-        "characters",
-    )
-    for key in merge_keys:
-        if key in incoming:
-            cfg[key] = incoming[key]
-    if "character_schema" in incoming:
-        cfg["character_schema"] = normalize_character_schema(incoming["character_schema"])
-    # Pack hard rules live in hard_rules.json, not config.json.
-    cfg.pop("hard_rules", None)
-    save_config(world_id, cfg)
-    if "hard_rules" in incoming:
-        save_hard_rules(world_id, normalize_hard_rules_list(incoming.get("hard_rules")))
-
-
-def import_world_json_bundle(world_id: str, bundle: Dict[str, Any]) -> Dict[str, Any]:
-    """Apply top-level keys from an AI/wiki conversion blob onto disk."""
-    if not isinstance(bundle, dict):
-        raise ValueError("bundle must be a JSON object")
-
-    applied: List[str] = []
-
-    config_blob = bundle.get("config")
-    if isinstance(config_blob, dict):
-        merge_config_import(world_id, config_blob)
-        applied.append("config")
-
-    world_blob = bundle.get("world")
-    if world_blob is None:
-        world_blob = bundle.get("world_rules")
-    if world_blob is None and is_lore_bundle_shape(bundle):
-        world_blob = {
-            k: v
-            for k, v in bundle.items()
-            if isinstance(v, str) and k not in {"intro_message"}
-        }
-    if isinstance(world_blob, dict):
-        sections = {
-            str(k): str(v)
-            for k, v in world_blob.items()
-            if k not in {"intro_message", "world_name", "sections"} and isinstance(v, str) and str(v).strip()
-        }
-        intro = world_blob.get("intro_message")
-        if sections or intro is not None:
-            merge_world_lore_sections(
-                world_id,
-                sections,
-                intro_message=str(intro).strip() if intro is not None else None,
-            )
-            applied.append("world")
-
-    if isinstance(bundle.get("world_lore"), dict):
-        save_world_lore_bundle(world_id, bundle["world_lore"])
-        applied.append("world_lore")
-
-    if isinstance(bundle.get("examples"), dict):
-        save_examples(world_id, bundle["examples"])
-        applied.append("examples")
-
-    if bundle.get("dialogue_exchanges") is not None:
-        entries = normalize_dialogue_exchanges_input(bundle["dialogue_exchanges"])
-        save_dialogue_exchanges(world_id, entries)
-        applied.append("dialogue_exchanges")
-
-    if isinstance(bundle.get("universe"), dict):
-        save_universe_file(world_id, bundle["universe"])
-        applied.append("universe")
-
-    if bundle.get("locations") is not None:
-        save_locations(world_id, normalize_locations_list(bundle.get("locations")))
-        applied.append("locations")
-
-    if bundle.get("secrets") is not None:
-        save_secrets(world_id, bundle.get("secrets"))
-        applied.append("secrets")
-
-    if bundle.get("starting_scenarios") is not None or bundle.get("scenarios") is not None:
-        raw = bundle.get("starting_scenarios")
-        if raw is None:
-            raw = bundle.get("scenarios")
-        save_scenarios(world_id, normalize_scenarios_list(raw if isinstance(raw, list) else []))
-        applied.append("scenarios")
-
-    if bundle.get("hard_rules") is not None:
-        save_hard_rules(world_id, normalize_hard_rules_list(bundle.get("hard_rules")))
-        applied.append("hard_rules")
-
-    if isinstance(bundle.get("technique_patches"), dict):
-        from engine.catalog_patches import merge_technique_patches
-
-        merge_technique_patches(world_id, bundle["technique_patches"])
-        applied.append("technique_patches")
-
-    if isinstance(bundle.get("item_patches"), dict):
-        from engine.catalog_patches import merge_item_patches
-
-        merge_item_patches(world_id, bundle["item_patches"])
-        applied.append("item_patches")
-
-    if isinstance(bundle.get("techniques"), dict) and not isinstance(bundle.get("config"), dict):
-        write_techniques_file(world_id, bundle["techniques"])
-        applied.append("techniques")
-
-    if isinstance(bundle.get("items"), dict) and not isinstance(bundle.get("config"), dict):
-        write_items_file(world_id, bundle["items"])
-        applied.append("items")
-
-    char_blob = bundle.get("characters")
-    if isinstance(char_blob, dict) and char_blob:
-        from engine.library_ops import import_library_characters
-
-        import_library_characters(char_blob, skip_existing=False, world_id=world_id, link_to_world=True)
-        applied.append("characters")
-
-    if not applied and is_lore_bundle_shape(bundle):
-        sections = {
-            str(k): str(v)
-            for k, v in bundle.items()
-            if k not in {"intro_message", "world_name", "sections"} and isinstance(v, str) and str(v).strip()
-        }
-        intro = bundle.get("intro_message")
-        if sections or intro is not None:
-            merge_world_lore_sections(
-                world_id,
-                sections,
-                intro_message=str(intro).strip() if intro is not None else None,
-            )
-            applied.append("world")
-
-    return {"status": "ok", "applied": applied}
 
 
 def _slug_location_id(name: str) -> str:
@@ -796,7 +691,7 @@ def normalize_locations_list(raw: Any) -> List[Dict[str, str]]:
 
 
 def load_locations(world_id: str) -> List[Dict[str, str]]:
-    path = WORLDS_DIR / world_id / "locations.json"
+    path = world_dir(world_id) / "locations.json"
     if not path.is_file():
         return []
     try:
@@ -834,10 +729,8 @@ def sync_world_locations_to_db(locations: List[Dict[str, str]], *, world_id: str
 
 def save_locations(world_id: str, locations: List[Dict[str, Any]]) -> List[Dict[str, str]]:
     rows = normalize_locations_list(locations)
-    path = WORLDS_DIR / world_id / "locations.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump({"locations": rows}, f, indent=2, ensure_ascii=False)
+    path = world_dir(world_id) / "locations.json"
+    write_json_atomic(path, {"locations": rows})
     sync_world_locations_to_db(rows, world_id=world_id)
     return rows
 
@@ -849,7 +742,7 @@ def normalize_secrets_list(raw: Any) -> List[Dict[str, Any]]:
 
 
 def load_secrets(world_id: str) -> List[Dict[str, Any]]:
-    path = WORLDS_DIR / world_id / "secrets.json"
+    path = world_dir(world_id) / "secrets.json"
     if not path.is_file():
         return []
     try:
@@ -862,10 +755,8 @@ def load_secrets(world_id: str) -> List[Dict[str, Any]]:
 
 def save_secrets(world_id: str, secrets: Any) -> List[Dict[str, Any]]:
     rows = normalize_secrets_list(secrets)
-    path = WORLDS_DIR / world_id / "secrets.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump({"secrets": rows}, f, indent=2, ensure_ascii=False)
+    path = world_dir(world_id) / "secrets.json"
+    write_json_atomic(path, {"secrets": rows})
     return rows
 
 
@@ -885,7 +776,7 @@ def normalize_scenarios_list(scenarios: List[Any]) -> List[Dict[str, Any]]:
 
 
 def load_scenarios(world_id: str) -> List[Dict[str, Any]]:
-    path = WORLDS_DIR / world_id / "scenarios.json"
+    path = world_dir(world_id) / "scenarios.json"
     if not path.is_file():
         return []
     try:
@@ -902,10 +793,8 @@ def load_scenarios(world_id: str) -> List[Dict[str, Any]]:
 
 def save_scenarios(world_id: str, scenarios: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     rows = normalize_scenarios_list(scenarios)
-    path = WORLDS_DIR / world_id / "scenarios.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump({"scenarios": rows}, f, indent=2, ensure_ascii=False)
+    path = world_dir(world_id) / "scenarios.json"
+    write_json_atomic(path, {"scenarios": rows})
     return rows
 
 
@@ -975,7 +864,7 @@ def load_hard_rules(world_id: str, *, hydrate_from_db: bool = False) -> List[Dic
     1. ``config.hard_rules`` (legacy import key) → write ``hard_rules.json`` and drop from config
     2. Optional SQLite hydrate for Studio when rules were authored only via the live Rules API
     """
-    path = WORLDS_DIR / world_id / "hard_rules.json"
+    path = world_dir(world_id) / "hard_rules.json"
     if path.is_file():
         try:
             with open(path, "r", encoding="utf-8") as f:
@@ -985,7 +874,7 @@ def load_hard_rules(world_id: str, *, hydrate_from_db: bool = False) -> List[Dic
         if data is not None:
             return normalize_hard_rules_list(data)
 
-    cfg_path = WORLDS_DIR / world_id / "config.json"
+    cfg_path = world_dir(world_id) / "config.json"
     if cfg_path.is_file():
         try:
             cfg = load_config(world_id)
@@ -1000,9 +889,7 @@ def load_hard_rules(world_id: str, *, hydrate_from_db: bool = False) -> List[Dic
                 pass
             if rows:
                 # Persist migrated pack without re-entering config merge.
-                path.parent.mkdir(parents=True, exist_ok=True)
-                with open(path, "w", encoding="utf-8") as f:
-                    json.dump({"hard_rules": rows}, f, indent=2, ensure_ascii=False)
+                write_json_atomic(path, {"hard_rules": rows})
                 try:
                     sync_world_hard_rules_to_db(rows, world_id=world_id)
                 except Exception:
@@ -1071,19 +958,7 @@ def sync_world_hard_rules_to_db(rules: List[Dict[str, str]], *, world_id: str) -
 
 def save_hard_rules(world_id: str, rules: Any) -> List[Dict[str, str]]:
     rows = normalize_hard_rules_list(rules)
-    path = WORLDS_DIR / world_id / "hard_rules.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump({"hard_rules": rows}, f, indent=2, ensure_ascii=False)
+    path = world_dir(world_id) / "hard_rules.json"
+    write_json_atomic(path, {"hard_rules": rows})
     sync_world_hard_rules_to_db(rows, world_id=world_id)
     return rows
-
-
-def is_lore_bundle_shape(obj: Dict[str, Any]) -> bool:
-    """True when top-level keys look like world.json prose sections."""
-    if not isinstance(obj, dict) or not obj:
-        return False
-    if any(k in obj for k in ("config", "world_lore", "examples", "characters", "universe")):
-        return False
-    str_vals = sum(1 for v in obj.values() if isinstance(v, str) and v.strip())
-    return str_vals >= 2

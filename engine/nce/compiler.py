@@ -287,10 +287,9 @@ def compile_world(world_path: Path) -> Dict[str, Any]:
 
 
 def write_index(world_path: Path, payload: Dict[str, Any]) -> Path:
-    out = world_path / "nce_index.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2, ensure_ascii=False)
+    from engine.atomic_io import write_json_atomic
+
+    out = write_json_atomic(world_path / "nce_index.json", payload)
     return out
 
 

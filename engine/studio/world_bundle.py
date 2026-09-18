@@ -11,10 +11,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from engine import character_storage as cs
+from engine.atomic_io import write_json_atomic
 from engine.authoring import WORLDS_DIR
 from engine.library_ops import ITEMS_FILE, TECHNIQUES_FILE, _read_json, ensure_library
 from engine.paths import data_root
-from engine.studio.world_authoring import load_config, world_exists
+from engine.studio.world_authoring import load_config
 
 TRACKS_META_FILE = data_root() / "library" / "tracks" / "metadata.json"
 ETW_VERSION = 1
@@ -131,9 +132,7 @@ def _merge_dependency_file(
         current[kid] = val
         imported.append(kid)
     if imported:
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(target_path, "w", encoding="utf-8") as f:
-            json.dump(current, f, indent=2, ensure_ascii=False)
+        write_json_atomic(target_path, current)
     return imported
 
 
@@ -223,11 +222,3 @@ def import_world_bundle(
             "tracks": track_imported,
         },
     }
-
-
-def resolve_import_world_id(bundle_path: Path, requested: Optional[str] = None) -> str:
-    """Peek manifest world id (for UI confirmation)."""
-    with zipfile.ZipFile(Path(bundle_path), "r") as zf:
-        manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
-    source = str(manifest.get("world_id") or "").strip().lower()
-    return _slugify(requested or source)

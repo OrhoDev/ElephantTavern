@@ -28,9 +28,9 @@ def _read_json(path: Path) -> dict:
 
 
 def _write_json(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    from engine.atomic_io import write_json_atomic
+
+    write_json_atomic(path, data)
 
 
 def read_technique_patches(world_id: str) -> Dict[str, Any]:

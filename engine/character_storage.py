@@ -112,9 +112,9 @@ def _read_json(path: Path) -> Any:
 
 
 def _write_json(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    from engine.atomic_io import write_json_atomic
+
+    write_json_atomic(path, data)
 
 
 def _load_legacy_library_map() -> Dict[str, Any]:

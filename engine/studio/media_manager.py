@@ -1,6 +1,5 @@
 import json
 import re
-import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from engine.authoring import WORLDS_DIR
@@ -245,10 +244,9 @@ def load_music_metadata_file(world_id: str) -> Dict[str, Any]:
         return {}
 
 def save_music_metadata_file(world_id: str, meta: Dict[str, Any]) -> None:
-    p = world_tracks_dir(world_id) / "metadata.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(meta, f, indent=2, ensure_ascii=False)
+    from engine.atomic_io import write_json_atomic
+
+    write_json_atomic(world_tracks_dir(world_id) / "metadata.json", meta)
 
 def sanitize_track_filename(raw_name: str) -> tuple[str, str]:
     """Return (safe_basename_with_ext, error_or_empty)."""
@@ -486,22 +484,3 @@ def world_cover_api_url(world_id: str) -> str:
         return ""
     ts = int(p.stat().st_mtime_ns)
     return f"/api/studio/world/cover?world_id={wid}&t={ts}"
-
-
-def clear_world_cover(world_id: str) -> bool:
-    """Remove all cover images for a world. Returns True if any file was deleted."""
-    wid = (world_id or "").strip().lower()
-    if not wid:
-        return False
-    base = WORLDS_DIR / wid / "cover"
-    if not base.is_dir():
-        return False
-    removed = False
-    for p in base.iterdir():
-        if p.is_file():
-            try:
-                p.unlink()
-                removed = True
-            except OSError:
-                continue
-    return removed
