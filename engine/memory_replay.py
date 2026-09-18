@@ -18,6 +18,9 @@ logger = logging.getLogger(__name__)
 CHECKPOINT_SCHEMA_VERSION = 1
 ESE_OPS_FORMAT_VERSION = 1
 
+# Retrieval reads a lineage up to "now"; replay reads it up to a target turn.
+EPISODIC_SCOPE_MAX_TURN = 1_000_000_000
+
 # In-process LRU for materialized event-sourced session state.
 _CACHE: "OrderedDict[Tuple[int, int], Dict[str, Any]]" = OrderedDict()
 _MAX_CACHE_ENTRIES = 8
@@ -58,10 +61,6 @@ def invalidate_session(session_event_id: int, *, after_turn: Optional[int] = Non
         for k in doomed:
             _CACHE.pop(k, None)
 
-
-def clear_cache() -> None:
-    with _CACHE_LOCK:
-        _CACHE.clear()
 
 # Dense by default: ESE omits some mechanics (see docs/architecture/KNOWN_DEFECTS.md D2).
 DEFAULT_CHECKPOINT_INTERVAL = 1
@@ -636,6 +635,38 @@ def resolve_lineage_segments(
             )
         )
     return segments
+
+
+def episodic_lineage_scope(
+    save_session_id: str,
+    context: Optional[Dict[str, Any]] = None,
+) -> List[Tuple[int, int, int]]:
+    """Session/turn ranges a playthrough may read episodic memory from.
+
+    A branch persists only its own post-fork events, so retrieval scoped to a single
+    session id would silently lose every inherited turn. Segments are turn-disjoint,
+    so a turn number still resolves to exactly one ancestor. Unbounded at the head
+    because retrieval wants everything up to now, not up to a replay target.
+    """
+    sid = str(save_session_id or "").strip()
+    if not sid:
+        return []
+    try:
+        segments = resolve_lineage_segments(sid, context, target_turn=EPISODIC_SCOPE_MAX_TURN)
+    except Exception as exc:
+        logger.warning("Episodic lineage scope failed for %s: %s", sid, exc)
+        return []
+    out: List[Tuple[int, int, int]] = []
+    for seg in segments:
+        event_id = int(seg.session_event_id or 0)
+        if event_id <= 0 or int(seg.turn_end) < int(seg.turn_start):
+            continue
+        out.append((event_id, int(seg.turn_start), int(seg.turn_end)))
+    if out:
+        # The root segment owns turn 0 rows written during world bootstrap.
+        root_id, _, root_end = out[0]
+        out[0] = (root_id, 0, root_end)
+    return out
 
 
 def replay_session_to_context(

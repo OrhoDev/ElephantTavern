@@ -151,7 +151,6 @@ def test_referee_world_context_built_once_when_referee_runs():
             "engine.pipeline._build_referee_world_context",
             return_value='{"physics": "no flying"}',
         ) as mock_nce,
-        patch("engine.pipeline._build_referee_rules_block", return_value=""),
         patch("engine.pipeline._rules_world_entity_id", return_value=None),
         patch("engine.pipeline._rules_character_entity_ids", return_value=[]),
         patch("engine.pipeline.compile_system_prompt", return_value="sys"),
@@ -185,7 +184,6 @@ def test_prep_validation_skips_referee_nce_when_referee_skipped():
 
     with (
         patch("engine.pipeline._build_referee_world_context") as mock_nce,
-        patch("engine.pipeline._build_referee_rules_block", return_value="No flying."),
         patch("engine.pipeline._rules_world_entity_id", return_value=None),
         patch("engine.pipeline._rules_character_entity_ids", return_value=[]),
         patch("engine.pipeline.compile_system_prompt", return_value="sys"),

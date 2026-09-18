@@ -315,6 +315,16 @@ def delete_session_memory(session_id: str, context: Optional[dict] = None) -> No
             for row in conn.execute("SELECT id FROM events WHERE session_id = ?", (sid,)).fetchall()
         ]
         _delete_event_vec_rows(conn, event_ids)
+        # events_fts is a standalone FTS5 table with no delete trigger, so dropping the
+        # events rows alone leaves searchable orphans: deleted turns keep surfacing in
+        # BM25 hits and keep skewing the corpus statistics that rank every other hit.
+        if event_ids:
+            params = [(eid,) for eid in event_ids]
+            conn.executemany("DELETE FROM events_fts WHERE rowid = ?", params)
+            try:
+                conn.executemany("DELETE FROM event_embeddings WHERE event_id = ?", params)
+            except Exception as exc:
+                logger.warning("Could not drop embeddings for deleted session %s: %s", sid, exc)
         conn.execute("DELETE FROM events WHERE session_id = ?", (sid,))
         conn.execute("DELETE FROM attributes WHERE session_id = ?", (sid,))
         conn.execute("DELETE FROM relations WHERE session_id = ?", (sid,))
@@ -353,6 +363,21 @@ def clone_session_memory_upto(
             WHERE session_id = ? AND COALESCE(turn_number, 0) <= ?
             """,
             (dst, src, max_turn),
+        )
+
+        # The bulk copy above writes events rows directly, and events_fts has no insert
+        # trigger — without this backfill the branch inherits its history for replay but
+        # is invisible to BM25, so lexical recall of pre-fork turns silently returns nothing.
+        conn.execute(
+            """
+            INSERT INTO events_fts(rowid, content)
+            SELECT e.id, e.content
+            FROM events e
+            WHERE e.session_id = ?
+              AND COALESCE(e.content, '') != ''
+              AND e.id NOT IN (SELECT rowid FROM events_fts)
+            """,
+            (dst,),
         )
 
         # ── 2. Active attributes at the fork point ────────────────────────────
@@ -437,6 +462,40 @@ def clone_session_memory_upto(
                     dst, ts_now,
                 ),
             )
+
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO event_embeddings (event_id, embedding, model, created_at)
+            SELECT dst.id, ee.embedding, ee.model, ee.created_at
+            FROM events dst
+            JOIN events src
+              ON src.session_id = ?
+             AND dst.session_id = ?
+             AND COALESCE(src.turn_number, 0) = COALESCE(dst.turn_number, 0)
+             AND src.type = dst.type
+             AND src.content = dst.content
+            JOIN event_embeddings ee ON ee.event_id = src.id
+            """,
+            (src, dst),
+        )
+        try:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO event_vec (rowid, embedding)
+                SELECT dst.id, ev.embedding
+                FROM events dst
+                JOIN events src
+                  ON src.session_id = ?
+                 AND dst.session_id = ?
+                 AND COALESCE(src.turn_number, 0) = COALESCE(dst.turn_number, 0)
+                 AND src.type = dst.type
+                 AND src.content = dst.content
+                JOIN event_vec ev ON ev.rowid = src.id
+                """,
+                (src, dst),
+            )
+        except Exception:
+            pass
 
         conn.commit()
     except Exception:

@@ -136,3 +136,41 @@ def fuse_episodic_hits(
         if len(out) >= cap:
             break
     return out
+
+
+def semantic_relevance(row: Dict[str, Any] | None) -> Optional[float]:
+    """Map a semantic hit to 0-1 relevance. sqlite-vec MATCH distance is lower-better."""
+    if not isinstance(row, dict):
+        return None
+    raw_score = row.get("score")
+    if raw_score is not None and row.get("distance") is None:
+        try:
+            return float(raw_score)
+        except (TypeError, ValueError):
+            return None
+    dist = row.get("distance")
+    if dist is None:
+        return None
+    try:
+        d = float(dist)
+    except (TypeError, ValueError):
+        return None
+    if d < 0:
+        return None
+    return 1.0 / (1.0 + d)
+
+
+def filter_semantic_hits(
+    rows: Sequence[Dict[str, Any]] | None,
+    min_score: float,
+) -> List[Dict[str, Any]]:
+    """Drop semantic hits below ``rag_min_score``. Rows without a score pass through."""
+    threshold = float(min_score or 0)
+    out: List[Dict[str, Any]] = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        rel = semantic_relevance(row)
+        if rel is None or threshold <= 0 or rel >= threshold:
+            out.append(row)
+    return out

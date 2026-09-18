@@ -198,6 +198,127 @@ def test_build_decision_prompt_includes_witnessed_memory():
     assert "Witnessed memory" in prompt or "drumstick" in prompt.lower()
 
 
+def test_build_decision_prompt_omits_private_memory_with_two_npcs():
+    from engine.context import build_decision_prompt
+
+    log_event(
+        12,
+        4,
+        "turn",
+        "Kim Pine sarcastic drumstick practice rehearsal garage",
+        witnesses=["Kim Pine"],
+    )
+    ctx = {
+        "scene": "Garage",
+        "user_character": "scott",
+        "characters": [
+            {"name": "Scott Pilgrim", "character_id": "scott", "state": {}},
+            {
+                "name": "Kim Pine",
+                "goals": [],
+                "state": {},
+                "psychology_and_rp": "Sarcastic drummer.",
+            },
+            {
+                "name": "Ramona Flowers",
+                "goals": [],
+                "state": {},
+                "psychology_and_rp": "Cool and distant.",
+            },
+        ],
+        "history": [],
+        "memory_session_id": "12",
+        "state_manager": type("SM", (), {"world_name": "test", "config": {}})(),
+    }
+    prompt = build_decision_prompt(ctx, "Kim drumstick practice rehearsal in the garage?")
+    assert "Kim Pine" in prompt
+    assert "Ramona Flowers" in prompt
+    assert "Witnessed memory" not in prompt
+
+
+def test_build_decision_prompt_omits_secrets_with_two_npcs():
+    from engine.context import build_decision_prompt
+
+    ctx = {
+        "scene": "Garage",
+        "user_character": "scott",
+        "characters": [
+            {"name": "Scott Pilgrim", "character_id": "scott", "state": {}},
+            {
+                "name": "Kim Pine",
+                "goals": [],
+                "state": {},
+                "psychology_and_rp": "Sarcastic drummer.",
+                "secrets": [
+                    {
+                        "id": "kim-watchword",
+                        "body": "cinder-nine is Kim's private watchword",
+                        "audiences": ["Kim Pine"],
+                    }
+                ],
+            },
+            {
+                "name": "Ramona Flowers",
+                "goals": [],
+                "state": {},
+                "psychology_and_rp": "Cool and distant.",
+            },
+        ],
+        "history": [],
+        "state_manager": type("SM", (), {"world_name": "test", "config": {}})(),
+    }
+    prompt = build_decision_prompt(ctx, "Kim, cover me.")
+    assert "Kim Pine" in prompt
+    assert "Ramona Flowers" in prompt
+    assert "cinder-nine" not in prompt.lower()
+    assert "Private knowledge" not in prompt
+
+
+def test_event_is_scene_public_requires_every_scene_member():
+    from engine.witness_utils import event_is_scene_public
+
+    scene = ["Jordan Reed", "Mira Ashford"]
+    assert event_is_scene_public(None, scene) is True
+    assert event_is_scene_public([], scene) is False
+    assert event_is_scene_public(["Jordan Reed"], scene) is False
+    assert event_is_scene_public(["Jordan Reed", "Mira Ashford"], scene) is True
+    assert event_is_scene_public('["Jordan Reed"]', scene) is False
+
+
+def test_narrator_lane_b_drops_private_event_when_unlisted_npc_is_present():
+    log_event(
+        31,
+        4,
+        "turn",
+        "Jordan whispered the watchword cinder-nine at the inner wicket alone.",
+        witnesses=["Jordan Reed"],
+    )
+    log_event(
+        31,
+        5,
+        "turn",
+        "Mira and Jordan argued about Guild tolls in the chapel yard.",
+        witnesses=["Jordan Reed", "Mira Ashford"],
+    )
+    hits = retrieve_memory_context(
+        "watchword cinder-nine Guild tolls chapel",
+        session_id=31,
+        limit_per_source=8,
+        total_limit=8,
+        include_graph=False,
+        config={"memory_retrieval_mode": "legacy_fill"},
+        current_turn=12,
+        scene_names=["Jordan Reed", "Mira Ashford"],
+    )
+    turns = []
+    for row in hits:
+        try:
+            turns.append(int(row.get("turn_number") or 0))
+        except (TypeError, ValueError):
+            continue
+    assert 4 not in turns
+
+
 def test_empty_array_witnesses_are_nobody(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
     monkeypatch.setattr("engine.memory_store._schema_ready", False)

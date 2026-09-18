@@ -310,7 +310,32 @@ def ensure_schema() -> None:
 
             CREATE INDEX IF NOT EXISTS idx_event_embeddings_event_id
                 ON event_embeddings(event_id);
+        """)
+        conn.commit()
 
+        try:
+            conn.execute(
+                """
+                DELETE FROM event_embeddings
+                WHERE id NOT IN (
+                    SELECT MIN(id) FROM event_embeddings GROUP BY event_id, model
+                )
+                """
+            )
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass
+        try:
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_event_embeddings_event_model "
+                "ON event_embeddings(event_id, model)"
+            )
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass
+
+        conn.executescript(
+            """
             CREATE TABLE IF NOT EXISTS rules (
                 id          INTEGER PRIMARY KEY,
                 scope       TEXT NOT NULL,
@@ -324,7 +349,8 @@ def ensure_schema() -> None:
             CREATE INDEX IF NOT EXISTS idx_rules_scope
                 ON rules(scope, scope_id)
                 WHERE active = TRUE;
-        """)
+            """
+        )
         conn.commit()
 
         # Compiled trigger vocabulary for the referee relevance gate. Additive columns so

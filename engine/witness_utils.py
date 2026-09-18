@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any, Dict, Iterable, List, Optional
 
 
@@ -120,3 +121,52 @@ def filter_extractions_by_witnesses(
             out.append(ext)
 
     return out
+
+
+def coerce_witnesses_field(raw: Any) -> Optional[List[str]]:
+    """Parse ``events.witnesses_json``.
+
+    ``None`` means legacy public (SQL NULL). An empty list means nobody.
+    """
+    if raw is None:
+        return None
+    if isinstance(raw, list):
+        return normalize_witness_names([str(x) for x in raw])
+    if isinstance(raw, (bytes, bytearray)):
+        try:
+            raw = raw.decode("utf-8")
+        except Exception:
+            return []
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text or text.lower() == "null":
+            return None
+        try:
+            parsed = json.loads(text)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return []
+        if parsed is None:
+            return None
+        if not isinstance(parsed, list):
+            return []
+        return normalize_witness_names([str(x) for x in parsed])
+    return []
+
+
+def event_is_scene_public(witnesses_json: Any, scene_names: Optional[Iterable[str]]) -> bool:
+    """True when an episodic row may appear in omniscient narrator Lane B.
+
+    NULL witnesses are legacy public. ``[]`` is nobody. Otherwise every current
+    scene member must be listed, so a Jordan-only whisper drops while Mira is on stage.
+    """
+    parsed = coerce_witnesses_field(witnesses_json)
+    if parsed is None:
+        return True
+    if not parsed:
+        return False
+    scene = normalize_witness_names(list(scene_names or []))
+    if not scene:
+        return True
+    witness_set = {w.lower() for w in parsed}
+    return all(_entity_in_witnesses(name, witness_set) for name in scene)
+

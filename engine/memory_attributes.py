@@ -627,6 +627,185 @@ def bootstrap_world_to_db(world_name: str, world_data: Dict[str, Any], character
     except Exception as exc:
         print(f"[state] agenda seed failed during bootstrap for '{world_name}': {exc}")
 
+
+def _desired_world_attr_keys(world_data: Dict[str, Any]) -> Dict[str, str]:
+    """Map SQLite attribute keys to authored string values (bootstrap layout)."""
+    out: Dict[str, str] = {}
+    data = world_data if isinstance(world_data, dict) else {}
+    for key, val in data.items():
+        if isinstance(val, str) and val.strip():
+            out[f"world.{key}"] = val
+        elif isinstance(val, dict) and key == "sections":
+            for sk, sv in val.items():
+                if isinstance(sv, str) and sv.strip():
+                    out[f"world.rule.{sk}"] = sv
+    return out
+
+
+def sync_world_rules_to_db(world_data: Dict[str, Any], *, world_id: str) -> int:
+    """Keep SQLite ``world.*`` attributes aligned with authored ``world.json``.
+
+    Bootstrap only ran when the world concept entity was missing, so later lore edits
+    updated RAM ``StateManager.world_rules`` and never the attributes table. Locations
+    and hard rules already re-sync on every load; this is the same for world prose.
+    """
+    wid = str(world_id or "").strip()
+    if not wid:
+        return 0
+    ensure_schema()
+    eid = get_entity_id_by_name(wid, world_id=wid)
+    if eid is None:
+        eid = create_entity(wid, "concept", world_id=wid)
+    if eid is None:
+        return 0
+
+    desired = _desired_world_attr_keys(world_data)
+    current = get_active_attributes(int(eid))
+    # Tombstoned keys remain as empty active rows; do not treat them as live or
+    # re-delete them on every subsequent load.
+    current_world_keys = {
+        k for k, v in current.items()
+        if str(k).startswith("world.") and str(v or "").strip()
+    }
+
+    rows = []
+    for key, val in desired.items():
+        if current.get(key) == val:
+            continue
+        rows.append({
+            "entity_id": int(eid),
+            "key": key,
+            "value": val,
+            "value_type": "text",
+            "source": "architect",
+        })
+    if rows:
+        bulk_set_attributes(rows)
+
+    stale = current_world_keys - set(desired)
+    for key in stale:
+        delete_attribute(int(eid), key)
+    return len(desired)
+
+
+def _purge_entity_graph(conn: sqlite3.Connection, entity_ids: List[int]) -> Dict[str, int]:
+    """Delete entity-scoped rows. Does not touch episodic events or save sessions."""
+    counts: Dict[str, int] = {}
+    if not entity_ids:
+        return counts
+    placeholders = ",".join("?" * len(entity_ids))
+    scoped = [
+        ("attributes", f"DELETE FROM attributes WHERE entity_id IN ({placeholders})", entity_ids),
+        (
+            "relations",
+            f"DELETE FROM relations WHERE subject_id IN ({placeholders}) "
+            f"OR object_id IN ({placeholders})",
+            entity_ids + entity_ids,
+        ),
+        ("agendas", f"DELETE FROM agendas WHERE entity_id IN ({placeholders})", entity_ids),
+        ("voices", f"DELETE FROM voices WHERE entity_id IN ({placeholders})", entity_ids),
+        (
+            "relationship_memos",
+            f"DELETE FROM relationship_memos WHERE subject_id IN ({placeholders}) "
+            f"OR object_id IN ({placeholders})",
+            entity_ids + entity_ids,
+        ),
+        (
+            "scene_summaries",
+            f"DELETE FROM scene_summaries WHERE location_id IN ({placeholders})",
+            entity_ids,
+        ),
+        ("rules", f"DELETE FROM rules WHERE scope_id IN ({placeholders})", entity_ids),
+    ]
+    for label, sql, params in scoped:
+        try:
+            counts[label] = conn.execute(sql, params).rowcount
+        except sqlite3.OperationalError as exc:
+            print(f"[state] entity purge skipped {label}: {exc}")
+    counts["entities"] = conn.execute(
+        f"DELETE FROM entities WHERE id IN ({placeholders})",
+        entity_ids,
+    ).rowcount
+    return counts
+
+def purge_world_from_db(world_name: str) -> Dict[str, int]:
+    """Drop the canonical entity graph a world bootstrapped, and everything hanging off it.
+
+    Counterpart to :func:`bootstrap_world_to_db`. Deleting a world folder used to leave
+    its entities, attributes, relations and compiled rules behind forever; because
+    ``entities`` is uniquely indexed on ``(world_id, name COLLATE NOCASE)``, re-creating a
+    world with the same slug would then silently re-attach to the orphaned graph and
+    inherit stale vitals and relationships.
+
+    Episodic ``events`` are deliberately untouched: they are keyed by memory session, not
+    by world, and are removed through ``delete_session_memory`` when a save is deleted.
+    """
+    wid = str(world_name or "").strip()
+    counts: Dict[str, int] = {}
+    if not wid:
+        return counts
+
+    ensure_schema()
+    conn = _connect()
+    try:
+        entity_ids = [
+            int(row["id"])
+            for row in conn.execute(
+                "SELECT id FROM entities WHERE world_id = ?", (wid,)
+            ).fetchall()
+        ]
+        if not entity_ids:
+            return counts
+
+        conn.execute("BEGIN IMMEDIATE")
+        counts.update(_purge_entity_graph(conn, entity_ids))
+        try:
+            counts["memory_sessions"] = conn.execute(
+                f"DELETE FROM memory_sessions WHERE world_id IN ({','.join('?' * len(entity_ids))})",
+                entity_ids,
+            ).rowcount
+        except sqlite3.OperationalError as exc:
+            print(f"[state] world purge skipped memory_sessions for '{wid}': {exc}")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    return counts
+
+
+def purge_character_from_db(world_id: str, character_name: str) -> Dict[str, int]:
+    """Drop one character entity and everything hanging off it in that world.
+
+    Unique ``(world_id, name)`` would otherwise re-attach stale vitals and relations
+    when the same card is linked again. Episodic ``events`` stay: they belong to the
+    playthrough, not the authored card.
+    """
+    wid = str(world_id or "").strip()
+    name = str(character_name or "").strip()
+    counts: Dict[str, int] = {}
+    if not wid or not name:
+        return counts
+
+    ensure_schema()
+    eid = get_entity_id_by_name(name, world_id=wid)
+    if eid is None:
+        return counts
+
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        counts.update(_purge_entity_graph(conn, [int(eid)]))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    return counts
+
+
 def push_state_to_db(
     character: Dict[str, Any],
     session_id: Any = None,

@@ -92,6 +92,28 @@ def test_rrf_always_calls_semantic_when_available():
     assert debug["fused_count"] == len(out)
 
 
+def test_rag_min_score_drops_weak_semantic_hits():
+    bm25 = [{"id": 1, "content": "bm25 keep", "turn_number": 1, "type": "turn"}]
+    weak = {"id": 2, "content": "far", "turn_number": 2, "type": "turn", "distance": 10.0}
+    strong = {"id": 3, "content": "near", "turn_number": 3, "type": "turn", "distance": 0.1}
+    with (
+        patch("engine.memory_retrieval.search_events_bm25", return_value=bm25),
+        patch("engine.memory_retrieval.search_events_semantic", return_value=[weak, strong]),
+    ):
+        out = retrieve_memory_context(
+            "query",
+            session_id=1,
+            limit_per_source=5,
+            total_limit=5,
+            include_graph=False,
+            min_score=0.3,
+        )
+    ids = [row["id"] for row in out]
+    assert 1 in ids
+    assert 3 in ids
+    assert 2 not in ids
+
+
 def test_legacy_fill_skips_semantic_when_bm25_full():
     bm25_rows = [
         {"id": i, "content": f"beat {i}", "turn_number": i, "type": "turn"}
