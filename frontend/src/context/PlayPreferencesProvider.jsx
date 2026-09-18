@@ -1,13 +1,18 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { loadDirectStatPref } from '../components/play/AdvancedPanel';
 import { isPlayNarrow, PLAY_NARROW_MQ } from '../utils/playNarrow';
+import { API_BASE } from '../utils/apiBase';
+import { DEFAULT_PROSE_MARKERS, normalizeProseMarkers } from '../utils/proseMarkers';
 import {
     loadCustomFont,
     loadFontMode,
+    loadProseColors,
     loadProseSize,
     loadSmartBgm,
     loadSmartBgmAutoplay,
+    persistProseColors,
 } from '../utils/playPreferences';
+import { DEFAULT_PROSE_COLORS } from '../utils/proseColors';
 
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
 
@@ -20,6 +25,7 @@ function loadPlayBackground() {
 }
 
 const PlayPreferencesContext = createContext(null);
+export { PlayPreferencesContext };
 
 export function PlayPreferencesProvider({ children }) {
     const [isDemoMode, setIsDemoMode] = useState(false);
@@ -37,6 +43,38 @@ export function PlayPreferencesProvider({ children }) {
     const [proseSize, setProseSize] = useState(() => loadProseSize());
     const [viewMode, setViewMode] = useState('reader');
     const [playBackgroundDataUrl, setPlayBackgroundDataUrl] = useState(() => loadPlayBackground());
+    const [proseMarkers, setProseMarkersState] = useState(() => ({ ...DEFAULT_PROSE_MARKERS }));
+    const [proseColors, setProseColorsState] = useState(() => loadProseColors());
+
+    useEffect(() => {
+        fetch(`${API_BASE}/api/settings/prose_markers`)
+            .then((r) => r.json())
+            .then((d) => {
+                if (d?.markers) setProseMarkersState(normalizeProseMarkers(d.markers));
+            })
+            .catch(() => {});
+    }, []);
+
+    const setProseMarkers = useCallback((next) => {
+        const normalized = normalizeProseMarkers(next);
+        setProseMarkersState(normalized);
+        fetch(`${API_BASE}/api/settings/prose_markers`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ markers: normalized }),
+        }).catch(() => {});
+        return normalized;
+    }, []);
+
+    const setProseColors = useCallback((next) => {
+        const normalized = persistProseColors(next);
+        setProseColorsState(normalized);
+        return normalized;
+    }, []);
+
+    const resetProseColors = useCallback(() => {
+        return setProseColors(DEFAULT_PROSE_COLORS);
+    }, [setProseColors]);
 
     useEffect(() => {
         const mq = window.matchMedia(PLAY_NARROW_MQ);
@@ -70,10 +108,14 @@ export function PlayPreferencesProvider({ children }) {
         proseSize, setProseSize,
         viewMode, setViewMode,
         playBackgroundDataUrl, setPlayBackgroundDataUrl,
+        proseMarkers, setProseMarkers,
+        proseColors, setProseColors, resetProseColors,
     }), [
         isDemoMode, smartBgm, smartBgmAutoplay, musicMeta,
         leftWingOpen, leftWingTab, rightWingOpen, rightWingTab, playTopTab,
         directStatEdit, fontMode, customFont, proseSize, viewMode, playBackgroundDataUrl,
+        proseMarkers, setProseMarkers,
+        proseColors, setProseColors, resetProseColors,
     ]);
 
     return (

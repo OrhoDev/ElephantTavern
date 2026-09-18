@@ -2,30 +2,30 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from engine.user_input_segments import (
+    DEFAULT_PROSE_MARKERS,
     _escape_xml_text,
+    compose_prose_markers_prompt_block,
     format_segments_for_prompt,
+    neutralize_prompt_markup,
+    normalize_prose_markers,
     parse_user_input_segments,
+    prose_markers_fingerprint,
     segments_have_markup,
     user_body_for_play,
 )
 
-MESSAGE_FORMAT_PROMPT_BLOCK = """<message_format>
-Player lines in <user_action> use SillyTavern-style plaintext markup OR structured tags:
-- Asterisks *...* = action or description (not spoken).
-- Double quotes "..." = spoken dialogue (read aloud).
-- Quotes inside asterisks *"..."* = internal thought (not spoken).
-- Single quotes '...' = internal thought (legacy; same as *"..."*).
-- Plain unmarked prose = player narration (scene framing).
-When structured, <user_action> contains <player_narration>, <player_thought>, <player_dialogue>, and <player_action> children — honor each role; do not speak player_thought aloud; do not invent dialogue beyond player_dialogue.
-Out-of-character notes appear in <player_directive> (never in-world speech). Obey them for this turn.
-Do not wrap an entire mixed message in one outer pair of quotes.
-Player name-tags in history and <user_action> use the active display label (never the generic word "User").
-</message_format>
-"""
+logger = logging.getLogger(__name__)
+
+PROSE_MARKERS_TASK = "prose_markers"
+
+# Generated from app-wide markers; kept as a name tests/docs may still import.
+MESSAGE_FORMAT_PROMPT_BLOCK = compose_prose_markers_prompt_block(DEFAULT_PROSE_MARKERS)
 
 PROSE_FORMATS = ("asterisk", "novel", "script")
 DEFAULT_PROSE_FORMAT = "asterisk"
@@ -85,7 +85,65 @@ def format_analyst_turn_message(
     return "\n".join(lines)
 
 
-def format_user_action_for_prompt(speaker: str, raw: str) -> str:
+def load_prose_markers() -> Dict[str, str]:
+    """App-wide wrappers (SQLite ``model_config``), defaulting to ST-style signs."""
+    try:
+        from engine.model_config import _ensure_model_config_table, _get_db
+
+        _ensure_model_config_table()
+        conn = _get_db()
+        try:
+            row = conn.execute(
+                "SELECT config_json FROM model_config WHERE task = ?",
+                (PROSE_MARKERS_TASK,),
+            ).fetchone()
+        finally:
+            conn.close()
+        if row:
+            data = json.loads(row["config_json"] or "{}")
+            return normalize_prose_markers(data)
+    except Exception as exc:
+        logger.warning("[prose_markers] Could not load: %s", exc)
+    return dict(DEFAULT_PROSE_MARKERS)
+
+
+def save_prose_markers(raw: Any) -> Dict[str, str]:
+    """Persist app-wide wrappers and drop the narrator system-prompt cache."""
+    markers = normalize_prose_markers(raw)
+    payload = json.dumps(markers, ensure_ascii=False)
+    from engine.model_config import _ensure_model_config_table, _get_db
+
+    _ensure_model_config_table()
+    conn = _get_db()
+    try:
+        conn.execute(
+            """
+            INSERT INTO model_config (task, config_json, updated_at)
+            VALUES (?, ?, unixepoch())
+            ON CONFLICT(task) DO UPDATE SET
+                config_json = excluded.config_json,
+                updated_at  = excluded.updated_at
+            """,
+            (PROSE_MARKERS_TASK, payload),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    try:
+        from engine.context.runtime import _SYSTEM_PROMPT_CACHE
+
+        _SYSTEM_PROMPT_CACHE.clear()
+    except Exception:
+        pass
+    return markers
+
+
+def format_user_action_for_prompt(
+    speaker: str,
+    raw: str,
+    *,
+    markers: Optional[Dict[str, str]] = None,
+) -> str:
     """Embed the player's IC message; structured tags when markup is present.
 
     OOC is stripped here defensively; the pipeline also extracts it into
@@ -93,16 +151,17 @@ def format_user_action_for_prompt(speaker: str, raw: str) -> str:
     """
     from engine.ooc import format_ooc_user_action_placeholder, split_player_ooc
 
+    table = normalize_prose_markers(markers if markers is not None else load_prose_markers())
     who = (speaker or "Player").strip() or "Player"
     ic, ooc = split_player_ooc(raw)
-    body = user_body_for_play(ic, who)
+    body = user_body_for_play(ic, who, markers=table)
     if not body:
         if ooc:
             return format_ooc_user_action_placeholder(who)
         return f"{who}: (no input)"
 
-    segments = parse_user_input_segments(body)
-    if segments_have_markup(segments, body):
+    segments = parse_user_input_segments(body, table)
+    if segments_have_markup(segments, body, table):
         return format_segments_for_prompt(who, segments)
     return f"{who}: {_escape_xml_text(body)}"
 

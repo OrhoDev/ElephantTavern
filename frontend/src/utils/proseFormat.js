@@ -1,4 +1,6 @@
-/** SillyTavern-style prose display. Stored narration stays unmarked JSON. */
+/** @deprecated Prefer proseMarkers.js. Kept so old imports still resolve. */
+
+export { DEFAULT_PROSE_MARKERS as DEFAULT_PROSE_FORMAT } from './proseMarkers';
 
 export const PROSE_FORMAT_OPTIONS = [
     { label: 'Asterisks (SillyTavern)', value: 'asterisk' },

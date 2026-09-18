@@ -271,27 +271,23 @@ async def test_provider_route(provider: str, request: Request):
 
 @router.get("/settings/budget")
 def get_budget_settings():
-    """Return current token budget config."""
+    """Return current token budget config, including prompt waterfall shares."""
+    import dataclasses
     from engine.model_config import load_budget_config
-    budget = load_budget_config()
-    return {
-        "history_turns": budget.history_turns,
-        "rag_max_tokens": budget.rag_max_tokens,
-        "rag_min_score": budget.rag_min_score,
-        "inject_inactive_memos": budget.inject_inactive_memos,
-        "max_active_entities": budget.max_active_entities,
-    }
+    return dataclasses.asdict(load_budget_config())
+
 
 @router.post("/settings/budget")
 def update_budget_settings(payload: dict, request: Request):
     """Update token budget config."""
     require_localhost(request)
-    from engine.model_config import TokenBudgetConfig, save_budget_config
+    from engine.model_config import TokenBudgetConfig, load_budget_config, save_budget_config
     import dataclasses
     known = {f.name for f in dataclasses.fields(TokenBudgetConfig)}
-    filtered = {k: v for k, v in payload.items() if k in known}
+    merged = dataclasses.asdict(load_budget_config())
+    merged.update({k: v for k, v in (payload or {}).items() if k in known})
     try:
-        budget = TokenBudgetConfig(**filtered)
+        budget = TokenBudgetConfig(**merged)
         save_budget_config(budget)
         return {"status": "saved"}
     except Exception as e:
@@ -361,6 +357,7 @@ def get_embedding_health(deep: bool = False):
     """Resolved embedding provider, fallback chain, and optional live probe."""
     from engine.model_config import load_embedding_config
     from engine.embedding import (
+        SQLITE_VEC_DIM,
         embed_text_with_meta,
         embedding_attempt_chain,
         resolve_embedding_settings,
@@ -395,6 +392,14 @@ def get_embedding_health(deep: bool = False):
         except Exception as ex:
             message = str(ex)
 
+    expected = int(settings.dimensions or 0)
+    vec_indexable = expected == SQLITE_VEC_DIM
+    if configured and not vec_indexable and not message:
+        message = (
+            f"Semantic index is {SQLITE_VEC_DIM}-d only. {expected}d vectors are stored "
+            "as metadata and skipped in event_vec until a rebuild."
+        )
+
     return {
         "provider": settings.provider,
         "model": settings.model,
@@ -404,7 +409,32 @@ def get_embedding_health(deep: bool = False):
         "deep": bool(deep),
         "dimensions": dim or settings.dimensions,
         "expected_dimensions": settings.dimensions,
+        "vec_index_dimensions": SQLITE_VEC_DIM,
+        "vec_indexable": vec_indexable,
         "message": message,
         "chain": [s.model_key for s in chain],
     }
+
+
+@router.get("/settings/prose_markers")
+def get_prose_markers():
+    """App-wide RP wrappers for narration, action, dialogue, and thought."""
+    from engine.message_format import load_prose_markers
+
+    return {"status": "ok", "markers": load_prose_markers()}
+
+
+@router.post("/settings/prose_markers")
+def post_prose_markers(payload: dict):
+    """Save app-wide RP wrappers. Empty string = unmarked plain text for that role."""
+    from engine.message_format import load_prose_markers, save_prose_markers
+    from engine.user_input_segments import PROSE_MARKER_ROLES
+
+    body = payload.get("markers") if isinstance(payload.get("markers"), dict) else payload
+    current = load_prose_markers()
+    if isinstance(body, dict):
+        for role in PROSE_MARKER_ROLES:
+            if role in body:
+                current[role] = body.get(role)
+    return {"status": "ok", "markers": save_prose_markers(current)}
 

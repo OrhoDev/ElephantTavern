@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import CharacterHoverTip, { findCharacterByName } from './CharacterHoverTip';
 import ProseColored from './ProseColored';
+import { usePlayPreferences } from '../context/PlayPreferencesProvider';
+import { DEFAULT_PROSE_MARKERS } from '../utils/proseMarkers';
 
 function splitByCharacterNames(text, names) {
     if (!text || !names.length) return [{ type: 'text', value: text }];
@@ -25,6 +27,8 @@ export default function GroundedText({
     className = '',
     decorateQuotes = true,
 }) {
+    const { proseMarkers } = usePlayPreferences();
+    const markers = proseMarkers || DEFAULT_PROSE_MARKERS;
     const names = useMemo(
         () =>
             [...(characters || [])]
@@ -40,7 +44,7 @@ export default function GroundedText({
         if (p.type === 'text') {
             return (
                 <Component key={i} className={className}>
-                    <ProseColored text={p.value} decorateQuotes={decorateQuotes} />
+                    <ProseColored text={p.value} decorateQuotes={decorateQuotes} markers={markers} />
                 </Component>
             );
         }
@@ -48,7 +52,7 @@ export default function GroundedText({
         if (!ch) {
             return (
                 <Component key={i} className={className}>
-                    <ProseColored text={p.value} decorateQuotes={decorateQuotes} />
+                    <ProseColored text={p.value} decorateQuotes={decorateQuotes} markers={markers} />
                 </Component>
             );
         }

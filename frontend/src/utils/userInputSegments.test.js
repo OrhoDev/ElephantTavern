@@ -122,4 +122,12 @@ describe('parseUserInputSegments', () => {
             { type: 'action_emphasis', text: 'I slam the door.' },
         ]);
     });
+
+    it('parses a custom tilde action wrapper', () => {
+        const markers = { narration: '', action: '~', dialogue: '"', thought: "'" };
+        expect(parseUserInputSegments('~I wave.~ "Hi."', markers)).toEqual([
+            { type: 'action', text: 'I wave.' },
+            { type: 'dialogue', text: 'Hi.' },
+        ]);
+    });
 });

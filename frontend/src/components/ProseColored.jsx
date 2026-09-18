@@ -1,4 +1,10 @@
 import { useMemo } from 'react';
+import {
+    DEFAULT_PROSE_MARKERS,
+    isDefaultProseMarkers,
+    normalizeProseMarkers,
+    wrapPair,
+} from '../utils/proseMarkers';
 
 function splitMarkdown(src) {
     const out = [];
@@ -23,7 +29,7 @@ function splitDoubleQuotes(src) {
     let m;
     while ((m = re.exec(src)) !== null) {
         if (m.index > cursor) out.push({ type: 'plain', text: src.slice(cursor, m.index) });
-        out.push({ type: 'dquote', text: m[1] });
+        out.push({ type: 'dquote', text: m[1], open: '"', close: '"' });
         cursor = m.index + m[0].length;
     }
     if (cursor < src.length) out.push({ type: 'plain', text: src.slice(cursor) });
@@ -39,7 +45,7 @@ function splitSingleQuotes(src) {
         if (m.index > cursor) out.push({ type: 'plain', text: src.slice(cursor, m.index) });
         const lead = m[1];
         if (lead) out.push({ type: 'plain', text: lead });
-        out.push({ type: 'squote', text: m[2] });
+        out.push({ type: 'squote', text: m[2], open: "'", close: "'" });
         cursor = m.index + m[0].length;
     }
     if (cursor < src.length) out.push({ type: 'plain', text: src.slice(cursor) });
@@ -47,12 +53,69 @@ function splitSingleQuotes(src) {
 }
 
 function asPlainQuote(seg) {
-    if (seg.type === 'dquote') return `"${seg.text}"`;
-    if (seg.type === 'squote') return `'${seg.text}'`;
+    if (seg.type === 'dquote') return `${seg.open ?? '"'}${seg.text}${seg.close ?? '"'}`;
+    if (seg.type === 'squote') return `${seg.open ?? "'"}${seg.text}${seg.close ?? "'"}`;
     return seg.text;
 }
 
-export function tokenizeProseRich(src, { decorateQuotes = true } = {}) {
+function roleTokenType(role) {
+    if (role === 'dialogue') return 'dquote';
+    if (role === 'thought') return 'squote';
+    if (role === 'action' || role === 'action_emphasis') return 'asterisk';
+    if (role === 'action_emphasis') return 'impact';
+    return 'plain';
+}
+
+function escapeRegExp(s) {
+    return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function tokenizeCustom(src, markers, decorateQuotes) {
+    const table = normalizeProseMarkers(markers);
+    const specs = [];
+    for (const role of ['thought', 'dialogue', 'action', 'narration']) {
+        const { open, close } = wrapPair(table[role] || '');
+        if (!open) continue;
+        specs.push({ role, open, close });
+    }
+    specs.sort((a, b) => (b.open.length + b.close.length) - (a.open.length + a.close.length));
+    const parts = specs.map((s) => {
+        const inner = s.close.length === 1
+            ? `[^${escapeRegExp(s.close)}]+`
+            : `(?:(?!${escapeRegExp(s.close)}).)+?`;
+        return `${escapeRegExp(s.open)}${inner}${escapeRegExp(s.close)}`;
+    });
+    if (!parts.length) return [{ type: 'plain', text: src }];
+    const re = new RegExp(`(${parts.join('|')})`, 'g');
+    const out = [];
+    let cursor = 0;
+    let m;
+    while ((m = re.exec(src)) !== null) {
+        if (m.index > cursor) out.push({ type: 'plain', text: src.slice(cursor, m.index) });
+        const tok = m[0];
+        const spec = specs.find((s) => tok.startsWith(s.open) && tok.endsWith(s.close));
+        if (spec) {
+            const type = roleTokenType(spec.role);
+            const inner = tok.slice(spec.open.length, tok.length - spec.close.length);
+            if (!decorateQuotes && (type === 'dquote' || type === 'squote')) {
+                out.push({ type: 'plain', text: `${spec.open}${inner}${spec.close}` });
+            } else {
+                out.push({ type, text: inner, open: spec.open, close: spec.close });
+            }
+        } else {
+            out.push({ type: 'plain', text: tok });
+        }
+        cursor = m.index + tok.length;
+    }
+    if (cursor < src.length) out.push({ type: 'plain', text: src.slice(cursor) });
+    return out.length ? out : [{ type: 'plain', text: src }];
+}
+
+export function tokenizeProseRich(src, { decorateQuotes = true, markers } = {}) {
+    const table = markers != null ? normalizeProseMarkers(markers) : DEFAULT_PROSE_MARKERS;
+    if (!isDefaultProseMarkers(table)) {
+        return tokenizeCustom(String(src ?? ''), table, decorateQuotes);
+    }
     const flat = [];
     for (const seg of splitMarkdown(String(src ?? ''))) {
         if (seg.type !== 'plain') {
@@ -85,8 +148,12 @@ export function tokenizeProseRich(src, { decorateQuotes = true } = {}) {
     return flat;
 }
 
-export default function ProseColored({ text, className = '', decorateQuotes = true }) {
-    const segments = useMemo(() => tokenizeProseRich(text, { decorateQuotes }), [text, decorateQuotes]);
+export default function ProseColored({ text, className = '', decorateQuotes = true, markers }) {
+    const resolved = markers || DEFAULT_PROSE_MARKERS;
+    const segments = useMemo(
+        () => tokenizeProseRich(text, { decorateQuotes, markers: resolved }),
+        [text, decorateQuotes, resolved],
+    );
 
     return (
         <span className={`prose-colored ${className}`.trim()}>
@@ -106,27 +173,31 @@ export default function ProseColored({ text, className = '', decorateQuotes = tr
                     );
                 }
                 if (s.type === 'dquote') {
+                    const open = s.open ?? '"';
+                    const close = s.close ?? '"';
                     return (
                         <span key={i} className="prose-dquote">
                             <span aria-hidden className="prose-quote-mark">
-                                "
+                                {open}
                             </span>
                             {s.text}
                             <span aria-hidden className="prose-quote-mark">
-                                "
+                                {close}
                             </span>
                         </span>
                     );
                 }
                 if (s.type === 'squote') {
+                    const open = s.open ?? "'";
+                    const close = s.close ?? "'";
                     return (
                         <span key={i} className="prose-squote">
                             <span aria-hidden className="prose-quote-mark">
-                                '
+                                {open}
                             </span>
                             {s.text}
                             <span aria-hidden className="prose-quote-mark">
-                                '
+                                {close}
                             </span>
                         </span>
                     );

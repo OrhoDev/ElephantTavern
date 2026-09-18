@@ -1,6 +1,15 @@
+import {
+    DEFAULT_PROSE_COLORS,
+    applyProseColorVars,
+    normalizeProseColors,
+} from './proseColors';
+
+export { DEFAULT_PROSE_COLORS, normalizeProseColors } from './proseColors';
+
 const LS_FONT_MODE = 'ET_FONT_MODE';
 const LS_CUSTOM_FONT = 'ET_CUSTOM_FONT';
 const LS_PROSE_SIZE = 'ET_PROSE_SIZE';
+const LS_PROSE_COLORS = 'ET_PROSE_COLORS';
 const LS_SMART_BGM = 'ET_SMART_BGM';
 const LS_SMART_BGM_AUTOPLAY = 'ET_SMART_BGM_AUTOPLAY';
 const LS_CHRONO_CLOCK_FORMAT = 'ET_CHRONO_CLOCK_FORMAT';
@@ -89,6 +98,41 @@ export function persistProseSize(size) {
     }
 }
 
+export function loadProseColors() {
+    const raw = readJson(LS_PROSE_COLORS, null);
+    // Migrate the previous pastel defaults so devices pick up the zinc ladder.
+    if (raw && typeof raw === 'object') {
+        const prev = {
+            dialogue: '#e8b4a8',
+            thought: '#b5a8d4',
+            action: '#c9b896',
+            emphasis: '#e8c89a',
+        };
+        const looksPrev = ['dialogue', 'thought', 'action', 'emphasis'].every(
+            (k) => String(raw[k] || '').toLowerCase() === prev[k],
+        );
+        if (looksPrev) {
+            try {
+                localStorage.removeItem(LS_PROSE_COLORS);
+            } catch {
+                /* ignore */
+            }
+            return { ...DEFAULT_PROSE_COLORS };
+        }
+    }
+    return normalizeProseColors(raw);
+}
+
+export function persistProseColors(colors) {
+    try {
+        const normalized = normalizeProseColors(colors);
+        localStorage.setItem(LS_PROSE_COLORS, JSON.stringify(normalized));
+        return normalized;
+    } catch {
+        return normalizeProseColors(colors);
+    }
+}
+
 export function loadSmartBgm() {
     try {
         const v = localStorage.getItem(LS_SMART_BGM);
@@ -162,13 +206,15 @@ function injectCustomFontFace(font) {
     document.documentElement.style.setProperty('--font-custom', `"${family}", var(--font-rp)`);
 }
 
-export function applyPlayPreferences({ fontMode, customFont, proseSize } = {}) {
+export function applyPlayPreferences({ fontMode, customFont, proseSize, proseColors } = {}) {
     const mode = fontMode || loadFontMode();
     const prose = proseSize || loadProseSize();
     const custom = customFont === undefined ? loadCustomFont() : customFont;
+    const colors = proseColors === undefined ? loadProseColors() : normalizeProseColors(proseColors);
 
     document.body.setAttribute('data-font-mode', mode === 'themed' ? 'jjk' : mode);
     document.body.setAttribute('data-prose-size', prose);
+    applyProseColorVars(colors);
 
     if (mode === 'custom' && custom) {
         injectCustomFontFace(custom);
