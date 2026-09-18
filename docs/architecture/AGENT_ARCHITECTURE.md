@@ -96,11 +96,12 @@ Ashfall ships none. Technique retrieval does not emit world-rule documents.
   `engine/context/prompt_blocks.py`; session save/load in
   `engine/context/session_persist.py`. The package `engine.context` is the public barrel.
 - Provider routing: `engine/llm_router/`.
-- Deterministic memory/state: `engine/memory_store.py` is a re-export barrel over
-  `engine/memory_schema.py`, `engine/memory_identity.py`, `engine/memory_attributes.py`,
-  and `engine/memory_events.py`.
+- Deterministic memory/state: `engine/memory_store.py` is the public barrel over
+  `engine/memory/` (`schema`, `identity`, `attributes`, `events`). Episodic
+  retrieval (including RRF) is `engine/memory/retrieval.py`; replay is
+  `engine/memory/replay.py`; event-sourced flags and extraction-tier settings are
+  `engine/memory/policy.py`. Flat `engine/memory_*.py` paths remain compatibility shims.
 - Save documents and turn search: `engine/session_store.py`.
-- Replay/checkpoints/lineage: `engine/memory_replay.py`.
 - Analyst extraction: `engine/analyst.py`.
 - Analyst state application: `engine/ese_apply.py`.
 - World/catalog/retrieval owner: `engine/state_manager.py`.
@@ -382,8 +383,9 @@ Closed items from the 2026-08-15 hotspot list and later audits live in
   narrator does not see NPC-only secrets. Session discoveries rewind with checkpoints.
 - Episodic retrieval fuses BM25 and sqlite-vec with RRF. Graph retrieval stays
   off the narrator path; the injected relations block remains the live design.
-- Several large modules remain (WorldEditor, PlayChatChrome, pipeline). The
-  2026-08-16 pass split only `runtime.py` and `memory_store.py`.
+- Several large modules remain (WorldEditor, PlayChatChrome, pipeline). Memory
+  implementation lives in `engine/memory/`; `engine.memory_store` remains the
+  public barrel.
 
 ## Invariants for future agents
 

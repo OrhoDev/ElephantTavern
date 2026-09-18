@@ -2,13 +2,13 @@
 ElephantTavern Deterministic State Layer (SQLite).
 Implementation of the Tier 1 Hard Structured memory system.
 
-This module is the public barrel. Implementation lives in sibling modules:
-`memory_schema`, `memory_identity`, `memory_attributes`, `memory_events`.
+This module is the public barrel. Implementation lives in ``engine.memory``:
+schema, identity, attributes, events. Tests monkeypatch ``DB_PATH`` here.
 """
 from __future__ import annotations
 from typing import Optional, Dict, Any
 
-from engine.memory_schema import (
+from engine.memory.schema import (
     DB_PATH as _SCHEMA_DB_PATH,
     ROOT,
     _SQLITE_VEC_AVAILABLE,
@@ -21,7 +21,7 @@ from engine.memory_schema import (
     get_world_time,
     memory_transaction,
 )
-from engine.memory_identity import (
+from engine.memory.identity import (
     _normalize_world_id,
     coerce_scoped_session_id,
     create_entity,
@@ -35,7 +35,7 @@ from engine.memory_identity import (
     resolve_memory_event_id,
     world_id_from_context,
 )
-from engine.memory_attributes import (
+from engine.memory.attributes import (
     add_rule,
     bulk_set_attributes,
     bulk_set_relations,
@@ -66,7 +66,7 @@ from engine.memory_attributes import (
     update_rule,
     upsert_relationship_memo,
 )
-from engine.memory_events import (
+from engine.memory.events import (
     backfill_episodic_from_event_log,
     clone_session_memory_upto,
     count_episodic_for_session,

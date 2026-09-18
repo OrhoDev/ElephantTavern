@@ -13,7 +13,7 @@ data in desktop builds.
 
 Durable connections go through `engine/sqlite_connect.py::connect_sqlite`, used by:
 
-- `engine/memory_schema.py::_connect` (re-exported from the `engine.memory_store` barrel)
+- `engine/memory/schema.py::_connect` (re-exported from the `engine.memory_store` barrel)
 - `engine/session_store.py::_connect`
 
 Both enable WAL on file targets, `synchronous=NORMAL`, foreign keys, row objects,
@@ -69,7 +69,8 @@ There are two identities:
 - `memory_session_id`: UUID-like string used by save/session documents.
 - `memory_event_id`: normalized integer used by event-sourced memory tables.
 
-`engine/memory_replay.py::normalize_memory_event_id` delegates to
+`engine/memory/replay.py::normalize_memory_event_id` (also exported from
+`engine.memory_store` / the `memory_replay` shim) delegates to
 `memory_store`. Every playthrough-scoped attribute, relation, event, checkpoint, and
 replay operation should use the integer identity internally. API and save boundaries
 may use the string identity.
@@ -110,7 +111,7 @@ that session writes the skip marker.
 
 ## Deterministic and memory schema
 
-`engine/memory_schema.py::ensure_schema` (via the `memory_store` barrel) owns a mixed
+`engine/memory/schema.py::ensure_schema` (via the `memory_store` barrel) owns a mixed
 domain:
 
 - World-scoped entities (`world_id` + display name).
@@ -238,7 +239,7 @@ This path applies only when `context["memory_mode"] == "event_sourced"`. Legacy
 sessions without that mode continue to restore from serialized context/runtime
 snapshots.
 
-`engine/memory_replay.py` checkpoints selected context keys:
+`engine/memory/replay.py` checkpoints selected context keys:
 
 - Characters.
 - Scene and combat state.
@@ -343,7 +344,8 @@ active draft, not always draft zero.
 
 ## Retrieval storage
 
-Episodic retrieval in `engine/memory_retrieval.py` / `engine/memory_fusion.py`:
+Episodic retrieval in `engine/memory/retrieval.py` (RRF helpers inlined; old
+`engine/memory_fusion.py` is a shim):
 
 1. Fetches a candidate pool from event FTS/BM25.
 2. Fetches the same-sized pool from sqlite-vec (empty if embeddings are unavailable).

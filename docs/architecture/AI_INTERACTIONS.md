@@ -460,7 +460,7 @@ the graph does not duplicate the full technique/item libraries.
 
 ### Episodic memory
 
-`engine/memory_retrieval.py` always runs event BM25 (FTS5) and semantic search
+`engine/memory/retrieval.py` always runs event BM25 (FTS5) and semantic search
 (`sqlite-vec` in the same SQLite file; no external vector database), then ranks the
 union with reciprocal rank fusion (RRF). Graph relation chains may append leftover
 slots when `include_graph=True`; the live narrator path keeps graph off because
