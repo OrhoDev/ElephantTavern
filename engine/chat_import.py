@@ -477,7 +477,7 @@ def _write_character_dm_session(
         except Exception:
             pass
         try:
-            from engine.session_state import seed_session_roster_locations
+            from engine.context.session_persist import seed_session_roster_locations
 
             seed_session_roster_locations(ctx)
         except Exception:

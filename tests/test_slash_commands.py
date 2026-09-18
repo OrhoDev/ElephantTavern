@@ -53,7 +53,7 @@ class TestSlashCommands(unittest.TestCase):
         self.assertEqual(self.maki["state"]["conditions"], ["stunned"])
 
     def test_location_reseeds_roster_locations(self):
-        with patch("engine.session_state.seed_session_roster_locations") as mock_seed:
+        with patch("engine.context.session_persist.seed_session_roster_locations") as mock_seed:
             handle_command("/location Market square", self.context, [])
         self.assertEqual(self.context["scene"], "Market square")
         self.assertEqual(self.maki.get("location", {}).get("current"), "Market square")

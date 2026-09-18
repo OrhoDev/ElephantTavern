@@ -216,7 +216,7 @@ def seed_demo_session_if_needed() -> bool:
         except Exception:
             pass
         try:
-            from engine.session_state import seed_session_roster_locations
+            from engine.context.session_persist import seed_session_roster_locations
 
             seed_session_roster_locations(ctx)
         except Exception as ex:
@@ -403,7 +403,7 @@ def seed_demo_talk_session_if_needed() -> bool:
         except Exception:
             pass
         try:
-            from engine.session_state import seed_session_roster_locations
+            from engine.context.session_persist import seed_session_roster_locations
 
             seed_session_roster_locations(ctx)
         except Exception as ex:

@@ -1,6 +1,6 @@
 # Database and State Architecture
 
-Last verified against the working tree: 2026-09-18.
+Last verified against the working tree: 2026-09-19.
 
 This document explains where ElephantTavern stores truth, how a session is persisted,
 and where current replay and concurrency boundaries are incomplete.
@@ -84,6 +84,11 @@ write time rather than persisted. Local play databases were wiped on 2026-08-16
 instead of migrating the 248 historical TEXT rows.
 
 ## Session document schema
+
+`engine/session_store.py` owns the SQLite session tables and turn search.
+`engine/context/session_persist.py` is the context-facing wrapper for save/load/list/
+export and for seeding roster `location.current` on a new play session.
+`engine/session_state.py` remains a compatibility alias for that seed helper.
 
 `engine/session_store.py:87-147` creates:
 

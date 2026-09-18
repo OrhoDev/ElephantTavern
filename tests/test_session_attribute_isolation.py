@@ -12,7 +12,7 @@ from engine.memory_store import (
     resolve_entity_attributes_bulk,
     set_attribute,
 )
-from engine.session_state import seed_session_roster_locations
+from engine.context.session_persist import seed_session_roster_locations
 
 
 def _ctx(session_id: str, scene: str, *, turn: int = 0) -> dict:

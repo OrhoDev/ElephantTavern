@@ -105,7 +105,10 @@ Ashfall ships none. Technique retrieval does not emit world-rule documents.
   retrieval (including RRF) is `engine/memory/retrieval.py`; replay is
   `engine/memory/replay.py`; event-sourced flags and extraction-tier settings are
   `engine/memory/policy.py`. Flat `engine/memory_*.py` paths remain compatibility shims.
-- Save documents and turn search: `engine/session_store.py`.
+- Save documents and turn search: `engine/session_store.py` (SQLite owner).
+  Context-facing save/load/list and roster location seeding:
+  `engine/context/session_persist.py`. `engine/session_state.py` is a compatibility
+  shim for `seed_session_roster_locations`.
 - Analyst extraction: `engine/analyst.py`.
 - Analyst state application: `engine/ese_apply.py`.
 - World/catalog/retrieval owner: `engine/state_manager.py`.

@@ -821,7 +821,7 @@ def init_game(req: InitRequest):
     play_world = _play_world_id(GAME_SESSION.get("context") or {})
     ctx_after_init = GAME_SESSION.get("context") or {}
     from engine.memory_store import ensure_memory_event_id
-    from engine.session_state import seed_session_roster_locations
+    from engine.context.session_persist import seed_session_roster_locations
 
     ensure_memory_event_id(ctx_after_init)
     seed_session_roster_locations(ctx_after_init)
