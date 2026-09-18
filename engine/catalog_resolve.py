@@ -8,10 +8,13 @@ overrides. Legacy worlds without ID lists keep using the world file as the full 
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from engine.paths import data_root
+
+logger = logging.getLogger(__name__)
 
 ROOT_DIR = data_root()
 LIBRARY_DIR = ROOT_DIR / "library"
@@ -25,14 +28,37 @@ _SKIP_MERGE_KEYS = frozenset({"id", "used_by"})
 
 
 def _read_json(path: Path) -> dict:
+    """Read an authored catalog file.
+
+    A corrupt file resolves to an empty catalog rather than failing a session load, so
+    the failure is logged loudly: an empty catalog is indistinguishable from a legitimately
+    empty one at the call site.
+    """
     if not path.is_file():
         return {}
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except Exception:
+    except Exception as exc:
+        logger.error("Catalog file %s is unreadable (%s); resolving as empty", path, exc)
         return {}
+    if not isinstance(data, dict):
+        logger.error("Catalog file %s is not a JSON object; resolving as empty", path)
+        return {}
+    return data
+
+
+def _warn_unresolved(world_id: str, kind: str, missing: List[str]) -> None:
+    if not missing:
+        return
+    logger.warning(
+        "World %r lists %d %s id(s) that exist in neither the library nor the world file; "
+        "they are silently absent from play: %s",
+        world_id,
+        len(missing),
+        kind,
+        ", ".join(sorted(missing)),
+    )
 
 
 def _load_world_config(world_id: str) -> dict:
@@ -87,16 +113,19 @@ def resolve_techniques_catalog(world_id: str) -> Dict[str, Dict[str, Any]]:
     if isinstance(technique_ids, list):
         library = _read_json(TECHNIQUES_FILE)
         resolved: Dict[str, Dict[str, Any]] = {}
+        missing: List[str] = []
         for tid in technique_ids:
             tid = str(tid).strip()
             if not tid:
                 continue
             merged = merge_catalog_entry(library.get(tid), world_file.get(tid))
             if merged is None:
+                missing.append(tid)
                 continue
             merged.setdefault("id", tid)
             merged.setdefault("name", merged.get("name") or tid)
             resolved[tid] = merged
+        _warn_unresolved(world_id, "technique", missing)
         return resolved
 
     # Legacy: entire world file is authoritative
@@ -122,16 +151,19 @@ def resolve_items_catalog(world_id: str) -> Dict[str, Dict[str, Any]]:
     if isinstance(item_ids, list):
         library = _read_json(ITEMS_FILE)
         resolved: Dict[str, Dict[str, Any]] = {}
+        missing: List[str] = []
         for iid in item_ids:
             iid = str(iid).strip()
             if not iid:
                 continue
             merged = merge_catalog_entry(library.get(iid), world_file.get(iid))
             if merged is None:
+                missing.append(iid)
                 continue
             merged.setdefault("id", iid)
             merged.setdefault("name", merged.get("name") or iid)
             resolved[iid] = merged
+        _warn_unresolved(world_id, "item", missing)
         return resolved
 
     out: Dict[str, Dict[str, Any]] = {}
@@ -164,7 +196,3 @@ def resolve_status_catalog(world_id: str) -> Dict[str, Dict[str, Any]]:
         else:
             out[key] = {"id": key, "name": key, "description": str(val)}
     return out
-
-
-def catalog_icon_url(kind: str, entry_id: str) -> str:
-    return f"/api/library/{kind}/{entry_id}/icon"

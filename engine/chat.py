@@ -1,15 +1,8 @@
 import json
 import re
-import sys
-import os
 
 # Support both: `python chat.py` (flat) and `from engine.chat import ...` (package)
-from engine.context import (add_to_pinned, add_to_history,
-                         build_prompt, build_decision_prompt, get_active_character,
-                         save_session, load_session, unpin, SYSTEM_PROMPTS,
-                         _detect_tier, _update_seen_techniques, compile_system_prompt,
-                         record_narration_feedback, advance_chrono, should_surface_time,
-                         prepend_style_reference, user_character_label_for_prompt)
+from engine.context import get_active_character, record_narration_feedback
 from engine import engine_groq, engine_local
 from engine.universe_manager import mark_character_dead
 from engine.inventory import (
@@ -20,10 +13,6 @@ from engine.inventory import (
     format_inventory_for_prompt,
     resolve_item_input,
 )
-from engine.narration_checks import run_post_narration_checks
-from engine.analyst import execute_analyst_pipeline
-from engine.memory_store import push_state_to_db, advance_world_time
-from engine.state_manager import StateManager
 
 
 def get_engine(context):
@@ -308,19 +297,6 @@ def resolve_directed_technique_order(user_input, context):
     return None
 
 
-def is_technique_allowed(tech_name, character):
-    if character is None:
-        return False
-    base_techniques = character.get("base_techniques",[])
-    unlocked_techniques = character.get("state", {}).get("unlocked_techniques",[])
-    all_allowed = base_techniques + unlocked_techniques
-    return any(tech.lower() == tech_name.lower() for tech in all_allowed)
-
-def calculate_tech_cost(tech_name, character, config, catalog=None):
-    from engine.technique_mechanics import calculate_technique_cost
-    return calculate_technique_cost(tech_name, character, config, catalog=catalog)
-
-
 def _build_referee_world_context(state, scene, user_input, budget_chars: int = 800) -> str:
     """
     World-rules context for the referee LLM. Uses the NCE canon index so the
@@ -388,12 +364,6 @@ def _parse_quoted_target_payload(rest: str):
             return target, tail[1:end2]
         return target, tail[1:].strip()
     return target, tail
-
-
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
-import json
-import re
 
 
 _WEEKDAY_ALIASES = {
@@ -916,8 +886,14 @@ def handle_command(cmd_input, context, turn_events=None):
             m = int(m_str) if m_str else 0
             total_mins = h * 60 + m
             if total_mins > 0:
-                from engine.memory_store import advance_world_clock
-                advance_world_clock(context.get("session_id"), total_mins, context)
+                from engine.analyst import commit_time_skip
+
+                commit_time_skip(
+                    context,
+                    total_mins,
+                    label=f"/pass {rest.strip()}",
+                    source="slash_pass",
+                )
                 if turn_events is not None:
                     time_str = []
                     if h > 0:
@@ -943,24 +919,19 @@ def handle_command(cmd_input, context, turn_events=None):
             if turn_events is not None:
                 turn_events.append({"type": "system", "text": "Usage: /location Market square"})
         else:
-            context["scene"] = label
+            from engine.location_context import commit_scene_move
+
+            info = commit_scene_move(context, label)
             if str(context.get("chat_mode") or "").lower() == "character_dm":
                 try:
                     from engine.dm_sandbox import maybe_mint_sandbox_location
 
-                    maybe_mint_sandbox_location(context, label)
+                    maybe_mint_sandbox_location(context, (info or {}).get("label") or label)
                 except Exception:
                     pass
-            # Keep per-character location.current in step with the scene, or the
-            # analyst's next read still sees everyone at the old place.
-            try:
-                from engine.session_state import seed_session_roster_locations
-
-                seed_session_roster_locations(context)
-            except Exception:
-                pass
             if turn_events is not None:
-                turn_events.append({"type": "system", "text": f"Scene location set to {label}."})
+                shown = (info or {}).get("label") or label
+                turn_events.append({"type": "system", "text": f"Scene location set to {shown}."})
     elif command == "/weekday":
         key = rest.strip().lower()
         target = _WEEKDAY_ALIASES.get(key)

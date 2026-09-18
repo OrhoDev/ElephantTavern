@@ -113,6 +113,22 @@ def test_merge_keeps_player_when_missing_from_snapshot():
     assert names == {"Scott Pilgrim", "Ramona Flowers"}
 
 
+def test_merge_publishes_chrono_from_snapshot():
+    live = {
+        "turn_count": 6,
+        "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60},
+        "characters": [{"name": "Kim Pine", "character_id": "kim_pine", "state": {}}],
+    }
+    snap = {
+        "turn_count": 6,
+        "chrono": {"enabled": True, "day": 8, "minutes": 9 * 60},
+        "characters": [{"name": "Kim Pine", "character_id": "kim_pine", "state": {}}],
+    }
+    assert merge_character_roster_from_snapshot(live, snap, turn_no=6) is True
+    assert live["chrono"]["day"] == 8
+    assert live["chrono"] is not snap["chrono"]
+
+
 def test_apply_vitals_delta_major_hit():
     char = {"name": "Jordan Reed", "state": {"stats": {"hp": 100, "max_hp": 100}}}
     changed, kinds = apply_vitals_delta(

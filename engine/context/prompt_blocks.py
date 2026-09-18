@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from engine.agenda_manager import get_active_agendas
-from engine.analyst_attributes import filter_attributes_for_prompt
+from engine.analyst_attributes import filter_attributes_for_prompt, is_mood_attribute
 from engine.inventory import format_inventory_for_prompt
 from engine.memory_store import (
     get_active_relations,
@@ -361,6 +361,8 @@ _SUPPRESSED_ATTR_CATEGORIES = frozenset({"profile", "legacy", "world", "procedur
 
 def _build_deterministic_state_block(context) -> str:
     """Bulk-fetch active character attributes from the DB for the prompt state block."""
+    from engine.context.runtime import is_session_player
+
     chars = context.get("characters") or []
     session_id = context.get("memory_session_id")
     te = context.get("token_economy") or {}
@@ -397,6 +399,8 @@ def _build_deterministic_state_block(context) -> str:
             continue
 
         attrs = filter_attributes_for_prompt(all_attrs.get(eid, {}))
+        if is_session_player(c, context):
+            attrs = {k: v for k, v in attrs.items() if not is_mood_attribute(k)}
 
         categories: dict[str, dict[str, object]] = {}
         for key, val in attrs.items():
@@ -554,6 +558,26 @@ def get_fuzzy_time_string(time_minutes: int) -> str:
         return "Night"
 
 
+def normalize_chrono_pace(ch) -> dict:
+    """Freeze the old 5-minute factory tick unless the player opted into a rate.
+
+    Existing saves stored ``minutes_per_turn: 5`` with no opt-in flag. Time is a
+    player-owned resource; that silent creep is retired.
+    """
+    if not isinstance(ch, dict):
+        return {}
+    if ch.get("tick_opt_in") is True:
+        return ch
+    ch["tick_opt_in"] = False
+    try:
+        rate = int(ch.get("minutes_per_turn") or 0)
+    except (TypeError, ValueError):
+        rate = 0
+    if rate == 5:
+        ch["minutes_per_turn"] = 0
+    return ch
+
+
 def advance_chrono(context, turns: int = 1) -> dict:
     """
     Deterministic chrono tick. Called once per completed turn.
@@ -561,8 +585,9 @@ def advance_chrono(context, turns: int = 1) -> dict:
     ch = context.setdefault("chrono", {})
     if not ch.get("enabled", False):
         return ch
-    per_turn = int(ch.get("minutes_per_turn", 5))
-    if per_turn <= 0:
+    normalize_chrono_pace(ch)
+    per_turn = int(ch.get("minutes_per_turn", 0) or 0)
+    if per_turn <= 0 or ch.get("tick_opt_in") is not True:
         return ch
     add = max(0, int(turns)) * per_turn
     cur = int(ch.get("minutes", 0)) + add
@@ -583,8 +608,9 @@ def should_surface_time(user_input: str, npc_decisions: str = "", narration: str
 def chrono_prompt_block(context, user_input: str, npc_decisions: str) -> str:
     """In-world clock for the narrator only when time is actually salient.
 
-    Chrono still advances in the pipeline every turn; we simply avoid feeding
-    ``Clock: HH:MM`` into social prose prompts (models otherwise narrate the dial).
+    Chrono only moves when the player skips, uses /time or /pass, or opts into
+    a per-turn rate in session customization. We avoid feeding ``Clock: HH:MM``
+    into social prose prompts (models otherwise narrate the dial).
     """
     ch = context.get("chrono") or {}
     if not ch.get("enabled", False):

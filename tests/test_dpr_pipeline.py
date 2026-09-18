@@ -114,6 +114,23 @@ def test_combat_active_runs_intent_with_two_npcs():
     assert "2_active_npcs" in reason
 
 
+def test_defeated_npc_is_not_an_intent_actor():
+    chars = [
+        {"name": "Jack", "is_player": True, "state": {"stats": {"hp": 10}}},
+        {
+            "name": "Kim Pine",
+            "id": "kim",
+            "state": {"stats": {"hp": 0}, "conditions": ["Incapacitated"]},
+        },
+        {"name": "Maki", "id": "maki", "state": {"stats": {"hp": 10}}},
+    ]
+    tc = _tc("I punch Maki.", characters=chars, combat_active=True)
+    assert tc.diagnostics["dpr"]["npc_count"] == 1
+    skip_intent, reason = _should_skip_intent(tc)
+    assert skip_intent is True
+    assert reason == "single_npc_no_coordination"
+
+
 def test_named_technique_forces_combat_mode():
     tc = _tc("I use smoke-step to dodge.", is_combat=True)
     dpr = resolve_dpr(tc)

@@ -98,9 +98,9 @@ def test_physical_bypass_for_location_and_inventory():
     assert _skip_validator_llm(inv, None) is True
 
 
-def test_skip_validator_for_allowlisted_mood_when_confident():
+def test_mood_always_requires_validator_even_when_confident():
     ext = {"type": "attribute", "attribute": "status.mood", "confidence": 0.95}
-    assert _skip_validator_llm(ext, None) is True
+    assert _skip_validator_llm(ext, None) is False
 
 
 def test_filter_attributes_for_prompt_drops_micro_status():

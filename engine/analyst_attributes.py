@@ -21,6 +21,62 @@ ALLOWED_EXACT_KEYS = frozenset({
     "location.current",
 })
 
+# Mood intensity tiers (0 calm → 3 extreme). Python clamps jumps so slight
+# negatives cannot become "furious" in one turn without matching prior intensity.
+MOOD_TIER_BY_LABEL: dict[str, int] = {
+    "calm": 0,
+    "neutral": 0,
+    "composed": 0,
+    "content": 0,
+    "relaxed": 0,
+    "steady": 0,
+    "fine": 0,
+    "uneasy": 1,
+    "wary": 1,
+    "irritated": 1,
+    "annoyed": 1,
+    "hurt": 1,
+    "awkward": 1,
+    "uncomfortable": 1,
+    "tense": 1,
+    "guarded": 1,
+    "disappointed": 1,
+    "frustrated": 1,
+    "nervous": 1,
+    "concerned": 1,
+    "worried": 1,
+    "sad": 1,
+    "angry": 2,
+    "upset": 2,
+    "resentful": 2,
+    "distressed": 2,
+    "ashamed": 2,
+    "afraid": 2,
+    "scared": 2,
+    "humiliated": 2,
+    "bitter": 2,
+    "outraged": 2,
+    "furious": 3,
+    "enraged": 3,
+    "livid": 3,
+    "devastated": 3,
+    "terrified": 3,
+    "hysterical": 3,
+    "homicidal": 3,
+    "murderous": 3,
+    "rage": 3,
+}
+
+_MOOD_CANONICAL_FOR_TIER = {
+    0: "calm",
+    1: "irritated",
+    2: "angry",
+    3: "furious",
+}
+
+MAX_MOOD_TIER_JUMP = 1
+_MOOD_ATTRIBUTE_KEYS = frozenset({"status.mood", "status.emotional_state"})
+
 # Prefixes with optional extra rules (see is_allowed_analyst_attribute).
 ALLOWED_PREFIXES = ("knowledge.", "inventory.")
 
@@ -30,6 +86,7 @@ MAX_MILESTONE_CHANGES_PER_TURN = 1
 MAX_VITALS_DELTAS_PER_TURN = 2
 MAX_SPAWN_ENTITIES_PER_TURN = 3
 MAX_DESPAWN_ENTITIES_PER_TURN = 3
+MAX_TIME_SKIP_CHANGES_PER_TURN = 1
 
 _LOCATION_REJECT_PHRASES = (
     "same location as",
@@ -83,6 +140,57 @@ def is_location_value_sane(value: Any) -> bool:
     if not s or len(s) > 120:
         return False
     return not any(phrase in s for phrase in _LOCATION_REJECT_PHRASES)
+
+
+def is_mood_attribute(key: str) -> bool:
+    return str(key or "").strip().lower() in _MOOD_ATTRIBUTE_KEYS
+
+
+def mood_tier(value: Any) -> Optional[int]:
+    """Return intensity tier for a known mood label, else None."""
+    label = str(value or "").strip().lower()
+    if not label:
+        return None
+    if label in MOOD_TIER_BY_LABEL:
+        return MOOD_TIER_BY_LABEL[label]
+    # Phrase containment for model variants ("quietly furious", "mildly annoyed").
+    for known, tier in sorted(MOOD_TIER_BY_LABEL.items(), key=lambda kv: -len(kv[0])):
+        if known in label:
+            return tier
+    return None
+
+
+def clamp_mood_transition(
+    new_value: Any,
+    old_value: Any = None,
+) -> tuple[Any, Optional[str]]:
+    """Clamp mood intensity so slight negatives cannot leap to extreme labels.
+
+    Returns ``(value, flag)`` where flag is set when the label was softened.
+    Unknown free-text that does not match a known tier is left unchanged.
+    """
+    raw = str(new_value or "").strip()
+    if not raw:
+        return new_value, None
+
+    new_tier = mood_tier(raw)
+    if new_tier is None:
+        return raw, None
+
+    old_tier = mood_tier(old_value)
+    if old_tier is None:
+        # Fresh / blank prior mood — treat as calm baseline.
+        old_tier = 0
+
+    if new_tier - old_tier <= MAX_MOOD_TIER_JUMP:
+        # Normalize known synonyms to a stable spelling when possible.
+        canon = raw.lower()
+        if canon in MOOD_TIER_BY_LABEL:
+            return canon, None
+        return raw, None
+
+    capped = old_tier + MAX_MOOD_TIER_JUMP
+    return _MOOD_CANONICAL_FOR_TIER.get(capped, "irritated"), "mood_intensity_clamped"
 
 
 def filter_attributes_for_prompt(attrs: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -188,13 +296,19 @@ def inventory_precondition_conflict(
 
 
 def cap_extractions(changes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Limit per-turn analyst commits; prefer combat_state, milestones, vitals, relations, attributes."""
+    """Limit per-turn analyst commits; prefer combat_state, time_skip, milestones, vitals, relations, attributes."""
     combat_states = sorted(
         [c for c in changes if c.get("type") == "combat_state"],
         key=lambda x: float(x.get("confidence") or 0),
         reverse=True,
     )
+    time_skips = sorted(
+        [c for c in changes if c.get("type") == "time_skip"],
+        key=lambda x: float(x.get("confidence") or 0),
+        reverse=True,
+    )
     milestones = [c for c in changes if c.get("type") == "milestone"]
+    lore_invalidates = [c for c in changes if c.get("type") == "lore_invalidate"]
     vitals = sorted(
         [c for c in changes if c.get("type") == "vitals_delta"],
         key=lambda x: float(x.get("confidence") or 0),
@@ -223,9 +337,11 @@ def cap_extractions(changes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
     out: List[Dict[str, Any]] = []
     out.extend(combat_states[:1])
+    out.extend(time_skips[:MAX_TIME_SKIP_CHANGES_PER_TURN])
     out.extend(spawns[:MAX_SPAWN_ENTITIES_PER_TURN])
     out.extend(despawns[:MAX_DESPAWN_ENTITIES_PER_TURN])
     out.extend(milestones[:MAX_MILESTONE_CHANGES_PER_TURN])
+    out.extend(lore_invalidates[:MAX_MILESTONE_CHANGES_PER_TURN])
     out.extend(vitals[:MAX_VITALS_DELTAS_PER_TURN])
     out.extend(relations[:MAX_RELATION_CHANGES_PER_TURN])
     out.extend(attributes[:MAX_ATTRIBUTE_CHANGES_PER_TURN])
@@ -239,6 +355,9 @@ def requires_validator_llm(ext: Dict[str, Any]) -> bool:
     attr = str(ext.get("attribute") or "").strip()
     if attr == "location.current" or attr.startswith("inventory."):
         return False
+    # Mood is free-text and easy to overstate — always run the intensity check.
+    if is_mood_attribute(attr):
+        return True
     if not is_allowed_analyst_attribute(attr):
         return True
     return False

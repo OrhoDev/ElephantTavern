@@ -6,15 +6,18 @@ from fastapi import HTTPException
 
 from engine import authoring as world_authoring
 
-_SAFE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,127}$", re.IGNORECASE)
 _SAFE_CHAR_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_\-. ]{0,127}$")
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB for portraits/covers
 
 
 def validate_world_slug(slug: str) -> str:
-    """Validate and return a safe world slug, or raise 400."""
+    """Normalize and return a safe world slug, or raise 400.
+
+    The pattern lives in ``engine.authoring`` so the HTTP layer and the storage layer
+    cannot drift into accepting different ids.
+    """
     s = (slug or "").strip().lower()
-    if not s or not _SAFE_SLUG_RE.fullmatch(s):
+    if not world_authoring.is_valid_world_slug(s):
         raise HTTPException(status_code=400, detail=f"Invalid world id: '{slug}'")
     return s
 

@@ -29,9 +29,11 @@ class TestApplyEseOps(unittest.TestCase):
     def setUp(self):
         self.sm = StateManager(world_name="standalone")
         self.maki = _char()
+        self.kim = _char("Kim Pine", hp=100)
+        self.kim["character_id"] = "kim"
         self.context = create_context(
             state_manager=self.sm,
-            characters=[self.maki],
+            characters=[self.maki, self.kim],
             user_character="maki",
             scene="Training hall",
             mode="api",
@@ -81,7 +83,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "attribute",
-                "entity": "Maki Zenin",
+                "entity": "Kim Pine",
                 "attribute": "status.mood",
                 "new_value": "annoyed",
                 "committed": True,
@@ -106,6 +108,31 @@ class TestApplyEseOps(unittest.TestCase):
             if row["key"] == "status.mood"
         )
         self.assertEqual(mood["value"], "annoyed")
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_player_mood_is_not_applied(self, mock_bulk, mock_log):
+        changes = [
+            {
+                "type": "attribute",
+                "entity": "Maki Zenin",
+                "attribute": "status.mood",
+                "new_value": "anxious",
+                "committed": True,
+                "confidence": 0.95,
+                "_entity_id": 8,
+            }
+        ]
+        out = apply_ese_ops(
+            changes,
+            self.context,
+            session_id=42,
+            turn_number=3,
+            persist_changes=True,
+        )
+        self.assertEqual(out["applied_ops"], [])
+        self.assertEqual(changes[0].get("flag"), "player_mood_owned")
+        mock_bulk.assert_not_called()
 
     @patch("engine.ese_apply.log_event")
     @patch("engine.ese_apply.bulk_set_attributes")
@@ -143,6 +170,47 @@ class TestApplyEseOps(unittest.TestCase):
         ]
         apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
         self.assertEqual(self.context["scene"], "Training hall")
+
+    @patch("engine.ese_apply.log_event")
+    def test_time_skip_noops_when_python_already_applied(self, mock_log):
+        from engine.analyst import commit_time_skip
+
+        self.context["chrono"] = {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0}
+        first = commit_time_skip(self.context, 120, source="python_heuristic")
+        self.assertIsNotNone(first)
+        day_after = int(self.context["chrono"]["day"])
+        mins_after = int(self.context["chrono"]["minutes"])
+        changes = [
+            {
+                "type": "time_skip",
+                "minutes_passed": 120,
+                "committed": True,
+                "confidence": 0.95,
+            }
+        ]
+        out = apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
+        self.assertEqual(out["applied_ops"], [])
+        self.assertEqual(changes[0].get("flag"), "already_applied_inline")
+        self.assertEqual(self.context["chrono"]["day"], day_after)
+        self.assertEqual(self.context["chrono"]["minutes"], mins_after)
+
+    @patch("engine.ese_apply.log_event")
+    def test_time_skip_fill_in_lands_clock_when_python_missed(self, mock_log):
+        self.context["chrono"] = {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0}
+        changes = [
+            {
+                "type": "time_skip",
+                "minutes_passed": 60,
+                "target_clock_minutes": 19 * 60,
+                "weekday": "thursday",
+                "committed": True,
+                "confidence": 0.95,
+            }
+        ]
+        out = apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
+        self.assertEqual(len(out["applied_ops"]), 1)
+        self.assertEqual(self.context["chrono"]["minutes"], 19 * 60)
+        self.assertTrue(self.context.get("_explicit_time_skip_applied"))
 
     @patch("engine.ese_apply.log_event")
     @patch("engine.ese_apply.bulk_set_relations")

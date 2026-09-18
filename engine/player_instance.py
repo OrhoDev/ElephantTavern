@@ -76,14 +76,6 @@ def _extract_patch_body(entry: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return copy.deepcopy(body) if isinstance(body, dict) else {}
 
 
-def _fill_missing_dict(target: Dict[str, Any], source: Dict[str, Any]) -> Dict[str, Any]:
-    out = copy.deepcopy(target)
-    for key, val in source.items():
-        if key not in out or out[key] in (None, "", [], {}):
-            out[key] = copy.deepcopy(val)
-    return out
-
-
 def _fill_missing_patch(existing: Dict[str, Any], template_patch: Dict[str, Any]) -> Dict[str, Any]:
     """Merge template into existing patch without overwriting user edits."""
     out = copy.deepcopy(existing)

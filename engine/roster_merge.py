@@ -97,6 +97,16 @@ def merge_character_roster_from_snapshot(
     if "combat_active" in snapshot_ctx and snapshot_ctx.get("combat_active") != live_ctx.get("combat_active"):
         live_ctx["combat_active"] = bool(snapshot_ctx.get("combat_active"))
         changed = True
+    # Deferred analyst mutates chrono on a deep-copied snapshot; publish it or the
+    # HUD clock never moves even when time_skip applied on the worker.
+    snap_chrono = snapshot_ctx.get("chrono")
+    if isinstance(snap_chrono, dict) and snap_chrono != live_ctx.get("chrono"):
+        live_ctx["chrono"] = copy.deepcopy(snap_chrono)
+        changed = True
+    snap_skip = snapshot_ctx.get("_explicit_time_skip_applied")
+    if isinstance(snap_skip, dict):
+        live_ctx["_explicit_time_skip_applied"] = copy.deepcopy(snap_skip)
+        changed = True
     snap_scene = snapshot_ctx.get("scene")
     if isinstance(snap_scene, str) and snap_scene.strip() and snap_scene != live_ctx.get("scene"):
         live_ctx["scene"] = snap_scene

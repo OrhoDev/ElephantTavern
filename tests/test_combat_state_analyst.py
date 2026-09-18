@@ -43,3 +43,26 @@ def test_analyst_commits_combat_active():
     assert ctx["combat_active"] is True
     committed = [e for e in out.get("extractions") or [] if e.get("type") == "combat_state"]
     assert committed and committed[0].get("committed") is True
+
+
+def test_strip_defeated_from_narration_document_drops_speaker_and_marker():
+    from engine.combat_state import strip_defeated_from_narration_document
+
+    ctx = {
+        "user_character": "jordan_reed",
+        "characters": [
+            {"name": "Jordan Reed", "character_id": "jordan_reed", "is_player": True, "state": {}},
+            {
+                "name": "Mira Ashford",
+                "state": {"stats": {"hp": 0}, "conditions": ["Incapacitated"]},
+            },
+        ],
+    }
+    doc = {
+        "narration": 'Mira drops. [[D1:Mira Ashford]] The courtyard holds.',
+        "dialogue": [{"id": "D1", "speaker": "Mira Ashford", "text": "I am fine."}],
+    }
+    out = strip_defeated_from_narration_document(doc, ctx)
+    assert out["dialogue"] == []
+    assert "[[D1:Mira Ashford]]" not in out["narration"]
+    assert "I am fine" not in str(out)

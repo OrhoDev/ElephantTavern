@@ -134,7 +134,12 @@ def suppress_defeated_dialogue(
 
 
 def build_combat_status_block(context: dict, characters: Optional[List[dict]] = None) -> str:
-    """Turn-frame combat snapshot for the narrator."""
+    """Turn-frame combat snapshot for the narrator. Omitted outside combat."""
+    in_combat = bool(context.get("combat_active")) or str(
+        context.get("_dpr_mode") or ""
+    ).strip().lower() == "combat"
+    if not in_combat:
+        return ""
     chars = characters if characters is not None else (context.get("characters") or [])
     if not chars:
         return ""
@@ -182,3 +187,56 @@ def build_combat_status_block(context: dict, characters: Optional[List[dict]] = 
         + "\n".join(rows)
         + "\n</combat_status>\n"
     )
+
+
+def strip_defeated_from_narration_document(
+    doc: Optional[Dict[str, Any]],
+    context: dict,
+) -> Dict[str, Any]:
+    """Drop structured dialogue from defeated NPCs before splice/flatten."""
+    if not isinstance(doc, dict):
+        return {} if doc is None else doc
+    from engine.context import character_matches_user_token, get_active_character
+    from engine.narration_panels.schemas import MARKER_RE
+
+    ut = context.get("user_character") or ""
+    dialogue = list(doc.get("dialogue") or [])
+    kept: List[dict] = []
+    dropped_ids = set()
+    dropped_names = set()
+
+    def _speaker_defeated(speaker: str) -> bool:
+        name = str(speaker or "").strip()
+        if not name:
+            return False
+        char = get_active_character(context, name)
+        return bool(
+            char
+            and not character_matches_user_token(char, ut)
+            and is_defeated(char)
+        )
+
+    for row in dialogue:
+        if not isinstance(row, dict):
+            continue
+        speaker = str(row.get("speaker") or "").strip()
+        if _speaker_defeated(speaker):
+            did = str(row.get("id") or "").strip()
+            if did:
+                dropped_ids.add(did)
+            dropped_names.add(speaker.lower())
+            continue
+        kept.append(row)
+
+    def _drop_marker(match: re.Match) -> str:
+        did = f"D{match.group(1)}"
+        name = str(match.group(2) or "").strip()
+        if did in dropped_ids or name.lower() in dropped_names or _speaker_defeated(name):
+            return ""
+        return match.group(0)
+
+    narration = MARKER_RE.sub(_drop_marker, str(doc.get("narration") or ""))
+    out = dict(doc)
+    out["narration"] = narration
+    out["dialogue"] = kept
+    return out

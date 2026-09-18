@@ -245,7 +245,9 @@ def apply_free_tier_routing_preset() -> list[str]:
 ROUTING_MODE_CLOUD = "cloud"
 ROUTING_MODE_LOCAL = "local"
 ROUTING_MODE_TASK = "routing_mode"
-_ROUTING_META_TASKS = frozenset({"budget", "embedding", "gemini_safety", ROUTING_MODE_TASK})
+_ROUTING_META_TASKS = frozenset(
+    {"budget", "embedding", "gemini_safety", ROUTING_MODE_TASK, "prose_markers"}
+)
 
 LOCAL_NARRATOR_MODEL = "llama3.1:8b"
 LOCAL_UTILITY_MODEL = "llama3.2:3b"

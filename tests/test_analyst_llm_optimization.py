@@ -69,6 +69,61 @@ def test_material_signal_detects_clear_beat_and_skips_banter():
     assert reason == "combat_mode"
 
 
+def test_material_signal_detects_explicit_time_skip_language():
+    hit, reason = _turn_has_material_state_signal(
+        user_input=(
+            '"Alright, alright. No salads, got it."\n'
+            "With that, Jack and Kim spend the week as usual, preparing themselves for Saturday."
+        ),
+        narration="The work week stretches out.",
+        diagnostics={"dpr": {"mode": "social"}},
+    )
+    assert hit is True
+    assert reason == "material_cue"
+
+    hit, reason = _turn_has_material_state_signal(
+        user_input="Three days later, they meet again.",
+        narration="The apartment is quieter.",
+        diagnostics={"dpr": {"mode": "social"}},
+    )
+    assert hit is True
+    assert reason == "material_cue"
+
+
+def test_material_signal_detects_enter_travel():
+    hit, reason = _turn_has_material_state_signal(
+        user_input="Whatever you say, man. We're close anyways.\n*Kim and I enter the burger joint.*",
+        narration="The bell above the diner door jingled.",
+        diagnostics={"dpr": {"mode": "social"}},
+    )
+    assert hit is True
+    assert reason == "material_cue"
+
+
+def test_material_signal_detects_bathroom_without_enter_verb_pattern():
+    hit, reason = _turn_has_material_state_signal(
+        user_input="*I go to the bathroom.*",
+        narration="Kim stays in the booth.",
+        diagnostics={"dpr": {"mode": "social"}},
+        context={"scene": "Burger joint"},
+    )
+    assert hit is True
+    assert reason in ("material_cue", "place_shift")
+
+
+def test_material_signal_ignores_invitation_next_week():
+    hit, reason = _turn_has_material_state_signal(
+        user_input=(
+            "Kim, would you like to go to a restaurant next week? Maybe...Thursday? "
+            "I should be free on Thursday."
+        ),
+        narration="Kim stops mid-stroke and looks at him.",
+        diagnostics={"dpr": {"mode": "social"}},
+    )
+    assert hit is False
+    assert reason == "stable_turn"
+
+
 def test_social_extractor_prompt_requires_clear_mood_beat():
     captured = {}
 
@@ -84,9 +139,13 @@ def test_social_extractor_prompt_requires_clear_mood_beat():
         extraction_mode="social",
     )
     prompt = captured["prompt"]
-    assert "clear emotional beat" in prompt
-    assert "omit mood" in prompt
-    assert "furious" in prompt  # clear-beat example, not mild "annoyed"
+    assert "clear emotional beat" in prompt or "INTENSITY" in prompt
+    assert "irritated" in prompt  # mild clear-beat example
+    assert "furious" in prompt  # intensity ladder still names the extreme end
+    assert '"new_value": "furious"' not in prompt
+    assert '"new_value": "irritated"' in prompt
+    assert "player character's mood" in prompt.lower() or "Never write the player" in prompt
+    assert "diner" in prompt.lower() or "bathroom" in prompt.lower()
 
 
 def test_analyst_one_extractor_plus_one_bulk_validator():
@@ -115,3 +174,43 @@ def test_analyst_one_extractor_plus_one_bulk_validator():
     out = execute_analyst_pipeline("Mira smiles at Jack.", ctx, ask_fn, persist_changes=False)
     assert out.get("status") == "success"
     assert calls == ["extract", "validate"]
+
+
+def test_player_mood_is_dropped_npc_mood_commits():
+    calls = []
+
+    def ask_fn(prompt, system="", **kw):
+        if "Extract durable" in prompt:
+            calls.append("extract")
+            return (
+                '{"changes": ['
+                '{"type": "attribute", "entity": "Jack", "attribute": "status.mood", "new_value": "anxious", "confidence": 0.95},'
+                '{"type": "attribute", "entity": "Kim Pine", "attribute": "status.mood", "new_value": "irritated", "confidence": 0.9}'
+                "]}",
+                0,
+                0,
+                "",
+            )
+        calls.append("validate")
+        return '{"validations": [{"id": 0, "status": "clean"}]}', 0, 0, ""
+
+    ctx = {
+        "scene": "Street",
+        "characters": [
+            {"name": "Jack", "is_player": True, "character_id": "jack"},
+            {"name": "Kim Pine"},
+        ],
+        "user_character": "Jack",
+        "turn_count": 2,
+        "memory_session_id": "1",
+    }
+    out = execute_analyst_pipeline("Jack stamps his feet in the cold.", ctx, ask_fn, persist_changes=False)
+    by_entity = {
+        str(row.get("entity") or ""): row
+        for row in (out.get("extractions") or [])
+        if isinstance(row, dict)
+    }
+    assert by_entity["Jack"]["committed"] is False
+    assert by_entity["Jack"]["flag"] == "player_mood_owned"
+    assert by_entity["Kim Pine"].get("flag") != "player_mood_owned"
+    assert calls[0] == "extract"

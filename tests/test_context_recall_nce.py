@@ -69,6 +69,63 @@ def test_recall_context_injected_from_session_search(monkeypatch):
     assert context.get("_last_recall_debug", {}).get("skipped") is not True
 
 
+def test_recall_query_is_the_player_line_not_scene_or_roster(monkeypatch):
+    state = _StubState()
+    context = _base_context(state)
+    context["scene"] = "Jack and Kim's apartment"
+    context["characters"] = [
+        {"name": "Jack Doyle", "state": {"stats": {"hp": 100, "energy": 100}}},
+        {"name": "Kim Pine", "state": {"stats": {"hp": 100, "energy": 100}}},
+    ]
+    captured = {}
+
+    def _fake_search(_sid, query, limit=3):
+        captured["query"] = query
+        return []
+
+    monkeypatch.setattr("engine.context.runtime.search_session_turns", _fake_search)
+    monkeypatch.setattr(
+        "engine.memory_retrieval.retrieve_memory_context",
+        lambda **_kwargs: [],
+    )
+
+    build_prompt(context, 'You cold?\n*I ask, a practiced, doctorly routine.*', npc_decisions="")
+
+    query = captured.get("query") or ""
+    assert "You cold?" in query
+    assert "Jack Doyle" not in query
+    assert "Kim Pine" not in query
+    assert "apartment" not in query.lower()
+
+
+def test_recall_drops_hits_already_in_live_history(monkeypatch):
+    state = _StubState()
+    context = _base_context(state)
+    context["turn_count"] = 12
+    context["max_his_size"] = 5
+    context["history"] = [{"role": "user", "content": f"turn {n}"} for n in range(8, 13)]
+
+    monkeypatch.setattr(
+        "engine.context.runtime.search_session_turns",
+        lambda *_args, **_kwargs: [
+            {"turn_no": 11, "snippet": "Kim stops under the buzzing amber glow."},
+            {"turn_no": 3, "snippet": "They bought a used amp on Queen Street."},
+        ],
+    )
+    monkeypatch.setattr(
+        "engine.memory_retrieval.retrieve_memory_context",
+        lambda **_kwargs: [],
+    )
+
+    prompt = build_prompt(context, "You cold?", npc_decisions="")
+    selected = (context.get("_last_recall_debug") or {}).get("selected") or []
+    turns = [row.get("turn_number") for row in selected]
+    assert 11 not in turns
+    assert 3 in turns
+    assert "Queen Street" in prompt
+    assert "buzzing amber glow" not in prompt
+
+
 def test_recall_skipped_when_episodic_sufficient(monkeypatch):
     state = _StubState()
     context = _base_context(state)

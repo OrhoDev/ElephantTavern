@@ -32,6 +32,7 @@ from api.state import (
     GAME_SESSION,
     SessionBusyError,
     acquire_session_mutation,
+    await_idle_analyst,
     bump_analyst_generation,
     deepcopy_context,
     recall_completed_request,
@@ -39,6 +40,7 @@ from api.state import (
     remember_completed_request,
     set_game_session_context,
     sync_ui_prefs_into_context,
+    wait_analyst_idle,
 )
 from engine.context import save_session
 from engine.context.runtime import get_active_character
@@ -51,6 +53,29 @@ router = APIRouter(tags=["play"])
 def _play_defer_analyst(ctx: dict) -> bool:
     enable_strict_analyst_runtime(ctx)
     return defer_analyst_for_systems(ctx.get("systems") if isinstance(ctx, dict) else None)
+
+
+_ANALYST_WAIT_TIMEOUT_DETAIL = (
+    "Deferred analyst is still running; retry after it finishes."
+)
+
+
+async def _await_prior_analyst() -> None:
+    """Wait for the deferred worker before taking the mutation lock.
+
+    Waiting under the lock deadlocks the worker's short publish acquire. A timeout
+    invalidates the in-flight job so it cannot merge into a turn that already
+    proceeded.
+    """
+    if not await await_idle_analyst():
+        bump_analyst_generation()
+        raise HTTPException(status_code=409, detail=_ANALYST_WAIT_TIMEOUT_DETAIL)
+
+
+def _wait_prior_analyst_sync() -> None:
+    if not wait_analyst_idle():
+        bump_analyst_generation()
+        raise HTTPException(status_code=409, detail=_ANALYST_WAIT_TIMEOUT_DETAIL)
 
 
 class TurnRequest(BaseModel):
@@ -96,6 +121,7 @@ def patch_character_state(body: CharacterPatchBody):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
 
+    _wait_prior_analyst_sync()
     try:
         acquire_session_mutation("character patch")
     except SessionBusyError as ex:
@@ -197,6 +223,7 @@ async def play_turn(req: TurnRequest):
             )
         return cached
 
+    await _await_prior_analyst()
     try:
         acquire_session_mutation("a turn")
     except SessionBusyError as ex:
@@ -312,6 +339,7 @@ async def _play_turn_locked(req: TurnRequest):
 async def regenerate_turn(req: TurnRegenerateRequest):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
+    await _await_prior_analyst()
     try:
         acquire_session_mutation("a regenerate")
     except SessionBusyError as ex:
@@ -575,6 +603,25 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
 
 @router.post("/turn/patch_latest")
 def patch_latest_turn(body: TurnPatchLatestRequest):
+    """Edit a stored turn.
+
+    Rewrites ``turn_log``, ``context['history']`` and ``latest_turn_runtime`` — the same
+    live state a turn or regenerate is writing — so it takes the single-session guard like
+    every other mutation. Without it, an edit landing mid-turn could interleave with the
+    pipeline's own history append and lose one of the two writes.
+    """
+    _wait_prior_analyst_sync()
+    try:
+        acquire_session_mutation("a turn edit")
+    except SessionBusyError as ex:
+        raise HTTPException(status_code=409, detail=str(ex)) from ex
+    try:
+        return _patch_latest_turn_locked(body)
+    finally:
+        release_session_mutation()
+
+
+def _patch_latest_turn_locked(body: TurnPatchLatestRequest):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
     if body.user_input is None and body.panels is None:
@@ -671,6 +718,7 @@ def patch_latest_turn(body: TurnPatchLatestRequest):
 def select_turn_draft(req: TurnDraftSelectRequest):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
+    _wait_prior_analyst_sync()
     try:
         acquire_session_mutation("draft select")
     except SessionBusyError as ex:

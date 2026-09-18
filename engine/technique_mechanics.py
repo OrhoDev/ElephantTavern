@@ -17,7 +17,7 @@ from __future__ import annotations
 import copy
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -196,12 +196,39 @@ def lookup_technique_entry(
     return None
 
 
-def cost_from_ability_tiers(tech_name: str, config: Dict[str, Any]) -> Tuple[int, int]:
-    """Legacy: first matching ability_tiers row."""
+def _tier_match_forms(*labels: Any) -> List[str]:
+    """Lowercased label variants a tier trigger may be written against.
+
+    Catalog ids are hyphenated (``mach-punch``) while triggers are usually authored
+    as prose (``mach punch``), so both forms are compared.
+    """
+    forms: List[str] = []
+    for label in labels:
+        text = str(label or "").strip().lower()
+        if not text:
+            continue
+        for variant in (text, text.replace("-", " ").replace("_", " ")):
+            if variant and variant not in forms:
+                forms.append(variant)
+    return forms
+
+
+def cost_from_ability_tiers(
+    tech_name: str,
+    config: Dict[str, Any],
+    *,
+    aliases: Optional[Sequence[str]] = None,
+) -> Tuple[int, int]:
+    """Legacy: first matching ability_tiers row.
+
+    A tier with no triggers (or an empty-string trigger) is the catch-all default and
+    should be authored last. Returns ``(0, 0)`` when nothing matches, which means the
+    technique is free — ``calculate_technique_cost`` warns when that happens.
+    """
     math_cfg = (config or {}).get("system_math") or {}
     tiers = math_cfg.get("ability_tiers") or []
     cost, cd = 0, 0
-    lower_tech = str(tech_name or "").lower()
+    haystacks = _tier_match_forms(tech_name, *(aliases or []))
     for tier in tiers:
         if not isinstance(tier, dict):
             continue
@@ -210,7 +237,13 @@ def cost_from_ability_tiers(tech_name: str, config: Dict[str, Any]) -> Tuple[int
             cost = int(tier.get("cost", 10) or 0)
             cd = int(tier.get("cooldown", 0) or 0)
             break
-        if any(str(t).lower() in lower_tech for t in triggers):
+        matched = any(
+            trigger_form in hay
+            for trigger in triggers
+            for trigger_form in _tier_match_forms(trigger)
+            for hay in haystacks
+        )
+        if matched:
             cost = int(tier.get("cost", 10) or 0)
             cd = int(tier.get("cooldown", 0) or 0)
             break
@@ -230,7 +263,17 @@ def calculate_technique_cost(
     if mech is not None:
         cost, cd = int(mech["energy_cost"]), int(mech["cooldown"])
     else:
-        cost, cd = cost_from_ability_tiers(tech_name, config or {})
+        aliases = []
+        if isinstance(entry, dict):
+            aliases = [entry.get("id"), entry.get("name")]
+        cost, cd = cost_from_ability_tiers(tech_name, config or {}, aliases=aliases)
+        if cost == 0 and cd == 0:
+            logger.warning(
+                "Technique %r has no mechanics block and matched no ability_tiers row: "
+                "it costs nothing and has no cooldown. Author mechanics.energy_cost or a "
+                "catch-all tier for this world.",
+                tech_name,
+            )
 
     if not isinstance(character, dict):
         return cost, cd

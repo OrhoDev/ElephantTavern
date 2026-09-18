@@ -21,7 +21,12 @@ from engine.catalog_resolve import (
 from engine.catalog_text import technique_prompt_map
 from engine.character_vitals import ensure_character_stats
 from engine.inventory import ensure_state_inventory
-from engine.memory_store import ensure_schema, bootstrap_world_to_db, get_entity_id_by_name
+from engine.memory_store import (
+    bootstrap_world_to_db,
+    ensure_schema,
+    get_entity_id_by_name,
+    sync_world_rules_to_db,
+)
 from engine.nce import NceEngine, NceInjectionResult
 from engine.paths import data_root
 
@@ -123,6 +128,10 @@ class StateManager:
                 seed_agendas_from_characters(world_name, self.characters)
             except Exception as exc:
                 print(f"[state] agenda seed failed for '{world_name}': {exc}")
+        try:
+            sync_world_rules_to_db(wr, world_id=world_name)
+        except Exception as exc:
+            print(f"[state] world-rule sync failed for '{world_name}': {exc}")
 
     def _load_json(self, filename):
         file_path = self.world_path / filename
@@ -390,6 +399,12 @@ class StateManager:
             except Exception as exc:
                 print(f"[state] hard-rule sync failed for '{self.world_name}': {exc}")
         self.secrets = load_secrets(self.world_name)
+        try:
+            from engine.memory_store import sync_world_rules_to_db
+
+            sync_world_rules_to_db(self.world_rules, world_id=self.world_name)
+        except Exception as exc:
+            print(f"[state] world-rule sync failed for '{self.world_name}': {exc}")
 
     def invalidate_referenced_entity_index(self) -> None:
         self._referenced_entity_index = None

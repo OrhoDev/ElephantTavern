@@ -3,7 +3,7 @@ import re
 import time
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 import yaml
 
 # Lazy import to avoid circular dep at module load time.
@@ -43,7 +43,14 @@ from engine.inventory import (
 
 from engine.agenda_manager import get_active_agendas
 from engine.analyst_attributes import filter_attributes_for_prompt
-from engine.message_format import format_episodic_turn_content, format_user_action_for_prompt
+from engine.message_format import (
+    compose_prose_markers_prompt_block,
+    format_episodic_turn_content,
+    format_user_action_for_prompt,
+    load_prose_markers,
+    neutralize_prompt_markup,
+    prose_markers_fingerprint,
+)
 from engine.context.session_persist import (
     SAVES_DIR,
     delete_session,
@@ -144,6 +151,9 @@ def apply_token_budget(context: dict) -> None:
         te["rag_max_chars"] = budget.rag_max_tokens * 4
         context["token_economy"] = te
 
+    te["rag_min_score"] = float(budget.rag_min_score or 0)
+    context["token_economy"] = te
+
     if not budget.inject_inactive_memos:
         context["_budget_suppress_inactive_memos"] = True
 
@@ -221,13 +231,46 @@ def _last_narrator_narration_string(history: list) -> str:
     return ""
 
 
-def _output_contract_narration() -> str:
-    return """<output_contract>
+def _output_contract_narration(markers=None) -> str:
+    from engine.user_input_segments import normalize_prose_markers, wrap_pair
+
+    table = normalize_prose_markers(markers)
+    d_open, d_close = wrap_pair(table.get("dialogue") or "")
+    t_open, t_close = wrap_pair(table.get("thought") or "")
+    a_open, a_close = wrap_pair(table.get("action") or "")
+    if d_open:
+        speak = f"Wrap spoken dialogue as {d_open}...{d_close}."
+    else:
+        speak = "Spoken dialogue is unmarked in the dialogue field."
+    thought = (
+        f"Internal thought uses {t_open}...{t_close}."
+        if t_open
+        else "Internal thought is unmarked when it appears in narration."
+    )
+    action = (
+        f"Physical action uses {a_open}...{a_close}."
+        if a_open
+        else "Physical action is unmarked prose."
+    )
+    return f"""<output_contract>
 Write natural, flowing prose. Mix dialogue, action, and thought organically to create a cinematic flow.
-Always use standard double quotes for spoken dialogue.
-Do not use JSON formatting or robotic prefixes. Just write the story.
+{speak} {thought} {action}
+Inside the prose itself: no labels, no headers, no markup, no meta commentary. Just the story.
 Props match <active_entities> Inventory and Appearance — <history> does not override them.
 </output_contract>"""
+
+
+def _narrator_brief_from_context(context: Optional[dict] = None) -> str:
+    """Session world narrator orders (`system_directive` + legacy `narrator_style`)."""
+    ctx = context or {}
+    cached = str(ctx.get("narrator_brief") or "").strip()
+    if cached:
+        return cached
+    sm = ctx.get("state_manager")
+    config = getattr(sm, "config", None) if sm is not None else None
+    if isinstance(config, dict):
+        return compose_narrator_brief(config)
+    return ""
 
 
 def _use_dramatic_protocol(context: Optional[dict]) -> bool:
@@ -250,7 +293,15 @@ def _protocol_key_for_turn(tier: str, context: Optional[dict]) -> str:
     return "combat"
 
 
-def _compile_system_prompt(tier: str, user_char: str, protocol_key: str) -> str:
+def _compile_system_prompt(
+    tier: str,
+    user_char: str,
+    protocol_key: str,
+    *,
+    world_brief: str = "",
+    markers=None,
+    compact: bool = False,
+) -> str:
     """System text with a single active protocol block (no protocol bleed)."""
     lib = _load_prompt_library()
     kernel = lib["kernel"]["content"].replace("{user_character}", user_char)
@@ -261,17 +312,27 @@ def _compile_system_prompt(tier: str, user_char: str, protocol_key: str) -> str:
         "dramatic": lib["dramatic"]["content"],
     }
     protocol = proto_map.get(protocol_key, lib["combat"]["content"])
-    parts = [kernel, protocol, style]
-    pov_block = (lib.get("pov_alignment") or {}).get("content", "").strip()
-    if pov_block:
-        parts.insert(1, pov_block)
-    # Style demo must match the active protocol - a kinetic example on a social
-    # turn both wastes budget and pulls the narrator toward action prose.
-    example_key = "example_social" if protocol_key == "social" else "example"
-    example_block = (lib.get(example_key) or {}).get("content", "").strip()
-    if example_block:
-        parts.append(example_block)
-    parts.append(_output_contract_narration())
+    parts = [kernel]
+    brief = str(world_brief or "").strip()
+    if brief:
+        # After engine laws so hard rules stay authoritative; before protocol/style
+        # so world voice steers tone for the active scene state.
+        parts.append(f"<world_narrator_orders>\n{brief}\n</world_narrator_orders>")
+    parts.append(compose_prose_markers_prompt_block(markers))
+    if not compact:
+        pov_block = (lib.get("pov_alignment") or {}).get("content", "").strip()
+        if pov_block:
+            parts.append(pov_block)
+    parts.append(protocol)
+    if not compact:
+        parts.append(style)
+        # Style demo must match the active protocol - a kinetic example on a social
+        # turn both wastes budget and pulls the narrator toward action prose.
+        example_key = "example_social" if protocol_key == "social" else "example"
+        example_block = (lib.get(example_key) or {}).get("content", "").strip()
+        if example_block:
+            parts.append(example_block)
+    parts.append(_output_contract_narration(markers))
     return "\n".join(parts)
 
 
@@ -309,17 +370,29 @@ def compile_system_prompt(
 ) -> str:
     economy = economy or {}
     protocol_key = _protocol_key_for_turn(tier, context)
+    world_brief = _narrator_brief_from_context(context)
+    markers = load_prose_markers()
     cache_key = (
         tier,
         (user_char or "").strip().lower(),
         protocol_key,
         bool(economy.get("compact_narration_system")),
-        4,  # bump when narration output contract / library.yaml revision changes
+        world_brief,
+        prose_markers_fingerprint(markers),
+        7,  # bump when narration output contract / library.yaml revision changes
     )
     cached = _SYSTEM_PROMPT_CACHE.get(cache_key)
     if cached is not None:
         return cached
-    result = _compile_system_prompt(tier, user_char, protocol_key)
+    compact = bool(economy.get("compact_narration_system"))
+    result = _compile_system_prompt(
+        tier,
+        user_char,
+        protocol_key,
+        world_brief=world_brief,
+        markers=markers,
+        compact=compact,
+    )
     _SYSTEM_PROMPT_CACHE[cache_key] = result
     return result
 
@@ -347,21 +420,117 @@ def _baseline_world_rules_text(state, max_chars: Optional[int] = None) -> str:
     return text
 
 
+_MARKUP_TAG_RE = re.compile(r"<(/?)([A-Za-z_][\w.\-]*)[^>]*?>")
+_TRUNCATION_MARKER = "\n[… truncated …]"
+
+
+def _unclosed_tags(text: str) -> List[str]:
+    """Tag names left open by ``text``, outermost first."""
+    stack: List[str] = []
+    for match in _MARKUP_TAG_RE.finditer(text):
+        if match.group(0).endswith("/>"):
+            continue
+        closing, name = match.group(1), match.group(2)
+        if not closing:
+            stack.append(name)
+        elif name in stack:
+            while stack and stack.pop() != name:
+                pass
+    return stack
+
+
 def _clamp_plain_text(text: str, max_chars: Optional[int]) -> str:
+    """Truncate to a char budget without leaving malformed markup behind.
+
+    Prompt blocks are tag-wrapped, so a raw slice can end inside ``<memory_cont`` or drop
+    the closing tag entirely — and the model imitates whatever shape it is shown. Cuts on
+    a line boundary when one is near, discards a half-written tag, then re-closes whatever
+    the kept text left open.
+    """
     if max_chars is None or text is None or max_chars <= 0:
         return text or ""
     if len(text) <= max_chars:
         return text
-    return text[: max_chars - 28].rstrip() + "\n[… truncated …]"
+    if max_chars <= len(_TRUNCATION_MARKER):
+        return ""
+
+    budget = max_chars - len(_TRUNCATION_MARKER)
+    for _ in range(6):
+        if budget <= 0:
+            break
+        head = text[:budget]
+        last_open = head.rfind("<")
+        if last_open > head.rfind(">"):
+            head = head[:last_open]
+        newline = head.rfind("\n")
+        if newline > 0 and newline >= len(head) // 2:
+            head = head[:newline]
+        head = head.rstrip()
+        closers = "".join(f"</{name}>" for name in reversed(_unclosed_tags(head)))
+        out = head + _TRUNCATION_MARKER + (f"\n{closers}" if closers else "")
+        if len(out) <= max_chars:
+            return out
+        budget -= max(1, len(out) - max_chars)
+    return ""
 
 
-def load_system_prompts():
-    # Bundled with the app (resource_root), not the writable data dir.
-    path = resource_root() / "system_prompts.json"
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
+def enqueue_event_embedding(context, event_id, content) -> None:
+    """Background-embed a canonical event when the session has a live embedder."""
+    if not event_id or not context or not context.get("memory_embeddings_enabled"):
+        return
+    text = str(content or "").strip()
+    if not text:
+        return
+    import threading
+    from engine.memory_retrieval import _embed_and_store_event
 
-SYSTEM_PROMPTS = load_system_prompts()
+    sm_cfg = getattr(context.get("state_manager"), "config", None)
+    threading.Thread(
+        target=_embed_and_store_event,
+        args=(event_id, text, sm_cfg),
+        daemon=True,
+    ).start()
+
+
+def get_decision_system_prompt() -> str:
+    """Load NPC decision system prompt from engine/prompts/library.yaml."""
+    lib = _load_prompt_library()
+    decision_block = lib.get("decision") or {}
+    if isinstance(decision_block, dict):
+        return str(decision_block.get("content") or "").strip()
+    return str(decision_block).strip()
+
+
+def get_prompt_library_section(name: str, *, default: str = "") -> str:
+    """Load a named ``content`` block from engine/prompts/library.yaml."""
+    lib = _load_prompt_library()
+    block = lib.get(name) or {}
+    if isinstance(block, dict):
+        text = str(block.get("content") or "").strip()
+    else:
+        text = str(block or "").strip()
+    return text or default
+
+
+def get_analyst_extractor_system_prompt() -> str:
+    return get_prompt_library_section(
+        "analyst_extractor",
+        default=(
+            "You are a state extraction analyst. Return ONLY a valid JSON object "
+            "matching the requested schema.\n"
+            "CRITICAL: Never output literal placeholder text like 'TargetNPC' or 'Player'. "
+            "You MUST resolve entity names to the actual character names present in the "
+            "scene roster and message."
+        ),
+    )
+
+
+def get_analyst_validator_system_prompt() -> str:
+    return get_prompt_library_section(
+        "analyst_validator",
+        default="You are a transition logic validator. Return ONLY valid JSON.",
+    )
+
 
 def _starting_scenario_prompt_block(context: dict, turn_count: int = 0) -> str:
     """Opening guidance (tone/stakes/approach) — not the physical location. Turn 0 only."""
@@ -407,12 +576,11 @@ def create_context(
     use_inventory: Optional[bool] = None,
     memory_isolated: bool = False,
 ):
-    # Live turns overwrite context["system"] via compile_system_prompt (YAML library).
-    # Do not seed the legacy local/api megastrings from system_prompts.json.
-    _ = mode  # retained for call-site compatibility
+    # Live turns rebuild context["system"] via compile_system_prompt (YAML library
+    # + this world narrator brief). Persist the brief so it is not lost.
     config = state_manager.config
-    brief = compose_narrator_brief(config) or "You are a roleplay engine."
-    system = brief
+    brief = compose_narrator_brief(config)
+    system = brief or "You are a roleplay engine."
 
     token_economy = resolve_token_economy(config, token_economy_preset)
     max_hist = token_economy.get("max_history_turns")
@@ -424,6 +592,12 @@ def create_context(
     start_minutes = int(chrono_cfg.get("start_minutes", 9 * 60))
     day_start = int(chrono_cfg.get("start_day", 1))
     start_weekday = int(chrono_cfg.get("start_weekday", 0)) % 7
+    try:
+        authored_pace = int(chrono_cfg.get("minutes_per_turn", 0) or 0)
+    except (TypeError, ValueError):
+        authored_pace = 0
+    if authored_pace == 5:
+        authored_pace = 0
 
     if use_inventory is None:
         use_inventory = rp_style not in {"romance", "slice", "slice_of_life"}
@@ -435,6 +609,7 @@ def create_context(
     ctx = {
         "state_manager": state_manager,
         "system": system,
+        "narrator_brief": brief,
         "mode": mode,
         "history": [],
         "max_his_size": max_his_size,
@@ -456,7 +631,8 @@ def create_context(
         "memory_isolated": bool(memory_isolated),
         "chrono": {
             "enabled": bool(chrono_cfg.get("enabled", True)),
-            "minutes_per_turn": int(chrono_cfg.get("minutes_per_turn", 5)),
+            "minutes_per_turn": authored_pace,
+            "tick_opt_in": authored_pace > 0,
             "day": day_start,
             "minutes": max(0, min(24 * 60 - 1, start_minutes)),
             "start_weekday": start_weekday,
@@ -594,6 +770,7 @@ def commit_episodic_for_pending_turn(context) -> bool:
             content,
             witnesses=witnesses,
         )
+        enqueue_event_embedding(context, event_id, content)
         return bool(event_id)
     except Exception:
         return False
@@ -660,8 +837,16 @@ def normalize_intent_plan(parsed: dict) -> dict:
     """
     if not isinstance(parsed, dict):
         return parsed
-    for name, dec in parsed.items():
-        if name == "environment_event" or not isinstance(dec, dict):
+    rows = parsed.get("actions")
+    if isinstance(rows, list):
+        decisions = rows
+    else:
+        decisions = [
+            dec for name, dec in parsed.items()
+            if name != "environment_event" and isinstance(dec, dict)
+        ]
+    for dec in decisions:
+        if not isinstance(dec, dict):
             continue
         dec.pop("dialogue", None)
         speech = dec.pop("speech", None)
@@ -685,8 +870,21 @@ def format_npc_decisions_for_narrator(parsed: dict) -> str:
     env = parsed.get("environment_event")
     if env and str(env).strip() not in ("", "..."):
         lines.append(f"ENV: {str(env).strip()}")
-    for name, dec in parsed.items():
-        if name == "environment_event" or not isinstance(dec, dict):
+    rows = parsed.get("actions")
+    if isinstance(rows, list):
+        decisions = [
+            (str(dec.get("actor_name") or dec.get("actor_id") or "").strip(), dec)
+            for dec in rows
+            if isinstance(dec, dict)
+        ]
+    else:
+        decisions = [
+            (str(name), dec)
+            for name, dec in parsed.items()
+            if name != "environment_event" and isinstance(dec, dict)
+        ]
+    for name, dec in decisions:
+        if not name:
             continue
         action = str(dec.get("action") or "").strip()
         beat = str(dec.get("beat") or "").strip()
@@ -818,33 +1016,40 @@ def _witnessed_memory_lines_for_npc(
         content = str(row.get("content") or "").strip().replace("\n", " ")[:220]
         if not content:
             continue
-        lines.append(f"- Turn {row.get('turn_number', 0)}: {content}")
+        lines.append(
+            f"- Turn {row.get('turn_number', 0)}: {neutralize_prompt_markup(content)}"
+        )
     if not lines:
         return ""
     return "**Witnessed memory:**\n" + "\n".join(lines)
 
 
 def build_decision_prompt(context, user_input):
-    from engine.secrets import tick_secret_reveals
+    from engine.combat_state import format_vitals_line, is_defeated
+    scene_npcs = _scene_npcs(context)
+    scene_npcs.sort(key=lambda x: str(x.get("name") or "").lower())
+    acting = [c for c in scene_npcs if not is_defeated(c)]
 
-    tick_secret_reveals(context)
-    npcs = []
-    for c in context["characters"]:
-        if is_session_player(c, context):
-            continue
-        npcs.append(c)
-
-    npcs.sort(key=lambda x: x["name"].lower())
-
-    if not npcs:
+    if not scene_npcs:
         return ""
 
     social_map = _build_scene_social_map(context)
     user_cn = user_character_label_for_prompt(context)
 
     npc_blocks = []
-    for npc in npcs:
-        lines = [f"## {npc['name']}"]
+    for npc in scene_npcs:
+        npc_name = str(npc.get("name") or "")
+        if is_defeated(npc):
+            lines = [f"## {npc_name}"]
+            lines.append(
+                "**Status:** DEFEATED / incapacitated. Present in the scene; cannot act or speak."
+            )
+            vitals = format_vitals_line(npc, context)
+            if vitals:
+                lines.append(vitals)
+            npc_blocks.append("\n".join(lines))
+            continue
+        lines = [f"## {npc_name}"]
         goals = ", ".join(npc.get("goals", []))
         if goals:
             lines.append(f"**Goals:** {_clamp_plain_text(goals, 280)}")
@@ -853,7 +1058,6 @@ def build_decision_prompt(context, user_input):
             lines.append(f"**Enemies:** {_clamp_plain_text(enemies, 200)}")
         from engine.authoring import expand_dialogue_placeholders as _expand_dp
 
-        npc_name = str(npc.get("name") or "")
         world_nm = getattr(context.get("state_manager"), "world_name", "") or ""
         psychology = _expand_dp(
             (npc.get("psychology_and_rp") or npc.get("personality") or "").strip(),
@@ -893,25 +1097,20 @@ def build_decision_prompt(context, user_input):
         if voice_cues:
             # One short planning line only — full examples stay on the narrator path.
             lines.append(f"**Voice cues (planning):** {_clamp_plain_text(voice_cues, 180)}")
-        witnessed = _witnessed_memory_lines_for_npc(context, npc_name, user_input)
-        if witnessed:
-            lines.append(_clamp_plain_text(witnessed, 360))
-        from engine.secrets import intent_secret_lines_for_npc
-
-        private_knowledge = intent_secret_lines_for_npc(context, npc)
-        if private_knowledge:
-            lines.append(_clamp_plain_text(private_knowledge, 420))
         npc_blocks.append("\n".join(lines))
 
     npc_text = "\n\n".join(npc_blocks)
-    npc_names = [c["name"] for c in npcs]
+    from engine.intent_plan import acting_npc_specs, intent_json_template_v2
+
+    actors = acting_npc_specs(context)
+    actor_lines = "\n".join(
+        f"- {actor['actor_id']}: {actor['name']}"
+        for actor in actors
+    ) or "- None"
 
     combat_status_text = _build_combat_status_block(context, context["characters"])
 
-    json_template = "{{\n  \"environment_event\": \"...\",\n" + ",\n".join([
-        f'  "{name}": {{\n    "action": "...",\n    "beat": "...",\n    "target": "..."\n  }}'
-        for name in npc_names
-    ]) + "\n}}"
+    json_template = intent_json_template_v2(actors)
 
     history_block = _build_decision_history_block(context, user_cn)
 
@@ -945,15 +1144,20 @@ def build_decision_prompt(context, user_input):
 {npc_text}
 </npcs>
 
+<acting_npcs>
+{actor_lines}
+</acting_npcs>
+
 {combat_status_text}
 
 [PLANNER CHECKLIST]
 - Enemies / <social_map>: marked enemies stay hostile; do not befriend {user_cn} without support; do not attack allies unless betrayal is authored.
 - Combat: damaged/energy-spent cast = tactical; Incapacitated = defeated (stop attacking them).
 - Progression / anti-loop: advance the beat; do not repeat approach/closing-in or the same action from <recent_history>.
-- BEAT (required): one plain note (tone/subtext/stakes) for the narrator. No quoted lines. No dialogue/speech/line fields.
-- Obey <player_directive> when present. Output ONLY raw JSON:
-{json_template}
+- Every `actor_id` must be copied exactly from <acting_npcs>. At most one action per actor.
+- BEAT: one plain note (tone/subtext/stakes) for the narrator. No quoted lines. No dialogue/speech/line fields.
+- Obey <player_directive> when present. Output ONLY the JSON object below:
+  {json_template}
 """
     # Cap so large casts cannot explode psychology/secrets into the planner.
     max_decision_chars = 5600
@@ -1032,30 +1236,28 @@ def get_active_character(context, name):
     return None
 
 
+def _scene_npcs(context: dict) -> list:
+    """Non-player roster currently in the scene, including defeated/incapacitated."""
+    out = []
+    for c in (context.get("characters") or []):
+        if not isinstance(c, dict):
+            continue
+        if is_session_player(c, context):
+            continue
+        out.append(c)
+    return out
+
+
 def _defeated_npcs(context: dict) -> list:
     from engine.combat_state import is_defeated
 
-    out = []
-    ut = context.get("user_character") or ""
-    for c in (context.get("characters") or []):
-        if character_matches_user_token(c, ut):
-            continue
-        if is_defeated(c):
-            out.append(c)
-    return out
+    return [c for c in _scene_npcs(context) if is_defeated(c)]
 
 
 def _eligible_npcs(context: dict) -> list:
     from engine.combat_state import is_defeated
 
-    out = []
-    for c in (context.get("characters") or []):
-        if is_session_player(c, context):
-            continue
-        if is_defeated(c):
-            continue
-        out.append(c)
-    return out
+    return [c for c in _scene_npcs(context) if not is_defeated(c)]
 
 
 def user_character_label_for_prompt(context: dict) -> str:
@@ -1121,16 +1323,8 @@ def _build_turn_retrieval_plan(context: dict, user_input: str, npc_decisions: st
     This avoids re-deriving slightly different queries for RAG, NCE, memory,
     recall, and dialogue bank on the same turn.
     """
-    scene_text = str(context.get("scene") or "").strip()
     user_text = str(user_input or "").strip()
     npc_text = str(npc_decisions or "").strip()
-    from engine.turn_history import history_entry_content
-
-    history_tail = " ".join(
-        history_entry_content(h, index=i)
-        for i, h in enumerate((context.get("history") or [])[-4:])
-        if history_entry_content(h, index=i)
-    )
     roster_names = " ".join(
         str(c.get("name") or "").strip() for c in (active_sorted or []) if isinstance(c, dict) and c.get("name")
     )
@@ -1139,9 +1333,9 @@ def _build_turn_retrieval_plan(context: dict, user_input: str, npc_decisions: st
         from engine.nce.intent_prefetch import extract_intent_retrieval_tokens
 
         intent_extras = extract_intent_retrieval_tokens(parsed_intent)
-    primary_query = " ".join(part for part in [user_text, scene_text, npc_text, *intent_extras] if part).strip()
-    recall_query = " ".join(part for part in [primary_query, roster_names] if part).strip()
-    memory_query = " ".join(part for part in [recall_query, history_tail] if part).strip()
+    primary_query = " ".join(part for part in [user_text, npc_text, *intent_extras] if part).strip()
+    recall_query = primary_query
+    memory_query = primary_query
     nce_extras = [t for t in [user_text, npc_text, roster_names, *intent_extras] if t]
     return {
         "primary_query": primary_query,
@@ -1300,6 +1494,14 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     _mem_k = te.get("memory_top_k")
     _mem_k_i = int(_mem_k) if _mem_k is not None else 5
 
+    # A branch owns only its post-fork events; without lineage it would read as a
+    # session with no past. Unforked sessions skip the lineage query entirely.
+    _mem_scope: list = []
+    if _mem_session and int(context.get("fork_turn_number") or 0) > 0:
+        from engine.memory_replay import episodic_lineage_scope
+
+        _mem_scope = episodic_lineage_scope(_mem_session, context)
+
     _mem_hits: list = []
     _mem_broaden_dbg: dict = {}
     _injectable: dict = {}
@@ -1314,6 +1516,11 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
 
         _mem_sid_int = resolve_memory_event_id(context)
         _active_names = [c.get("name") for c in active_sorted if c.get("name")] or None
+        _scene_names = [
+            str(c.get("name") or "").strip()
+            for c in (context.get("characters") or [])
+            if isinstance(c, dict) and str(c.get("name") or "").strip()
+        ]
         _mem_query = retrieval_plan["memory_query"]
         _mem_cfg = dict(getattr(state, "config", None) or {})
         _te_mode = te.get("memory_retrieval_mode")
@@ -1334,7 +1541,10 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             config=_mem_cfg,
             current_turn=_mem_turn,
             out_debug=_mem_lane_dbg,
+            scene_names=_scene_names,
+            session_scope=_mem_scope or None,
         )
+        _mem_lane_dbg["lineage_segments"] = len(_mem_scope)
 
         _injectable = filter_episodic_hits_for_prompt(_mem_hits)
         if te.get("memory_broaden_once") and not _injectable:
@@ -1352,7 +1562,10 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
                     config=_mem_cfg,
                     current_turn=_mem_turn,
                     out_debug=_second_dbg,
+                    scene_names=_scene_names,
+                    session_scope=_mem_scope or None,
                 )
+                _second_dbg["lineage_segments"] = len(_mem_scope)
                 _second_injectable = filter_episodic_hits_for_prompt(_second)
                 _mem_broaden_dbg = {
                     "broadened": True,
@@ -1368,7 +1581,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
 
     if _injectable:
         _epi_lines = [
-            f"- Turn {turn_no}: {_injectable[turn_no]['content'][:220]}"
+            f"- Turn {turn_no}: {neutralize_prompt_markup(_injectable[turn_no]['content'][:220])}"
             for turn_no in sorted(_injectable.keys())
         ]
         memory_block = "<memory_context>\n[EPISODIC]\n" + "\n".join(_epi_lines) + "\n</memory_context>\n"
@@ -1439,11 +1652,48 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         recall_hits = search_session_turns(
             _mem_session, retrieval_plan["recall_query"], limit=recall_limit
         )
+        current_turn = int(context.get("turn_count") or 0)
+        hist_n = min(len(context.get("history") or []), max(1, int(context.get("max_his_size") or 5)))
+        if current_turn > 0 and hist_n:
+            cutoff = max(0, current_turn - hist_n)
+            recall_hits = [
+                row for row in recall_hits
+                if int(row.get("turn_no") or 0) <= cutoff
+            ]
+        user_needle = re.sub(r"\s+", " ", str(user_input or "")).strip().lower()
+        filtered_hits = []
+        for row in recall_hits:
+            snippet = str(row.get("snippet") or "").replace("\n", " ").strip()
+            if not snippet:
+                continue
+            hay = re.sub(r"[\[\]]", "", snippet).lower()
+            if user_needle and len(user_needle) >= 12 and user_needle[:80] in hay:
+                continue
+            filtered_hits.append(row)
+        recall_hits = filtered_hits
+
+        # session_turns carries no witness data, so recall would otherwise be a
+        # side channel around the scene-public rule Lane B enforces.
+        _recall_before_witness = len(recall_hits)
+        if recall_hits:
+            from engine.memory_retrieval import scene_public_turn_numbers
+
+            _allowed_turns = scene_public_turn_numbers(
+                [row.get("turn_no") for row in recall_hits],
+                session_id=_mem_sid_int,
+                session_scope=_mem_scope or None,
+                scene_names=_scene_names,
+            )
+            recall_hits = [
+                row for row in recall_hits if int(row.get("turn_no") or 0) in _allowed_turns
+            ]
+
         context["_last_recall_debug"] = {
             "session_id": _mem_session,
             "query_preview": str(retrieval_plan.get("recall_query") or "")[:160],
             "hit_count": len(recall_hits),
-            "hits": len(recall_hits),  # legacy count key
+            "hits": len(recall_hits),
+            "witness_dropped": _recall_before_witness - len(recall_hits),
             "limit": recall_limit,
             "selected": [
                 {
@@ -1460,7 +1710,9 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
                 turn_no = int(r.get("turn_no") or 0)
                 snippet = str(r.get("snippet") or "").replace("\n", " ").strip()
                 if snippet:
-                    recall_lines.append(f"- Turn {turn_no}: {snippet[:260]}")
+                    recall_lines.append(
+                        f"- Turn {turn_no}: {neutralize_prompt_markup(snippet[:260])}"
+                    )
             if recall_lines:
                 recall_block = (
                     "<recall_context>\n[SESSION_RECALL]\n"
@@ -1648,16 +1900,27 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
 
     eligible = _eligible_npcs(context)
     defeated = _defeated_npcs(context)
+    present = _scene_npcs(context)
     npc_names = [c["name"] for c in eligible if c.get("name")]
     npc_names.sort(key=str.lower)
+    defeated_names = [c["name"] for c in defeated if c.get("name")]
+    defeated_names.sort(key=str.lower)
+    present_names = [c["name"] for c in present if c.get("name")]
+    present_names.sort(key=str.lower)
     npc_string = ", ".join(npc_names) if npc_names else "None"
-    solo_scene = not eligible
+    present_string = ", ".join(present_names) if present_names else "None"
+    defeated_note = (
+        f" Defeated/incapacitated (present, cannot act or speak): {', '.join(defeated_names)}."
+        if defeated_names
+        else ""
+    )
+    solo_scene = not present
     all_npc_down = bool(defeated) and not eligible
     dpr_mode = str(context.get("_dpr_mode") or "").strip().lower()
     social_idle = dpr_mode != "combat" and not (npc_decisions or "").strip()
-    if social_idle and npc_names:
+    if social_idle and present_names:
         act_speak_line = (
-            f"SCENE ROSTER (not a speaking checklist): {npc_string}. "
+            f"SCENE ROSTER (not a speaking checklist): {present_string}.{defeated_note} "
             "Focus on 1–2 characters engaged by <user_action>; others may stay idle/unmentioned (LAW_7)."
         )
         decision_rule = (
@@ -1666,6 +1929,10 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         )
     else:
         act_speak_line = f"ALLOWED TO ACT/SPEAK: {npc_string}"
+        if defeated_names:
+            act_speak_line += (
+                f". PRESENT BUT DEFEATED (cannot act or speak): {', '.join(defeated_names)}"
+            )
         decision_rule = ""
     critical_directive = (
         "CRITICAL: Every NPC is DEFEATED this turn. Write NO NPC dialogue and NO voluntary NPC actions - only injury, silence, environment, or the player's consequences.\n"
@@ -1689,13 +1956,24 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         )
     )
 
-    resolved_block = f"""<resolved_npc_actions>\n{npc_decisions}\n</resolved_npc_actions>""" if npc_decisions else ""
+    resolved_block = (
+        f"""<resolved_npc_actions>\n{neutralize_prompt_markup(npc_decisions)}\n</resolved_npc_actions>"""
+        if npc_decisions
+        else ""
+    )
 
     combat_status_text = _build_combat_status_block(context, active_sorted)
 
+    # Set by the referee stage; empty when the world authors no hard rules.
+    hard_rules_narrator_block = str(context.get("hard_rules_narrator_block") or "")
+
     pinned_text = ""
     if context["important"]:
-        pinned_text = "\n<pinned_memory>\n" + "\n".join(context["important"]) + "\n</pinned_memory>\n"
+        pinned_text = (
+            "\n<pinned_memory>\n"
+            + "\n".join(neutralize_prompt_markup(row) for row in context["important"])
+            + "\n</pinned_memory>\n"
+        )
 
     world_name = getattr(state, "world_name", "") or ""
     user_cn = user_character_label_for_prompt(context)
@@ -1717,6 +1995,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     scene_npcs_for_voice = [
         c for c in active_sorted
         if not character_matches_user_token(c, context.get("user_character") or "")
+        and c not in defeated
     ]
     voice_reference_block = build_npc_voice_reference_block(
         scene_npcs_for_voice,
@@ -1729,7 +2008,12 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     if exchanges and not (voice_reference_block or "").strip():
         rendered = []
         for ex in exchanges:
-            lines = "\n".join([f"{ln.get('speaker')}: \"{ln.get('text')}\"" for ln in ex.get("lines", [])])
+            lines = "\n".join(
+                [
+                    f"{neutralize_prompt_markup(ln.get('speaker'))}: \"{neutralize_prompt_markup(ln.get('text'))}\""
+                    for ln in ex.get("lines", [])
+                ]
+            )
             rendered.append(
                 f"[Exchange {ex.get('id')} | participants: {', '.join(ex.get('participants', []))} | state: {ex.get('state')} | tier: {ex.get('tier')}]\n{lines}"
             )
@@ -1749,8 +2033,9 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             "voice_reference_chars": len(voice_reference_block or ""),
         }
 
-    good_lines = recent_good_feedback_excerpts(world_name, limit=3)
-    bad_lines = recent_bad_feedback_notes(world_name, limit=2)
+    # Feedback excerpts are stored narration replayed back into the prompt.
+    good_lines = [neutralize_prompt_markup(x) for x in recent_good_feedback_excerpts(world_name, limit=3)]
+    bad_lines = [neutralize_prompt_markup(x) for x in recent_bad_feedback_notes(world_name, limit=2)]
     feedback_block = ""
     if good_lines or bad_lines:
         fb_chunks = []
@@ -1945,6 +2230,16 @@ user_character={user_cn}
         else ""
     )
 
+    logic_body = str(mechanics_block or "").strip()
+    _logic_filler = {
+        "No additional technique constraints loaded.",
+        "No additional technique constraints this turn.",
+    }
+    if logic_body and logic_body not in _logic_filler:
+        logic_constraints_block = f"<logic_constraints>\n{mechanics_block}\n</logic_constraints>\n"
+    else:
+        logic_constraints_block = ""
+
     assembled_prompt = f"""{manifest}[1] STATIC WORLD STATE (KV-cached)
 {world_text}
 
@@ -1964,10 +2259,7 @@ user_character={user_cn}
 {combat_status_text}
 </active_entities>
 {referenced_block}
-<logic_constraints>
-{mechanics_block}
-</logic_constraints>
-{memory_block}{recall_block}{(f"<immediate_lore>{chr(10)}{immediate_lore_text}{chr(10)}</immediate_lore>{chr(10)}" if immediate_lore_text else "")}{starting_scenario_block}<session_snapshot>
+{logic_constraints_block}{memory_block}{recall_block}{(f"<immediate_lore>{chr(10)}{immediate_lore_text}{chr(10)}</immediate_lore>{chr(10)}" if immediate_lore_text else "")}{starting_scenario_block}<session_snapshot>
 {session_snapshot_text}
 </session_snapshot>
 {atmosphere_block}{chrono_block}{global_inv_block}{carried_items_detail}
@@ -1982,7 +2274,7 @@ rp_style={rp_style}
 <user_action>
 {user_action_block}
 </user_action>
-{player_directive_block}{encounter_block}
+{player_directive_block}{hard_rules_narrator_block}{encounter_block}
 {voice_reference_block}{resolved_block}{ensemble_block}
 
 {solo_scene_block}[DIRECTIVE: RESOLVE STATE]

@@ -166,11 +166,6 @@ class StudioCharacterPromoteBody(BaseModel):
     new_char_id: Optional[str] = None
 
 
-class StudioWorldImportBody(BaseModel):
-    target_world_id: Optional[str] = None
-    overwrite: bool = False
-
-
 class StudioWorldDeleteBody(BaseModel):
     world_id: str
 
@@ -577,7 +572,7 @@ def studio_analyst_character(body: StudioAnalystCharacterBody):
 
 @router.post("/analyst/world")
 def studio_analyst_world(body: StudioAnalystWorldBody):
-    from engine.studio_analyst import run_world_analyst
+    from engine.studio.studio_analyst import run_world_analyst
 
     w = (body.world_id or "").strip().lower()
     if not w:
@@ -1143,7 +1138,7 @@ async def studio_import_world(
 @router.post("/analyst/technique")
 def studio_analyst_technique(body: StudioAnalystTechniqueBody):
     """Use AI to extract structured technique fields from a description."""
-    from engine.studio_analyst import run_technique_analyst
+    from engine.studio.studio_analyst import run_technique_analyst
 
     api_key = _studio_groq_override()
     return run_technique_analyst(body.description or "", api_key_override=api_key)

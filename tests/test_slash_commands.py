@@ -56,6 +56,7 @@ class TestSlashCommands(unittest.TestCase):
         with patch("engine.session_state.seed_session_roster_locations") as mock_seed:
             handle_command("/location Market square", self.context, [])
         self.assertEqual(self.context["scene"], "Market square")
+        self.assertEqual(self.maki.get("location", {}).get("current"), "Market square")
         mock_seed.assert_called_once_with(self.context)
 
     def test_encounter_reports_when_nobody_is_placed_here(self):

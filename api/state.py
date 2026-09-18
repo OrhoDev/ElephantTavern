@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import copy
 import threading
 from collections import OrderedDict
@@ -23,16 +24,18 @@ def get_game_context() -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail="Game not initialized")
     return ctx
 
-
-def require_context() -> Dict[str, Any]:
-    """Alias for get_game_context()."""
-    return get_game_context()
-
 GLOBAL_STATUS: Dict[str, Any] = {"groq": "ACTIVE", "reset_time": ""}
 
 # Single-session lock: reject overlapping mutations (see KNOWN_DEFECTS D8).
 _MUTATION_GUARD = threading.Lock()
 _ACTIVE_MUTATION: Optional[str] = None
+
+# Deferred analyst idle gate: next /api/turn waits so combat_active is visible.
+ANALYST_IDLE_TIMEOUT_S = 180.0
+_ANALYST_IDLE = threading.Event()
+_ANALYST_IDLE.set()
+_ANALYST_JOB_LOCK = threading.Lock()
+_ANALYST_JOB_SEQ = 0
 
 _MAX_REMEMBERED_REQUESTS = 32
 
@@ -45,10 +48,25 @@ class SessionBusyError(RuntimeError):
         super().__init__(f"Session is busy with {self.active_operation}")
 
 
-def acquire_session_mutation(operation: str) -> None:
-    """Claim exclusive access to the live session, or raise SessionBusyError."""
+def acquire_session_mutation(
+    operation: str,
+    *,
+    blocking: bool = False,
+    timeout: float = 0.0,
+) -> None:
+    """Claim exclusive access to the live session, or raise SessionBusyError.
+
+    Play routes use the non-blocking form so a second click 409s immediately.
+    The deferred analyst worker may block briefly for its publish window so a
+    god-mode patch that sneaks in between idle-wait and lock does not drop a
+    valid merge on the floor.
+    """
     global _ACTIVE_MUTATION
-    if not _MUTATION_GUARD.acquire(blocking=False):
+    if blocking:
+        wait = None if timeout <= 0 else timeout
+        if not _MUTATION_GUARD.acquire(blocking=True, timeout=wait):
+            raise SessionBusyError(_ACTIVE_MUTATION)
+    elif not _MUTATION_GUARD.acquire(blocking=False):
         raise SessionBusyError(_ACTIVE_MUTATION)
     _ACTIVE_MUTATION = operation
 
@@ -84,7 +102,41 @@ def bump_analyst_generation() -> int:
     ctx = GAME_SESSION.get("context")
     if isinstance(ctx, dict):
         ctx["_analyst_generation"] = n
+    # Unstick waiters on rewind/load/regen. The cancelled worker's finally is a
+    # no-op once a newer job id is in flight, so it cannot mark a live worker idle.
+    mark_analyst_idle()
     return n
+
+
+def mark_analyst_busy() -> int:
+    """Clear the idle event for a new deferred-analyst job. Returns that job id."""
+    global _ANALYST_JOB_SEQ
+    with _ANALYST_JOB_LOCK:
+        _ANALYST_JOB_SEQ += 1
+        job_id = _ANALYST_JOB_SEQ
+        _ANALYST_IDLE.clear()
+        return job_id
+
+
+def mark_analyst_idle(job_id: Optional[int] = None) -> None:
+    """Set idle when ``job_id`` is current, or unconditionally when omitted."""
+    with _ANALYST_JOB_LOCK:
+        if job_id is None or job_id == _ANALYST_JOB_SEQ:
+            _ANALYST_IDLE.set()
+
+
+def wait_analyst_idle(timeout: float = ANALYST_IDLE_TIMEOUT_S) -> bool:
+    """Block until the deferred analyst worker is idle. True if idle."""
+    return bool(_ANALYST_IDLE.wait(timeout=timeout))
+
+
+async def await_idle_analyst(timeout: float = ANALYST_IDLE_TIMEOUT_S) -> bool:
+    """Async wait for the deferred analyst worker. True if idle before timeout."""
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(
+        None,
+        lambda: bool(_ANALYST_IDLE.wait(timeout=timeout)),
+    )
 
 
 def _request_cache() -> "OrderedDict[str, Dict[str, Any]]":

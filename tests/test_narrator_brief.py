@@ -1,6 +1,6 @@
 """Narrator orders: system_directive + legacy narrator_style fold into one brief."""
 
-from engine.context.runtime import compose_narrator_brief
+from engine.context.runtime import compose_narrator_brief, compile_system_prompt
 
 
 def test_compose_joins_distinct_parts():
@@ -21,3 +21,17 @@ def test_compose_skips_duplicate_and_empty():
     }) == "Only this."
     assert compose_narrator_brief({}) == ""
     assert compose_narrator_brief(None) == ""
+
+
+def test_compile_injects_narrator_brief_as_world_orders():
+    prompt = compile_system_prompt(
+        "tier3",
+        "Kim",
+        context={
+            "_dpr_mode": "social",
+            "narrator_brief": "Bryan Lee O'Malley cadence. Deadpan punchlines.",
+        },
+    )
+    assert "Bryan Lee O'Malley cadence" in prompt
+    assert "<world_narrator_orders>" in prompt
+    assert prompt.index("STORYTELLER") < prompt.index("<world_narrator_orders>")

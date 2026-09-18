@@ -22,8 +22,16 @@ def extract_intent_retrieval_tokens(parsed: Any) -> List[str]:
     env = parsed.get("environment_event")
     if env and str(env).strip() not in ("", "..."):
         parts.append(str(env).strip())
-    for name, dec in parsed.items():
-        if name == "environment_event" or not isinstance(dec, dict):
+    rows = parsed.get("actions")
+    if isinstance(rows, list):
+        decisions = rows
+    else:
+        decisions = [
+            dec for name, dec in parsed.items()
+            if name != "environment_event" and isinstance(dec, dict)
+        ]
+    for dec in decisions:
+        if not isinstance(dec, dict):
             continue
         for field in ("action", "beat", "target"):
             val = str(dec.get(field) or "").strip()

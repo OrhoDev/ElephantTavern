@@ -5,7 +5,7 @@ from __future__ import annotations
 from difflib import SequenceMatcher
 from typing import Any, Dict, List, Optional, Union
 
-from engine.message_format import prefix_player_content_for_prompt
+from engine.message_format import neutralize_prompt_markup, prefix_player_content_for_prompt
 
 ROLE_PLAYER = "player"
 ROLE_NARRATOR = "narrator"
@@ -81,11 +81,16 @@ def format_role_tagged_history(
         content = norm["content"]
         if not content:
             continue
+        # Prior narration is model output replayed into a tagged block: untrusted data,
+        # not instructions. Player rows arrive pre-escaped from the segment formatter,
+        # but legacy plain rows do not, so both sides are neutralized here.
         if norm["role"] == ROLE_NARRATOR:
-            blocks.append(f"<narrator_response>{content}</narrator_response>")
+            blocks.append(
+                f"<narrator_response>{neutralize_prompt_markup(content)}</narrator_response>"
+            )
         else:
             line = prefix_player_content_for_prompt(content, label) if label else content
-            blocks.append(f"<player_action>{line}</player_action>")
+            blocks.append(f"<player_action>{neutralize_prompt_markup(line)}</player_action>")
     return "\n".join(blocks) if blocks else "No previous actions."
 
 

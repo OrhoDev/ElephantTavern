@@ -37,6 +37,7 @@ def test_advance_chrono():
         "chrono": {
             "enabled": True,
             "minutes_per_turn": 5,
+            "tick_opt_in": True,
             "minutes": 100,
             "day": 1
         }
@@ -57,7 +58,53 @@ def test_advance_chrono():
     res = advance_chrono(ctx, turns=1)
     assert res["minutes"] == 483
     assert res["day"] == 2
-    
+
+
+def test_advance_chrono_stays_put_when_rate_is_zero():
+    ctx = {
+        "chrono": {
+            "enabled": True,
+            "minutes_per_turn": 0,
+            "minutes": 9 * 60,
+            "day": 5,
+        }
+    }
+    res = advance_chrono(ctx, turns=1)
+    assert res["minutes"] == 9 * 60
+    assert res["day"] == 5
+
+
+def test_advance_chrono_retires_legacy_five_minute_default():
+    ctx = {
+        "chrono": {
+            "enabled": True,
+            "minutes_per_turn": 5,
+            "minutes": 9 * 60,
+            "day": 5,
+        }
+    }
+    res = advance_chrono(ctx, turns=1)
+    assert res["minutes"] == 9 * 60
+    assert res["day"] == 5
+    assert res["minutes_per_turn"] == 0
+    assert res["tick_opt_in"] is False
+
+
+def test_advance_chrono_honors_opt_in_five_minute_rate():
+    ctx = {
+        "chrono": {
+            "enabled": True,
+            "minutes_per_turn": 5,
+            "tick_opt_in": True,
+            "minutes": 9 * 60,
+            "day": 5,
+        }
+    }
+    res = advance_chrono(ctx, turns=1)
+    assert res["minutes"] == 9 * 60 + 5
+    assert res["day"] == 5
+
+
 def test_clamp_plain_text():
     text = "A" * 100
     

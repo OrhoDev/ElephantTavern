@@ -7,34 +7,39 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 from datetime import datetime
 
-from engine.context import (add_to_pinned, add_to_history,
-                         build_prompt, build_decision_prompt,
-                         format_npc_decisions_for_narrator, get_active_character,
-                         normalize_intent_plan,
-                         character_matches_user_token,
-                         save_session, load_session, unpin, SYSTEM_PROMPTS,
-                         _detect_tier, _update_seen_techniques, compile_system_prompt,
-                         sanitize_kinetic_narration,
-                         record_narration_feedback, advance_chrono, should_surface_time,
-                         prepend_style_reference, user_character_label_for_prompt,
-                         set_pending_turn, commit_pending_turn_to_history)
-from engine import engine_groq, engine_local
-from engine.universe_manager import mark_character_dead
-from engine.inventory import add_item, remove_item, ensure_state_inventory, format_inventory_for_prompt
+from engine.context import (
+    build_prompt,
+    build_decision_prompt,
+    format_npc_decisions_for_narrator,
+    get_active_character,
+    normalize_intent_plan,
+    get_decision_system_prompt,
+    _update_seen_techniques,
+    compile_system_prompt,
+    sanitize_kinetic_narration,
+    advance_chrono,
+    should_surface_time,
+    prepend_style_reference,
+    user_character_label_for_prompt,
+    set_pending_turn,
+)
 from engine.narration_checks import run_post_narration_checks
-from engine.combat_state import suppress_defeated_dialogue, sync_incapacitation_from_hp, is_defeated
+from engine.combat_state import (
+    strip_defeated_from_narration_document,
+    suppress_defeated_dialogue,
+    sync_incapacitation_from_hp,
+)
 from engine.analyst import execute_analyst_pipeline
 from engine.play_profile import enable_strict_analyst_runtime
 from engine.llm_router import apply_classification_to_diagnostics, make_analyst_ask_fns, make_classifier_ask_fns
 from engine.memory_store import (
     advance_world_time,
     get_entity_id_by_name,
-    log_event,
     push_state_to_db,
     world_id_from_context,
 )
 from engine.hard_rules import (
-    _build_referee_rules_block, parse_referee_verdict,
+    parse_referee_verdict,
     REF_VALIDATE_SYSTEM, compose_validate_prompt, UNVERIFIED_VERDICT,
     collect_hard_rules, format_hard_rules_block,
 )
@@ -111,11 +116,11 @@ def _extract_narration_from_response(response: str) -> tuple[str, dict]:
     parse_diag = {"error": "empty_narration"}
     return "(No narration block returned.)", parse_diag
 
-from engine.chat import (clean_json_output, extract_json_object, _extract_tag_block,
+from engine.chat import (clean_json_output, _extract_tag_block,
                          _extract_section_after,
                         is_combat_move, apply_use_prefix, is_narration_slash_prefix,
                         resolve_directed_technique_order,
-                        _build_referee_world_context, _parse_quoted_target_payload,
+                        _build_referee_world_context,
                         get_engine, handle_command, normalize_sys_command)
 
 
@@ -150,17 +155,30 @@ _MATERIAL_STATE_RE = re.compile(
     r"(?ix)"
     r"(?:"
     r"\b(?:"
-    r"left|leaves|leaving|arrived|arrives|entered|enters|exited|exits|"
-    r"walked\s+away|drove\s+off|hopped\s+in|got\s+in|got\s+out|"
+    r"left|leaves|leaving|arrived|arrives|arrive|entered|enters|enter|exited|exits|"
+    r"walked\s+away|walk(?:s|ed|ing)?\s+into|drove\s+off|hopped\s+in|got\s+in|got\s+out|"
+    r"head(?:s|ed|ing)?\s+(?:into|to|for)|go(?:es)?\s+into|went\s+into|step(?:s|ped)?\s+into|"
     r"handed|gave|taken|took|picked\s+up|dropped|packed|unpacked|grabbed|"
     r"drew|sheathed|holstered|equipped|unequipped|"
     r"punched|kicked|stabbed|shot|bled|bleeding|wounded|collapsed|dodged|blocked|"
     r"yelled|shouted|screamed|snapped|sobbed|cried|apologiz(?:e|ed|ing)|"
     r"slapped|kissed|hugged|threatened|confessed|betrayed|refused|agreed|"
     r"stormed\s+off|slammed|broke\s+down|"
-    r"we(?:'re| are)\s+going|let'?s\s+go|i(?:'m| am)\s+leaving"
+    r"we(?:'re| are)\s+going|let'?s\s+go|i(?:'m| am)\s+leaving|"
+    # Elapsed time passage only — invitations ("next week?") are not material.
+    r"spend(?:s|ing)?\s+the\s+(?:rest\s+of\s+the\s+)?(?:day|night|week|weekend|month)|"
+    r"(?:a|one|two|three|four|five|six|seven|\d+)\s+(?:hours?|days?|nights?|weeks?)\s+(?:later|pass(?:ed|es|ing)?|go\s+by|went\s+by)|"
+    r"(?:hours?|days?|nights?|weeks?)\s+(?:later|pass(?:ed|es|ing)?|go\s+by|went\s+by)|"
+    r"until\s+it'?s\s+finally|"
+    r"by\s+the\s+time\s+(?:saturday|sunday|monday|tuesday|wednesday|thursday|friday)|"
+    r"(?:the\s+)?next\s+(?:morning|evening|night|dawn|day)|"
+    r"time\s+(?:skip|skips|skipped|passes|passed|advances|advanced)|"
+    r"skip(?:s|ped|ping)?\s+(?:ahead|forward|to)|"
+    r"fast[- ]forward|"
+    r"wake(?:s|d)?\s+up|slept|sleep(?:s|ing)?\s+(?:in|through|until)|"
+    r"the\s+week\s+(?:passes|passed|goes\s+by|drags|melts|blurs)"
     r")\b"
-    r"|/(?:damage|heal|spawn)\b"
+    r"|/(?:damage|heal|spawn|pass)\b"
     r"|\[SYS_COMMAND"
     r")"
 )
@@ -192,6 +210,13 @@ def _turn_has_material_state_signal(
     blob = f"{user_input or ''}\n{narration or ''}"
     if _MATERIAL_STATE_RE.search(blob):
         return True, "material_cue"
+    try:
+        from engine.location_context import turn_establishes_place
+
+        if turn_establishes_place(blob, ctx):
+            return True, "place_shift"
+    except Exception:
+        pass
     turn_events = diag.get("turn_events")
     if not isinstance(turn_events, list):
         turn_events = []
@@ -205,11 +230,14 @@ def _turn_has_material_state_signal(
 
 
 def _active_npc_roster(context: Dict[str, Any]) -> List[Dict[str, Any]]:
+    from engine.combat_state import is_defeated
     from engine.context import is_session_player
 
     return [
         c for c in (context.get("characters") or [])
-        if isinstance(c, dict) and not is_session_player(c, context)
+        if isinstance(c, dict)
+        and not is_session_player(c, context)
+        and not is_defeated(c)
     ]
 
 
@@ -361,7 +389,6 @@ def _should_skip_intent(tc: "TurnContextState") -> tuple[bool, str]:
     - Combat mode: run only when 2+ active NPCs need coordination
     """
     from engine.continuation import is_continuation_turn
-    from engine.context import is_session_player
 
     if is_continuation_turn(tc.context):
         return True, "continuation_turn"
@@ -376,10 +403,7 @@ def _should_skip_intent(tc: "TurnContextState") -> tuple[bool, str]:
 
     npc_count = int(dpr.get("npc_count") or 0)
     if npc_count <= 0:
-        npc_count = len([
-            c for c in (tc.context.get("characters") or [])
-            if not is_session_player(c, tc.context)
-        ])
+        npc_count = len(_active_npc_roster(tc.context))
     if npc_count <= 0:
         return True, "no_active_npcs"
     if npc_count < 2:
@@ -436,6 +460,13 @@ def _occupancy_rail_chip(diag: Dict[str, Any]) -> Dict[str, Any]:
     reason = str(enc.get("reason") or "").strip()
     if reason == "same_site":
         return {"id": "occupancy", "ran": False, "reason": "same_site", "detail": str(enc.get("site") or "")}
+    if reason == "no_authored_occupants":
+        return {
+            "id": "occupancy",
+            "ran": False,
+            "reason": "empty",
+            "detail": str(enc.get("location") or ""),
+        }
     if reason in ("combat_active", "cooldown"):
         return {"id": "occupancy", "ran": False, "reason": "combat", "detail": reason}
     return {"id": "occupancy", "ran": False, "reason": "off", "detail": reason}
@@ -795,6 +826,7 @@ class TurnPipeline:
                 pass
 
             if doc:
+                doc = strip_defeated_from_narration_document(doc, tc.context)
                 tc.narration_document = dict(doc)
                 tc.narration_segments = splice_narration_and_dialogue(
                     doc["narration"], doc.get("dialogue") or []
@@ -884,6 +916,7 @@ class TurnPipeline:
 
             doc = parse_narration_response(tc.response, active_roster=active_roster)
             if doc:
+                doc = strip_defeated_from_narration_document(doc, tc.context)
                 tc.narration_document = doc
                 tc.narration_segments = splice_narration_and_dialogue(
                     doc["narration"], doc.get("dialogue") or []
@@ -999,6 +1032,20 @@ class TurnPipeline:
         tick_secret_reveals(tc.context)
 
         try:
+            from engine.location_context import apply_explicit_location_move
+
+            loc_info = apply_explicit_location_move(
+                tc.context, user_input=tc.user_input, narration=""
+            )
+            if loc_info:
+                tc.diagnostics["explicit_location_move"] = loc_info
+                tc.turn_events.append(
+                    {"type": "system", "text": f"Location: {loc_info.get('label')}"}
+                )
+        except Exception as ex:
+            tc.diagnostics["explicit_location_move"] = {"error": str(ex)}
+
+        try:
             outcome = try_schedule_encounter(tc.context)
         except Exception as exc:
             logger.warning("[encounter] occupancy check failed: %s", exc)
@@ -1041,10 +1088,19 @@ class TurnPipeline:
         triggered_rules = select_triggered_rules(all_hard_rules, tc.user_input)
         backfill_uncompiled(all_hard_rules)
         hard_rules_block = format_hard_rules_block(triggered_rules)
+        # The referee is skippable and only sees triggered rules; the narrator writes NPC
+        # actions the gate never inspected, so it gets the full active set.
+        from engine.hard_rules import format_hard_rules_narrator_block
+
+        tc.context["hard_rules_narrator_block"] = format_hard_rules_narrator_block(
+            all_hard_rules,
+            triggered_ids=[r.get("id") for r in triggered_rules],
+        )
         tc.diagnostics["hard_rule_gate"] = {
             "active": len(all_hard_rules),
             "triggered": len(triggered_rules),
             "uncompiled": len(uncompiled_rule_ids(all_hard_rules)),
+            "narrator_injected": bool(tc.context.get("hard_rules_narrator_block")),
         }
 
         tc.tier = _apply_dpr_to_context(tc)["tier"]
@@ -1219,17 +1275,30 @@ class TurnPipeline:
                 "max_tokens": dec_max_i,
                 **ask_kw,
             }
-            if top_p_f is not None:
-                router_kw["top_p"] = top_p_f
+            top_p_val = None
+            if tc.sampling and tc.sampling.get("top_p") is not None:
+                top_p_val = float(tc.sampling["top_p"])
+            elif top_p_f is not None:
+                top_p_val = top_p_f
+            if top_p_val is not None:
+                router_kw["top_p"] = top_p_val
             if model_s:
                 router_kw["model"] = model_s
             if api_key_ov:
                 router_kw["api_key"] = api_key_ov
 
+            from engine.intent_plan import (
+                acting_npc_specs,
+                intent_structured_kwargs_v2,
+                parse_intent_output_v2,
+            )
+
+            actors = acting_npc_specs(tc.context)
+            router_kw.update(intent_structured_kwargs_v2(actors))
             raw, p, c, status = await llm_ask(
                 "intent",
                 decision_prompt,
-                system=SYSTEM_PROMPTS["decision"],
+                system=get_decision_system_prompt(),
                 routing_config=tc.routing_config,
                 **router_kw,
             )
@@ -1238,14 +1307,18 @@ class TurnPipeline:
             tc.npc_decisions_raw = raw
 
             try:
-                parsed = clean_json_output(raw)
+                parsed, parse_kind, issues = parse_intent_output_v2(raw, actors=actors)
+                tc.diagnostics["intent_parse"] = parse_kind
+                if issues:
+                    tc.diagnostics["intent_validation"] = {"dropped": issues}
                 if not parsed:
-                    raise ValueError("empty intent json")
+                    raise ValueError("empty intent plan")
                 normalize_intent_plan(parsed)
                 tc.parsed_decisions = parsed
                 self._apply_npc_technique_rules(parsed)
                 tc.npc_decisions = format_npc_decisions_for_narrator(parsed)
             except Exception:
+                tc.diagnostics["intent_parse"] = tc.diagnostics.get("intent_parse") or "failed"
                 tc.turn_events.append({"type": "system", "text": "SYSTEM WARNING: Decision Engine malformed. Defaulting to passive."})
                 tc.npc_decisions = "NPCs hold their positions and observe."
 
@@ -1273,14 +1346,50 @@ class TurnPipeline:
 
         catalog = getattr(tc.state, "techniques_catalog", None)
         rejected: List[Dict[str, str]] = []
+        from engine.intent_plan import acting_npc_specs
+        from engine.combat_state import is_defeated
+        from engine.context import is_session_player
 
-        for npc_name, decision in (parsed or {}).items():
-            if npc_name == "environment_event" or not isinstance(decision, dict):
+        eligible_chars = [
+            character
+            for character in (tc.context.get("characters") or [])
+            if isinstance(character, dict)
+            and not is_session_player(character, tc.context)
+            and not is_defeated(character)
+        ]
+        actor_chars = {
+            spec["actor_id"].lower(): character
+            for spec, character in zip(acting_npc_specs(tc.context), eligible_chars)
+        }
+
+        action_rows = (parsed or {}).get("actions") if isinstance(parsed, dict) else None
+        if isinstance(action_rows, list):
+            decisions = [
+                (
+                    str(row.get("actor_name") or row.get("actor_id") or "").strip(),
+                    row,
+                )
+                for row in action_rows
+                if isinstance(row, dict)
+            ]
+        else:
+            decisions = [
+                (str(npc_name), decision)
+                for npc_name, decision in (parsed or {}).items()
+                if npc_name != "environment_event" and isinstance(decision, dict)
+            ]
+
+        for npc_name, decision in decisions:
+            if not npc_name:
                 continue
             action = str(decision.get("action") or "").strip()
             if not action:
                 continue
-            npc_char = get_active_character(tc.context, npc_name)
+            actor_id = str(decision.get("actor_id") or "").strip().lower()
+            npc_char = actor_chars.get(actor_id) if actor_id else None
+            if npc_char is None:
+                # Legacy name-keyed migration output has no actor_id.
+                npc_char = get_active_character(tc.context, npc_name)
             if not npc_char:
                 continue
             npc_is_combat, npc_tech = is_combat_move(action, tc.context)
@@ -1859,10 +1968,10 @@ class TurnPipeline:
                 tc.final_output,
                 intent_plan=intent_block,
             )
-            from engine.llm_router import ask_sync as _llm_ask_sync
             _routing_cfg = tc.routing_config
-            _routed_ask_fn = make_analyst_ask_fns(_routing_cfg)
-            _classifier_ask_fn = make_classifier_ask_fns(_routing_cfg)
+            _analyst_usage: Dict[str, Any] = {}
+            _routed_ask_fn = make_analyst_ask_fns(_routing_cfg, usage=_analyst_usage)
+            _classifier_ask_fn = make_classifier_ask_fns(_routing_cfg, usage=_analyst_usage)
             analyst_out: Dict[str, Any] = {}
             try:
                 analyst_out = execute_analyst_pipeline(
@@ -1890,6 +1999,11 @@ class TurnPipeline:
                         tc.diagnostics["sandbox_lore"] = {"error": str(ex)}
             except Exception as e:
                 tc.diagnostics["analyst_pipeline"] = {"error": str(e)}
+
+            if _analyst_usage:
+                tc.diagnostics["analyst_tokens"] = _analyst_usage
+                tc.turn_p_tokens += int(_analyst_usage.get("prompt_tokens") or 0)
+                tc.turn_c_tokens += int(_analyst_usage.get("completion_tokens") or 0)
 
             from engine.ese_apply import apply_ghost_commands_after_analyst
 
@@ -1951,10 +2065,44 @@ class TurnPipeline:
 
         before_time = dict(tc.context.get("chrono") or {})
         after_time = advance_chrono(tc.context, turns=1)
+        # Explicit skips belong on live context now — deferred analyst is too late
+        # for the HUD (UI often stops polling before Gemini extract finishes).
+        try:
+            from engine.analyst import apply_explicit_time_skip_to_context
+
+            skip_info = apply_explicit_time_skip_to_context(
+                tc.context,
+                user_input=tc.user_input,
+                narration=tc.final_output,
+            )
+            if skip_info:
+                tc.diagnostics["explicit_time_skip"] = skip_info
+                after_time = dict(tc.context.get("chrono") or {})
+        except Exception as ex:
+            tc.diagnostics["explicit_time_skip"] = {"error": str(ex)}
+        try:
+            from engine.location_context import apply_explicit_location_move
+
+            loc_info = apply_explicit_location_move(
+                tc.context,
+                user_input=tc.user_input,
+                narration=tc.final_output,
+            )
+            if loc_info:
+                tc.diagnostics["explicit_location_move"] = loc_info
+                tc.turn_events.append(
+                    {"type": "system", "text": f"Location: {loc_info.get('label')}"}
+                )
+        except Exception as ex:
+            existing = tc.diagnostics.get("explicit_location_move")
+            if not isinstance(existing, dict) or existing.get("label"):
+                pass
+            else:
+                tc.diagnostics["explicit_location_move"] = {"error": str(ex)}
         use_time = should_surface_time(tc.user_input, tc.npc_decisions, tc.final_output)
         tc.diagnostics["chrono"] = {"used_in_turn": use_time, "before": before_time, "after": dict(after_time or {})}
         
-        if use_time:
+        if use_time or tc.diagnostics.get("explicit_time_skip"):
             hh = int((after_time or {}).get("minutes", 0)) // 60
             mm = int((after_time or {}).get("minutes", 0)) % 60
             tc.turn_events.append({"type": "system", "text": f"Clock: Day {(after_time or {}).get('day', 1)}, {hh:02d}:{mm:02d}"})
@@ -2032,6 +2180,10 @@ class TurnPipeline:
             if self.tc.early_exit:
                 self.tc.diagnostics["stage_timing_ms"] = stage_timing_ms
                 return self.tc.result
+
+            # DPR before occupancy so a kinetic first-strike blocks travel inject
+            # without waiting for analyst-set combat_active.
+            self.tc.tier = _apply_dpr_to_context(self.tc)["tier"]
 
             t0 = time.monotonic()
             await self._stage_occupancy_encounter()

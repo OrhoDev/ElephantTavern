@@ -1,0 +1,171 @@
+"""Deferred analyst idle wait — next turn must see a finished merge."""
+
+from __future__ import annotations
+
+import pytest
+from fastapi import HTTPException
+
+from api.state import (
+    GAME_SESSION,
+    SessionBusyError,
+    acquire_session_mutation,
+    mark_analyst_idle,
+    release_session_mutation,
+    wait_analyst_idle,
+)
+
+
+class _CapturingThread:
+    def __init__(self, sink):
+        self._sink = sink
+
+    def __call__(self, target=None, daemon=None, **_kwargs):
+        self._sink.append(target)
+        return type("_Handle", (), {"start": lambda _self: None})()
+
+
+def test_wait_analyst_idle_is_true_when_no_worker():
+    mark_analyst_idle()
+    assert wait_analyst_idle(timeout=0.05) is True
+
+
+def test_deferred_worker_merges_before_idle(monkeypatch):
+    import api.play_runtime as pr
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    live_ctx = {
+        "turn_count": 5,
+        "memory_session_id": "wait-merge",
+        "characters": [{"name": "A", "character_id": "a", "state": {"stats": {"hp": 100}}}],
+        "scene": "Hall",
+        "combat_active": False,
+    }
+    GAME_SESSION["context"] = live_ctx
+    GAME_SESSION["session_id"] = "save-wait"
+    GAME_SESSION["turn_log"] = [{"turn": 5, "active_draft_index": 0, "diagnostics": {}}]
+    GAME_SESSION["analyst_generation"] = 0
+
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
+    monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-wait")
+
+    def _pipeline(message, context, ask_fn, **kwargs):
+        context["combat_active"] = True
+        return {
+            "extractions": [],
+            "ese_ledger": {
+                "applied_ops": [
+                    {"type": "combat_state", "combat_active": True, "committed": True}
+                ]
+            },
+            "vitals_applied": {},
+        }
+
+    monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _pipeline)
+    monkeypatch.setattr(
+        "engine.ese_apply.apply_ghost_commands_after_analyst",
+        lambda commands, ctx, vitals: ([], vitals),
+    )
+    monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
+    monkeypatch.setattr("engine.memory_replay.purge_session_memory_at_turn", lambda *a, **k: None)
+
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    snap = dict(live_ctx)
+    snap["characters"] = [{"name": "A", "character_id": "a", "state": {"stats": {"hp": 100}}}]
+    pr.launch_deferred_analyst(
+        deferred_payload={"message": "x", "memory_session_id": "wait-merge"},
+        context_snapshot=snap,
+        turn_no=5,
+    )
+    assert wait_analyst_idle(timeout=0.05) is False
+    threads[0]()
+    assert wait_analyst_idle(timeout=0.05) is True
+    assert live_ctx.get("combat_active") is True
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+    mark_analyst_idle()
+
+
+def test_await_timeout_bumps_generation_and_409s(monkeypatch):
+    from api.routers import play as play_mod
+
+    saved_gen = GAME_SESSION.get("analyst_generation")
+    GAME_SESSION["analyst_generation"] = 3
+    GAME_SESSION.setdefault("context", {})["_analyst_generation"] = 3
+
+    async def _never_idle(timeout=None):
+        return False
+
+    monkeypatch.setattr(play_mod, "await_idle_analyst", _never_idle)
+
+    with pytest.raises(HTTPException) as caught:
+        import asyncio
+
+        asyncio.run(play_mod._await_prior_analyst())
+    assert caught.value.status_code == 409
+    assert GAME_SESSION["analyst_generation"] == 4
+
+    GAME_SESSION["analyst_generation"] = saved_gen
+
+
+def test_deferred_publish_holds_the_mutation_guard(monkeypatch):
+    """Merge runs only after acquire_session_mutation; idle stays clear until release."""
+    import api.play_runtime as pr
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    live_ctx = {
+        "turn_count": 5,
+        "memory_session_id": "lock-merge",
+        "characters": [{"name": "A", "character_id": "a", "state": {"stats": {"hp": 100}}}],
+        "scene": "Hall",
+        "combat_active": False,
+    }
+    GAME_SESSION["context"] = live_ctx
+    GAME_SESSION["session_id"] = "save-lock"
+    GAME_SESSION["turn_log"] = [{"turn": 5, "active_draft_index": 0, "diagnostics": {}}]
+    GAME_SESSION["analyst_generation"] = 0
+
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
+    monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-lock")
+    monkeypatch.setattr(
+        "engine.analyst.execute_analyst_pipeline",
+        lambda *a, **k: {"extractions": [], "ese_ledger": {"applied_ops": []}, "vitals_applied": {}},
+    )
+    monkeypatch.setattr(
+        "engine.ese_apply.apply_ghost_commands_after_analyst",
+        lambda commands, ctx, vitals: ([], vitals),
+    )
+    monkeypatch.setattr("engine.memory_replay.purge_session_memory_at_turn", lambda *a, **k: None)
+
+    held = {"during_persist": False}
+
+    def _persist(*_a, **_k):
+        try:
+            acquire_session_mutation("probe")
+        except SessionBusyError:
+            held["during_persist"] = True
+        else:
+            release_session_mutation()
+
+    monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", _persist)
+
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    pr.launch_deferred_analyst(
+        deferred_payload={"message": "x", "memory_session_id": "lock-merge"},
+        context_snapshot=dict(live_ctx),
+        turn_no=5,
+    )
+    threads[0]()
+    assert held["during_persist"] is True
+    acquire_session_mutation("after")
+    release_session_mutation()
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+    mark_analyst_idle()

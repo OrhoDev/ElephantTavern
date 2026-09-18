@@ -5,7 +5,7 @@ Hard user-defined rules: Referee prompt injection and verdict parsing.
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from engine.memory_store import get_active_rules, get_entity_name
 from engine.user_input_segments import _escape_xml_text
@@ -141,9 +141,63 @@ def format_hard_rules_block(rules: List[Dict[str, Any]]) -> str:
     )
 
 
-def _build_referee_rules_block(world_id: int | None, active_character_ids: List[int]) -> str:
-    """Unfiltered hard-rules block. Prefer collect + gate + format on the turn path."""
-    return format_hard_rules_block(collect_hard_rules(world_id, active_character_ids))
+NARRATOR_HARD_RULES_MAX_CHARS = 1400
+
+
+def format_hard_rules_narrator_block(
+    rules: List[Dict[str, Any]],
+    *,
+    triggered_ids: Optional[Iterable[Any]] = None,
+    max_chars: int = NARRATOR_HARD_RULES_MAX_CHARS,
+) -> str:
+    """Render active hard rules for the narrator prompt.
+
+    The referee only ever sees rules the player's wording triggered, and it can be
+    skipped entirely by token-economy settings. Narration invents NPC actions the player
+    never asked for, so the narrator needs the whole active set, not the triggered subset.
+    Triggered rules sort first because they are the ones about to be tested.
+    """
+    if not rules:
+        return ""
+
+    triggered = {str(rid) for rid in (triggered_ids or [])}
+    ordered = sorted(
+        rules,
+        key=lambda r: (
+            0 if str(r.get("id")) in triggered else 1,
+            0 if r.get("bucket") != "character" else 1,
+            str(r.get("bucket_label") or ""),
+        ),
+    )
+
+    lines: List[str] = []
+    used = 0
+    dropped = 0
+    for rule in ordered:
+        text = str(rule.get("rule_text") or "").strip()
+        if not text:
+            continue
+        label = rule.get("bucket_label") if rule.get("bucket") == "character" else ""
+        line = f"  - [{label}] {text}" if label else f"  - {text}"
+        if used + len(line) > max_chars:
+            dropped += 1
+            continue
+        lines.append(line)
+        used += len(line)
+
+    if not lines:
+        return ""
+    if dropped:
+        lines.append(f"  - [{dropped} further rule(s) omitted for length]")
+
+    return (
+        "<hard_rules>\n"
+        "ABSOLUTE WORLD LAW. Narration may not contradict these, and no character — "
+        "player or NPC — may succeed at an action they forbid. If the scene pushes "
+        "against one, show it holding.\n"
+        + "\n".join(lines)
+        + "\n</hard_rules>\n"
+    )
 
 
 UNVERIFIED_VERDICT = "UNVERIFIED"
@@ -198,6 +252,3 @@ def parse_referee_verdict(raw: str) -> Tuple[str, Optional[Dict[str, Any]]]:
         return t, None
 
     return UNVERIFIED_VERDICT, None
-
-
-build_referee_rules_block = _build_referee_rules_block

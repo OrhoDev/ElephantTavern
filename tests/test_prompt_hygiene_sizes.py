@@ -110,10 +110,11 @@ def test_intent_prompt_forbids_dialogue_and_stays_compact():
     ctx = _ashfallish_ctx(combat=True)
     prompt = build_decision_prompt(ctx, "I tell Mira to flank while I hold the runner.")
     assert '"beat":' in prompt
+    assert '"actions"' in prompt
     assert '"dialogue":' not in prompt
     assert "message_format" not in prompt.lower()
     assert "No dialogue/speech/line" in prompt or "no dialogue" in prompt.lower()
-    assert "BEAT (required)" in prompt
+    assert "BEAT" in prompt
     # Soft ceiling after hygiene (was much larger with message_format + essay).
     assert len(prompt) < 5500, f"intent prompt too large: {len(prompt)}"
 
@@ -140,6 +141,8 @@ def test_narrator_prompt_sizes_and_no_dead_defeated_tag():
     ctx = _ashfallish_ctx(combat=False)
     prompt = build_prompt(ctx, "I ask Mira about the toll argument.")
     assert "<defeated_npcs>" not in prompt
+    assert "<combat_status>" not in prompt
+    assert "No additional technique constraints loaded." not in prompt
     assert "SCENE ROSTER (not a speaking checklist)" in prompt
     assert "ALLOWED TO ACT/SPEAK:" not in prompt
     assert "LAW_7" in prompt
@@ -158,7 +161,40 @@ def test_narrator_combat_with_intent_keeps_allowed_act_line():
         npc_decisions="- Mira Ashford: DO flanks | BEAT cover | AT runner",
     )
     assert "ALLOWED TO ACT/SPEAK:" in prompt
+    assert "<combat_status>" in prompt
     assert "SCENE ROSTER (not a speaking checklist)" not in prompt
+
+
+def test_defeated_npc_stays_visible_as_incapacitated():
+    import re
+
+    from engine.combat_state import sync_incapacitation_from_hp
+
+    ctx = _ashfallish_ctx(combat=True)
+    mira = next(c for c in ctx["characters"] if c.get("name") == "Mira Ashford")
+    mira["state"]["stats"]["hp"] = 0
+    sync_incapacitation_from_hp(mira)
+    decision = build_decision_prompt(ctx, "The fight continues.")
+    assert "## Mira Ashford" in decision
+    assert "incapacitated" in decision.lower() or "DEFEATED" in decision
+    assert not re.search(r'"Mira Ashford"\s*:\s*\{\s*"action"', decision)
+    acting_line = ""
+    if "defeated NPCs cannot act):" in decision:
+        acting_line = decision.split("defeated NPCs cannot act):", 1)[1].split("\n", 1)[0]
+    assert "Ren Carver" in acting_line
+    assert "Mira Ashford" not in acting_line
+    prompt = build_prompt(
+        ctx,
+        "I hold the runner.",
+        npc_decisions="- Ren Carver: DO covers | BEAT wary | AT runner",
+    )
+    assert "Mira Ashford" in prompt
+    assert "PRESENT BUT DEFEATED" in prompt
+    assert "ALLOWED TO ACT/SPEAK:" in prompt
+    allowed_line = prompt.split("ALLOWED TO ACT/SPEAK:")[1].split("\n")[0]
+    before_defeated = allowed_line.split("PRESENT BUT DEFEATED")[0]
+    assert "Ren Carver" in before_defeated
+    assert "Mira Ashford" not in before_defeated
 
 
 def test_analyst_extractor_prompt_is_compact():

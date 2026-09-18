@@ -37,12 +37,6 @@ def _join_sentences(parts: Iterable[str]) -> str:
     return " ".join(p for p in (_as_sentence(part) for part in parts) if p)
 
 
-def technique_has_structured_fields(row: Any) -> bool:
-    if not isinstance(row, dict):
-        return False
-    return any(str(row.get(k) or "").strip() for k in _STRUCTURED_FIELDS)
-
-
 def _structured_prose(row: Dict[str, Any]) -> str:
     parts: List[str] = []
     for key in _STRUCTURED_FIELDS:
@@ -77,11 +71,6 @@ def ensure_root_description(name: str, description: str, *, cost: str = "") -> s
     return compile_technique_description(
         {"name": name, "description": description, "cost": cost}
     )
-
-
-def description_needs_root(desc: str) -> bool:
-    """True when there is no usable description yet (legacy name kept)."""
-    return not strip_technique_markup(desc)
 
 
 def technique_needs_enrichment(row: Dict[str, Any] | None) -> bool:

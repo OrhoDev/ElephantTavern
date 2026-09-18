@@ -1,4 +1,10 @@
-from engine.analyst import _physical_validator_bypass, _skip_validator_llm, parse_analyst_extraction
+from engine.analyst import (
+    _is_player_owned_mood,
+    _physical_validator_bypass,
+    _skip_validator_llm,
+    parse_analyst_extraction,
+)
+import json
 
 
 def test_normalizes_state_change_alias_to_attribute():
@@ -80,14 +86,44 @@ def test_skip_validator_llm_character_dm():
 
 
 def test_skip_validator_llm_high_confidence_world():
-    assert _skip_validator_llm({"type": "attribute", "attribute": "status.mood", "confidence": 0.9}, None) is True
-    assert _skip_validator_llm({"type": "attribute", "attribute": "status.mood", "confidence": 0.7}, None) is False
+    # Mood always requires the validator (intensity check) even at high confidence.
+    assert _skip_validator_llm(
+        {"type": "attribute", "attribute": "status.mood", "confidence": 0.9}, None
+    ) is False
+    assert _skip_validator_llm(
+        {"type": "attribute", "attribute": "status.mood", "confidence": 0.7}, None
+    ) is False
     assert _physical_validator_bypass(
         {"type": "attribute", "attribute": "location.current", "confidence": 0.99}
     ) is True
     assert _skip_validator_llm(
         {"type": "attribute", "attribute": "location.current", "confidence": 0.99}, None
     ) is True
+
+
+def test_player_owned_mood_skips_inner_state_keeps_inventory():
+    ctx = {
+        "characters": [
+            {"name": "Jack", "is_player": True, "character_id": "jack"},
+            {"name": "Kim Pine"},
+        ],
+        "user_character": "Jack",
+    }
+    assert _is_player_owned_mood(
+        {"type": "attribute", "entity": "Jack", "attribute": "status.mood"}, ctx
+    )
+    assert _is_player_owned_mood(
+        {"type": "attribute", "entity": "Jack", "attribute": "status.emotional_state"}, ctx
+    )
+    assert not _is_player_owned_mood(
+        {"type": "attribute", "entity": "Jack", "attribute": "inventory.wallet"}, ctx
+    )
+    assert not _is_player_owned_mood(
+        {"type": "attribute", "entity": "Jack", "attribute": "location.current"}, ctx
+    )
+    assert not _is_player_owned_mood(
+        {"type": "attribute", "entity": "Kim Pine", "attribute": "status.mood"}, ctx
+    )
 
 
 def test_rejects_template_placeholder_entities():
@@ -149,3 +185,345 @@ def test_intentional_empty_changes_is_success():
     assert _analyst_raw_claimed_changes(raw) == 0
     assert _analyst_raw_claimed_changes("not json") is None
     assert _analyst_raw_claimed_changes('{"changes": [{"type": "attribute"}]}') == 1
+
+
+def test_normalizes_time_skip_hours_alias():
+    raw = """{
+      "changes": [
+        {
+          "type": "time_skip",
+          "hours": 168,
+          "confidence": 0.9
+        }
+      ]
+    }"""
+    parsed = parse_analyst_extraction(raw)
+    assert len(parsed) == 1
+    assert parsed[0]["type"] == "time_skip"
+    assert parsed[0]["minutes_passed"] == 168 * 60
+
+
+def test_estimate_explicit_time_skip_spend_the_week():
+    from engine.analyst import estimate_explicit_time_skip_minutes
+
+    msg = (
+        '"Alright, alright. No salads, got it."\n'
+        "With that, Jack and Kim spend the week as usual, preparing themselves for Saturday."
+    )
+    ctx = {"chrono": {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0}}
+    # Sunday → Saturday is 6 days; named weekday wins over a flat +7.
+    assert estimate_explicit_time_skip_minutes(msg, ctx) == 6 * 24 * 60
+
+
+def test_invitation_does_not_skip_clock():
+    from engine.analyst import (
+        apply_explicit_time_skip_to_context,
+        estimate_explicit_time_skip_minutes,
+    )
+
+    msg = (
+        "Kim, would you like to go to a restaurant next week? Maybe...Thursday? "
+        "I should be free on Thursday."
+    )
+    ctx = {
+        "turn_count": 1,
+        "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0},
+    }
+    assert estimate_explicit_time_skip_minutes(msg, ctx) is None
+    assert apply_explicit_time_skip_to_context(ctx, user_input=msg, narration="") is None
+    assert ctx["chrono"]["day"] == 1
+    assert ctx["chrono"]["minutes"] == 9 * 60
+
+
+def test_elapsed_skip_lands_on_named_weekday_and_clock():
+    from engine.analyst import apply_explicit_time_skip_to_context
+
+    ctx = {
+        "turn_count": 4,
+        "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0},
+    }
+    info = apply_explicit_time_skip_to_context(
+        ctx,
+        user_input=(
+            "With that, Kim and Jack spend the week in quiet anticipation "
+            "for their so-called outing. Until it's finally Thursday."
+        ),
+        narration="Seven o'clock, Jack. Don't make me wait.",
+    )
+    assert info is not None
+    assert info["weekday"] == "thursday"
+    assert ctx["chrono"]["day"] == 5  # Sunday day 1 → Thursday
+    assert ctx["chrono"]["minutes"] == 19 * 60
+    echoed = apply_explicit_time_skip_to_context(
+        ctx, user_input="spend the week until Thursday", narration=""
+    )
+    assert echoed and echoed["weekday"] == "thursday"
+
+
+def test_elapsed_skip_reads_spoken_clock_and_evening():
+    from engine.analyst import apply_explicit_time_skip_to_context
+
+    ctx = {
+        "turn_count": 5,
+        "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0},
+    }
+    info = apply_explicit_time_skip_to_context(
+        ctx,
+        user_input="They spend the week, until it's finally Thursday.",
+        narration=(
+            "The Thursday evening air in Cabbagetown is sharp. "
+            '"Seven-oh-two. You\'re losing your medical precision, Jack."'
+        ),
+    )
+    assert info is not None
+    assert info["weekday"] == "thursday"
+    assert ctx["chrono"]["day"] == 5
+    assert ctx["chrono"]["minutes"] == 19 * 60 + 2
+
+
+def test_extract_clock_minutes_spoken_seven_oh_two():
+    from engine.analyst import _extract_clock_minutes
+
+    blob = (
+        "The Thursday evening air in Cabbagetown is sharp. "
+        '"Seven-oh-two. You\'re losing your medical precision, Jack."'
+    )
+    assert _extract_clock_minutes(blob) == 19 * 60 + 2
+
+
+def test_apply_explicit_time_skip_advances_live_chrono_once():
+    from engine.analyst import apply_explicit_time_skip_to_context, maybe_inject_explicit_time_skip
+
+    ctx = {
+        "turn_count": 7,
+        "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0},
+    }
+    info = apply_explicit_time_skip_to_context(
+        ctx,
+        user_input="With that, Jack and Kim spend the week as usual, preparing themselves for Saturday.",
+        narration="Saturday arrives.",
+    )
+    assert info and info["weekday"] == "saturday"
+    assert ctx["chrono"]["day"] == 7
+    echoed = apply_explicit_time_skip_to_context(ctx, user_input="spend the week", narration="")
+    assert echoed and echoed["weekday"] == "saturday"
+    assert ctx["chrono"]["day"] == 7
+    injected = maybe_inject_explicit_time_skip("spend the week preparing for Saturday.", [], ctx)
+    assert injected == []
+
+
+def test_python_injects_time_skip_when_extractor_empty():
+    from engine.analyst import execute_analyst_pipeline
+
+    def ask_fn(prompt, system="", **kw):
+        if "Extract durable" in prompt:
+            return '{"changes":[]}', 0, 0, ""
+        return '{"validations":[]}', 0, 0, ""
+
+    ctx = {
+        "scene": "Apartment",
+        "characters": [{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+        "turn_count": 6,
+        "memory_session_id": "1",
+        "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0},
+        "_dpr_mode": "social",
+    }
+    out = execute_analyst_pipeline(
+        "With that, Jack and Kim spend the week as usual, preparing themselves for Saturday.",
+        ctx,
+        ask_fn,
+        persist_changes=False,
+    )
+    committed = [e for e in (out.get("extractions") or []) if e.get("committed")]
+    assert any(e.get("type") == "time_skip" for e in committed)
+    assert ctx["chrono"]["day"] > 1
+
+
+def test_python_injects_time_skip_when_extractor_raises():
+    from engine.analyst import execute_analyst_pipeline
+
+    def ask_fn(prompt, system="", **kw):
+        if "Extract durable" in prompt:
+            raise RuntimeError("503 UNAVAILABLE")
+        return '{"validations":[]}', 0, 0, ""
+
+    ctx = {
+        "scene": "Apartment",
+        "characters": [{"name": "Kim Pine"}],
+        "turn_count": 6,
+        "memory_session_id": "1",
+        "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60},
+        "_dpr_mode": "social",
+    }
+    out = execute_analyst_pipeline(
+        "They spend the week preparing for Saturday.",
+        ctx,
+        ask_fn,
+        persist_changes=False,
+    )
+    assert out.get("status") == "success"
+    assert any(
+        e.get("type") == "time_skip" and e.get("committed")
+        for e in (out.get("extractions") or [])
+    )
+    assert ctx["chrono"]["day"] > 1
+
+
+def test_time_skip_bypasses_validator_and_commits():
+    from engine.analyst import execute_analyst_pipeline
+
+    calls = []
+
+    def ask_fn(prompt, system="", **kw):
+        calls.append("extract" if "Extract durable" in prompt else "validate")
+        if "Extract durable" in prompt:
+            return (
+                '{"changes":[{"type":"time_skip","minutes_passed":10080,"confidence":0.9}]}',
+                0,
+                0,
+                "",
+            )
+        return '{"validations":[]}', 0, 0, ""
+
+    ctx = {
+        "scene": "Apartment",
+        "characters": [{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+        "turn_count": 5,
+        "memory_session_id": "1",
+        "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60},
+        "_dpr_mode": "social",
+    }
+    out = execute_analyst_pipeline(
+        'Spend the week preparing for Saturday.',
+        ctx,
+        ask_fn,
+        persist_changes=False,
+    )
+    assert out.get("status") == "success"
+    assert calls == ["extract"]  # time_skip bypasses bulk validator
+    committed = [e for e in out.get("extractions") or [] if e.get("committed")]
+    assert len(committed) == 1
+    assert committed[0]["type"] == "time_skip"
+    assert committed[0]["minutes_passed"] == 10080
+    assert ctx["chrono"]["day"] > 1
+
+
+def test_malformed_extractor_json_is_error_not_empty_skip():
+    from engine.analyst import execute_analyst_pipeline
+
+    def ask_fn(prompt, system="", **kw):
+        if "Extract durable" in prompt:
+            return "{not json", 0, 0, ""
+        return '{"validations":[]}', 0, 0, ""
+
+    ctx = {
+        "scene": "Crossing Gate",
+        "characters": [{"name": "Mira Ashford"}, {"name": "Jordan Reed"}],
+        "turn_count": 4,
+        "memory_session_id": "1",
+        "_dpr_mode": "social",
+    }
+    out = execute_analyst_pipeline(
+        "I watch Mira at the gate.",
+        ctx,
+        ask_fn,
+        persist_changes=False,
+    )
+    assert out.get("status") == "error"
+    assert out.get("reason") == "invalid_json"
+    assert not (out.get("extractions") or [])
+
+
+def _scene_entities_for_mira_jordan():
+    from engine.memory_store import create_entity
+
+    create_entity("Mira Ashford", "character", world_id="isolated")
+    create_entity("Jordan Reed", "character", world_id="isolated")
+
+
+def test_malformed_validator_json_does_not_commit_mood_or_relation():
+    from engine.analyst import execute_analyst_pipeline
+
+    _scene_entities_for_mira_jordan()
+    extract_payload = json.dumps({
+        "changes": [
+            {
+                "type": "attribute",
+                "entity": "Mira Ashford",
+                "attribute": "status.mood",
+                "new_value": "angry",
+                "confidence": 0.7,
+            },
+            {
+                "type": "relation",
+                "subject": "Mira Ashford",
+                "predicate": "trusts",
+                "object": "Jordan Reed",
+                "new_value": 0.2,
+                "confidence": 0.7,
+            },
+        ]
+    })
+
+    def ask_fn(prompt, system="", **kw):
+        if "Extract durable" in prompt:
+            return extract_payload, 0, 0, ""
+        return "{not json", 0, 0, ""
+
+    ctx = {
+        "scene": "Crossing Gate",
+        "characters": [{"name": "Mira Ashford"}, {"name": "Jordan Reed"}],
+        "turn_count": 4,
+        "memory_session_id": "1",
+        "_dpr_mode": "social",
+    }
+    out = execute_analyst_pipeline(
+        "Mira snaps at Jordan.",
+        ctx,
+        ask_fn,
+        persist_changes=False,
+    )
+    committed = [e for e in out.get("extractions") or [] if e.get("committed")]
+    assert not committed
+    assert (out.get("validation_bypass") or {}).get("validator_parse") == "invalid_json"
+
+
+def test_ambiguous_validator_status_does_not_commit_attribute():
+    from engine.analyst import execute_analyst_pipeline
+
+    _scene_entities_for_mira_jordan()
+    extract_payload = json.dumps({
+        "changes": [
+            {
+                "type": "attribute",
+                "entity": "Mira Ashford",
+                "attribute": "status.mood",
+                "new_value": "angry",
+                "confidence": 0.7,
+            }
+        ]
+    })
+
+    def ask_fn(prompt, system="", **kw):
+        if "Extract durable" in prompt:
+            return extract_payload, 0, 0, ""
+        return json.dumps({"validations": [{"id": 0, "status": "ambiguous"}]}), 0, 0, ""
+
+    ctx = {
+        "scene": "Crossing Gate",
+        "characters": [{"name": "Mira Ashford"}, {"name": "Jordan Reed"}],
+        "turn_count": 4,
+        "memory_session_id": "1",
+        "_dpr_mode": "social",
+    }
+    out = execute_analyst_pipeline(
+        "Mira looks angry.",
+        ctx,
+        ask_fn,
+        persist_changes=False,
+    )
+    rows = out.get("extractions") or []
+    mood = next((e for e in rows if e.get("attribute") == "status.mood"), None)
+    assert mood is not None
+    assert mood.get("committed") is False
+    assert mood.get("flag") == "ambiguous"

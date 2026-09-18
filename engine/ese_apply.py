@@ -7,7 +7,11 @@ import json
 import sqlite3
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from engine.analyst_attributes import is_allowed_analyst_attribute
+from engine.analyst_attributes import (
+    clamp_mood_transition,
+    is_allowed_analyst_attribute,
+    is_mood_attribute,
+)
 from engine.memory_schema import memory_transaction
 from engine.memory_store import (
     bulk_set_attributes,
@@ -97,12 +101,18 @@ def _ese_work_context(context: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _publish_ese_work(live: Dict[str, Any], work: Dict[str, Any]) -> None:
-    """Swap applied roster/scene/combat/witnesses onto live after SQLite commit."""
+    """Swap applied roster/scene/combat/chrono/witnesses onto live after SQLite commit."""
     from engine.roster_merge import merge_character_roster_from_snapshot
 
     from engine.secrets import SECRET_DISCOVERIES_KEY
 
     merge_character_roster_from_snapshot(live, work)
+    if isinstance(work.get("chrono"), dict):
+        live["chrono"] = copy.deepcopy(work.get("chrono"))
+    if "_explicit_time_skip_applied" in work:
+        live["_explicit_time_skip_applied"] = copy.deepcopy(work.get("_explicit_time_skip_applied"))
+    if "combat_active" in work:
+        live["combat_active"] = bool(work.get("combat_active"))
     if "_turn_witnesses" in work:
         live["_turn_witnesses"] = copy.deepcopy(work.get("_turn_witnesses"))
     if SECRET_DISCOVERIES_KEY in work:
@@ -266,17 +276,6 @@ def _apply_inventory_attribute(
     return True
 
 
-def _location_is_authored(label: str, context: Dict[str, Any]) -> bool:
-    """True when the world has no location catalog, or ``label`` matches one."""
-    from engine.location_context import build_location_index, resolve_location_node
-
-    sm = context.get("state_manager")
-    index = build_location_index(getattr(sm, "locations", None) or [])
-    if not index:
-        return True
-    return resolve_location_node(str(label or "").strip(), index) is not None
-
-
 def _known_status_value(raw: Any) -> Optional[str]:
     """Keep catalogued/legacy status tokens; drop invented labels."""
     from engine.status_mechanics import status_is_known
@@ -388,19 +387,41 @@ def apply_ese_ops(
                     change["flag"] = "status_not_in_catalog"
                     continue
                 change["new_value"] = known
+            if is_mood_attribute(attribute):
+                from engine.context.runtime import is_session_player
+
+                target = get_active_character(context, str(change.get("entity") or ""))
+                if target and is_session_player(target, context):
+                    change["committed"] = False
+                    change["flag"] = "player_mood_owned"
+                    continue
+                clamped, clamp_flag = clamp_mood_transition(
+                    change.get("new_value"),
+                    change.get("old_value"),
+                )
+                change["new_value"] = clamped
+                if clamp_flag:
+                    change["intensity_clamp"] = clamp_flag
             if attribute == "location.current":
                 loc = str(change.get("new_value") or "").strip()
                 if loc:
+                    try:
+                        from engine.location_context import register_session_location
+
+                        node = register_session_location(context, loc)
+                        if node and node.get("name"):
+                            loc = str(node.get("name")).strip()
+                            change["new_value"] = loc
+                    except Exception:
+                        pass
                     try:
                         from engine.dm_sandbox import maybe_mint_sandbox_location
 
                         maybe_mint_sandbox_location(context, loc)
                     except Exception:
                         pass
-                if loc and not _location_is_authored(loc, context):
-                    change["committed"] = False
-                    change["flag"] = "location_not_in_catalog"
-                    continue
+                # Session travel may be an unauthored diner/bathroom. Occupancy still
+                # only matches the world catalog; HUD scene follows the player.
             if attribute.lower().startswith("inventory.") and not _apply_inventory_attribute(
                 change, attribute, context, turn_events
             ):
@@ -437,8 +458,7 @@ def apply_ese_ops(
                 }
             )
             if attribute == "location.current" and isinstance(new_val, str) and new_val.strip():
-                if _location_is_authored(new_val.strip(), context):
-                    _sync_scene_to_player_location(context, change.get("entity"), new_val.strip())
+                _sync_scene_to_player_location(context, change.get("entity"), new_val.strip())
             if attribute.lower().startswith("knowledge."):
                 from engine.secrets import record_knowledge_discovery
 
@@ -497,11 +517,25 @@ def apply_ese_ops(
             continue
 
         if op_type == "time_skip":
-            from engine.memory_store import advance_world_clock
-            mins = int(change.get("minutes_passed") or 0)
-            if mins > 0:
-                advance_world_clock(session_id, mins, context)
+            from engine.analyst import commit_time_skip
+
+            info = commit_time_skip(
+                context,
+                change.get("minutes_passed") or 0,
+                weekday=change.get("weekday"),
+                target_clock_minutes=change.get("target_clock_minutes"),
+                label=str(change.get("label") or ""),
+                source=str(change.get("source") or "ese"),
+            )
+            if info:
                 applied_ops.append(change)
+            else:
+                change["committed"] = False
+                try:
+                    mins = int(change.get("minutes_passed") or 0)
+                except (TypeError, ValueError):
+                    mins = 0
+                change["flag"] = "already_applied_inline" if mins > 0 else "invalid_time_skip"
             continue
 
         if op_type == "despawn_entity":

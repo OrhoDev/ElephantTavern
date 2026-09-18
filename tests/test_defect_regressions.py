@@ -552,10 +552,11 @@ def test_deferred_analyst_skips_when_a_later_turn_already_landed(monkeypatch):
     GAME_SESSION["analyst_generation"] = 0
 
     checkpointed = []
+    extracted = []
     monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: checkpointed.append(ctx))
     monkeypatch.setattr(
         "engine.analyst.execute_analyst_pipeline",
-        lambda *a, **k: {"extractions": []},
+        lambda *a, **k: extracted.append("ran") or {"extractions": []},
     )
     monkeypatch.setattr(
         "engine.ese_apply.apply_ghost_commands_after_analyst",
@@ -572,6 +573,7 @@ def test_deferred_analyst_skips_when_a_later_turn_already_landed(monkeypatch):
     live_ctx["turn_count"] = 6
     threads[0]()
 
+    assert extracted == []
     assert checkpointed == []
 
     GAME_SESSION.clear()

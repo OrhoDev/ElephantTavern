@@ -33,6 +33,16 @@ from api.play_runtime import (
     _ensure_turn_entry_drafts,
     _sanitize_turn_log_for_persistence,
 )
+
+
+def _scene_display(ctx: Optional[Dict[str, Any]]) -> str:
+    """Parent, sublocation for HUD; falls back to raw scene."""
+    try:
+        from engine.location_context import scene_display_from_context
+
+        return scene_display_from_context(ctx) or str((ctx or {}).get("scene") or "")
+    except Exception:
+        return str((ctx or {}).get("scene") or "")
 from api.state import (
     GAME_SESSION,
     SessionBusyError,
@@ -106,6 +116,29 @@ def _http_session_lock(operation: str):
     return deco
 
 
+def _time_skip_summary_line(payload: Any) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    label = str(payload.get("label") or "").strip()
+    weekday = str(payload.get("weekday") or "").strip()
+    if label and (weekday or "," in label):
+        return f"Time skipped to {label}."
+    if label:
+        return f"Time skip: {label}"
+    try:
+        mins = int(payload.get("minutes_passed") or 0)
+    except (TypeError, ValueError):
+        mins = 0
+    if mins <= 0:
+        return ""
+    if mins >= 24 * 60 and mins % (24 * 60) == 0:
+        days = mins // (24 * 60)
+        return f"Time skip: {days} day(s)"
+    if mins >= 60 and mins % 60 == 0:
+        return f"Time skip: {mins // 60} hour(s)"
+    return f"Time skip: {mins} min"
+
+
 def analyst_live_summary(analyst_pipeline: Any, diagnostics: Any = None) -> Dict[str, Any]:
     if not isinstance(analyst_pipeline, dict):
         analyst_pipeline = {}
@@ -141,10 +174,18 @@ def analyst_live_summary(analyst_pipeline: Any, diagnostics: Any = None) -> Dict
         elif et == "combat_state":
             on = "on" if ext.get("combat_active") else "off"
             lines.append(f"Combat {on}")
+        elif et == "time_skip":
+            skip_line = _time_skip_summary_line(ext)
+            if skip_line:
+                lines.append(skip_line)
     merged = bool(
         analyst_pipeline.get("deferred_state_merged")
         or (isinstance(diagnostics, dict) and diagnostics.get("deferred_state_merged"))
     )
+    if not lines and isinstance(diagnostics, dict):
+        skip_line = _time_skip_summary_line(diagnostics.get("explicit_time_skip"))
+        if skip_line:
+            lines.append(skip_line)
     return {
         "status": status or "none",
         "deferred": deferred,
@@ -185,6 +226,7 @@ def session_live() -> Dict[str, Any]:
     return {
         "characters": client_chars,
         "scene": str(ctx.get("scene") or ""),
+        "scene_display": _scene_display(ctx),
         "global_inventory": ctx.get("global_inventory") or [],
         "chrono": ctx.get("chrono") or {},
         "world_state": ctx.get("world_state") or "",
@@ -205,6 +247,7 @@ def session_live() -> Dict[str, Any]:
             "agenda_tick": turn_diagnostics.get("agenda_tick"),
             "turn_rail": turn_diagnostics.get("turn_rail"),
             "deferred_state_merged": turn_diagnostics.get("deferred_state_merged"),
+            "explicit_time_skip": turn_diagnostics.get("explicit_time_skip"),
             "encounter": turn_diagnostics.get("encounter"),
             "npc_technique_rejections": turn_diagnostics.get("npc_technique_rejections"),
         },
@@ -225,12 +268,17 @@ def _default_session_prefs() -> Dict[str, Any]:
 
 
 def _play_prefs_from_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
+    from engine.context.prompt_blocks import normalize_chrono_pace
+
     ch = ctx.get("chrono") if isinstance(ctx.get("chrono"), dict) else {}
+    if ch:
+        normalize_chrono_pace(ch)
     sp = ctx.get("session_prefs") if isinstance(ctx.get("session_prefs"), dict) else {}
     return {
         "scene": str(ctx.get("scene") or ""),
+        "scene_display": _scene_display(ctx),
         "chrono_enabled": bool(ch.get("enabled", True)),
-        "minutes_per_turn": int(ch.get("minutes_per_turn", 5)),
+        "minutes_per_turn": int(ch.get("minutes_per_turn", 0) or 0),
         "day": int(ch.get("day", 1)),
         "minutes": int(ch.get("minutes", 0)),
         "start_weekday": int(ch.get("start_weekday", 0)) % 7,
@@ -256,6 +304,7 @@ def _apply_play_prefs_patch(ctx: Dict[str, Any], body: SessionPlayPrefsBody) -> 
         ch["enabled"] = bool(body.chrono_enabled)
     if body.minutes_per_turn is not None:
         ch["minutes_per_turn"] = max(0, int(body.minutes_per_turn))
+        ch["tick_opt_in"] = ch["minutes_per_turn"] > 0
     if body.day is not None:
         ch["day"] = max(1, int(body.day))
     if body.minutes is not None:
@@ -292,6 +341,14 @@ def _apply_play_prefs_patch(ctx: Dict[str, Any], body: SessionPlayPrefsBody) -> 
         sp["hp_color"] = str(body.hp_color).strip()[:20]
     if body.energy_color is not None:
         sp["energy_color"] = str(body.energy_color).strip()[:20]
+    if body.token_economy_preset is not None:
+        from engine.context.runtime import resolve_token_economy
+
+        sm = ctx.get("state_manager")
+        cfg = getattr(sm, "config", None) if sm is not None else None
+        if not isinstance(cfg, dict):
+            cfg = {}
+        ctx["token_economy"] = resolve_token_economy(cfg, body.token_economy_preset)
 
 
 class InitRequest(BaseModel):
@@ -827,6 +884,7 @@ def init_game(req: InitRequest):
         init_payload["session_id"] = sid
     init_payload["session_label"] = GAME_SESSION.get("session_label") or ""
     init_payload["scene"] = init_scene
+    init_payload["scene_display"] = _scene_display(GAME_SESSION.get("context") or {})
     return init_payload
 
 
@@ -878,6 +936,7 @@ def post_session_play_prefs(body: SessionPlayPrefsBody):
         "status": "ok",
         "prefs": prefs,
         "scene": prefs["scene"],
+        "scene_display": prefs.get("scene_display") or prefs["scene"],
         "chrono": ctx.get("chrono") or {},
         "session_prefs": ctx.get("session_prefs") or {},
     }
@@ -1005,10 +1064,9 @@ def _load_game_unlocked(req: LoadRequest):
             context["global_inventory"] = ctx_data["global_inventory"]
         if isinstance(ctx_data.get("chrono"), dict):
             context["chrono"] = ctx_data["chrono"]
-        if isinstance(ctx_data.get("global_inventory"), list):
-            context["global_inventory"] = ctx_data["global_inventory"]
-        if isinstance(ctx_data.get("chrono"), dict):
-            context["chrono"] = ctx_data["chrono"]
+            from engine.context.prompt_blocks import normalize_chrono_pace
+
+            normalize_chrono_pace(context["chrono"])
         if isinstance(ctx_data.get("session_prefs"), dict):
             context["session_prefs"] = ctx_data["session_prefs"]
         if isinstance(ctx_data.get("inference"), dict):
@@ -1202,6 +1260,8 @@ def _load_game_unlocked(req: LoadRequest):
         latest_loaded = GAME_SESSION["turn_log"][-1]
         if isinstance(latest_loaded, dict):
             _coerce_latest_runtime(latest_loaded)
+    loaded_inf = context.get("inference")
+    GAME_SESSION["inference"] = dict(loaded_inf) if isinstance(loaded_inf, dict) else {}
     sync_ui_prefs_into_context()
 
     if is_dm and world_was_placeholder and wn and not world_slug_looks_corrupt(wn):
@@ -1225,6 +1285,7 @@ def _load_game_unlocked(req: LoadRequest):
         "user_character_label": str(context.get("user_character_label") or "").strip(),
         "characters": context["characters"],
         "scene": context["scene"],
+        "scene_display": _scene_display(context),
         "turn_count": context["turn_count"],
         "turn_log": client_turn_log,
         "config": state.config,
@@ -1276,6 +1337,7 @@ def merge_snapshot_into_context(live: Dict[str, Any], snap: Optional[Dict[str, A
         "nce_active",
         "nce_muted_entries",
         "session_prefs",
+        "inference",
         "rp_style",
         "use_inventory",
         "systems",
@@ -1331,6 +1393,8 @@ def _timeline_apply_to_active(max_turn: int) -> Dict[str, Any]:
             max_turn,
         )
     set_game_session_context(merged)
+    restored_inf = merged.get("inference")
+    GAME_SESSION["inference"] = dict(restored_inf) if isinstance(restored_inf, dict) else {}
     GAME_SESSION["turn_log"] = truncated
     GAME_SESSION["latest_turn_runtime"] = None
     if truncated:

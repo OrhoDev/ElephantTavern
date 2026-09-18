@@ -75,43 +75,6 @@ def get_active_agendas(session_id: str = "", *, world_id: Optional[str] = None) 
         conn.close()
 
 
-def create_agenda(
-    entity_id: int,
-    goal: str,
-    *,
-    priority: int = 3,
-    blocking_condition: Optional[str] = None,
-    deadline: Optional[int] = None,
-) -> int:
-    """Insert one agenda row. Caller should prefer seed_entity_agendas for upsert semantics."""
-    ensure_schema()
-    goal_text = str(goal or "").strip()
-    if not goal_text:
-        raise ValueError("goal is required")
-    conn = _connect()
-    try:
-        cur = conn.execute(
-            """
-            INSERT INTO agendas (
-                entity_id, goal, priority, deadline, progress,
-                blocking_condition, triggered_by, resolved_at, created_at
-            ) VALUES (?, ?, ?, ?, 0.0, ?, NULL, NULL, ?)
-            """,
-            (
-                int(entity_id),
-                goal_text,
-                _clamp_priority(priority),
-                deadline,
-                str(blocking_condition or "").strip() or None,
-                int(time.time()),
-            ),
-        )
-        conn.commit()
-        return int(cur.lastrowid)
-    finally:
-        conn.close()
-
-
 def seed_entity_agendas(entity_id: int, agendas: List[Dict[str, Any]]) -> int:
     """
     Upsert authored agendas for one entity.

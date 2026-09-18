@@ -730,8 +730,16 @@ def search_session_turns(
         rows = [dict(r) for r in cur.fetchall()]
         if rows:
             return rows
-        # Fallback: substring match within the session
-        like = f"%{tokens[0].replace('%', '\\%').replace('_', '\\_')}%"
+        # LIKE only on a distinctive token. First-token fallback on "You" / "The"
+        # matches almost every turn and bloated Recalled with already-on-screen text.
+        distinctive = ""
+        for t in tokens:
+            stem = re.sub(r"[^a-zA-Z0-9]+", "", t)
+            if len(stem) > len(re.sub(r"[^a-zA-Z0-9]+", "", distinctive)):
+                distinctive = stem
+        if len(distinctive) < 5:
+            return []
+        like = f"%{distinctive.replace('%', '\\%').replace('_', '\\_')}%"
         cur = conn.execute(
             """
             SELECT turn_no,
