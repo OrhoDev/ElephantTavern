@@ -1,0 +1,62 @@
+import re
+
+_NARRATION_BLOCK_RE = re.compile(
+    r"<\s*narration\b[^>]*>(.*?)</\s*narration\s*>",
+    re.DOTALL | re.IGNORECASE,
+)
+_NARRATION_OPEN_RE = re.compile(
+    r"<\s*narration\b[^>]*>(.*)",
+    re.DOTALL | re.IGNORECASE,
+)
+_STREAM_ERROR_RE = re.compile(r"\[Stream Error:[^\]]*\]", re.IGNORECASE)
+_AUX_NARRATOR_TAG_NAMES = ("music_mood", "scene_update", "world_update", "analysis")
+
+
+def _strip_auxiliary_narrator_tags(text: str) -> str:
+    """Remove legacy side-channel tags so plain-prose extraction stays clean."""
+    out = str(text or "")
+    for tag in _AUX_NARRATOR_TAG_NAMES:
+        out = re.sub(
+            rf"<\s*{tag}\b[^>]*>.*?</\s*{tag}\s*>",
+            "",
+            out,
+            flags=re.DOTALL | re.IGNORECASE,
+        )
+    return out.strip()
+
+
+def wrap_narration_prose(prose: str) -> str:
+    """Wrap narrator prose in <narration> tags (pipeline-owned; model writes prose only)."""
+    body = str(prose or "").strip()
+    if not body:
+        return "<narration>\n</narration>"
+    return f"<narration>\n{body}\n</narration>"
+
+
+def _extract_narration_from_response(response: str) -> tuple[str, dict]:
+    """Parse narrator LLM output; accept tagged or plain prose."""
+    cleaned = _STREAM_ERROR_RE.sub("", str(response or "")).strip()
+    parse_diag: dict = {}
+    narration_match = _NARRATION_BLOCK_RE.search(cleaned)
+    if narration_match:
+        return narration_match.group(1).strip(), parse_diag
+    narration_open = _NARRATION_OPEN_RE.search(cleaned)
+    if narration_open:
+        parse_diag = {"partial": True, "reason": "missing_closing_narration_tag"}
+        return narration_open.group(1).strip(), parse_diag
+    if (
+        re.search(r"rate\s*limit", cleaned, re.I)
+        or cleaned.startswith("ERROR:")
+        or cleaned.startswith("API Error")
+        or cleaned.startswith("[All providers failed")
+        or cleaned.startswith("[Stream Error:")
+        or cleaned.startswith("[Routing error:")
+    ):
+        parse_diag = {"error": "provider_error", "raw": cleaned[:500]}
+        return cleaned, parse_diag
+    prose = _strip_auxiliary_narrator_tags(cleaned)
+    if prose:
+        parse_diag = {"source": "plain_prose"}
+        return prose, parse_diag
+    parse_diag = {"error": "empty_narration"}
+    return "(No narration block returned.)", parse_diag

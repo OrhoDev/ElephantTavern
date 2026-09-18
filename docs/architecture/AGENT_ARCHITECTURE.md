@@ -1,6 +1,6 @@
 # ElephantTavern Architecture: Agent Entry Point
 
-Last verified against the working tree: 2026-09-18.
+Last verified against the working tree: 2026-09-19.
 
 This is the first architecture document coding agents should read. It describes the
 current implementation, not only the intended product design. Persistence and AI
@@ -91,7 +91,8 @@ Ashfall ships none. Technique retrieval does not emit world-rule documents.
 - Session initialization/load/rewind/branch: `api/routers/session.py`.
 - Turn HTTP and stream endpoint: `api/routers/play.py`.
 - Post-turn persistence and deferred analyst: `api/play_runtime.py`.
-- Turn orchestration: `engine/pipeline/__init__.py::TurnPipeline.run`.
+- Turn orchestration: `engine/pipeline/turn.py::TurnPipeline.run` (public import
+  `engine.pipeline`). Stations: `dpr.py`, `narration.py`, `turn_rail.py`.
 - Prompt construction: `engine/context/runtime.py` (`build_prompt`); block builders in
   `engine/context/prompt_blocks.py`; session save/load in
   `engine/context/session_persist.py`. The package `engine.context` is the public barrel.
@@ -144,7 +145,7 @@ architecture.
 ## Current turn flow
 
 The authoritative stage order is `TurnPipeline.run` in
-`engine/pipeline/__init__.py` (near line 1544 at this verification):
+`engine/pipeline/turn.py` (public import `engine.pipeline`):
 
 1. Preflight slash commands and continuation handling.
 2. Ingest the player turn and compute the fast-path hint.

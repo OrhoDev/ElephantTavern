@@ -63,7 +63,7 @@ applies technique permission, energy, cooldown, and status checks in Python.
 
 Primary code:
 
-- `engine/pipeline/__init__.py:689-783`
+- `engine/pipeline/turn.py` (`TurnPipeline._stage_combat_math`)
 - `engine/technique_mechanics.py`
 - `engine/status_mechanics.py`
 - `engine/inventory.py`
@@ -142,7 +142,7 @@ Current behavior:
   directly prevent extraction. Classifier/analyst still need a working utility
   model route — empty gpt-oss completions are treated as router failures.
 
-See `engine/pipeline/__init__.py:230-305`.
+See `engine/pipeline/dpr.py` (`resolve_dpr`, `_should_skip_referee`, `_should_skip_intent`).
 
 ### 4. Referee and NPC intent
 

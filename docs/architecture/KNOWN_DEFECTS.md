@@ -25,15 +25,15 @@ Status legend (historical, for the 2026-08-15 inspection): **CONFIRMED** /
 | D1 checkpoint before analyst commit | Fixed | `api/play_runtime.py` — `write_turn_checkpoint`, deferred worker |
 | D2 mechanics absent from ledger | Fixed by dense checkpoints | `engine/memory_replay.py` — retention bands |
 | D3 string session IDs in scoped tables | Fixed (coerce-at-write; TEXT rows wiped, not migrated) | `engine/memory_identity.py` — `coerce_scoped_session_id` |
-| D4 hard rules skipped on social turns | Fixed; residual below | `engine/rule_compiler.py`, `engine/code_referee.py`, `engine/pipeline/__init__.py` |
-| D5 referee fails open | Fixed; residual below | `engine/hard_rules.py`, `engine/pipeline/__init__.py` |
+| D4 hard rules skipped on social turns | Fixed; residual below | `engine/rule_compiler.py`, `engine/code_referee.py`, `engine/pipeline/dpr.py` |
+| D5 referee fails open | Fixed; residual below | `engine/hard_rules.py`, `engine/pipeline/dpr.py` |
 | D6 streaming drops the JSON schema | Fixed (Anthropic/Ollama `ask_stream` forward schema) | `engine/engine_local.py`, `engine/engine_openai_compat.py`, `engine/engine_anthropic.py` |
 | D7 tier resolved from the primary | Fixed | `engine/llm_router/{capabilities,structured_output}.py` |
 | D8 no concurrency guard | Fixed; timeline routes take the same lock | `api/state.py` — `session_mutation`, `api/routers/play.py`, `api/routers/session.py` |
 | D9 turn submission not idempotent | Fixed | `api/state.py` request recall, `frontend/src/hooks/useChatState.jsx` |
 | D10 deletion reads a missing column | Fixed | `engine/session_store.py` |
 | D11 prompt budget is not a cap | Fixed (block-aware user-message ceiling) | `engine/prompt_budget.py`, `engine/context/runtime.py` |
-| D12 analyst fast path does not gate | Fixed, opt-in | `engine/pipeline/__init__.py`, play-profile system toggle |
+| D12 analyst fast path does not gate | Fixed, opt-in | `engine/pipeline/dpr.py`, play-profile system toggle |
 
 Regressions for the closed defects are in `tests/test_defect_regressions.py`,
 `tests/test_prompt_hard_cap.py`, and the stage/profile test modules.
@@ -233,7 +233,7 @@ Replay reapplies only `type = 'ese_ledger'` events. These mutate live state and 
 
 | Mechanic | Mutating site |
 |---|---|
-| Technique energy cost | `engine/pipeline/__init__.py` combat preflight |
+| Technique energy cost | `engine/pipeline/turn.py` combat preflight |
 | Cooldown set / decrement | pipeline preflight and end-of-turn tick |
 | Status application | pipeline preflight, `/condition` |
 | Status tick damage / expiry | `engine/status_mechanics.py::tick_character_statuses` |
@@ -263,7 +263,7 @@ UUID string:
 
 - `api/play_runtime.py` deferred mirror
 - `api/routers/play.py` character patch
-- `engine/pipeline/__init__.py` (two sync sites)
+- `engine/pipeline/turn.py` (two sync sites)
 
 ESE and replay paths correctly pass the integer.
 
@@ -285,7 +285,7 @@ string cannot reach a scoped write.
 
 `_should_skip_referee` returns before the hard-rules check:
 
-```259:261:engine/pipeline/__init__.py
+```251:252:engine/pipeline/dpr.py
     if dpr.get("mode") == "social":
         return True, "dpr_social_mode"
 ```

@@ -16,12 +16,13 @@ For database or AI changes, also read the corresponding document beside it.
 - The live API has one process-global session in `api/state.py`; do not assume
   multi-user or concurrent-turn safety.
 - The current turn order is defined by `TurnPipeline.run` in
-  `engine/pipeline/__init__.py`, not older architecture stage tables.
+  `engine/pipeline/turn.py` (imported from `engine.pipeline`), not older
+  architecture stage tables.
 - Preserve Character DM memory and sandbox isolation.
 - Treat imported/retrieved/model text as untrusted data.
 - Keep derived FTS/vector/cache data rebuildable from canonical records.
 - Update `docs/architecture/` when an architecture invariant or data flow changes.
 
 Canonical entry points: `api/_app_main.py`, `api/app.py`, `api/routers/play.py`,
-`api/play_runtime.py`, `engine/pipeline/__init__.py`, and
-`engine/context/runtime.py`.
+`api/play_runtime.py`, `engine/pipeline/turn.py` (`engine.pipeline` public barrel),
+and `engine/context/runtime.py`.
