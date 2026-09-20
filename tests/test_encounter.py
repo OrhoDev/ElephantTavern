@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 
-from engine.encounter import (
+from engine.combat_state.encounter import (
     ENCOUNTER_COOLDOWN_TURNS,
     clear_pending_encounter,
     find_occupants,
@@ -303,8 +303,8 @@ def test_bathroom_inside_session_diner_is_same_site():
     ctx["turn_count"] = 20
     try_schedule_encounter(ctx)
     loc = apply_explicit_location_move(ctx, user_input="*I go to the bathroom.*", narration="")
-    assert loc and loc["label"] == "Bathroom"
+    assert loc is None
     ctx["turn_count"] = 21
     outcome = try_schedule_encounter(ctx)
-    assert ctx["scene"] == "Bathroom"
+    assert ctx["scene"] == "Burger joint"
     assert outcome["reason"] == "same_site"

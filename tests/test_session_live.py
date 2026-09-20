@@ -8,8 +8,12 @@ from api._app_main import GAME_SESSION, _analyst_live_summary, session_live
 
 @pytest.fixture(autouse=True)
 def clear_session():
+    from api.state import mark_analyst_idle
+
     GAME_SESSION.clear()
+    mark_analyst_idle()
     yield
+    mark_analyst_idle()
     GAME_SESSION.clear()
 
 
@@ -47,6 +51,8 @@ def test_session_live_requires_init():
 
 
 def test_session_live_pending_analyst_and_diagnostics():
+    from api.state import mark_analyst_busy, mark_analyst_idle
+
     GAME_SESSION["context"] = {
         "scene": "Test",
         "turn_count": 1,
@@ -61,6 +67,7 @@ def test_session_live_pending_analyst_and_diagnostics():
     GAME_SESSION["turn_log"] = [
         {
             "turn": 1,
+            "active_draft_index": 0,
             "diagnostics": {
                 "analyst_pipeline": {"deferred": True, "reason": "queued_background"},
                 "memory_retrieval": {
@@ -77,14 +84,23 @@ def test_session_live_pending_analyst_and_diagnostics():
     ]
     GAME_SESSION["session_id"] = "test-session"
 
-    body = session_live()
-    assert body["pending_analyst"] is True
-    assert body["play_profile"] == "casual"
-    assert len(body["characters"]) == 1
-    assert body["turn_diagnostics"]["memory_retrieval"]["bm25_hits"] == 2
-    assert body["turn_diagnostics"]["memory_retrieval"]["hits"][0]["snippet"].startswith("Hero entered")
-    assert body["turn_diagnostics"]["waterfall"]["nce_budget"] == 4000
-    assert body["analyst"]["status"] == "pending"
+    idle_body = session_live()
+    assert idle_body["pending_analyst"] is False
+    assert idle_body["analyst"]["status"] == "pending"
+    assert idle_body["active_draft_index"] == 0
+
+    job = mark_analyst_busy()
+    try:
+        body = session_live()
+        assert body["pending_analyst"] is True
+        assert body["play_profile"] == "casual"
+        assert len(body["characters"]) == 1
+        assert body["turn_diagnostics"]["memory_retrieval"]["bm25_hits"] == 2
+        assert body["turn_diagnostics"]["memory_retrieval"]["hits"][0]["snippet"].startswith("Hero entered")
+        assert body["turn_diagnostics"]["waterfall"]["nce_budget"] == 4000
+        assert body["analyst"]["status"] == "pending"
+    finally:
+        mark_analyst_idle(job)
 
 
 def test_session_live_analyst_complete():

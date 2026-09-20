@@ -200,9 +200,10 @@ def test_defeated_npc_stays_visible_as_incapacitated():
 def test_analyst_extractor_prompt_is_compact():
     captured = {}
 
-    def _ask(prompt, system, temperature=0.2, max_tokens=512):
+    def _ask(prompt, system, temperature=0.2, max_tokens=512, **kw):
         captured["prompt"] = prompt
         captured["system"] = system
+        captured.update(kw)
         return '{"changes": []}', 0, 0, None
 
     message = format_analyst_turn_message(

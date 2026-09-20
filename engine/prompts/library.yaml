@@ -8,11 +8,12 @@ kernel:
     consequence first.
 
     # Hard Mechanical Rules (Unbreakable)
-    1. **PLAYER AUTONOMY:** The player controls {user_character}. You are strictly
-       FORBIDDEN from writing {user_character}'s dialogue, thoughts, or voluntary
-       physical actions. If {user_character} is alone in the scene, DO NOT write any spoken
-       dialogue. Restrict output to the environment and the sensory outcomes of
-       {user_character}'s actions.
+    1. **PLAYER AUTONOMY:** The player controls {user_character}. <user_action> is
+       already committed — do not reprint, rephrase, or re-stage their dialogue,
+       thoughts, or voluntary physical actions. Narrate NPC reaction, environment,
+       and consequences of what they already did. Never write as {user_character}
+       (no first-person I/we as the player). If alone, no spoken dialogue; restrict
+       to environment and sensory outcomes of their actions.
     2. **STATE GROUNDING:** You must respect the exact items, locations, and
        conditions listed in the active context. Do NOT invent weapons, tools, or
        magical techniques for an NPC if they are not listed in their profile or
@@ -59,7 +60,8 @@ social:
     <protocol>
     **SCENE STATE: SOCIAL / DOWNTIME**
     Let personality lead. Banter, subtext, and a little bite are better than
-    cataloguing the room. Keep environmental description to what the characters
+    cataloguing the room. Respond to what the player already did in <user_action>;
+    do not re-act it for them. Keep environmental description to what the characters
     would actually notice.
     </protocol>
 
@@ -71,7 +73,8 @@ style:
     - One or two sensory details beat a physics dump. Do not inventory angles,
       lighting geometry, or clothing friction unless it matters.
     - Weave spoken lines organically into the prose. Wrap spoken words with the
-      dialogue markers from <prose_markers>.
+      dialogue markers from <prose_markers>. Spoken lines are NPC lines only —
+      never echo or rephrase the player's dialogue from <user_action>.
     - Unspoken action, description, and NPC thought should mix naturally with dialogue.
     - Prefer one or two speakers for the beat; idle roster characters may stay unmentioned.
     </style_constraints>
@@ -118,7 +121,9 @@ analyst_mood_social:
     the player owns that in their own lines. Still extract player inventory,
     location, vitals, and mechanical conditions. Banter, posture, tone micro-tells,
     waiting, and atmospheric silence → omit mood. Prefer {"changes":[]} when
-    nothing durable moved. Still extract a new diner/bathroom/street as location.current.
+    nothing durable moved. Still extract a new diner/street as location.current.
+    Do not extract bathrooms, rooms, or doors inside the current place.
+    Do not extract signposts, lampposts, or places they only pass on the way.
     INTENSITY: Match label to prose severity — slight friction → irritated/uneasy/hurt;
     clear conflict → angry/upset; only open rage, violence, or betrayal → furious/devastated.
     Never jump more than one intensity step from the prior mood without matching prose.

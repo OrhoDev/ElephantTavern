@@ -58,6 +58,8 @@ def _set_last_llm_route(
     task: str = "",
     skipped: Optional[list[str]] = None,
     failed: Optional[list[str]] = None,
+    structured_output: str = "",
+    schema_dropped: bool = False,
 ) -> None:
     skipped_l = list(skipped or [])
     failed_l = list(failed or [])
@@ -68,6 +70,8 @@ def _set_last_llm_route(
         "skipped": skipped_l,
         "failed": failed_l,
         "fallback_used": bool(skipped_l or failed_l),
+        "structured_output": str(structured_output or "").strip(),
+        "schema_dropped": bool(schema_dropped),
     })
 
 
@@ -282,6 +286,13 @@ def ask_sync(
     last_error: Optional[Exception] = None
     skipped: list[str] = []
     failed: list[str] = []
+    schema_requested = isinstance(kwargs.get("json_schema"), dict) and bool(kwargs.get("json_schema"))
+    try:
+        from engine.provider_json_schema import reset_schema_dropped
+
+        reset_schema_dropped()
+    except Exception:
+        pass
 
     for i, assignment in enumerate(chain.assignments):
         skip_reason = _provider_skip_reason(assignment.provider, kwargs)
@@ -296,6 +307,21 @@ def ask_sync(
                 _record_provider_failure(assignment.provider, err_text)
                 raise RuntimeError(err_text)
             resolved_model = _resolved_model(assignment, kwargs)
+            schema_dropped = False
+            try:
+                from engine.provider_json_schema import consume_schema_dropped
+
+                schema_dropped = consume_schema_dropped()
+            except Exception:
+                schema_dropped = False
+            from engine.llm_router.capabilities import structured_output_mode
+
+            so_mode = structured_output_mode(
+                assignment.provider,
+                resolved_model,
+                schema_requested=schema_requested,
+                schema_dropped=schema_dropped,
+            )
             if skipped or failed:
                 logger.info(
                     f"[llm_router] task='{task}' using {assignment.provider}/{resolved_model} "
@@ -311,6 +337,8 @@ def ask_sync(
                 task=task,
                 skipped=skipped,
                 failed=failed,
+                structured_output=so_mode,
+                schema_dropped=schema_dropped,
             )
             try:
                 from engine.llm_debug import record_llm_response
@@ -326,6 +354,8 @@ def ask_sync(
                     skipped=skipped,
                     failed=failed,
                     fallback_used=bool(skipped or failed),
+                    structured_output=so_mode,
+                    schema_dropped=schema_dropped,
                 )
             except Exception:
                 pass
@@ -435,6 +465,13 @@ async def ask_stream(
     last_error: Optional[Exception] = None
     skipped: list[str] = []
     stream_fallback_log: list[dict[str, str]] = []
+    schema_requested = isinstance(kwargs.get("json_schema"), dict) and bool(kwargs.get("json_schema"))
+    try:
+        from engine.provider_json_schema import reset_schema_dropped
+
+        reset_schema_dropped()
+    except Exception:
+        pass
 
     for i, assignment in enumerate(chain.assignments):
         skip_reason = _provider_skip_reason(assignment.provider, kwargs)
@@ -471,6 +508,21 @@ async def ask_stream(
                 raise RuntimeError("empty stream response")
 
             resolved_model = _resolved_model(assignment, kwargs)
+            schema_dropped = False
+            try:
+                from engine.provider_json_schema import consume_schema_dropped
+
+                schema_dropped = consume_schema_dropped()
+            except Exception:
+                schema_dropped = False
+            from engine.llm_router.capabilities import structured_output_mode
+
+            so_mode = structured_output_mode(
+                assignment.provider,
+                resolved_model,
+                schema_requested=schema_requested,
+                schema_dropped=schema_dropped,
+            )
             _set_last_llm_route(
                 assignment.provider,
                 resolved_model,
@@ -480,6 +532,8 @@ async def ask_stream(
                     f"{e.get('failed_provider')}: {e.get('error', '')[:80]}"
                     for e in stream_fallback_log
                 ],
+                structured_output=so_mode,
+                schema_dropped=schema_dropped,
             )
             if stream_fallback_log:
                 logger.info(

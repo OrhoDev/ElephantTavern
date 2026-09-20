@@ -1,6 +1,9 @@
 from engine.analyst import (
+    _attribute_is_restated,
     _is_player_owned_mood,
+    _location_extract_is_interior,
     _physical_validator_bypass,
+    _player_location_ungrounded,
     _skip_validator_llm,
     parse_analyst_extraction,
 )
@@ -123,6 +126,42 @@ def test_player_owned_mood_skips_inner_state_keeps_inventory():
     )
     assert not _is_player_owned_mood(
         {"type": "attribute", "entity": "Kim Pine", "attribute": "status.mood"}, ctx
+    )
+
+
+def test_restated_and_ungrounded_player_location_are_dropped():
+    ctx = {
+        "scene": "Burger joint",
+        "characters": [
+            {"name": "Jack", "is_player": True, "character_id": "jack"},
+        ],
+        "user_character": "Jack",
+    }
+    loc = {
+        "type": "attribute",
+        "entity": "Jack",
+        "attribute": "location.current",
+        "new_value": "Door",
+    }
+    assert _player_location_ungrounded(loc, ctx, "Noted. Dig in.")
+    # A restaurant door is a fixture, not a site — even with travel language.
+    assert _player_location_ungrounded(loc, ctx, "*Jack goes to the door.*")
+    assert _location_extract_is_interior(loc, ctx)
+    bathroom = dict(loc, new_value="Bathroom")
+    assert _location_extract_is_interior(bathroom, ctx)
+    diner = dict(loc, new_value="The alley")
+    assert not _location_extract_is_interior(diner, ctx)
+    assert _attribute_is_restated(
+        {"type": "attribute", "attribute": "location.current", "new_value": "Door"},
+        {"location.current": "door"},
+    )
+    assert not _attribute_is_restated(
+        {"type": "attribute", "attribute": "status.mood", "new_value": "happy"},
+        {"status.mood": "annoyed"},
+    )
+    assert _attribute_is_restated(
+        {"type": "attribute", "attribute": "status.mood", "new_value": "Annoyed"},
+        {"status.mood": "annoyed"},
     )
 
 

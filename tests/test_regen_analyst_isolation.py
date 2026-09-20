@@ -7,7 +7,7 @@ import copy
 import pytest
 
 from engine.memory_store import ensure_schema
-from engine.memory_schema import _connect
+from engine.memory.schema import _connect
 
 
 class _CapturingThread:
@@ -62,7 +62,7 @@ def _live_ctx(turn: int = 3):
 def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkeypatch):
     import api.play_runtime as pr
     from api.state import GAME_SESSION, bump_analyst_generation
-    from engine.memory_modes import enable_event_sourced_mode
+    from engine.memory.policy import enable_event_sourced_mode
     from engine.memory_store import create_entity, ensure_memory_event_id
 
     saved = dict(GAME_SESSION)
@@ -263,9 +263,38 @@ def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkey
     GAME_SESSION.update(saved)
 
 
+def test_draft_without_player_location_is_not_a_scene_commit():
+    import api.play_runtime as pr
+
+    live = {
+        "scene": "Burger joint",
+        "user_character": "Jack Doyle",
+        "characters": [
+            {"name": "Jack Doyle", "is_player": True, "character_id": "jack"},
+        ],
+    }
+    assert not pr._draft_committed_player_location({"ese_ledger": {"applied_ops": []}}, live)
+    assert pr._draft_committed_player_location(
+        {
+            "ese_ledger": {
+                "applied_ops": [
+                    {
+                        "type": "attribute",
+                        "entity": "Jack Doyle",
+                        "attribute": "location.current",
+                        "new_value": "Door",
+                        "committed": True,
+                    }
+                ]
+            }
+        },
+        live,
+    )
+
+
 def test_replace_turn_analyst_ledger_helper(isolated_mem):
     import api.play_runtime as pr
-    from engine.memory_modes import enable_event_sourced_mode
+    from engine.memory.policy import enable_event_sourced_mode
     from engine.memory_store import create_entity, ensure_memory_event_id, get_entity_id_by_name
 
     live = _live_ctx(2)

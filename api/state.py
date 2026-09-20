@@ -125,6 +125,11 @@ def mark_analyst_idle(job_id: Optional[int] = None) -> None:
             _ANALYST_IDLE.set()
 
 
+def analyst_worker_busy() -> bool:
+    """True while a deferred-analyst thread holds the idle gate."""
+    return not _ANALYST_IDLE.is_set()
+
+
 def wait_analyst_idle(timeout: float = ANALYST_IDLE_TIMEOUT_S) -> bool:
     """Block until the deferred analyst worker is idle. True if idle."""
     return bool(_ANALYST_IDLE.wait(timeout=timeout))

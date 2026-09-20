@@ -30,7 +30,8 @@ def _is_fast_path_eligible(message: str) -> tuple[bool, str]:
 
 
 # Conservative cues that durable analyst state may have moved. Misses are OK
-# (we still run); false hits only cost an LLM call.
+# (we still run). False hits used to cost a full deferred extract+validate plus
+# blocking the next send, so collocations like "took a bite" stay out.
 _MATERIAL_STATE_RE = re.compile(
     r"(?ix)"
     r"(?:"
@@ -38,11 +39,14 @@ _MATERIAL_STATE_RE = re.compile(
     r"left|leaves|leaving|arrived|arrives|arrive|entered|enters|enter|exited|exits|"
     r"walked\s+away|walk(?:s|ed|ing)?\s+into|drove\s+off|hopped\s+in|got\s+in|got\s+out|"
     r"head(?:s|ed|ing)?\s+(?:into|to|for)|go(?:es)?\s+into|went\s+into|step(?:s|ped)?\s+into|"
-    r"handed|gave|taken|took|picked\s+up|dropped|packed|unpacked|grabbed|"
+    r"handed|picked\s+up|packed|unpacked|grabbed|"
+    r"took\s+(?:out|the|his|her|their|my)|"
+    r"taken\s+(?:the|his|her|their|my|from)|"
+    r"gave\s+(?:him|her|them|you|me)\s+(?:the|his|her|their)|"
     r"drew|sheathed|holstered|equipped|unequipped|"
     r"punched|kicked|stabbed|shot|bled|bleeding|wounded|collapsed|dodged|blocked|"
     r"yelled|shouted|screamed|snapped|sobbed|cried|apologiz(?:e|ed|ing)|"
-    r"slapped|kissed|hugged|threatened|confessed|betrayed|refused|agreed|"
+    r"slapped|kissed|hugged|threatened|confessed|betrayed|refused|"
     r"stormed\s+off|slammed|broke\s+down|"
     r"we(?:'re| are)\s+going|let'?s\s+go|i(?:'m| am)\s+leaving|"
     # Elapsed time passage only — invitations ("next week?") are not material.

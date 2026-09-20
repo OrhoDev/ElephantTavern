@@ -272,16 +272,36 @@ def format_location_display(
 
 
 _MAX_SESSION_LOCATIONS = 40
+# Rooms and fixtures of a site — never a macro location.current / scene transfer.
+_THRESHOLD_KEYS = frozenset({
+    "door", "doorway", "entrance", "foyer", "threshold",
+    "frontdoor", "backdoor",
+})
 _INTERIOR_ROOM_KEYS = frozenset({
     "bathroom", "restroom", "washroom", "toilet", "lavatory",
     "mensroom", "ladiesroom", "hallway", "corridor", "stairwell",
     "stairs", "closet", "booth", "backroom", "kitchenette",
     "balcony", "porch", "lobby",
-})
+    "kitchen", "bedroom", "livingroom", "diningroom", "attic", "basement",
+    "cellar",
+}) | _THRESHOLD_KEYS
 _NEW_SITE_HINTS = (
     "diner", "cafe", "café", "restaurant", "burger", "bar", "pub",
     "joint", "shop", "store", "mall", "market", "clinic", "hospital",
     "station", "street", "sidewalk", "alley", "park", "lot", "plaza",
+)
+# Landmarks you pass, not sites you arrive at.
+_WAYPOINT_KEYS = frozenset({
+    "signpost", "lamppost", "streetlight", "mailbox", "crosswalk",
+    "stoplight", "trafficlight", "hydrant",
+})
+_TRANSIT_PHRASES = (
+    "on the way", "on their way", "on our way", "on his way", "on her way",
+    "en route", "way back", "heading back", "along the way",
+)
+_DEST_AFTER_TRANSIT_RE = re.compile(
+    r"(?ix)\b(?:on\s+the\s+way\s+(?:back\s+)?to|back\s+to|en\s+route\s+to)\s+"
+    r"(?:the\s+|a\s+|an\s+)?(.+)$"
 )
 
 
@@ -291,12 +311,67 @@ def _session_location_id(name: str) -> str:
 
 
 def _is_interior_room(label: str) -> bool:
+    """True for a room or door of a site, not for the site itself.
+
+    Short threshold words match the whole label (or ``*door``) so
+    "entrance of the mall" still counts as arriving at a mall.
+    """
     key = loose_location_key(label)
-    if not key:
+    if not key or key in {"outdoor", "outdoors", "outside"}:
         return False
     if key in _INTERIOR_ROOM_KEYS:
         return True
-    return any(room in key for room in _INTERIOR_ROOM_KEYS)
+    if key.endswith("door") and not key.startswith("out"):
+        return True
+    for room in _INTERIOR_ROOM_KEYS - _THRESHOLD_KEYS:
+        if len(room) >= 5 and room in key:
+            return True
+    return False
+
+
+def location_is_room_or_threshold(label: str) -> bool:
+    """Public: bathrooms, doors, kitchens, booths — not a site change."""
+    return _is_interior_room(label)
+
+
+def _is_transit_landmark(label: str) -> bool:
+    """True for a signpost / 'on the way' fragment — not a destination site."""
+    raw = str(label or "").strip()
+    if not raw:
+        return False
+    low = raw.lower()
+    if any(phrase in low for phrase in _TRANSIT_PHRASES):
+        return True
+    key = loose_location_key(raw)
+    if key in _WAYPOINT_KEYS:
+        return True
+    for wp in _WAYPOINT_KEYS:
+        if len(wp) >= 6 and wp in key:
+            return True
+    return False
+
+
+def _destination_from_transit_label(label: str) -> str:
+    """If a waypoint phrase still names where they are going, return that site."""
+    m = _DEST_AFTER_TRANSIT_RE.search(str(label or ""))
+    if not m:
+        return ""
+    return _normalize_travel_label(m.group(1))
+
+
+def should_skip_location_transfer(
+    label: str,
+    context: Optional[dict] = None,
+) -> bool:
+    """True when ``label`` is the current site, a room/door, or a waypoint."""
+    if location_is_room_or_threshold(label) or _is_transit_landmark(label):
+        return True
+    ctx = context if isinstance(context, dict) else None
+    scene = str((ctx or {}).get("scene") or "").strip()
+    if not scene:
+        return False
+    index = location_index_from_context(ctx) if ctx is not None else {}
+    return _mention_is_current_venue(label, scene, index)
 
 
 def _is_new_site_label(label: str) -> bool:
@@ -413,10 +488,11 @@ _LOCATION_MOVE_RE = re.compile(
     r"(?ix)"
     r"\b(?:"
     r"enter(?:s|ed|ing)?"
-    r"|walk(?:s|ed|ing)?\s+(?:in(?:to)?|to)"
-    r"|head(?:s|ed|ing)?\s+(?:in(?:to)?|to|for)"
-    r"|go(?:es)?\s+(?:in(?:to)?|to)"
-    r"|went\s+(?:in(?:to)?|to)"
+    r"|walk(?:s|ed|ing)?\s+(?:back\s+)?(?:in(?:to)?|to)"
+    r"|head(?:s|ed|ing)?\s+(?:back\s+)?(?:in(?:to)?|to|for)"
+    r"|go(?:es)?\s+(?:back\s+)?(?:in(?:to)?|to)"
+    r"|went\s+(?:back\s+)?(?:in(?:to)?|to)"
+    r"|return(?:s|ed|ing)?\s+to"
     r"|duck(?:s|ed|ing)?\s+into"
     r"|slip(?:s|ped|ping)?\s+into"
     r"|step(?:s|ped|ping)?\s+into"
@@ -464,6 +540,9 @@ def extract_explicit_location_label(
         return None
     for m in _LOCATION_MOVE_RE.finditer(blob):
         captured = _normalize_travel_label(m.group(1))
+        dest = _destination_from_transit_label(captured)
+        if dest:
+            captured = dest
         if not captured or not is_location_value_sane(captured):
             continue
         nearby = blob[m.start(): min(len(blob), m.end() + 48)]
@@ -471,6 +550,8 @@ def extract_explicit_location_label(
             continue
         key = loose_location_key(captured)
         if not key or key in _GENERIC_PLACE_LABELS:
+            continue
+        if _is_transit_landmark(captured):
             continue
         index = location_index_from_context(context)
         node = resolve_location_node(captured, index) if index else None
@@ -484,25 +565,100 @@ def extract_explicit_location_label(
     return None
 
 
+def same_location_label(a: Any, b: Any) -> bool:
+    ka = loose_location_key(a)
+    kb = loose_location_key(b)
+    return bool(ka) and ka == kb
+
+
+def player_location_extract_is_actionable(
+    context: Optional[dict],
+    new_label: str,
+    turn_text: str,
+) -> bool:
+    """True when this turn's prose supports relocating the player to ``new_label``.
+
+    Restatements of the live scene are not actionable. A *new* place must appear as
+    travel language or an everyday place noun in this turn — otherwise a discarded
+    regen draft's location.current leaks into the next draft's HUD.
+    """
+    new = str(new_label or "").strip()
+    if not new:
+        return False
+    scene = ""
+    if isinstance(context, dict):
+        scene = str(context.get("scene") or "").strip()
+    if scene and same_location_label(scene, new):
+        return False
+    established = turn_establishes_place(str(turn_text or ""), context)
+    if not established:
+        return False
+    return same_location_label(established, new)
+
+
+_MEAL_SITE_HINTS = ("diner", "cafe", "café", "restaurant", "burger", "joint")
+_BAR_SITE_HINTS = ("bar", "pub")
+
+
+def _label_has_hint(label: str, hints: tuple[str, ...]) -> bool:
+    low = str(label or "").lower()
+    if not low.strip():
+        return False
+    return any(re.search(rf"\b{re.escape(hint)}\b", low) for hint in hints)
+
+
+def _same_kind_of_venue(label: str, scene: str) -> bool:
+    """Diner/cafe/burger-joint restatements are one meal site; a bar is not."""
+    if _label_has_hint(label, _MEAL_SITE_HINTS) and _label_has_hint(scene, _MEAL_SITE_HINTS):
+        return True
+    if _label_has_hint(label, _BAR_SITE_HINTS) and _label_has_hint(scene, _BAR_SITE_HINTS):
+        return True
+    return False
+
+
+def _mention_is_current_venue(
+    label: str,
+    scene: str,
+    index: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> bool:
+    """True when ``label`` is the live site, a room inside it, or the same kind of venue."""
+    if not str(label or "").strip() or not str(scene or "").strip():
+        return False
+    if same_location_label(label, scene):
+        return True
+    if same_site(label, scene, index):
+        return True
+    if _is_interior_room(label):
+        return True
+    return _same_kind_of_venue(label, scene)
+
+
 def turn_establishes_place(
     text: str,
     context: Optional[dict] = None,
 ) -> Optional[str]:
-    """Travel language or an everyday place noun that is not the current scene."""
-    label = extract_explicit_location_label(text, context)
+    """Travel language or a *new site* — rooms and doors of the current place do not count."""
+    ctx = context if isinstance(context, dict) else None
+
+    label = extract_explicit_location_label(text, ctx)
     if label:
+        if should_skip_location_transfer(label, ctx):
+            return None
         return label
+
     blob = str(text or "").strip()
     if not blob or _INVITATION_RE.search(blob):
         return None
-    scene_key = loose_location_key((context or {}).get("scene") if isinstance(context, dict) else "")
     for m in _PLACE_NOUN_RE.finditer(blob):
         raw = _normalize_travel_label(m.group(1))
         key = loose_location_key(raw)
-        if key and key != scene_key:
-            if raw[:1].islower():
-                raw = raw[:1].upper() + raw[1:]
-            return raw
+        if not key:
+            continue
+        if should_skip_location_transfer(raw, ctx):
+            continue
+        if raw[:1].islower():
+            raw = raw[:1].upper() + raw[1:]
+        return raw
     return None
 
 
@@ -548,9 +704,12 @@ def apply_explicit_location_move(
     user_input: str = "",
     narration: str = "",
 ) -> Optional[Dict[str, Any]]:
-    """Move live ``scene`` when travel language is unambiguous.
+    """Move live ``scene`` when travel language names a *new site*.
 
+    Rooms, doors, booths, and waypoints (signposts, on-the-way fragments)
+    of the current place are not transfers.
     Occupancy runs after this so a new diner is a new site, not ``same_site``.
+    ``/location`` still calls ``commit_scene_move`` directly.
     """
     if not isinstance(context, dict):
         return None
@@ -558,6 +717,6 @@ def apply_explicit_location_move(
         f"{user_input or ''}\n{narration or ''}",
         context,
     )
-    if not label:
+    if not label or should_skip_location_transfer(label, context):
         return None
     return commit_scene_move(context, label)

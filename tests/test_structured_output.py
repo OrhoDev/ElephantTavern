@@ -101,7 +101,7 @@ def test_openai_compatible_response_format_strict():
 
 
 def test_run_character_analyst_passes_json_schema(monkeypatch):
-    from engine.studio_analyst import run_character_analyst
+    from engine.studio.studio_analyst import run_character_analyst
 
     captured = {}
 
@@ -119,8 +119,8 @@ def test_run_character_analyst_passes_json_schema(monkeypatch):
             "suggested_relationships": [],
         })
 
-    monkeypatch.setattr("engine.studio_analyst._ask_architect", fake_ask)
-    monkeypatch.setattr("engine.studio_analyst.resolve_studio_tier", lambda *_a, **_k: "A")
+    monkeypatch.setattr("engine.studio.studio_analyst._ask_architect", fake_ask)
+    monkeypatch.setattr("engine.studio.studio_analyst.resolve_studio_tier", lambda *_a, **_k: "A")
 
     run_character_analyst("Mira is a guard.", None, schema_fields=[])
     assert captured.get("json_schema_name") == "character_analyst_response"
@@ -130,7 +130,7 @@ def test_run_character_analyst_passes_json_schema(monkeypatch):
 
 
 def test_run_world_analyst_passes_json_schema(monkeypatch):
-    from engine.studio_analyst import run_world_analyst
+    from engine.studio.studio_analyst import run_world_analyst
 
     captured = {}
 
@@ -138,10 +138,130 @@ def test_run_world_analyst_passes_json_schema(monkeypatch):
         captured.update(kw)
         return '{"world_draft":{"suggested_world_name":"X","intro_message":"","system_directive":"","narrator_style":"","forbidden_words":[],"terminology":{"magic_system":"","ultimate_move":"","energy":""},"mechanics":true,"lore":true,"system_math":{"health_stat":"HP","energy_stat":"Energy","base_max_health":100,"base_max_energy":100,"ability_tiers":[]}},"lore_sections":[],"suggested_schema_fields":[],"suggested_techniques":[],"suggested_items":[]}'
 
-    monkeypatch.setattr("engine.studio_analyst._ask_architect", fake_ask)
-    monkeypatch.setattr("engine.studio_analyst.resolve_studio_tier", lambda *_a, **_k: "A")
+    monkeypatch.setattr("engine.studio.studio_analyst._ask_architect", fake_ask)
+    monkeypatch.setattr("engine.studio.studio_analyst.resolve_studio_tier", lambda *_a, **_k: "A")
 
     run_world_analyst("test prose", "w1")
     assert "json_schema" in captured
     assert captured["json_schema_name"] == "world_analyst_response"
     assert "suggested_techniques" in captured["json_schema"]["properties"]
+
+
+def test_analyst_extraction_schema_covers_change_types():
+    from engine.analyst_schema import (
+        ANALYST_EXTRACTION_SCHEMA,
+        ANALYST_VALIDATOR_SCHEMA,
+        analyst_extraction_change_types,
+        analyst_structured_kwargs,
+        analyst_validator_structured_kwargs,
+    )
+
+    types = set(analyst_extraction_change_types())
+    items = ANALYST_EXTRACTION_SCHEMA["properties"]["changes"]["items"]["anyOf"]
+    consts = {row["properties"]["type"]["const"] for row in items}
+    assert types == consts
+    assert ANALYST_EXTRACTION_SCHEMA["required"] == ["changes"]
+    assert ANALYST_VALIDATOR_SCHEMA["required"] == ["validations"]
+    kw = analyst_structured_kwargs()
+    assert kw["json_schema_name"] == "analyst_extraction"
+    assert kw["json_schema_strict"] is False
+    vkw = analyst_validator_structured_kwargs()
+    assert vkw["json_schema_name"] == "analyst_validator"
+    assert vkw["json_schema_strict"] is False
+
+
+def test_run_extractor_passes_json_schema():
+    from engine.analyst import run_extractor
+
+    captured = {}
+
+    def fake_ask(*_a, **kw):
+        captured.update(kw)
+        return '{"changes": []}', 0, 0, ""
+
+    parsed = run_extractor(
+        "Kim listens.",
+        '{"Kim Pine": {"status.mood": "guarded"}}',
+        fake_ask,
+        roster=["Kim Pine"],
+        extraction_mode="social",
+    )
+    assert parsed == []
+    assert captured.get("json_schema_name") == "analyst_extraction"
+    assert captured.get("json_schema_strict") is False
+    assert captured["json_schema"]["required"] == ["changes"]
+
+
+def test_run_bulk_validator_passes_json_schema():
+    from engine.analyst import run_bulk_validator_detailed
+
+    captured = {}
+
+    def fake_ask(*_a, **kw):
+        captured.update(kw)
+        return '{"validations": [{"id": 0, "status": "clean", "reason": "ok"}]}', 0, 0, ""
+
+    out = run_bulk_validator_detailed(
+        [(0, {"type": "attribute", "entity": "Kim", "attribute": "status.mood", "new_value": "irritated"})],
+        {"Kim": {"status.mood": "calm"}},
+        fake_ask,
+    )
+    assert out[0]["status"] == "clean"
+    assert captured.get("json_schema_name") == "analyst_validator"
+    assert "validations" in captured["json_schema"]["properties"]
+
+
+def test_schema_shaped_extractor_json_parses_without_fences():
+    from engine.analyst import parse_analyst_extraction
+
+    fenced = "```json\n{not valid\n```"
+    assert parse_analyst_extraction(fenced) == []
+    shaped = json.dumps({
+        "changes": [
+            {
+                "type": "attribute",
+                "entity": "Mira",
+                "attribute": "status.mood",
+                "new_value": "irritated",
+                "confidence": 0.9,
+            }
+        ]
+    })
+    parsed = parse_analyst_extraction(shaped, known_entities=["Mira"])
+    assert len(parsed) == 1
+    assert parsed[0]["entity"] == "Mira"
+    assert parsed[0]["new_value"] == "irritated"
+
+
+def test_structured_output_mode_by_provider():
+    from engine.llm_router.capabilities import structured_output_mode
+
+    assert structured_output_mode("groq", "openai/gpt-oss-20b", schema_requested=True) == "json_schema"
+    assert structured_output_mode("groq", "llama-3.3-70b-versatile", schema_requested=True) == "json_object"
+    assert structured_output_mode(
+        "groq", "openai/gpt-oss-20b", schema_requested=True, schema_dropped=True
+    ) == "json_object"
+    assert structured_output_mode("ollama", "llama3.1:8b", schema_requested=True) == "json_schema"
+    assert structured_output_mode("gemini", "gemini-3.5-flash", schema_requested=True) == "json_schema"
+    assert structured_output_mode("anthropic", "claude-haiku", schema_requested=True) == "json_schema"
+    assert structured_output_mode("gemini", "gemini-3.5-flash", schema_requested=False) == "prompt_only"
+
+
+def test_groq_schema_retry_sets_dropped_flag():
+    from engine.provider_json_schema import (
+        consume_schema_dropped,
+        groq_json_schema_retry_payload,
+        reset_schema_dropped,
+    )
+
+    reset_schema_dropped()
+    payload = {
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "analyst_extraction", "schema": {"type": "object"}},
+        }
+    }
+    assert groq_json_schema_retry_payload(payload) is True
+    assert payload["response_format"] == {"type": "json_object"}
+    assert consume_schema_dropped() is True
+    assert consume_schema_dropped() is False

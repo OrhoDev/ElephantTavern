@@ -89,7 +89,7 @@ def summarize_llm_routes(log: list[dict[str, Any]] | None) -> list[dict[str, Any
         status = str(entry.get("status") or "").strip()
         if not provider and status != "failed":
             continue
-        out.append({
+        row = {
             "stage": str(entry.get("stage") or ""),
             "provider": provider,
             "model": model,
@@ -97,7 +97,13 @@ def summarize_llm_routes(log: list[dict[str, Any]] | None) -> list[dict[str, Any
             "fallback_used": bool(entry.get("fallback_used")),
             "skipped": list(entry.get("skipped_providers") or entry.get("skipped") or []),
             "failed": list(entry.get("failed") or []),
-        })
+        }
+        so = str(entry.get("structured_output") or "").strip()
+        if so:
+            row["structured_output"] = so
+        if entry.get("schema_dropped"):
+            row["schema_dropped"] = True
+        out.append(row)
     return out
 
 
@@ -113,6 +119,8 @@ def record_llm_response(
     skipped: Optional[list[str]] = None,
     failed: Optional[list[str]] = None,
     fallback_used: bool = False,
+    structured_output: str = "",
+    schema_dropped: bool = False,
 ) -> None:
     """Log one LLM completion (raw text + token counts + route when known)."""
     text = content if content is not None else ""
@@ -131,6 +139,8 @@ def record_llm_response(
         "fallback_used": used_fallback,
         "skipped_providers": skipped_l,
         "failed": failed_l,
+        "structured_output": str(structured_output or "").strip(),
+        "schema_dropped": bool(schema_dropped),
     }
     buf = _turn_buffer.get()
     if buf is not None:

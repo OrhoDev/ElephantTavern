@@ -33,6 +33,36 @@ def resolve_tier(provider: str, model: str) -> StructuredOutputTier:
     return CAPABILITY_TABLE.get(prov, StructuredOutputTier.PROMPT_ONLY)
 
 
+def structured_output_mode(
+    provider: str,
+    model: str,
+    *,
+    schema_requested: bool,
+    schema_dropped: bool = False,
+) -> str:
+    """Hop guarantee for diagnostics: json_schema | json_object | prompt_only.
+
+    JSON Schema validity is not domain validity. This only reports the wire format
+    the provider actually used (or fell back to).
+    """
+    if not schema_requested:
+        return "prompt_only"
+    if schema_dropped:
+        return "json_object"
+    prov = str(provider or "").strip().lower()
+    tier = resolve_tier(provider, model)
+    if tier == StructuredOutputTier.JSON_SCHEMA_STRICT:
+        return "json_schema"
+    if tier == StructuredOutputTier.FORCED_TOOL_CALL:
+        return "json_schema"
+    if tier == StructuredOutputTier.JSON_OBJECT:
+        # Ollama ``format`` is the full schema when kwargs were sent.
+        if prov == "ollama":
+            return "json_schema"
+        return "json_object"
+    return "prompt_only"
+
+
 def tier_supports_incremental_stream(tier: StructuredOutputTier) -> bool:
     return tier in (
         StructuredOutputTier.JSON_SCHEMA_STRICT,

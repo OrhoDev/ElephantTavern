@@ -17,8 +17,10 @@ from engine.location_context import (
     format_location_display,
     location_index_from_context,
     off_scene_location_clause,
+    player_location_extract_is_actionable,
     register_session_location,
     site_key,
+    turn_establishes_place,
 )
 from engine.memory_store import (
     create_entity,
@@ -220,6 +222,41 @@ def test_apply_explicit_location_move_sets_scene_and_player_current():
     assert context["characters"][0]["location"]["current"] == "Burger joint"
 
 
+def test_apply_explicit_location_move_skips_rooms_and_doors():
+    context = {
+        "scene": "Burger joint",
+        "characters": [{"name": "Jack", "location": {"current": "Burger joint"}}],
+    }
+    assert apply_explicit_location_move(
+        context, user_input="*I go to the bathroom.*", narration=""
+    ) is None
+    assert context["scene"] == "Burger joint"
+    assert apply_explicit_location_move(
+        context, user_input="*Jack goes to the door.*", narration=""
+    ) is None
+    assert context["scene"] == "Burger joint"
+
+
+def test_house_is_a_site_rooms_are_not():
+    context = {
+        "scene": "Street",
+        "characters": [{"name": "Jack", "location": {"current": "Street"}}],
+    }
+    result = apply_explicit_location_move(
+        context, user_input="*I walk into the house.*", narration=""
+    )
+    assert result is not None
+    assert result["label"] == "House"
+    assert context["scene"] == "House"
+    assert apply_explicit_location_move(
+        context, user_input="*I go to the kitchen.*", narration=""
+    ) is None
+    assert apply_explicit_location_move(
+        context, user_input="*I go to the bathroom.*", narration=""
+    ) is None
+    assert context["scene"] == "House"
+
+
 def test_commit_scene_move_noops_when_already_there():
     context = {
         "scene": "Burger joint",
@@ -253,3 +290,76 @@ def test_go_to_bathroom_is_travel_not_invitation():
     assert extract_explicit_location_label(
         "Kim, would you like to go to a restaurant next week?"
     ) is None
+
+
+def test_player_location_extract_requires_this_turn_prose():
+    ctx = {"scene": "Burger joint"}
+    # Discarded draft's door must not relocate a take that never left the diner.
+    assert player_location_extract_is_actionable(ctx, "Door", "Noted. Dig in.") is False
+    assert player_location_extract_is_actionable(
+        ctx, "Bathroom", "*I go to the bathroom.*"
+    ) is False
+    # Restating the live scene is not a move.
+    assert player_location_extract_is_actionable(
+        ctx, "Burger joint", "*We enter the burger joint.*"
+    ) is False
+    assert player_location_extract_is_actionable(
+        ctx, "Booth", "Kim sits in the booth and eats."
+    ) is False
+    assert turn_establishes_place(
+        "Kim sits in the booth. The diner fridge hums.", ctx
+    ) is None
+    assert turn_establishes_place("*I go to the bathroom.*", ctx) is None
+    assert turn_establishes_place("*Jack goes to the door.*", ctx) is None
+    assert turn_establishes_place("*We walk to the bar.*", ctx) == "Bar"
+
+
+def test_walk_back_to_apartment_is_a_site_move():
+    context = {
+        "scene": "Burger joint",
+        "characters": [{"name": "Jack", "location": {"current": "Burger joint"}}],
+    }
+    result = apply_explicit_location_move(
+        context,
+        user_input="Kim and I leave and walk back to the apartment.",
+        narration="",
+    )
+    assert result is not None
+    assert result["label"] == "Apartment"
+    assert context["scene"] == "Apartment"
+
+
+def test_signpost_on_the_way_is_not_a_site():
+    context = {
+        "scene": "Burger joint",
+        "characters": [{"name": "Jack", "location": {"current": "Burger joint"}}],
+    }
+    assert extract_explicit_location_label(
+        "They walk to the signpost on the way back.",
+        context,
+    ) is None
+    assert apply_explicit_location_move(
+        context,
+        user_input="",
+        narration="They walk to the signpost on the way back.",
+    ) is None
+    assert context["scene"] == "Burger joint"
+
+
+def test_signpost_phrase_still_finds_real_destination():
+    context = {
+        "scene": "Burger joint",
+        "characters": [{"name": "Jack", "location": {"current": "Burger joint"}}],
+    }
+    assert extract_explicit_location_label(
+        "They walk to the signpost on the way back to the apartment.",
+        context,
+    ) == "Apartment"
+    result = apply_explicit_location_move(
+        context,
+        user_input="",
+        narration="They walk to the signpost on the way back to the apartment.",
+    )
+    assert result is not None
+    assert result["label"] == "Apartment"
+    assert context["scene"] == "Apartment"

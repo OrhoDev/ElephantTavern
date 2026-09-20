@@ -18,6 +18,10 @@ from engine.context.runtime import (
     get_analyst_validator_system_prompt,
     get_prompt_library_section,
 )
+from engine.analyst_schema import (
+    analyst_structured_kwargs,
+    analyst_validator_structured_kwargs,
+)
 from engine.ese_apply import apply_ese_ops
 from engine.memory_store import (
     get_entity_id_by_name,
@@ -983,6 +987,56 @@ def _is_player_owned_mood(ext: Dict[str, Any], context: Optional[Dict[str, Any]]
     return _extraction_targets_session_player(ext, context)
 
 
+def _attribute_is_restated(ext: Dict[str, Any], entity_state: Dict[str, Any]) -> bool:
+    """True when new_value already matches scoped DB/RAM for this key."""
+    if str(ext.get("type") or "").strip().lower() != "attribute":
+        return False
+    key = str(ext.get("attribute") or "").strip()
+    if not key or not isinstance(entity_state, dict) or key not in entity_state:
+        return False
+    new_val = ext.get("new_value")
+    cur = entity_state.get(key)
+    if key == "location.current":
+        from engine.location_context import same_location_label
+
+        return same_location_label(cur, new_val)
+    return str(cur).strip().lower() == str(new_val).strip().lower()
+
+
+def _player_location_ungrounded(
+    ext: Dict[str, Any],
+    context: Optional[Dict[str, Any]],
+    turn_text: str,
+) -> bool:
+    if str(ext.get("type") or "").strip().lower() != "attribute":
+        return False
+    if str(ext.get("attribute") or "").strip() != "location.current":
+        return False
+    if not _extraction_targets_session_player(ext, context):
+        return False
+    from engine.location_context import player_location_extract_is_actionable
+
+    return not player_location_extract_is_actionable(
+        context,
+        str(ext.get("new_value") or ""),
+        turn_text,
+    )
+
+
+def _location_extract_is_interior(
+    ext: Dict[str, Any],
+    context: Optional[Dict[str, Any]],
+) -> bool:
+    """True when the extract is a room/door of the current site, not a site change."""
+    if str(ext.get("type") or "").strip().lower() != "attribute":
+        return False
+    if str(ext.get("attribute") or "").strip() != "location.current":
+        return False
+    from engine.location_context import should_skip_location_transfer
+
+    return should_skip_location_transfer(str(ext.get("new_value") or ""), context)
+
+
 def _physical_validator_bypass(ext: Dict[str, Any]) -> bool:
     """
     Physical transitions from the extractor bypass the 8B validator.
@@ -1147,16 +1201,18 @@ def run_extractor(
         example_note = "Shape example (replace NPC/PC with real roster names):"
 
     location_rule = (
-        "LOCATION CHANGES: Extract `location.current` whenever someone physically moves "
-        "to a new room, building, or everyday place — including trivial spots the world "
-        "catalog never listed (diners, bathrooms, sidewalks, booths, alleys). Use a short "
-        "display name. Prefer an authored catalog name when it matches. Do not invent "
-        "famous landmarks that contradict the world. Place labels are not catalog ids."
+        "LOCATION CHANGES: Macro-scale only. Extract `location.current` when someone "
+        "changes site (a building, street, diner, park, another town). Do not extract "
+        "a room, door, booth, bathroom, hallway, or kitchen inside the current place — "
+        "those stay at the parent site. Do not extract a signpost, lamppost, or "
+        "anything they pass on the way — wait for the destination. Prefer an authored "
+        "catalog name when it matches. "
+        "Do not invent famous landmarks that contradict the world. Place labels are not catalog ids."
     )
 
     prompt = f"""Extract durable world-state deltas. Return ONLY {{"changes":[...]}}.
 Python allowlists discard invalid keys, item ids, and character names — do not invent those.
-Everyday places (diner, bathroom) are valid location.current values even when absent from Known Schema.
+Everyday places (diner, street) are valid location.current values even when absent from Known Schema. Rooms, doors, and on-the-way landmarks of the current site are not.
 
 TYPES (lowercase "type" on every change):
 - """ + "\n- ".join(type_lines) + f"""
@@ -1178,7 +1234,13 @@ Message: {message}
   "changes": {example_changes}
 }}"""
 
-    response, _, _, _ = ask_fn(prompt, system, temperature=0.2, max_tokens=512)
+    response, _, _, _ = ask_fn(
+        prompt,
+        system,
+        temperature=0.2,
+        max_tokens=512,
+        **analyst_structured_kwargs(),
+    )
     known_entities = [
         *(roster or []),
         *(world_roster or []),
@@ -1254,7 +1316,13 @@ Return JSON ONLY:
 """
 
     max_tokens = min(768, 96 + 48 * len(indexed_extractions))
-    response, _, _, _ = ask_fn(prompt, system, temperature=0.1, max_tokens=max_tokens)
+    response, _, _, _ = ask_fn(
+        prompt,
+        system,
+        temperature=0.1,
+        max_tokens=max_tokens,
+        **analyst_validator_structured_kwargs(),
+    )
     try:
         data = json.loads(_clean_json(response))
         raw_list = data.get("validations") or data.get("results") or []
@@ -1965,7 +2033,25 @@ def execute_analyst_pipeline(
                 ext["flag"] = "invalid_location"
                 results.append(ext)
                 return None
-                
+
+            if _attribute_is_restated(ext, entity_state):
+                ext["committed"] = False
+                ext["flag"] = "attr_restated"
+                results.append(ext)
+                return None
+
+            if _location_extract_is_interior(ext, context):
+                ext["committed"] = False
+                ext["flag"] = "location_interior"
+                results.append(ext)
+                return None
+
+            if _player_location_ungrounded(ext, context, message):
+                ext["committed"] = False
+                ext["flag"] = "location_not_in_turn"
+                results.append(ext)
+                return None
+
             # Scene-scoped resolution only. Includes places/objects the message
             # named this turn; no global name fallback.
             eid = resolve_entity(entity_name, target_entities)

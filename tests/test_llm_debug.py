@@ -49,6 +49,25 @@ def test_summarize_llm_routes_omits_skips_and_keeps_fallback():
     assert summary[0]["fallback_used"] is True
     assert summary[0]["skipped"] == ["anthropic"]
     assert summary[0]["failed"] == ["openai"]
+    assert "structured_output" not in summary[0]
+
+
+def test_summarize_llm_routes_includes_structured_output():
+    summary = llm_debug.summarize_llm_routes(
+        [
+            {
+                "stage": "analyst",
+                "skipped": False,
+                "provider": "groq",
+                "model": "openai/gpt-oss-20b",
+                "status": "ok",
+                "structured_output": "json_object",
+                "schema_dropped": True,
+            },
+        ]
+    )
+    assert summary[0]["structured_output"] == "json_object"
+    assert summary[0]["schema_dropped"] is True
 
 
 def test_console_logging_off_by_default(monkeypatch):

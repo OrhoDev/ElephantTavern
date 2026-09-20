@@ -9,7 +9,20 @@ best supported native format.
 from __future__ import annotations
 
 import json
+from contextvars import ContextVar
 from typing import Any, Dict, Optional, Tuple
+
+_schema_dropped: ContextVar[bool] = ContextVar("json_schema_dropped", default=False)
+
+
+def reset_schema_dropped() -> None:
+    _schema_dropped.set(False)
+
+
+def consume_schema_dropped() -> bool:
+    dropped = bool(_schema_dropped.get())
+    _schema_dropped.set(False)
+    return dropped
 
 # Groq: only these model IDs accept response_format.type=json_schema (see Groq structured-outputs docs).
 GROQ_JSON_SCHEMA_MODELS = frozenset({
@@ -88,6 +101,7 @@ def groq_json_schema_retry_payload(payload: dict) -> bool:
     if fmt.get("type") != "json_schema":
         return False
     payload["response_format"] = {"type": "json_object"}
+    _schema_dropped.set(True)
     return True
 
 

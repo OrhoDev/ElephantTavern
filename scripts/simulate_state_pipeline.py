@@ -225,27 +225,21 @@ def beat_location_diner_and_bathroom() -> BeatResult:
         return BeatResult("location_bathroom_nests", False, str(result2.get("error")))
     enc2 = diag2.get("encounter") or {}
     loc2 = diag2.get("explicit_location_move") or {}
-    index_parent = ""
-    for row in ctx.get("session_locations") or []:
-        if isinstance(row, dict) and str(row.get("name") or "") == "Bathroom":
-            index_parent = str(row.get("parent") or "")
-            break
     nested_ok = (
-        ctx.get("scene") == "Bathroom"
-        and loc2.get("label") == "Bathroom"
+        ctx.get("scene") == "Burger joint"
+        and not loc2
         and enc2.get("reason") == "same_site"
-        and index_parent == "Burger joint"
     )
     if not nested_ok:
         return BeatResult(
-            "location_bathroom_nests",
+            "location_bathroom_stays_at_diner",
             False,
-            f"scene={ctx.get('scene')!r} loc={loc2} encounter={enc2.get('reason')} parent={index_parent!r}",
+            f"scene={ctx.get('scene')!r} loc={loc2} encounter={enc2.get('reason')}",
         )
     return BeatResult(
         "location_diner_and_bathroom",
         True,
-        "Burger joint is a new site; bathroom nests under it (same_site occupancy).",
+        "Burger joint is a new site; bathroom/door stays at that site (no room transfer).",
     )
 
 
@@ -432,7 +426,7 @@ def beat_recall_query_and_recency() -> BeatResult:
     )
 
     with patch("engine.context.runtime.search_session_turns", side_effect=_spy_search), patch(
-        "engine.memory_retrieval.retrieve_memory_context",
+        "engine.memory.retrieval.retrieve_memory_context",
         return_value=[],
     ):
         prompt = build_prompt(
@@ -450,7 +444,7 @@ def beat_recall_query_and_recency() -> BeatResult:
     captured.clear()
     ctx["systems"]["memory"] = True
     with patch("engine.context.runtime.search_session_turns", side_effect=_spy_search), patch(
-        "engine.memory_retrieval.retrieve_memory_context",
+        "engine.memory.retrieval.retrieve_memory_context",
         return_value=[],
     ):
         prompt = build_prompt(ctx, "What did we buy on Queen Street?", npc_decisions="")
@@ -478,7 +472,7 @@ def beat_recall_query_and_recency() -> BeatResult:
     ctx2 = build_play_context()
     ctx2["turn_count"] = 2
     ctx2["history"] = []
-    with patch("engine.memory_retrieval.retrieve_memory_context", return_value=[]):
+    with patch("engine.memory.retrieval.retrieve_memory_context", return_value=[]):
         build_prompt(ctx2, "You cold?", npc_decisions="")
     selected2 = (ctx2.get("_last_recall_debug") or {}).get("selected") or []
     if selected2:
@@ -493,7 +487,7 @@ def beat_recall_query_and_recency() -> BeatResult:
 
 def beat_memory_plant() -> BeatResult:
     from engine.context import build_prompt
-    from engine.memory_retrieval import filter_episodic_hits_for_prompt, retrieve_memory_context
+    from engine.memory.retrieval import filter_episodic_hits_for_prompt, retrieve_memory_context
     from engine.memory_store import log_event, resolve_memory_event_id
     from engine.session_store import replace_session_turn_index
 
@@ -557,7 +551,7 @@ def beat_memory_plant() -> BeatResult:
     ctx["turn_count"] = 12
     ctx["max_his_size"] = 5
     ctx["history"] = [{"role": "user", "content": f"t{n}"} for n in range(8, 13)]
-    with patch("engine.memory_retrieval.retrieve_memory_context", return_value=hits):
+    with patch("engine.memory.retrieval.retrieve_memory_context", return_value=hits):
         prompt = build_prompt(ctx, "What passphrase did I give at the gate?", npc_decisions="")
     selected = (ctx.get("_last_recall_debug") or {}).get("selected") or []
     # Injectable episodic already >= 2 would skip recall; if skipped, still require

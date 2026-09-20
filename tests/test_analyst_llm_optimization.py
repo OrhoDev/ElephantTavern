@@ -100,10 +100,52 @@ def test_material_signal_detects_enter_travel():
     assert reason == "material_cue"
 
 
-def test_material_signal_detects_bathroom_without_enter_verb_pattern():
+def test_material_signal_ignores_bathroom_and_door_inside_site():
     hit, reason = _turn_has_material_state_signal(
         user_input="*I go to the bathroom.*",
         narration="Kim stays in the booth.",
+        diagnostics={"dpr": {"mode": "social"}},
+        context={"scene": "Burger joint"},
+    )
+    assert hit is False
+    assert reason == "stable_turn"
+
+    hit, reason = _turn_has_material_state_signal(
+        user_input="*Jack goes to the door.*",
+        narration="The diner door is right there.",
+        diagnostics={"dpr": {"mode": "social"}},
+        context={"scene": "Burger joint"},
+    )
+    assert hit is False
+    assert reason == "stable_turn"
+
+
+def test_material_signal_ignores_same_site_booth_and_diner_nouns():
+    hit, reason = _turn_has_material_state_signal(
+        user_input="Noted. Dig in.",
+        narration="Kim sits in the booth. The diner fridge hums.",
+        diagnostics={"dpr": {"mode": "social"}},
+        context={"scene": "Burger joint"},
+    )
+    assert hit is False
+    assert reason == "stable_turn"
+
+
+def test_material_signal_ignores_eating_and_look_collocations():
+    hit, reason = _turn_has_material_state_signal(
+        user_input="Noted. Dig in.",
+        narration="Kim took a bite and gave him a look. She agreed.",
+        diagnostics={"dpr": {"mode": "social"}},
+        context={"scene": "Burger joint"},
+    )
+    assert hit is False
+    assert reason == "stable_turn"
+
+
+def test_material_signal_bar_is_not_the_diner():
+    hit, reason = _turn_has_material_state_signal(
+        user_input="*We walk to the bar.*",
+        narration="The bartender looks up.",
         diagnostics={"dpr": {"mode": "social"}},
         context={"scene": "Burger joint"},
     )
@@ -127,8 +169,9 @@ def test_material_signal_ignores_invitation_next_week():
 def test_social_extractor_prompt_requires_clear_mood_beat():
     captured = {}
 
-    def _ask(prompt, system, temperature=0.2, max_tokens=512):
+    def _ask(prompt, system, temperature=0.2, max_tokens=512, **kw):
         captured["prompt"] = prompt
+        captured.update(kw)
         return '{"changes": []}', 0, 0, None
 
     run_extractor(
@@ -145,7 +188,9 @@ def test_social_extractor_prompt_requires_clear_mood_beat():
     assert '"new_value": "furious"' not in prompt
     assert '"new_value": "irritated"' in prompt
     assert "player character's mood" in prompt.lower() or "Never write the player" in prompt
-    assert "diner" in prompt.lower() or "bathroom" in prompt.lower()
+    assert "macro-scale" in prompt.lower()
+    assert "bathroom" in prompt.lower()
+    assert "signpost" in prompt.lower()
 
 
 def test_analyst_one_extractor_plus_one_bulk_validator():

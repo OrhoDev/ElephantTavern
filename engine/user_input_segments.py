@@ -146,7 +146,9 @@ def compose_prose_markers_prompt_block(raw: Any = None) -> str:
         "<player_dialogue>, or <player_action> tags, honor those roles over raw punctuation."
     )
     lines.append(
-        "Do not speak player_thought aloud. Do not invent dialogue beyond player_dialogue."
+        "Do not speak player_thought aloud. Do not invent, echo, or rephrase "
+        "dialogue beyond player_dialogue. Do not re-stage player_action or "
+        "player_narration — those already happened in <user_action>."
     )
     lines.append(
         "When mixing NPC thought or physical action into the narration field, use the same wrappers. "

@@ -197,7 +197,7 @@ def prune_live_turn_log_runtime(turn_log: Any, *, keep_last: Optional[int] = Non
     """
     if not isinstance(turn_log, list):
         return
-    from engine.memory_replay import DENSE_RETENTION_TURNS
+    from engine.memory.replay import DENSE_RETENTION_TURNS
 
     keep = DENSE_RETENTION_TURNS if keep_last is None else int(keep_last)
     if keep < 1:
@@ -454,7 +454,7 @@ def persist_turn_from_data(
 def write_turn_checkpoint(context: Dict[str, Any]) -> bool:
     """Write an interval checkpoint once every writer for the turn has committed."""
     try:
-        from engine.memory_replay import maybe_write_checkpoint
+        from engine.memory.replay import maybe_write_checkpoint
 
         return bool(maybe_write_checkpoint(context))
     except Exception as ex:
@@ -519,6 +519,33 @@ def _store_post_analyst_draft_context(
     _sync_turn_entry_active_fields(latest)
 
 
+def _draft_committed_player_location(analyst_out: Dict[str, Any], live_ctx: Dict[str, Any]) -> bool:
+    """True when this draft's ledger actually relocated the session player."""
+    from engine.context import get_active_character
+    from engine.context.runtime import is_session_player
+
+    ledger = analyst_out.get("ese_ledger") if isinstance(analyst_out, dict) else None
+    ops = (ledger or {}).get("applied_ops") if isinstance(ledger, dict) else None
+    if not isinstance(ops, list):
+        ops = analyst_out.get("extractions") if isinstance(analyst_out, dict) else None
+    if not isinstance(ops, list):
+        return False
+    for op in ops:
+        if not isinstance(op, dict) or not op.get("committed"):
+            continue
+        if str(op.get("type") or "").strip().lower() != "attribute":
+            continue
+        if str(op.get("attribute") or "").strip() != "location.current":
+            continue
+        name = str(op.get("entity") or "").strip()
+        if not name:
+            continue
+        char = get_active_character(live_ctx, name)
+        if char and is_session_player(char, live_ctx):
+            return True
+    return False
+
+
 def replace_turn_analyst_ledger(
     *,
     live_ctx: Dict[str, Any],
@@ -527,7 +554,7 @@ def replace_turn_analyst_ledger(
 ) -> bool:
     """Purge same-turn durable writes, then persist ``ese_ledger`` for turn ``turn_no``."""
     from engine.ese_apply import persist_applied_ese_ops
-    from engine.memory_replay import purge_session_memory_at_turn
+    from engine.memory.replay import purge_session_memory_at_turn
     from engine.memory_store import ensure_memory_event_id
 
     if not isinstance(live_ctx, dict):
@@ -598,7 +625,7 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
             from engine.agenda_manager import tick_agendas
             from engine.llm_router import make_analyst_ask_fns, make_classifier_ask_fns
             from engine.ese_apply import apply_ghost_commands_after_analyst, persist_applied_ese_ops
-            from engine.memory_replay import purge_session_memory_at_turn, purge_session_memory_after_turn
+            from engine.memory.replay import purge_session_memory_at_turn, purge_session_memory_after_turn
             from engine.memory_store import (
                 ensure_memory_event_id,
             )
@@ -606,6 +633,13 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
             live_at_start = GAME_SESSION.get("context")
             if not _identity_allows_commit(live_at_start):
                 return
+
+            pipeline_scene = str(context_snapshot.get("scene") or "").strip()
+            try:
+                pre_sid = ensure_memory_event_id(live_at_start)
+                purge_session_memory_at_turn(int(pre_sid), int(turn_no))
+            except Exception as ex:
+                print(f"[analyst] pre-extract purge: {ex}")
 
             routing_cfg = deferred_payload.get("routing_config")
             message = str(deferred_payload.get("message") or "").strip()
@@ -691,6 +725,11 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                             context_snapshot,
                             turn_no=int(turn_no),
                         )
+                        if pipeline_scene and not _draft_committed_player_location(
+                            analyst_out, live_ctx
+                        ):
+                            live_ctx["scene"] = pipeline_scene
+                            context_snapshot["scene"] = pipeline_scene
                         snap_mutes = context_snapshot.get("nce_muted_entries")
                         if isinstance(snap_mutes, dict) and snap_mutes:
                             from engine.nce.session_overrides import merge_mute_maps
