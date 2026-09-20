@@ -1,6 +1,6 @@
 # AI Interaction Architecture
 
-Last verified against the working tree: 2026-09-18.
+Last verified against the working tree: 2026-09-20.
 
 This document maps every major LLM role, prompt/retrieval path, structured-output
 contract, and the boundary between model proposals and deterministic state.
@@ -34,7 +34,7 @@ turn-0 narrator guidance, and are never auto-applied on Talk/Play.
 
 ## Architect seed ingest
 
-Studio Architect (`engine/studio_analyst.py`) extracts character and world fields from a
+Studio Architect (`engine/studio/studio_analyst.py`) extracts character and world fields from a
 seed string, clipped at 14,000 characters. `POST /api/studio/analyst/seed-fetch`
 (`engine/studio/seed_fetch.py`) can resolve up to three `https://` links in that seed
 into article text — MediaWiki extracts for Wikipedia/Fandom, otherwise HTML stripped to
@@ -95,17 +95,20 @@ given one in order to be charged.
 
 ### 2b. Occupancy encounters
 
-Python applies unambiguous travel language (`enter the burger joint`, `walk into`,
-`head to`, `go to the bathroom`) through `commit_scene_move` (`engine/location_context.py`)
+Python applies unambiguous *site* travel (`enter the burger joint`, `walk into`,
+`head to`) through `commit_scene_move` (`engine/location_context.py`)
 to live `context["scene"]` and the active roster's `location.current` *before* occupancy.
-The same writer serves `/location`. Occupancy still sees the diner as a new site.
-Everyday places the catalog never listed (diners, bathrooms, sidewalks) are registered
-on `context["session_locations"]` — session-scoped nodes, not `worlds/*/locations.json`.
-Interiors nest under the current scene; venues become their own site. Occupancy still
+The same writer serves `/location`. Rooms, doors, booths, and bathrooms of the
+current place are **not** transfers (`should_skip_location_transfer`); occupancy
+already treated them as `same_site`. Signposts and "on the way" / "way back"
+fragments are waypoints, not sites. Everyday *sites* the catalog never listed
+(diners, sidewalks, alleys) are registered on `context["session_locations"]` —
+session-scoped nodes, not `worlds/*/locations.json`. Occupancy still
 only injects catalogued occupants. After narration, the pipeline calls the same
-travel extract again with the narrator blob so a move that exists only in prose still
-hits the HUD. The analyst may propose the same labels as `location.current`; if that
-is the session player, Python follows with `scene` only (`_sync_scene_to_player_location`)
+travel extract again with the narrator blob so a site move that exists only in prose still
+hits the HUD. The analyst may propose the same labels as `location.current`; Python
+drops room/door extracts (`location_interior`). If the extract is the session player
+and names a new site, Python follows with `scene` only (`_sync_scene_to_player_location`)
 and does not restamp the whole roster. NPC `location.current` never moves the scene.
 `engine/combat_state/encounter.py::try_schedule_encounter` then runs after preflight and before any
 narrator prompt is built. Occupancy fires on a *site* change, not every room change:
@@ -254,6 +257,13 @@ state, relations, witnessed-public events). It does not receive authored secret
 bodies unless the player or `"world"` is an audience. Secret text is never packed
 into `retrieve_memory_context` or NCE.
 
+`<user_action>` is treated as already committed: the narrator must not reprint,
+rephrase, or re-stage the player's dialogue, thoughts, or voluntary actions, and
+must not write in the player's first person. Kernel LAW 1 (`PLAYER AUTONOMY`),
+the turn-frame `PLAYER COMMIT` / `FORBIDDEN TO ACT/SPEAK` lines, and
+`<prose_markers>` carry that policy. Enforcement is prompt-side only (no
+post-check).
+
 The prompt order intentionally places relatively stable material before volatile
 turn data to improve provider prefix-cache reuse.
 
@@ -278,10 +288,12 @@ The narrator receives a roster-aware JSON Schema built by
 Incremental parsing plus final repair/validation does not imply provider-enforced
 schema during streaming. Anthropic `ask_stream` and Ollama `ask_stream` **do**
 forward the caller's tools/`format` schema (`engine/engine_anthropic.py`,
-`engine/engine_local.py`). Remaining P2 weakenings: Groq often falls back to
-`json_object` only; HTTP 400 retries can drop `json_schema` with no caller signal;
-OpenAI has no real `ask_stream`; unknown OpenAI-compat IDs in `CAPABILITY_TABLE`
-resolve as `PROMPT_ONLY` while adapters may still send schema.
+`engine/engine_local.py`). Remaining P2 weakenings: Groq Llama-class hops stay
+`json_object`; HTTP 400 retries still drop `json_schema`, but the hop now records
+`schema_dropped` and `structured_output` (`json_schema` / `json_object` /
+`prompt_only`) on `diagnostics.llm_routes`. OpenAI has no real `ask_stream`;
+unknown OpenAI-compat IDs in `CAPABILITY_TABLE` resolve as `PROMPT_ONLY` while
+adapters may still send schema.
 
 Legacy prose/XML/beats parsing remains as compatibility fallback.
 
@@ -298,12 +310,14 @@ Before extract, `_should_skip_analyst` may skip the call so last committed
 attrs/moods are reused: `systems.analyst` off; opt-in `analyst_fast_path` on a
 short action-free line; or no material-state signal (`no_material_change`) when
 the turn lacks combat, spawn, ghost commands, resolved DO/BEAT intent, impact
-events, travel/place-shift language (leave/arrive/enter, walk into, go to the bathroom,
-diner/bathroom nouns that are not the current scene), or clear cue words
-(handoffs, yell/apology/slap, explicit time passage such as "spend the week" /
-"days later" / "until it's finally Thursday").
-Invitations ("next week?", "I should be free on Thursday") are not material and
-must not skip the clock. Diagnostics record `analyst_material` (`hit` / `reason`).
+events, or travel/place-shift language (leave/arrive/enter, walk into a new
+site). Everyday nouns that are the current venue or a room inside it
+(booth, diner, bathroom, door mentioned while already at the burger joint) are **not**
+material; they used to force an analyst round-trip on every social beat.
+Eating collocations ("took a bite", "gave him a look") and "agreed" are also
+not material. Invitations ("next week?", "I should be free on Thursday") are
+not material and must not skip the clock. Diagnostics record
+`analyst_material` (`hit` / `reason`).
 Social extractor prompts require NPC `status.mood` only on clear emotional beats;
 player mood is dropped (`player_mood_owned`) — the player owns inner state in
 their own lines. Banter should return `{"changes":[]}`. Significant time jumps are analyst
@@ -314,7 +328,7 @@ that writer. Elapsed language advances **live** `chrono` in post-turn sync befor
 HTTP response returns, so the HUD does not wait on deferred extract. When the blob
 also names a weekday and/or clock ("until Thursday", "seven o'clock",
 "seven-oh-two", "Thursday evening"), Python lands on that weekday and sets
-`chrono.minutes`. The clock does **not** creep by a few minutes each turn;
+`chrono.minutes`. Chat projects a time-of-day band (Morning / Evening / Night) from that value, not a running `HH:MM` watch. The clock does **not** creep by a few minutes each turn;
 `minutes_per_turn` defaults to `0`, and the old factory `5` is frozen on load
 unless the player opts into a rate (`chrono.tick_opt_in`). Players move time
 with skip language, `/time`, `/pass`, or that opt-in per-turn rate. The same
@@ -329,7 +343,13 @@ all of these still match: `GAME_SESSION.session_id`, `memory_session_id`,
 `analyst_generation`, `_regen_nonce`, `active_draft_index` on the matching turn-log
 row, and `live_turn == turn_no`. Before commit it purges durable writes for that
 exact turn (`purge_session_memory_at_turn`) so regenerate drafts replace prior
-same-turn analyst state instead of stacking moods/milestones. Rewind, load, init,
+same-turn analyst state instead of stacking moods/milestones. That purge runs
+**before** the replacement draft's extractor as well as at persist, so Known Schema
+does not still show the discarded draft's `location.current` / mood. Player
+`location.current` that is a restatement of live scene, or a new place the turn
+prose never established (travel language or an everyday place noun), is not
+committed — otherwise a regen that mentioned a door keeps the HUD there on the
+next take that never left the burger joint. Rewind, load, init,
 branch, regenerate, and draft select bump `analyst_generation`. Draft select also
 replays the selected draft's `ese_ledger` into SQLite (or purges turn-N rows while
 that draft's analyst is still pending). `persist_changes=False` is not a dry run of
@@ -347,6 +367,13 @@ The analyst receives:
 It proposes typed changes such as vitals, attributes, relations, milestones, combat
 state, and roster changes. Python resolves entities, applies confidence/allowlist
 rules, validates changes, and dispatches committed operations through ESE.
+`run_extractor` and `run_bulk_validator_detailed` now send JSON Schema
+(`engine/analyst_schema.py`, `json_schema_strict=False`) on the same provider path
+as narrator/intent. Schema-shaped JSON is still a **proposal**:
+`parse_analyst_extraction` + `validate_extraction` + `apply_ese_ops` remain
+semantic authority. JSON Schema validity is not domain validity. God Mode writes
+are a separate typed API (`POST /api/god/edit`) and may skip the Analyst mood
+intensity clamp while still canonicalizing labels.
 
 The analyst is a judge and a witness, not an author. Its remit is soft state (mood,
 relations, knowledge, milestones) plus confirmation of physical changes to entities
@@ -369,8 +396,10 @@ that already exist. Concretely:
   Extractor/validator prompts live in `engine/prompts/library.yaml`
   (`analyst_*` sections) and teach the same ladder. Player mood is also omitted
   from the narrator state block so a leftover SQLite value cannot puppeteer them.
-- `location.current` may be an authored catalog name **or** a short everyday place
-  the catalog never listed (diner, bathroom, sidewalk). Python registers those on
+- `location.current` may be an authored catalog name **or** a short everyday *site*
+  the catalog never listed (diner, sidewalk). Rooms, doors, booths, and bathrooms
+  of the current site are dropped (`location_interior`), as are signposts and
+  "on the way" landmarks. Python registers sites on
   `context["session_locations"]` and moves the live scene; it does not write
   `locations.json`. Occupancy still only injects catalogued occupants.
 - `spawn_entity` applies only an authored world-roster key that occupancy already
@@ -389,8 +418,15 @@ example; Python allowlists remain authoritative. Output shape stays
 places do not.
 
 The frontend polls `/api/session/live` when the analyst was deferred, because
-those changes may arrive after narration is visible. Strict Mode skips that poll:
-the turn response already includes committed extractions.
+those changes may arrive after narration is visible. `pending_analyst` is the
+deferred worker gate (`analyst_worker_busy`), not a leftover queued stub, so a
+reloaded save does not spin the HUD. The play UI marks location as busy (spinner, previous label hidden) while a turn
+is still generating *or* until the analyst gate clears. Inventory, status, and
+relationships stay on last committed values and only dim while the worker runs.
+The UI does not apply live roster/scene from the poll while the worker is still running (that was
+how draft location leaked into the HUD). Polls start near model TTFT (~280ms)
+instead of waiting 1.5s. Strict Mode skips that poll: the turn response already
+includes committed extractions.
 
 ## Model routing
 

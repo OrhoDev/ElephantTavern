@@ -1,6 +1,6 @@
 # Database and State Architecture
 
-Last verified against the working tree: 2026-09-19.
+Last verified against the working tree: 2026-09-20.
 
 This document explains where ElephantTavern stores truth, how a session is persisted,
 and where current replay and concurrency boundaries are incomplete.
@@ -58,7 +58,7 @@ Five kinds of data. Only the first three are simulation truth.
 
 App-wide (not playthrough) prefs such as model routing and RP prose markers live in SQLite `model_config`. They are not session documents and must not be treated as simulation truth.
 
-World bootstrap (`bootstrap_world_to_db`) writes authored character profile fields, vitals, `inventory.json`, and technique grants (`techniques.base`, `techniques.unlocked`) onto the memory graph. It still runs only when the world concept entity is missing (first-time character seeding). Flattened `world.json` prose (`world.{key}` / `world.rule.{section}`) is re-synced on every `StateManager` load and `reload_from_disk` via `sync_world_rules_to_db`, the same cadence as locations and hard rules. Pack-removed keys are tombstoned so a later Studio lore edit cannot leave stale SQLite attributes. Full technique, item, and status catalogs stay filesystem JSON; Lane M/R build in-memory FTS from those catalogs at load. Do not duplicate catalog prose into SQLite attributes. Everyday places the analyst names mid-play (diners, bathrooms) live on `context["session_locations"]` inside the save document, not in `worlds/*/locations.json`. Studio character delete purges that world's entity graph (`purge_character_from_db`: attributes, relations, agendas, voices, memos, scene summaries, character-scoped rules) and does **not** delete episodic `events` or save sessions. Library decouple freezes the card on disk and leaves the world entity in place.
+World bootstrap (`bootstrap_world_to_db`) writes authored character profile fields, vitals, `inventory.json`, and technique grants (`techniques.base`, `techniques.unlocked`) onto the memory graph. It still runs only when the world concept entity is missing (first-time character seeding). Flattened `world.json` prose (`world.{key}` / `world.rule.{section}`) is re-synced on every `StateManager` load and `reload_from_disk` via `sync_world_rules_to_db`, the same cadence as locations and hard rules. Pack-removed keys are tombstoned so a later Studio lore edit cannot leave stale SQLite attributes. Full technique, item, and status catalogs stay filesystem JSON; Lane M/R build in-memory FTS from those catalogs at load. Do not duplicate catalog prose into SQLite attributes. Everyday sites the analyst names mid-play (diners, sidewalks) live on `context["session_locations"]` inside the save document, not in `worlds/*/locations.json`. Studio character delete purges that world's entity graph (`purge_character_from_db`: attributes, relations, agendas, voices, memos, scene summaries, character-scoped rules) and does **not** delete episodic `events` or save sessions. Library decouple freezes the card on disk and leaves the world entity in place.
 
 Checkpoints plus ESE replay reconstruct selected context fields. The legacy `sessions` table is a compatibility mirror, not a second save.
 
@@ -69,9 +69,8 @@ There are two identities:
 - `memory_session_id`: UUID-like string used by save/session documents.
 - `memory_event_id`: normalized integer used by event-sourced memory tables.
 
-`engine/memory/replay.py::normalize_memory_event_id` (also exported from
-`engine.memory_store` / the `memory_replay` shim) delegates to
-`memory_store`. Every playthrough-scoped attribute, relation, event, checkpoint, and
+`engine.memory_store.normalize_memory_event_id` (implemented in
+`engine/memory/identity.py`) is the conversion. Every playthrough-scoped attribute, relation, event, checkpoint, and
 replay operation should use the integer identity internally. API and save boundaries
 may use the string identity.
 
@@ -88,7 +87,6 @@ instead of migrating the 248 historical TEXT rows.
 `engine/session_store.py` owns the SQLite session tables and turn search.
 `engine/context/session_persist.py` is the context-facing wrapper for save/load/list/
 export and for seeding roster `location.current` on a new play session.
-`engine/session_state.py` remains a compatibility alias for that seed helper.
 
 `engine/session_store.py:87-147` creates:
 
@@ -349,8 +347,7 @@ active draft, not always draft zero.
 
 ## Retrieval storage
 
-Episodic retrieval in `engine/memory/retrieval.py` (RRF helpers inlined; old
-`engine/memory_fusion.py` is a shim):
+Episodic retrieval in `engine/memory/retrieval.py` (RRF helpers live in the same module):
 
 1. Fetches a candidate pool from event FTS/BM25.
 2. Fetches the same-sized pool from sqlite-vec (empty if embeddings are unavailable).
@@ -390,9 +387,19 @@ persist/merge/diagnostics/autosave after the unlocked LLM call. If idle wait tim
 the route bumps `analyst_generation` and returns 409 without starting the turn. The
 streaming turn holds the guard until its response generator finishes persisting, not
 just until the `StreamingResponse` is constructed. The same guard wraps `/init`,
-`/load`, `/session/rewind`, `/session/branch`, regenerate, draft select, and studio
+`/load`, `/session/rewind`, `/session/branch`, regenerate, draft select, studio
 reload of the active world (`mark_studio_dirty_if_active` reloads immediately when
-the lock is free; otherwise it sets `studio_dirty` for the next-turn fallback).
+the lock is free; otherwise it sets `studio_dirty` for the next-turn fallback),
+`POST /api/god/edit`, and simulation fields on `POST /api/session/play_prefs`.
+God Mode is typed ops (mood, relation, `commit_scene_move`, catalog spawn,
+session-staged NPC, agendas, combat/time/weather) — not a SQL console. Session-
+staged NPCs stay on this save's live roster (`session_staged`); they do not write
+authored `worlds/*/`. `GET /api/session/tree` reads `save_sessions` parent/child
+fork topology plus `session_turns` previews. The Chat Timeline modal is a
+branching-graph projection of that forest (lanes, forks, preview pearls, reading
+pane), not simulation truth. Rewind snapshots restore the
+**active** draft context (`post_turn_snapshot_from_entry`), not always
+`draft_contexts[0]`.
 
 The same module remembers recent completed `request_id` values. A turn is not safe to
 repeat — a client retry after a dropped stream would advance the turn counter and

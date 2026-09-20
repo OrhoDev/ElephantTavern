@@ -1,6 +1,6 @@
 # ElephantTavern Architecture: Agent Entry Point
 
-Last verified against the working tree: 2026-09-19.
+Last verified against the working tree: 2026-09-20.
 
 This is the first architecture document coding agents should read. It describes the
 current implementation, not only the intended product design. Persistence and AI
@@ -61,9 +61,9 @@ techniques, and rules stay on; occupancy and semantic/shared Lane R stay off.
 
 **Phone / LAN:** Desktop builds bind `0.0.0.0:8000` and serve the same SPA. The PC browser still opens `http://127.0.0.1:8000`. Settings → Phone mints a short-lived claim code and a QR of that claim URL (not a durable device token). Unpaired LAN clients get 403 on protected `/api/*` (`api/pairing_gate.py`); loopback is exempt. After claim, the phone sends `Authorization: Bearer` or cookie `et_pair`. Pairing never grants key, model, budget, or embedding writes — those stay localhost-only (`api/localhost_guard.py`). Vite-proxied phones are not localhost: the guard honors `X-Forwarded-For` / `X-Real-IP`, and Vite still refuses `/api/keys` and `/api/admin` from non-loopback peers. Packaged Windows Setup adds inbound allow **ElephantTavern Phone Access** for `ElephantTavern.exe` TCP 8000 on the **Private** profile; never disable Windows Firewall. `/api/lan` `listening` is a same-machine TCP probe and cannot see firewall or phone routing. `npm start` keeps uvicorn on loopback and uses Vite's LAN listener (`frontend/vite.config.js` `server.host`); a Node inbound Block drops the phone even when `listening` is true. `--host 127.0.0.1` on the desktop launcher disables phone reachability. Packaged desktop (`ELEPHANTTAVERN_DESKTOP=1`) disables `/docs`, `/redoc`, and `/openapi.json`.
 
-**Phone layout:** the phone runs the same SPA and the same `App.jsx` tree — there is no separate mobile build. `frontend/src/utils/playNarrow.js` toggles `html.et-narrow` (installed in `main.jsx` before React renders) and every phone rule in `frontend/src/styles/mobile.css` is scoped to that class instead of a bare media query, because component stylesheets (`chat.css`, `home.css`, `forge.css`, `studio.css`) are imported from components and would otherwise win equal-specificity ties. The class is also on when a touch device forces a "Desktop site" viewport, which a `max-width` query alone cannot catch. Layout is bounded to `--vv-height` / `--kb-inset` from `useVisualViewportInsets`, so nothing may set an inline height on `#root`. Narrow mode changes presentation only: same routes, same components, same API calls, and touch must never lose an action that desktop exposes on hover.
+**Phone layout:** the phone runs the same SPA and the same `App.jsx` tree — there is no separate mobile build. `frontend/src/utils/playNarrow.js` toggles `html.et-narrow` (installed in `main.jsx` before React renders) and every phone rule in `frontend/src/styles/mobile.css` is scoped to that class instead of a bare media query, because component stylesheets (`chat.css`, `home.css`, `forge.css`, `studio.css`) are imported from components and would otherwise win equal-specificity ties. The class is also on when a touch device forces a "Desktop site" viewport, which a `max-width` query alone cannot catch. Layout is bounded to `--vv-height` / `--kb-inset` from `useVisualViewportInsets`, so nothing may set an inline height on `#root`. Narrow mode changes presentation only: same routes, same components, same API calls, and touch must never lose an action that desktop exposes on hover. Sandbox (Crown, under Rules) and Past are the same drawer/sheet tree (`useNarrowLayout` for structural splits); the fork tree opens in a wide modal from Past, never in the 320px rail. Rewind, branch, and GM edits stay as buttons, never hover-only. Sandbox edits are not host-only — phones may unlock them.
 
-**Host-only surfaces:** `localhost_guard` accepts key, model, budget, and pairing calls from loopback only, so UI for those must not render for other clients. `views/NavViews.jsx` swaps Settings for a device-local subset (reading and audio prefs from `PlayPreferencesProvider`, i.e. `localStorage`) plus app-wide writing markers (`GET/POST /api/settings/prose_markers`, not host-guarded) when `isHostBrowser()` is false. A narrow PC still gets Phone QR and model routing — layout is not authority. Layout-only signals (`html.et-narrow`) must never be used to decide who may edit keys. `isHostBrowser()` mirrors the server guard; the breakpoint only mirrors screen size. Live session controls that take effect as they are edited (scene, clock, weather, chapters, bar colors, narration length) stay in Chat → Look, not Settings.
+**Host-only surfaces:** `localhost_guard` accepts key, model, budget, and pairing calls from loopback only, so UI for those must not render for other clients. `views/NavViews.jsx` swaps Settings for a device-local subset (reading and audio prefs from `PlayPreferencesProvider`, i.e. `localStorage`) plus app-wide writing markers (`GET/POST /api/settings/prose_markers`, not host-guarded) when `isHostBrowser()` is false. A narrow PC still gets Phone QR and model routing — layout is not authority. Layout-only signals (`html.et-narrow`) must never be used to decide who may edit keys. `isHostBrowser()` mirrors the server guard; the breakpoint only mirrors screen size. Live session controls that take effect as they are edited (scene, time of day, weather, chapters, bar colors, narration length) stay in Chat → Look, not Settings.
 
 **Structural narrow behaviour** belongs in components, not CSS: `hooks/useNarrowLayout.js` is the single source (same signal as `html.et-narrow`) and components use it when a phone needs a different tree rather than different styling. Current cases: raw-JSON surfaces (`studio/components/StudioJsonEdit.jsx`, `JsonPasteImport.jsx`, plus the JSON/Export/Import actions in `CharacterEditor.jsx` and `WorldEditor.jsx`) render nothing, and `studio/Studio.jsx` renders either the list or the editor instead of both, with `StudioSidebar` sections always expanded. Hiding such a surface with `display: none` is not equivalent — the state behind it stays live — so gate the render, and keep the underlying capability reachable from a desktop-width client.
 
@@ -104,11 +104,10 @@ Ashfall ships none. Technique retrieval does not emit world-rule documents.
   `engine/memory/` (`schema`, `identity`, `attributes`, `events`). Episodic
   retrieval (including RRF) is `engine/memory/retrieval.py`; replay is
   `engine/memory/replay.py`; event-sourced flags and extraction-tier settings are
-  `engine/memory/policy.py`. Flat `engine/memory_*.py` paths remain compatibility shims.
+  `engine/memory/policy.py`.
 - Save documents and turn search: `engine/session_store.py` (SQLite owner).
   Context-facing save/load/list and roster location seeding:
-  `engine/context/session_persist.py`. `engine/session_state.py` is a compatibility
-  shim for `seed_session_roster_locations`.
+  `engine/context/session_persist.py`.
 - Analyst extraction: `engine/analyst.py`.
 - Analyst state application: `engine/ese_apply.py`.
 - World/catalog/retrieval owner: `engine/state_manager.py`.
@@ -136,6 +135,17 @@ before** taking the mutation lock so the worker can acquire a short publish wind
 for live merge. A wait timeout returns HTTP 409 and bumps `analyst_generation`
 instead of starting the turn. Timeline ops also bump `analyst_generation` so an
 in-flight deferred analyst cannot commit into a rewound or loaded context.
+`POST /api/god/edit` and simulation fields on `POST /api/session/play_prefs`
+(scene/clock/weather/chapters) use the same idle wait + mutation lock + generation
+bump. Scene labels go through `commit_scene_move`, not a raw string on prefs.
+`GET /api/session/tree` returns the save-session fork forest (parent/child at
+`fork_turn`) plus compact turn previews — not the episodic `events` table. The
+Chat Timeline modal projects that forest as a branching turn graph (one lane per
+save, x = engine turn, forks peel off at `fork_turn`, caption pearls plus a
+reading pane from `session_turns` previews). God
+writes mint session-staged NPCs onto this save's live roster only; they never
+write `worlds/*/`. The Chat UI is a projection of those APIs (Sandbox rail, Past
+timeline modal). Host-only remains keys/models, not Sandbox edits.
 
 The live context contains a non-serializable `StateManager`, characters and their
 runtime state, scene, combat state, history, event log, inventories, cooldowns,
@@ -283,11 +293,12 @@ condition — and Python decides whether that resolves against authored content:
   and `remove_status_from_character` (`engine/vitals_apply.py`), so a reported effect gets
   real ticks, blockers, and expiry. An unauthored effect is dropped rather than stored
   as a label with no mechanics. Soft `status.condition` uses the same catalog gate.
-- `location.current` is the exception for *trivial places*: a diner, bathroom, sidewalk,
-  or booth may be kept as a session-scoped node on `context["session_locations"]`
+- `location.current` is the exception for *trivial sites*: a diner, sidewalk,
+  or alley may be kept as a session-scoped node on `context["session_locations"]`
   (`engine/location_context.py::register_session_location`). Travel language and
   `/location` write the live scene through `commit_scene_move` (roster
-  `location.current` included). Analyst `location.current` on the session player
+  `location.current` included). Rooms, doors, and bathrooms of the current site
+  are not transfers. Analyst `location.current` on the session player
   follows `scene` only. Authored catalog names still win. This does not write
   `worlds/*/locations.json`. Occupancy still refuses to invent people.
 - `spawn_entity` applies only occupancy-scheduled or player-summoned authored roster
@@ -296,7 +307,7 @@ condition — and Python decides whether that resolves against authored content:
 
 ### Occupancy encounters
 
-`engine/combat_state/encounter.py` (`engine.encounter` is a compatibility alias)
+`engine/combat_state/encounter.py`
 decides who is present before the narrator writes anything.
 Occupancy fires when the session enters a new *site* — the root of the authored
 parent tree in `locations.json`, plus any session-invented venues. A leaf with no

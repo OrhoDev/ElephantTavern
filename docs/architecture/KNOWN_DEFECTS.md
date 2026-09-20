@@ -23,8 +23,8 @@ Status legend (historical, for the 2026-08-15 inspection): **CONFIRMED** /
 | Defect | State | Where the fix lives |
 | --- | --- | --- |
 | D1 checkpoint before analyst commit | Fixed | `api/play_runtime.py` — `write_turn_checkpoint`, deferred worker |
-| D2 mechanics absent from ledger | Fixed by dense checkpoints | `engine/memory_replay.py` — retention bands |
-| D3 string session IDs in scoped tables | Fixed (coerce-at-write; TEXT rows wiped, not migrated) | `engine/memory_identity.py` — `coerce_scoped_session_id` |
+| D2 mechanics absent from ledger | Fixed by dense checkpoints | `engine/memory/replay.py` — retention bands |
+| D3 string session IDs in scoped tables | Fixed (coerce-at-write; TEXT rows wiped, not migrated) | `engine/memory/identity.py` — `coerce_scoped_session_id` |
 | D4 hard rules skipped on social turns | Fixed; residual below | `engine/rule_compiler.py`, `engine/code_referee.py`, `engine/pipeline/dpr.py` |
 | D5 referee fails open | Fixed; residual below | `engine/hard_rules.py`, `engine/pipeline/dpr.py` |
 | D6 streaming drops the JSON schema | Fixed (Anthropic/Ollama `ask_stream` forward schema) | `engine/engine_local.py`, `engine/engine_openai_compat.py`, `engine/engine_anthropic.py` |
@@ -94,10 +94,15 @@ after the 2026-08-15/16 work and needed a second pass; some remain residual.
   Residual: if SQLite commits and deferred identity then fails, live is not
   merged; rewind/purge cleans the orphaned rows (no auto-delete). Dense
   checkpoints still cover a crash after ESE and before autosave.
-- **Routing (P2, not this pass).** Groq often gets `json_object` only; HTTP 400
-  retries drop `json_schema` with no caller signal. OpenAI has no real
-  `ask_stream`. Play analyst is still prompt-only JSON; invalid extractor JSON
-  is now `status=error` / `reason=invalid_json` instead of a silent empty skip.
+- **Routing (P2, not this pass).** Groq Llama-class hops stay `json_object`.
+  HTTP 400 retries can still drop `json_schema`; the hop now records
+  `schema_dropped` and `structured_output` (`json_schema` / `json_object` /
+  `prompt_only`) on `diagnostics.llm_routes`. OpenAI has no real `ask_stream`.
+  Play Analyst extractor/validator now send JSON Schema on the existing provider
+  path (`engine/analyst_schema.py`). Schema-valid JSON is still a proposal;
+  Python `parse_analyst_extraction` / `validate_extraction` / `apply_ese_ops`
+  remain domain authority. Invalid extractor JSON is `status=error` /
+  `reason=invalid_json` instead of a silent empty skip.
 - **Provider sampling.** Anthropic never sends `top_p`. Some Gemini 3.x IDs
   (`gemini-3.6`, `gemini-3.5-flash-lite`) strip temperature and `top_p` to avoid
   `INVALID_ARGUMENT`. The Sampling wing notes this for the live narrator; the
@@ -172,9 +177,10 @@ material turns. A `systems.analyst_fast_path` toggle defaults to `false` in ever
 play profile and existing save. When explicitly enabled, only a turn that passes
 the existing short, action-free `_is_fast_path_eligible` heuristic skips the analyst
 before extractor work. Independently, stable turns without a material-state signal
-skip with reason `no_material_change` (reuse last committed attrs/mood). Strict
-state commit keeps the analyst on. The master `systems.analyst` toggle remains
-authoritative.
+skip with reason `no_material_change` (reuse last committed attrs/mood). Same-site
+venue restatements (booth/diner/bathroom/door while already at the burger joint) and eating
+collocations ("took a bite") are not material. Strict state commit keeps the
+analyst on. The master `systems.analyst` toggle remains authoritative.
 
 The per-turn `_fast_path` context marker is also cleared on ineligible turns; previously a
 trivial prior turn could leave stale eligibility visible to later retrieval logic.
@@ -201,7 +207,7 @@ deferred analyst:
 The analyst then logs its `ese_ledger` event for that same turn `T`. Replay fetches
 ledger events with a strict `>` against the checkpoint turn:
 
-```299:300:engine/memory_replay.py
+```299:300:engine/memory/replay.py
                   AND turn_number > ?
                   AND turn_number <= ?
 ```
