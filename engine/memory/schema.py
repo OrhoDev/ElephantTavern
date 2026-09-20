@@ -418,6 +418,14 @@ def ensure_schema() -> None:
             "CREATE INDEX IF NOT EXISTS idx_events_session_tier_turn "
             "ON events(session_id, memory_tier, turn_number)"
         )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_events_session_type_turn "
+            "ON events(session_id, type, turn_number)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_relations_current_session "
+            "ON relations(session_id, subject_id) WHERE superseded_by IS NULL"
+        )
 
         conn.executescript(
             """
@@ -438,6 +446,13 @@ def ensure_schema() -> None:
                 load_count INTEGER DEFAULT 0,
                 checkpoint_interval INTEGER DEFAULT 1,
                 last_load_at INTEGER
+            );
+
+            -- Play-only overlay. Authored worlds/{world}/universe.json stays a pack file.
+            CREATE TABLE IF NOT EXISTS world_play_state (
+                world TEXT PRIMARY KEY,
+                state_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
             );
             """
         )

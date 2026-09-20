@@ -8,7 +8,6 @@ Set ``memory_retrieval_mode: legacy_fill`` to restore BM25-first fill.
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -77,6 +76,69 @@ def _row_event_id(row: Dict[str, Any]) -> Optional[int]:
     return n if n > 0 else None
 
 
+def _episodic_fuse_id(row: Dict[str, Any] | None) -> Optional[str]:
+    """Canonical RRF key: one play beat, not one events row.
+
+    BM25 may rank a milestone while sqlite-vec ranks the pointed-to turn. Those
+    are different ``events.id`` values for the same ``(session_id, turn_number)``.
+    """
+    if not isinstance(row, dict):
+        return None
+    from engine.memory.identity import coerce_scoped_session_id
+
+    sid = coerce_scoped_session_id(row.get("session_id"))
+    try:
+        turn = int(row.get("turn_number") or 0)
+    except (TypeError, ValueError):
+        turn = 0
+    if sid is not None and turn > 0:
+        return f"t:{int(sid)}:{turn}"
+    eid = _row_event_id(row)
+    if eid is None:
+        return None
+    return f"e:{eid}"
+
+
+def _episodic_payload_rank(row: Dict[str, Any]) -> Tuple[int, int, int]:
+    kind = str(row.get("type") or "").strip().lower()
+    type_score = 2 if kind in {"turn", "action"} else 0
+    content = str(row.get("content") or "")
+    snippet_penalty = 1 if "**" in content else 0
+    return (type_score, -snippet_penalty, len(content.strip()))
+
+
+def _prefer_episodic_row(current: Dict[str, Any], incoming: Dict[str, Any]) -> Dict[str, Any]:
+    """Keep ranking metadata from both lanes; prefer the verbatim turn quote."""
+    if _episodic_payload_rank(incoming) > _episodic_payload_rank(current):
+        out = dict(current)
+        out.update(incoming)
+        return out
+    return current
+
+
+def _collapse_same_turn(rows: Sequence[Dict[str, Any]] | None) -> List[Dict[str, Any]]:
+    """One BM25/semantic list entry per play beat (best rank wins)."""
+    seen: Dict[str, Dict[str, Any]] = {}
+    order: List[str] = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        key = _episodic_fuse_id(row)
+        if key is None:
+            continue
+        if key not in seen:
+            seen[key] = dict(row)
+            order.append(key)
+        else:
+            seen[key] = _prefer_episodic_row(seen[key], row)
+    return [seen[key] for key in order]
+
+
+def prepare_episodic_lane(rows: Sequence[Dict[str, Any]] | None) -> List[Dict[str, Any]]:
+    """Expand milestone pointers, then collapse duplicate beats in one ranked list."""
+    return _collapse_same_turn(expand_milestone_hits_to_turns(list(rows or [])))
+
+
 def fuse_episodic_hits(
     bm25_rows: Sequence[Dict[str, Any]] | None,
     semantic_rows: Sequence[Dict[str, Any]] | None,
@@ -85,54 +147,59 @@ def fuse_episodic_hits(
     k: int = DEFAULT_RRF_K,
 ) -> List[Dict[str, Any]]:
     """
-    Merge BM25 and semantic event rows on integer ``id``.
+    Merge BM25 and semantic rows on ``(session_id, turn_number)``.
 
-    ``source`` is ``fused`` when both lanes listed the event, otherwise the lane name.
+    Pointer expansion must run first so a milestone BM25 hit and a sqlite-vec
+    turn hit are the same document. ``source`` is ``fused`` when both lanes
+    listed that beat.
     """
     cap = max(0, int(total_limit or 0))
     if cap <= 0:
         return []
 
-    by_id: Dict[int, Dict[str, Any]] = {}
-    bm25_ids: List[int] = []
-    bm25_rank: Dict[int, int] = {}
+    by_key: Dict[str, Dict[str, Any]] = {}
+    bm25_ids: List[str] = []
+    bm25_rank: Dict[str, int] = {}
     for rank, row in enumerate(bm25_rows or [], start=1):
         if not isinstance(row, dict):
             continue
-        eid = _row_event_id(row)
-        if eid is None:
+        key = _episodic_fuse_id(row)
+        if key is None:
             continue
-        if eid not in by_id:
-            by_id[eid] = dict(row)
-        if eid not in bm25_rank:
-            bm25_rank[eid] = rank
-            bm25_ids.append(eid)
+        if key not in by_key:
+            by_key[key] = dict(row)
+        else:
+            by_key[key] = _prefer_episodic_row(by_key[key], row)
+        if key not in bm25_rank:
+            bm25_rank[key] = rank
+            bm25_ids.append(key)
 
-    semantic_ids: List[int] = []
-    semantic_rank: Dict[int, int] = {}
+    semantic_ids: List[str] = []
+    semantic_rank: Dict[str, int] = {}
     for rank, row in enumerate(semantic_rows or [], start=1):
         if not isinstance(row, dict):
             continue
-        eid = _row_event_id(row)
-        if eid is None:
+        key = _episodic_fuse_id(row)
+        if key is None:
             continue
-        if eid not in by_id:
-            by_id[eid] = dict(row)
-        if eid not in semantic_rank:
-            semantic_rank[eid] = rank
-            semantic_ids.append(eid)
+        if key not in by_key:
+            by_key[key] = dict(row)
+        else:
+            by_key[key] = _prefer_episodic_row(by_key[key], row)
+        if key not in semantic_rank:
+            semantic_rank[key] = rank
+            semantic_ids.append(key)
 
     fused = reciprocal_rank_fusion([bm25_ids, semantic_ids], k=k)
     out: List[Dict[str, Any]] = []
-    for eid, score in fused:
-        if not isinstance(eid, int):
-            continue
-        row = dict(by_id[eid])
-        br = bm25_rank.get(eid)
-        sr = semantic_rank.get(eid)
+    for key, score in fused:
+        row = dict(by_key[str(key)])
+        br = bm25_rank.get(str(key))
+        sr = semantic_rank.get(str(key))
         row["fusion_score"] = score
         row["bm25_rank"] = br
         row["semantic_rank"] = sr
+        row["fusion_key"] = str(key)
         if br is not None and sr is not None:
             row["source"] = "fused"
         elif br is not None:
@@ -202,6 +269,18 @@ OLLAMA_EMBED_TIMEOUT = 5.0
 DEFAULT_MEMORY_DECAY_RATE = 0.05
 MEMORY_RETRIEVAL_MODE_RRF = "rrf"
 MEMORY_RETRIEVAL_MODE_LEGACY_FILL = "legacy_fill"
+
+# sqlite-vec applies k globally before session/witness filters. Over-fetch so a
+# busy engine.db (many saves) does not starve the current playthrough.
+SEMANTIC_K_FLOOR = 64
+SEMANTIC_K_MULT = 16
+SEMANTIC_K_CAP = 512
+
+
+def semantic_ann_k(limit: int) -> int:
+    """How many ANN neighbors to pull before session/witness predicates."""
+    want = max(int(limit or 0), 1)
+    return min(SEMANTIC_K_CAP, max(SEMANTIC_K_FLOOR, want * SEMANTIC_K_MULT))
 
 
 def _temporal_order_sql(current_turn: Optional[int], decay_rate: float) -> str:
@@ -278,6 +357,24 @@ def _session_scope_clause(
     if session_id is not None:
         return f"AND {alias}.session_id = ?", [int(session_id)]
     return "", []
+
+
+def _has_episodic_scope(
+    session_id: int | None,
+    session_scope: Sequence[Any] | None,
+) -> bool:
+    """True when episodic SQL would be limited to one save or a lineage list.
+
+    ``session_id=None`` with no scope historically scanned every row in
+    ``events``. That is a cross-save leak from the narrator path. Low-level
+    ``search_events_bm25`` still allows it; ``retrieve_memory_context`` does not.
+    """
+    if session_id is not None:
+        try:
+            return int(session_id) > 0
+        except (TypeError, ValueError):
+            return False
+    return bool(normalize_session_scope(session_scope))
 
 
 def search_events_bm25(
@@ -396,13 +493,29 @@ def get_embedding(text: str, config: dict | None = None) -> list[float] | None:
     return embed_text(text, config)
 
 
+def _event_type_for_id(event_id: int) -> str:
+    conn = get_db_connection()
+    try:
+        row = conn.execute("SELECT type FROM events WHERE id = ?", (int(event_id),)).fetchone()
+        return str(row["type"] or "").strip().lower() if row else ""
+    except Exception:
+        return ""
+    finally:
+        conn.close()
+
+
 def _embed_and_store_event(event_id: int, content: str, config: dict | None = None) -> None:
     """
-    Generate and store an embedding for a completed event.
-    Must be called after the turn completes, in a background thread.
-    Failures are logged and silently swallowed - never propagated.
+    Embed a canonical turn for sqlite-vec ANN.
+
+    Milestones are BM25 ranking documents (pointer expansion). Embedding them
+    duplicates HTTP cost and vec rows that join back to the same turn.
+    ``event_embeddings.embedding`` stores float32 (same bytes as event_vec), not
+    JSON float arrays.
     """
     if not content or not content.strip():
+        return
+    if _event_type_for_id(event_id) != "turn":
         return
 
     embedding, model_key = embed_text_with_meta(content, config)
@@ -414,6 +527,18 @@ def _embed_and_store_event(event_id: int, content: str, config: dict | None = No
         )
         return
 
+    blob = None
+    if len(embedding) == EMBEDDING_DIM and _SQLITE_VEC_AVAILABLE and _sqlite_vec is not None:
+        blob = _sqlite_vec.serialize_float32(embedding)
+    elif len(embedding) != EMBEDDING_DIM:
+        logger.warning(
+            "Skip event_vec for event %s: dim %s != %s (%s)",
+            event_id,
+            len(embedding),
+            EMBEDDING_DIM,
+            model_key,
+        )
+
     conn = get_db_connection()
     try:
         conn.execute(
@@ -422,29 +547,84 @@ def _embed_and_store_event(event_id: int, content: str, config: dict | None = No
                 (event_id, embedding, model, created_at)
             VALUES (?, ?, ?, unixepoch())
             """,
-            (event_id, json.dumps(embedding), model_key),
+            (event_id, blob if blob is not None else b"", model_key),
         )
-
-        if len(embedding) != EMBEDDING_DIM:
-            logger.warning(
-                "Skip event_vec for event %s: dim %s != %s (%s)",
-                event_id,
-                len(embedding),
-                EMBEDDING_DIM,
-                model_key,
-            )
-        elif _SQLITE_VEC_AVAILABLE and _sqlite_vec is not None:
+        if blob is not None:
             conn.execute(
                 """
                 INSERT OR IGNORE INTO event_vec (rowid, embedding)
                 VALUES (?, ?)
                 """,
-                (event_id, _sqlite_vec.serialize_float32(embedding)),
+                (event_id, blob),
             )
-
         conn.commit()
     except Exception as e:
         logger.warning(f"Failed to store embedding for event {event_id}: {e}")
+    finally:
+        conn.close()
+
+
+def _search_events_semantic_rows(
+    query: str,
+    session_id: int | None,
+    limit: int,
+    config: dict | None,
+    *,
+    session_scope: Sequence[Any] | None = None,
+    witness_name: str | None = None,
+) -> list[dict]:
+    """sqlite-vec ANN, then session/witness filters, then the caller's limit."""
+    if not _SQLITE_VEC_AVAILABLE or _sqlite_vec is None:
+        return []
+
+    query_embedding = get_embedding(query, config)
+    if query_embedding is None or len(query_embedding) != EMBEDDING_DIM:
+        return []
+
+    witness = str(witness_name or "").strip()
+    if witness_name is not None and not witness:
+        return []
+
+    query_vec = _sqlite_vec.serialize_float32(query_embedding)
+    scope_sql, scope_params = _session_scope_clause(session_id, session_scope, alias="m")
+    knn = semantic_ann_k(limit)
+    cap = max(int(limit or 0), 1)
+    witness_sql = _WITNESS_FILTER_SQL if witness else ""
+    params: list[Any] = [query_vec, knn, *scope_params]
+    if witness:
+        params.append(witness)
+    params.append(cap)
+
+    conn = get_db_connection()
+    try:
+        rows = conn.execute(
+            f"""
+            SELECT
+                e.id,
+                e.turn_number,
+                e.type,
+                e.content,
+                e.session_id,
+                e.witnesses_json,
+                v.distance
+            FROM event_vec v
+            JOIN events m ON v.rowid = m.id
+            JOIN events e ON e.session_id = m.session_id
+                         AND e.turn_number = m.turn_number
+                         AND e.type = 'turn'
+            WHERE v.embedding MATCH ?
+              AND k = ?
+              {scope_sql}
+              {witness_sql}
+            ORDER BY v.distance
+            LIMIT ?
+            """,
+            params,
+        ).fetchall()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        logger.warning("Semantic search failed: %s", e)
+        return []
     finally:
         conn.close()
 
@@ -459,51 +639,14 @@ def search_events_semantic(
 ) -> list[dict]:
     """
     Search event log by semantic similarity via sqlite-vec.
-    Returns empty list if Ollama is unavailable or no embeddings exist yet.
+    Returns empty list if the embedder or sqlite-vec is unavailable.
 
-    sqlite-vec applies ``k`` before the session predicate, so a busy multi-session
-    database can return fewer than ``limit`` rows for the requested scope.
+    sqlite-vec applies ``k`` before the session predicate. ``semantic_ann_k``
+    over-fetches so other saves in engine.db cannot starve this session.
     """
-    if not _SQLITE_VEC_AVAILABLE or _sqlite_vec is None:
-        return []
-
-    query_embedding = get_embedding(query, config)
-    if query_embedding is None or len(query_embedding) != EMBEDDING_DIM:
-        return []
-
-    query_vec = _sqlite_vec.serialize_float32(query_embedding)
-    scope_sql, scope_params = _session_scope_clause(session_id, session_scope, alias="m")
-
-    conn = get_db_connection()
-    try:
-        rows = conn.execute(
-            f"""
-            SELECT
-                e.id,
-                e.turn_number,
-                e.type,
-                e.content,
-                e.session_id,
-                e.witnesses_json,
-                v.distance
-            FROM event_vec v
-            JOIN events m ON v.rowid = m.id
-            JOIN events e ON e.session_id = m.session_id
-                         AND e.turn_number = m.turn_number
-                         AND e.type = 'turn'
-            WHERE v.embedding MATCH ?
-              AND k = ?
-              {scope_sql}
-            ORDER BY v.distance
-            """,
-            (query_vec, limit, *scope_params),
-        ).fetchall()
-        return [dict(r) for r in rows]
-    except Exception as e:
-        logger.warning(f"Semantic search failed: {e}")
-        return []
-    finally:
-        conn.close()
+    return _search_events_semantic_rows(
+        query, session_id, limit, config, session_scope=session_scope
+    )
 
 
 def search_events_semantic_witnessed(
@@ -516,47 +659,14 @@ def search_events_semantic_witnessed(
     session_scope: Sequence[Any] | None = None,
 ) -> list[dict]:
     """Semantic episodic search scoped to events the witness attended."""
-    if not _SQLITE_VEC_AVAILABLE or _sqlite_vec is None:
-        return []
-
-    witness = str(witness_name or "").strip()
-    query_embedding = get_embedding(query, config)
-    if query_embedding is None or len(query_embedding) != EMBEDDING_DIM or not witness:
-        return []
-
-    query_vec = _sqlite_vec.serialize_float32(query_embedding)
-    scope_sql, scope_params = _session_scope_clause(session_id, session_scope, alias="m")
-    conn = get_db_connection()
-    try:
-        rows = conn.execute(
-            f"""
-            SELECT
-                e.id,
-                e.turn_number,
-                e.type,
-                e.content,
-                e.session_id,
-                e.witnesses_json,
-                v.distance
-            FROM event_vec v
-            JOIN events m ON v.rowid = m.id
-            JOIN events e ON e.session_id = m.session_id
-                         AND e.turn_number = m.turn_number
-                         AND e.type = 'turn'
-            WHERE v.embedding MATCH ?
-              AND k = ?
-              {scope_sql}
-              {_WITNESS_FILTER_SQL}
-            ORDER BY v.distance
-            """,
-            (query_vec, limit, *scope_params, witness),
-        ).fetchall()
-        return [dict(r) for r in rows]
-    except Exception as e:
-        logger.warning(f"Witnessed semantic search failed: {e}")
-        return []
-    finally:
-        conn.close()
+    return _search_events_semantic_rows(
+        query,
+        session_id,
+        limit,
+        config,
+        session_scope=session_scope,
+        witness_name=witness_name,
+    )
 
 
 def _memory_retrieval_mode(config: dict | None) -> str:
@@ -698,19 +808,24 @@ def _retrieve_witnessed_episodic_legacy_fill(
     out_debug: dict | None,
     session_scope: Sequence[Any] | None = None,
 ) -> list[dict]:
-    seen: set[int] = set()
+    seen: set[str] = set()
     out: list[dict] = []
-    bm25 = search_events_bm25_witnessed(
-        query, session_id, witness_name, limit=limit, session_scope=session_scope
+    bm25 = _filter_witnessed_rows(
+        prepare_episodic_lane(
+            search_events_bm25_witnessed(
+                query, session_id, witness_name, limit=limit, session_scope=session_scope
+            )
+        ),
+        witness_name,
     )
     semantic: list[dict] = []
 
     def _absorb(src: str, rows: list[dict]) -> None:
         for row in rows:
-            eid = row.get("id")
-            if eid in seen:
+            key = _episodic_fuse_id(row)
+            if key is None or key in seen:
                 continue
-            seen.add(eid)
+            seen.add(key)
             tagged = dict(row)
             tagged["source"] = src
             out.append(tagged)
@@ -719,15 +834,22 @@ def _retrieve_witnessed_episodic_legacy_fill(
 
     _absorb("bm25", bm25)
     if len(out) < limit:
-        semantic = _search_semantic_witnessed_safe(
-            query,
-            session_id,
+        semantic = _filter_witnessed_rows(
+            prepare_episodic_lane(
+                _filter_semantic(
+                    _search_semantic_witnessed_safe(
+                        query,
+                        session_id,
+                        witness_name,
+                        limit=limit,
+                        config=config,
+                        session_scope=session_scope,
+                    ),
+                    None,
+                )
+            ),
             witness_name,
-            limit=limit,
-            config=config,
-            session_scope=session_scope,
         )
-        semantic = _filter_semantic(semantic, None)
         _absorb("semantic", semantic)
     _record_lane_debug(
         out_debug,
@@ -750,6 +872,15 @@ def retrieve_witnessed_episodic(
     session_scope: Sequence[Any] | None = None,
 ) -> list[dict]:
     """Witnessed episodic hits for NPC intent (RRF of BM25 + semantic)."""
+    if not _has_episodic_scope(session_id, session_scope):
+        _record_lane_debug(
+            out_debug,
+            mode=_memory_retrieval_mode(config),
+            bm25_rows=[],
+            semantic_rows=[],
+            fused_rows=[],
+        )
+        return []
     if _memory_retrieval_mode(config) == MEMORY_RETRIEVAL_MODE_LEGACY_FILL:
         return _retrieve_witnessed_episodic_legacy_fill(
             query,
@@ -762,18 +893,30 @@ def retrieve_witnessed_episodic(
         )
 
     pool = candidate_limit(limit_per_source=limit, total_limit=limit)
-    bm25 = search_events_bm25_witnessed(
-        query, session_id, witness_name, limit=pool, session_scope=session_scope
-    )
-    semantic = _search_semantic_witnessed_safe(
-        query,
-        session_id,
+    bm25 = _filter_witnessed_rows(
+        prepare_episodic_lane(
+            search_events_bm25_witnessed(
+                query, session_id, witness_name, limit=pool, session_scope=session_scope
+            )
+        ),
         witness_name,
-        limit=pool,
-        config=config,
-        session_scope=session_scope,
     )
-    semantic = _filter_semantic(semantic, None)
+    semantic = _filter_witnessed_rows(
+        prepare_episodic_lane(
+            _filter_semantic(
+                _search_semantic_witnessed_safe(
+                    query,
+                    session_id,
+                    witness_name,
+                    limit=pool,
+                    config=config,
+                    session_scope=session_scope,
+                ),
+                None,
+            )
+        ),
+        witness_name,
+    )
     fused = fuse_episodic_hits(bm25, semantic, total_limit=limit)
     _record_lane_debug(
         out_debug,
@@ -960,6 +1103,100 @@ def query_relations_recursive(
         conn.close()
 
 
+def _lookup_turn_events(pairs: List[Tuple[Any, int]]) -> Dict[Tuple[int, int], Dict[str, Any]]:
+    """Canonical ``type='turn'`` rows for milestone pointers. One query, not N."""
+    from engine.memory.identity import coerce_scoped_session_id
+
+    wanted: List[Tuple[int, int]] = []
+    seen: set[Tuple[int, int]] = set()
+    for session_id, turn_number in pairs:
+        sid = coerce_scoped_session_id(session_id)
+        if sid is None or turn_number <= 0:
+            continue
+        key = (int(sid), int(turn_number))
+        if key in seen:
+            continue
+        seen.add(key)
+        wanted.append(key)
+    if not wanted:
+        return {}
+    placeholders = ",".join(["(?,?)"] * len(wanted))
+    params: List[Any] = [item for pair in wanted for item in pair]
+    conn = get_db_connection()
+    try:
+        rows = conn.execute(
+            f"""
+            SELECT e.id, e.turn_number, e.type, e.content, e.session_id, e.witnesses_json
+            FROM events e
+            INNER JOIN (
+                SELECT session_id, turn_number, MAX(id) AS id
+                FROM events
+                WHERE type = 'turn'
+                  AND (session_id, turn_number) IN ({placeholders})
+                GROUP BY session_id, turn_number
+            ) latest ON latest.id = e.id
+            """,
+            params,
+        ).fetchall()
+        return {(int(r["session_id"]), int(r["turn_number"])): dict(r) for r in rows}
+    except Exception as exc:
+        logger.warning("Turn pointer lookup failed: %s", exc)
+        return {}
+    finally:
+        conn.close()
+
+
+def expand_milestone_hits_to_turns(hits: List[Dict[str, Any]] | None) -> List[Dict[str, Any]]:
+    """Replace ranking hits with the canonical ``type=turn`` quote, or drop them.
+
+    Milestones are ranking documents only. BM25 turn hits are FTS snippets.
+    Injection always uses the pointed-to ``events`` row. A missing turn
+    (provisional / purged regen) drops a milestone and leaves a non-milestone
+    row unchanged.
+    """
+    rows = [r for r in (hits or []) if isinstance(r, dict)]
+    pairs: List[Tuple[Any, int]] = []
+    for row in rows:
+        try:
+            turn_no = int(row.get("turn_number") or 0)
+        except (TypeError, ValueError):
+            continue
+        if turn_no > 0:
+            pairs.append((row.get("session_id"), turn_no))
+    turns = _lookup_turn_events(pairs) if pairs else {}
+    from engine.memory.identity import coerce_scoped_session_id
+
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        kind = str(row.get("type") or "").strip().lower()
+        try:
+            turn_no = int(row.get("turn_number") or 0)
+        except (TypeError, ValueError):
+            turn_no = 0
+        sid = coerce_scoped_session_id(row.get("session_id"))
+        turn = turns.get((int(sid), turn_no)) if sid is not None and turn_no > 0 else None
+        if turn:
+            content = str(turn.get("content") or "").strip()
+            if not content:
+                if kind == "milestone":
+                    continue
+                out.append(row)
+                continue
+            expanded = dict(row)
+            expanded["id"] = turn.get("id")
+            expanded["type"] = "turn"
+            expanded["content"] = content
+            expanded["witnesses_json"] = turn.get("witnesses_json")
+            expanded["session_id"] = turn.get("session_id", sid)
+            expanded["turn_number"] = turn_no
+            out.append(expanded)
+            continue
+        if kind == "milestone":
+            continue
+        out.append(row)
+    return out
+
+
 def _filter_scene_public_rows(
     rows: list[dict] | None,
     scene_names: list[str] | None,
@@ -976,6 +1213,27 @@ def _filter_scene_public_rows(
     ]
 
 
+def _filter_witnessed_rows(
+    rows: list[dict] | None,
+    witness_name: str,
+) -> list[dict]:
+    """Re-check the pointed-to turn after milestone expansion.
+
+    Witnessed BM25 SQL filters the ranking document. A milestone can list an NPC
+    who is absent from the turn row; injection must follow the turn.
+    """
+    from engine.witness_utils import event_is_witnessed_by
+
+    name = str(witness_name or "").strip()
+    if not name:
+        return []
+    return [
+        r
+        for r in (rows or [])
+        if isinstance(r, dict) and event_is_witnessed_by(r.get("witnesses_json"), name)
+    ]
+
+
 def scene_public_turn_numbers(
     turn_numbers: Sequence[Any] | None,
     *,
@@ -987,10 +1245,10 @@ def scene_public_turn_numbers(
 
     Session recall searches ``session_turns``, which stores narration text with no
     witness data, so the witness set is read back from the canonical ``events`` row
-    for each turn. A turn with no event row is legacy public, the same convention
-    ``event_is_scene_public`` applies to NULL witnesses. A turn with several rows is
-    public only if all of them are. Query failure drops every turn: epistemic
-    isolation fails closed.
+    for each turn. A turn with no event row is dropped when a scene roster is
+    supplied: missing witness data must not become a public side channel. A turn
+    with several rows is public only if all of them are. Query failure drops
+    every turn: epistemic isolation fails closed.
     """
     wanted = set()
     for raw in turn_numbers or []:
@@ -1034,7 +1292,90 @@ def scene_public_turn_numbers(
             continue
         allowed = event_is_scene_public(row["witnesses_json"], scene_names)
         verdict[turn_no] = verdict.get(turn_no, True) and allowed
-    return {turn_no for turn_no in wanted if verdict.get(turn_no, True)}
+    return {turn_no for turn_no in wanted if verdict.get(turn_no, False)}
+
+
+def enrich_session_recall_hits(
+    save_session_id: str,
+    rows: Sequence[Dict[str, Any]] | None,
+) -> List[Dict[str, Any]]:
+    """Replace FTS snippets with the canonical ``events`` turn quote when present.
+
+    Session recall searches ``session_turns``. Lane B searches ``events``. The
+    pointed-to turn row is the same quote both lanes should inject.
+    """
+    from engine.memory.identity import coerce_scoped_session_id, normalize_memory_event_id
+
+    sid = coerce_scoped_session_id(normalize_memory_event_id(save_session_id))
+    parsed: List[Tuple[Dict[str, Any], int]] = []
+    pairs: List[Tuple[Any, int]] = []
+    for raw in rows or []:
+        if not isinstance(raw, dict):
+            continue
+        try:
+            turn_no = int(raw.get("turn_no") or raw.get("turn_number") or 0)
+        except (TypeError, ValueError):
+            turn_no = 0
+        parsed.append((dict(raw), turn_no))
+        if sid is not None and turn_no > 0:
+            pairs.append((sid, turn_no))
+    turns = _lookup_turn_events(pairs) if pairs and sid is not None else {}
+    out: List[Dict[str, Any]] = []
+    for row, turn_no in parsed:
+        tagged = dict(row)
+        turn = turns.get((int(sid), turn_no)) if sid is not None and turn_no > 0 else None
+        if turn:
+            content = str(turn.get("content") or "").strip().replace("\n", " ")
+            if content:
+                tagged["snippet"] = content[:260]
+            tagged["witnesses_json"] = turn.get("witnesses_json")
+            tagged["event_id"] = turn.get("id")
+            tagged["source"] = "session_recall+events"
+        out.append(tagged)
+    return out
+
+
+def recall_hits_for_prompt(
+    save_session_id: str,
+    query: str,
+    *,
+    memory_session_id: int | None = None,
+    scene_names: list[str] | None = None,
+    session_scope: Sequence[Any] | None = None,
+    injectable_turns: Iterable[Any] | None = None,
+    limit: int = 3,
+) -> List[Dict[str, Any]]:
+    """Session-recall gap fill that shares Lane B's turn quote and witness rule."""
+    from engine.session_store import search_session_turns
+
+    cap = max(0, int(limit or 0))
+    if cap <= 0:
+        return []
+    skip: set[int] = set()
+    for raw in injectable_turns or []:
+        try:
+            turn_no = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if turn_no > 0:
+            skip.add(turn_no)
+    hits = search_session_turns(
+        save_session_id,
+        query,
+        limit=cap + len(skip),
+        exclude_turn_nos=skip or None,
+    )
+    if skip:
+        hits = [h for h in hits if int(h.get("turn_no") or 0) not in skip]
+    if scene_names is not None:
+        allowed = scene_public_turn_numbers(
+            [h.get("turn_no") for h in hits],
+            session_id=memory_session_id,
+            session_scope=session_scope,
+            scene_names=scene_names,
+        )
+        hits = [h for h in hits if int(h.get("turn_no") or 0) in allowed]
+    return hits[:cap]
 
 
 def _retrieve_memory_context_legacy_fill(
@@ -1055,40 +1396,55 @@ def _retrieve_memory_context_legacy_fill(
     results: list[dict] = []
     seen_ids: set = set()
     semantic: list[dict] = []
+    bm25: list[dict] = []
 
-    bm25 = _filter_scene_public_rows(
-        search_events_bm25(
-            query,
-            session_id,
-            limit=limit_per_source,
-            current_turn=current_turn,
-            decay_rate=decay_rate,
-            session_scope=session_scope,
-        ),
-        scene_names,
-    )
-    for r in bm25:
-        if r['id'] not in seen_ids:
+    if _has_episodic_scope(session_id, session_scope):
+        bm25 = _filter_scene_public_rows(
+            prepare_episodic_lane(
+                search_events_bm25(
+                    query,
+                    session_id,
+                    limit=limit_per_source,
+                    current_turn=current_turn,
+                    decay_rate=decay_rate,
+                    session_scope=session_scope,
+                )
+            ),
+            scene_names,
+        )
+        for r in bm25:
+            key = _episodic_fuse_id(r)
+            if key is None or key in seen_ids:
+                continue
             r['source'] = 'bm25'
             results.append(r)
-            seen_ids.add(r['id'])
+            seen_ids.add(key)
 
-    if len(results) < total_limit:
-        semantic = _search_semantic_safe(
-            query,
-            session_id,
-            limit=limit_per_source,
-            config=config,
-            session_scope=session_scope,
-        )
-        semantic = _filter_scene_public_rows(_filter_semantic(semantic, None), scene_names)
-        for r in semantic:
-            if r['id'] not in seen_ids:
+        if len(results) < total_limit:
+            semantic = _filter_scene_public_rows(
+                prepare_episodic_lane(
+                    _filter_semantic(
+                        _search_semantic_safe(
+                            query,
+                            session_id,
+                            limit=limit_per_source,
+                            config=config,
+                            session_scope=session_scope,
+                        ),
+                        None,
+                    )
+                ),
+                scene_names,
+            )
+            for r in semantic:
+                key = _episodic_fuse_id(r)
+                if key is None or key in seen_ids:
+                    continue
                 r['source'] = 'semantic'
                 results.append(r)
-                seen_ids.add(r['id'])
-            if len(results) >= total_limit:
-                break
+                seen_ids.add(key)
+                if len(results) >= total_limit:
+                    break
 
     episodic = list(results)
     if include_graph:
@@ -1127,8 +1483,9 @@ def retrieve_memory_context(
     """
     Rank-fused episodic retrieval: always-run BM25 + semantic, then optional graph.
 
-    Reciprocal rank fusion orders integer event ids from both lanes. Graph relation
-    chains append only when ``include_graph`` is set and slots remain.
+    Reciprocal rank fusion orders canonical play beats ``(session_id, turn_number)``
+    so a BM25 milestone pointer and a sqlite-vec turn hit collapse to one quote.
+    Graph relation chains append only when ``include_graph`` is set and slots remain.
 
     Pass `include_graph=False` when the caller already injects an authoritative
     relations block (e.g. `[3] ACTIVE RELATIONS` in the narrator prompt) to
@@ -1139,6 +1496,8 @@ def retrieve_memory_context(
 
     ``session_scope`` carries branch lineage so a forked playthrough still reads
     the ancestor turns it inherited; without it only ``session_id`` is searched.
+    Episodic lanes are skipped when both are missing so a failed session resolve
+    cannot dump every save into the narrator prompt. Graph fill still runs.
     """
     if _memory_retrieval_mode(config) == MEMORY_RETRIEVAL_MODE_LEGACY_FILL:
         return _retrieve_memory_context_legacy_fill(
@@ -1157,27 +1516,36 @@ def retrieve_memory_context(
         )
 
     pool = candidate_limit(limit_per_source=limit_per_source, total_limit=total_limit)
-    bm25 = _filter_scene_public_rows(
-        search_events_bm25(
-            query,
-            session_id,
-            limit=pool,
-            current_turn=current_turn,
-            decay_rate=decay_rate,
-            session_scope=session_scope,
-        ),
-        scene_names,
-    )
-    semantic = _filter_scene_public_rows(
-        _filter_semantic(
-            _search_semantic_safe(
-                query, session_id, limit=pool, config=config, session_scope=session_scope
+    if _has_episodic_scope(session_id, session_scope):
+        bm25 = _filter_scene_public_rows(
+            prepare_episodic_lane(
+                search_events_bm25(
+                    query,
+                    session_id,
+                    limit=pool,
+                    current_turn=current_turn,
+                    decay_rate=decay_rate,
+                    session_scope=session_scope,
+                )
             ),
-            min_score,
-        ),
-        scene_names,
-    )
-    results = fuse_episodic_hits(bm25, semantic, total_limit=total_limit)
+            scene_names,
+        )
+        semantic = _filter_scene_public_rows(
+            prepare_episodic_lane(
+                _filter_semantic(
+                    _search_semantic_safe(
+                        query, session_id, limit=pool, config=config, session_scope=session_scope
+                    ),
+                    min_score,
+                )
+            ),
+            scene_names,
+        )
+        results = fuse_episodic_hits(bm25, semantic, total_limit=total_limit)
+    else:
+        bm25 = []
+        semantic = []
+        results = []
     _record_lane_debug(
         out_debug,
         mode=MEMORY_RETRIEVAL_MODE_RRF,
@@ -1218,7 +1586,7 @@ def broaden_memory_query(plan: Dict[str, Any]) -> str:
 def filter_episodic_hits_for_prompt(hits: List[Dict[str, Any]]) -> Dict[int, Dict[str, Any]]:
     """Keep injectable episodic rows (same filter as ``<memory_context>`` assembly)."""
     by_turn: Dict[int, Dict[str, Any]] = {}
-    for r in hits or []:
+    for r in prepare_episodic_lane(hits):
         if not isinstance(r, dict):
             continue
         if str(r.get("source") or "") == "graph":
@@ -1252,6 +1620,7 @@ def backfill_embeddings(batch_size: int = 50, config: dict | None = None) -> Non
             FROM events e
             LEFT JOIN event_embeddings ee ON ee.event_id = e.id
             WHERE ee.id IS NULL
+              AND e.type = 'turn'
               AND e.content IS NOT NULL
               AND trim(e.content) != ''
             """

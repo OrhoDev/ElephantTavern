@@ -1,0 +1,138 @@
+# Narrative memory design (intent)
+
+Last verified against `feat/narrative-memory`: 2026-09-20.
+
+This is **design plus the backend slice on this branch**, not a rewrite of
+`AGENT_ARCHITECTURE.md` / `AI_INTERACTIONS.md` / `DATABASE_AND_STATE.md`. Those
+files were owned by concurrent God Mode / Timeline work.
+
+## What landed here
+
+1. **Pointer retrieval (read-time join).** Milestone rows remain short ranking
+   documents (`events.type='milestone'`). Lane B BM25 may hit them; injection
+   looks up the same `session_id` + `turn_number` `type='turn'` row and quotes
+   that verbatim snippet. No `pointer_event_id` column: the Analyst writes the
+   milestone before the turn row exists. Missing turn (provisional / purged
+   regen) drops the hit. Witness filtering runs on the **turn** row after
+   expansion. Milestone summary prose is never injected.
+2. **Impressions.** `get_active_relations` SELECTs `relations.memo`. Narrator
+   `<scene_social_map>` and `[3] ACTIVE RELATIONS` render it. Live memo wins
+   over static card labels. Authored `relationship_memos` / card triples stay
+   baseline; Analyst/God must not dual-write memos into that table.
+3. **Guarded secrets.** `narrator_secret_lines` still returns one string so
+   `prompts.py` can keep wrapping `<known_secrets>`. Player/`world` audiences
+   stay **Known secrets**. A scene NPC audience without the player gets a
+   hide / deflect directive. `memory_isolated` blanks all. Intent is unchanged
+   (shared planner still does not receive secret bodies).
+
+4. **Lane contract.** RRF keys on `(session_id, turn_number)` so BM25 (after
+   pointer expand) and sqlite-vec fuse as one quote. Witnessed retrieval expands
+   then re-filters on the **turn** row. Session recall FTS snippets are replaced
+   with that same `events` turn quote. `recall_hits_for_prompt` also drops turns
+   Lane B already injected (narrator `prompts.py` still calls `search_session_turns`
+   directly).
+5. **`sessions` stub.** Persist still inserts a parent row for legacy FKs, but
+   the JSON blobs stay in `save_sessions` only.
+6. **Play universe overlay.** Deaths / unlocks / play events write SQLite
+   `world_play_state`. Authored `universe.json` is Studio-only.
+
+Dreaming / park-time reflection / dossiers / 1–10 importance scores / JS turn
+scripting are **out**.
+
+## Store it only where something reads it
+
+| Fact | One store | Do not also write |
+|---|---|---|
+| Verbatim turn | `events` type=`turn` | Milestone `content` as a second quote |
+| Plot ranking key | Short milestone text + existing `turn_number` | Extra pointer column; 1–10 score |
+| Live relationship flavor | `relations.memo` | `impression.*` attributes; Analyst copies into `relationship_memos` |
+| Authored secret body | `secrets.json` / card `secrets` | `is_revealed` SQLite column |
+| Who learned it | `context["_secret_discoveries"]` | A second secrets table |
+| Session document | `save_sessions` | Fat JSON clone in `sessions` |
+| Play deaths / unlocks | SQLite `world_play_state` | `worlds/*/universe.json` |
+
+## Format verdict
+
+The interchange language is JSON (packs, HTTP, LLM schemas, session documents).
+YAML is only `engine/prompts/library.yaml` (prompt prose). Scatter is **dual
+authority** (turn text in several projections, card relationships vs SQLite
+edges). The `sessions` table is now a stub parent for legacy FKs. Play facts
+live in `world_play_state`, not the authored pack `universe.json`.
+
+## Vector / sqlite-vec
+
+Lane B semantic search is sqlite-vec `event_vec` (fixed **768-d** float32,
+nomic-sized). It was not a second database — it was a second **copy** plus a
+scale bug:
+
+- `_embed_and_store_event` wrote `json.dumps(list[float])` into
+  `event_embeddings.embedding` (~10KB ASCII) **and** `serialize_float32` into
+  `event_vec` (~3KB). Search never reads the JSON blob. New writes store the
+  float32 blob once in `event_embeddings` (provenance / clone) and the same
+  bytes in `event_vec` (ANN).
+- Milestones were embedded even though semantic SQL already joins any vec hit
+  to `type='turn'`. That is HTTP + two extra 768-d rows per plot beat for the
+  same quote BM25 pointers already recover. Embed **turns only**.
+- sqlite-vec applies `k` **before** the session predicate. `k = limit` (often 5)
+  on a busy `engine.db` can return only other saves. `semantic_ann_k` over-fetches
+  (floor 64, 16× limit, cap 512) then `LIMIT` after the session/witness filter.
+- OpenAI/Gemini already request `embedding_dimensions` / `outputDimensionality`
+  = 768. A vector whose length is not 768 still cannot enter `event_vec` (the
+  virtual table is fixed-width). That is correct; do not pad with zeros.
+
+Pointer expansion is one `IN ((session, turn), …)` lookup, not N round-trips.
+
+## Lane contract
+
+Every episodic consumer must return the **same canonical turn quote** under the
+same witness rule:
+
+| Lane | Ranking document | Injected quote | Witness rule |
+|---|---|---|---|
+| B BM25 | `events_fts` (milestone or turn) | `events` `type=turn` after pointer expand | Turn row after expand (scene-public for narrator) |
+| B semantic | `event_vec` joined to `type=turn` | That turn row | Same |
+| B RRF | Both lists | One row per `(session_id, turn_number)` | Same |
+| Witnessed (intent) | BM25 + vec, NPC in witnesses | Expanded turn | Turn row lists the NPC (`[]` nobody, NULL public) |
+| Session recall | `turns_fts` / `session_turns` | Same `events` turn quote when present | `scene_public_turn_numbers` on the turn row |
+| M / R | Technique/item catalog | Catalog blurbs only | Not episodic |
+| Relations memo | `relations.memo` | Social map / active relations | Live session edges |
+
+`fuse_episodic_hits` keys on `(session_id, turn_number)`, not `events.id`, so a
+milestone BM25 hit and a sqlite-vec turn hit collapse to `source=fused`.
+`retrieve_witnessed_episodic` expands then re-filters on the turn row, so a
+milestone that lists Kim cannot leak a Scott-only turn. `search_session_turns`
+replaces FTS snippets with that same turn quote. Turns with no `events` row are
+dropped from scene-gated recall: missing witness data is not public.
+
+`recall_hits_for_prompt` is the gap-fill helper that also drops turns Lane B
+already injected. Narrator assembly calls `search_session_turns` with
+`exclude_turn_nos` so recall does not repeat Lane B quotes.
+
+## Dual-copy cleanup
+
+- `sessions` still exists for old `session_turns` FKs, but persist writes
+  stub JSON (`{}` / `[]`) and keeps lineage columns. Canonical documents stay
+  in `save_sessions`.
+- Play deaths, unlocks, and `record_global_event` write `world_play_state`.
+  Studio `load_universe_file` reads the pack with `include_play=False`.
+- Checkpoints stay dense (`checkpoint_interval` default 1, full
+  `CHECKPOINT_STATE_KEYS`) because ESE is not a complete snapshot. Retention
+  bands in `prune_checkpoints` already thin old rows. Do not sparsify the
+  payload without a replay replacement.
+
+## Indexes added
+
+- `idx_events_session_type_turn` — pointer join and semantic turn join
+- `idx_relations_current_session` — live relations/memo inject (`superseded_by IS NULL`)
+
+## Files this branch may touch
+
+`engine/memory/retrieval.py`, `engine/memory/attributes.py`,
+`engine/memory/schema.py`, `engine/context/prompt_blocks.py`,
+`engine/secrets.py`, `engine/session_store.py`, `engine/universe_manager.py`,
+`engine/witness_utils.py`, `engine/studio/world_authoring.py` (authored-only
+universe load), new tests, this file.
+
+Do not edit play UI, God Mode, Timeline, `prompts.py`, `analyst.py`,
+`ese_apply.py`, `library.yaml`, or the existing architecture docs from this
+branch.

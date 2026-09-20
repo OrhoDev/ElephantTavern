@@ -7,7 +7,7 @@ import json
 from api.init_runtime import sanitize_characters_for_client
 from engine.context import build_decision_prompt, build_prompt, create_context
 from engine.ese_apply import apply_ese_ops
-from engine.memory_replay import (
+from engine.memory.replay import (
     load_checkpoint_into_context,
     materialize_checkpoint_state,
 )
@@ -123,7 +123,7 @@ def test_narrator_does_not_see_npc_only_secret():
     play["characters"] = [player, npc]
     prompt = build_prompt(play, "Hey Kim", npc_decisions="- Kim Pine: DO nods | BEAT dry | AT Joh")
     assert KITCHEN_BODY not in prompt
-    assert "<known_secrets>" not in prompt
+    assert "must NOT reveal" in prompt
 
 
 def test_narrator_sees_player_audience_secret():

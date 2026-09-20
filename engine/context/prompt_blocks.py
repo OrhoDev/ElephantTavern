@@ -268,10 +268,26 @@ def _character_present_in_scene(name: str, scene_chars: list) -> bool:
     return any(_names_match_fuzzy(name, str(c.get("name") or "")) for c in scene_chars if isinstance(c, dict))
 
 
+def _live_relation_memo(memos: list, subject: str, obj: str) -> str:
+    """One-sentence live SQLite memo for a directed scene pair, if any."""
+    for row in memos or []:
+        if not isinstance(row, dict):
+            continue
+        memo = str(row.get("memo") or "").strip()
+        if not memo:
+            continue
+        if _names_match_fuzzy(subject, str(row.get("subject") or "")) and _names_match_fuzzy(
+            obj, str(row.get("object") or "")
+        ):
+            return memo
+    return ""
+
+
 def _build_scene_social_map(context: dict) -> str:
     """
     Social edges among everyone in the scene (PC + NPCs), from card relationships,
     enemies lists, and cross-references. Used by NPC intent and narrator prompts.
+    Live ``relations.memo`` wins over static card labels when both exist.
     """
     from engine.context.runtime import character_matches_user_token, get_active_character
     scene_chars = [c for c in (context.get("characters") or []) if isinstance(c, dict)]
@@ -283,17 +299,25 @@ def _build_scene_social_map(context: dict) -> str:
         world_id = None
     ut = context.get("user_character") or ""
     pc = get_active_character(context, ut)
+    live_rels = get_active_relations(context.get("memory_session_id"), context) or []
     lines: list[str] = []
 
     for char in scene_chars:
         cname = str(char.get("name") or "Unknown").strip()
         bits: list[str] = []
+        covered: set[str] = set()
 
         for target, rel in (char.get("state") or {}).get("relationships", {}).items():
             t = str(target or "").strip()
             if not t:
                 continue
-            if _character_present_in_scene(t, scene_chars):
+            if not _character_present_in_scene(t, scene_chars):
+                continue
+            covered.add(t.lower())
+            memo = _live_relation_memo(live_rels, cname, t)
+            if memo:
+                bits.append(f"{t} — {memo}")
+            else:
                 backstory = resolve_relationship_backstory(char, t, world_id=world_id)
                 bits.append(format_edge_with_backstory(t, str(rel or "").strip(), backstory))
 
@@ -314,11 +338,31 @@ def _build_scene_social_map(context: dict) -> str:
                     bits.append(f"toward {pc_name}: enemy (player declared)")
             for target, rel in (pc.get("state") or {}).get("relationships", {}).items():
                 if _names_match_fuzzy(target, cname):
-                    backstory = resolve_relationship_backstory(pc, cname, world_id=world_id)
-                    bits.append(
-                        "toward "
-                        + format_edge_with_backstory(pc_name, str(rel or "").strip(), backstory)
-                    )
+                    memo = _live_relation_memo(live_rels, pc_name, cname)
+                    if memo:
+                        bits.append(f"toward {pc_name} — {memo}")
+                    else:
+                        backstory = resolve_relationship_backstory(pc, cname, world_id=world_id)
+                        bits.append(
+                            "toward "
+                            + format_edge_with_backstory(pc_name, str(rel or "").strip(), backstory)
+                        )
+
+        for row in live_rels:
+            if not isinstance(row, dict):
+                continue
+            memo = str(row.get("memo") or "").strip()
+            if not memo:
+                continue
+            if not _names_match_fuzzy(cname, str(row.get("subject") or "")):
+                continue
+            obj = str(row.get("object") or "").strip()
+            if not obj or not _character_present_in_scene(obj, scene_chars):
+                continue
+            if obj.lower() in covered:
+                continue
+            covered.add(obj.lower())
+            bits.append(f"{obj} — {memo}")
 
         if bits:
             deduped = list(dict.fromkeys(bits))
@@ -453,7 +497,11 @@ def _build_active_relations_block(context) -> str:
     
     lines = []
     for r in rels:
-        lines.append(f"{r['subject']} -> {r['object']}: {r['predicate']} (strength={r['strength']}, valence={r['valence']})")
+        line = f"{r['subject']} -> {r['object']}: {r['predicate']} (strength={r['strength']}, valence={r['valence']})"
+        memo = str(r.get("memo") or "").strip()
+        if memo:
+            line += f" — {memo}"
+        lines.append(line)
     
     return "\n".join(lines)
 

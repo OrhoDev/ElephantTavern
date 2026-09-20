@@ -120,7 +120,8 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
 
         -- Legacy compatibility table. Older local DBs can still have
         -- session_turns FK(session_id) -> sessions(session_id).
-        -- Keep a mirrored row so those FKs always resolve.
+        -- Keep a stub parent row so those FKs resolve. Canonical session
+        -- documents live only in save_sessions.
         CREATE TABLE IF NOT EXISTS sessions (
             session_id TEXT PRIMARY KEY,
             world TEXT NOT NULL DEFAULT '',
@@ -170,7 +171,7 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
     conn.execute(
         """
         INSERT INTO sessions (session_id, world, context_json, turn_log_json, metadata_json, updated_at, created_at)
-        SELECT s.session_id, s.world, s.context_json, s.turn_log_json, s.metadata_json, s.updated_at, s.created_at
+        SELECT s.session_id, s.world, '{}', '[]', '{}', s.updated_at, s.created_at
         FROM save_sessions s
         WHERE NOT EXISTS (
             SELECT 1 FROM sessions p WHERE p.session_id = s.session_id
@@ -403,12 +404,12 @@ def persist_session(session_pkg: Dict[str, Any], *, bump_updated_at: bool = True
                 session_id, world, context_json, turn_log_json, metadata_json,
                 updated_at, created_at, parent_session_id, fork_turn_number
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, '{}', '[]', '{}', ?, ?, ?, ?)
             ON CONFLICT(session_id) DO UPDATE SET
                 world = excluded.world,
-                context_json = excluded.context_json,
-                turn_log_json = excluded.turn_log_json,
-                metadata_json = excluded.metadata_json,
+                context_json = '{}',
+                turn_log_json = '[]',
+                metadata_json = '{}',
                 updated_at = excluded.updated_at,
                 parent_session_id = excluded.parent_session_id,
                 fork_turn_number = excluded.fork_turn_number
@@ -416,9 +417,6 @@ def persist_session(session_pkg: Dict[str, Any], *, bump_updated_at: bool = True
             (
                 session_id,
                 world,
-                json.dumps(ctx, default=str),
-                json.dumps(turn_log, default=str),
-                json.dumps(meta, default=str),
                 row_updated_at,
                 created_at,
                 parent_session_id,
@@ -475,6 +473,140 @@ def load_session(session_id: str) -> Optional[Dict[str, Any]]:
         return {"metadata": meta, "context": ctx, "turn_log": tl}
     finally:
         conn.close()
+
+
+def _clip_preview(text: Any, limit: int = 80) -> str:
+    raw = str(text or "").replace("\r\n", "\n").strip()
+    raw = re.sub(r"[ \t]+", " ", raw)
+    raw = re.sub(r"\n{3,}", "\n\n", raw)
+    if len(raw) <= limit:
+        return raw
+    return raw[: max(0, limit - 1)].rstrip() + "…"
+
+
+def session_turn_previews(
+    session_ids: List[str],
+    *,
+    per_session: int = 24,
+    clip: int = 80,
+) -> Dict[str, List[Dict[str, Any]]]:
+    """User/narration previews from session_turns (not the events table)."""
+    ids = [str(s or "").strip() for s in session_ids if str(s or "").strip()]
+    out: Dict[str, List[Dict[str, Any]]] = {sid: [] for sid in ids}
+    if not ids:
+        return out
+    conn = _connect()
+    try:
+        _ensure_schema(conn)
+        placeholders = ",".join("?" for _ in ids)
+        rows = conn.execute(
+            f"""
+            SELECT session_id, turn_no, user_input, narration_text
+            FROM session_turns
+            WHERE session_id IN ({placeholders})
+            ORDER BY session_id, turn_no
+            """,
+            tuple(ids),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return out
+    finally:
+        conn.close()
+    for row in rows:
+        sid = str(row["session_id"] or "")
+        bucket = out.setdefault(sid, [])
+        if len(bucket) >= max(1, int(per_session)):
+            continue
+        bucket.append({
+            "turn": int(row["turn_no"] or 0),
+            "user": _clip_preview(row["user_input"], clip),
+            "narration": _clip_preview(row["narration_text"], clip),
+        })
+    return out
+
+
+def lineage_root_id(session_id: str) -> str:
+    chain = resolve_session_lineage(session_id)
+    if not chain:
+        return str(session_id or "").strip()
+    return str(chain[0].get("session_id") or session_id).strip()
+
+
+def build_session_forest(session_id: str, *, active_id: str = "") -> Dict[str, Any]:
+    """Descendant forest of the playthrough root. Fork topology, not events rows."""
+    sid = str(session_id or "").strip()
+    active = str(active_id or sid).strip()
+    if not sid:
+        return {"root": "", "nodes": [], "edges": []}
+    root = lineage_root_id(sid)
+    meta_rows = list_sessions_meta()
+    by_id = {
+        str(m.get("session_id") or "").strip(): m
+        for m in meta_rows
+        if str(m.get("session_id") or "").strip()
+    }
+    root_world = coerce_session_world_slug(
+        (by_id.get(root) or {}).get("world"),
+        session_id=root,
+    )
+    children: Dict[str, List[str]] = {}
+    for mid, meta in by_id.items():
+        parent = str(meta.get("parent_session_id") or "").strip()
+        if not parent:
+            continue
+        world = coerce_session_world_slug(meta.get("world"), session_id=mid)
+        if root_world and world and world != root_world:
+            continue
+        children.setdefault(parent, []).append(mid)
+
+    seen: set[str] = set()
+    order: List[str] = []
+
+    def walk(cur: str) -> None:
+        if not cur or cur in seen:
+            return
+        seen.add(cur)
+        order.append(cur)
+        for child in sorted(children.get(cur) or []):
+            walk(child)
+
+    walk(root)
+    previews = session_turn_previews(order, per_session=500, clip=1600)
+    nodes = []
+    edges = []
+    for nid in order:
+        meta = by_id.get(nid) or {}
+        fork = meta.get("branch_point_turn")
+        if fork is None:
+            fork = meta.get("fork_turn_number")
+        try:
+            fork_n = int(fork or 0)
+        except (TypeError, ValueError):
+            fork_n = 0
+        try:
+            turns = int(meta.get("turn_log_count") or meta.get("turn_count") or 0)
+        except (TypeError, ValueError):
+            turns = 0
+        nodes.append({
+            "session_id": nid,
+            "label": str(meta.get("label") or meta.get("scene") or nid),
+            "turn_count": turns,
+            "is_active": nid == active,
+            "is_branch": bool(meta.get("is_branch") or meta.get("parent_session_id")),
+            "fork_turn": fork_n,
+            "parent_session_id": str(meta.get("parent_session_id") or "") or None,
+            "world": coerce_session_world_slug(meta.get("world"), session_id=nid),
+            "updated_at": meta.get("updated_at"),
+            "turns": previews.get(nid) or [],
+        })
+        parent = str(meta.get("parent_session_id") or "").strip()
+        if parent and parent in seen:
+            edges.append({
+                "parent": parent,
+                "child": nid,
+                "fork_turn": fork_n,
+            })
+    return {"root": root, "nodes": nodes, "edges": edges}
 
 
 def list_sessions_meta() -> List[Dict[str, Any]]:
@@ -692,6 +824,8 @@ def search_session_turns(
     session_id: str,
     query: str,
     limit: int = 5,
+    *,
+    exclude_turn_nos: Optional[List[int]] = None,
 ) -> List[Dict[str, Any]]:
     """FTS5 search within a specific session's turns.
 
@@ -705,6 +839,26 @@ def search_session_turns(
     tokens = [t for t in re.split(r"\s+", q) if len(t) > 2]  # skip very short tokens
     if not tokens:
         return []
+    skip: set[int] = set()
+    for raw in exclude_turn_nos or []:
+        try:
+            turn_no = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if turn_no > 0:
+            skip.add(turn_no)
+    fetch_limit = max(int(limit or 0), 0) + len(skip)
+    if fetch_limit <= 0:
+        return []
+
+    def _finish(raw_rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        rows = list(raw_rows or [])
+        if skip:
+            rows = [r for r in rows if int(r.get("turn_no") or 0) not in skip]
+        from engine.memory.retrieval import enrich_session_recall_hits
+
+        return enrich_session_recall_hits(session_id, rows)[: max(int(limit or 0), 0)]
+
     fts_parts = []
     for t in tokens[:10]:  # cap token count to avoid overly complex FTS queries
         safe = t.replace('"', '""')[:60]
@@ -725,11 +879,11 @@ def search_session_turns(
             ORDER BY rank
             LIMIT ?
             """,
-            (fts_q, session_id, limit),
+            (fts_q, session_id, fetch_limit),
         )
         rows = [dict(r) for r in cur.fetchall()]
         if rows:
-            return rows
+            return _finish(rows)
         # LIKE only on a distinctive token. First-token fallback on "You" / "The"
         # matches almost every turn and bloated Recalled with already-on-screen text.
         distinctive = ""
@@ -751,9 +905,9 @@ def search_session_turns(
             ORDER BY id DESC
             LIMIT ?
             """,
-            (session_id, like, like, limit),
+            (session_id, like, like, fetch_limit),
         )
-        return [dict(r) for r in cur.fetchall()]
+        return _finish([dict(r) for r in cur.fetchall()])
     except sqlite3.OperationalError:
         return []
     finally:

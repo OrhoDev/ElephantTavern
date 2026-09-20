@@ -859,7 +859,7 @@ def get_active_relations(session_id: Optional[Any] = None, context: Optional[dic
     ensure_schema()
     conn = _connect()
     try:
-        query = """SELECT s.name as subject, r.predicate, o.name as object, r.strength, r.valence 
+        query = """SELECT s.name as subject, r.predicate, o.name as object, r.strength, r.valence, r.memo 
                    FROM relations r 
                    JOIN entities s ON r.subject_id = s.id 
                    JOIN entities o ON r.object_id = o.id 

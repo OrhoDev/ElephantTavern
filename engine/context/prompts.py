@@ -380,7 +380,7 @@ def compile_system_prompt(
         bool(economy.get("compact_narration_system")),
         world_brief,
         prose_markers_fingerprint(markers),
-        7,  # bump when narration output contract / library.yaml revision changes
+        8,  # bump when narration output contract / library.yaml revision changes
     )
     cached = _SYSTEM_PROMPT_CACHE.get(cache_key)
     if cached is not None:
@@ -732,7 +732,7 @@ def _witnessed_memory_lines_for_npc(
     if not name:
         return ""
     try:
-        from engine.memory_retrieval import retrieve_witnessed_episodic
+        from engine.memory.retrieval import retrieve_witnessed_episodic
         from engine.memory_store import resolve_memory_event_id
 
         session_id = resolve_memory_event_id(context)
@@ -1097,7 +1097,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     # session with no past. Unforked sessions skip the lineage query entirely.
     _mem_scope: list = []
     if _mem_session and int(context.get("fork_turn_number") or 0) > 0:
-        from engine.memory_replay import episodic_lineage_scope
+        from engine.memory.replay import episodic_lineage_scope
 
         _mem_scope = episodic_lineage_scope(_mem_session, context)
 
@@ -1106,7 +1106,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     _injectable: dict = {}
     _mem_lane_dbg: dict = {}
     if _mem_session:
-        from engine.memory_retrieval import (
+        from engine.memory.retrieval import (
             broaden_memory_query,
             filter_episodic_hits_for_prompt,
             retrieve_memory_context,
@@ -1249,7 +1249,10 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     # Gate session recall: only fill gaps when injectable episodic is thin.
     if _mem_session and recall_limit > 0 and len(_injectable) < 2:
         recall_hits = search_session_turns(
-            _mem_session, retrieval_plan["recall_query"], limit=recall_limit
+            _mem_session,
+            retrieval_plan["recall_query"],
+            limit=recall_limit,
+            exclude_turn_nos=list(_injectable.keys()),
         )
         current_turn = int(context.get("turn_count") or 0)
         hist_n = min(len(context.get("history") or []), max(1, int(context.get("max_his_size") or 5)))
@@ -1275,7 +1278,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         # side channel around the scene-public rule Lane B enforces.
         _recall_before_witness = len(recall_hits)
         if recall_hits:
-            from engine.memory_retrieval import scene_public_turn_numbers
+            from engine.memory.retrieval import scene_public_turn_numbers
 
             _allowed_turns = scene_public_turn_numbers(
                 [row.get("turn_no") for row in recall_hits],
@@ -1779,7 +1782,7 @@ user_character={user_cn}
 
     # An occupancy encounter has already put the arrival on the roster; the
     # narrator is told to dramatize a fact, never to choose who shows up.
-    from engine.encounter import pending_encounter_directive
+    from engine.combat_state.encounter import pending_encounter_directive
 
     encounter_note = pending_encounter_directive(context)
     encounter_block = f"<encounter>\n{encounter_note}\n</encounter>\n" if encounter_note else ""
@@ -1879,6 +1882,10 @@ rp_style={rp_style}
 {solo_scene_block}[DIRECTIVE: RESOLVE STATE]
 {act_speak_line}
 FORBIDDEN TO ACT/SPEAK: {user_cn}
+0. PLAYER COMMIT: <user_action> already happened. Do not reprint, rephrase, or
+re-stage {user_cn}'s dialogue, thoughts, or voluntary actions. Narrate NPC reaction,
+environment, and consequences only. Never write as {user_cn} (no first-person I/we
+as the player).
 
 {player_directive_rule}{encounter_rule}{critical_directive}{opening_guidance_rule}{regen_directive}{continuation_directive}{pacing_directive}{npc_dialogue_rule}{decision_rule}{prose_variety_rule}{intent_follow_rule if (npc_decisions and not solo_scene) else ''}
 3. Gear lock: Inventory/Appearance props only (no invented carried items; history loses to Inventory).

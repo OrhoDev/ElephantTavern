@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 from engine.context import build_prompt, create_context
+from engine.memory_store import log_event, normalize_memory_event_id
 
 
 class _StubState:
@@ -50,6 +51,13 @@ def _base_context(state):
 def test_recall_context_injected_from_session_search(monkeypatch):
     state = _StubState()
     context = _base_context(state)
+    log_event(
+        normalize_memory_event_id("sess_123"),
+        4,
+        "turn",
+        "Found amulet under the altar.",
+        witnesses=["Mira"],
+    )
 
     monkeypatch.setattr(
         "engine.context.runtime.search_session_turns",
@@ -57,7 +65,7 @@ def test_recall_context_injected_from_session_search(monkeypatch):
     )
     # Keep injectable episodic thin so recall gate still runs (< 2 hits).
     monkeypatch.setattr(
-        "engine.memory_retrieval.retrieve_memory_context",
+        "engine.memory.retrieval.retrieve_memory_context",
         lambda **_kwargs: [],
     )
 
@@ -79,13 +87,13 @@ def test_recall_query_is_the_player_line_not_scene_or_roster(monkeypatch):
     ]
     captured = {}
 
-    def _fake_search(_sid, query, limit=3):
+    def _fake_search(_sid, query, limit=3, **_kwargs):
         captured["query"] = query
         return []
 
     monkeypatch.setattr("engine.context.runtime.search_session_turns", _fake_search)
     monkeypatch.setattr(
-        "engine.memory_retrieval.retrieve_memory_context",
+        "engine.memory.retrieval.retrieve_memory_context",
         lambda **_kwargs: [],
     )
 
@@ -104,6 +112,9 @@ def test_recall_drops_hits_already_in_live_history(monkeypatch):
     context["turn_count"] = 12
     context["max_his_size"] = 5
     context["history"] = [{"role": "user", "content": f"turn {n}"} for n in range(8, 13)]
+    eid = normalize_memory_event_id("sess_123")
+    log_event(eid, 3, "turn", "They bought a used amp on Queen Street.", witnesses=["Mira"])
+    log_event(eid, 11, "turn", "Kim stops under the buzzing amber glow.", witnesses=["Mira"])
 
     monkeypatch.setattr(
         "engine.context.runtime.search_session_turns",
@@ -113,7 +124,7 @@ def test_recall_drops_hits_already_in_live_history(monkeypatch):
         ],
     )
     monkeypatch.setattr(
-        "engine.memory_retrieval.retrieve_memory_context",
+        "engine.memory.retrieval.retrieve_memory_context",
         lambda **_kwargs: [],
     )
 
@@ -137,7 +148,7 @@ def test_recall_skipped_when_episodic_sufficient(monkeypatch):
 
     monkeypatch.setattr("engine.context.runtime.search_session_turns", _fake_search)
     monkeypatch.setattr(
-        "engine.memory_retrieval.retrieve_memory_context",
+        "engine.memory.retrieval.retrieve_memory_context",
         lambda **_kwargs: [
             {
                 "id": 1,

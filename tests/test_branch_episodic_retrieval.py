@@ -9,9 +9,9 @@ from datetime import datetime
 
 import pytest
 
-from engine.memory_modes import enable_event_sourced_mode
-from engine.memory_replay import episodic_lineage_scope
-from engine.memory_retrieval import (
+from engine.memory.policy import enable_event_sourced_mode
+from engine.memory.replay import episodic_lineage_scope
+from engine.memory.retrieval import (
     normalize_session_scope,
     scene_public_turn_numbers,
     search_events_bm25,
@@ -132,13 +132,13 @@ def test_recall_turns_drop_when_the_scene_did_not_witness_them():
     assert allowed == {1}
 
 
-def test_recall_turns_without_an_event_row_stay_legacy_public():
+def test_recall_turns_without_an_event_row_are_dropped():
     ctx = _branch_context("solo", 3)
     eid = normalize_memory_event_id("solo", ctx)
 
     allowed = scene_public_turn_numbers([7], session_id=eid, scene_names=["Jordan"])
 
-    assert allowed == {7}
+    assert allowed == set()
 
 
 def test_recall_witness_filter_is_inert_without_a_scene_roster():

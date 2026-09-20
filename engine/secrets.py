@@ -257,19 +257,62 @@ def intent_secret_lines_for_npc(context: dict, npc: Optional[dict]) -> str:
 
 
 def narrator_secret_lines(context: dict) -> str:
-    """Narrator sees secret bodies only when the player or ``world`` is an audience."""
+    """Narrator-known facts plus hide-directives for NPC-only secrets in scene.
+
+    Player or ``world`` audience bodies stay under Known secrets (no guardrail).
+    A scene NPC who is an audience while the player is not gets a do-not-reveal
+    directive (no secret body) so ``prompts.py`` can keep wrapping
+    ``<known_secrets>`` without leaking the fact into player-facing prose.
+    """
     if bool(context.get("memory_isolated")):
         return ""
+    from engine.context.runtime import is_session_player
+
     player = session_player_character(context)
     discoveries = discoveries_from_context(context)
-    visible: List[Dict[str, Any]] = []
+    known: List[Dict[str, Any]] = []
+    guarded: List[tuple] = []
+    seen_guarded: set[tuple] = set()
     for secret in authored_secrets(context):
         audiences = effective_audiences(secret, discoveries)
-        if is_world_audience(audiences) or character_is_audience(
+        player_knows = is_world_audience(audiences) or character_is_audience(
             secret, player, discoveries=discoveries
-        ):
-            visible.append(secret)
-    return format_secret_lines(visible, heading="Known secrets")
+        )
+        if player_knows:
+            known.append(secret)
+            continue
+        for char in context.get("characters") or []:
+            if not isinstance(char, dict):
+                continue
+            if is_session_player(char, context):
+                continue
+            if not character_is_audience(secret, char, discoveries=discoveries):
+                continue
+            name = str(char.get("name") or "").strip()
+            sid = str(secret.get("id") or "")
+            key = (name.lower(), sid.lower())
+            if key in seen_guarded:
+                continue
+            seen_guarded.add(key)
+            guarded.append((name, secret))
+    parts: List[str] = []
+    known_text = format_secret_lines(known, heading="Known secrets")
+    if known_text:
+        parts.append(known_text)
+    if guarded:
+        lines = ["**Guarded secrets:**"]
+        for name, secret in guarded:
+            who = name or "NPC"
+            lines.append(
+                f"- {who} is actively hiding a private fact the player does not know."
+            )
+            lines.append(
+                f"- DIRECTIVE: {who} must NOT reveal, hint at, or confirm that fact. "
+                "If asked about it, they must deflect, change the subject, or get angry to protect it."
+            )
+        if len(lines) > 1:
+            parts.append("\n".join(lines))
+    return "\n".join(parts)
 
 
 def visible_secrets_for_client(context: Optional[dict], character: Optional[dict]) -> List[Dict[str, str]]:

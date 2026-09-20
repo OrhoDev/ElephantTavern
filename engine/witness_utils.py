@@ -153,6 +153,23 @@ def coerce_witnesses_field(raw: Any) -> Optional[List[str]]:
     return []
 
 
+def event_is_witnessed_by(witnesses_json: Any, witness_name: str) -> bool:
+    """True when a single NPC may retrieve this row (Lane B witnessed path).
+
+    NULL witnesses are legacy public. ``[]`` is nobody. Otherwise the name must
+    appear in the list (case-insensitive trim), matching the SQL witness filter.
+    """
+    name = str(witness_name or "").strip().lower()
+    if not name:
+        return False
+    parsed = coerce_witnesses_field(witnesses_json)
+    if parsed is None:
+        return True
+    if not parsed:
+        return False
+    return any(str(w or "").strip().lower() == name for w in parsed)
+
+
 def event_is_scene_public(witnesses_json: Any, scene_names: Optional[Iterable[str]]) -> bool:
     """True when an episodic row may appear in omniscient narrator Lane B.
 

@@ -88,7 +88,7 @@ def delete_world_folder(world_id: str) -> None:
     # Disk and DB have to go together: entities are uniquely keyed on (world_id, name),
     # so a world later re-created under the same slug would adopt the orphaned graph.
     try:
-        from engine.memory_attributes import purge_world_from_db
+        from engine.memory_store import purge_world_from_db
 
         purged = purge_world_from_db(wid)
         if purged:
@@ -404,7 +404,7 @@ def _prepare_technique_for_library(
         compile_technique_description,
         technique_needs_enrichment,
     )
-    from engine.studio_analyst import (
+    from engine.studio.studio_analyst import (
         _coerce_suggested_technique,
         merge_technique_suggestion,
         run_technique_analyst,
@@ -434,7 +434,7 @@ def _prepare_item_for_library(
     enrich: bool = False,
     api_key_override: Optional[str] = None,
 ) -> Dict[str, Any]:
-    from engine.studio_analyst import (
+    from engine.studio.studio_analyst import (
         _coerce_suggested_item,
         item_needs_enrichment,
         merge_item_suggestion,
@@ -637,7 +637,7 @@ def save_dialogue_exchanges(world_id: str, entries: List[Dict[str, Any]]) -> Non
 def load_universe_file(world_id: str) -> Dict[str, Any]:
     from engine.universe_manager import get_universe_state
 
-    uni = get_universe_state(world_id)
+    uni = get_universe_state(world_id, include_play=False)
     return uni if isinstance(uni, dict) else {}
 
 
