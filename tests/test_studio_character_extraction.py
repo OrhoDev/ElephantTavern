@@ -1,6 +1,6 @@
 import json
 
-from engine import studio_analyst
+from engine.studio import studio_analyst
 
 
 def test_character_analyst_fills_core_fields_without_llm(monkeypatch):

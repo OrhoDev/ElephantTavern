@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from engine.memory_fusion import (
+from engine.memory.retrieval import (
     DEFAULT_RRF_K,
     candidate_limit,
     fuse_episodic_hits,
     reciprocal_rank_fusion,
+    retrieve_memory_context,
+    retrieve_witnessed_episodic,
 )
-from engine.memory_retrieval import retrieve_memory_context, retrieve_witnessed_episodic
 from engine.memory_store import log_event
 
 
@@ -70,8 +71,8 @@ def test_rrf_always_calls_semantic_when_available():
     pool = candidate_limit(limit_per_source=5, total_limit=5)
     debug: dict = {}
     with (
-        patch("engine.memory_retrieval.search_events_bm25", return_value=bm25_rows) as mock_bm25,
-        patch("engine.memory_retrieval.search_events_semantic", return_value=sem_rows) as mock_sem,
+        patch("engine.memory.retrieval.search_events_bm25", return_value=bm25_rows) as mock_bm25,
+        patch("engine.memory.retrieval.search_events_semantic", return_value=sem_rows) as mock_sem,
     ):
         out = retrieve_memory_context(
             "query",
@@ -97,8 +98,8 @@ def test_rag_min_score_drops_weak_semantic_hits():
     weak = {"id": 2, "content": "far", "turn_number": 2, "type": "turn", "distance": 10.0}
     strong = {"id": 3, "content": "near", "turn_number": 3, "type": "turn", "distance": 0.1}
     with (
-        patch("engine.memory_retrieval.search_events_bm25", return_value=bm25),
-        patch("engine.memory_retrieval.search_events_semantic", return_value=[weak, strong]),
+        patch("engine.memory.retrieval.search_events_bm25", return_value=bm25),
+        patch("engine.memory.retrieval.search_events_semantic", return_value=[weak, strong]),
     ):
         out = retrieve_memory_context(
             "query",
@@ -120,8 +121,8 @@ def test_legacy_fill_skips_semantic_when_bm25_full():
         for i in range(1, 6)
     ]
     with (
-        patch("engine.memory_retrieval.search_events_bm25", return_value=bm25_rows),
-        patch("engine.memory_retrieval.search_events_semantic") as mock_sem,
+        patch("engine.memory.retrieval.search_events_bm25", return_value=bm25_rows),
+        patch("engine.memory.retrieval.search_events_semantic") as mock_sem,
     ):
         out = retrieve_memory_context(
             "query",
@@ -151,7 +152,7 @@ def test_paraphrase_needle_survives_full_bm25_fill(fresh_db):
         "turn",
         "The vault code is 4-8-15-16-23-42.",
     )
-    from engine.memory_retrieval import search_events_bm25
+    from engine.memory.retrieval import search_events_bm25
 
     noise_hits = search_events_bm25("weather market tavern", session_id, limit=10)
     assert len(noise_hits) >= 5
@@ -163,9 +164,9 @@ def test_paraphrase_needle_survives_full_bm25_fill(fresh_db):
     }
 
     with (
-        patch("engine.memory_retrieval.search_events_bm25", return_value=noise_hits),
+        patch("engine.memory.retrieval.search_events_bm25", return_value=noise_hits),
         patch(
-            "engine.memory_retrieval.search_events_semantic",
+            "engine.memory.retrieval.search_events_semantic",
             return_value=[needle_row],
         ),
     ):
@@ -198,11 +199,11 @@ def test_witnessed_rrf_always_calls_semantic():
     ]
     with (
         patch(
-            "engine.memory_retrieval.search_events_bm25_witnessed",
+            "engine.memory.retrieval.search_events_bm25_witnessed",
             return_value=bm25_rows,
         ) as mock_bm25,
         patch(
-            "engine.memory_retrieval.search_events_semantic_witnessed",
+            "engine.memory.retrieval.search_events_semantic_witnessed",
             return_value=sem_rows,
         ) as mock_sem,
     ):
@@ -265,7 +266,7 @@ def test_build_prompt_passes_current_turn_and_rrf_debug(monkeypatch):
             }
         ]
 
-    monkeypatch.setattr("engine.memory_retrieval.retrieve_memory_context", _fake_retrieve)
+    monkeypatch.setattr("engine.memory.retrieval.retrieve_memory_context", _fake_retrieve)
     monkeypatch.setattr("engine.context.runtime.search_session_turns", lambda *_a, **_k: [])
 
     context = {

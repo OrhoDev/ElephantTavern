@@ -780,7 +780,7 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
         elif pending:
             try:
                 from engine.memory_store import ensure_memory_event_id
-                from engine.memory_replay import purge_session_memory_at_turn
+                from engine.memory.replay import purge_session_memory_at_turn
 
                 sid = ensure_memory_event_id(live)
                 purge_session_memory_at_turn(int(sid), int(latest_turn_no))
@@ -824,7 +824,7 @@ def get_session_agendas():
         
     try:
         from engine.agenda_manager import get_active_agendas
-        from engine.memory_identity import world_id_from_context
+        from engine.memory_store import world_id_from_context
 
         ctx = GAME_SESSION.get("context") or {}
         try:

@@ -423,7 +423,7 @@ def _character_display_name(world_id: str, char_key: str) -> str:
 
 
 def _purge_character_db_and_dirty(world_id: str, *names: str) -> None:
-    from engine.memory_attributes import purge_character_from_db
+    from engine.memory_store import purge_character_from_db
 
     seen = set()
     for raw in names:

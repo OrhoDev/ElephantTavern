@@ -25,7 +25,7 @@ async def trigger_backfill(request: Request):
     """
     require_localhost(request)
     import threading
-    from engine.memory_retrieval import backfill_embeddings
+    from engine.memory.retrieval import backfill_embeddings
     thread = threading.Thread(target=backfill_embeddings, daemon=True)
     thread.start()
     return {"status": "backfill started", "check": "server logs for progress"}

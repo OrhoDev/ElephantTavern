@@ -561,7 +561,7 @@ def handle_command(cmd_input, context, turn_events=None):
             ).strip()
             spawned = False
             try:
-                from engine.memory_modes import is_event_sourced_context
+                from engine.memory.policy import is_event_sourced_context
                 if is_event_sourced_context(context) and entity_ref:
                     from engine.ese_apply import apply_ese_ops
                     from engine.memory_store import ensure_memory_event_id
@@ -598,7 +598,7 @@ def handle_command(cmd_input, context, turn_events=None):
                 if turn_events is not None:
                     turn_events.append({"type": "system", "text": f"Summoned {char['name']}."})
     elif command == "/encounter":
-        from engine.encounter import force_encounter
+        from engine.combat_state.encounter import force_encounter
 
         outcome = force_encounter(context, rest.strip().strip('"'))
         if turn_events is not None:
@@ -642,7 +642,7 @@ def handle_command(cmd_input, context, turn_events=None):
             ).strip()
             removed = None
             try:
-                from engine.memory_modes import is_event_sourced_context
+                from engine.memory.policy import is_event_sourced_context
                 if is_event_sourced_context(context) and entity_ref:
                     from engine.ese_apply import apply_ese_ops
                     from engine.memory_store import ensure_memory_event_id

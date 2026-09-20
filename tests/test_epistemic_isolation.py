@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 import engine.memory_store as ms
-from engine.memory_retrieval import (
+from engine.memory.retrieval import (
     query_relations_recursive,
     retrieve_memory_context,
     retrieve_witnessed_episodic,

@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from engine.embedding import SQLITE_VEC_DIM, embed_text
-from engine.memory_retrieval import (
+from engine.memory.retrieval import (
     _embed_and_store_event,
     retrieve_memory_context,
     search_events_semantic,
@@ -138,7 +138,7 @@ def test_rrf_beats_legacy_fill_on_paraphrase_quota(fresh_db):
     )
     query = "What was the secret combination for the steel door?"
     must = {int(needle_id)}
-    from engine.memory_retrieval import search_events_bm25
+    from engine.memory.retrieval import search_events_bm25
 
     noise_hits = search_events_bm25(query, session_id, limit=12)
     assert len(noise_hits) >= 5
@@ -150,8 +150,8 @@ def test_rrf_beats_legacy_fill_on_paraphrase_quota(fresh_db):
     }
 
     with (
-        patch("engine.memory_retrieval.search_events_bm25", return_value=noise_hits),
-        patch("engine.memory_retrieval.search_events_semantic", return_value=[needle_row]),
+        patch("engine.memory.retrieval.search_events_bm25", return_value=noise_hits),
+        patch("engine.memory.retrieval.search_events_semantic", return_value=[needle_row]),
     ):
         rrf = _retrieve(query, session_id, mode="rrf")
         legacy = _retrieve(query, session_id, mode="legacy_fill")
@@ -174,7 +174,7 @@ def test_lexical_needle_recalled_by_both_modes(fresh_db):
     query = "vault code"
     must = {int(needle_id)}
 
-    with patch("engine.memory_retrieval.search_events_semantic", side_effect=_semantic_standin):
+    with patch("engine.memory.retrieval.search_events_semantic", side_effect=_semantic_standin):
         rrf = _retrieve(query, session_id, mode="rrf")
         legacy = _retrieve(query, session_id, mode="legacy_fill")
 
@@ -186,7 +186,7 @@ def test_lexical_needle_recalled_by_both_modes(fresh_db):
 
 
 def test_dual_listed_needle_ranks_ahead_of_single_lane_noise():
-    from engine.memory_fusion import fuse_episodic_hits
+    from engine.memory.retrieval import fuse_episodic_hits
 
     noise = [
         {"id": i, "content": f"tavern weather {i}", "turn_number": i, "type": "turn"}
@@ -292,7 +292,7 @@ def test_ranking_eval_scoreboard(fresh_db):
             ),
         )
     paraphrase_id = log_event(session_id, 50, "turn", "The vault code is 4-8-15-16-23-42.")
-    from engine.memory_retrieval import search_events_bm25
+    from engine.memory.retrieval import search_events_bm25
 
     noise_hits = search_events_bm25(
         "What was the secret combination for the steel door?", session_id, limit=12
@@ -304,8 +304,8 @@ def test_ranking_eval_scoreboard(fresh_db):
         "type": "turn",
     }
     with (
-        patch("engine.memory_retrieval.search_events_bm25", return_value=noise_hits),
-        patch("engine.memory_retrieval.search_events_semantic", return_value=[needle_row]),
+        patch("engine.memory.retrieval.search_events_bm25", return_value=noise_hits),
+        patch("engine.memory.retrieval.search_events_semantic", return_value=[needle_row]),
     ):
         rrf = _retrieve("What was the secret combination for the steel door?", session_id, mode="rrf")
         legacy = _retrieve(
@@ -317,7 +317,7 @@ def test_ranking_eval_scoreboard(fresh_db):
     for i in range(1, 8):
         log_event(session_id, i, "turn", f"The weather at the market tavern stayed damp number {i}.")
     lexical_id = log_event(session_id, 20, "turn", "The vault code is 4-8-15-16-23-42. Keep it safe.")
-    with patch("engine.memory_retrieval.search_events_semantic", side_effect=_semantic_standin):
+    with patch("engine.memory.retrieval.search_events_semantic", side_effect=_semantic_standin):
         rrf = _retrieve("vault code", session_id, mode="rrf")
         legacy = _retrieve("vault code", session_id, mode="legacy_fill")
     rows.append(("lexical_vault_code", {int(lexical_id)}, rrf, legacy))

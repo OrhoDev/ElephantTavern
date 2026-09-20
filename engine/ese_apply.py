@@ -12,12 +12,12 @@ from engine.analyst_attributes import (
     is_allowed_analyst_attribute,
     is_mood_attribute,
 )
-from engine.memory_schema import memory_transaction
 from engine.memory_store import (
     bulk_set_attributes,
     bulk_set_relations,
     create_entity,
     get_entity_id_by_name,
+    memory_transaction,
     log_event,
     world_id_from_context,
 )
@@ -672,7 +672,7 @@ def persist_applied_ese_ops(
                     )
                     if event_id:
                         import threading
-                        from engine.memory_retrieval import _embed_and_store_event
+                        from engine.memory.retrieval import _embed_and_store_event
                         sm_cfg = getattr(context.get("state_manager"), "config", None)
                         threading.Thread(
                             target=_embed_and_store_event,

@@ -68,7 +68,7 @@ def test_deferred_worker_merges_before_idle(monkeypatch):
         lambda commands, ctx, vitals: ([], vitals),
     )
     monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
-    monkeypatch.setattr("engine.memory_replay.purge_session_memory_at_turn", lambda *a, **k: None)
+    monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
 
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
@@ -140,7 +140,7 @@ def test_deferred_publish_holds_the_mutation_guard(monkeypatch):
         "engine.ese_apply.apply_ghost_commands_after_analyst",
         lambda commands, ctx, vitals: ([], vitals),
     )
-    monkeypatch.setattr("engine.memory_replay.purge_session_memory_at_turn", lambda *a, **k: None)
+    monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
 
     held = {"during_persist": False}
 

@@ -320,7 +320,7 @@ def import_from_plaintext_struct(
     On empty LLM extraction, fall back to background = raw text (user spec fallback).
     """
     from engine.studio.world_authoring import ensure_standalone_world, load_config
-    from engine.studio_analyst import resolve_studio_tier, run_character_analyst
+    from engine.studio.studio_analyst import resolve_studio_tier, run_character_analyst
 
     ensure_standalone_world()
     tid = resolve_studio_tier(api_key_override)

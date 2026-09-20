@@ -147,13 +147,13 @@ def test_probe_embedder_uses_live_embed_not_key_presence():
 
 def test_embed_and_store_writes_vec_when_dim_matches(fresh_db):
     from engine.embedding import SQLITE_VEC_DIM
-    from engine.memory_retrieval import _embed_and_store_event
+    from engine.memory.retrieval import _embed_and_store_event
     from engine.memory_store import get_db_connection, log_event
 
     eid = int(log_event(42, 1, "turn", "The watchword is cinder-nine."))
     fake = [0.01] * SQLITE_VEC_DIM
     with patch(
-        "engine.memory_retrieval.embed_text_with_meta",
+        "engine.memory.retrieval.embed_text_with_meta",
         return_value=(fake, "gemini:gemini-embedding-001"),
     ):
         _embed_and_store_event(eid, "The watchword is cinder-nine.")

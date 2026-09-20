@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from engine.memory_modes import enable_event_sourced_mode
+from engine.memory.policy import enable_event_sourced_mode
 from engine.session_store import coerce_session_world_slug, world_slug_looks_corrupt
 
 
@@ -72,7 +72,7 @@ def test_dm_ese_persist_does_not_touch_other_session(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
 
     from engine.ese_apply import persist_applied_ese_ops
-    from engine.memory_schema import _connect
+    from engine.memory.schema import _connect
     from engine.memory_store import (
         create_entity,
         ensure_memory_event_id,
@@ -144,7 +144,7 @@ def test_isolated_episodic_retrieval_does_not_cross_sessions(tmp_path, monkeypat
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
 
     from engine.context import commit_episodic_for_pending_turn
-    from engine.memory_retrieval import retrieve_memory_context
+    from engine.memory.retrieval import retrieve_memory_context
     from engine.memory_store import (
         count_episodic_for_session,
         ensure_memory_event_id,

@@ -64,7 +64,7 @@ def test_coerce_lore_sections_fallback_from_chunks():
 
 
 def test_run_world_analyst_tier_c_returns_empty_structure(monkeypatch):
-    monkeypatch.setattr("engine.studio_analyst.resolve_studio_tier", lambda _=None: "C")
+    monkeypatch.setattr("engine.studio.studio_analyst.resolve_studio_tier", lambda _=None: "C")
     out = run_world_analyst("some prose", "test_world")
     assert out["world_draft"] == {}
     assert out["lore_sections"] == []
@@ -79,8 +79,8 @@ def test_fallback_world_lore_sections_splits_paragraphs():
 
 
 def test_run_world_analyst_uses_seed_fallback_when_llm_unparseable(monkeypatch):
-    monkeypatch.setattr("engine.studio_analyst.resolve_studio_tier", lambda _=None: "A")
-    monkeypatch.setattr("engine.studio_analyst._ask_architect", lambda *_a, **_k: "not json")
+    monkeypatch.setattr("engine.studio.studio_analyst.resolve_studio_tier", lambda _=None: "A")
+    monkeypatch.setattr("engine.studio.studio_analyst._ask_architect", lambda *_a, **_k: "not json")
     seed = "Neon City\n\nA sprawling cyberpunk metropolis ruled by megacorps."
     out = run_world_analyst(seed, "test_world")
     assert out["world_draft"]["intro_message"]
@@ -225,9 +225,9 @@ def test_coerce_suggested_techniques_preserves_structured_fields():
 
 
 def test_run_world_analyst_uses_mock_llm(monkeypatch):
-    monkeypatch.setattr("engine.studio_analyst.resolve_studio_tier", lambda _=None: "A")
+    monkeypatch.setattr("engine.studio.studio_analyst.resolve_studio_tier", lambda _=None: "A")
     monkeypatch.setattr(
-        "engine.studio_analyst._ask_architect",
+        "engine.studio.studio_analyst._ask_architect",
         lambda *_a, **_k: __import__("json").dumps(SCOTT_PILGRIM_MOCK_JSON),
     )
     out = run_world_analyst("Toronto mid-2000s prose…", "test_world")

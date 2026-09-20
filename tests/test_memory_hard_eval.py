@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from engine.embedding import SQLITE_VEC_DIM, embed_text
-from engine.memory_retrieval import (
+from engine.memory.retrieval import (
     _embed_and_store_event,
     retrieve_memory_context,
     search_events_bm25,

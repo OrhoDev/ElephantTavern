@@ -16,7 +16,7 @@ def enqueue_event_embedding(context, event_id, content) -> None:
     if not text:
         return
     import threading
-    from engine.memory_retrieval import _embed_and_store_event
+    from engine.memory.retrieval import _embed_and_store_event
 
     sm_cfg = getattr(context.get("state_manager"), "config", None)
     threading.Thread(

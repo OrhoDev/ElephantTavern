@@ -14,7 +14,7 @@ from engine.memory_store import (
     _connect
 )
 import engine.memory_store as ms
-from engine.memory_retrieval import retrieve_memory_context
+from engine.memory.retrieval import retrieve_memory_context
 
 def reset_test_db():
     db_path = Path("audit_temp.db")

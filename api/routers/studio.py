@@ -559,7 +559,7 @@ def studio_analyst_seed_fetch(body: StudioSeedFetchBody):
 
 @router.post("/analyst/character")
 def studio_analyst_character(body: StudioAnalystCharacterBody):
-    from engine.studio_analyst import run_character_analyst
+    from engine.studio.studio_analyst import run_character_analyst
 
     api_key = _studio_groq_override()
     return run_character_analyst(
@@ -1147,7 +1147,7 @@ def studio_analyst_technique(body: StudioAnalystTechniqueBody):
 @router.post("/analyst/item")
 def studio_analyst_item(body: StudioAnalystItemBody):
     """Use AI to extract structured item fields from a description."""
-    from engine.studio_analyst import run_item_analyst
+    from engine.studio.studio_analyst import run_item_analyst
 
     api_key = _studio_groq_override()
     return run_item_analyst(body.description or "", api_key_override=api_key)
@@ -1156,7 +1156,7 @@ def studio_analyst_item(body: StudioAnalystItemBody):
 @router.post("/analyst/status")
 def studio_analyst_status(body: StudioAnalystStatusBody):
     """Use AI to extract structured status-effect fields from a description."""
-    from engine.studio_analyst import run_status_analyst
+    from engine.studio.studio_analyst import run_status_analyst
 
     api_key = _studio_groq_override()
     return run_status_analyst(body.description or "", api_key_override=api_key)

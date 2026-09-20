@@ -53,7 +53,7 @@ def test_commit_episodic_for_pending_turn_uses_display_label(monkeypatch):
         lambda _ctx: 42,
     )
     monkeypatch.setattr(
-        "engine.memory_retrieval._embed_and_store_event",
+        "engine.memory.retrieval._embed_and_store_event",
         lambda *args, **kwargs: None,
     )
 

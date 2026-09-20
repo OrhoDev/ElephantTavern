@@ -6,8 +6,8 @@ from datetime import datetime
 
 import pytest
 
-from engine.memory_modes import enable_event_sourced_mode
-from engine.memory_replay import (
+from engine.memory.policy import enable_event_sourced_mode
+from engine.memory.replay import (
     CHECKPOINT_SCHEMA_VERSION,
     fetch_ese_events,
     find_checkpoint,
@@ -204,7 +204,7 @@ def test_purge_session_memory_at_turn_replaces_same_turn_only(mem_db):
 def test_maybe_write_checkpoint_interval(mem_db, monkeypatch):
     ctx = _ctx("interval-sess", turn=50)
     sid = normalize_memory_event_id("interval-sess", ctx)
-    monkeypatch.setattr("engine.memory_replay.get_checkpoint_interval", lambda _eid: 50)
+    monkeypatch.setattr("engine.memory.replay.get_checkpoint_interval", lambda _eid: 50)
     assert maybe_write_checkpoint(ctx) is True
     assert find_checkpoint(sid, 50) is not None
     ctx["turn_count"] = 51

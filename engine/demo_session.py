@@ -210,7 +210,7 @@ def seed_demo_session_if_needed() -> bool:
         ctx["history"] = rebuild_history_from_turn_log(turn_log, panels_to_text=_panels_to_text)
 
         try:
-            from engine.memory_modes import enable_event_sourced_mode
+            from engine.memory.policy import enable_event_sourced_mode
 
             enable_event_sourced_mode(ctx)
         except Exception:
@@ -397,7 +397,7 @@ def seed_demo_talk_session_if_needed() -> bool:
         ctx["history"] = rebuild_history_from_turn_log(turn_log, panels_to_text=_panels_to_text)
 
         try:
-            from engine.memory_modes import enable_event_sourced_mode
+            from engine.memory.policy import enable_event_sourced_mode
 
             enable_event_sourced_mode(ctx)
         except Exception:

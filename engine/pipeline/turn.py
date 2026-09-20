@@ -574,7 +574,7 @@ class TurnPipeline:
     async def _stage_occupancy_encounter(self):
         """Put authored occupants of this place on the roster before narration."""
         tc = self.tc
-        from engine.encounter import try_schedule_encounter
+        from engine.combat_state.encounter import try_schedule_encounter
         from engine.secrets import tick_secret_reveals
 
         tick_secret_reveals(tc.context)
@@ -1299,7 +1299,7 @@ class TurnPipeline:
 
     async def _stage_post_turn_sync(self):
         tc = self.tc
-        from engine.encounter import clear_pending_encounter
+        from engine.combat_state.encounter import clear_pending_encounter
 
         # The arrival has been narrated; the directive must not repeat next turn.
         clear_pending_encounter(tc.context)

@@ -6,7 +6,7 @@ import pytest
 
 from engine.context import create_context
 from engine.ese_apply import persist_applied_ese_ops
-from engine.memory_schema import _connect
+from engine.memory.schema import _connect
 from engine.memory_store import create_entity, ensure_memory_event_id, ensure_schema, log_event
 from engine.state_manager import StateManager
 
@@ -322,13 +322,13 @@ def test_deferred_identity_fail_after_ese_persist_purges_and_skips_merge(tmp_pat
     monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", _persist_then_swap)
 
     purged = []
-    from engine.memory_replay import purge_session_memory_after_turn as real_purge
+    from engine.memory.replay import purge_session_memory_after_turn as real_purge
 
     def _purge(session_event_id, target_turn):
         purged.append((int(session_event_id), int(target_turn)))
         return real_purge(session_event_id, target_turn)
 
-    monkeypatch.setattr("engine.memory_replay.purge_session_memory_after_turn", _purge)
+    monkeypatch.setattr("engine.memory.replay.purge_session_memory_after_turn", _purge)
 
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))

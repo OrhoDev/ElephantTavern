@@ -5,8 +5,7 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import MagicMock, patch
 
-from engine.memory_fusion import candidate_limit
-from engine.memory_retrieval import retrieve_memory_context
+from engine.memory.retrieval import candidate_limit, retrieve_memory_context
 from engine.nce.index import FtsIndex
 from engine.nce.models import LoreChunk, LoreEntry
 from engine.prompt_budget import WaterfallSettings, allocate, reallocate_unused
@@ -22,8 +21,8 @@ def test_rrf_always_calls_semantic_when_available():
     ]
     pool = candidate_limit(limit_per_source=5, total_limit=5)
     with (
-        patch("engine.memory_retrieval.search_events_bm25", return_value=bm25_rows) as mock_bm25,
-        patch("engine.memory_retrieval.search_events_semantic", return_value=sem_rows) as mock_sem,
+        patch("engine.memory.retrieval.search_events_bm25", return_value=bm25_rows) as mock_bm25,
+        patch("engine.memory.retrieval.search_events_semantic", return_value=sem_rows) as mock_sem,
     ):
         out = retrieve_memory_context(
             "query",
@@ -47,8 +46,8 @@ def test_retrieve_memory_bm25_thin_fuses_semantic():
         {"id": 3, "content": "three", "turn_number": 3, "type": "turn"},
     ]
     with (
-        patch("engine.memory_retrieval.search_events_bm25", return_value=bm25_rows),
-        patch("engine.memory_retrieval.search_events_semantic", return_value=sem_rows) as mock_sem,
+        patch("engine.memory.retrieval.search_events_bm25", return_value=bm25_rows),
+        patch("engine.memory.retrieval.search_events_semantic", return_value=sem_rows) as mock_sem,
     ):
         out = retrieve_memory_context(
             "query",

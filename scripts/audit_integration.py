@@ -382,7 +382,7 @@ def beat_lane_r_offscene_not_active() -> BeatResult:
 
 def beat_lane_b_narrator_unwitnessed_vs_intent() -> BeatResult:
     from engine.context import build_decision_prompt, build_prompt
-    from engine.memory_retrieval import retrieve_memory_context, retrieve_witnessed_episodic
+    from engine.memory.retrieval import retrieve_memory_context, retrieve_witnessed_episodic
     from engine.memory_store import log_event, resolve_memory_event_id
 
     ctx = build_play_context()
@@ -853,9 +853,9 @@ def beat_deferred_analyst_stale_turn() -> BeatResult:
             "engine.ese_apply.apply_ghost_commands_after_analyst",
             return_value=([], {}),
         ), patch("engine.ese_apply.persist_applied_ese_ops") as persist_spy, patch(
-            "engine.memory_replay.purge_session_memory_at_turn"
+            "engine.memory.replay.purge_session_memory_at_turn"
         ), patch(
-            "engine.memory_replay.purge_session_memory_after_turn"
+            "engine.memory.replay.purge_session_memory_after_turn"
         ):
             pr.launch_deferred_analyst(payload, snapshot, 3)
             if not workers:
@@ -992,7 +992,7 @@ def beat_downtime_to_combat_trace() -> BeatResult:
 
 
 def beat_occupancy_kinetic_no_stamp() -> BeatResult:
-    from engine.encounter import encounter_blocker, try_schedule_encounter
+    from engine.combat_state.encounter import encounter_blocker, try_schedule_encounter
 
     ctx = build_play_context()
     ctx["combat_active"] = False

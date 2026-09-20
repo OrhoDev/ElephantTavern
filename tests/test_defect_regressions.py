@@ -694,14 +694,14 @@ def test_completed_turn_is_recalled_instead_of_reapplied():
 
 
 def test_checkpoints_are_dense_by_default():
-    from engine.memory_replay import DEFAULT_CHECKPOINT_INTERVAL
+    from engine.memory.replay import DEFAULT_CHECKPOINT_INTERVAL
 
     assert DEFAULT_CHECKPOINT_INTERVAL == 1
 
 
 def test_legacy_sparse_interval_is_upgraded_not_migrated(monkeypatch):
     """Existing engine.db rows hold 50; they must not hold a session at 50 turns."""
-    import engine.memory_replay as mr
+    import engine.memory.replay as mr
 
     monkeypatch.setattr(
         mr, "_ensure_session_memory_stats", lambda conn, eid: {"load_count": 0, "checkpoint_interval": 50}
@@ -710,7 +710,7 @@ def test_legacy_sparse_interval_is_upgraded_not_migrated(monkeypatch):
 
 
 def test_retention_keeps_recent_turns_exactly():
-    from engine.memory_replay import DENSE_RETENTION_TURNS, checkpoint_turns_to_keep
+    from engine.memory.replay import DENSE_RETENTION_TURNS, checkpoint_turns_to_keep
 
     turns = list(range(1, 401))
     keep = checkpoint_turns_to_keep(turns)
@@ -720,7 +720,7 @@ def test_retention_keeps_recent_turns_exactly():
 
 
 def test_retention_thins_history_and_keeps_an_anchor():
-    from engine.memory_replay import (
+    from engine.memory.replay import (
         MEDIUM_RETENTION_STRIDE,
         SPARSE_RETENTION_STRIDE,
         checkpoint_turns_to_keep,
@@ -743,14 +743,14 @@ def test_retention_thins_history_and_keeps_an_anchor():
 
 
 def test_retention_is_a_noop_for_short_sessions():
-    from engine.memory_replay import checkpoint_turns_to_keep
+    from engine.memory.replay import checkpoint_turns_to_keep
 
     turns = list(range(1, 31))
     assert checkpoint_turns_to_keep(turns) == set(turns)
 
 
 def test_prune_removes_only_unkept_checkpoints(mem_db_ctx):
-    from engine.memory_replay import (
+    from engine.memory.replay import (
         checkpoint_turns_to_keep,
         find_checkpoint,
         prune_checkpoints,

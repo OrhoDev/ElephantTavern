@@ -38,11 +38,11 @@ def temp_world(tmp_path, monkeypatch):
 def test_provision_compiles_structured_technique_without_llm(temp_world, monkeypatch):
     wid, worlds, lib_dir = temp_world
     monkeypatch.setattr(
-        "engine.studio_analyst.run_technique_analyst",
+        "engine.studio.studio_analyst.run_technique_analyst",
         lambda *_a, **_k: pytest.fail("provision must not call technique analyst by default"),
     )
     monkeypatch.setattr(
-        "engine.studio_analyst.run_item_analyst",
+        "engine.studio.studio_analyst.run_item_analyst",
         lambda *_a, **_k: pytest.fail("provision must not call item analyst by default"),
     )
 
@@ -93,7 +93,7 @@ def test_provision_compiles_structured_technique_without_llm(temp_world, monkeyp
 def test_provision_legacy_enrich_still_available(temp_world, monkeypatch):
     wid, _worlds, lib_dir = temp_world
     monkeypatch.setattr(
-        "engine.studio_analyst.run_technique_analyst",
+        "engine.studio.studio_analyst.run_technique_analyst",
         lambda *_a, **_k: {
             "name": "Basic Strike",
             "description": "ROOT. Simple strike.",

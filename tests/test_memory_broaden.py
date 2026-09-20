@@ -2,7 +2,7 @@
 
 from unittest.mock import patch
 
-from engine.memory_retrieval import broaden_memory_query, filter_episodic_hits_for_prompt
+from engine.memory.retrieval import broaden_memory_query, filter_episodic_hits_for_prompt
 
 
 def test_broaden_prefers_recall_when_different():
@@ -46,7 +46,7 @@ def test_filter_episodic_drops_graph_and_bad_types():
 
 def test_broaden_re_retrieve_when_empty_after_filter():
     """Simulate build_prompt broaden gate without full prompt assembly."""
-    from engine.memory_retrieval import broaden_memory_query, filter_episodic_hits_for_prompt
+    from engine.memory.retrieval import broaden_memory_query, filter_episodic_hits_for_prompt
 
     plan = {
         "primary_query": "I wait hall",

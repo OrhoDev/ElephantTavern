@@ -1,4 +1,4 @@
-from engine.studio_analyst import PRESET_LORE_SECTION_KEYS, _coerce_lore_sections
+from engine.studio.studio_analyst import PRESET_LORE_SECTION_KEYS, _coerce_lore_sections
 
 
 def test_coerce_lore_sections_from_keyed_list():

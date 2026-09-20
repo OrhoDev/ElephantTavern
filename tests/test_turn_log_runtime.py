@@ -1,7 +1,7 @@
 """Live turn_log keeps rewind snapshots only on the recent tail."""
 
 from api.play_runtime import prune_live_turn_log_runtime
-from engine.memory_replay import DENSE_RETENTION_TURNS
+from engine.memory.replay import DENSE_RETENTION_TURNS
 
 
 def test_prune_live_turn_log_runtime_keeps_tail_only():

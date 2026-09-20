@@ -245,7 +245,7 @@ def _run_job(session_id: str, *, ask_fn: Optional[Callable] = None) -> None:
     )
     from engine.ese_apply import persist_applied_ese_ops
     from engine.llm_router import make_analyst_ask_fns, make_classifier_ask_fns
-    from engine.memory_modes import enable_event_sourced_mode
+    from engine.memory.policy import enable_event_sourced_mode
     from engine.memory_store import ensure_memory_event_id
     from engine.model_config import get_routing_config
     from engine.state_manager import StateManager, close_state_manager

@@ -2,8 +2,7 @@ import json
 import time
 from typing import Any, Callable, Dict, List, Optional
 
-from engine.memory_identity import world_id_from_context
-from engine.memory_store import _connect, ensure_schema, get_entity_id_by_name
+from engine.memory_store import _connect, ensure_schema, get_entity_id_by_name, world_id_from_context
 
 
 def _clamp_priority(value: Any) -> int:

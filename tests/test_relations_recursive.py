@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import engine.memory_store as ms
-from engine.memory_retrieval import query_relations_recursive, retrieve_memory_context
+from engine.memory.retrieval import query_relations_recursive, retrieve_memory_context
 from engine.memory_store import create_entity, set_relation
 
 

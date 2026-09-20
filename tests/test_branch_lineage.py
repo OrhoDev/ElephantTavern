@@ -6,8 +6,8 @@ from datetime import datetime
 
 import pytest
 
-from engine.memory_modes import enable_event_sourced_mode
-from engine.memory_replay import (
+from engine.memory.policy import enable_event_sourced_mode
+from engine.memory.replay import (
     CHECKPOINT_SCHEMA_VERSION,
     resolve_lineage_segments,
     replay_session_to_context,

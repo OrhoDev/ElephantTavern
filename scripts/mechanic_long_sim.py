@@ -119,8 +119,8 @@ def _unlock_player(ctx: Dict[str, Any], *techs: str) -> None:
 def _offline_memory():
     """Keep retrieval on BM25. Live embedders would stall a mocked sim for minutes."""
     with ExitStack() as stack:
-        stack.enter_context(patch("engine.memory_retrieval.get_embedding", return_value=None))
-        stack.enter_context(patch("engine.memory_retrieval._embed_and_store_event", return_value=None))
+        stack.enter_context(patch("engine.memory.retrieval.get_embedding", return_value=None))
+        stack.enter_context(patch("engine.memory.retrieval._embed_and_store_event", return_value=None))
         stack.enter_context(patch("engine.embedding.embed_text", return_value=None))
         stack.enter_context(
             patch("engine.embedding.embed_text_with_meta", return_value=(None, "offline"))
@@ -214,7 +214,7 @@ def run_long_sim() -> List[BeatResult]:
 def _run_long_sim_impl() -> List[BeatResult]:
     from engine.chat import handle_command
     from engine.combat_state import is_defeated, sync_incapacitation_from_hp
-    from engine.encounter import encounter_blocker, try_schedule_encounter
+    from engine.combat_state.encounter import encounter_blocker, try_schedule_encounter
     from engine.memory_store import ensure_memory_event_id, log_event, resolve_memory_event_id
 
     out: List[BeatResult] = []
@@ -540,7 +540,7 @@ def _run_long_sim_impl() -> List[BeatResult]:
         "Mira and Jordan argued about Guild tolls in the chapel yard.",
         witnesses=["Jordan Reed", "Mira Ashford", "Ren Carver", "Guild Officer Kesh"],
     )
-    from engine.memory_retrieval import retrieve_memory_context
+    from engine.memory.retrieval import retrieve_memory_context
 
     pub_hits = retrieve_memory_context(
         "Guild tolls chapel yard",

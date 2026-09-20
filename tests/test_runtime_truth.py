@@ -134,7 +134,7 @@ def test_enqueue_event_embedding_gates_on_flag(monkeypatch):
     def fake_embed(*args, **kwargs):
         called["n"] += 1
 
-    monkeypatch.setattr("engine.memory_retrieval._embed_and_store_event", fake_embed)
+    monkeypatch.setattr("engine.memory.retrieval._embed_and_store_event", fake_embed)
     enqueue_event_embedding({"memory_embeddings_enabled": False}, 1, "text")
     enqueue_event_embedding({}, 1, "text")
     assert called["n"] == 0

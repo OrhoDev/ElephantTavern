@@ -13,11 +13,11 @@ from unittest.mock import patch
 import pytest
 
 from engine.embedding import SQLITE_VEC_DIM, embed_text
-from engine.memory_fusion import fuse_episodic_hits
-from engine.memory_retrieval import (
+from engine.memory.retrieval import (
     _embed_and_store_event,
     _sanitize_fts_query,
     filter_episodic_hits_for_prompt,
+    fuse_episodic_hits,
     retrieve_memory_context,
     search_events_bm25,
     search_events_semantic,
@@ -161,8 +161,8 @@ def test_gauntlet_legacy_starved_rrf_rescues_paraphrase(fresh_db):
         "memory_tier": "episodic",
     }
     with (
-        patch("engine.memory_retrieval.search_events_bm25", return_value=noise_hits),
-        patch("engine.memory_retrieval.search_events_semantic", return_value=[needle_row]),
+        patch("engine.memory.retrieval.search_events_bm25", return_value=noise_hits),
+        patch("engine.memory.retrieval.search_events_semantic", return_value=[needle_row]),
     ):
         rrf = _retrieve(99002, GAUNTLET_QUERY, "rrf")
         legacy = _retrieve(99002, GAUNTLET_QUERY, "legacy_fill")
@@ -217,8 +217,8 @@ def test_gauntlet_lexical_decoy_wins_bm25_semantic_saves_rrf(fresh_db):
         "memory_tier": "episodic",
     }
     with (
-        patch("engine.memory_retrieval.search_events_bm25", return_value=decoy_hits),
-        patch("engine.memory_retrieval.search_events_semantic", return_value=[needle_row]),
+        patch("engine.memory.retrieval.search_events_bm25", return_value=decoy_hits),
+        patch("engine.memory.retrieval.search_events_semantic", return_value=[needle_row]),
     ):
         rrf = _retrieve(session_id, GAUNTLET_QUERY, "rrf", k=3)
         legacy = _retrieve(session_id, GAUNTLET_QUERY, "legacy_fill", k=3)

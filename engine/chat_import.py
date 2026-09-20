@@ -471,7 +471,7 @@ def _write_character_dm_session(
         ensure_user_character_label(ctx)
         ctx["history"] = rebuild_history_from_turn_log(turn_log, panels_to_text=_panels_to_text)
         try:
-            from engine.memory_modes import enable_event_sourced_mode
+            from engine.memory.policy import enable_event_sourced_mode
 
             enable_event_sourced_mode(ctx)
         except Exception:

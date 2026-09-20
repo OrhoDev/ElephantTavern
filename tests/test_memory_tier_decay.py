@@ -5,7 +5,7 @@ from datetime import datetime
 
 import pytest
 
-from engine.memory_retrieval import search_events_bm25
+from engine.memory.retrieval import search_events_bm25
 from engine.memory_store import ensure_schema, normalize_memory_event_id
 
 
