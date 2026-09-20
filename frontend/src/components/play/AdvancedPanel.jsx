@@ -8,10 +8,13 @@ import {
     clearCustomFont,
 } from '../../utils/playPreferences';
 
+const LS_SANDBOX_EDITS = 'ET_SANDBOX_EDITS';
 const LS_DIRECT_STATS = 'ET_ADV_DIRECT_STATS';
 
 export function loadDirectStatPref() {
     try {
+        const next = localStorage.getItem(LS_SANDBOX_EDITS);
+        if (next === '1' || next === '0') return next === '1';
         return localStorage.getItem(LS_DIRECT_STATS) === '1';
     } catch {
         return false;
@@ -20,7 +23,7 @@ export function loadDirectStatPref() {
 
 export function persistDirectStatPref(v) {
     try {
-        localStorage.setItem(LS_DIRECT_STATS, v ? '1' : '0');
+        localStorage.setItem(LS_SANDBOX_EDITS, v ? '1' : '0');
     } catch {
         /* ignore */
     }
@@ -39,8 +42,6 @@ export default function AdvancedPanel({
     setCustomFont,
     proseSize,
     setProseSize,
-    directStatEdit,
-    setDirectStatEdit,
     variant = 'play',
     onReplayTour,
 }) {
@@ -167,18 +168,6 @@ export default function AdvancedPanel({
                                     options={PROSE_SIZES}
                                 />
                             </div>
-
-                            <label className="adv-check">
-                                <input
-                                    type="checkbox"
-                                    checked={directStatEdit}
-                                    onChange={(e) => {
-                                        setDirectStatEdit(e.target.checked);
-                                        persistDirectStatPref(e.target.checked);
-                                    }}
-                                />
-                                Direct stat editing (god mode)
-                            </label>
 
                             {isSettings && typeof onReplayTour === 'function' ? (
                                 <div className="adv-tour-replay" style={{ marginTop: '1.25rem' }}>

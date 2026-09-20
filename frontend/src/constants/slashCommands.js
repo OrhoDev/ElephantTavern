@@ -24,4 +24,6 @@ export const SLASH_COMMANDS = [
     { command: '/weekday', description: 'Set weekday', syntax: '/weekday fri' },
     { command: '/weather', description: 'Set weather', syntax: '/weather light rain' },
     { command: '/chapter', description: 'Turns per chapter', syntax: '/chapter 20' },
+    { command: '/stat', description: 'Adjust a secondary stat', syntax: '/stat ce +5 character' },
+    { command: '/pass', description: 'Advance clock', syntax: '/pass 8h' },
 ];

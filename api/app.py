@@ -13,6 +13,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from api.routers import (
     authoring,
     catalog,
+    god,
     health,
     import_cards,
     import_chats,
@@ -208,6 +209,7 @@ def create_app() -> FastAPI:
     app.include_router(pair.router, prefix="/api")
     app.include_router(session.router, prefix="/api")
     app.include_router(play.router, prefix="/api")
+    app.include_router(god.router, prefix="/api")
     app.include_router(catalog.router, prefix="/api")
     app.include_router(authoring.router, prefix="/api")
     app.include_router(import_cards.router, prefix="/api")
