@@ -916,6 +916,16 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   flex-direction: column;
 }
 
+.et-modal.et-modal--wide.et-timeline-modal {
+  max-width: calc(100vw - 2rem);
+  width: 100%;
+  max-height: calc(var(--vv-height, 100dvh) - var(--nav-height) - 1.25rem);
+  height: calc(var(--vv-height, 100dvh) - var(--nav-height) - 1.25rem);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .et-modal__header {
   padding: var(--space-panel) var(--space-panel) var(--space-section);
 }

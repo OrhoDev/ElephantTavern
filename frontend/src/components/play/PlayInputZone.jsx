@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
+import { PaperPlaneTilt } from '@phosphor-icons/react';
 import GhostButton from '../ui/GhostButton';
 import PrimaryButton from '../ui/PrimaryButton';
 import PlayTurnStatus from './PlayTurnStatus';
@@ -15,6 +16,8 @@ export default function PlayInputZone({
     slash,
     onSubmit,
     analystStrict = false,
+    analystPending = false,
+    godPaused = false,
 }) {
     const { proseMarkers } = usePlayPreferences();
     const textareaRef = useRef(null);
@@ -54,7 +57,10 @@ export default function PlayInputZone({
 
     return (
         <div className="input-zone" data-et-tour="play-input">
-            <PlayTurnStatus proof={playTurnProof} />
+            <PlayTurnStatus proof={playTurnProof} pending={analystPending && !loading} />
+            {godPaused ? (
+                <p className="play-turn-status" role="status">Paused</p>
+            ) : null}
             {loading && analystStrict ? (
                 <p className="play-turn-status" role="status">Saving what happened…</p>
             ) : null}
@@ -121,7 +127,7 @@ export default function PlayInputZone({
                             ? 'Slash command…'
                             : proseInputPlaceholder(proseMarkers)
                     }
-                    disabled={loading}
+                    disabled={loading || godPaused}
                     autoFocus
                     autoComplete="off"
                     rows={MIN_ROWS}
@@ -137,13 +143,11 @@ export default function PlayInputZone({
                 <PrimaryButton
                     className="play-input-send"
                     type="submit"
-                    disabled={loading}
-                    aria-label={loading ? 'Sending…' : 'Send message'}
-                    title={loading ? 'Sending…' : 'Send'}
+                    disabled={loading || godPaused}
+                    aria-label={godPaused ? 'Paused' : loading ? 'Sending…' : 'Send message'}
+                    title={godPaused ? 'Paused' : loading ? 'Sending…' : 'Send'}
                 >
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                        <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
+                    <PaperPlaneTilt size={20} weight="bold" aria-hidden />
                 </PrimaryButton>
             </form>
         </div>

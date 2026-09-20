@@ -53,7 +53,7 @@ import { isPlayNarrow } from './utils/playNarrow';
 import { useVisualViewportInsets } from './hooks/useVisualViewportInsets';
 import { buildQuickDeployOverrides, persistQuickDeployPrefs } from './utils/playLaunch';
 import { PROFILE_ADAPTIVE, savePlayProfile } from './utils/playProfile';
-import { setBootSplashVisible } from './utils/bootSplash';
+import { setBootSplashVisible, settleWithTimeout } from './utils/bootSplash';
 
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
 const LS_ET_WORLD_SELECTED = 'ET_WORLD_SELECTED';
@@ -111,6 +111,7 @@ function AppContent() {
         setSceneDisplay,
         input,
         loading,
+        analystPending,
         turnCount,
         worldState,
         turnLog,
@@ -139,6 +140,7 @@ function AppContent() {
         patchTurnAt,
         selectDraftAtTurn,
         patchCharacter,
+        godEdit,
         fetchSessionsOnMount,
         refetchSessions,
         renameSession: _hookRenameSession,
@@ -183,6 +185,12 @@ function AppContent() {
     const [catalogHydrated, setCatalogHydrated] = useState(false);
     /** Boot splash gate — true after the first catalog attempt finishes (ok or fail). */
     const [catalogBootSettled, setCatalogBootSettled] = useState(false);
+    const [bootGiveUp, setBootGiveUp] = useState(false);
+
+    useEffect(() => {
+        const t = window.setTimeout(() => setBootGiveUp(true), 20000);
+        return () => window.clearTimeout(t);
+    }, []);
 
     const onCatalogLoaded = useCallback((newCat) => {
         setCachedCatalog(newCat);
@@ -779,9 +787,13 @@ function AppContent() {
             // Spooling returns null until catalogBootSettled. On failure leave
             // catalogHydrated false so HomeScreen can mount and retry fetchCatalog.
             try {
-                const r = await fetch(`${API_BASE}/api/home/catalog`, {
-                    signal: AbortSignal.timeout(15000),
-                });
+                const r = await settleWithTimeout(
+                    fetch(`${API_BASE}/api/home/catalog`, {
+                        signal: AbortSignal.timeout(15000),
+                    }),
+                    15000,
+                    'catalog timeout',
+                );
                 if (cancelled) return;
                 if (!r.ok) return;
                 const d = await r.json();
@@ -1141,7 +1153,7 @@ function AppContent() {
         !isSetup
         && navActiveView === 'HOME'
         && (!sessionsLoaded || !catalogBootSettled);
-    const spoolingHome = !isSetup && !serverUnreachable && (!bootstrapDone || homeStillLoading);
+    const spoolingHome = !bootGiveUp && !isSetup && !serverUnreachable && (!bootstrapDone || homeStillLoading);
 
     useEffect(() => {
         // One static splash for the whole boot. Hide it for real UI (home, errors, play).
@@ -1379,6 +1391,10 @@ function AppContent() {
                             targetCharacterId={targetCharacterId}
                             turnCount={turnCount}
                             patchCharacter={patchCharacter}
+                            godEdit={godEdit}
+                            playTurnProof={playTurnProof}
+                            onRewindTurn={handleRewindTurn}
+                            onBranchTurn={handleBranchTurn}
                             directStatEdit={directStatEdit}
                             setDirectStatEdit={setDirectStatEdit}
                             fontMode={fontMode}
@@ -1441,6 +1457,8 @@ function AppContent() {
                             }}
                             playBackgroundDataUrl={playBackgroundDataUrl}
                             setPlayBackgroundDataUrl={setPlayBackgroundDataUrl}
+                            analystPending={analystPending}
+                            loading={loading}
                             narrative={
                                 <div className="play-main-column">
                                     <div ref={setScrollHostRef} className="scroll-host">
@@ -1496,6 +1514,8 @@ function AppContent() {
                     slash={slash}
                     onSubmit={submitTurn}
                     analystStrict={Boolean(sessionSystems?.analyst_strict)}
+                    analystPending={analystPending}
+                    godPaused={Boolean(leftWingOpen && leftWingTab === 'god' && directStatEdit)}
                 />
             </div>
                             }
@@ -1521,8 +1541,6 @@ function AppContent() {
                             proseSize={proseSize}
                             setProseSize={setProseSize}
                             sessionActive={Boolean(sessionId && isSetup)}
-                            directStatEdit={directStatEdit}
-                            setDirectStatEdit={setDirectStatEdit}
                         />
                     </div>
                 </div>

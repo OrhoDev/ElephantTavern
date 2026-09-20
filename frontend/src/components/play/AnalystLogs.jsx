@@ -4,6 +4,7 @@ import { API_BASE } from '../../utils/apiBase';
 import PulledContextPanel from './PulledContextPanel';
 import { shouldShowCombatVitals } from '../../utils/combatVitals';
 import { formatProofExtraction } from './turnProofCopy';
+import { isDeferredAnalystDiagnostics } from '../../utils/analystPending';
 
 function budgetRows(waterfall) {
     if (!waterfall || typeof waterfall !== 'object') return [];
@@ -72,6 +73,7 @@ export default function AnalystLogs({
     characters = [],
     worldName = '',
     onOpenStudioCharacter,
+    pending = false,
 }) {
     const [reverted, setReverted] = useState({});
     const [reverting, setReverting] = useState({});
@@ -89,7 +91,7 @@ export default function AnalystLogs({
     const promptBlocks = diagnostics.prompt_blocks && typeof diagnostics.prompt_blocks === 'object'
         ? Object.entries(diagnostics.prompt_blocks).filter(([, v]) => v != null && String(v).trim())
         : [];
-    const analystPending = pipeline.deferred && pipeline.status !== 'completed';
+    const analystPending = pending || isDeferredAnalystDiagnostics(diagnostics);
     const showVitals = shouldShowCombatVitals(diagnostics);
 
     const stateUpdates = extractions.filter((ext) => ext?.type !== 'combat_state');
@@ -226,7 +228,10 @@ export default function AnalystLogs({
                             return (
                                 <li key={`${row.stage}-${idx}`} className="diag-extraction-row">
                                     <span className="diag-extraction-text">
-                                        {row.stage || 'llm'}: {who}{extra}
+                                        {row.stage || 'llm'}: {who}
+                                        {row.structured_output ? ` · ${row.structured_output}` : ''}
+                                        {row.schema_dropped ? ' · schema dropped' : ''}
+                                        {extra}
                                     </span>
                                 </li>
                             );

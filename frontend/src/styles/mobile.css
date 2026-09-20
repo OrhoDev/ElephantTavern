@@ -1215,3 +1215,24 @@ html.et-narrow code {
     overflow-x: auto;
     overflow-wrap: anywhere;
 }
+
+html.et-narrow .et-tl-scroller {
+    -webkit-overflow-scrolling: touch;
+}
+
+html.et-narrow .et-tl-pearl {
+    max-width: 9.5rem;
+}
+
+html.et-narrow .et-god-row,
+html.et-narrow .et-god-list__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+html.et-narrow .et-god-panel .et-combobox,
+html.et-narrow .et-god-panel .et-studio-input {
+    min-width: 0;
+    width: 100%;
+}

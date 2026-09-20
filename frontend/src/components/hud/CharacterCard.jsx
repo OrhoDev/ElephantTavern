@@ -13,6 +13,7 @@ import {
 } from './characterSheetUi';
 
 import { API_BASE } from '../../utils/apiBase';
+import AnalystPendingMark, { analystPendingSurfaceClass } from '../play/AnalystPendingMark';
 
 function compactPreviewLine(character) {
     const raw = [character?.appearance, character?.personality, character?.psychology_and_rp]
@@ -78,6 +79,8 @@ export default function CharacterCard({
     vitalsForceBright = false,
     /** Soft pulse when this cast member just spoke/acted. */
     isActiveSpeaker = false,
+    statePending = false,
+    locationPending = false,
 }) {
     const stats = statsForDisplay(character, systemMath);
     const cooldowns = character.state?.cooldowns || {};
@@ -152,6 +155,7 @@ export default function CharacterCard({
         onSelect ? 'char-card--selectable' : '',
         isSelected ? 'char-card--selected' : '',
         isActiveSpeaker ? 'char-card--active-speaker' : '',
+        (statePending || locationPending) ? 'char-card--state-pending' : '',
     ]
         .filter(Boolean)
         .join(' ');
@@ -181,6 +185,7 @@ export default function CharacterCard({
                     : undefined
             }
             aria-pressed={onSelect ? isSelected : undefined}
+            aria-busy={statePending || locationPending || undefined}
             title={onSelect ? `View ${character.name}` : undefined}
         >
             <div className={`cc-name-row ${isCompact ? 'cc-name-row--compact' : ''}`}>
@@ -199,13 +204,25 @@ export default function CharacterCard({
                 <div className="cc-name-wrap">
                     <div className={`cc-name ${isCompact ? 'cc-name--compact' : ''}`}>{character.name}</div>
                     {showLocationLine ? (
-                        <TruncText
-                            as="div"
-                            className="cc-location"
-                            titleText={currentLocationDisplay || currentLocation}
-                        >
-                            {currentLocationDisplay || currentLocation}
-                        </TruncText>
+                        <AnalystPendingMark pending={locationPending} hideValueWhenPending>
+                            <TruncText
+                                as="span"
+                                className="cc-location"
+                                titleText={currentLocationDisplay || currentLocation}
+                            >
+                                {currentLocationDisplay || currentLocation}
+                            </TruncText>
+                        </AnalystPendingMark>
+                    ) : null}
+                    {(character.mood || character.relation_chip) && !isCompact ? (
+                        <div className="cc-chips">
+                            {character.mood ? (
+                                <span className="cc-chip" title="Mood">{character.mood}</span>
+                            ) : null}
+                            {character.relation_chip ? (
+                                <span className="cc-chip" title="Relation">{character.relation_chip}</span>
+                            ) : null}
+                        </div>
                     ) : null}
                     {showPreview && previewLine ? (
                         <TruncText as="div" className="cc-preview" titleText={previewLine}>
@@ -273,19 +290,23 @@ export default function CharacterCard({
             )}
 
             {showInventory ? (
-                <InventoryStrip
-                    items={invList}
-                    maxVisible={inventoryMaxVisible}
-                    showEmpty={showEmptyInventory || isCompact}
-                />
+                <div className={analystPendingSurfaceClass(statePending)}>
+                    <InventoryStrip
+                        items={invList}
+                        maxVisible={inventoryMaxVisible}
+                        showEmpty={showEmptyInventory || isCompact}
+                    />
+                </div>
             ) : null}
 
             {showStatusEffects ? (
-                <StatusStrip
-                    items={statusList}
-                    maxVisible={inventoryMaxVisible}
-                    showEmpty={showEmptyStatus || isCompact}
-                />
+                <div className={analystPendingSurfaceClass(statePending)}>
+                    <StatusStrip
+                        items={statusList}
+                        maxVisible={inventoryMaxVisible}
+                        showEmpty={showEmptyStatus || isCompact}
+                    />
+                </div>
             ) : null}
         </div>
     );

@@ -39,10 +39,22 @@ export default defineConfig({
     // LAN phones hit Vite; /api is proxied to loopback uvicorn. Do not bind the API to 0.0.0.0.
     host: true,
     proxy: {
+      // Boot probes should fail fast. Play turns/regenerates often run 8–30s;
+      // an 8s /api timeout aborts the stream, the UI restores the old draft,
+      // and a JSON retry 409s on the still-held session lock.
+      '/api/ping': {
+        target: 'http://127.0.0.1:8000',
+        changeOrigin: true,
+        xfwd: true,
+        timeout: 8000,
+        proxyTimeout: 8000,
+      },
       '/api': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
         xfwd: true,
+        timeout: 180000,
+        proxyTimeout: 180000,
       },
     },
   },

@@ -10,6 +10,11 @@ import { useSavedSessionsApi } from './useSavedSessionsApi';
 import { useTimelineOps } from './useTimelineOps';
 
 import { API_BASE } from '../utils/apiBase';
+import {
+    isDeferredAnalystDiagnostics,
+    liveAnalystStillPending,
+    nextAnalystPollDelayMs,
+} from '../utils/analystPending';
 
 /** AbortSignal helper with timeout + optional parent abort linkage. */
 function initFetchSignal(ms, parentSignal) {
@@ -96,8 +101,12 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
     const latestUserPromptOverrideRef = useRef(null);
     const initAbortRef = useRef(null);
     const analystPollRef = useRef(null);
+    const analystPollGenRef = useRef(0);
+    const [analystPending, setAnalystPending] = useState(false);
+    const regenInFlightRef = useRef(false);
 
     const clearAnalystPoll = useCallback(() => {
+        analystPollGenRef.current += 1;
         if (analystPollRef.current) {
             clearTimeout(analystPollRef.current);
             analystPollRef.current = null;
@@ -105,152 +114,171 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
     }, []);
 
     const pollSessionLiveAfterAnalyst = useCallback((diagnostics, meta = {}) => {
-        const ap = diagnostics?.analyst_pipeline;
-        const deferred = Boolean(ap?.deferred || ap?.reason === 'queued_background');
-        if (!deferred) return;
+        if (!isDeferredAnalystDiagnostics(diagnostics)) {
+            setAnalystPending(false);
+            return;
+        }
 
         clearAnalystPoll();
+        const pollGen = analystPollGenRef.current;
+        setAnalystPending(true);
         let attempts = 0;
         const maxAttempts = 90;
         const expectedTurn = Number(meta.turnCount);
         const expectedDraft = Number(meta.draftIndex);
         const userInput = String(meta.userInput || '');
 
+        const stillMine = () => pollGen === analystPollGenRef.current;
+
+        const finishPending = () => {
+            if (stillMine()) setAnalystPending(false);
+        };
+
+        const schedule = () => {
+            if (!stillMine() || attempts >= maxAttempts) {
+                finishPending();
+                return;
+            }
+            analystPollRef.current = setTimeout(poll, nextAnalystPollDelayMs(attempts));
+        };
+
+        const applyLiveHud = (data, td) => {
+            if (Array.isArray(data.characters)) setCharacters(data.characters);
+            if (typeof data.scene === 'string' && data.scene.trim()) {
+                applySceneFromPayload(data, setScene, setSceneDisplay);
+            }
+            if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
+            if (data.chrono) setChronoState(data.chrono);
+            if (typeof data.world_state === 'string') setWorldState(data.world_state);
+
+            const summary = Array.isArray(data.analyst?.summary_lines)
+                ? data.analyst.summary_lines.filter(Boolean)
+                : [];
+            if (summary.length) onNotify?.(summary.join(', '), 'info', 6000);
+
+            const proofSource = {
+                analyst_pipeline: td.analyst_pipeline,
+                explicit_time_skip: td.explicit_time_skip ?? diagnostics.explicit_time_skip,
+                memory_retrieval: td.memory_retrieval,
+                recall: td.recall,
+                turn_rail: td.turn_rail,
+                deferred_state_merged: td.deferred_state_merged,
+            };
+            setPlayTurnProof(buildPlayTurnProof(proofSource, { userInput }));
+
+            if (td?.analyst_pipeline || td?.turn_rail || td?.explicit_time_skip) {
+                setLastDiagnostics((prev) => {
+                    const next = {
+                        ...(prev && typeof prev === 'object' ? prev : {}),
+                        analyst_pipeline: td.analyst_pipeline != null
+                            ? td.analyst_pipeline
+                            : prev?.analyst_pipeline,
+                        agenda_tick: td.agenda_tick != null ? td.agenda_tick : prev?.agenda_tick,
+                        turn_rail: td.turn_rail != null ? td.turn_rail : prev?.turn_rail,
+                        deferred_state_merged: td.deferred_state_merged != null
+                            ? td.deferred_state_merged
+                            : prev?.deferred_state_merged,
+                        explicit_time_skip: td.explicit_time_skip != null
+                            ? td.explicit_time_skip
+                            : (prev?.explicit_time_skip ?? diagnostics.explicit_time_skip),
+                        memory_retrieval: td.memory_retrieval != null
+                            ? td.memory_retrieval
+                            : prev?.memory_retrieval,
+                    };
+                    bumpPlayRailHints(next);
+                    return next;
+                });
+                const turnNo = Number(data.turn_count);
+                setTurns((prev) => {
+                    if (!prev.length) return prev;
+                    let targetIdx = prev.length - 1;
+                    if (Number.isFinite(turnNo)) {
+                        const found = prev.findIndex((t) => Number(t?.turn) === turnNo);
+                        if (found >= 0) targetIdx = found;
+                    }
+                    const out = [...prev];
+                    const cur = out[targetIdx] || {};
+                    const liveDraft = Number(cur.active_draft_index ?? 0);
+                    if (Number.isFinite(expectedDraft) && liveDraft !== expectedDraft) {
+                        return prev;
+                    }
+                    const nextDiag = {
+                        ...(cur.diagnostics && typeof cur.diagnostics === 'object' ? cur.diagnostics : {}),
+                        analyst_pipeline: td.analyst_pipeline ?? cur.diagnostics?.analyst_pipeline,
+                        agenda_tick: td.agenda_tick ?? cur.diagnostics?.agenda_tick,
+                        turn_rail: td.turn_rail ?? cur.diagnostics?.turn_rail,
+                        deferred_state_merged: td.deferred_state_merged ?? cur.diagnostics?.deferred_state_merged,
+                        explicit_time_skip: td.explicit_time_skip
+                            ?? cur.diagnostics?.explicit_time_skip
+                            ?? diagnostics.explicit_time_skip,
+                    };
+                    let nextTurn = { ...cur, diagnostics: nextDiag };
+                    if (Array.isArray(data.characters)) nextTurn.characters = data.characters;
+                    if (typeof data.scene === 'string' && data.scene.trim()) nextTurn.scene = data.scene;
+                    if (data.chrono) nextTurn.chrono = data.chrono;
+                    if (Array.isArray(cur.drafts) && cur.drafts.length) {
+                        const dIdx = Math.max(
+                            0,
+                            Math.min(cur.drafts.length - 1, Number(cur.active_draft_index ?? 0) || 0),
+                        );
+                        const drafts = cur.drafts.map((d, i) => (
+                            i === dIdx
+                                ? {
+                                    ...d,
+                                    diagnostics: nextDiag,
+                                    ...(Array.isArray(data.characters) ? { characters: data.characters } : {}),
+                                    ...(typeof data.scene === 'string' && data.scene.trim()
+                                        ? { scene: data.scene }
+                                        : {}),
+                                    ...(data.chrono ? { chrono: data.chrono } : {}),
+                                }
+                                : d
+                        ));
+                        nextTurn = withActiveDraftApplied(
+                            { ...nextTurn, drafts, active_draft_index: dIdx },
+                            dIdx,
+                        );
+                    }
+                    out[targetIdx] = nextTurn;
+                    return out;
+                });
+            }
+        };
+
         const poll = async () => {
+            if (!stillMine()) return;
             attempts += 1;
             try {
                 const res = await fetch(`${API_BASE}/api/session/live`, {
                     signal: AbortSignal.timeout(8000),
                 });
-                if (!res.ok) return;
+                if (!stillMine()) return;
+                if (!res.ok) {
+                    schedule();
+                    return;
+                }
                 const data = await res.json();
                 if (Number.isFinite(expectedTurn) && Number(data.turn_count) !== expectedTurn) {
+                    schedule();
                     return;
                 }
-                if (Array.isArray(data.characters)) {
-                    setCharacters(data.characters);
-                }
-                if (typeof data.scene === 'string' && data.scene.trim()) {
-                    applySceneFromPayload(data, setScene, setSceneDisplay);
-                }
-                if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
-                if (data.chrono) setChronoState(data.chrono);
-                if (typeof data.world_state === 'string') setWorldState(data.world_state);
-
-                const pending = Boolean(data.pending_analyst);
-                const merged = Boolean(data.analyst?.deferred_state_merged);
-                const summary = Array.isArray(data.analyst?.summary_lines)
-                    ? data.analyst.summary_lines.filter(Boolean)
-                    : [];
-                const pipelineDone = ['success', 'skipped', 'error', 'failed'].includes(
-                    String(data.analyst?.status || '').toLowerCase(),
-                );
-                const td = data.turn_diagnostics || {};
-                const proofSource = {
-                    analyst_pipeline: td.analyst_pipeline,
-                    explicit_time_skip: td.explicit_time_skip ?? diagnostics.explicit_time_skip,
-                    memory_retrieval: td.memory_retrieval,
-                    recall: td.recall,
-                    turn_rail: td.turn_rail,
-                    deferred_state_merged: td.deferred_state_merged,
-                };
-                setPlayTurnProof(buildPlayTurnProof(proofSource, { userInput }));
-
-                if (!pending && (merged || summary.length || pipelineDone || td.analyst_pipeline?.status)) {
-                    if (summary.length) {
-                        onNotify?.(summary.join(', '), 'info', 6000);
-                    }
-                    if (td?.analyst_pipeline || td?.turn_rail || td?.explicit_time_skip) {
-                        setLastDiagnostics((prev) => {
-                            const next = {
-                                ...(prev && typeof prev === 'object' ? prev : {}),
-                                analyst_pipeline: td.analyst_pipeline != null
-                                    ? td.analyst_pipeline
-                                    : prev?.analyst_pipeline,
-                                agenda_tick: td.agenda_tick != null ? td.agenda_tick : prev?.agenda_tick,
-                                turn_rail: td.turn_rail != null ? td.turn_rail : prev?.turn_rail,
-                                deferred_state_merged: td.deferred_state_merged != null
-                                    ? td.deferred_state_merged
-                                    : prev?.deferred_state_merged,
-                                explicit_time_skip: td.explicit_time_skip != null
-                                    ? td.explicit_time_skip
-                                    : (prev?.explicit_time_skip ?? diagnostics.explicit_time_skip),
-                                memory_retrieval: td.memory_retrieval != null
-                                    ? td.memory_retrieval
-                                    : prev?.memory_retrieval,
-                            };
-                            bumpPlayRailHints(next);
-                            return next;
-                        });
-                        const turnNo = Number(data.turn_count);
-                        setTurns((prev) => {
-                            if (!prev.length) return prev;
-                            let targetIdx = prev.length - 1;
-                            if (Number.isFinite(turnNo)) {
-                                const found = prev.findIndex((t) => Number(t?.turn) === turnNo);
-                                if (found >= 0) targetIdx = found;
-                            }
-                            const out = [...prev];
-                            const cur = out[targetIdx] || {};
-                            const liveDraft = Number(cur.active_draft_index ?? 0);
-                            if (Number.isFinite(expectedDraft) && liveDraft !== expectedDraft) {
-                                return prev;
-                            }
-                            const nextDiag = {
-                                ...(cur.diagnostics && typeof cur.diagnostics === 'object' ? cur.diagnostics : {}),
-                                analyst_pipeline: td.analyst_pipeline ?? cur.diagnostics?.analyst_pipeline,
-                                agenda_tick: td.agenda_tick ?? cur.diagnostics?.agenda_tick,
-                                turn_rail: td.turn_rail ?? cur.diagnostics?.turn_rail,
-                                deferred_state_merged: td.deferred_state_merged ?? cur.diagnostics?.deferred_state_merged,
-                                explicit_time_skip: td.explicit_time_skip
-                                    ?? cur.diagnostics?.explicit_time_skip
-                                    ?? diagnostics.explicit_time_skip,
-                            };
-                            let nextTurn = { ...cur, diagnostics: nextDiag };
-                            if (Array.isArray(data.characters)) nextTurn.characters = data.characters;
-                            if (typeof data.scene === 'string' && data.scene.trim()) nextTurn.scene = data.scene;
-                            if (data.chrono) nextTurn.chrono = data.chrono;
-                            if (Array.isArray(cur.drafts) && cur.drafts.length) {
-                                const dIdx = Math.max(
-                                    0,
-                                    Math.min(cur.drafts.length - 1, Number(cur.active_draft_index ?? 0) || 0),
-                                );
-                                const drafts = cur.drafts.map((d, i) => (
-                                    i === dIdx
-                                        ? {
-                                            ...d,
-                                            diagnostics: nextDiag,
-                                            ...(Array.isArray(data.characters) ? { characters: data.characters } : {}),
-                                            ...(typeof data.scene === 'string' && data.scene.trim()
-                                                ? { scene: data.scene }
-                                                : {}),
-                                            ...(data.chrono ? { chrono: data.chrono } : {}),
-                                        }
-                                        : d
-                                ));
-                                nextTurn = withActiveDraftApplied(
-                                    { ...nextTurn, drafts, active_draft_index: dIdx },
-                                    dIdx,
-                                );
-                            }
-                            out[targetIdx] = nextTurn;
-                            return out;
-                        });
-                    }
+                const liveDraft = Number(data.active_draft_index);
+                if (Number.isFinite(expectedDraft) && Number.isFinite(liveDraft) && liveDraft !== expectedDraft) {
+                    finishPending();
                     return;
                 }
-
-                if (pending && attempts < maxAttempts) {
-                    analystPollRef.current = setTimeout(poll, 2000);
+                if (liveAnalystStillPending(data)) {
+                    schedule();
+                    return;
                 }
+                applyLiveHud(data, data.turn_diagnostics || {});
+                finishPending();
             } catch {
-                if (attempts < maxAttempts) {
-                    analystPollRef.current = setTimeout(poll, 2000);
-                }
+                if (stillMine()) schedule();
             }
         };
 
-        analystPollRef.current = setTimeout(poll, 1500);
+        schedule();
     }, [bumpPlayRailHints, clearAnalystPoll, onNotify, setLastDiagnostics]);
 
     useEffect(() => () => clearAnalystPoll(), [clearAnalystPoll]);
@@ -280,7 +308,8 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             );
         });
         if (normalized.diagnostics) setLastDiagnostics(normalized.diagnostics);
-        if (normalized.characters) setCharacters(normalized.characters);
+        const deferred = isDeferredAnalystDiagnostics(normalized.diagnostics);
+        if (normalized.characters && !deferred) setCharacters(normalized.characters);
         if (normalized.scene) applySceneFromPayload(normalized, setScene, setSceneDisplay);
         if (normalized.turn_count !== undefined) setTurnCount(normalized.turn_count);
         if (normalized.session_id) setSessionId(normalized.session_id);
@@ -288,7 +317,9 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         if (typeof normalized.world_state === 'string') setWorldState(normalized.world_state);
         if (normalized.chrono) setChronoState(normalized.chrono);
         if (normalized.session_prefs) setSessionPrefs(normalized.session_prefs);
-        if (Array.isArray(normalized.global_inventory)) setGlobalInventory(normalized.global_inventory);
+        if (Array.isArray(normalized.global_inventory) && !deferred) {
+            setGlobalInventory(normalized.global_inventory);
+        }
     }, []);
 
     const submitTurn = useCallback(async (e, {
@@ -315,6 +346,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         setLoading(true);
         setPlayTurnProof(emptyTurnProof());
         clearAnalystPoll();
+        setAnalystPending(false);
         let streamTurnIndex = null;
         setTurns((prev) => {
             streamTurnIndex = prev.length;
@@ -406,7 +438,10 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             });
             if (data.chrono) setChronoState(data.chrono);
             if (data.session_prefs) setSessionPrefs(data.session_prefs);
-            if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
+            const analystDeferredEarly = isDeferredAnalystDiagnostics(data.diagnostics);
+            if (Array.isArray(data.global_inventory) && !analystDeferredEarly) {
+                setGlobalInventory(data.global_inventory);
+            }
             const isCommand = !turnIsContinuation && isMechanicalSlashCommand(cur);
             if (!normalizedTurn.user_input && !isCommand && !turnIsContinuation) normalizedTurn.user_input = cur;
             if (turnIsContinuation) {
@@ -426,10 +461,8 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                     draftIndex: data.active_draft_index,
                 });
             }
-            const analystDeferred = Boolean(
-                data.diagnostics?.analyst_pipeline?.deferred
-                || data.diagnostics?.analyst_pipeline?.reason === 'queued_background',
-            );
+            const analystDeferred = isDeferredAnalystDiagnostics(data.diagnostics);
+            setAnalystPending(analystDeferred);
             if (Array.isArray(data.characters) && !analystDeferred) {
                 setCharacters(data.characters);
             }
@@ -564,6 +597,10 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         setPersonaId, setSessionLabel, setWorldConfig, setSessionSystems, setUseInventory,
     } = {}) => {
         setLoading(true);
+        clearAnalystPoll();
+        setAnalystPending(false);
+        setLastDiagnostics(null);
+        setPlayTurnProof(emptyTurnProof());
         try {
             const res = await fetch(`${API_BASE}/api/load`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -856,6 +893,9 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         setEventLog([]);
         setPlayTurnProof(emptyTurnProof());
         setPlayRailHints({ diagnostics: false, cast: false });
+        setLastDiagnostics(null);
+        setAnalystPending(false);
+        clearAnalystPoll();
         setSessionId(null);
         setChatMode('');
         setTargetCharacterId('');
@@ -918,7 +958,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
     }, [clearPlayUiState]);
 
     const regenerateLatestTurn = useCallback(async (opts = {}) => {
-        if (loading) return;
+        if (loading || regenInFlightRef.current) return;
         const latestIdx = turns.length - 1;
         if (latestIdx < 0) return;
         const payload = {};
@@ -944,9 +984,11 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             return;
         }
 
+        regenInFlightRef.current = true;
         setLoading(true);
         setPlayTurnProof(emptyTurnProof());
         clearAnalystPoll();
+        setAnalystPending(false);
         setTurns((prev) => {
             const idx = prev.length - 1;
             if (idx < 0) return prev;
@@ -1052,12 +1094,18 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                     await runRegen(true);
                 } catch (streamErr) {
                     if (streamErr?.busy) throw streamErr;
+                    const msg = String(streamErr?.message || '');
+                    // Dropped stream: uvicorn still holds the lock and will persist.
+                    // A JSON retry 409s and the catch restores the pre-regen snapshot.
+                    if (/ended without a result|abort|Failed to fetch|network/i.test(msg)) {
+                        throw streamErr;
+                    }
                     await runRegen(false);
                 }
             } else {
                 await runRegen(false);
             }
-        } catch {
+        } catch (err) {
             if (turnSnapshot) {
                 setTurns((prev) => {
                     const idx = prev.length - 1;
@@ -1067,7 +1115,15 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                     return out;
                 });
             }
+            const detail = String(err?.message || '').trim();
+            onNotify?.(
+                err?.busy
+                    ? (detail || 'Session is busy. Wait a moment, then regenerate again.')
+                    : (detail || 'Regenerate failed.'),
+                'error',
+            );
         } finally {
+            regenInFlightRef.current = false;
             setLoading(false);
         }
     }, [
@@ -1078,6 +1134,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         bumpPlayRailHints,
         pollSessionLiveAfterAnalyst,
         clearAnalystPoll,
+        onNotify,
     ]);
 
     const patchLatestTurn = useCallback(async (patchBody) => {
@@ -1176,6 +1233,28 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         } catch { /* ignore */ }
     }, []);
 
+    const godEdit = useCallback(async (ops) => {
+        const res = await fetch(`${API_BASE}/api/god/edit`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ops }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            let err = d.detail || d.error || `God edit failed (${res.status})`;
+            if (Array.isArray(err)) err = err.map((row) => row?.msg || row).join('; ');
+            else if (err && typeof err === 'object') err = err.msg || JSON.stringify(err);
+            if (typeof onNotify === 'function') onNotify(String(err), 'error');
+            return d;
+        }
+        if (d.characters) setCharacters(d.characters);
+        applySceneFromPayload(d, setScene, setSceneDisplay);
+        if (d.chrono) setChronoState(d.chrono);
+        if (d.session_prefs) setSessionPrefs(d.session_prefs);
+        if (typeof d.world_state === 'string') setWorldState(d.world_state);
+        return d;
+    }, [onNotify]);
+
 
     const {
         refetchSessions,
@@ -1231,6 +1310,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         sceneDisplay,
         input,
         loading,
+        analystPending,
         turnCount,
         worldState,
         turnLog,
@@ -1281,6 +1361,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         patchTurnAt,
         selectDraftAtTurn,
         patchCharacter,
+        godEdit,
         refetchSessions,
         fetchSessionsOnMount,
         renameSession,

@@ -2522,6 +2522,20 @@
       margin-top: 0.06rem;
   }
 
+  .cc-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-1);
+      margin-top: 0.2rem;
+  }
+
+  .cc-chip {
+      font-size: 0.62rem;
+      line-height: 1.2;
+      color: var(--text-muted);
+      letter-spacing: 0.02em;
+  }
+
   .wing-char-detail__location {
       margin-top: 0.15rem;
       font-size: 0.72rem;

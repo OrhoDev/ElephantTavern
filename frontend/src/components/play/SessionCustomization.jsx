@@ -243,6 +243,9 @@ export default function SessionCustomization({
 
             <section className="wing-custom-section">
                 <div className="hud-audio-label">World time</div>
+                <p className="wing-muted wing-custom-hint">
+                    Chat shows a time of day, not the hour. Use /time or /pass when you want the clock to move.
+                </p>
                 <CustomSelect
                     value={timeMode}
                     onChange={(v) => applyTimeMode(v)}

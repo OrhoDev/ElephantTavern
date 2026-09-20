@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { API_BASE } from '../utils/apiBase';
+import { settleWithTimeout } from '../utils/bootSplash';
 
 const BootstrapContext = createContext(null);
 
@@ -18,7 +19,11 @@ export function BootstrapProvider({ children }) {
         const pingWithRetry = async (tries = 3) => {
             for (let i = 0; i < tries; i += 1) {
                 try {
-                    const ping = await fetch(`${API_BASE}/api/ping`, { signal: AbortSignal.timeout(4000) });
+                    const ping = await settleWithTimeout(
+                        fetch(`${API_BASE}/api/ping`, { signal: AbortSignal.timeout(4000) }),
+                        4000,
+                        'ping timeout',
+                    );
                     if (ping.ok) return true;
                 } catch {
                     /* retry */
@@ -39,7 +44,11 @@ export function BootstrapProvider({ children }) {
                 setBootstrapDone(true);
             }
             try {
-                const r = await fetch(`${API_BASE}/api/health`, { signal: AbortSignal.timeout(12000) });
+                const r = await settleWithTimeout(
+                    fetch(`${API_BASE}/api/health`, { signal: AbortSignal.timeout(12000) }),
+                    12000,
+                    'health timeout',
+                );
                 if (r.ok) {
                     setHealth(await r.json());
                 }

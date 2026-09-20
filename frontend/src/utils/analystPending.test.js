@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import {
+    isDeferredAnalystDiagnostics,
+    liveAnalystStillPending,
+    nextAnalystPollDelayMs,
+} from './analystPending';
+
+describe('isDeferredAnalystDiagnostics', () => {
+    it('is true for the queued stub', () => {
+        expect(isDeferredAnalystDiagnostics({
+            analyst_pipeline: { deferred: true, reason: 'queued_background' },
+        })).toBe(true);
+    });
+
+    it('is false once the pipeline has a terminal status', () => {
+        expect(isDeferredAnalystDiagnostics({
+            analyst_pipeline: { deferred: true, status: 'success' },
+        })).toBe(false);
+        expect(isDeferredAnalystDiagnostics({
+            analyst_pipeline: { status: 'skipped' },
+        })).toBe(false);
+    });
+});
+
+describe('nextAnalystPollDelayMs', () => {
+    it('starts near TTFT and caps at 2s', () => {
+        expect(nextAnalystPollDelayMs(0)).toBe(280);
+        expect(nextAnalystPollDelayMs(1)).toBeGreaterThan(280);
+        expect(nextAnalystPollDelayMs(8)).toBe(2000);
+    });
+});
+
+describe('liveAnalystStillPending', () => {
+    it('trusts the worker busy flag', () => {
+        expect(liveAnalystStillPending({ pending_analyst: true })).toBe(true);
+        expect(liveAnalystStillPending({
+            pending_analyst: false,
+            analyst: { status: 'success', deferred_state_merged: true },
+        })).toBe(false);
+    });
+
+    it('does not stay pending on a leftover queued stub after the worker is idle', () => {
+        expect(liveAnalystStillPending({
+            pending_analyst: false,
+            analyst: { status: 'pending', pending: true, deferred: true },
+        })).toBe(false);
+        expect(liveAnalystStillPending({
+            pending_analyst: false,
+            analyst: { status: 'success', pending: false, deferred_state_merged: true },
+        })).toBe(false);
+    });
+});

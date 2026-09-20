@@ -77,6 +77,9 @@ describe('buildPlayTurnProof', () => {
     });
 
     it('ignores queued analyst stubs and uncommitted leftovers', () => {
+        expect(buildPlayTurnProof({
+            analyst_pipeline: { deferred: true, reason: 'queued_background' },
+        })).toEqual({ changed: [], remembered: [] });
         const proof = buildPlayTurnProof({
             analyst_pipeline: {
                 deferred: true,

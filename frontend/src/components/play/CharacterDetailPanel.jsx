@@ -14,9 +14,12 @@ export default function CharacterDetailPanel({
     showCooldowns = true,
     showStatusEffects = true,
     patchCharacter,
+    godEdit,
     directStatEdit,
     systemMath = null,
     refreshKey = 0,
+    statePending = false,
+    locationPending = false,
 }) {
     if (!character) return null;
 
@@ -49,10 +52,13 @@ export default function CharacterDetailPanel({
                 showCooldowns={showCooldowns}
                 showStatusEffects={showStatusEffects}
                 patchCharacter={patchCharacter}
+                godEdit={godEdit}
                 directStatEdit={directStatEdit}
                 systemMath={systemMath}
                 refreshKey={refreshKey}
                 variant="panel"
+                statePending={statePending}
+                locationPending={locationPending}
             />
         </div>
     );

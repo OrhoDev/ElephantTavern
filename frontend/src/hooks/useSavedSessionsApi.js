@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { API_BASE } from '../utils/apiBase';
+import { settleWithTimeout } from '../utils/bootSplash';
 
 export function useSavedSessionsApi({
     sessionId,
@@ -18,9 +19,13 @@ export function useSavedSessionsApi({
 
     const fetchSessionsOnMount = useCallback(async () => {
         try {
-            const res = await fetch(`${API_BASE}/api/sessions`, {
-                signal: AbortSignal.timeout(15000),
-            });
+            const res = await settleWithTimeout(
+                fetch(`${API_BASE}/api/sessions`, {
+                    signal: AbortSignal.timeout(15000),
+                }),
+                15000,
+                'sessions timeout',
+            );
             const data = await res.json();
             setSavedSessions(data.sessions || []);
         } catch {

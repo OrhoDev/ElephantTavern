@@ -12,9 +12,12 @@ export default function CharacterDetailModal({
     showCooldowns = true,
     showStatusEffects = true,
     patchCharacter,
+    godEdit,
     directStatEdit,
     systemMath = null,
     refreshKey = 0,
+    statePending = false,
+    locationPending = false,
 }) {
     useEffect(() => {
         if (!open) return undefined;
@@ -57,10 +60,13 @@ export default function CharacterDetailModal({
                         showCooldowns={showCooldowns}
                         showStatusEffects={showStatusEffects}
                         patchCharacter={patchCharacter}
+                        godEdit={godEdit}
                         directStatEdit={directStatEdit}
                         systemMath={systemMath}
                         refreshKey={refreshKey}
                         variant="modal"
+                        statePending={statePending}
+                        locationPending={locationPending}
                     />
                 </div>
             </div>

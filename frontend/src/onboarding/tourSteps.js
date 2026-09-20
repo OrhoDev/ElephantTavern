@@ -106,7 +106,7 @@ export const CHAT_GUIDE_STEPS = [
     {
         id: 'chat-welcome',
         title: 'How Chat is laid out',
-        body: 'The story sits in the middle. The strip on the left opens people, this chat\'s look (scene, clock, weather), lore, and the rules. The strip on the right opens your character sheet, history, sampling, and logs. You type your next line in the box at the bottom.',
+        body: 'The story sits in the middle. The strip on the left opens people, this chat\'s look (layout and sound), lore, the rules, and Sandbox. The strip on the right opens your character sheet, Past, sampling, and logs. You type your next line in the box at the bottom.',
         view: 'CHAT',
         placement: 'bottom',
         playFocus: 'none',
@@ -114,7 +114,7 @@ export const CHAT_GUIDE_STEPS = [
     {
         id: 'chat-left-rail',
         title: 'The left strip',
-        body: 'Cast shows who is in the scene right now. Look holds what changes this chat as you edit it: scene, clock, weather, chapters, bar colors, narration length, layout, and sound. Lore holds notes about people and the setting. Rules lists the hard limits this session is supposed to respect.',
+        body: 'Cast shows who is in the scene right now. Look holds layout, fonts, and sound. Lore holds notes about people and the setting. Rules lists the hard limits this session is supposed to respect. Sandbox stays locked until you unlock edits — then Send pauses while you change scene, cast, and threads.',
         target: 'play-rail-left',
         view: 'CHAT',
         placement: 'right',
@@ -133,7 +133,7 @@ export const CHAT_GUIDE_STEPS = [
     {
         id: 'chat-look',
         title: 'Look, this chat only',
-        body: 'Look is for what takes effect as you change it: the scene line, clock, weather, chapters, narration length, bar colors, layout, and sound. How you wrap action or speech — and the prose colors — live under Settings → Writing style, because they apply to every chat.',
+        body: 'Look is for what takes effect as you change it: the scene line, time of day, weather, chapters, narration length, bar colors, layout, and sound. How you wrap action or speech — and the prose colors — live under Settings → Writing style, because they apply to every chat.',
         target: 'play-drawer-left',
         view: 'CHAT',
         placement: 'right',
@@ -153,7 +153,7 @@ export const CHAT_GUIDE_STEPS = [
     {
         id: 'chat-right-rail',
         title: 'The right strip',
-        body: 'You shows health and inventory when this world tracks them. History lets you jump to earlier turns. Sample adjusts how wild or steady the writing feels. Logs opens after a turn if you want to see what the engine did behind the scenes.',
+        body: 'You shows health and inventory when this world tracks them. Past lists other saved chats and turn history; Open timeline shows the fork tree so you can rewind or branch. Sample adjusts how wild or steady the writing feels. Logs opens after a turn if you want to see what the engine did behind the scenes.',
         target: 'play-rail-right',
         view: 'CHAT',
         placement: 'left',
