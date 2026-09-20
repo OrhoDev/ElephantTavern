@@ -48,8 +48,19 @@ def post_turn_snapshot_from_entry(entry: Dict[str, Any]) -> Optional[Dict[str, A
     if not isinstance(runtime, dict):
         return None
     drafts = runtime.get("draft_contexts") or []
-    if isinstance(drafts, list) and drafts and isinstance(drafts[0], dict):
-        return copy.deepcopy(drafts[0])
+    idx = 0
+    try:
+        idx = int(entry.get("active_draft_index") or 0)
+    except (TypeError, ValueError):
+        idx = 0
+    if isinstance(drafts, list) and drafts:
+        chosen = None
+        if 0 <= idx < len(drafts) and isinstance(drafts[idx], dict):
+            chosen = drafts[idx]
+        elif isinstance(drafts[0], dict):
+            chosen = drafts[0]
+        if chosen is not None:
+            return copy.deepcopy(chosen)
     pre = runtime.get("pre_context")
     if isinstance(pre, dict):
         return copy.deepcopy(pre)

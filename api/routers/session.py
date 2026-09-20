@@ -47,11 +47,13 @@ from api.state import (
     GAME_SESSION,
     SessionBusyError,
     acquire_session_mutation,
+    analyst_worker_busy,
     bump_analyst_generation,
     deepcopy_context,
     release_session_mutation,
     set_game_session_context,
     sync_ui_prefs_into_context,
+    wait_analyst_idle,
 )
 from api.validators import default_world_slug as _default_world_slug
 from engine.chapter_prefs import apply_init_chapter_names, chapter_names_from_prefs, set_chapter_name
@@ -204,16 +206,21 @@ def session_live() -> Dict[str, Any]:
     turn_log = GAME_SESSION.get("turn_log") or []
     analyst_pipeline: Dict[str, Any] = {}
     turn_diagnostics: Dict[str, Any] = {}
+    idx = 0
     if turn_log:
         latest = turn_log[-1]
         drafts = latest.get("drafts")
-        idx = int(latest.get("active_draft_index") or 0)
+        try:
+            idx = int(latest.get("active_draft_index") or 0)
+        except (TypeError, ValueError):
+            idx = 0
         if isinstance(drafts, list) and drafts and 0 <= idx < len(drafts):
             turn_diagnostics = dict((drafts[idx] or {}).get("diagnostics") or {})
         else:
             turn_diagnostics = dict(latest.get("diagnostics") or {})
         analyst_pipeline = dict(turn_diagnostics.get("analyst_pipeline") or {})
     analyst_info = analyst_live_summary(analyst_pipeline, diagnostics=turn_diagnostics)
+    worker_busy = analyst_worker_busy()
     play_world = _play_world_id(ctx)
     client_chars = sanitize_characters_for_client(
         ctx.get("characters") or [],
@@ -251,7 +258,8 @@ def session_live() -> Dict[str, Any]:
             "encounter": turn_diagnostics.get("encounter"),
             "npc_technique_rejections": turn_diagnostics.get("npc_technique_rejections"),
         },
-        "pending_analyst": bool(analyst_info.get("pending")),
+        "pending_analyst": bool(worker_busy),
+        "active_draft_index": idx,
     }
 
 
@@ -749,7 +757,7 @@ def init_game(req: InitRequest):
         te["technique_text_max_chars"] = min(int(te.get("technique_text_max_chars") or 400), 200)
         ctx["persona_only_mode"] = True
 
-    from engine.memory_modes import enable_event_sourced_mode
+    from engine.memory.policy import enable_event_sourced_mode
 
     enable_event_sourced_mode(GAME_SESSION["context"])
     GAME_SESSION["turn_log"] = []
@@ -764,7 +772,7 @@ def init_game(req: InitRequest):
     GAME_SESSION["latest_turn_runtime"] = None
     sync_ui_prefs_into_context()
     try:
-        from engine.memory_router import resolve_memory_router_tier, resolve_memory_embeddings_enabled
+        from engine.memory.policy import resolve_memory_router_tier, resolve_memory_embeddings_enabled
 
         GAME_SESSION["context"]["memory_router_tier"] = resolve_memory_router_tier(
             req.mode, os.getenv("MEMORY_ROUTER_TIER")
@@ -811,7 +819,7 @@ def init_game(req: InitRequest):
                 ctx_init = GAME_SESSION["context"]
                 ctx_init["memory_session_id"] = init_sid
                 from engine.memory_store import ensure_memory_event_id
-                from engine.memory_replay import seed_event_sourced_session
+                from engine.memory.replay import seed_event_sourced_session
 
                 ensure_memory_event_id(ctx_init)
                 seed_event_sourced_session(ctx_init, turn_number=0)
@@ -930,22 +938,80 @@ def post_session_play_prefs(body: SessionPlayPrefsBody):
     ctx = GAME_SESSION.get("context")
     if not ctx:
         raise HTTPException(status_code=400, detail="Game not initialized")
-    _apply_play_prefs_patch(ctx, body)
-    prefs = _play_prefs_from_context(ctx)
-    return {
-        "status": "ok",
-        "prefs": prefs,
-        "scene": prefs["scene"],
-        "scene_display": prefs.get("scene_display") or prefs["scene"],
-        "chrono": ctx.get("chrono") or {},
-        "session_prefs": ctx.get("session_prefs") or {},
-    }
+    if not wait_analyst_idle():
+        bump_analyst_generation()
+        raise HTTPException(
+            status_code=409,
+            detail="Deferred analyst is still running; retry after it finishes.",
+        )
+    try:
+        acquire_session_mutation("play prefs")
+    except SessionBusyError as ex:
+        raise HTTPException(status_code=409, detail=str(ex))
+    try:
+        scene_label = body.scene
+        if scene_label is not None:
+            from engine.location_context import commit_scene_move
+
+            commit_scene_move(ctx, str(scene_label))
+            body.scene = None
+        sim = any(
+            v is not None
+            for v in (
+                scene_label,
+                body.chrono_enabled,
+                body.minutes_per_turn,
+                body.day,
+                body.minutes,
+                body.start_weekday,
+                body.weather,
+                body.temp,
+                body.chapters_enabled,
+                body.chapter_turns,
+                body.chapter_number,
+            )
+        )
+        _apply_play_prefs_patch(ctx, body)
+        if sim:
+            bump_analyst_generation()
+            try:
+                save_session(
+                    ctx,
+                    session_id=GAME_SESSION.get("session_id"),
+                    label=GAME_SESSION.get("session_label"),
+                    turn_log=_sanitize_turn_log_for_persistence(GAME_SESSION.get("turn_log", [])),
+                )
+            except Exception as ex:
+                print(f"[API] play_prefs save warning: {ex}")
+        prefs = _play_prefs_from_context(ctx)
+        return {
+            "status": "ok",
+            "prefs": prefs,
+            "scene": prefs["scene"],
+            "scene_display": prefs.get("scene_display") or prefs["scene"],
+            "chrono": ctx.get("chrono") or {},
+            "session_prefs": ctx.get("session_prefs") or {},
+        }
+    finally:
+        release_session_mutation()
 
 
 @router.get("/sessions")
 def get_sessions():
     """List all saved sessions with metadata."""
     return {"sessions": list_sessions()}
+
+
+@router.get("/session/tree")
+def get_session_tree(session_id: str = ""):
+    """Fork forest for the current (or named) playthrough. Not the events table."""
+    from engine.session_store import build_session_forest
+
+    sid = str(session_id or "").strip() or str(GAME_SESSION.get("session_id") or "").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="No active session")
+    forest = build_session_forest(sid, active_id=str(GAME_SESSION.get("session_id") or sid))
+    return {"status": "ok", **forest}
 
 
 @router.get("/sessions/search")
@@ -1187,7 +1253,7 @@ def _load_game_unlocked(req: LoadRequest):
             context["memory_embeddings_enabled"] = bool(ctx_data["memory_embeddings_enabled"])
         else:
             try:
-                from engine.memory_router import resolve_memory_embeddings_enabled
+                from engine.memory.policy import resolve_memory_embeddings_enabled
 
                 context["memory_embeddings_enabled"] = resolve_memory_embeddings_enabled(state.config)
             except Exception:
@@ -1208,8 +1274,8 @@ def _load_game_unlocked(req: LoadRequest):
         except Exception as ex:
             print(f"[memory] migration skip: {ex}")
 
-        from engine.memory_modes import enable_event_sourced_mode, is_event_sourced_session
-        from engine.memory_replay import hydrate_event_sourced_session, write_checkpoint
+        from engine.memory.policy import enable_event_sourced_mode, is_event_sourced_session
+        from engine.memory.replay import hydrate_event_sourced_session, write_checkpoint
 
         had_ese = is_event_sourced_session(context, meta)
         if is_dm:
@@ -1369,8 +1435,8 @@ def _timeline_apply_to_active(max_turn: int) -> Dict[str, Any]:
         truncated = truncate_turn_log(raw_log, max_turn)
     live = GAME_SESSION["context"]
     sid = str(GAME_SESSION.get("session_id") or "").strip()
-    from engine.memory_modes import is_event_sourced_context
-    from engine.memory_replay import apply_event_sourced_rewind
+    from engine.memory.policy import is_event_sourced_context
+    from engine.memory.replay import apply_event_sourced_rewind
 
     if is_event_sourced_context(live) and sid:
         merged = deepcopy_context(live)
@@ -1527,8 +1593,8 @@ def branch_session(body: TimelineTurnBody):
         "fork_turn_number": max_turn,
         "is_branch": True,
     }
-    from engine.memory_modes import enable_event_sourced_mode, is_event_sourced_session
-    from engine.memory_replay import write_checkpoint
+    from engine.memory.policy import enable_event_sourced_mode, is_event_sourced_session
+    from engine.memory.replay import write_checkpoint
     from engine.memory_store import ensure_memory_event_id
 
     parent_event_sourced = is_event_sourced_session(live, parent_meta)
@@ -1633,8 +1699,8 @@ def migrate_to_event_sourced(body: MigrateEventSourcedBody):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="No active session")
     ctx = GAME_SESSION["context"]
-    from engine.memory_modes import enable_event_sourced_mode, is_event_sourced_context
-    from engine.memory_replay import seed_event_sourced_session, write_checkpoint
+    from engine.memory.policy import enable_event_sourced_mode, is_event_sourced_context
+    from engine.memory.replay import seed_event_sourced_session, write_checkpoint
     from engine.memory_store import ensure_memory_event_id
 
     if is_event_sourced_context(ctx):
