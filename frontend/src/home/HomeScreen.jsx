@@ -657,7 +657,30 @@ function HomeScreen({
                 return;
             }
             if (head.includes('"histories"') || head.includes('"mes"') || head.includes('is_user')) {
-                openImportModal('chat', f);
+                const fd = new FormData();
+                fd.append('file', f);
+                try {
+                    const r = await fetch(`${apiBase.replace(/\/$/, '')}/api/import/ingest`, { method: 'POST', body: fd });
+                    const data = await r.json().catch(() => ({}));
+                    if (!r.ok) {
+                        notify(typeof data.detail === 'string' ? data.detail : 'Could not import that file.', 'error');
+                        return;
+                    }
+                    const warn = Array.isArray(data.warnings) ? data.warnings.filter(Boolean) : [];
+                    if (data.kind === 'session' || data.session_id) {
+                        await Promise.all([fetchCatalog(), refetchSessions?.()]);
+                        notify(warn.length ? warn[0] : 'Imported ElephantTavern session.', warn.length ? 'error' : 'success');
+                        return;
+                    }
+                    if (data.kind === 'chat' || data.sessions) {
+                        if (warn.length) notify(warn[0], 'error');
+                        await afterChatImported(data);
+                        return;
+                    }
+                    await afterCardImported(data);
+                } catch (err) {
+                    notify(String(err), 'error');
+                }
                 return;
             }
             openImportModal('card', f);

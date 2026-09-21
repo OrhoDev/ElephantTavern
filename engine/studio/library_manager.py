@@ -437,10 +437,9 @@ def _purge_character_db_and_dirty(world_id: str, *names: str) -> None:
         except Exception as exc:
             print(f"[studio] character SQLite purge failed for {world_id}/{name}: {exc}")
     try:
-        from api.state import GAME_SESSION
-        from engine.studio.world_authoring import mark_studio_dirty_if_active
+        from engine.studio.world_authoring import live_game_session, mark_studio_dirty_if_active
 
-        mark_studio_dirty_if_active(GAME_SESSION, world_id)
+        mark_studio_dirty_if_active(live_game_session() or {}, world_id)
     except Exception:
         pass
 

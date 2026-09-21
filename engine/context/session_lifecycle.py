@@ -175,6 +175,82 @@ def _episodic_turn_content_complete(user_input: str, narration: str) -> bool:
     return bool(user or narr)
 
 
+def _narration_from_turn_entry(entry: dict) -> str:
+    bits: list[str] = []
+    for panel in entry.get("panels") or []:
+        if not isinstance(panel, dict):
+            continue
+        if str(panel.get("type") or "") == "user_action":
+            continue
+        text = str(panel.get("text") or "").strip()
+        if text:
+            bits.append(text)
+    if bits:
+        return "\n".join(bits)
+    return str(entry.get("narration") or "").strip()
+
+
+def seed_episodic_turns_from_turn_log(context, turn_log) -> int:
+    """Write canonical ``events`` type=turn rows from a parked turn_log.
+
+    Chat import and session import persist ``session_turns`` via save documents,
+    but Lane B / pointer retrieval read ``events``. Without this, imported
+    history is invisible to episodic search until a live turn commits.
+    Does not enqueue embeddings (import can be thousands of turns).
+    """
+    if not isinstance(context, dict):
+        return 0
+    systems = context.get("systems") or {}
+    if systems.get("memory") is False:
+        return 0
+
+    from engine.memory.policy import enable_event_sourced_mode
+    from engine.memory_store import replace_turn_episodic_event, resolve_memory_event_id
+    from engine.witness_utils import witnesses_from_context
+
+    enable_event_sourced_mode(context)
+    mem_sid_int = resolve_memory_event_id(context)
+    if not mem_sid_int:
+        return 0
+    witnesses = witnesses_from_context(context)
+    player = user_character_label_for_prompt(context)
+    written = 0
+    for entry in turn_log or []:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            turn_no = int(entry.get("turn") or 0)
+        except (TypeError, ValueError):
+            turn_no = 0
+        if turn_no <= 0:
+            continue
+        user = str(entry.get("user_input") or "").strip()
+        narr = _narration_from_turn_entry(entry)
+        if not _episodic_turn_content_complete(user, narr):
+            continue
+        content = format_episodic_turn_content(player, user, narr)
+        try:
+            replace_turn_episodic_event(
+                mem_sid_int,
+                turn_no,
+                content,
+                witnesses=witnesses,
+            )
+        except Exception:
+            continue
+        written += 1
+    return written
+
+
+def maybe_seed_episodic_turns_from_turn_log(context, turn_log, memory_graph=None) -> int:
+    """Seed Lane B turns from turn_log unless a 1.2 graph already has them."""
+    from engine.memory.transfer import memory_graph_has_turn_events
+
+    if memory_graph_has_turn_events(memory_graph):
+        return 0
+    return seed_episodic_turns_from_turn_log(context, turn_log)
+
+
 def commit_episodic_for_pending_turn(context) -> bool:
     """
     Persist episodic memory when a provisional turn is committed to <history>.

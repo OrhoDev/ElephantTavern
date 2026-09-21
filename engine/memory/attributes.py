@@ -246,7 +246,8 @@ def _find_relation_supersede_target(
     return conn.execute(
         """
         SELECT id FROM relations
-        WHERE subject_id = ? AND predicate = ? AND object_id = ? AND superseded_by IS NULL
+        WHERE subject_id = ? AND predicate = ? AND object_id = ?
+          AND superseded_by IS NULL AND session_id IS NULL
         """,
         (subject_id, predicate, object_id),
     ).fetchone()
@@ -471,15 +472,18 @@ def get_entity_voice(entity_id: int) -> Optional[Dict[str, Any]]:
         conn.close()
 
 def get_entity_memos(entity_id: int) -> List[Dict[str, Any]]:
+    """World-scoped relation memos for an entity (legacy relationship_memos table is not read)."""
     ensure_schema()
     conn = _connect()
     try:
         cur = conn.execute(
-            """SELECT m.*, e.name as object_name 
-               FROM relationship_memos m 
-               JOIN entities e ON m.object_id = e.id 
-               WHERE m.subject_id = ?""", 
-            (entity_id,)
+            """SELECT r.id, r.subject_id, r.predicate, r.object_id, r.memo, r.source,
+                      r.session_id, r.created_at, e.name as object_name
+               FROM relations r
+               JOIN entities e ON r.object_id = e.id
+               WHERE r.subject_id = ? AND r.superseded_by IS NULL AND r.session_id IS NULL
+                 AND r.memo IS NOT NULL AND trim(r.memo) != ''""",
+            (entity_id,),
         )
         return [dict(r) for r in cur.fetchall()]
     finally:
@@ -498,7 +502,11 @@ def get_relationship_memo_text(subject_name: str, object_name: str, *, world_id:
     conn = _connect()
     try:
         row = conn.execute(
-            "SELECT memo FROM relationship_memos WHERE subject_id = ? AND object_id = ?",
+            """SELECT memo FROM relations
+               WHERE subject_id = ? AND object_id = ? AND superseded_by IS NULL
+                 AND memo IS NOT NULL AND trim(memo) != ''
+               ORDER BY CASE WHEN session_id IS NULL THEN 0 ELSE 1 END, id DESC
+               LIMIT 1""",
             (sub_id, obj_id),
         ).fetchone()
         if not row:
@@ -515,39 +523,23 @@ def upsert_relationship_memo(
     session_id: Optional[int] = None,
     *,
     world_id: str,
+    predicate: str = "related",
 ) -> None:
-    """Authoring/runtime: store prose backstory for a directed character pair."""
+    """Write relationship backstory to world-scoped ``relations.memo``.
+
+    ``session_id`` is ignored so leftover callers cannot stamp the live save.
+    Empty memo is a no-op (does not tombstone live session edges).
+    """
     subject = str(subject_name or "").strip()
     obj = str(object_name or "").strip()
     text = str(memo or "").strip()
-    if not subject or not obj:
+    pred = str(predicate or "related").strip() or "related"
+    if not subject or not obj or not text:
         return
+    _ = session_id
     sub_id = create_entity(subject, "character", world_id=world_id)
     obj_id = create_entity(obj, "character", world_id=world_id)
-    conn = _connect()
-    try:
-        if not text:
-            conn.execute(
-                "DELETE FROM relationship_memos WHERE subject_id = ? AND object_id = ?",
-                (sub_id, obj_id),
-            )
-            conn.commit()
-            return
-        now = int(datetime.now().timestamp())
-        conn.execute(
-            """
-            INSERT INTO relationship_memos (subject_id, object_id, memo, session_id, created_at)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(subject_id, object_id) DO UPDATE SET
-                memo = excluded.memo,
-                session_id = excluded.session_id,
-                created_at = excluded.created_at
-            """,
-            (sub_id, obj_id, text, session_id, now),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+    set_relation(sub_id, pred, obj_id, memo=text, source="studio", session_id=None)
 
 def bootstrap_world_to_db(world_name: str, world_data: Dict[str, Any], characters: Dict[str, Any]):
     """

@@ -25,22 +25,12 @@ def _form_bool(v: Any) -> bool:
     return str(v).strip().lower() in ("1", "true", "yes", "on")
 
 def _import_resolve_world_id(world_id: Optional[str]) -> str:
-    w = (world_id or "standalone").strip().lower() or "standalone"
-    if w == "standalone":
-        from engine.studio.world_authoring import ensure_standalone_world
+    from engine.ingest import resolve_ingest_world_id
 
-        ensure_standalone_world()
-        return w
-    from engine.studio.world_authoring import world_exists
-
-    if not world_exists(w):
-        from engine.card_ingestor import _ensure_world_scaffold
-
-        try:
-            _ensure_world_scaffold(w)
-        except ValueError as ex:
-            raise HTTPException(status_code=400, detail=str(ex)) from ex
-    return w
+    try:
+        return resolve_ingest_world_id(world_id)
+    except ValueError as ex:
+        raise HTTPException(status_code=400, detail=str(ex)) from ex
 
 @router.post("/import/card")
 async def import_character_card(

@@ -1,6 +1,6 @@
 # Database and State Architecture
 
-Last verified against the working tree: 2026-09-20.
+Last verified against the working tree: 2026-09-21.
 
 This document explains where ElephantTavern stores truth, how a session is persisted,
 and where current replay and concurrency boundaries are incomplete.
@@ -106,6 +106,25 @@ and `_last_*` debug blobs. `_pending_turn` is kept. Persisted turn-log drafts st
 diagnostics summaries remain. Load recreates `StateManager` from the persisted world
 and overlays persisted context fields.
 
+`export_session` writes format 1.2: the save document plus a `memory_graph` of
+canonical session-scoped `events`, current attributes/relations (entity refs as
+`world_id`+name, including `relations.memo`), and checkpoints.
+`engine/memory/transfer.py` dumps and applies that graph. Derived FTS, embeddings,
+sqlite-vec, and `world_play_state` are omitted. Import mints a new `session_id` and
+`memory_session_id` unless `overwrite=True` (which deletes the existing memory graph
+and rebuilds `session_turns` first). 1.1 JSON without `memory_graph` still seeds
+Lane B turn rows from `turn_log`. Import never assigns `GAME_SESSION`. File drops
+go through `engine/ingest.py` (`sniff` + dispatch) for cards, chats, and session
+JSON; world `.etw` stays on Studio routes. Card bytes persist through Studio
+(`import_sillytavern_card_bytes` → `save_studio_character`), not a second
+override-only ingest. Studio character save with `persist_semantic` mirrors
+card `relationship_triples` onto world-scoped `relations.memo` (`session_id`
+NULL, `source=studio`). It does not write the live `GAME_SESSION` memory id,
+`insert_semantic` / `legacy.*` attributes, or the leftover `relationship_memos`
+table. `get_relationship_memo_text` reads active `relations.memo`. Engine
+studio reload/purge uses hooks installed from `api/state.py` (`install_session_mutation_hooks`,
+`install_live_session_provider`) instead of importing `GAME_SESSION`.
+
 Startup (`api/app.py::_run_startup`) seeds `demo_ashfall_crossing` once when that
 row is missing and `saves/.skip_demo_ashfall_crossing` is absent
 (`engine/demo_session.py`). The seed builds a real Ashfall context through
@@ -121,7 +140,7 @@ domain:
 - Versioned attributes and relations.
 - Events and event FTS.
 - Embedding metadata and optional vector index.
-- Agendas, voices, relationship memos, and scene summaries.
+- Agendas, voices, leftover `relationship_memos` rows (unread), and scene summaries.
 - Rules.
 - Checkpoints and session memory statistics.
 - A singleton world clock.

@@ -1,11 +1,11 @@
-﻿"""
-Ingest SillyTavern character cards into worlds/*/characters/<id>.json (+ lorebook, avatars).
+﻿"""SillyTavern card mapping, lorebook write, preview, and world scaffold helpers.
+
+Persistence goes through ``engine.studio.studio_character_import`` (Studio library).
 """
 
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
 from engine.authoring import (
@@ -22,14 +22,6 @@ from engine.card_parser import (
     parse_card_source,
     preview_card as parser_preview_keys,
 )
-
-class CharacterExistsError(ValueError):
-    """Target char_id already present in characters.json."""
-
-
-class LLMIngestionError(RuntimeError):
-    """LLM structuring failed; .description attribute may hold original text."""
-
 
 def _import_json_object(text: str) -> Optional[dict]:
     if not text:
@@ -250,17 +242,6 @@ def _recompile_nce_index(world_id: str) -> None:
         pass
 
 
-def _save_avatar_png(world_id: str, char_id: str, png_bytes: bytes) -> str:
-    """Save full PNG; return relative path from world dir (posix-style for JSON)."""
-    world_dir = WORLDS_DIR / world_id
-    av_dir = world_dir / "avatars"
-    av_dir.mkdir(parents=True, exist_ok=True)
-    path = av_dir / f"{char_id}.png"
-    with open(path, "wb") as f:
-        f.write(png_bytes)
-    return f"avatars/{char_id}.png"
-
-
 def _ensure_world_scaffold(world_id: str) -> None:
     world_dir = WORLDS_DIR / world_id
     if world_dir.is_dir() and (world_dir / "config.json").is_file():
@@ -275,161 +256,6 @@ def _ensure_world_scaffold(world_id: str) -> None:
         setting_blob=f"Setting for imported world `{world_id}`. Add world rules here.",
         world_json_key="setting",
     )
-
-
-def ingest_card(
-    source: Union[bytes, str, dict],
-    world_id: str,
-    char_id: Optional[str] = None,
-    overwrite: bool = False,
-) -> Dict[str, Any]:
-    """
-    Ingest a character card into a world.
-    source: PNG bytes, path to PNG/JSON, or raw card dict (V1 or V2 envelope).
-    """
-    warnings: List[str] = []
-
-    png_bytes: Optional[bytes] = None
-    if isinstance(source, bytes) and source.startswith(PNG_SIGNATURE):
-        png_bytes = source
-    elif isinstance(source, str) and source.lower().endswith(".png"):
-        try:
-            with open(source, "rb") as f:
-                blob = f.read()
-            if blob.startswith(PNG_SIGNATURE):
-                png_bytes = blob
-        except OSError:
-            pass
-
-    norm = parse_card_source(source)
-    raw_card = norm.get("_raw_card") or {}
-    envelope = norm.get("_envelope") or {}
-
-    name = (norm.get("name") or "").strip()
-    cid = (char_id or "").strip().lower() or slugify(name)
-    if not validate_world_slug(cid):
-        cid = slugify(name)
-
-    _ensure_world_scaffold(world_id)
-
-    from engine import character_storage as cs
-
-    if cid in cs.list_world_character_ids(world_id) and not overwrite:
-        existing = cs.load_world_entry(world_id, cid)
-        if existing is not None and not cs.is_world_stub_entry(existing):
-            raise CharacterExistsError(f"Character id already exists: {cid}")
-
-    char = map_card_to_engine_character(norm, warnings)
-
-    entries: List[Dict[str, Any]] = []
-    try:
-        cb = norm.get("character_book")
-        entries = _parse_character_book_entries(cb, warnings)
-        if entries:
-            _write_lorebook(world_id, cid, entries)
-            char["has_lorebook"] = True
-            warnings.append(f"Lorebook imported with {len(entries)} entries")
-    except Exception as ex:
-        warnings.append(f"Lorebook skipped due to error: {ex}")
-        char["has_lorebook"] = False
-
-    assets = norm.get("assets")
-    if isinstance(assets, list) and assets:
-        found_icon = False
-        for a in assets:
-            if not isinstance(a, dict):
-                continue
-            if str(a.get("type", "")).lower() == "icon" and str(a.get("name", "")).lower() == "main":
-                found_icon = True
-                uri = str(a.get("uri") or "")
-                if uri.startswith("ccdefault:") or not uri:
-                    pass  # use PNG file
-                else:
-                    warnings.append(f"V3 asset uri not saved (only file icon supported): {uri[:80]}")
-        if found_icon:
-            warnings.append("V3 main icon uses embedded PNG file as avatar")
-
-    if png_bytes:
-        rel = _save_avatar_png(world_id, cid, png_bytes)
-        char["portrait"] = rel
-        char["avatar_relative_path"] = rel
-    else:
-        char["portrait"] = ""
-
-    char["is_override"] = True
-    cs.save_world_override(world_id, cid, char)
-
-    return {"character": char, "char_id": cid, "warnings": warnings}
-
-
-def ingest_from_text(
-    description: str,
-    world_id: str,
-    char_id: Optional[str] = None,
-    *,
-    api_key: Optional[str] = None,
-    model: Optional[str] = None,
-) -> Dict[str, Any]:
-    """LLM-assisted structuring then ingest_card."""
-    from engine.llm_router import ask_sync as llm_ask_sync
-
-    desc = (description or "").strip()
-    if not desc:
-        raise LLMIngestionError("Empty description")
-    sys_p = "You are a character card generator. Reply with JSON only."
-    user_p = f'''You are a character card generator for a roleplay engine.
-
-Given this character description:
-"{desc[:12000]}"
-
-Generate a character card in JSON. Return JSON only, no other text:
-{{
-  "name": "character name",
-  "description": "physical appearance and background combined",
-  "personality": "personality traits, speaking style, core behaviors",
-  "scenario": "the default setting or context for this character",
-  "first_mes": "the character's opening message to the user",
-  "mes_example": "<START>\\n{{{{user}}}}: hello\\n{{{{char}}}}: [example response]",
-  "tags": ["tag1", "tag2"],
-  "system_prompt": "any special instructions for the narrator (optional, can be empty string)"
-}}
-
-Use {{{{user}}}} and {{{{char}}}} as placeholders in mes_example.'''
-
-    # Pass api_key/model as extra kwargs - llm_router forwards them to the provider.
-    extra: Dict[str, Any] = {"temperature": 0.35, "max_tokens": 2048}
-    if api_key:
-        extra["api_key"] = api_key
-    if model:
-        extra["model"] = model
-
-    try:
-        raw, _p, _c, _st = llm_ask_sync("architect", user_p, system=sys_p, **extra)
-    except Exception as e:
-        err = LLMIngestionError(f"LLM call failed: {e}")
-        setattr(err, "description", desc)
-        raise err from e
-
-    if not raw or "error" in raw.lower()[:80]:
-        err = LLMIngestionError(raw or "empty LLM response")
-        setattr(err, "description", desc)
-        raise err
-
-    obj = _import_json_object(raw)
-    if not isinstance(obj, dict) or not (obj.get("name") or "").strip():
-        err = LLMIngestionError("LLM returned invalid JSON or missing name")
-        setattr(err, "description", desc)
-        raise err
-
-    # Wrap as V1-style flat card for same pipeline
-    try:
-        return ingest_card(obj, world_id, char_id=char_id, overwrite=False)
-    except CharacterExistsError:
-        raise
-    except Exception as e:
-        err = LLMIngestionError(str(e))
-        setattr(err, "description", desc)
-        raise err from e
 
 
 def preview_card(source: Union[bytes, str, dict], world_id: Optional[str] = None) -> Dict[str, Any]:

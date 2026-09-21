@@ -293,3 +293,20 @@ def set_game_session_context(ctx: Dict[str, Any]) -> None:
         from engine.state_manager import close_state_manager
 
         close_state_manager(prev_sm)
+
+
+def _install_studio_engine_hooks() -> None:
+    from engine.studio.world_authoring import (
+        install_live_session_provider,
+        install_session_mutation_hooks,
+    )
+
+    install_session_mutation_hooks(
+        acquire_session_mutation,
+        release_session_mutation,
+        SessionBusyError,
+    )
+    install_live_session_provider(lambda: GAME_SESSION)
+
+
+_install_studio_engine_hooks()

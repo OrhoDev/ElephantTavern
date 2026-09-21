@@ -1,6 +1,6 @@
 """Session roster player / persona tagging."""
 
-from api.init_runtime import dedupe_active_chars, finalize_character_dm_roster, tag_session_roster
+from engine.runtime_roster import dedupe_active_chars, finalize_character_dm_roster, tag_session_roster
 
 
 def test_tag_session_roster_marks_player_and_persona():

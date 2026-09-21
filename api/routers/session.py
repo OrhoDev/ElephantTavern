@@ -14,18 +14,20 @@ from api.localhost_guard import require_localhost
 from api.init_runtime import (
     _default_session_label_for_init,
     _derive_bootstrap_messages,
-    _ensure_runtime_user_character,
     _inject_persona_bootstrap,
-    _inject_runtime_npc_character,
     _play_world_id,
-    _resolve_runtime_character_token,
-    _upsert_active_char,
-    dedupe_active_chars,
-    finalize_character_dm_roster,
     sanitize_characters_for_client,
     sanitize_session_scene,
     sanitize_turn_log_for_client,
+)
+from engine.runtime_roster import (
+    dedupe_active_chars,
+    ensure_runtime_user_character,
+    finalize_character_dm_roster,
+    inject_runtime_npc_character,
+    resolve_runtime_character_token,
     tag_session_roster,
+    upsert_active_char,
 )
 from api.play_runtime import (
     _autosave_game_session_turn_log,
@@ -538,7 +540,7 @@ def init_game(req: InitRequest):
 
         active_chars = []
         for name in req.characters:
-            char_data = _resolve_runtime_character_token(state, name)
+            char_data = resolve_runtime_character_token(state, name)
             if char_data is not None:
                 active_chars.append(char_data)
 
@@ -549,14 +551,14 @@ def init_game(req: InitRequest):
                     status_code=500,
                     detail=f"Sandbox '{sandbox_world_id}' missing target character '{target_char_id}'",
                 )
-            _inject_runtime_npc_character(
+            inject_runtime_npc_character(
                 state=state,
                 active_chars=active_chars,
                 npc_id=target_char_id,
                 npc_character=target_seed,
             )
 
-        _ensure_runtime_user_character(
+        ensure_runtime_user_character(
             state=state,
             active_chars=active_chars,
             user_character_id=req.user_character,
@@ -585,9 +587,9 @@ def init_game(req: InitRequest):
             == str(req.user_character or "").strip().lower()
             for c in active_chars
         ):
-            fallback_user = _resolve_runtime_character_token(state, req.user_character)
+            fallback_user = resolve_runtime_character_token(state, req.user_character)
             if fallback_user is not None:
-                _upsert_active_char(active_chars, fallback_user)
+                upsert_active_char(active_chars, fallback_user)
         active_chars = dedupe_active_chars(active_chars)
         if not active_chars:
             _available = []
@@ -1193,7 +1195,7 @@ def _load_game_unlocked(req: LoadRequest):
 
             hydrate_persona_instance_in_state(state, wn, persona_id_saved)
 
-        _ensure_runtime_user_character(
+        ensure_runtime_user_character(
             state=state,
             active_chars=context["characters"],
             user_character_id=context.get("user_character") or "",
@@ -1674,15 +1676,21 @@ def export_game(session_id: str):
 
 class ImportRequest(BaseModel):
     session_data: dict
+    overwrite: bool = False
 
 @router.post("/import")
 def import_game(req: ImportRequest):
-    """Import a previously exported session."""
+    """Import a previously exported session. Mints a new save id unless overwrite is set."""
     try:
-        sid = import_session(req.session_data)
-        return {"status": "imported", "session_id": sid}
+        result = import_session(req.session_data, overwrite=bool(req.overwrite))
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Import failed: {str(e)}")
+    sid = result["session_id"] if isinstance(result, dict) else result
+    return {
+        "status": "imported",
+        "session_id": sid,
+        "memory_imported": bool((result or {}).get("memory_imported")) if isinstance(result, dict) else False,
+    }
 
 
 class MigrateEventSourcedBody(BaseModel):

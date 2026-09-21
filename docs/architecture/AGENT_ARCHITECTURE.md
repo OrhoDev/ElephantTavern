@@ -1,6 +1,6 @@
 # ElephantTavern Architecture: Agent Entry Point
 
-Last verified against the working tree: 2026-09-20.
+Last verified against the working tree: 2026-09-21.
 
 This is the first architecture document coding agents should read. It describes the
 current implementation, not only the intended product design. Persistence and AI
@@ -34,16 +34,26 @@ world simulation (“the King moved while you were away”) until import and a
 durable clock exist. Closest current clock is `tick_agendas` after a completed
 player turn.
 
-**Migration import:** Home and Studio accept SillyTavern V2/V3 PNG/JSON cards
-(existing ingest). Chat JSONL and CAI Tools transferable JSON
+**Migration import:** Home and Studio accept SillyTavern V2/V3 PNG/JSON cards.
+Card persist is the Studio library path (`engine/studio/studio_character_import.py`
+→ `save_studio_character`). Chat JSONL and CAI Tools transferable JSON
 (`histories` / `msgs` / `src.is_human`) become Character DM sessions via
-`engine/chat_import.py` and `api/routers/import_chats.py`. Imported prose is history, not simulation truth.
-Regex/WI/scripts from ST are dropped. C.ai character defs are often stubs.
-After import, the player may opt in to a sandbox-only memory scan
+`engine/chat_import.py` and `api/routers/import_chats.py`. File drops sniff through
+`engine/ingest.py` (cards, chats, ElephantTavern session JSON). World `.etw`
+archives stay on Studio export/import. Imported prose is history, not simulation
+truth. Regex/WI/scripts from ST are dropped. C.ai character defs are often stubs.
+Session JSON 1.2 carries a canonical `memory_graph` (events, current
+attrs/relations, checkpoints); 1.1 files seed Lane B turns from `turn_log`.
+Import mints new save and memory ids unless overwrite is explicit. After chat
+import, the player may opt in to a sandbox-only memory scan
 (`engine/import_memory_scan.py`) that runs the Character DM analyst over the
 parked turn_log and persists ESE onto that session's private `memory_session_id`;
-it never writes shared world ESE and never assigns `GAME_SESSION` unless the
-parked session is already live.
+it never writes shared world ESE. Live-roster merge uses an API-supplied
+`live_session_fn`; engine import/studio modules do not import `GAME_SESSION`.
+Roster bootstrap for import and demo lives in `engine/runtime_roster.py`,
+not `api.init_runtime`. Studio dirty reload uses mutation-lock hooks installed
+from `api/state.py`. Relationship flavor is card JSON `relationship_triples`
+plus `relations.memo`; the `relationship_memos` table is leftover storage.
 
 **Host content stance:** ElephantTavern does not add a host-side NSFW classifier.
 Gemini’s SDK threshold is user-controlled (`engine/gemini_safety.py`); default
@@ -101,10 +111,10 @@ Ashfall ships none. Technique retrieval does not emit world-rule documents.
   compatibility aggregator; the package `engine.context` is the public barrel.
 - Provider routing: `engine/llm_router/`.
 - Deterministic memory/state: `engine/memory_store.py` is the public barrel over
-  `engine/memory/` (`schema`, `identity`, `attributes`, `events`). Episodic
-  retrieval (including RRF) is `engine/memory/retrieval.py`; replay is
+  `engine/memory/` (`schema`, `identity`, `attributes`, `events`, `transfer`).
+  Episodic retrieval (including RRF) is `engine/memory/retrieval.py`; replay is
   `engine/memory/replay.py`; event-sourced flags and extraction-tier settings are
-  `engine/memory/policy.py`.
+  `engine/memory/policy.py`. Session export dump/apply is `engine/memory/transfer.py`.
 - Save documents and turn search: `engine/session_store.py` (SQLite owner).
   Context-facing save/load/list and roster location seeding:
   `engine/context/session_persist.py`.
@@ -115,7 +125,8 @@ Ashfall ships none. Technique retrieval does not emit world-rule documents.
 
 Canonical Python modules live under their public names: `engine/model_config.py`,
 `engine/prompt_budget.py`, `engine/dm_sandbox.py`, `engine/authoring.py`,
-`engine/chat_import.py`, `engine/import_memory_scan.py`, `engine/gemini_safety.py`,
+`engine/chat_import.py`, `engine/ingest.py`, `engine/runtime_roster.py`,
+`engine/import_memory_scan.py`, `engine/gemini_safety.py`,
 `engine/provider_tests.py`, `engine/nce/models.py`. The package `engine.context`
 is the public barrel; `engine.context.runtime` is the compatibility aggregator
 over `prompts`, `roster_labels`, and `session_lifecycle`.
@@ -298,8 +309,11 @@ condition — and Python decides whether that resolves against authored content:
   (`engine/location_context.py::register_session_location`). Travel language and
   `/location` write the live scene through `commit_scene_move` (roster
   `location.current` included). Rooms, doors, and bathrooms of the current site
-  are not transfers. Analyst `location.current` on the session player
-  follows `scene` only. Authored catalog names still win. This does not write
+  are not transfers. Analyst `location.current` on the session player follows
+  `scene` via that same writer, so companions still on the live roster are
+  stamped with the new site. Cast HUD overlays leftover other-site
+  `location.current` (card home, prior cafe) onto the live scene for present
+  members. Authored catalog names still win. This does not write
   `worlds/*/locations.json`. Occupancy still refuses to invent people.
 - `spawn_entity` applies only occupancy-scheduled or player-summoned authored roster
   keys (`context["_turn_allowed_spawns"]`). Prose arrival alone is not confirmation.

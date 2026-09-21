@@ -7,6 +7,29 @@ import engine.session_store as ss
 from engine.sqlite_connect import connect_sqlite
 
 
+def pytest_configure(config):
+    try:
+        from api.state import (
+            GAME_SESSION,
+            SessionBusyError,
+            acquire_session_mutation,
+            release_session_mutation,
+        )
+        from engine.studio.world_authoring import (
+            install_live_session_provider,
+            install_session_mutation_hooks,
+        )
+
+        install_session_mutation_hooks(
+            acquire_session_mutation,
+            release_session_mutation,
+            SessionBusyError,
+        )
+        install_live_session_provider(lambda: GAME_SESSION)
+    except Exception:
+        pass
+
+
 @pytest.fixture(autouse=True)
 def fresh_db(monkeypatch):
     """

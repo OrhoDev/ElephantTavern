@@ -205,55 +205,36 @@ def _studio_groq_override() -> Optional[str]:
     return get_groq_api_key_override()
 
 
-def _persist_studio_relationship_semantics(character: Dict[str, Any]) -> None:
-    ctx = GAME_SESSION.get("context") or {}
-    sid = str(ctx.get("memory_session_id") or GAME_SESSION.get("session_id") or "").strip()
-    if not sid:
-        return
+def _persist_studio_relationship_semantics(character: Dict[str, Any], *, world_id: str) -> None:
+    """Mirror card triples onto world-scoped ``relations.memo``. Never writes the live save."""
     name = (character.get("name") or "").strip()
     if not name:
         return
     triples = character.get("relationship_triples")
     if not isinstance(triples, list):
         return
-    try:
-        from engine.memory_store import (
-            insert_semantic,
-            upsert_relationship_memo,
-            world_id_from_context,
-        )
-    except ImportError:
-        from memory_store import insert_semantic, upsert_relationship_memo  # type: ignore
-
-        world_id_from_context = None  # type: ignore
-
-    tn = int(ctx.get("turn_count", 0) or 0)
-    mem_sid: Optional[int] = None
-    try:
-        from engine.memory_store import ensure_memory_event_id
-
-        mem_sid = ensure_memory_event_id(ctx) if isinstance(ctx, dict) else None
-    except Exception:
-        mem_sid = None
-
-    try:
-        world_id = world_id_from_context(ctx) if world_id_from_context else "standalone"
-    except Exception:
-        world_id = str(ctx.get("world") or "standalone")
+    wid = str(world_id or "standalone").strip().lower() or "standalone"
+    from engine.memory_store import create_entity, set_relation
 
     for t in triples:
         if not isinstance(t, dict):
             continue
         pred = str(t.get("predicate") or "").strip()
         obj = str(t.get("object") or "").strip()
-        if pred and obj:
-            try:
-                insert_semantic(sid, name, pred, obj, tn, keywords="source:studio", world_id=world_id)
-            except Exception as ex:
-                print(f"[studio] semantic triple: {ex}")
-        backstory = str(t.get("context") or t.get("memo") or "").strip()
+        if not pred or not obj:
+            continue
+        backstory = str(t.get("context") or t.get("memo") or "").strip() or None
         try:
-            upsert_relationship_memo(name, obj, backstory, session_id=mem_sid, world_id=world_id)
+            sub_id = create_entity(name, "character", world_id=wid)
+            obj_id = create_entity(obj, "character", world_id=wid)
+            set_relation(
+                sub_id,
+                pred,
+                obj_id,
+                memo=backstory,
+                source="studio",
+                session_id=None,
+            )
         except Exception as ex:
             print(f"[studio] relationship backstory: {ex}")
 
@@ -345,7 +326,7 @@ def studio_save_character(body: StudioCharacterSaveBody):
     if w and w != "standalone":
         mark_studio_dirty_if_active(GAME_SESSION, w)
     if body.persist_semantic:
-        _persist_studio_relationship_semantics(dict(body.character))
+        _persist_studio_relationship_semantics(dict(body.character), world_id=w)
     return {"status": "saved", "world_id": w, "char_key": key}
 
 @router.post("/character/delete")

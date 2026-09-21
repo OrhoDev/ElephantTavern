@@ -1,0 +1,235 @@
+"""Session JSON 1.2 memory graph round-trip, new ids, overwrite, 1.1 fallback."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+import pytest
+
+from engine.context.session_persist import export_session, import_session
+from engine.memory.policy import enable_event_sourced_mode
+from engine.memory.replay import write_checkpoint
+from engine.memory.retrieval import filter_episodic_hits_for_prompt, retrieve_memory_context
+from engine.memory.schema import _connect
+from engine.memory_store import (
+    create_entity,
+    get_active_relations,
+    log_event,
+    normalize_memory_event_id,
+    replace_turn_episodic_event,
+    resolve_memory_event_id,
+    set_relation,
+)
+from engine.session_store import persist_session
+import engine.session_store as session_store
+
+TURN_QUOTE = "Player: I bought the Ethiopian blend.\nNarrator: Kim took the cup without thanking him."
+OATH = "Costco coffee betrayal oath sealed the pact"
+MEMO = "Talks too much, but at least he bought the Ethiopian blend."
+
+
+def _pkg(session_id: str, ctx: dict, turn_log: list) -> dict:
+    return {
+        "metadata": {
+            "session_id": session_id,
+            "world": "scenario_world",
+            "label": session_id,
+            "created_at": datetime.now().isoformat(),
+            "updated_at": datetime.now().isoformat(),
+            "parent_session_id": "parent-save",
+            "fork_turn_number": 2,
+            "is_branch": True,
+        },
+        "context": ctx,
+        "turn_log": turn_log,
+    }
+
+
+def _kitchen_save(save_id: str = "graph-kitchen"):
+    ctx = {
+        "memory_session_id": save_id,
+        "world": "scenario_world",
+        "scene": "Kitchen",
+        "user_character": "jack",
+        "user_character_label": "Jack Doyle",
+        "characters": [
+            {"name": "Jack Doyle", "character_id": "jack"},
+            {"name": "Kim Pine", "character_id": "kim"},
+        ],
+        "turn_count": 4,
+    }
+    enable_event_sourced_mode(ctx)
+    sid = normalize_memory_event_id(save_id, ctx)
+    kim = create_entity("Kim Pine", "character", world_id="scenario_world")
+    jack = create_entity("Jack Doyle", "character", world_id="scenario_world")
+    set_relation(
+        kim,
+        "tolerates",
+        jack,
+        strength=0.7,
+        valence="complex",
+        memo=MEMO,
+        session_id=sid,
+    )
+    log_event(sid, 4, "milestone", OATH, is_milestone=True, witnesses=["Kim Pine", "Jack Doyle"])
+    replace_turn_episodic_event(sid, 4, TURN_QUOTE, witnesses=["Kim Pine", "Jack Doyle"])
+    write_checkpoint(ctx, turn_number=4)
+    persist_session(
+        _pkg(
+            save_id,
+            ctx,
+            [
+                {
+                    "turn": 4,
+                    "user_input": "I bought the Ethiopian blend",
+                    "panels": [{"type": "narration", "text": "Kim took the cup without thanking him."}],
+                }
+            ],
+        )
+    )
+    return save_id, sid, ctx
+
+
+def test_graph_round_trip_new_ids_keep_turn_memo_checkpoint():
+    save_id, orig_sid, _ctx = _kitchen_save()
+    exported = export_session(save_id)
+    assert (exported.get("export_info") or {}).get("format_version") == "1.2"
+    assert (exported.get("memory_graph") or {}).get("events")
+    first = import_session(exported)
+    second = import_session(exported)
+    new_id = first["session_id"]
+    assert new_id != save_id
+    assert second["session_id"] != new_id
+    assert first.get("memory_imported") is True
+    loaded = export_session(new_id)
+    assert loaded is not None
+    assert not (loaded.get("metadata") or {}).get("parent_session_id")
+    orig_hits = retrieve_memory_context(
+        "Costco coffee betrayal oath",
+        session_id=orig_sid,
+        include_graph=False,
+        total_limit=5,
+        limit_per_source=5,
+        scene_names=["Kim Pine", "Jack Doyle"],
+    )
+    assert "Ethiopian blend" in " ".join(str(h.get("content") or "") for h in orig_hits)
+    new_ctx = loaded["context"]
+    new_sid = resolve_memory_event_id(new_ctx)
+    assert new_sid != orig_sid
+    new_hits = retrieve_memory_context(
+        "Costco coffee betrayal oath",
+        session_id=new_sid,
+        include_graph=False,
+        total_limit=5,
+        limit_per_source=5,
+        scene_names=["Kim Pine", "Jack Doyle"],
+    )
+    injectable = filter_episodic_hits_for_prompt(new_hits)
+    assert 4 in injectable
+    assert "Ethiopian blend" in injectable[4]["content"]
+    assert "betrayal oath" not in injectable[4]["content"]
+    rels = get_active_relations(new_sid)
+    assert any(str(r.get("memo") or "") == MEMO for r in rels)
+    conn = _connect()
+    try:
+        ck = conn.execute(
+            "SELECT turn_number FROM checkpoints WHERE session_id = ?",
+            (new_sid,),
+        ).fetchall()
+    finally:
+        conn.close()
+    assert any(int(r["turn_number"]) == 4 for r in ck)
+
+
+def test_import_v11_without_graph_seeds_turns():
+    pkg = {
+        "metadata": {"session_id": "v11-save", "world": "standalone", "label": "Nyx"},
+        "context": {
+            "memory_session_id": "v11-mem",
+            "user_character_label": "Jordan",
+            "characters": [
+                {"name": "Jordan", "character_id": "jordan"},
+                {"name": "Nyx", "character_id": "nyx"},
+            ],
+            "scene": "Alley",
+        },
+        "turn_log": [
+            {
+                "turn": 1,
+                "user_input": "Just passing through.",
+                "panels": [{"type": "dialogue", "text": 'Nyx: "Papers, then."'}],
+            }
+        ],
+        "export_info": {"engine": "ElephantTavern", "format_version": "1.1"},
+    }
+    result = import_session(pkg)
+    sid = result["session_id"]
+    assert sid != "v11-save"
+    exported = export_session(sid)
+    mem_sid = resolve_memory_event_id(exported["context"])
+    hits = retrieve_memory_context(
+        "Papers then",
+        session_id=mem_sid,
+        include_graph=False,
+        total_limit=5,
+        limit_per_source=5,
+        scene_names=["Nyx", "Jordan"],
+    )
+    assert 1 in filter_episodic_hits_for_prompt(hits)
+
+
+def test_overwrite_replaces_session_turns_and_events():
+    save_id = "overwrite-me"
+    ctx = {
+        "memory_session_id": save_id,
+        "world": "standalone",
+        "scene": "Alley",
+        "user_character_label": "Jordan",
+        "characters": [
+            {"name": "Jordan", "character_id": "jordan"},
+            {"name": "Nyx", "character_id": "nyx"},
+        ],
+    }
+    enable_event_sourced_mode(ctx)
+    persist_session(
+        {
+            "metadata": {"session_id": save_id, "world": "standalone", "label": "old"},
+            "context": ctx,
+            "turn_log": [
+                {"turn": 1, "user_input": "Hi", "panels": [{"type": "narration", "text": "Nyx waved."}]},
+                {"turn": 2, "user_input": "Bye", "panels": [{"type": "narration", "text": "Nyx left."}]},
+            ],
+        }
+    )
+    incoming = {
+        "metadata": {"session_id": save_id, "world": "standalone", "label": "new"},
+        "context": dict(ctx),
+        "turn_log": [
+            {
+                "turn": 1,
+                "user_input": "Just passing through.",
+                "panels": [{"type": "dialogue", "text": 'Nyx: "Papers, then."'}],
+            }
+        ],
+    }
+    result = import_session(incoming, overwrite=True)
+    assert result["session_id"] == save_id
+    conn = session_store._connect()
+    try:
+        rows = conn.execute(
+            "SELECT turn_no FROM session_turns WHERE session_id = ? ORDER BY turn_no",
+            (save_id,),
+        ).fetchall()
+    finally:
+        conn.close()
+    turns = [int(r["turn_no"]) for r in rows]
+    assert turns == [1]
+    with pytest.raises(ValueError, match="not found"):
+        import_session(
+            {
+                "metadata": {"session_id": "does-not-exist"},
+                "context": {},
+                "turn_log": [],
+            },
+            overwrite=True,
+        )

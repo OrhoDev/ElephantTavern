@@ -385,11 +385,11 @@ def _write_character_dm_session(
     turn_log: List[Dict[str, Any]],
     imported_from: str,
 ) -> str:
-    from api.init_runtime import (
-        _ensure_runtime_user_character,
-        _inject_runtime_npc_character,
+    from engine.runtime_roster import (
         dedupe_active_chars,
+        ensure_runtime_user_character,
         finalize_character_dm_roster,
+        inject_runtime_npc_character,
         tag_session_roster,
     )
     from engine.context import create_context, ensure_user_character_label, save_session
@@ -423,13 +423,13 @@ def _write_character_dm_session(
         target_seed = state.get_character(target_char_id) or state.characters.get(target_char_id)
         active_chars: List[Dict[str, Any]] = []
         if target_seed is not None:
-            _inject_runtime_npc_character(
+            inject_runtime_npc_character(
                 state=state,
                 active_chars=active_chars,
                 npc_id=target_char_id,
                 npc_character=target_seed,
             )
-        _ensure_runtime_user_character(
+        ensure_runtime_user_character(
             state=state,
             active_chars=active_chars,
             user_character_id=user_id,
@@ -480,6 +480,12 @@ def _write_character_dm_session(
             from engine.context.session_persist import seed_session_roster_locations
 
             seed_session_roster_locations(ctx)
+        except Exception:
+            pass
+        try:
+            from engine.context.session_lifecycle import seed_episodic_turns_from_turn_log
+
+            seed_episodic_turns_from_turn_log(ctx, turn_log)
         except Exception:
             pass
         return save_session(ctx, label=label, turn_log=turn_log)

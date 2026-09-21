@@ -17,8 +17,9 @@ files were owned by concurrent God Mode / Timeline work.
    expansion. Milestone summary prose is never injected.
 2. **Impressions.** `get_active_relations` SELECTs `relations.memo`. Narrator
    `<scene_social_map>` and `[3] ACTIVE RELATIONS` render it. Live memo wins
-   over static card labels. Authored `relationship_memos` / card triples stay
-   baseline; Analyst/God must not dual-write memos into that table.
+   over static card labels. Authored baseline is card JSON `relationship_triples`;
+   Studio may also write world-scoped `relations.memo` (`session_id` NULL).
+   Analyst/God must not dual-write into the leftover `relationship_memos` table.
 3. **Guarded secrets.** `narrator_secret_lines` still returns one string so
    `prompts.py` can keep wrapping `<known_secrets>`. Player/`world` audiences
    stay **Known secrets**. A scene NPC audience without the player gets a
@@ -45,7 +46,7 @@ scripting are **out**.
 |---|---|---|
 | Verbatim turn | `events` type=`turn` | Milestone `content` as a second quote |
 | Plot ranking key | Short milestone text + existing `turn_number` | Extra pointer column; 1–10 score |
-| Live relationship flavor | `relations.memo` | `impression.*` attributes; Analyst copies into `relationship_memos` |
+| Live relationship flavor | `relations.memo` | `impression.*` attributes; leftover `relationship_memos` table |
 | Authored secret body | `secrets.json` / card `secrets` | `is_revealed` SQLite column |
 | Who learned it | `context["_secret_discoveries"]` | A second secrets table |
 | Session document | `save_sessions` | Fat JSON clone in `sessions` |

@@ -15,6 +15,36 @@ from engine.studio.media_manager import (
 logger = logging.getLogger(__name__)
 STANDALONE_SLUG = "standalone"
 
+_mutation_acquire = None
+_mutation_release = None
+_mutation_busy = Exception
+_live_session_provider = None
+
+
+def install_session_mutation_hooks(acquire, release, busy_exc) -> None:
+    """API installs acquire/release so engine never imports ``api.state``."""
+    global _mutation_acquire, _mutation_release, _mutation_busy
+    _mutation_acquire = acquire
+    _mutation_release = release
+    _mutation_busy = busy_exc if isinstance(busy_exc, type) else Exception
+
+
+def install_live_session_provider(fn) -> None:
+    """API installs ``lambda: GAME_SESSION`` so Studio purge can mark dirty."""
+    global _live_session_provider
+    _live_session_provider = fn
+
+
+def live_game_session() -> Dict[str, Any]:
+    fn = _live_session_provider
+    if not callable(fn):
+        return {}
+    try:
+        gs = fn()
+    except Exception:
+        return {}
+    return gs if isinstance(gs, dict) else {}
+
 
 def ensure_standalone_world() -> None:
     d = WORLDS_DIR / STANDALONE_SLUG
@@ -119,15 +149,19 @@ def mark_studio_dirty_if_active(game_session: Dict[str, Any], world_id: str) -> 
     if str(getattr(sm, "world_name", "")).strip().lower() != str(world_id).strip().lower():
         return
 
-    try:
-        from api.state import SessionBusyError, acquire_session_mutation, release_session_mutation
-    except Exception:
+    acquire = _mutation_acquire
+    release = _mutation_release
+    busy_exc = _mutation_busy
+    if not callable(acquire) or not callable(release):
         game_session["studio_dirty"] = True
         return
 
     try:
-        acquire_session_mutation("studio reload")
-    except SessionBusyError:
+        acquire("studio reload")
+    except Exception as ex:
+        if isinstance(ex, busy_exc):
+            game_session["studio_dirty"] = True
+            return
         game_session["studio_dirty"] = True
         return
     try:
@@ -136,7 +170,10 @@ def mark_studio_dirty_if_active(game_session: Dict[str, Any], world_id: str) -> 
         logger.warning("Immediate studio reload failed for %s: %s", world_id, ex)
         game_session["studio_dirty"] = True
     finally:
-        release_session_mutation()
+        try:
+            release()
+        except Exception:
+            pass
 
 
 def safe_mark_studio_dirty_if_active(game_session: Dict[str, Any], world_id: str) -> None:

@@ -149,10 +149,10 @@ def seed_demo_session_if_needed() -> bool:
     if load_session(DEMO_SESSION_ID) is not None:
         return False
 
-    from api.init_runtime import (
-        _ensure_runtime_user_character,
-        _resolve_runtime_character_token,
+    from engine.runtime_roster import (
         dedupe_active_chars,
+        ensure_runtime_user_character,
+        resolve_runtime_character_token,
         tag_session_roster,
     )
     from engine.context import create_context, ensure_user_character_label, save_session
@@ -167,14 +167,14 @@ def seed_demo_session_if_needed() -> bool:
         return False
 
     try:
-        user_row = _resolve_runtime_character_token(state, DEMO_USER_ID)
-        npc_row = _resolve_runtime_character_token(state, DEMO_NPC_ID)
+        user_row = resolve_runtime_character_token(state, DEMO_USER_ID)
+        npc_row = resolve_runtime_character_token(state, DEMO_NPC_ID)
         if user_row is None or npc_row is None:
             print("[sessions] Demo seed skipped: Jordan Reed or Guild Officer Kesh missing.")
             return False
 
         active_chars: List[Dict[str, Any]] = [user_row, npc_row]
-        _ensure_runtime_user_character(
+        ensure_runtime_user_character(
             state=state,
             active_chars=active_chars,
             user_character_id=DEMO_USER_ID,
@@ -293,11 +293,11 @@ def seed_demo_talk_session_if_needed() -> bool:
     if load_session(DEMO_TALK_SESSION_ID) is not None:
         return False
 
-    from api.init_runtime import (
-        _ensure_runtime_user_character,
-        _inject_runtime_npc_character,
+    from engine.runtime_roster import (
         dedupe_active_chars,
+        ensure_runtime_user_character,
         finalize_character_dm_roster,
+        inject_runtime_npc_character,
         tag_session_roster,
     )
     from engine.context import create_context, ensure_user_character_label, save_session
@@ -341,13 +341,13 @@ def seed_demo_talk_session_if_needed() -> bool:
             return False
 
         active_chars: List[Dict[str, Any]] = []
-        _inject_runtime_npc_character(
+        inject_runtime_npc_character(
             state=state,
             active_chars=active_chars,
             npc_id=target_char_id,
             npc_character=target_seed,
         )
-        _ensure_runtime_user_character(
+        ensure_runtime_user_character(
             state=state,
             active_chars=active_chars,
             user_character_id=DEMO_USER_ID,

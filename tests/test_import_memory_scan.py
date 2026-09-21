@@ -147,3 +147,36 @@ def test_scan_parked_session_does_not_touch_game_session(tmp_path, monkeypatch):
     assert GAME_SESSION.get("session_id") == "other-live"
     assert GAME_SESSION.get("context") is sentinel
     json.dumps(result)
+
+
+def test_maybe_merge_live_session_uses_fn_not_api_state(monkeypatch):
+    from engine.import_memory_scan import _maybe_merge_live_session
+
+    calls = []
+    monkeypatch.setattr(
+        "engine.roster_merge.merge_character_roster_from_snapshot",
+        lambda live, work, turn_no=None: calls.append((live, work)),
+    )
+    work = {"characters": []}
+    live = {"session_id": "abc", "context": {"x": 1}}
+    _maybe_merge_live_session("abc", work, live_session_fn=lambda: live)
+    assert calls
+    assert calls[0][0] is live["context"]
+    calls.clear()
+    _maybe_merge_live_session("abc", work, live_session_fn=None)
+    assert not calls
+    _maybe_merge_live_session("other", work, live_session_fn=lambda: live)
+    assert not calls
+
+
+def test_engine_import_and_studio_modules_do_not_import_api_state():
+    import inspect
+
+    import engine.import_memory_scan as ims
+    import engine.studio.library_manager as lm
+    import engine.studio.world_authoring as wa
+
+    for mod in (ims, lm, wa):
+        src = inspect.getsource(mod)
+        assert "from api.state import" not in src
+        assert "from api.init_runtime import" not in src

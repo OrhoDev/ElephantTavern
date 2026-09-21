@@ -89,10 +89,9 @@ def test_intent_contains_secret_only_for_audience():
     assert KITCHEN_BODY in kim_lines
     assert KITCHEN_BODY not in maki_lines
     prompt = build_decision_prompt(ctx, "What now?")
-    kim_block = prompt.split("## Kim Pine", 1)[1].split("## ", 1)[0]
-    maki_block = prompt.split("## Maki Zenin", 1)[1].split("<", 1)[0]
-    assert KITCHEN_BODY in kim_block
-    assert KITCHEN_BODY not in maki_block
+    # Shared planner still does not receive secret bodies. Per-NPC lines stay
+    # on intent_secret_lines_for_npc so a later isolated intent path can use them.
+    assert KITCHEN_BODY not in prompt
 
 
 def test_narrator_does_not_see_npc_only_secret():

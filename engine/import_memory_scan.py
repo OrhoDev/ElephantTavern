@@ -3,8 +3,8 @@
 Walks a parked Character DM turn_log in chunks, runs the sandbox-only analyst
 (persist_changes=False), persists ESE onto that parked session's memory id,
 promotes lore into the dm_* sandbox, and saves the session snapshot. Never
-writes shared world ESE. Never assigns GAME_SESSION unless that session is
-already live.
+writes shared world ESE. Live-roster merge uses an optional ``live_session_fn``
+from the API; this module never imports ``GAME_SESSION``.
 """
 
 from __future__ import annotations
@@ -49,7 +49,11 @@ def chunk_turn_log(
     return chunks
 
 
-def start_import_memory_scan(session_id: str) -> Dict[str, Any]:
+def start_import_memory_scan(
+    session_id: str,
+    *,
+    live_session_fn: Optional[Callable[[], Any]] = None,
+) -> Dict[str, Any]:
     """Queue a background scan. Idempotent while a job is queued or running."""
     sid = str(session_id or "").strip()
     if not sid:
@@ -76,7 +80,12 @@ def start_import_memory_scan(session_id: str) -> Dict[str, Any]:
         if existing and str(existing.get("status") or "") in {"queued", "running"}:
             return _public_job(existing)
         _JOBS[sid] = job
-    threading.Thread(target=_run_job, args=(sid,), daemon=True).start()
+    threading.Thread(
+        target=_run_job,
+        args=(sid,),
+        kwargs={"live_session_fn": live_session_fn},
+        daemon=True,
+    ).start()
     return _public_job(job)
 
 
@@ -95,6 +104,7 @@ def run_import_memory_scan_now(
     session_id: str,
     *,
     ask_fn: Optional[Callable] = None,
+    live_session_fn: Optional[Callable[[], Any]] = None,
 ) -> Dict[str, Any]:
     """Run a scan on this thread (tests / workers). Seeds job metadata first."""
     sid = str(session_id or "").strip()
@@ -115,7 +125,7 @@ def run_import_memory_scan_now(
     }
     with _JOBS_LOCK:
         _JOBS[sid] = job
-    _run_job(sid, ask_fn=ask_fn)
+    _run_job(sid, ask_fn=ask_fn, live_session_fn=live_session_fn)
     out = get_import_memory_scan(sid)
     if not out:
         raise ImportMemoryScanError("Memory scan produced no status.")
@@ -222,20 +232,36 @@ def _count_extractions(analyst_out: Any) -> int:
     return n
 
 
-def _maybe_merge_live_session(session_id: str, work_ctx: Dict[str, Any]) -> None:
-    from api.state import GAME_SESSION
+def _maybe_merge_live_session(
+    session_id: str,
+    work_ctx: Dict[str, Any],
+    live_session_fn: Optional[Callable[[], Any]] = None,
+) -> None:
+    if not callable(live_session_fn):
+        return
+    try:
+        live = live_session_fn()
+    except Exception:
+        return
+    if not isinstance(live, dict):
+        return
     from engine.roster_merge import merge_character_roster_from_snapshot
 
-    live_sid = str(GAME_SESSION.get("session_id") or "").strip()
+    live_sid = str(live.get("session_id") or "").strip()
     if live_sid != session_id:
         return
-    live_ctx = GAME_SESSION.get("context")
+    live_ctx = live.get("context")
     if not isinstance(live_ctx, dict):
         return
     merge_character_roster_from_snapshot(live_ctx, work_ctx, turn_no=None)
 
 
-def _run_job(session_id: str, *, ask_fn: Optional[Callable] = None) -> None:
+def _run_job(
+    session_id: str,
+    *,
+    ask_fn: Optional[Callable] = None,
+    live_session_fn: Optional[Callable[[], Any]] = None,
+) -> None:
     from engine.analyst import execute_analyst_pipeline
     from engine.context import save_session, user_character_label_for_prompt
     from engine.dm_sandbox import (
@@ -266,6 +292,9 @@ def _run_job(session_id: str, *, ask_fn: Optional[Callable] = None) -> None:
                 sm = None
         enable_event_sourced_mode(ctx)
         ensure_memory_event_id(ctx)
+        from engine.context.session_lifecycle import seed_episodic_turns_from_turn_log
+
+        seed_episodic_turns_from_turn_log(ctx, turn_log)
         chunks = chunk_turn_log(turn_log)
         ctx["_dpr_mode"] = "social"
         player_label = user_character_label_for_prompt(ctx)
@@ -321,7 +350,7 @@ def _run_job(session_id: str, *, ask_fn: Optional[Callable] = None) -> None:
                 chunks_done=i + 1,
                 extraction_count=extracted,
             )
-        _maybe_merge_live_session(session_id, ctx)
+        _maybe_merge_live_session(session_id, ctx, live_session_fn)
         _patch_job(
             session_id,
             status="done",

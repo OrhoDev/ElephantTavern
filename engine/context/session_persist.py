@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import json
+import uuid
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from engine.paths import data_root
@@ -218,31 +221,94 @@ def patch_session_metadata(session_id: str, *, label: Optional[str]) -> bool:
 
 
 def export_session(session_id):
-    """Package a saved session for download/export."""
+    """Package a saved session plus canonical memory graph for download/export."""
     data = load_session(session_id)
     if not data:
         return None
+    ctx = data.get("context") if isinstance(data.get("context"), dict) else {}
+    from engine.memory.transfer import dump_session_memory_graph
+
+    graph = dump_session_memory_graph(ctx)
+    data["memory_graph"] = graph
     data["export_info"] = {
-        "exported_at": __import__("datetime").datetime.now().isoformat(),
+        "exported_at": datetime.now().isoformat(),
         "engine": "ElephantTavern",
-        "format_version": "1.1",
+        "format_version": "1.2",
         "storage": "sqlite",
+        "has_memory_graph": True,
     }
     return data
 
 
-def import_session(session_data):
-    """Import a previously exported session. Returns the session_id."""
-    meta = session_data.get("metadata", {})
-    session_id = meta.get("session_id")
-    if not session_id:
-        from datetime import datetime
-        session_id = f"imported_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-        meta["session_id"] = session_id
-        session_data["metadata"] = meta
-    session_data.pop("export_info", None)
-    persist_session(session_data)
-    return session_id
+def import_session(session_data, *, overwrite: bool = False) -> Dict[str, Any]:
+    """Import a previously exported session. Always mints new ids unless overwrite=True."""
+    if not isinstance(session_data, dict):
+        raise ValueError("Invalid session payload.")
+    payload = copy.deepcopy(session_data)
+    graph = payload.pop("memory_graph", None)
+    payload.pop("export_info", None)
+    meta = dict(payload.get("metadata") or {})
+    ctx = payload.get("context") if isinstance(payload.get("context"), dict) else {}
+    incoming_id = str(meta.get("session_id") or "").strip()
+
+    if overwrite:
+        if not incoming_id:
+            raise ValueError("overwrite requires metadata.session_id.")
+        existing = load_session(incoming_id)
+        if not existing:
+            raise ValueError("Session not found.")
+        session_id = incoming_id
+        old_ctx = existing.get("context") if isinstance(existing.get("context"), dict) else {}
+        mem_ref = str(old_ctx.get("memory_session_id") or session_id).strip()
+        from engine.memory_store import delete_session_memory
+        from engine.session_store import replace_session_turn_index
+
+        delete_session_memory(mem_ref)
+        replace_session_turn_index(session_id, [])
+        if old_ctx.get("memory_session_id"):
+            ctx["memory_session_id"] = old_ctx["memory_session_id"]
+        if old_ctx.get("memory_event_id") is not None:
+            ctx["memory_event_id"] = old_ctx["memory_event_id"]
+    else:
+        session_id = f"imported_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}"
+        ctx["memory_session_id"] = str(uuid.uuid4())
+        ctx.pop("memory_event_id", None)
+        for key in ("parent_session_id", "fork_turn_number", "branch_point_turn", "is_branch"):
+            ctx.pop(key, None)
+            meta.pop(key, None)
+
+    meta["session_id"] = session_id
+    payload["metadata"] = meta
+    payload["context"] = ctx
+
+    from engine.context.session_lifecycle import maybe_seed_episodic_turns_from_turn_log
+    from engine.memory.policy import enable_event_sourced_mode
+    from engine.memory.transfer import apply_session_memory_graph, memory_graph_has_turn_events
+    from engine.memory_store import ensure_memory_event_id
+
+    enable_event_sourced_mode(ctx)
+    ensure_memory_event_id(ctx)
+    payload["context"] = ctx
+    persist_session(payload)
+
+    memory_imported = False
+    has_graph_rows = isinstance(graph, dict) and bool(
+        graph.get("events")
+        or graph.get("attributes")
+        or graph.get("relations")
+        or graph.get("checkpoints")
+    )
+    if has_graph_rows:
+        apply_session_memory_graph(ctx, graph)
+        memory_imported = True
+        if not memory_graph_has_turn_events(graph):
+            maybe_seed_episodic_turns_from_turn_log(ctx, payload.get("turn_log"), graph)
+    else:
+        seeded = maybe_seed_episodic_turns_from_turn_log(ctx, payload.get("turn_log"), graph)
+        memory_imported = seeded > 0
+
+    persist_session(payload, bump_updated_at=False)
+    return {"session_id": session_id, "memory_imported": bool(memory_imported)}
 
 
 def record_narration_feedback(world: str, sentiment: str, user_input: str, narration: str, note: str = "") -> int:

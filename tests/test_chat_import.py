@@ -199,7 +199,70 @@ def test_import_chats_writes_character_dm_session(tmp_path, monkeypatch):
     assert str(meta.get("world") or "").lower() != "unknown"
     log = pkg.get("turn_log") or []
     assert any((e or {}).get("user_input") for e in log if isinstance(e, dict))
+    from engine.memory.retrieval import filter_episodic_hits_for_prompt, retrieve_memory_context
+    from engine.memory_store import resolve_memory_event_id
+
+    mem_sid = resolve_memory_event_id(ctx)
+    hits = retrieve_memory_context(
+        "Papers then",
+        session_id=mem_sid,
+        include_graph=False,
+        total_limit=5,
+        limit_per_source=5,
+        scene_names=["Nyx", "Jordan"],
+    )
+    injectable = filter_episodic_hits_for_prompt(hits)
+    assert injectable
+    assert any("Papers" in str(h.get("content") or "") for h in injectable.values())
     exported = export_session(sid)
     assert (exported.get("export_info") or {}).get("engine") == "ElephantTavern"
     assert GAME_SESSION.get("session_id") == before.get("session_id")
     assert GAME_SESSION.get("context") is before.get("context")
+
+
+def test_import_session_seeds_lane_b_from_turn_log():
+    from engine.context.session_persist import export_session, import_session
+    from engine.memory.retrieval import filter_episodic_hits_for_prompt, retrieve_memory_context
+    from engine.memory_store import resolve_memory_event_id
+
+    pkg = {
+        "metadata": {"session_id": "import-roundtrip", "world": "standalone", "label": "Nyx"},
+        "context": {
+            "memory_session_id": "import-roundtrip-mem",
+            "memory_isolated": True,
+            "chat_mode": "character_dm",
+            "user_character": "jordan",
+            "user_character_label": "Jordan",
+            "characters": [
+                {"name": "Jordan", "character_id": "jordan"},
+                {"name": "Nyx", "character_id": "nyx"},
+            ],
+            "scene": "Alley",
+        },
+        "turn_log": [
+            {
+                "turn": 1,
+                "user_input": "Just passing through.",
+                "panels": [{"type": "dialogue", "text": 'Nyx: "Papers, then."'}],
+            }
+        ],
+    }
+    result = import_session(pkg)
+    sid = result["session_id"]
+    assert sid != "import-roundtrip"
+    assert result.get("memory_imported") is True
+    exported = export_session(sid)
+    assert (exported.get("export_info") or {}).get("format_version") == "1.2"
+    ctx = exported["context"]
+    mem_sid = resolve_memory_event_id(ctx)
+    hits = retrieve_memory_context(
+        "Papers then",
+        session_id=mem_sid,
+        include_graph=False,
+        total_limit=5,
+        limit_per_source=5,
+        scene_names=["Nyx", "Jordan"],
+    )
+    injectable = filter_episodic_hits_for_prompt(hits)
+    assert 1 in injectable
+    assert "Papers" in injectable[1]["content"]
