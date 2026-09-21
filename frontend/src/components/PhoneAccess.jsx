@@ -89,6 +89,7 @@ export default function PhoneAccess({ apiBase }) {
     const claimUrl = String(pair?.claim_url || info?.primary_url || '').trim();
     const listening = Boolean(info?.listening ?? info?.reachable);
     const loopbackEngine = Boolean(info) && !info.listen_all && info.page_port === info.engine_port;
+    const encrypted = Boolean(pair?.tls ?? info?.tls);
     const qrSrc = pair?.qr_data_uri || info?.qr_data_uri || '';
     const ttlLeft = remainingMs(pair?.expires_at);
 
@@ -153,6 +154,11 @@ export default function PhoneAccess({ apiBase }) {
                             <p className="et-phone-access__lead">
                                 Scan the QR code or open the link on your phone.
                             </p>
+                            {encrypted ? (
+                                <p className="et-ms-keys-hint">
+                                    Encrypted link. Continue past the phone&apos;s certificate warning — it is this computer.
+                                </p>
+                            ) : null}
                             {pair?.code ? (
                                 <p className="et-phone-access__code" aria-label="Pairing code">
                                     {pair.code}
@@ -194,6 +200,28 @@ export default function PhoneAccess({ apiBase }) {
                                 >
                                     New code
                                 </GhostButton>
+                                {encrypted ? (
+                                    <>
+                                        <GhostButton
+                                            type="button"
+                                            className="et-phone-access__new"
+                                            onClick={() => {
+                                                window.open(`${base}/api/pair/ca.mobileconfig`, '_blank');
+                                            }}
+                                        >
+                                            iOS profile
+                                        </GhostButton>
+                                        <GhostButton
+                                            type="button"
+                                            className="et-phone-access__new"
+                                            onClick={() => {
+                                                window.open(`${base}/api/pair/ca.crt`, '_blank');
+                                            }}
+                                        >
+                                            Certificate
+                                        </GhostButton>
+                                    </>
+                                ) : null}
                                 <GhostButton
                                     type="button"
                                     className="et-phone-access__rotate"

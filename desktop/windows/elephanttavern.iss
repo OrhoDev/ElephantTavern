@@ -101,7 +101,7 @@ var
 begin
   AddArgs := 'advfirewall firewall add rule name="' + FirewallRuleName +
     '" dir=in action=allow enable=yes program="' + FirewallProgramPath +
-    '" protocol=TCP localport=8000 profile=private';
+    '" protocol=TCP localport=8000,8443 profile=private';
   if IsAdminInstallMode then
   begin
     Exec(ExpandConstant('{sys}\netsh.exe'),

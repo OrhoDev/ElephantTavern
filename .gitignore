@@ -27,6 +27,9 @@ worlds/dm_*/
 # LAN pairing secret and claimed devices (machine-local)
 pairings.json
 
+# Local LAN HTTPS CA (generated on desktop start)
+tls/
+
 # Development artifacts
 logs/
 scratch/

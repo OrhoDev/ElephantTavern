@@ -173,6 +173,11 @@
     text-transform: uppercase;
 }
 
+.et-pair-gate__trust {
+    color: var(--text);
+    text-underline-offset: 0.12em;
+}
+
 @media (max-width: 700px) {
     .et-phone-access {
         padding-left: 1rem;

@@ -17,7 +17,7 @@ if errorlevel 1 (
 )
 
 netsh advfirewall firewall delete rule name="%RULE%" >nul 2>&1
-netsh advfirewall firewall add rule name="%RULE%" dir=in action=allow enable=yes program="%EXE%" protocol=TCP localport=8000 profile=private
+netsh advfirewall firewall add rule name="%RULE%" dir=in action=allow enable=yes program="%EXE%" protocol=TCP localport=8000,8443 profile=private
 if errorlevel 1 (
   echo Failed to add firewall rule "%RULE%".
   pause
@@ -25,5 +25,5 @@ if errorlevel 1 (
 )
 echo Added "%RULE%" for:
 echo   %EXE%
-echo Inbound TCP 8000, Private profile only.
+echo Inbound TCP 8000 (PC) and 8443 (phone HTTPS), Private profile only.
 pause

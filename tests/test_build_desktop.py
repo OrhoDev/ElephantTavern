@@ -38,7 +38,7 @@ def test_portable_windows_extras_match_inno_firewall_rule():
     extras = {path.name: path.read_text(encoding="utf-8") for path in paths}
     bat = extras["add-firewall-rule.bat"]
     assert "ElephantTavern Phone Access" in bat
-    assert "localport=8000" in bat
+    assert "localport=8000,8443" in bat
     assert "profile=private" in bat
     readme = extras["README-PORTABLE.txt"]
     assert "add-firewall-rule.bat" in readme

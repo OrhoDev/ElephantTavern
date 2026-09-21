@@ -9,6 +9,7 @@ import {
     Palette,
     UsersThree,
     Wrench,
+    Question,
 } from '@phosphor-icons/react';
 import { useSpring, animated } from '@react-spring/web';
 import { useCallback, useEffect, useMemo, useState, memo } from 'react';
@@ -255,6 +256,8 @@ function PlayChatChrome({
     setPlayBackgroundDataUrl,
     analystPending = false,
     loading = false,
+    onHelp = null,
+    helpLabel = 'Around Chat',
 }) {
     const locationPending = loading || analystPending;
     const trackSelectOptions = useMemo(() => playTrackSelectOptions(tracks), [tracks]);
@@ -697,6 +700,7 @@ function PlayChatChrome({
 
     return (
         <div className="play-workspace">
+            <div className="play-rail-dock">
             <aside className="play-rail play-rail--left glass specular-edge" aria-label="Story wing">
                 <div className="play-rail-icons" data-et-tour="play-rail-left">
                 <RailIcon label="Cast in scene" shortLabel="Cast" active={leftWingOpen && leftWingTab === 'social'} highlight={!!playRailHints?.cast} onClick={() => selectLeft('social')}>
@@ -727,10 +731,6 @@ function PlayChatChrome({
                 </div>
             </aside>
 
-            <main className="play-narrative-stage" data-et-tour="play-stage">
-                <div className="play-stage-inner">{narrative}</div>
-            </main>
-
             <aside className="play-rail play-rail--right right-rail glass specular-edge" aria-label="Engine wing">
                 <div className="play-rail-icons" data-et-tour="play-rail-right">
                 <RailIcon label="Character, time & inventory" shortLabel="You" active={rightWingOpen && rightWingTab === 'vitals'} onClick={() => selectRight('vitals')}>
@@ -747,6 +747,23 @@ function PlayChatChrome({
                 </RailIcon>
                 </div>
             </aside>
+            {narrowPlay && typeof onHelp === 'function' ? (
+                <GhostButton
+                    type="button"
+                    className="play-rail-help"
+                    aria-label={helpLabel}
+                    title={helpLabel}
+                    onClick={onHelp}
+                >
+                    <Question size={RAIL_ICON} aria-hidden />
+                    <span className="play-rail-icon__tip" aria-hidden>Help</span>
+                </GhostButton>
+            ) : null}
+            </div>
+
+            <main className="play-narrative-stage" data-et-tour="play-stage">
+                <div className="play-stage-inner">{narrative}</div>
+            </main>
 
             {(leftWingOpen || rightWingOpen) ? (
                 <button

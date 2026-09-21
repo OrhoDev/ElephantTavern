@@ -89,7 +89,7 @@ def collect_package_datas() -> tuple[list, list]:
     """Return (datas, hiddenimports) from third-party packages."""
     datas: list = []
     hidden: list = []
-    for pkg in ("uvicorn", "tiktoken", "sqlite_vec"):
+    for pkg in ("uvicorn", "tiktoken", "sqlite_vec", "cryptography"):
         try:
             pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
             datas += pkg_datas

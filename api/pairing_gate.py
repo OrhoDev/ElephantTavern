@@ -16,6 +16,8 @@ _PUBLIC_API = frozenset(
         ("GET", "/api/health"),
         ("POST", "/api/pair/claim"),
         ("GET", "/api/pair/status"),
+        ("GET", "/api/pair/ca.crt"),
+        ("GET", "/api/pair/ca.mobileconfig"),
     }
 )
 

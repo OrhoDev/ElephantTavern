@@ -8,6 +8,7 @@ PyYAML>=6.0.1
 httpx>=0.27.0
 sqlite-vec
 tiktoken>=0.7.0
+cryptography>=43.0.0
 qrcode>=7.4.2
 ruamel.yaml>=0.18.0
 google-genai>=1.0.0

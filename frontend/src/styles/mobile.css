@@ -264,7 +264,8 @@ html.et-narrow .et-forge-menu .et-forge-menu__btn.et-btn--ghost {
     font-size: 14px;
 }
 
-/* Help has no room in a 5-tab bar; it becomes a top-right icon button. */
+/* Help has no room in a 5-tab bar; it becomes a top-right icon button.
+   On Chat it lives in the play toolbar instead, so it cannot cover Logs. */
 html.et-narrow .et-global-nav__help {
     position: fixed;
     top: calc(var(--et-safe-top) + 6px);
@@ -280,6 +281,10 @@ html.et-narrow .et-global-nav__help {
     background: var(--surface);
     color: var(--text-secondary);
     z-index: 5001;
+}
+
+html.et-narrow .app-shell--play[data-nav='CHAT'] .et-global-nav__help {
+    display: none;
 }
 
 /* ── Shell padding around the tab bar ──────────────────────────────────── */
@@ -588,23 +593,42 @@ html.et-narrow .play-workspace {
 
 /* The bar's background runs to the very top edge while its buttons sit below the
    status bar, so scrolling narration never shows through above it. */
-html.et-narrow .play-rail {
+html.et-narrow .play-rail-dock {
+    display: flex;
     position: absolute;
     top: 0;
-    bottom: auto;
+    left: 0;
+    right: 0;
     height: calc(54px + var(--et-safe-top));
-    padding-top: var(--et-safe-top);
-    width: 50%;
+    padding: var(--et-safe-top) max(0px, env(safe-area-inset-right, 0px)) 0
+        max(0px, env(safe-area-inset-left, 0px));
+    align-items: stretch;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    z-index: 55;
+}
+
+html.et-narrow .play-rail {
+    position: relative;
+    top: auto;
+    bottom: auto;
+    left: auto;
+    right: auto;
+    height: 100%;
+    padding-top: 0;
+    width: auto;
+    flex: 1 1 0;
     min-width: 0;
     flex-direction: row;
     align-items: stretch;
     border-radius: 0;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
+    border-bottom: none;
+    background: transparent;
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: none;
-    z-index: 55;
+    -webkit-overflow-scrolling: touch;
+    z-index: auto;
 }
 
 html.et-narrow .play-rail::-webkit-scrollbar {
@@ -612,14 +636,7 @@ html.et-narrow .play-rail::-webkit-scrollbar {
 }
 
 html.et-narrow .play-rail--left {
-    left: 0;
-    right: auto;
     border-right: 1px solid var(--border);
-}
-
-html.et-narrow .play-rail--right {
-    right: 0;
-    left: auto;
 }
 
 html.et-narrow .play-rail-icons {
@@ -640,12 +657,12 @@ html.et-narrow .app-shell--play .play-rail-spacer + .play-rail-icon {
 
 html.et-narrow .play-rail-icon,
 html.et-narrow .app-shell--play .play-rail-icon.et-btn--ghost {
-    flex: 1 1 0;
+    flex: 0 0 auto;
     width: auto;
-    min-width: 46px;
+    min-width: 3.5rem;
     height: 100%;
     min-height: 0;
-    padding: 0.3rem 0.15rem;
+    padding: 0.3rem 0.2rem;
     border-bottom: none;
     border-radius: 0;
 }
@@ -657,9 +674,35 @@ html.et-narrow .play-rail-icon-sq {
 
 html.et-narrow .play-rail-icon__tip {
     display: block;
-    font-size: 0.68rem;
+    font-size: 0.64rem;
     font-weight: 600;
     opacity: 0.85;
+}
+
+html.et-narrow .play-rail-help,
+html.et-narrow .play-rail-help.et-btn--ghost {
+    display: inline-flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.15rem;
+    width: 3.15rem;
+    min-width: 3.15rem;
+    height: 100%;
+    margin: 0;
+    padding: 0.3rem 0.15rem;
+    border: none;
+    border-left: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-secondary);
+}
+
+html.et-narrow .play-rail-help:hover,
+html.et-narrow .play-rail-help:focus-visible {
+    background: var(--state-hover-bg, var(--accent-soft));
+    color: var(--text);
 }
 
 html.et-narrow .app-shell--play .play-rail-icon.active {

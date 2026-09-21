@@ -11,7 +11,7 @@ Manager when you are finished.
 
 Phone on the same Wi-Fi: open Settings → Phone and pair. First allow the exe on
 Private networks by running add-firewall-rule.bat (it asks once), or allow
-ElephantTavern.exe yourself in Windows Security for TCP 8000 on Private only.
-Leave the firewall on.
+ElephantTavern.exe yourself in Windows Security for TCP 8000 and 8443 on
+Private only. Leave the firewall on.
 
 Before you chat, add one API key or start Ollama (Settings → API keys).

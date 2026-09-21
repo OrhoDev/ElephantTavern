@@ -17,6 +17,7 @@ export default function PairClaimGate({ children }) {
     const [code, setCode] = useState(() => pairCodeFromLocation());
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const [tls, setTls] = useState(false);
 
     const claim = useCallback(async (raw) => {
         const trimmed = String(raw || '').trim().toUpperCase().replace(/[\s-]/g, '');
@@ -49,12 +50,22 @@ export default function PairClaimGate({ children }) {
     }, []);
 
     useEffect(() => {
-        if (!needed || ready) return;
+        if (!needed || ready) return undefined;
         const fromUrl = pairCodeFromLocation();
         if (fromUrl) {
             setCode(fromUrl);
             void claim(fromUrl);
         }
+        let cancelled = false;
+        fetch(`${API_BASE}/api/pair/status`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                if (!cancelled) setTls(Boolean(data?.tls));
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
     }, [needed, ready, claim]);
 
     const showPairUi = needed && !ready;
@@ -94,6 +105,20 @@ export default function PairClaimGate({ children }) {
                     </PrimaryButton>
                 </form>
                 {error ? <p className="et-ms-keys-hint et-ms-keys-hint--warn">{error}</p> : null}
+                {tls ? (
+                    <p className="et-ms-keys-hint">
+                        <a
+                            className="et-pair-gate__trust"
+                            href={
+                                /iPad|iPhone|iPod/i.test(navigator.userAgent)
+                                    ? `${API_BASE}/api/pair/ca.mobileconfig`
+                                    : `${API_BASE}/api/pair/ca.crt`
+                            }
+                        >
+                            Trust this computer
+                        </a>
+                    </p>
+                ) : null}
             </div>
         </div>
     );

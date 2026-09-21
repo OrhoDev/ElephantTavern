@@ -1,8 +1,9 @@
 """
 Desktop launcher for ElephantTavern.
 
-Starts uvicorn (default 0.0.0.0:8000 so a phone on the same Wi-Fi can open the
-app), serves the API + built frontend, and opens the system browser on loopback.
+Starts uvicorn (default 0.0.0.0:8000 HTTP so this computer can open
+http://127.0.0.1:8000, plus HTTPS on :8443 so a phone on the same Wi-Fi can
+pair without sending the claim in the clear).
 Used unpackaged for smoke tests and as the PyInstaller entry.
 
 Frozen Windows builds are windowed (no console). Logs go to
@@ -116,6 +117,12 @@ def main(argv: list[str] | None = None) -> int:
         "Use 127.0.0.1 to stay on this computer only.",
     )
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument(
+        "--tls-port",
+        type=int,
+        default=8443,
+        help="HTTPS port for phones (0 disables). The PC browser stays on HTTP loopback.",
+    )
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument(
         "--data-dir",
@@ -157,12 +164,21 @@ def main(argv: list[str] | None = None) -> int:
     os.environ["ELEPHANTTAVERN_DESKTOP"] = "1"
     os.environ["ELEPHANTTAVERN_LISTEN_HOST"] = str(args.host)
     os.environ["ELEPHANTTAVERN_LISTEN_PORT"] = str(args.port)
+    os.environ["ELEPHANTTAVERN_LISTEN_TLS_PORT"] = str(args.tls_port)
 
-    import uvicorn
     from api.app import create_app
+    from engine.lan_tls import ensure_tls_material, server_paths
 
     app = create_app()
     browser_url = f"http://127.0.0.1:{args.port}"
+    tls_files = None
+    if args.tls_port > 0 and str(args.host) not in ("127.0.0.1", "localhost", "::1"):
+        try:
+            ensure_tls_material()
+            tls_files = server_paths()
+        except Exception as ex:
+            print(f"[desktop] HTTPS for phones skipped: {ex}")
+            tls_files = None
 
     def _open_browser() -> None:
         import urllib.request
@@ -190,7 +206,10 @@ def main(argv: list[str] | None = None) -> int:
         from engine.lan_access import lan_ipv4_addresses
 
         for ip in lan_ipv4_addresses():
-            print(f"[desktop] Phone (same Wi-Fi): http://{ip}:{args.port}")
+            if tls_files:
+                print(f"[desktop] Phone (same Wi-Fi): https://{ip}:{args.tls_port}")
+            else:
+                print(f"[desktop] Phone (same Wi-Fi): http://{ip}:{args.port}")
     except Exception:
         pass
     if getattr(sys, "frozen", False):
@@ -198,8 +217,39 @@ def main(argv: list[str] | None = None) -> int:
         print("[desktop] Stop it from Task Manager (ElephantTavern.exe) when finished.")
     else:
         print("[desktop] Press Ctrl+C to stop.")
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    _run_uvicorn(app, host=args.host, port=args.port, tls_port=args.tls_port, tls_files=tls_files)
     return 0
+
+
+def _run_uvicorn(app, *, host: str, port: int, tls_port: int, tls_files) -> None:
+    import asyncio
+
+    import uvicorn
+
+    http = uvicorn.Server(
+        uvicorn.Config(app, host=host, port=port, log_level="info", lifespan="on")
+    )
+    servers = [http]
+    if tls_files and tls_port > 0:
+        cert, key = tls_files
+        https = uvicorn.Server(
+            uvicorn.Config(
+                app,
+                host=host,
+                port=tls_port,
+                log_level="info",
+                ssl_certfile=str(cert),
+                ssl_keyfile=str(key),
+                lifespan="off",
+            )
+        )
+        https.install_signal_handlers = lambda: None
+        servers.append(https)
+
+    async def _serve() -> None:
+        await asyncio.gather(*(server.serve() for server in servers))
+
+    asyncio.run(_serve())
 
 
 if __name__ == "__main__":

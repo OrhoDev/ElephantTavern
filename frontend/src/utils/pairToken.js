@@ -50,7 +50,10 @@ export function writePairToken(token) {
     }
     if (typeof document === 'undefined') return;
     if (value) {
-        document.cookie = `${COOKIE}=${encodeURIComponent(value)}; Path=/; SameSite=Lax; Max-Age=${60 * 60 * 24 * 400}`;
+        const secure = typeof window !== 'undefined' && window.location.protocol === 'https:'
+            ? '; Secure'
+            : '';
+        document.cookie = `${COOKIE}=${encodeURIComponent(value)}; Path=/; SameSite=Lax; Max-Age=${60 * 60 * 24 * 400}${secure}`;
     } else {
         document.cookie = `${COOKIE}=; Path=/; Max-Age=0`;
     }

@@ -799,6 +799,15 @@
       --play-rail-w: 64px;
   }
 
+  /* Hoist the two rails so desktop absolute positioning is unchanged. */
+  .play-rail-dock {
+      display: contents;
+  }
+
+  .play-rail-help {
+      display: none;
+  }
+
   .play-drawer {
       box-sizing: border-box;
       display: flex;

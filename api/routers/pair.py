@@ -5,12 +5,13 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from api.localhost_guard import require_localhost
 from api.pairing_gate import request_is_paired, request_is_pairing_exempt
 from engine.lan_access import lan_access_payload, qr_svg_data_uri
+from engine.lan_tls import ca_mobileconfig, read_ca_pem, tls_material_present
 from engine.pairing import (
     claim_code,
     claim_is_throttled,
@@ -51,6 +52,7 @@ def pair_status(request: Request) -> Dict[str, Any]:
         "localhost": localhost,
         "paired": paired,
         "pairing_required": not localhost and not paired,
+        "tls": tls_material_present(),
     }
 
 
@@ -72,6 +74,7 @@ def pair_claim(body: ClaimBody, request: Request):
         httponly=False,
         samesite="lax",
         path="/",
+        secure=request.url.scheme == "https",
     )
     return response
 
@@ -89,7 +92,33 @@ def pair_mint_code(request: Request, body: PairCodeBody | None = None):
         "qr_data_uri": qr_svg_data_uri(claim_url) if claim_url else "",
         "listening": lan.get("listening"),
         "primary_url": lan.get("primary_url"),
+        "tls": bool(lan.get("tls")),
+        "tls_port": lan.get("tls_port"),
     }
+
+
+@router.get("/pair/ca.crt")
+def pair_ca_crt():
+    pem = read_ca_pem()
+    if not pem:
+        raise HTTPException(status_code=404, detail="TLS is off")
+    return Response(
+        content=pem,
+        media_type="application/x-x509-ca-cert",
+        headers={"Content-Disposition": "attachment; filename=elephantavern-ca.crt"},
+    )
+
+
+@router.get("/pair/ca.mobileconfig")
+def pair_ca_ios():
+    raw = ca_mobileconfig()
+    if not raw:
+        raise HTTPException(status_code=404, detail="TLS is off")
+    return Response(
+        content=raw,
+        media_type="application/x-apple-aspen-config",
+        headers={"Content-Disposition": "attachment; filename=elephantavern.mobileconfig"},
+    )
 
 
 @router.get("/pair/devices")

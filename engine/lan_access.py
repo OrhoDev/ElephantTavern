@@ -120,19 +120,40 @@ def qr_svg_data_uri(text: str) -> str:
     return "data:image/svg+xml;charset=utf-8," + quote(svg, safe="")
 
 
+def _phone_uses_tls(page_port: int, engine_port: int) -> bool:
+    """HTTPS is the engine's TLS port, not Vite's LAN page."""
+    from engine.lan_tls import tls_listen_port, tls_material_present
+
+    if not listen_all_interfaces():
+        return False
+    tls_port = tls_listen_port()
+    if tls_port <= 0:
+        return False
+    if page_port not in (engine_port, tls_port):
+        return False
+    return tls_material_present()
+
+
 def lan_access_payload(*, page_port: int | None = None) -> Dict[str, Any]:
     """JSON for Settings → Phone. Frontend supplies the page port (Vite vs desktop).
 
-    Each candidate address is probed on the page port from this machine. That
+    Each candidate address is probed on the advertised port from this machine. That
     proves a listener exists; it cannot see Windows Firewall or phone routing.
+    Desktop pairing prefers HTTPS (local CA on the TLS port). Vite keeps HTTP.
     """
+    from engine.lan_tls import tls_listen_port
+
     ips = lan_ipv4_addresses()[:6]
     engine_port = listen_port()
     ui_port = int(page_port) if page_port and int(page_port) > 0 else engine_port
+    use_tls = _phone_uses_tls(ui_port, engine_port)
+    tls_port = tls_listen_port()
+    advertise_port = tls_port if use_tls else ui_port
+    scheme = "https" if use_tls else "http"
     reachable: List[str] = []
     if ips:
         with ThreadPoolExecutor(max_workers=min(6, len(ips))) as pool:
-            futures = {pool.submit(port_open_on, ip, ui_port): ip for ip in ips}
+            futures = {pool.submit(port_open_on, ip, advertise_port): ip for ip in ips}
             for fut in as_completed(futures):
                 ip = futures[fut]
                 try:
@@ -142,13 +163,16 @@ def lan_access_payload(*, page_port: int | None = None) -> Dict[str, Any]:
                     pass
         reachable = [ip for ip in ips if ip in reachable]
     ordered = reachable + [ip for ip in ips if ip not in reachable]
-    urls = [f"http://{ip}:{ui_port}" for ip in ordered]
+    urls = [f"{scheme}://{ip}:{advertise_port}" for ip in ordered]
     primary = urls[0] if urls else ""
     return {
         "listen_host": listen_host(),
         "listen_all": listen_all_interfaces(),
         "engine_port": engine_port,
         "page_port": ui_port,
+        "tls": use_tls,
+        "tls_port": tls_port,
+        "scheme": scheme,
         "desktop": (os.environ.get("ELEPHANTTAVERN_DESKTOP") or "").strip().lower()
         in ("1", "true", "yes"),
         "addresses": ordered,

@@ -1273,6 +1273,7 @@ function AppContent() {
             <div
                 className={`app-shell app-shell--setup ${showGlobalNav ? 'et-has-global-nav' : ''}`}
                 data-ambient={shellAmbient}
+                data-nav={navActiveView}
             >
                 {showGlobalNav ? (
                     <GlobalNavbar
@@ -1313,6 +1314,7 @@ function AppContent() {
         <div
             className={`app-shell app-shell--play ${showGlobalNav ? 'et-has-global-nav' : ''}`}
             data-ambient={shellAmbient}
+            data-nav={navActiveView}
             data-rp-open={rightWingOpen ? 'true' : 'false'}
             data-view-mode={viewMode}
             data-play-bg={playBackgroundDataUrl ? 'true' : 'false'}
@@ -1459,6 +1461,8 @@ function AppContent() {
                             setPlayBackgroundDataUrl={setPlayBackgroundDataUrl}
                             analystPending={analystPending}
                             loading={loading}
+                            onHelp={screenHelp.onHelp}
+                            helpLabel={screenHelp.helpLabel}
                             narrative={
                                 <div className="play-main-column">
                                     <div ref={setScrollHostRef} className="scroll-host">

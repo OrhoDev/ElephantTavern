@@ -33,8 +33,11 @@ def test_ping_pair_status_and_health_are_public_on_lan():
     assert body["localhost"] is False
     assert body["paired"] is False
     assert body["pairing_required"] is True
+    assert "tls" in body
     health = _lan().get("/api/health")
     assert health.status_code == 200
+    ca = _lan().get("/api/pair/ca.crt")
+    assert ca.status_code == 404
 
 
 def test_lan_cannot_read_lan_payload():
@@ -50,6 +53,7 @@ def test_claim_then_sessions_then_revoke(tmp_path, monkeypatch):
     assert minted.status_code == 200
     code = minted.json()["code"]
     assert minted.json()["claim_url"].endswith(f"?pair={code}")
+    assert minted.json()["claim_url"].startswith("http://")
 
     claimed = lan.post("/api/pair/claim", json={"code": code})
     assert claimed.status_code == 200
