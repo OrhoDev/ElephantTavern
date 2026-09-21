@@ -55,6 +55,7 @@ def test_inno_script_has_versioninfo_info_before_and_launch_default():
     assert "InfoBeforeFile=" in iss
     assert "ReadyLabel1=" in iss
     assert "nowait postinstall skipifsilent" in iss
+    assert "localport=8000,8443" in iss
     assert 'Name: "desktopicon"' in iss
     assert "Flags: unchecked" in iss
     info_before = (

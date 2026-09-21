@@ -123,7 +123,7 @@ export const CHAT_GUIDE_STEPS = [
     {
         id: 'chat-left-drawer',
         title: 'Opening a side panel',
-        body: 'Tap an icon on either strip and a panel slides over the story. Close it with the X, or by tapping the dimmed area behind it. On a phone the same icons sit along the edges.',
+        body: 'Tap an icon on either strip and a panel slides over the story. Close it with the X, or by tapping the dimmed area behind it. On a phone those icons sit in the top bar and the panel slides up as a sheet.',
         target: 'play-drawer-left',
         view: 'CHAT',
         placement: 'right',
