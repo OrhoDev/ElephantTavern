@@ -31,6 +31,8 @@ def test_lan_payload_uses_page_port(monkeypatch):
     assert payload["page_port"] == 5173
     assert payload["urls"] == ["http://192.168.1.40:5173"]
     assert payload["primary_url"] == "http://192.168.1.40:5173"
+    assert payload["scheme"] == "http"
+    assert payload["tls"] is False
     assert payload["listening"] is True
     assert payload["reachable"] is True
     assert payload["qr_data_uri"].startswith("data:image/svg+xml")
@@ -77,3 +79,22 @@ def test_qr_svg_keeps_four_module_quiet_zone():
     assert min(x for x, _ in coords) >= 4
     assert min(y for _, y in coords) >= 4
     assert max(y for _, y in coords) <= size - 5
+
+
+def test_lan_payload_uses_https_when_engine_tls_is_ready(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELEPHANTTAVERN_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ELEPHANTTAVERN_LISTEN_HOST", "0.0.0.0")
+    monkeypatch.setenv("ELEPHANTTAVERN_LISTEN_PORT", "8000")
+    monkeypatch.setenv("ELEPHANTTAVERN_LISTEN_TLS_PORT", "8443")
+    from engine.lan_tls import ensure_tls_material
+
+    ensure_tls_material(lan_ips=["192.168.1.40"])
+    monkeypatch.setattr("engine.lan_access.lan_ipv4_addresses", lambda: ["192.168.1.40"])
+    monkeypatch.setattr("engine.lan_access.port_open_on", lambda *a, **k: True)
+    payload = lan_access_payload(page_port=8000)
+    assert payload["tls"] is True
+    assert payload["scheme"] == "https"
+    assert payload["primary_url"] == "https://192.168.1.40:8443"
+    vite = lan_access_payload(page_port=5173)
+    assert vite["tls"] is False
+    assert vite["primary_url"] == "http://192.168.1.40:5173"
