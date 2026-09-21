@@ -150,6 +150,8 @@ class TestApplyEseOps(unittest.TestCase):
         ]
         apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
         self.assertEqual(self.context["scene"], "Rooftop")
+        kim = next(c for c in self.context["characters"] if c.get("name") == "Kim Pine")
+        self.assertEqual((kim.get("location") or {}).get("current"), "Rooftop")
 
     @patch("engine.ese_apply.log_event")
     @patch("engine.ese_apply.bulk_set_attributes")

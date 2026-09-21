@@ -108,8 +108,11 @@ only injects catalogued occupants. After narration, the pipeline calls the same
 travel extract again with the narrator blob so a site move that exists only in prose still
 hits the HUD. The analyst may propose the same labels as `location.current`; Python
 drops room/door extracts (`location_interior`). If the extract is the session player
-and names a new site, Python follows with `scene` only (`_sync_scene_to_player_location`)
-and does not restamp the whole roster. NPC `location.current` never moves the scene.
+and names a new site, `_sync_scene_to_player_location` calls `commit_scene_move` so
+`scene` and present-roster `location.current` move together. ESE publish copies
+companion `location` through `_merge_character_state`. NPC `location.current`
+never moves the scene. Cast HUD overlays a leftover other-site onto the live scene
+for present members; interior room labels of the current site stay.
 `engine/combat_state/encounter.py::try_schedule_encounter` then runs after preflight and before any
 narrator prompt is built. Occupancy fires on a *site* change, not every room change:
 the site is the root of the `locations.json` parent tree (a leaf with no parent is

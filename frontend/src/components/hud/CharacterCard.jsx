@@ -102,10 +102,15 @@ export default function CharacterCard({
         character?.current_location_display || character?.current_location || '',
     ).trim();
     const sceneLoc = String(sceneLocation || '').trim();
+    const locationDiffersFromScene = Boolean(
+        currentLocation
+        && sceneLoc
+        && currentLocation.toLowerCase() !== sceneLoc.toLowerCase(),
+    );
     const showLocationLine = Boolean(
         showLocation
         && currentLocation
-        && (!isUser || (sceneLoc && currentLocation.toLowerCase() !== sceneLoc.toLowerCase())),
+        && (!sceneLoc || locationDiffersFromScene),
     );
 
     const prevHpRef = useRef(stats.hp);

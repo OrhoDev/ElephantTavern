@@ -92,6 +92,43 @@ def test_sanitize_characters_attaches_current_location(tmp_path, monkeypatch):
     assert out[0].get("current_location") == "Living Room"
 
 
+def test_sanitize_present_cast_does_not_show_other_site(tmp_path, monkeypatch):
+    """Cast presence + scene win over a leftover cafe/home location.current."""
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ensure_schema()
+    eid = create_entity("Kim Pine", "character", world_id="test")
+    ctx = {
+        "memory_session_id": "sess_ui_site",
+        "turn_count": 4,
+        "scene": "Apartment",
+        "memory_isolated": False,
+        "world": "test",
+        "characters": [{"name": "Kim Pine"}],
+    }
+    sid = ensure_memory_event_id(ctx)
+    bulk_set_attributes(
+        [
+            {
+                "entity_id": eid,
+                "key": "location.current",
+                "value": "Second Cup",
+                "value_type": "text",
+                "source": "analyst",
+                "session_id": sid,
+                "turn_number": 2,
+            }
+        ]
+    )
+    out = sanitize_characters_for_client(
+        [{"name": "Kim Pine", "state": {}}],
+        "jjk",
+        memory_isolated=False,
+        play_context=ctx,
+    )
+    assert out[0].get("current_location") == "Apartment"
+
+
 def test_sanitize_skips_location_when_memory_isolated():
     out = sanitize_characters_for_client(
         [{"name": "Kim Pine", "state": {}}],

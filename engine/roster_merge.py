@@ -132,4 +132,8 @@ def _merge_character_state(live: dict, source: dict) -> bool:
         if live_state.get(field) != src_val:
             live_state[field] = copy.deepcopy(src_val)
             changed = True
+    src_loc = source.get("location")
+    if isinstance(src_loc, dict) and src_loc != live.get("location"):
+        live["location"] = copy.deepcopy(src_loc)
+        changed = True
     return changed

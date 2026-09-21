@@ -60,6 +60,26 @@ def test_merge_copies_inventory_and_scene():
     assert live["characters"][0]["state"]["inventory"][0]["id"] == "bone-charm"
 
 
+def test_merge_copies_companion_location_with_scene():
+    live = {
+        "turn_count": 3,
+        "scene": "Second Cup",
+        "characters": [
+            {"name": "Kim Pine", "location": {"current": "Second Cup"}, "state": {}},
+        ],
+    }
+    snap = {
+        "turn_count": 3,
+        "scene": "Apartment",
+        "characters": [
+            {"name": "Kim Pine", "location": {"current": "Apartment"}, "state": {}},
+        ],
+    }
+    assert merge_character_roster_from_snapshot(live, snap, turn_no=3) is True
+    assert live["scene"] == "Apartment"
+    assert live["characters"][0]["location"]["current"] == "Apartment"
+
+
 def test_merge_adds_spawned_npc():
     live = {
         "turn_count": 2,

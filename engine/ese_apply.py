@@ -298,9 +298,11 @@ def _sync_scene_to_player_location(
     entity_name: Any,
     new_location: str,
 ) -> None:
-    """Follow the session player's move with ``context['scene']``.
+    """Follow the session player's move with the scene and present roster.
 
     Only the player drags the scene: an NPC walking out must not relocate it.
+    Companions still on the live roster move with the camera — Cast presence
+    and ``location.current`` must not disagree.
     """
     name = str(entity_name or "").strip()
     if not name:
@@ -311,9 +313,11 @@ def _sync_scene_to_player_location(
     char = get_active_character(context, name)
     if not char or not is_session_player(char, context):
         return
-    if str(context.get("scene") or "").strip().lower() == new_location.lower():
+    from engine.location_context import commit_scene_move, same_location_label
+
+    if same_location_label(context.get("scene"), new_location):
         return
-    context["scene"] = new_location
+    commit_scene_move(context, new_location)
 
 
 def apply_ese_ops(
