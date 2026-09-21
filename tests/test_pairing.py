@@ -53,7 +53,6 @@ def test_claim_then_sessions_then_revoke(tmp_path, monkeypatch):
     assert minted.status_code == 200
     code = minted.json()["code"]
     assert minted.json()["claim_url"].endswith(f"?pair={code}")
-    assert minted.json()["claim_url"].startswith("http://")
 
     claimed = lan.post("/api/pair/claim", json={"code": code})
     assert claimed.status_code == 200
@@ -151,3 +150,17 @@ def test_rotate_revokes_all_devices(tmp_path, monkeypatch):
     assert rotated.status_code == 200
     assert rotated.json()["revoked"] >= 1
     assert lan.get("/api/sessions", headers=headers).status_code == 403
+
+
+def test_lan_can_download_ca_when_tls_is_ready(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELEPHANTTAVERN_DATA_DIR", str(tmp_path))
+    from engine.lan_tls import ensure_tls_material
+
+    ensure_tls_material(lan_ips=["192.168.1.20"])
+    lan = _lan()
+    crt = lan.get("/api/pair/ca.crt")
+    assert crt.status_code == 200
+    assert "BEGIN CERTIFICATE" in crt.text
+    profile = lan.get("/api/pair/ca.mobileconfig")
+    assert profile.status_code == 200
+    assert b"com.apple.security.root" in profile.content

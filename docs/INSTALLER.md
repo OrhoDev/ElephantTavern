@@ -1,6 +1,6 @@
 # Desktop installers (Windows / macOS)
 
-ElephantTavern ships self-contained desktop builds: a packaged Python engine that serves the production UI from the same origin (`http://127.0.0.1:8000` in the PC browser). The engine listens on all interfaces (`0.0.0.0:8000`) so a phone on the same Wi-Fi can open it after pairing. No Node.js or Vite is required at runtime.
+ElephantTavern ships self-contained desktop builds: a packaged Python engine that serves the production UI from the same origin (`http://127.0.0.1:8000` in the PC browser). The engine listens on all interfaces (`0.0.0.0:8000` HTTP, `0.0.0.0:8443` HTTPS) so a phone on the same Wi-Fi can open it after pairing. No Node.js or Vite is required at runtime.
 
 ## End users
 
@@ -9,7 +9,7 @@ ElephantTavern ships self-contained desktop builds: a packaged Python engine tha
    - **macOS:** `ElephantTavern-*-arm64.dmg` (Apple Silicon) or `*-x64.dmg` (Intel)
 2. Install / open the app. Your browser should open automatically.
 3. Open **Settings → Models & Cost → API Keys** and add at least one provider key (or point at Ollama).
-4. **Phone:** Settings → **Phone**, same Wi-Fi, scan the QR to **pair**. Setup may prompt UAC once to add Windows Firewall rule **ElephantTavern Phone Access** (inbound allow for `ElephantTavern.exe`, TCP **8000**, **Private** profile only). Do **not** turn Windows Firewall off. The portable `.zip` does not add this rule automatically; run `add-firewall-rule.bat` from the unzipped folder (UAC once) or allow the exe on Private networks if the phone cannot connect.
+4. **Phone:** Settings → **Phone**, same Wi-Fi, scan the QR to **pair**. Setup may prompt UAC once to add Windows Firewall rule **ElephantTavern Phone Access** (inbound allow for `ElephantTavern.exe`, TCP **8000** and **8443**, **Private** profile only). Do **not** turn Windows Firewall off. The portable `.zip` does not add this rule automatically; run `add-firewall-rule.bat` from the unzipped folder (UAC once) or allow the exe on Private networks if the phone cannot connect.
 
 ### Data location
 
@@ -29,12 +29,12 @@ Override with env var `ELEPHANTTAVERN_DATA_DIR` if needed.
 Never disable Windows Firewall. The Windows **Setup.exe** adds (and uninstall removes) rule **ElephantTavern Phone Access**:
 
 - Program: `{app}\ElephantTavern.exe`
-- Inbound TCP local port **8000**
+- Inbound TCP local ports **8000** (HTTP) and **8443** (HTTPS)
 - Profile: **Private** only
 
 Per-user installs request elevation once (`runas`) for that `netsh` call. If you cancel UAC, the phone may be blocked until you reinstall or allow ElephantTavern on Private networks in Windows Security.
 
-**Portable zip** does not run Inno Setup, so it does not create the rule. Prefer Setup.exe for phone use. The zip includes `README-PORTABLE.txt` and `add-firewall-rule.bat`, which adds the same **ElephantTavern Phone Access** rule (inbound TCP **8000**, Private only) for `ElephantTavern.exe` next to the script. Closing the browser tab does not stop the engine; end `ElephantTavern.exe` when you are done. Data still lives in `%APPDATA%\ElephantTavern`, not next to the unzipped files.
+**Portable zip** does not run Inno Setup, so it does not create the rule. Prefer Setup.exe for phone use. The zip includes `README-PORTABLE.txt` and `add-firewall-rule.bat`, which adds the same **ElephantTavern Phone Access** rule (inbound TCP **8000** and **8443**, Private only) for `ElephantTavern.exe` next to the script. Closing the browser tab does not stop the engine; end `ElephantTavern.exe` when you are done. Data still lives in `%APPDATA%\ElephantTavern`, not next to the unzipped files.
 
 There is **no** shipped firewall allow for `node.exe`. That matters only for `npm start` (Vite on :5173).
 
@@ -65,7 +65,7 @@ npm start   # API :8000 + Vite :5173
 npm run build --prefix frontend
 python desktop/run_desktop.py --no-browser
 # PC browser: http://127.0.0.1:8000
-# Phone: Settings → Phone (scan QR to pair), or http://<lan-ip>:8000/?pair=CODE
+# Phone: Settings → Phone (scan QR to pair), or https://<lan-ip>:8443/?pair=CODE
 # Loopback only: python desktop/run_desktop.py --host 127.0.0.1
 ```
 
@@ -174,7 +174,7 @@ Pushing a `v*` tag builds, signs when those secrets are present, and attaches ar
 
 ### Desktop shell (browser vs Tauri)
 
-v1 opens the system browser against `127.0.0.1:8000`. The process listens on `0.0.0.0:8000` so Settings → Phone can hand a **pairing** QR to a device on the same Wi-Fi. Unpaired LAN clients cannot use the API. Closing the tab does **not** stop the engine — end `ElephantTavern.exe` in Task Manager when you’re done.
+v1 opens the system browser against `127.0.0.1:8000`. The process listens on `0.0.0.0:8000` (HTTP) and `0.0.0.0:8443` (HTTPS) so Settings → Phone can hand a **pairing** QR to a device on the same Wi-Fi. Unpaired LAN clients cannot use the API. Closing the tab does **not** stop the engine — end `ElephantTavern.exe` in Task Manager when you’re done.
 
 **Tauri** (system WebView + Python sidecar) is a good next step if you want a real app window and “close window = quit.” It’s not overkill for a shipped product; it’s deferred until the first-run UX is solid. Not Electron — Tauri is much lighter.
 
