@@ -49,14 +49,9 @@ export function writePairToken(token) {
         /* ignore quota */
     }
     if (typeof document === 'undefined') return;
-    if (value) {
-        const secure = typeof window !== 'undefined' && window.location.protocol === 'https:'
-            ? '; Secure'
-            : '';
-        document.cookie = `${COOKIE}=${encodeURIComponent(value)}; Path=/; SameSite=Lax; Max-Age=${60 * 60 * 24 * 400}${secure}`;
-    } else {
-        document.cookie = `${COOKIE}=; Path=/; Max-Age=0`;
-    }
+    // Never write a JS-readable cookie. The engine sets HttpOnly et_pair.
+    // This only expires leftover non-HttpOnly cookies from older builds.
+    document.cookie = `${COOKIE}=; Path=/; Max-Age=0`;
 }
 
 export function clearPairToken() {
@@ -91,7 +86,7 @@ function isApiUrl(url) {
 }
 
 export function apiFetch(input, init = {}) {
-    return window.fetch(input, init);
+    return window.fetch(input, { credentials: 'same-origin', ...init });
 }
 
 export function installApiFetchGuard() {
@@ -101,8 +96,9 @@ export function installApiFetchGuard() {
     window.fetch = (input, init = {}) => {
         const url = typeof input === 'string' ? input : input && input.url ? input.url : '';
         if (!isApiUrl(url)) return orig(input, init);
+        const nextInit = { credentials: 'same-origin', ...init };
         const token = readPairToken();
-        if (!token) return orig(input, init);
+        if (!token) return orig(input, nextInit);
         const headers = new Headers(
             (init && init.headers) || (typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined),
         );
@@ -110,8 +106,8 @@ export function installApiFetchGuard() {
             headers.set('Authorization', `Bearer ${token}`);
         }
         if (typeof Request !== 'undefined' && input instanceof Request) {
-            return orig(new Request(input, { ...init, headers }));
+            return orig(new Request(input, { ...nextInit, headers }));
         }
-        return orig(input, { ...init, headers });
+        return orig(input, { ...nextInit, headers });
     };
 }

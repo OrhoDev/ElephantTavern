@@ -9,31 +9,36 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from api.init_runtime import _play_world_id, sanitize_characters_for_client
 from api.play_runtime import (
-    _active_draft_from_entry,
     _assistant_plain_from_panels,
     _autosave_game_session_turn_log,
     _clone_runtime_dict,
     _coerce_latest_runtime,
     _context_for_runtime_snapshot,
-    _draft_payload_from_turn_data,
-    _ensure_turn_entry_drafts,
+    _enrich_turn_payload,
     _persist_turn_from_data,
     _public_turn_payload,
-    _sync_turn_entry_active_fields,
     _sanitize_turn_log_for_persistence,
     launch_deferred_analyst,
     replace_turn_analyst_ledger,
+)
+from engine.turn_drafts import (
+    _active_draft_from_entry,
+    _draft_payload_from_turn_data,
+    _ensure_turn_entry_drafts,
+    _sync_turn_entry_active_fields,
 )
 from api.state import (
     GAME_SESSION,
     SessionBusyError,
     acquire_session_mutation,
+    analyst_pending_for_live,
     await_idle_analyst,
     bump_analyst_generation,
+    current_analyst_generation,
     deepcopy_context,
     recall_completed_request,
     release_session_mutation,
@@ -60,6 +65,23 @@ _ANALYST_WAIT_TIMEOUT_DETAIL = (
 )
 
 
+async def _cancel_pipeline_producer(producer: asyncio.Task) -> None:
+    """Client disconnect must cancel the pipeline or the session lock stays held."""
+    if producer.done():
+        return
+    producer.cancel()
+    try:
+        await producer
+    except asyncio.CancelledError:
+        pass
+
+
+def _rollback_uncommitted_turn(committed: bool, rollback_ctx: Optional[Dict[str, Any]]) -> None:
+    if committed or rollback_ctx is None:
+        return
+    set_game_session_context(rollback_ctx)
+
+
 async def _await_prior_analyst() -> None:
     """Wait for the deferred worker before taking the mutation lock.
 
@@ -83,6 +105,22 @@ class TurnRequest(BaseModel):
     stream: bool = False
     continuation: bool = False
     request_id: str = ""
+
+
+class SuggestReplyRequest(BaseModel):
+    draft: str = ""
+    avoid: List[str] = []
+
+    @field_validator("avoid", mode="before")
+    @classmethod
+    def _coerce_avoid(cls, value):
+        if value is None or value == "":
+            return []
+        if isinstance(value, str):
+            return [value] if value.strip() else []
+        if isinstance(value, list):
+            return [str(item).strip() for item in value if str(item).strip()]
+        return []
 
 
 class TurnRegenerateRequest(BaseModel):
@@ -116,12 +154,11 @@ class CharacterPatchBody(BaseModel):
 def patch_character_state(body: CharacterPatchBody):
     """
     God-mode: mutate authoritative character stats or scene roster.
-    Single-player session only (GAME_SESSION).
+    Single-player session only (GAME_SESSION). Does not wait on the deferred analyst.
     """
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
 
-    _wait_prior_analyst_sync()
     try:
         acquire_session_mutation("character patch")
     except SessionBusyError as ex:
@@ -210,6 +247,34 @@ def patch_character_state(body: CharacterPatchBody):
         release_session_mutation()
 
 
+@router.post("/turn/suggest")
+async def suggest_player_reply(req: SuggestReplyRequest):
+    """Fill the composer with a proposed player line. Does not apply a turn."""
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+
+    from engine.player_suggest import (
+        SuggestReplyError,
+        generate_suggested_reply,
+        snapshot_suggest_context,
+    )
+
+    try:
+        acquire_session_mutation("a reply suggestion")
+    except SessionBusyError as ex:
+        raise HTTPException(status_code=409, detail=str(ex))
+    try:
+        snapshot = snapshot_suggest_context(GAME_SESSION.get("context") or {})
+    finally:
+        release_session_mutation()
+
+    try:
+        suggestion = await generate_suggested_reply(snapshot, req.draft, avoid=req.avoid)
+    except SuggestReplyError as ex:
+        raise HTTPException(status_code=ex.status_code, detail=str(ex))
+    return {"status": "ok", "suggestion": suggestion}
+
+
 @router.post("/turn")
 async def play_turn(req: TurnRequest):
     if "context" not in GAME_SESSION:
@@ -256,7 +321,10 @@ async def _play_turn_locked(req: TurnRequest):
 
     sync_ui_prefs_into_context()
     from engine.context.runtime import commit_pending_turn_to_history
-    from engine.continuation import begin_continuation_turn, capture_pending_narration
+    from engine.continuation import (
+        begin_continuation_turn,
+        capture_pending_narration,
+    )
 
     ctx = GAME_SESSION["context"]
     continuation = bool(req.continuation)
@@ -266,6 +334,7 @@ async def _play_turn_locked(req: TurnRequest):
 
     commit_pending_turn_to_history(ctx)
     pre_turn_context = _context_for_runtime_snapshot(ctx)
+    rollback_ctx = deepcopy_context(ctx)
 
     if continuation:
         user_input = begin_continuation_turn(ctx, anchor_narration)
@@ -278,7 +347,11 @@ async def _play_turn_locked(req: TurnRequest):
 
     if not req.stream:
         pipeline = TurnPipeline(user_input, ctx, defer_analyst=_play_defer_analyst(ctx))
-        turn_data = await pipeline.run()
+        try:
+            turn_data = await pipeline.run()
+        except asyncio.CancelledError:
+            set_game_session_context(rollback_ctx)
+            raise
         payload = _persist_turn_from_data(
             user_input,
             turn_data,
@@ -300,6 +373,8 @@ async def _play_turn_locked(req: TurnRequest):
     async def _run_pipeline():
         try:
             result = await pipeline.run()
+        except asyncio.CancelledError:
+            raise
         except Exception as ex:
             result = {
                 "error": f"Pipeline error: {type(ex).__name__}",
@@ -310,6 +385,7 @@ async def _play_turn_locked(req: TurnRequest):
     producer = asyncio.create_task(_run_pipeline())
 
     async def _event_stream():
+        committed = False
         try:
             while True:
                 item = await queue.get()
@@ -325,11 +401,12 @@ async def _play_turn_locked(req: TurnRequest):
                     else:
                         remember_completed_request(req.request_id, payload)
                         yield json.dumps({"type": "sync_complete", **payload}, ensure_ascii=False) + "\n"
+                    committed = True
                     break
                 yield json.dumps(item, ensure_ascii=False) + "\n"
         finally:
-            if not producer.done():
-                await producer
+            await _cancel_pipeline_producer(producer)
+            _rollback_uncommitted_turn(committed, rollback_ctx)
             release_session_mutation()
 
     return StreamingResponse(_event_stream(), media_type="application/x-ndjson")
@@ -565,6 +642,8 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
     async def _run_pipeline():
         try:
             result = await pipeline.run()
+        except asyncio.CancelledError:
+            raise
         except Exception as ex:
             result = {
                 "error": f"Pipeline error: {type(ex).__name__}",
@@ -594,8 +673,7 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
                     break
                 yield json.dumps(item, ensure_ascii=False) + "\n"
         finally:
-            if not producer.done():
-                await producer
+            await _cancel_pipeline_producer(producer)
             release_session_mutation()
 
     return StreamingResponse(_event_stream(), media_type="application/x-ndjson")
@@ -608,9 +686,9 @@ def patch_latest_turn(body: TurnPatchLatestRequest):
     Rewrites ``turn_log``, ``context['history']`` and ``latest_turn_runtime`` — the same
     live state a turn or regenerate is writing — so it takes the single-session guard like
     every other mutation. Without it, an edit landing mid-turn could interleave with the
-    pipeline's own history append and lose one of the two writes.
+    pipeline's own history append and lose one of the two writes. Does not wait on the
+    deferred analyst: this is a stored-text rewrite.
     """
-    _wait_prior_analyst_sync()
     try:
         acquire_session_mutation("a turn edit")
     except SessionBusyError as ex:
@@ -706,6 +784,9 @@ def _patch_latest_turn_locked(body: TurnPatchLatestRequest):
 
     turn_log[target_idx] = target_entry
     GAME_SESSION["turn_log"] = turn_log
+    if is_latest:
+        # Edited prose of the turn the worker may still be extracting. Discard that extract.
+        bump_analyst_generation()
 
     sid = _autosave_game_session_turn_log()
     payload = _public_turn_payload(target_entry)
@@ -716,11 +797,11 @@ def _patch_latest_turn_locked(body: TurnPatchLatestRequest):
 
 @router.post("/turn/draft/select")
 def select_turn_draft(req: TurnDraftSelectRequest):
+    """Load a stored draft slot. Never waits on or launches an analyst LLM."""
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
-    _wait_prior_analyst_sync()
     try:
-        acquire_session_mutation("draft select")
+        acquire_session_mutation("draft select", blocking=True, timeout=5.0)
     except SessionBusyError as ex:
         raise HTTPException(status_code=409, detail=str(ex)) from ex
     try:
@@ -756,7 +837,7 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
     turn_log[-1] = latest_entry
     GAME_SESSION["turn_log"] = turn_log
     latest_entry["_runtime"] = _clone_runtime_dict(runtime)
-    gen = bump_analyst_generation()
+    gen = current_analyst_generation()
     set_game_session_context(deepcopy_context(draft_contexts[idx]))
     live = GAME_SESSION.get("context")
     if isinstance(live, dict):
@@ -765,10 +846,11 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
     active_draft = drafts[idx] if isinstance(drafts[idx], dict) else {}
     draft_diag = dict(active_draft.get("diagnostics") or {})
     ap = draft_diag.get("analyst_pipeline") if isinstance(draft_diag.get("analyst_pipeline"), dict) else {}
+    status = str(ap.get("status") or "").strip().lower()
     pending = bool(
         ap.get("deferred")
         or ap.get("reason") == "queued_background"
-    ) and str(ap.get("status") or "") not in ("success", "skipped")
+    ) and status not in ("success", "skipped", "error", "failed")
     ese_ledger = ap.get("ese_ledger") if isinstance(ap.get("ese_ledger"), dict) else None
     if isinstance(live, dict):
         if ese_ledger is not None and not pending:
@@ -777,7 +859,7 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
                 ese_ledger=ese_ledger,
                 turn_no=latest_turn_no,
             )
-        elif pending:
+        else:
             try:
                 from engine.memory_store import ensure_memory_event_id
                 from engine.memory.replay import purge_session_memory_at_turn
@@ -802,9 +884,8 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
             print(f"[draft/select] character sanitize: {ex}")
 
     sid = _autosave_game_session_turn_log()
-    payload = _public_turn_payload(latest_entry)
-    if sid:
-        payload["session_id"] = sid
+    payload = _enrich_turn_payload(_public_turn_payload(latest_entry), sid)
+    payload["pending_analyst"] = analyst_pending_for_live()
     return payload
 
 

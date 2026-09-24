@@ -55,7 +55,7 @@ def _overlap(query: str, content: str) -> float:
     return len(q & d) / math.sqrt(len(q) * len(d))
 
 
-def _semantic_standin(query: str, session_id: int | None, limit: int = 5, config=None):
+def _semantic_standin(query: str, session_id: int | None, limit: int = 5, config=None, **_kwargs):
     """Meaning-aware lexical stand-in for sqlite-vec (no live embedder required)."""
     conn = get_db_connection()
     try:

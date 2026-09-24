@@ -238,3 +238,85 @@ def test_hydrate_without_pending_clears_stale_pending(mem_db):
     fresh["_pending_turn"] = {"narration": "stale"}
     hydrate_event_sourced_session(fresh, save_session_id="clear-pending", target_turn=2)
     assert not fresh.get("_pending_turn")
+
+
+def test_purge_at_turn_drops_embedding_and_agenda_fk_children(mem_db):
+    from engine.sqlite_connect import connect_sqlite
+
+    ctx = _ctx("fk-purge", turn=5)
+    sid = normalize_memory_event_id("fk-purge", ctx)
+    eid = log_event(sid, 5, "milestone", "draft A", is_milestone=True)
+    conn = connect_sqlite(mem_db)
+    conn.execute(
+        "INSERT INTO event_embeddings (event_id, embedding, model, created_at) VALUES (?, ?, ?, ?)",
+        (eid, b"\x00" * 8, "test", 1),
+    )
+    conn.execute(
+        "INSERT INTO agendas (goal, triggered_by, created_at) VALUES (?, ?, ?)",
+        ("wait", eid, 1),
+    )
+    conn.commit()
+    conn.close()
+
+    purge_session_memory_at_turn(sid, 5)
+
+    conn = sqlite3.connect(str(mem_db))
+    assert conn.execute("SELECT COUNT(*) FROM events WHERE id = ?", (eid,)).fetchone()[0] == 0
+    assert conn.execute(
+        "SELECT COUNT(*) FROM event_embeddings WHERE event_id = ?", (eid,)
+    ).fetchone()[0] == 0
+    assert conn.execute(
+        "SELECT triggered_by FROM agendas WHERE goal = 'wait'"
+    ).fetchone()[0] is None
+    conn.close()
+
+
+def test_purge_at_turn_clears_relation_supersede_fk(mem_db):
+    from engine.sqlite_connect import connect_sqlite
+
+    ctx = _ctx("rel-fk", turn=5)
+    sid = normalize_memory_event_id("rel-fk", ctx)
+    conn = connect_sqlite(mem_db)
+    conn.execute("INSERT INTO entities (name, type, world_id) VALUES ('A', 'character', 'test')")
+    conn.execute("INSERT INTO entities (name, type, world_id) VALUES ('B', 'character', 'test')")
+    a_id = conn.execute("SELECT id FROM entities WHERE name = 'A'").fetchone()[0]
+    b_id = conn.execute("SELECT id FROM entities WHERE name = 'B'").fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO events (session_id, turn_number, type, content, created_at)
+        VALUES (?, 5, 'ese_ledger', 'ops', 200)
+        """,
+        (sid,),
+    )
+    cur = conn.execute(
+        """
+        INSERT INTO relations (
+            subject_id, predicate, object_id, strength, valence, source,
+            session_id, created_at
+        ) VALUES (?, 'trusts', ?, 0.5, 'neutral', 'analyst', ?, 100)
+        """,
+        (a_id, b_id, sid),
+    )
+    old_id = cur.lastrowid
+    cur = conn.execute(
+        """
+        INSERT INTO relations (
+            subject_id, predicate, object_id, strength, valence, source,
+            session_id, created_at
+        ) VALUES (?, 'trusts', ?, 0.8, 'positive', 'analyst', ?, 200)
+        """,
+        (a_id, b_id, sid),
+    )
+    new_id = cur.lastrowid
+    conn.execute("UPDATE relations SET superseded_by = ? WHERE id = ?", (new_id, old_id))
+    conn.commit()
+    conn.close()
+
+    purge_session_memory_at_turn(sid, 5)
+
+    conn = sqlite3.connect(str(mem_db))
+    assert conn.execute("SELECT COUNT(*) FROM relations WHERE id = ?", (new_id,)).fetchone()[0] == 0
+    row = conn.execute("SELECT superseded_by FROM relations WHERE id = ?", (old_id,)).fetchone()
+    assert row is not None
+    assert row[0] is None
+    conn.close()

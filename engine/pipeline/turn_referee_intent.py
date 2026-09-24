@@ -1,0 +1,473 @@
+"""Referee, NPC intent, and pre-narration sync-math stages."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Any, Dict, List, Optional, Tuple
+
+from engine import code_referee
+from engine import llm_debug
+from engine.chat import _build_referee_world_context, is_combat_move
+from engine.combat_state import sync_incapacitation_from_hp
+from engine.context import (
+    build_decision_prompt,
+    compile_system_prompt,
+    format_npc_decisions_for_narrator,
+    get_active_character,
+    get_decision_system_prompt,
+    normalize_intent_plan,
+    prepend_style_reference,
+    user_character_label_for_prompt,
+)
+from engine.hard_rules import (
+    REF_VALIDATE_SYSTEM,
+    UNVERIFIED_VERDICT,
+    collect_hard_rules,
+    compose_validate_prompt,
+    format_hard_rules_block,
+    parse_referee_verdict,
+)
+from engine.llm_router import ask as llm_ask
+from engine.memory_store import push_state_to_db, world_id_from_context
+from engine.pipeline.dpr import (
+    _apply_dpr_to_context,
+    _should_skip_intent,
+    _should_skip_referee,
+)
+from engine.pipeline.turn import _rules_character_entity_ids, _rules_world_entity_id
+from engine.rule_compiler import (
+    backfill_uncompiled,
+    select_triggered_rules,
+    uncompiled_rule_ids,
+)
+
+
+class RefereeStages:
+    """Validation prep, parallel referee/intent, decision LLM, and sync math."""
+
+    async def _prep_validation_context(self) -> tuple[bool, str]:
+        """Sync prep for referee/intent (no LLM). Returns (skip_referee, reason)."""
+        tc = self.tc
+        tc.context.setdefault("total_prompt_tokens", 0)
+        tc.context.setdefault("total_completion_tokens", 0)
+
+        from engine.context.prompt_system import _load_budget
+        from engine.model_context import apply_context_window_pack
+
+        _budget = _load_budget()
+        apply_context_window_pack(
+            tc.context,
+            global_char_cap=int(getattr(_budget, "prompt_total_max_chars", 24000) or 24000)
+            if _budget is not None
+            else 24000,
+        )
+
+        user_char_val = get_active_character(tc.context, tc.context['user_character'])
+        if user_char_val:
+            user_techs = user_char_val.get("base_techniques", []) + user_char_val.get("state", {}).get("unlocked_techniques", [])
+            if user_techs:
+                tc.user_tech_summary = "Mundane strikes allowed. Named techniques: " + ", ".join(user_techs)
+            else:
+                tc.user_tech_summary = "Mundane strikes (punch, kick, grab, shove). No named techniques."
+        else:
+            tc.user_tech_summary = "None"
+
+        code_block = code_referee.evaluate(tc.context, user_char_val)
+        if code_block:
+            tc.rule_violation = code_block
+            tc.verdict = code_block.get("reason") or "blocked"
+            tc.diagnostics["code_referee"] = code_block
+            tc.result = self._build_rule_blocked_turn()
+            tc.early_exit = True
+            return True, "code_referee_block"
+
+        te = tc.context.get("token_economy") or {}
+        world_eid = _rules_world_entity_id(tc)
+        char_entity_ids = _rules_character_entity_ids(tc)
+        all_hard_rules = collect_hard_rules(world_eid, char_entity_ids)
+        # Only rules whose compiled vocabulary appears in the action reach the referee.
+        # Uncompiled rules always match, so the gate can never skip a rule it has not read.
+        triggered_rules = select_triggered_rules(all_hard_rules, tc.user_input)
+        backfill_uncompiled(all_hard_rules)
+        hard_rules_block = format_hard_rules_block(triggered_rules)
+        # The referee is skippable and only sees triggered rules; the narrator writes NPC
+        # actions the gate never inspected, so it gets the full active set.
+        from engine.hard_rules import format_hard_rules_narrator_block
+
+        tc.context["hard_rules_narrator_block"] = format_hard_rules_narrator_block(
+            all_hard_rules,
+            triggered_ids=[r.get("id") for r in triggered_rules],
+        )
+        tc.diagnostics["hard_rule_gate"] = {
+            "active": len(all_hard_rules),
+            "triggered": len(triggered_rules),
+            "uncompiled": len(uncompiled_rule_ids(all_hard_rules)),
+            "narrator_injected": bool(tc.context.get("hard_rules_narrator_block")),
+        }
+
+        tc.tier = _apply_dpr_to_context(tc)["tier"]
+        if tc.is_combat:
+            tc.context["_combat_technique_turn"] = True
+
+        skip_ref, ref_reason = _should_skip_referee(tc, hard_rules_block)
+        tc.diagnostics["referee_skip"] = {"skipped": skip_ref, "reason": ref_reason}
+
+        if skip_ref:
+            tc.verdict = "VALID"
+            tc.rule_violation = None
+            raw_verdict = "VALID"
+            val_prompt = ""
+            v_p, v_c = 0, 0
+            world_rules_str = "{}"
+        else:
+            raw_verdict = ""
+            val_prompt = ""
+            v_p, v_c = 0, 0
+            world_rules_str = tc.referee_world_rules_str
+            if world_rules_str is None:
+                world_rules_str = _build_referee_world_context(
+                    tc.state, tc.context["scene"], tc.user_input
+                )
+                tc.referee_world_rules_str = world_rules_str
+        tc.context["system"] = prepend_style_reference(
+            compile_system_prompt(tc.tier, user_character_label_for_prompt(tc.context), tc.context, te),
+            tc.context.get("style_sample") or "",
+        )
+
+        tc.diagnostics.update({
+            "command_mode": False,
+            "user_input": tc.user_input,
+            "tier": tc.tier,
+            "validation_verdict": tc.verdict if skip_ref else "",
+            "validation_prompt": "",
+            "referee_hard_rules_block": hard_rules_block if hard_rules_block else None,
+            "validation_raw_response": raw_verdict if skip_ref else "",
+            "validation_tokens": {"prompt": v_p, "completion": v_c},
+            "user_tech_summary": tc.user_tech_summary,
+            "turn_count_before": tc.context.get("turn_count", 0),
+            "system_prompt": tc.context.get("system", ""),
+            "prompt_blocks": {},
+            "token_economy": {
+                "preset": te.get("preset"),
+                "skip_validation_llm": bool(te.get("skip_validation_llm")),
+                "compact_narration_system": bool(te.get("compact_narration_system")),
+                "context_pack": te.get("_context_pack"),
+            },
+            "_referee_world_rules_str": world_rules_str if not skip_ref else None,
+            "_referee_hard_rules_block": hard_rules_block,
+        })
+        if tc.sampling:
+            tc.diagnostics["sampling"] = dict(tc.sampling)
+        return skip_ref, ref_reason
+
+    def _resolve_unverified_referee(
+        self, hard_rules_block: str
+    ) -> Tuple[str, Optional[Dict[str, Any]]]:
+        """
+        Decide what an unusable referee response means.
+
+        With hard rules active the turn is blocked: silently passing would let a world's
+        rules lapse exactly when the referee is unreachable. Without hard rules the
+        referee only judges mechanical plausibility, so play continues and the gap is
+        recorded in diagnostics instead.
+        """
+        tc = self.tc
+        tc.diagnostics["referee_unverified"] = True
+        if not (hard_rules_block or "").strip():
+            return "VALID", None
+        return UNVERIFIED_VERDICT, {
+            "blocked": True,
+            "reason": "referee_unavailable",
+            "rule": "",
+            "message": (
+                "The rules referee could not be reached, and this world has active hard "
+                "rules. The action was not resolved. Try again in a moment."
+            ),
+        }
+
+    async def _referee_llm_only(self) -> None:
+        """Referee LLM call only (after _prep_validation_context)."""
+        tc = self.tc
+        t0 = time.monotonic()
+        world_rules_str = tc.diagnostics.get("_referee_world_rules_str") or ""
+        hard_rules_block = tc.diagnostics.get("_referee_hard_rules_block") or ""
+        val_prompt = compose_validate_prompt(
+            tc.user_input,
+            world_rules_str,
+            tc.context["scene"],
+            tc.user_tech_summary,
+            user_character_label_for_prompt(tc.context),
+            hard_rules_block,
+        )
+        from engine.model_context import fit_task_user_prompt, task_completion_tokens
+
+        val_prompt, fit_dbg = fit_task_user_prompt(
+            val_prompt, "referee", system_text=REF_VALIDATE_SYSTEM
+        )
+        tc.diagnostics["referee_prompt_pack"] = fit_dbg
+        raw_verdict, v_p, v_c, _ = await llm_ask(
+            "referee",
+            val_prompt,
+            system=REF_VALIDATE_SYSTEM,
+            routing_config=tc.routing_config,
+            temperature=0.0,
+            max_tokens=task_completion_tokens("referee"),
+        )
+        tc.diagnostics["referee_llm_ms"] = int((time.monotonic() - t0) * 1000)
+        stor, rv = parse_referee_verdict(raw_verdict)
+        if stor == UNVERIFIED_VERDICT:
+            stor, rv = self._resolve_unverified_referee(hard_rules_block)
+        tc.verdict = stor
+        tc.rule_violation = rv
+        tc.turn_p_tokens += v_p
+        tc.turn_c_tokens += v_c
+        tc.diagnostics["validation_verdict"] = tc.verdict
+        tc.diagnostics["validation_prompt"] = val_prompt
+        tc.diagnostics["validation_raw_response"] = raw_verdict
+        tc.diagnostics["validation_tokens"] = {"prompt": v_p, "completion": v_c}
+
+    async def _stage_parallel_referee_intent(self) -> None:
+        """Run referee and intent LLM calls in parallel when both are needed."""
+        tc = self.tc
+        skip_ref = bool((tc.diagnostics.get("referee_skip") or {}).get("skipped"))
+        skip_intent, intent_reason = _should_skip_intent(tc)
+        tc.diagnostics["intent_skip"] = {"skipped": skip_intent, "reason": intent_reason}
+
+        tasks: list = []
+        if not skip_ref:
+            tasks.append(self._referee_llm_only())
+        else:
+            llm_debug.record_stage_skip("referee", (tc.diagnostics.get("referee_skip") or {}).get("reason", "skipped"))
+        if not skip_intent:
+            tasks.append(self._stage_llm_decision())
+        elif skip_intent:
+            llm_debug.record_stage_skip("intent", intent_reason)
+
+        if tasks:
+            await asyncio.gather(*tasks)
+
+        if not skip_ref and "INVALID" in (tc.verdict or "").upper():
+            tc.npc_decisions = ""
+            tc.parsed_decisions = {}
+            tc.npc_decisions_raw = ""
+            tc.diagnostics["npc_decisions_raw"] = ""
+            tc.diagnostics["npc_decisions_parsed"] = {}
+
+    async def _stage_llm_decision(self):
+        tc = self.tc
+        t0 = time.monotonic()
+        from engine.model_context import task_completion_tokens
+
+        te = tc.context.get("token_economy") or {}
+        inf = tc.context.get("inference") or {}
+        api_key_ov = tc.context.get("groq_api_key_override")
+        dec_max_i = min(
+            int(te.get("decision_max_tokens") or 768),
+            task_completion_tokens("intent"),
+        )
+        
+        top_p_raw = inf.get("top_p")
+        top_p_f = float(top_p_raw) if top_p_raw is not None else None
+        model_s = str(inf.get("model")).strip() if inf.get("model") else None
+
+        ask_kw = {}
+        if tc.sampling:
+            if tc.sampling.get("seed") is not None: ask_kw["seed"] = tc.sampling["seed"]
+            if tc.sampling.get("frequency_penalty") is not None: ask_kw["frequency_penalty"] = tc.sampling["frequency_penalty"]
+            if tc.sampling.get("presence_penalty") is not None: ask_kw["presence_penalty"] = tc.sampling["presence_penalty"]
+            if tc.sampling.get("reasoning_effort") is not None:
+                ask_kw["reasoning_effort"] = tc.sampling["reasoning_effort"]
+
+        decision_prompt = build_decision_prompt(tc.context, tc.user_input)
+        tc.diagnostics["decision_prompt"] = decision_prompt
+        
+        if decision_prompt.strip():
+            dec_temp = float(tc.sampling.get("decision_temperature") if tc.sampling and tc.sampling.get("decision_temperature") is not None else inf.get("decision_temperature", 0.15))
+
+            router_kw: dict = {
+                "temperature": dec_temp,
+                "max_tokens": dec_max_i,
+                **ask_kw,
+            }
+            top_p_val = None
+            if tc.sampling and tc.sampling.get("top_p") is not None:
+                top_p_val = float(tc.sampling["top_p"])
+            elif top_p_f is not None:
+                top_p_val = top_p_f
+            if top_p_val is not None:
+                router_kw["top_p"] = top_p_val
+            if model_s:
+                router_kw["model"] = model_s
+            if api_key_ov:
+                router_kw["api_key"] = api_key_ov
+
+            from engine.intent_plan import (
+                acting_npc_specs,
+                intent_structured_kwargs_v2,
+                parse_intent_output_v2,
+            )
+
+            actors = acting_npc_specs(tc.context)
+            router_kw.update(intent_structured_kwargs_v2(actors))
+            raw, p, c, status = await llm_ask(
+                "intent",
+                decision_prompt,
+                system=get_decision_system_prompt(),
+                routing_config=tc.routing_config,
+                **router_kw,
+            )
+            tc.turn_p_tokens += p
+            tc.turn_c_tokens += c
+            tc.npc_decisions_raw = raw
+
+            try:
+                parsed, parse_kind, issues = parse_intent_output_v2(raw, actors=actors)
+                tc.diagnostics["intent_parse"] = parse_kind
+                if issues:
+                    tc.diagnostics["intent_validation"] = {"dropped": issues}
+                if not parsed:
+                    raise ValueError("empty intent plan")
+                normalize_intent_plan(parsed)
+                tc.parsed_decisions = parsed
+                self._apply_npc_technique_rules(parsed)
+                tc.npc_decisions = format_npc_decisions_for_narrator(parsed)
+            except Exception:
+                tc.diagnostics["intent_parse"] = tc.diagnostics.get("intent_parse") or "failed"
+                tc.turn_events.append({"type": "system", "text": "SYSTEM WARNING: Decision Engine malformed. Defaulting to passive."})
+                tc.npc_decisions = "NPCs hold their positions and observe."
+
+        
+        tc.diagnostics["npc_decisions_raw"] = tc.npc_decisions_raw
+        tc.diagnostics["npc_decisions_parsed"] = tc.parsed_decisions
+        tc.diagnostics["intent_llm_ms"] = int((time.monotonic() - t0) * 1000)
+
+    def _apply_npc_technique_rules(self, parsed: dict) -> None:
+        """Charge planned NPC technique uses under the player's rules.
+
+        A use the NPC may not make is replaced with a physical abort instead of
+        being silently paid for, so the narrator never dramatizes a move the
+        mechanics refused. Invented Title-Case technique names that are not in
+        the catalog are aborted the same way (no repertoire dumps in prose).
+        """
+        tc = self.tc
+        from engine.technique_mechanics import (
+            NPC_TECHNIQUE_ABORT_ACTION,
+            claimed_named_technique,
+            commit_technique_use,
+            lookup_technique_entry,
+            snapshot_technique_charge_state,
+        )
+
+        catalog = getattr(tc.state, "techniques_catalog", None)
+        rejected: List[Dict[str, str]] = []
+        from engine.intent_plan import acting_npc_specs
+        from engine.combat_state import is_defeated
+        from engine.context import is_session_player
+
+        eligible_chars = [
+            character
+            for character in (tc.context.get("characters") or [])
+            if isinstance(character, dict)
+            and not is_session_player(character, tc.context)
+            and not is_defeated(character)
+        ]
+        actor_chars = {
+            spec["actor_id"].lower(): character
+            for spec, character in zip(acting_npc_specs(tc.context), eligible_chars)
+        }
+
+        action_rows = (parsed or {}).get("actions") if isinstance(parsed, dict) else None
+        if isinstance(action_rows, list):
+            decisions = [
+                (
+                    str(row.get("actor_name") or row.get("actor_id") or "").strip(),
+                    row,
+                )
+                for row in action_rows
+                if isinstance(row, dict)
+            ]
+        else:
+            decisions = [
+                (str(npc_name), decision)
+                for npc_name, decision in (parsed or {}).items()
+                if npc_name != "environment_event" and isinstance(decision, dict)
+            ]
+
+        for npc_name, decision in decisions:
+            if not npc_name:
+                continue
+            action = str(decision.get("action") or "").strip()
+            if not action:
+                continue
+            actor_id = str(decision.get("actor_id") or "").strip().lower()
+            npc_char = actor_chars.get(actor_id) if actor_id else None
+            if npc_char is None:
+                # Legacy name-keyed migration output has no actor_id.
+                npc_char = get_active_character(tc.context, npc_name)
+            if not npc_char:
+                continue
+            npc_is_combat, npc_tech = is_combat_move(action, tc.context)
+            if not npc_is_combat or not npc_tech:
+                claimed = claimed_named_technique(action)
+                if not claimed:
+                    continue
+                # Invented or uncatalogued named move — abort without charging.
+                if lookup_technique_entry(claimed, catalog):
+                    # Catalogued but is_combat_move missed it; try charging by claim.
+                    npc_tech = claimed
+                else:
+                    decision["action"] = NPC_TECHNIQUE_ABORT_ACTION
+                    decision.pop("beat", None)
+                    decision["blocked_technique"] = claimed
+                    rejected.append({
+                        "npc": str(npc_name),
+                        "technique": claimed,
+                        "reason": "unknown_technique",
+                    })
+                    continue
+
+            tc.technique_charge_snapshots.append(
+                (npc_char, snapshot_technique_charge_state(npc_char))
+            )
+            ok, blocker = commit_technique_use(
+                npc_char,
+                npc_tech,
+                tc.state.config,
+                catalog=catalog,
+                turn_events=tc.turn_events,
+            )
+            if ok:
+                continue
+
+            decision["action"] = NPC_TECHNIQUE_ABORT_ACTION
+            decision.pop("beat", None)
+            decision["blocked_technique"] = npc_tech
+            rejected.append({
+                "npc": str(npc_name),
+                "technique": str(npc_tech),
+                "reason": str(blocker or "blocked"),
+            })
+
+        if rejected:
+            tc.diagnostics["npc_technique_rejections"] = rejected
+
+    async def _stage_sync_math(self):
+        tc = self.tc
+        _mem_sid = (tc.context.get("memory_session_id") or "").strip()
+        turn_num = tc.context.get("turn_count", 0)
+        defer_db_push = bool(self.defer_analyst)
+        for char in tc.context["characters"]:
+            sync_incapacitation_from_hp(char)
+            if push_state_to_db and not defer_db_push:
+                try:
+                    wid = world_id_from_context(tc.context)
+                except ValueError:
+                    continue
+                await asyncio.to_thread(
+                    push_state_to_db,
+                    char,
+                    session_id=_mem_sid,
+                    turn_number=turn_num,
+                    world_id=wid,
+                )

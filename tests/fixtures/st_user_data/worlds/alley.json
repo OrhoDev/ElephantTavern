@@ -1,0 +1,14 @@
+{
+  "name": "Alley notes",
+  "entries": {
+    "1": {
+      "uid": 1,
+      "key": ["alley"],
+      "content": "The alley is watched at night.",
+      "disable": false,
+      "constant": false,
+      "order": 10,
+      "comment": "place"
+    }
+  }
+}

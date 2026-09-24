@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import sqlite3
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -345,6 +346,12 @@ def clear_session_scoped_rows(session_event_id: int) -> None:
 
 
 def _delete_event_side_tables(conn, doomed_ids: list[int]) -> None:
+    """Drop child rows that reference ``events.id`` *before* deleting the events.
+
+    ``event_embeddings.event_id`` and ``agendas.triggered_by`` are foreign keys.
+    Deleting ``events`` first raises ``FOREIGN KEY constraint failed`` and aborts
+    the analyst persist / draft-select purge.
+    """
     if not doomed_ids:
         return
     placeholders = ",".join("?" * len(doomed_ids))
@@ -354,13 +361,20 @@ def _delete_event_side_tables(conn, doomed_ids: list[int]) -> None:
             f"DELETE FROM event_embeddings WHERE event_id IN ({placeholders})",
             doomed_ids,
         )
-    except Exception:
+    except sqlite3.OperationalError:
         pass
     try:
         from engine.memory_store import _delete_event_vec_rows
 
         _delete_event_vec_rows(conn, doomed_ids)
     except Exception:
+        pass
+    try:
+        conn.execute(
+            f"UPDATE agendas SET triggered_by = NULL WHERE triggered_by IN ({placeholders})",
+            doomed_ids,
+        )
+    except sqlite3.OperationalError:
         pass
 
 
@@ -371,6 +385,21 @@ def _restore_superseded_attributes(conn, doomed_attr_ids: list[int]) -> None:
     conn.execute(
         f"UPDATE attributes SET superseded_by = NULL WHERE superseded_by IN ({placeholders})",
         doomed_attr_ids,
+    )
+
+
+def _restore_superseded_relations(conn, doomed_rel_ids: list[int]) -> None:
+    """Clear ``superseded_by`` pointers at doomed rows before deleting them.
+
+    Older relation rows point *forward* at the replacement id. Deleting the
+    replacement first raises ``FOREIGN KEY constraint failed``.
+    """
+    if not doomed_rel_ids:
+        return
+    placeholders = ",".join("?" * len(doomed_rel_ids))
+    conn.execute(
+        f"UPDATE relations SET superseded_by = NULL WHERE superseded_by IN ({placeholders})",
+        doomed_rel_ids,
     )
 
 
@@ -386,6 +415,7 @@ def purge_session_memory_after_turn(session_event_id: int, target_turn: int) -> 
             (session_event_id, target_turn),
         )
         doomed_ids = [int(r["id"]) for r in cur.fetchall()]
+        _delete_event_side_tables(conn, doomed_ids)
         conn.execute(
             "DELETE FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) > ?",
             (session_event_id, target_turn),
@@ -394,7 +424,6 @@ def purge_session_memory_after_turn(session_event_id: int, target_turn: int) -> 
             "DELETE FROM checkpoints WHERE session_id = ? AND turn_number > ?",
             (session_event_id, target_turn),
         )
-        _delete_event_side_tables(conn, doomed_ids)
         attr_rows = conn.execute(
             """
             SELECT id FROM attributes
@@ -417,6 +446,12 @@ def purge_session_memory_after_turn(session_event_id: int, target_turn: int) -> 
         ).fetchone()
         cutoff = row_ev["ts"] if row_ev and row_ev["ts"] is not None else None
         if cutoff is not None:
+            rel_rows = conn.execute(
+                "SELECT id FROM relations WHERE session_id = ? AND created_at > ?",
+                (session_event_id, cutoff),
+            ).fetchall()
+            doomed_rel_ids = [int(r["id"]) for r in rel_rows]
+            _restore_superseded_relations(conn, doomed_rel_ids)
             conn.execute(
                 "DELETE FROM relations WHERE session_id = ? AND created_at > ?",
                 (session_event_id, cutoff),
@@ -456,6 +491,7 @@ def purge_session_memory_at_turn(session_event_id: int, turn_number: int) -> Non
         ).fetchone()
         prev_cutoff = prev_hi["ts"] if prev_hi and prev_hi["ts"] is not None else None
 
+        _delete_event_side_tables(conn, doomed_ids)
         conn.execute(
             "DELETE FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) = ?",
             (session_event_id, turn_number),
@@ -464,7 +500,6 @@ def purge_session_memory_at_turn(session_event_id: int, turn_number: int) -> Non
             "DELETE FROM checkpoints WHERE session_id = ? AND turn_number = ?",
             (session_event_id, turn_number),
         )
-        _delete_event_side_tables(conn, doomed_ids)
 
         attr_rows = conn.execute(
             """
@@ -485,6 +520,15 @@ def purge_session_memory_at_turn(session_event_id: int, turn_number: int) -> Non
 
         if lo is not None and hi is not None:
             rel_lo = (prev_cutoff + 1) if prev_cutoff is not None else lo
+            rel_rows = conn.execute(
+                """
+                SELECT id FROM relations
+                WHERE session_id = ? AND created_at >= ? AND created_at <= ?
+                """,
+                (session_event_id, rel_lo, hi),
+            ).fetchall()
+            doomed_rel_ids = [int(r["id"]) for r in rel_rows]
+            _restore_superseded_relations(conn, doomed_rel_ids)
             conn.execute(
                 """
                 DELETE FROM relations

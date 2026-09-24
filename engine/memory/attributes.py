@@ -472,7 +472,7 @@ def get_entity_voice(entity_id: int) -> Optional[Dict[str, Any]]:
         conn.close()
 
 def get_entity_memos(entity_id: int) -> List[Dict[str, Any]]:
-    """World-scoped relation memos for an entity (legacy relationship_memos table is not read)."""
+    """World-scoped relation memos for an entity (``relations.memo``)."""
     ensure_schema()
     conn = _connect()
     try:
@@ -696,12 +696,6 @@ def _purge_entity_graph(conn: sqlite3.Connection, entity_ids: List[int]) -> Dict
         ),
         ("agendas", f"DELETE FROM agendas WHERE entity_id IN ({placeholders})", entity_ids),
         ("voices", f"DELETE FROM voices WHERE entity_id IN ({placeholders})", entity_ids),
-        (
-            "relationship_memos",
-            f"DELETE FROM relationship_memos WHERE subject_id IN ({placeholders}) "
-            f"OR object_id IN ({placeholders})",
-            entity_ids + entity_ids,
-        ),
         (
             "scene_summaries",
             f"DELETE FROM scene_summaries WHERE location_id IN ({placeholders})",

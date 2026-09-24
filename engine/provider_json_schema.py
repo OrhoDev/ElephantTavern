@@ -76,6 +76,42 @@ def strip_additional_properties(schema: Any) -> Any:
     return schema
 
 
+def coerce_gemini_json_schema(schema: Any) -> Any:
+    """JSON Schema that google.genai ``types.Schema`` will accept.
+
+    Gemini's Schema enum rejects JSON Schema unions such as
+    ``{"type": ["string", "null"]}``. Convert those to a single type plus
+    ``nullable: True``, and drop ``additionalProperties``.
+    """
+    return _coerce_gemini_node(strip_additional_properties(schema))
+
+
+def _coerce_gemini_node(node: Any) -> Any:
+    if isinstance(node, dict):
+        out: Dict[str, Any] = {}
+        for key, value in node.items():
+            out[key] = _coerce_gemini_node(value)
+        raw_type = out.get("type")
+        if isinstance(raw_type, list):
+            types = [str(item).strip().lower() for item in raw_type if item is not None]
+            has_null = "null" in types
+            non_null = [item for item in types if item != "null"]
+            if len(non_null) == 1:
+                out["type"] = non_null[0]
+                if has_null:
+                    out["nullable"] = True
+            elif not non_null and has_null:
+                out["type"] = "null"
+            elif non_null:
+                out["type"] = non_null[0]
+                if has_null:
+                    out["nullable"] = True
+        return out
+    if isinstance(node, list):
+        return [_coerce_gemini_node(item) for item in node]
+    return node
+
+
 def groq_supports_json_schema(model_id: str) -> bool:
     return (model_id or "").strip().lower() in GROQ_JSON_SCHEMA_MODELS
 

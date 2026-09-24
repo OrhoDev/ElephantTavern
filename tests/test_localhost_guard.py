@@ -1,9 +1,15 @@
 """Localhost-only mutations must not treat a Vite-proxied phone as loopback."""
 
+import pytest
 from fastapi.testclient import TestClient
 
 import api as api_mod
 from api.localhost_guard import request_is_localhost
+
+
+@pytest.fixture(autouse=True)
+def _isolated_data(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELEPHANTTAVERN_DATA_DIR", str(tmp_path))
 
 
 def _client(peer="127.0.0.1"):
@@ -32,6 +38,13 @@ def test_lan_peer_cannot_spoof_forwarded_for():
 def test_lan_peer_cannot_change_models():
     r = _client("10.0.0.8").post("/api/settings/models/apply-free-tier")
     assert r.status_code == 403
+
+
+def test_lan_peer_cannot_apply_ready_or_scan_st():
+    r = _client("10.0.0.8").post("/api/settings/models/apply-ready", json={"prefer": "openrouter"})
+    assert r.status_code == 403
+    r2 = _client("10.0.0.8").post("/api/import/st-scan", json={"path": "C:/SillyTavern/data"})
+    assert r2.status_code == 403
 
 
 def test_lan_peer_cannot_toggle_local_routing_mode():

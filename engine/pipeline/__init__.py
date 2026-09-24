@@ -2,11 +2,12 @@
 
 Public API stays on ``engine.pipeline``: TurnPipeline, TurnContextState, DPR
 helpers, narration extract, and turn-rail chips. Implementation is split across
-``turn``, ``dpr``, ``narration``, and ``turn_rail``.
+``turn``, ``turn_combat``, ``turn_referee_intent``, ``turn_narration_stage``,
+``turn_post_sync``, ``dpr``, ``narration``, and ``turn_rail``.
 
 Harnesses and tests that patch ``engine.pipeline.llm_ask`` (and the other names
 in ``_TURN_PATCH_POINTS``) still hit TurnPipeline: those attributes live on this
-package, and ``turn`` resolves them here at call time.
+package, and turn-stage modules resolve them here at call time.
 """
 
 from __future__ import annotations
@@ -29,6 +30,10 @@ from engine.pipeline.narration import (
 from engine.pipeline.turn import TurnContextState, TurnPipeline
 from engine.pipeline.turn_rail import build_turn_rail, patch_turn_rail_analyst
 import engine.pipeline.turn as _turn
+import engine.pipeline.turn_combat as _turn_combat
+import engine.pipeline.turn_narration_stage as _turn_narration
+import engine.pipeline.turn_post_sync as _turn_post
+import engine.pipeline.turn_referee_intent as _turn_referee
 
 _TURN_PATCH_POINTS = (
     "llm_ask",
@@ -48,6 +53,14 @@ _TURN_PATCH_POINTS = (
     "execute_analyst_pipeline",
 )
 
+_TURN_PATCH_MODULES = (
+    _turn,
+    _turn_combat,
+    _turn_narration,
+    _turn_post,
+    _turn_referee,
+)
+
 
 def _install_turn_patch_bridge() -> None:
     pkg = sys.modules[__name__]
@@ -60,7 +73,8 @@ def _install_turn_patch_bridge() -> None:
 
         _bridge.__name__ = name
         _bridge.__qualname__ = name
-        setattr(_turn, name, _bridge)
+        for mod in _TURN_PATCH_MODULES:
+            setattr(mod, name, _bridge)
 
 
 _install_turn_patch_bridge()

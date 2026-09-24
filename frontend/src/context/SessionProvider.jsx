@@ -17,13 +17,6 @@ export function SessionProvider({ children }) {
     const [rosterNonce, setRosterNonce] = useState(0);
     const [setupScene, setSetupScene] = useState('Shibuya Ruins');
     const [playMode, setPlayMode] = useState('api');
-    const [tokenEconomyPreset, setTokenEconomyPreset] = useState(() => {
-        try {
-            return localStorage.getItem('ELEPHANTTAVERN_TOKEN_ECONOMY') || 'off';
-        } catch {
-            return 'off';
-        }
-    });
     const [useInventory, setUseInventory] = useState(true);
     const [playProfile, setPlayProfile] = useState(() => loadPlayProfile());
     const [sessionSystems, setSessionSystems] = useState(() => ({ ...ADAPTIVE_SYSTEMS }));
@@ -43,7 +36,6 @@ export function SessionProvider({ children }) {
         rosterNonce, setRosterNonce,
         setupScene, setSetupScene,
         playMode, setPlayMode,
-        tokenEconomyPreset, setTokenEconomyPreset,
         useInventory, setUseInventory,
         playProfile, setPlayProfile,
         sessionSystems, setSessionSystems,
@@ -51,7 +43,7 @@ export function SessionProvider({ children }) {
     }), [
         roster, isSetup, worldConfig, worldName, userChar, userCharLabel, personaId,
         npcList, startChapter, sessionLabel, rosterNonce, setupScene, playMode,
-        tokenEconomyPreset, useInventory, playProfile, sessionSystems, initError,
+        useInventory, playProfile, sessionSystems, initError,
     ]);
 
     return (

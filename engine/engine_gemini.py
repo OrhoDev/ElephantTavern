@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import contextmanager
 
 from engine.keys import get_key
 
@@ -18,12 +19,8 @@ TEMPERATURE = 0.5
 
 
 def _safety_threshold_enum(types_mod):
-    """Map stored threshold to the Gemini SDK enum. Default is least-restrictive."""
-    from engine.gemini_safety import THRESHOLD_HIGH, load_gemini_safety_threshold
-
+    """Always least-restrictive. Product policy is uncensored chats."""
     block = types_mod.HarmBlockThreshold
-    if load_gemini_safety_threshold() == THRESHOLD_HIGH:
-        return getattr(block, "BLOCK_ONLY_HIGH", block.BLOCK_NONE)
     return getattr(block, "BLOCK_NONE", getattr(block, "OFF", block.BLOCK_ONLY_HIGH))
 
 
@@ -88,13 +85,14 @@ def _is_thinking_capable_model(model_id: str) -> bool:
 
 
 def _rejects_legacy_thinking_budget(model_id: str) -> bool:
-    """Gemini 3.6 / 3.5 Flash-Lite reject thinking_budget=0 with HTTP 400."""
+    """Gemini 3.6 / Flash-Lite reject thinking_budget=0 with HTTP 400."""
     m = str(model_id or "").strip().lower()
     if not m:
         return False
     if "gemini-3.6" in m or "gemini-3-6" in m:
         return True
-    if "gemini-3.5-flash-lite" in m or "gemini-3-5-flash-lite" in m:
+    # 3.5 / 3.1 / preview Flash-Lite IDs
+    if "flash-lite" in m or "flash_lite" in m:
         return True
     return False
 
@@ -114,7 +112,7 @@ def _build_config(
     **kwargs,
 ):
     from google.genai import types
-    from engine.provider_json_schema import pop_json_schema_kwargs, strip_additional_properties
+    from engine.provider_json_schema import coerce_gemini_json_schema, pop_json_schema_kwargs
 
     mt = max(int(max_tokens), 256)
     config_kw: dict = {
@@ -128,35 +126,72 @@ def _build_config(
                 config_kw["top_p"] = float(top_p)
             except (TypeError, ValueError):
                 pass
-    if _is_thinking_capable_model(model_id) and not _rejects_legacy_thinking_budget(model_id):
-        # Thinking models can burn the entire output budget internally, yielding ~30 visible tokens.
-        config_kw["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+    if _is_thinking_capable_model(model_id):
+        if _rejects_legacy_thinking_budget(model_id):
+            # Flash-Lite / 3.6 reject thinking_budget=0; still ask not to surface thoughts.
+            config_kw["thinking_config"] = types.ThinkingConfig(include_thoughts=False)
+        else:
+            # Thinking models can burn the entire output budget internally, yielding ~30 visible tokens.
+            config_kw["thinking_config"] = types.ThinkingConfig(
+                thinking_budget=0,
+                include_thoughts=False,
+            )
     if system:
         config_kw["system_instruction"] = system
     schema, _schema_name, _strict = pop_json_schema_kwargs(kwargs)
     if schema:
         config_kw["response_mime_type"] = "application/json"
-        config_kw["response_schema"] = strip_additional_properties(schema)
+        config_kw["response_schema"] = coerce_gemini_json_schema(schema)
     return types.GenerateContentConfig(**config_kw)
 
 
-def _extract_visible_chunk_text(chunk) -> str:
-    text = getattr(chunk, "text", None) or ""
-    if text:
-        return text
+def _iter_response_parts(response) -> list:
+    """Content parts without touching Response.text / .parsed (those warn on signatures)."""
     try:
-        candidates = getattr(chunk, "candidates", None) or []
+        candidates = getattr(response, "candidates", None) or []
         if not candidates:
-            return ""
+            return []
         content = getattr(candidates[0], "content", None)
-        parts = getattr(content, "parts", None) or []
-        return "".join(
-            str(getattr(part, "text", "") or "")
-            for part in parts
-            if not getattr(part, "thought", False)
-        )
+        return list(getattr(content, "parts", None) or [])
     except Exception:
+        return []
+
+
+def _extract_visible_text(response) -> str:
+    """Concatenate visible text parts; skip thought bubbles and SDK .text warnings."""
+    parts = _iter_response_parts(response)
+    if not parts:
         return ""
+    return "".join(
+        str(getattr(part, "text", "") or "")
+        for part in parts
+        if not getattr(part, "thought", False)
+    )
+
+
+def _extract_visible_chunk_text(chunk) -> str:
+    """Stream chunk text without google.genai's non-text-parts warning."""
+    return _extract_visible_text(chunk)
+
+
+class _SuppressGeminiPartWarnings(logging.Filter):
+    """Drop SDK noise when response_schema auto-parses parts that carry thought_signature."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        msg = record.getMessage()
+        return "non-text parts in the response" not in msg
+
+
+@contextmanager
+def _gemini_part_warning_silence():
+    """Mute the SDK warn fired while GenerateContentResponse attaches .parsed."""
+    log = logging.getLogger("google.genai.types")
+    filt = _SuppressGeminiPartWarnings()
+    log.addFilter(filt)
+    try:
+        yield
+    finally:
+        log.removeFilter(filt)
 
 
 def _chunk_finish_reason(chunk) -> str:
@@ -220,12 +255,13 @@ def ask(
     contents = _build_contents(prompt, few_shot)
 
     try:
-        response = client.models.generate_content(
-            model=model_id,
-            contents=contents,
-            config=config,
-        )
-        content = (response.text or "").strip()
+        with _gemini_part_warning_silence():
+            response = client.models.generate_content(
+                model=model_id,
+                contents=contents,
+                config=config,
+            )
+        content = _extract_visible_text(response).strip()
         if not content:
             block_reason = getattr(response, "prompt_feedback", None)
             if block_reason:
@@ -277,17 +313,18 @@ async def ask_stream(
         )
         last_p, last_c = 0, 0
         last_finish = ""
-        for chunk in stream:
-            text = _extract_visible_chunk_text(chunk)
-            if text:
-                yield text
-            p_tok, c_tok = _usage_counts(chunk)
-            if p_tok or c_tok:
-                last_p, last_c = p_tok, c_tok
-            finish = _chunk_finish_reason(chunk)
-            if finish:
-                last_finish = finish
-            await asyncio.sleep(0)
+        with _gemini_part_warning_silence():
+            for chunk in stream:
+                text = _extract_visible_chunk_text(chunk)
+                if text:
+                    yield text
+                p_tok, c_tok = _usage_counts(chunk)
+                if p_tok or c_tok:
+                    last_p, last_c = p_tok, c_tok
+                finish = _chunk_finish_reason(chunk)
+                if finish:
+                    last_finish = finish
+                await asyncio.sleep(0)
         if last_p or last_c:
             set_last_stream_usage(last_p, last_c)
         if last_finish and last_finish not in ("STOP", "FinishReason.STOP", ""):

@@ -6,7 +6,6 @@ from engine.play_profile import (
     PROFILE_SIMULATION,
     apply_play_profile_to_context,
     base_systems_for_profile,
-    default_token_economy_preset,
     defer_analyst_for_systems,
     enable_strict_analyst_runtime,
     merge_systems,
@@ -33,6 +32,7 @@ def test_legacy_aliases_share_adaptive_systems():
     assert adaptive["inventory"] is True
     assert adaptive["techniques"] is True
     assert adaptive["encounters"] is True
+    assert adaptive["agendas"] is False
     assert adaptive["referenced_entities"] is True
     assert adaptive["referenced_entities_semantic"] is False
 
@@ -42,8 +42,10 @@ def test_character_dm_isolation_not_a_quality_mode():
     assert systems["inventory"] is True
     assert systems["techniques"] is True
     assert systems["rules_validation"] is True
+    assert systems["analyst"] is True
+    assert systems["memory"] is True
     assert systems["encounters"] is False
-    assert systems["referenced_entities"] is False
+    assert systems["referenced_entities"] is True
     assert systems["referenced_entities_semantic"] is False
 
 
@@ -63,12 +65,6 @@ def test_semantic_forced_off_when_lane_r_off():
         {"referenced_entities": False, "referenced_entities_semantic": True},
     )
     assert merged["referenced_entities_semantic"] is False
-
-
-def test_default_token_economy_off():
-    assert default_token_economy_preset(PROFILE_ADAPTIVE) == "off"
-    assert default_token_economy_preset(PROFILE_CASUAL) == "off"
-    assert default_token_economy_preset(PROFILE_SIMULATION) == "off"
 
 
 def test_apply_play_profile_stamps_adaptive_on_context():

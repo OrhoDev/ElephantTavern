@@ -190,6 +190,35 @@ def _is_failed_response(content: str | None) -> bool:
     return any(text.startswith(p) for p in _FAILURE_PREFIXES)
 
 
+def _clip_error_text(text: Any, limit: int = 400) -> str:
+    out = " ".join(str(text or "").split())
+    if len(out) > limit:
+        return out[: limit - 1].rstrip() + "…"
+    return out
+
+
+def _format_exhausted_message(
+    task: str,
+    *,
+    skipped: list[str] | None = None,
+    failed: list[str] | None = None,
+    last_error: Any = None,
+) -> str:
+    """User-visible exhaustion: keep the classic prefix, then the actual hops."""
+    lines = [f"[All providers failed for task '{task}']"]
+    failed_l = [str(item).strip() for item in (failed or []) if str(item).strip()]
+    skipped_l = [str(item).strip() for item in (skipped or []) if str(item).strip()]
+    if failed_l:
+        lines.append("Failed: " + "; ".join(failed_l[:8]))
+    if skipped_l:
+        lines.append("Skipped: " + "; ".join(skipped_l[:8]))
+    last = _clip_error_text(last_error, 400)
+    blob = " ".join(failed_l)
+    if last and last not in blob:
+        lines.append(f"Last error: {last}")
+    return "\n".join(lines)
+
+
 def _record_provider_failure(provider: str, error: str) -> None:
     note_provider_failure(provider, error)
 
@@ -362,13 +391,14 @@ def ask_sync(
             return content, p, c, status
         except Exception as e:
             last_error = e
-            _record_provider_failure(assignment.provider, str(e))
-            failed.append(f"{assignment.provider}: {type(e).__name__}")
+            err_text = _clip_error_text(e, 400) or type(e).__name__
+            _record_provider_failure(assignment.provider, err_text)
+            failed.append(f"{assignment.provider}/{assignment.model}: {err_text}")
             has_more = any(
                 _provider_available(a.provider, kwargs)
                 for a in chain.assignments[i + 1 :]
             )
-            short = f"{assignment.provider}/{assignment.model}: {type(e).__name__}"
+            short = f"{assignment.provider}/{assignment.model}: {err_text[:160]}"
             if has_more:
                 logger.debug("[llm_router] task=%r %s (trying next)", task, short)
             else:
@@ -381,7 +411,9 @@ def ask_sync(
         )
     else:
         logger.error(f"[llm_router] task='{task}' exhausted all fallbacks. Last: {last_error}")
-    fail_msg = f"[All providers failed for task '{task}']"
+    fail_msg = _format_exhausted_message(
+        task, skipped=skipped, failed=failed, last_error=last_error
+    )
     try:
         from engine.llm_debug import record_llm_response
 
@@ -595,7 +627,17 @@ async def ask_stream(
         if cooldowns:
             diagnostics["provider_cooldowns_s"] = cooldowns
 
-    yield f"[All providers failed for task '{task}']"
+    failed_hops = [
+        f"{e.get('failed_provider')}/{e.get('failed_model')}: {_clip_error_text(e.get('error'), 240)}"
+        for e in stream_fallback_log
+        if isinstance(e, dict)
+    ]
+    yield _format_exhausted_message(
+        task,
+        skipped=skipped,
+        failed=failed_hops,
+        last_error=last_error,
+    )
 
 
 # --- Analyst / classifier ask wrappers (formerly analyst_routing) ---

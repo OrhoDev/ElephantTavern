@@ -12,15 +12,15 @@ The main model's job is to write the scene. After it finishes, a lighter follow-
 
 On the next turn the engine reads that database and puts the current state into the prompt. If you dropped a sword three hours ago, it is already gone from the record before the model starts writing again. You still get creative narration. Underneath it is closer to a tabletop sheet that keeps score.
 
-You can open a **character DM** for a one-on-one with a single card, or open a **world** for a shared campaign with places, cast, lore, and optional moves. SillyTavern PNG/JSON cards import if you already have a library. Keys and saves stay on your machine.
+You can open a **character DM** for a one-character story with the same memory engine, or open a **world** for a shared campaign with places, cast, lore, and optional occupancy. SillyTavern PNG/JSON cards import if you already have a library. Keys and saves stay on your machine.
 
 ## Features
 
 - **Permanent play state.** Inventory, health, locations, and relationships persist across long chats. Actions have consequences that stick.
-- **Worlds and character DMs.** Run a campaign pack with locations, cast, and abilities, or keep it casual with a one-on-one card chat.
+- **Worlds and character DMs.** Run a campaign pack with locations, cast, and abilities, or Talk with one character in a private world that still remembers.
 - **Dynamic pacing.** Light social turns stay lean. When fights and rules matter, the engine applies costs, cooldowns, and checks.
 - **Bring your own models.** OpenAI, Anthropic, Gemini, Groq, OpenRouter, or private offline play with Ollama.
-- **SillyTavern compatible.** Import the PNG/JSON character cards you already use.
+- **SillyTavern compatible.** Import PNG/JSON cards, or scan a SillyTavern `data/<user>/` folder on the host (cards, chats, standalone lore, personas).
 - **Continuation.** Keep the scene moving without typing filler.
 - **Edit in-app.** Worlds and characters are ordinary files you can change in the app or on disk.
 
@@ -32,7 +32,7 @@ A sample world ships with the app, so once a key is in you can try a demo chat f
 
 ### Installer (Windows / macOS)
 
-Download the latest release from the [Releases page](https://github.com/OrhoDev/OrhoRPEngine/releases) (`ElephantTavern-Setup-x64.exe` or the matching macOS `.dmg`). Install the app, open Settings / Models, paste in an API key or point it at Ollama, and you are ready. More detail is in [docs/INSTALLER.md](docs/INSTALLER.md).
+Download the latest release from the [Releases page](https://github.com/OrhoDev/OrhoRPEngine/releases) (`ElephantTavern-Setup-x64.exe` or the matching macOS `.dmg`). Install the app. A Setup sheet asks for an OpenRouter key (recommended), another key, or Ollama on this PC. More detail is in [docs/INSTALLER.md](docs/INSTALLER.md).
 
 ### Run from source
 

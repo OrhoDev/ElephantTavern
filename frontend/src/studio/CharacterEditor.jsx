@@ -625,7 +625,6 @@ export default function CharacterEditor({
                         world_id: 'standalone',
                         char_key: saveKey,
                         character: body,
-                        persist_semantic: true,
                         is_override: false,
                     }),
                 });
@@ -663,7 +662,6 @@ export default function CharacterEditor({
                     world_id: editingContext,
                     char_key: saveKey,
                     character: body,
-                    persist_semantic: true,
                     is_override: false,
                 }),
             });
@@ -769,7 +767,6 @@ export default function CharacterEditor({
                         world_id: 'standalone',
                         char_key: saveKey,
                         character: parsed,
-                        persist_semantic: true,
                         is_override: false,
                     }),
                 });
@@ -788,7 +785,6 @@ export default function CharacterEditor({
                         world_id: editingContext,
                         char_key: saveKey,
                         character: parsed,
-                        persist_semantic: true,
                         is_override: false,
                     }),
                 });

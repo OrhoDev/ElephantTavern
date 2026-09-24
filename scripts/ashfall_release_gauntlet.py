@@ -432,7 +432,7 @@ def init_character_dm(client: ApiClient, checks: List[Check], args: argparse.Nam
         "analyst": True,
         "referee": False,
         "memory": True,
-        "referenced_entities": False,
+        "referenced_entities": True,
         "referenced_entities_semantic": False,
     }
     init_body = {

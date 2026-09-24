@@ -10,8 +10,40 @@ _log = logging.getLogger(__name__)
 
 TEMPERATURE = 0.30
 TOP_K = 40
-REQUEST_TIMEOUT = 20
+# (connect, read). Read is idle-between-bytes so long local generations are not cut
+# by a whole-response deadline.
+REQUEST_TIMEOUT = (10, 120)
 _OLLAMA_STATUS = None
+
+
+def _ollama_options(prompt, system, temperature, max_tokens, kwargs):
+    from engine.model_context import ollama_num_ctx
+
+    temp = TEMPERATURE if temperature is None else float(temperature)
+    model = str(kwargs.get("model") or "").strip() or "llama3.1:8b"
+    options = {
+        "num_ctx": ollama_num_ctx(
+            model, prompt=prompt or "", system=system or "", max_tokens=max_tokens
+        ),
+        "temperature": temp,
+        "top_k": TOP_K,
+        "repeat_penalty": 1.1,
+    }
+    if max_tokens is not None:
+        options["num_predict"] = int(max_tokens)
+    seed = kwargs.get("seed")
+    if seed is not None:
+        try:
+            options["seed"] = int(seed)
+        except (TypeError, ValueError):
+            pass
+    top_p = kwargs.get("top_p")
+    if top_p is not None:
+        try:
+            options["top_p"] = float(top_p)
+        except (TypeError, ValueError):
+            pass
+    return model, options
 
 @retry(
     stop=stop_after_attempt(2), # Local model retries once (total 2 attempts) to handle cold starts
@@ -32,29 +64,7 @@ def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None, **k
         system += f"\n\nExample Output Pattern:\n{few_shot['output']}"
         prompt = f"Example Action:\n{few_shot['input']}\n\nNow process this action:\n{prompt}"
 
-    temp = TEMPERATURE if temperature is None else float(temperature)
-    options = {
-        "num_ctx": 4096,
-        "temperature": temp,
-        "top_k": TOP_K,
-        "repeat_penalty": 1.1,
-    }
-    if max_tokens is not None:
-        options["num_predict"] = int(max_tokens)
-    seed = kwargs.get("seed")
-    if seed is not None:
-        try:
-            options["seed"] = int(seed)
-        except (TypeError, ValueError):
-            pass
-    top_p = kwargs.get("top_p")
-    if top_p is not None:
-        try:
-            options["top_p"] = float(top_p)
-        except (TypeError, ValueError):
-            pass
-
-    model = str(kwargs.get("model") or "").strip() or "llama3.1:8b"
+    model, options = _ollama_options(prompt, system, temperature, max_tokens, kwargs)
     payload = {
         "prompt": prompt,
         "model": model,
@@ -96,25 +106,7 @@ async def ask_stream(prompt, system="", few_shot=None, temperature=None, max_tok
         system += f"\n\nExample Output Pattern:\n{few_shot['output']}"
         prompt = f"Example Action:\n{few_shot['input']}\n\nNow process this action:\n{prompt}"
 
-    temp = TEMPERATURE if temperature is None else float(temperature)
-    options = {
-        "num_ctx": 4096,
-        "temperature": temp,
-        "top_k": TOP_K,
-        "repeat_penalty": 1.1,
-    }
-    if max_tokens is not None:
-        options["num_predict"] = int(max_tokens)
-    seed = kwargs.get("seed")
-    if seed is not None:
-        try: options["seed"] = int(seed)
-        except (TypeError, ValueError): pass
-    top_p = kwargs.get("top_p")
-    if top_p is not None:
-        try: options["top_p"] = float(top_p)
-        except (TypeError, ValueError): pass
-
-    model = str(kwargs.get("model") or "").strip() or "llama3.1:8b"
+    model, options = _ollama_options(prompt, system, temperature, max_tokens, kwargs)
     payload = {
         "prompt": prompt,
         "model": model,

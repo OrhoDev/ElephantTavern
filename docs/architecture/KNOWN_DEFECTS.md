@@ -239,7 +239,7 @@ Replay reapplies only `type = 'ese_ledger'` events. These mutate live state and 
 
 | Mechanic | Mutating site |
 |---|---|
-| Technique energy cost | `engine/pipeline/turn.py` combat preflight |
+| Technique energy cost | `engine/pipeline/turn_combat.py` combat preflight |
 | Cooldown set / decrement | pipeline preflight and end-of-turn tick |
 | Status application | pipeline preflight, `/condition` |
 | Status tick damage / expiry | `engine/status_mechanics.py::tick_character_statuses` |
@@ -269,7 +269,7 @@ UUID string:
 
 - `api/play_runtime.py` deferred mirror
 - `api/routers/play.py` character patch
-- `engine/pipeline/turn.py` (two sync sites)
+- `engine/pipeline/turn_referee_intent.py` and `engine/pipeline/turn_post_sync.py` (two sync sites)
 
 ESE and replay paths correctly pass the integer.
 
@@ -383,18 +383,18 @@ immutable ID and generation that deferred work must match before touching anythi
 
 ## D9. Turn submission is not idempotent — CONFIRMED, medium-high
 
-The frontend retries `/api/turn` non-streaming after *any* streaming exception:
+The frontend retries `/api/turn` non-streaming after a streaming exception, except
+busy (409) and user Stop/abort:
 
-```423:428:frontend/src/hooks/useChatState.jsx
-                try {
-                    await runTurnRequest(true);
-                } catch (_streamErr) {
-                    await runTurnRequest(false);
-                }
+```javascript
+} catch (streamErr) {
+    if (streamErr?.busy || isUserAbortError(streamErr)) throw streamErr;
+    await runTurnRequest(false);
+}
 ```
 
-`TurnRequest` carries no request or idempotency key. If the server completed and
-persisted the turn but the connection broke before `sync_complete`, the retry runs a
+`TurnRequest` carries a `request_id` the server may replay, but a dropped stream
+that failed *after* persist and *before* the id was remembered can still run a
 second full turn — a second set of mechanics, a second narration.
 
 ---

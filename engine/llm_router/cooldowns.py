@@ -18,6 +18,22 @@ _RESET_SECONDS_RE = re.compile(
 )
 
 
+_QUOTA_MARKERS = (
+    "rate limit",
+    "rate_limit",
+    "too many requests",
+    "resource_exhausted",
+    "resource exhausted",
+    "quota exceeded",
+    "exceeded your current quota",
+    "payment_required",
+    "payment required",
+    "insufficient_quota",
+    "insufficient quota",
+    "error code: 402",
+)
+
+
 def is_rate_limit_error(text: str) -> bool:
     low = str(text or "").strip().lower()
     if not low:
@@ -27,32 +43,27 @@ def is_rate_limit_error(text: str) -> bool:
     if low.startswith("api error:") and "rate limit" in low:
         return True
     if "[stream error:" in low:
-        return any(
-            marker in low
-            for marker in (
-                "rate limit",
-                "rate_limit",
-                "too many requests",
-                "resource_exhausted",
-                "resource exhausted",
-                "quota exceeded",
-            )
-        )
+        return any(marker in low for marker in _QUOTA_MARKERS)
+    return any(marker in low for marker in _QUOTA_MARKERS)
+
+
+def _is_billing_lockout(error: str) -> bool:
+    low = str(error or "").strip().lower()
     return any(
         marker in low
         for marker in (
-            "rate limit",
-            "rate_limit",
-            "too many requests",
-            "resource_exhausted",
-            "resource exhausted",
-            "quota exceeded",
-            "exceeded your current quota",
+            "payment_required",
+            "payment required",
+            "insufficient_quota",
+            "insufficient quota",
+            "error code: 402",
         )
     )
 
 
 def cooldown_seconds_from_error(error: str) -> float:
+    if _is_billing_lockout(error):
+        return _MAX_COOLDOWN_S
     m = _RESET_SECONDS_RE.search(str(error or ""))
     if m:
         try:

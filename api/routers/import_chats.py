@@ -2,15 +2,51 @@ from __future__ import annotations
 
 from typing import Any, Optional, Union
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
+from api.localhost_guard import require_localhost
 from engine.chat_import import (
     ChatImportError,
     import_chats_to_sessions,
     parse_chat_upload,
+    preview_chat_upload,
 )
 
 router = APIRouter(tags=["import"])
+
+
+def _parse_selected_indices(raw: Any) -> Optional[list]:
+    if raw is None:
+        return None
+    if isinstance(raw, list):
+        out = []
+        for item in raw:
+            try:
+                out.append(int(item))
+            except (TypeError, ValueError):
+                continue
+        return out
+    text = str(raw).strip()
+    if not text:
+        return None
+    if text.startswith("["):
+        import json
+
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as ex:
+            raise HTTPException(status_code=400, detail="selected_indices must be a JSON list of numbers.") from ex
+        return _parse_selected_indices(data)
+    out = []
+    for part in text.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            out.append(int(part))
+        except ValueError as ex:
+            raise HTTPException(status_code=400, detail="selected_indices must be integers.") from ex
+    return out
 
 
 def _form_bool(v: Any) -> bool:
@@ -26,13 +62,18 @@ async def import_chat_file(
     file: UploadFile = File(...),
     char_id: Optional[str] = Form(None),
     world_id: Optional[str] = Form(None),
+    selected_indices: Optional[str] = Form(None),
 ):
-    """Import SillyTavern JSONL or CAI Tools JSON into Character DM sessions."""
+    """Import a dropped chat file into Character DM sessions."""
     raw = await file.read()
     if not raw:
         raise HTTPException(status_code=400, detail="Empty upload.")
     try:
-        parsed = parse_chat_upload(raw, file.filename or "")
+        parsed = parse_chat_upload(
+            raw,
+            file.filename or "",
+            selected_indices=_parse_selected_indices(selected_indices),
+        )
         out = import_chats_to_sessions(
             parsed,
             bind_char_id=str(char_id or "").strip(),
@@ -47,12 +88,12 @@ async def import_chat_file(
 
 @router.post("/import/chat/preview")
 async def preview_chat_file(file: UploadFile = File(...)):
-    """Parse ST JSONL / CAI Tools JSON without writing sessions."""
+    """List chat metadata without writing sessions. Archives skip full message bodies."""
     raw = await file.read()
     if not raw:
         raise HTTPException(status_code=400, detail="Empty upload.")
     try:
-        parsed = parse_chat_upload(raw, file.filename or "")
+        parsed = preview_chat_upload(raw, file.filename or "")
     except ChatImportError as ex:
         raise HTTPException(status_code=400, detail=str(ex)) from ex
     chats = []
@@ -61,10 +102,11 @@ async def preview_chat_file(file: UploadFile = File(...)):
             continue
         chats.append(
             {
+                "index": chat.get("index"),
                 "character_name": chat.get("character_name"),
                 "user_name": chat.get("user_name"),
                 "title": chat.get("title"),
-                "message_count": len(chat.get("messages") or []),
+                "message_count": chat.get("message_count") or len(chat.get("messages") or []),
                 "stub_recommended": bool(parsed.get("stub_recommended")),
             }
         )
@@ -73,6 +115,9 @@ async def preview_chat_file(file: UploadFile = File(...)):
         "chats": chats,
         "warnings": parsed.get("warnings") or [],
         "stub_recommended": bool(parsed.get("stub_recommended")),
+        "archive": bool(parsed.get("archive")),
+        "archive_chat_count": parsed.get("archive_chat_count") or len(chats),
+        "needs_selection": bool(parsed.get("needs_selection")),
     }
 
 
@@ -86,7 +131,9 @@ async def ingest_dropped_file(
     """
     Sniff a dropped file and import it.
 
-    PNG/JSON cards, SillyTavern JSONL, CAI Tools JSON, or an ElephantTavern session export.
+    PNG/JSON cards, chat JSON (SillyTavern/Chub, CAI Tools, Janitor, Backyard ChatItems,
+    OpenAI/ChatGPT/ShareGPT), Character.AI GDPR ZIP, Backyard .byaf, plain Name:
+    transcripts, or an ElephantTavern session export. Generic ZIP is rejected.
     """
     raw = await file.read()
     from engine.ingest import IngestError, dispatch_import_bytes
@@ -106,6 +153,56 @@ async def ingest_dropped_file(
         raise HTTPException(status_code=400, detail=str(ex)) from ex
     except Exception as ex:
         raise HTTPException(status_code=400, detail=f"Import failed: {ex}") from ex
+
+
+@router.post("/import/st-scan")
+def st_folder_scan(payload: dict, request: Request):
+    """Host-only dry-run of a SillyTavern data/<user>/ folder. Never writes."""
+    require_localhost(request)
+    from engine.st_folder_import import StFolderError, scan_st_folder
+
+    try:
+        return scan_st_folder(str((payload or {}).get("path") or ""))
+    except StFolderError as ex:
+        raise HTTPException(status_code=400, detail=str(ex)) from ex
+
+
+@router.post("/import/st-import")
+def st_folder_import(payload: dict, request: Request):
+    """Host-only import from a SillyTavern data folder already on this computer."""
+    require_localhost(request)
+    from engine.st_folder_import import StFolderError, import_st_folder
+
+    body = payload or {}
+    include = body.get("include") if isinstance(body.get("include"), dict) else {}
+    try:
+        return import_st_folder(
+            str(body.get("path") or ""),
+            include_cards=include.get("cards", True) is not False,
+            include_chats=include.get("chats", True) is not False,
+            include_lorebooks=include.get("lorebooks", True) is not False,
+            include_personas=include.get("personas", True) is not False,
+            collision=str(body.get("collision") or "rename"),
+            world_id=str(body.get("world_id") or "standalone"),
+        )
+    except StFolderError as ex:
+        raise HTTPException(status_code=400, detail=str(ex)) from ex
+
+
+@router.post("/import/st-browse")
+def st_folder_browse(request: Request):
+    """Open a native folder dialog on the host. Falls back to paste-path if it fails."""
+    require_localhost(request)
+    from engine.st_folder_import import browse_directory
+
+    try:
+        path = browse_directory()
+    except Exception as ex:
+        raise HTTPException(
+            status_code=400,
+            detail="Could not open a folder dialog. Paste the path instead.",
+        ) from ex
+    return {"path": path or ""}
 
 
 @router.post("/import/chat/{session_id}/memory-scan")

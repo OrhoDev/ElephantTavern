@@ -65,5 +65,9 @@ def test_player_discovery_drops_guardrail():
     assert "must NOT reveal" not in text
 
 
-def test_isolated_context_blank():
-    assert narrator_secret_lines(_ctx(["Kim Pine"], isolated=True)) == ""
+def test_isolated_context_uses_sandbox_secrets():
+    """memory_isolated is a cross-world leak firewall, not a secrets off switch."""
+    text = narrator_secret_lines(_ctx(["Kim Pine"], isolated=True))
+    assert "Guarded secrets" in text
+    assert KITCHEN_BODY not in text
+    assert "must NOT reveal" in text

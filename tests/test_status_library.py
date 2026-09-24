@@ -9,12 +9,17 @@ from engine.library_ops import (
 
 
 def test_status_effect_crud_and_icon(tmp_path, monkeypatch):
+    import engine.library_io as lib_io
     import engine.library_ops as ops
 
-    monkeypatch.setattr(ops, "STATUS_FILE", tmp_path / "status.json")
-    monkeypatch.setattr(ops, "STATUS_MEDIA_DIR", tmp_path / "status")
-    ops.STATUS_FILE.write_text("{}", encoding="utf-8")
-    ops.STATUS_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    status_file = tmp_path / "status.json"
+    status_dir = tmp_path / "status"
+    monkeypatch.setattr(ops, "STATUS_FILE", status_file)
+    monkeypatch.setattr(ops, "STATUS_MEDIA_DIR", status_dir)
+    monkeypatch.setattr(lib_io, "STATUS_FILE", status_file)
+    monkeypatch.setattr(lib_io, "STATUS_MEDIA_DIR", status_dir)
+    status_file.write_text("{}", encoding="utf-8")
+    status_dir.mkdir(parents=True, exist_ok=True)
 
     created = create_status_effect({"name": "Ash Lung", "description": "Coughing fit"})
     assert created["id"] == "ash-lung"

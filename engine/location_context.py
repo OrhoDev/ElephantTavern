@@ -272,24 +272,30 @@ def format_location_display(
 
 
 _MAX_SESSION_LOCATIONS = 40
-# Rooms and fixtures of a site — never a macro location.current / scene transfer.
+# Bathroom/door/booth of a site — never a HUD scene transfer.
 _THRESHOLD_KEYS = frozenset({
     "door", "doorway", "entrance", "foyer", "threshold",
     "frontdoor", "backdoor",
 })
-_INTERIOR_ROOM_KEYS = frozenset({
+_FIXTURE_ROOM_KEYS = frozenset({
     "bathroom", "restroom", "washroom", "toilet", "lavatory",
     "mensroom", "ladiesroom", "hallway", "corridor", "stairwell",
-    "stairs", "closet", "booth", "backroom", "kitchenette",
+    "stairs", "closet", "booth", "backroom",
     "balcony", "porch", "lobby",
-    "kitchen", "bedroom", "livingroom", "diningroom", "attic", "basement",
-    "cellar",
 }) | _THRESHOLD_KEYS
+# Named rooms the player can occupy. Occupancy still uses the parent site.
+_HABITABLE_ROOM_KEYS = frozenset({
+    "kitchen", "bedroom", "livingroom", "diningroom", "attic", "basement",
+    "cellar", "kitchenette", "office", "study",
+})
+_INTERIOR_ROOM_KEYS = _FIXTURE_ROOM_KEYS | _HABITABLE_ROOM_KEYS
 _NEW_SITE_HINTS = (
     "diner", "cafe", "café", "restaurant", "burger", "bar", "pub",
     "joint", "shop", "store", "mall", "market", "clinic", "hospital",
     "station", "street", "sidewalk", "alley", "park", "lot", "plaza",
 )
+_DWELLING_HINTS = ("house", "home", "apartment", "flat", "condo")
+_SITE_HINTS = _NEW_SITE_HINTS + _DWELLING_HINTS
 # Landmarks you pass, not sites you arrive at.
 _WAYPOINT_KEYS = frozenset({
     "signpost", "lamppost", "streetlight", "mailbox", "crosswalk",
@@ -330,8 +336,57 @@ def _is_interior_room(label: str) -> bool:
 
 
 def location_is_room_or_threshold(label: str) -> bool:
-    """Public: bathrooms, doors, kitchens, booths — not a site change."""
+    """Public: bathrooms, doors, kitchens, booths — interior of a site."""
     return _is_interior_room(label)
+
+
+def location_is_fixture_or_threshold(label: str) -> bool:
+    """True for doors/bathrooms/booths — not a HUD scene transfer."""
+    key = loose_location_key(label)
+    if not key or key in {"outdoor", "outdoors", "outside"}:
+        return False
+    if key in _FIXTURE_ROOM_KEYS:
+        return True
+    if key.endswith("door") and not key.startswith("out"):
+        return True
+    for room in _FIXTURE_ROOM_KEYS - _THRESHOLD_KEYS:
+        if len(room) >= 5 and room in key:
+            return True
+    return False
+
+
+def _is_habitable_room(label: str) -> bool:
+    """True for kitchen/bedroom/office — HUD-updating rooms of a site."""
+    key = loose_location_key(label)
+    if not key:
+        return False
+    if key in _HABITABLE_ROOM_KEYS:
+        return True
+    for room in _HABITABLE_ROOM_KEYS:
+        if len(room) >= 5 and room in key:
+            return True
+    return False
+
+
+def _containment_parent_for_interior(name: str, context: dict) -> str:
+    """Nest a room under the current *site*, not under a sibling room.
+
+    Kitchen inside House stays ``House, Kitchen``. Office → Bedroom must not
+    become ``My Office, Bedroom`` — that keeps the HUD on the room they left.
+    """
+    scene = str(context.get("scene") or "").strip()
+    if not scene or loose_location_key(scene) == loose_location_key(name):
+        return ""
+    if not _is_habitable_room(name):
+        return scene
+    index = location_index_from_context(context)
+    scene_node = resolve_location_node(scene, index)
+    scene_parent = str((scene_node or {}).get("parent") or "").strip()
+    if scene_parent:
+        return scene_parent
+    if _is_habitable_room(scene):
+        return ""
+    return scene
 
 
 def _is_transit_landmark(label: str) -> bool:
@@ -363,20 +418,25 @@ def should_skip_location_transfer(
     label: str,
     context: Optional[dict] = None,
 ) -> bool:
-    """True when ``label`` is the current site, a room/door, or a waypoint."""
-    if location_is_room_or_threshold(label) or _is_transit_landmark(label):
+    """True when ``label`` is the current site, a bathroom/door, or a waypoint.
+
+    Habitable rooms (kitchen, bedroom, office) *do* update the HUD scene.
+    Occupancy still treats sibling rooms as the same parent site.
+    """
+    if location_is_fixture_or_threshold(label) or _is_transit_landmark(label):
         return True
     ctx = context if isinstance(context, dict) else None
     scene = str((ctx or {}).get("scene") or "").strip()
     if not scene:
         return False
-    index = location_index_from_context(ctx) if ctx is not None else {}
-    return _mention_is_current_venue(label, scene, index)
+    if same_location_label(label, scene):
+        return True
+    return _same_kind_of_venue(label, scene)
 
 
 def _is_new_site_label(label: str) -> bool:
     low = str(label or "").lower()
-    for hint in _NEW_SITE_HINTS:
+    for hint in _SITE_HINTS:
         if re.search(rf"\b{re.escape(hint)}\b", low):
             return True
     return False
@@ -413,7 +473,8 @@ def register_session_location(
 ) -> Optional[Dict[str, Any]]:
     """Keep a sane diner/bathroom on the session map without writing ``locations.json``.
 
-    Authored catalog names win. Everyday interiors nest under the current scene;
+    Authored catalog names win. Everyday interiors nest under the current *site*
+    (sibling rooms share that parent so the HUD does not stay on the old room);
     diners, streets, and other venues become their own site. Occupancy still only
     injects catalogued occupants.
     """
@@ -436,12 +497,12 @@ def register_session_location(
     existing = resolve_location_node(name, index)
     if existing:
         return existing
+    if not _label_is_acceptable_destination(name, context):
+        return None
 
-    scene = str(context.get("scene") or "").strip()
     parent_label = str(parent or "").strip()
     if not parent_label and _is_interior_room(name) and not _is_new_site_label(name):
-        if scene and loose_location_key(scene) != key:
-            parent_label = scene
+        parent_label = _containment_parent_for_interior(name, context)
     if parent_label and loose_location_key(parent_label) == key:
         parent_label = ""
     if parent_label and not resolve_location_node(parent_label, index):
@@ -489,9 +550,25 @@ _LOCATION_MOVE_RE = re.compile(
     r"\b(?:"
     r"enter(?:s|ed|ing)?"
     r"|walk(?:s|ed|ing)?\s+(?:back\s+)?(?:in(?:to)?|to)"
-    r"|head(?:s|ed|ing)?\s+(?:back\s+)?(?:in(?:to)?|to|for)"
+    r"|head(?:s|ed|ing)?\s+(?:back\s+)?(?:in(?:to)?|to|for|out(?:\s+to)?)"
     r"|go(?:es)?\s+(?:back\s+)?(?:in(?:to)?|to)"
     r"|went\s+(?:back\s+)?(?:in(?:to)?|to)"
+    r"|run(?:s|ning)?\s+(?:back\s+)?(?:in(?:to)?|to|for|toward|towards)"
+    r"|ran\s+(?:back\s+)?(?:in(?:to)?|to|for|toward|towards)"
+    r"|flee(?:s|ing)?\s+(?:back\s+)?(?:in(?:to)?|to|toward|towards)"
+    r"|fled\s+(?:back\s+)?(?:in(?:to)?|to|toward|towards)"
+    r"|sprint(?:s|ed|ing)?\s+(?:back\s+)?(?:in(?:to)?|to|for|toward|towards)"
+    r"|trek(?:s|ed|ing)?\s+(?:to|for|toward|towards)"
+    r"|leave(?:s|ing)?\s+for"
+    r"|left\s+for"
+    r"|set(?:s|ting)?\s+(?:out|off)\s+for"
+    r"|depart(?:s|ed|ing)?\s+(?:for|to)"
+    r"|drive(?:s|ing)?\s+(?:to|toward|towards)"
+    r"|drove\s+(?:to|toward|towards)"
+    r"|make(?:s|ing)?\s+(?:my|his|her|their|our)\s+way\s+to"
+    r"|made\s+(?:my|his|her|their|our)\s+way\s+to"
+    r"|make(?:s|ing)?\s+for"
+    r"|made\s+for"
     r"|return(?:s|ed|ing)?\s+to"
     r"|duck(?:s|ed|ing)?\s+into"
     r"|slip(?:s|ped|ping)?\s+into"
@@ -520,12 +597,84 @@ _GENERIC_PLACE_LABELS = frozenset({
     "position", "spot", "way", "inside", "outside", "sleep", "hell", "work",
     "bed", "war", "pieces",
 })
+_ABSTRACT_SITE_NOUNS = frozenset({
+    "moment", "silence", "pause", "sound", "efficiency", "beat",
+    "time", "breath", "look", "glance", "air", "presence",
+})
+_DEST_PREPOSITIONS = frozenset({"of", "to", "for", "with", "from"})
+_PLACE_HEAD_WORDS = frozenset(
+    tuple(h.replace("café", "cafe") for h in _SITE_HINTS)
+    + (
+        "bathroom", "restroom", "washroom", "toilet", "lavatory",
+        "hallway", "corridor", "stairwell", "stairs", "closet", "booth",
+        "backroom", "balcony", "porch", "lobby", "door", "doorway",
+        "entrance", "foyer", "threshold", "kitchen", "bedroom",
+        "attic", "basement", "cellar", "kitchenette", "office", "study",
+        "cafe", "café",
+    )
+)
+_MULTI_PLACE_HEADS = (
+    ("living", "room"),
+    ("dining", "room"),
+    ("burger", "joint"),
+    ("parking", "lot"),
+    ("coffee", "shop"),
+)
 
 
 def _normalize_travel_label(raw: str) -> str:
     s = re.sub(r"\s+", " ", str(raw or "")).strip(" \t\"'`")
     s = re.split(r"\b(?:because|so that|and then|while)\b", s, maxsplit=1)[0].strip()
     return s.strip(" .,-")
+
+
+def _token_head_key(word: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(word or "").lower())
+
+
+def _trim_to_place_head(label: str) -> str:
+    """Keep the prefix through the first place-head noun; otherwise the original."""
+    words = str(label or "").split()
+    if not words:
+        return ""
+    for i, word in enumerate(words):
+        if i + 1 < len(words):
+            pair = (_token_head_key(word), _token_head_key(words[i + 1]))
+            if pair in _MULTI_PLACE_HEADS:
+                return " ".join(words[: i + 2])
+        if _token_head_key(word) in _PLACE_HEAD_WORDS:
+            return " ".join(words[: i + 1])
+    return str(label or "").strip()
+
+
+def _is_short_proper_noun_site(label: str) -> bool:
+    tokens = [_token_head_key(t) for t in str(label or "").split() if _token_head_key(t)]
+    if not 1 <= len(tokens) <= 3:
+        return False
+    if any(t in _DEST_PREPOSITIONS for t in tokens):
+        return False
+    if any(t in _ABSTRACT_SITE_NOUNS or t in _GENERIC_PLACE_LABELS for t in tokens):
+        return False
+    return True
+
+
+def _label_is_acceptable_destination(
+    label: str,
+    context: Optional[dict] = None,
+) -> bool:
+    """True for catalog/session hits, allowlisted rooms/venues/dwellings, or a short site name."""
+    raw = str(label or "").strip()
+    if not raw:
+        return False
+    index = location_index_from_context(context)
+    node = resolve_location_node(raw, index) if index else None
+    if not node and raw.lower().startswith("the "):
+        node = resolve_location_node(raw[4:], index) if index else None
+    if node:
+        return True
+    if _is_interior_room(raw) or _is_new_site_label(raw):
+        return True
+    return _is_short_proper_noun_site(raw)
 
 
 def extract_explicit_location_label(
@@ -548,10 +697,27 @@ def extract_explicit_location_label(
         nearby = blob[m.start(): min(len(blob), m.end() + 48)]
         if _INVITATION_RE.search(captured) or _INVITATION_RE.search(nearby):
             continue
+        if _is_transit_landmark(captured):
+            continue
+        captured = _trim_to_place_head(captured)
+        if not captured:
+            continue
+        # "head out the door and trek to X" — the greedy capture swallows
+        # the later verb. Resume after the threshold noun.
+        cap_key = loose_location_key(captured)
+        if cap_key in _THRESHOLD_KEYS or (
+            cap_key.endswith("door") and not cap_key.startswith("out")
+        ):
+            window = blob[m.start():]
+            idx = window.lower().find(str(captured).strip().lower())
+            leftover = window[idx + len(str(captured).strip()):] if idx >= 0 else ""
+            if leftover and len(leftover) < len(blob):
+                nested = extract_explicit_location_label(leftover, context)
+                if nested:
+                    return nested
+            continue
         key = loose_location_key(captured)
         if not key or key in _GENERIC_PLACE_LABELS:
-            continue
-        if _is_transit_landmark(captured):
             continue
         index = location_index_from_context(context)
         node = resolve_location_node(captured, index) if index else None
@@ -559,6 +725,8 @@ def extract_explicit_location_label(
             node = resolve_location_node(captured[4:], index) if index else None
         if node:
             return str(node.get("name") or node.get("id") or captured).strip() or captured
+        if not _label_is_acceptable_destination(captured, context):
+            continue
         if captured[:1].islower():
             captured = captured[:1].upper() + captured[1:]
         return captured
@@ -675,8 +843,9 @@ def commit_scene_move(context: Optional[dict], label: str) -> Optional[Dict[str,
     if not label:
         return None
     node = register_session_location(context, label)
-    if node:
-        label = str(node.get("name") or label).strip() or label
+    if not node:
+        return None
+    label = str(node.get("name") or label).strip() or label
     previous = str(context.get("scene") or "").strip()
     if previous and loose_location_key(previous) == loose_location_key(label):
         return None
@@ -704,10 +873,11 @@ def apply_explicit_location_move(
     user_input: str = "",
     narration: str = "",
 ) -> Optional[Dict[str, Any]]:
-    """Move live ``scene`` when travel language names a *new site*.
+    """Move live ``scene`` when travel language names a new site *or habitable room*.
 
-    Rooms, doors, booths, and waypoints (signposts, on-the-way fragments)
-    of the current place are not transfers.
+    Bathrooms, doors, booths, and waypoints of the current place are not
+    transfers. Kitchen/bedroom/office update the HUD; occupancy still uses the
+    parent site so apartment siblings do not despawn.
     Occupancy runs after this so a new diner is a new site, not ``same_site``.
     ``/location`` still calls ``commit_scene_move`` directly.
     """

@@ -1,6 +1,6 @@
 # Desktop installers (Windows / macOS)
 
-ElephantTavern ships self-contained desktop builds: a packaged Python engine that serves the production UI from the same origin (`http://127.0.0.1:8000` in the PC browser). The engine listens on all interfaces (`0.0.0.0:8000` HTTP, `0.0.0.0:8443` HTTPS) so a phone on the same Wi-Fi can open it after pairing. No Node.js or Vite is required at runtime.
+ElephantTavern ships self-contained desktop builds: a packaged Python engine that serves the production UI from the same origin (`http://127.0.0.1:8000` in the PC browser). HTTP stays on loopback. HTTPS listens on all interfaces (`0.0.0.0:8443`) so a phone on the same Wi-Fi can pair without sending the claim in the clear. No Node.js or Vite is required at runtime.
 
 ## End users
 
@@ -8,7 +8,7 @@ ElephantTavern ships self-contained desktop builds: a packaged Python engine tha
    - **Windows:** `ElephantTavern-Setup-x64.exe` (or the portable `.zip`)
    - **macOS:** `ElephantTavern-*-arm64.dmg` (Apple Silicon) or `*-x64.dmg` (Intel)
 2. Install / open the app. Your browser should open automatically.
-3. Open **Settings → Models & Cost → API Keys** and add at least one provider key (or point at Ollama).
+3. A Setup sheet asks for a key (OpenRouter is fine) or Ollama. Then Talk or Play from Home.
 4. **Phone:** Settings → **Phone**, same Wi-Fi, scan the QR to **pair**. Setup may prompt UAC once to add Windows Firewall rule **ElephantTavern Phone Access** (inbound allow for `ElephantTavern.exe`, TCP **8000** and **8443**, **Private** profile only). Do **not** turn Windows Firewall off. The portable `.zip` does not add this rule automatically; run `add-firewall-rule.bat` from the unzipped folder (UAC once) or allow the exe on Private networks if the phone cannot connect.
 
 ### Data location
@@ -100,9 +100,9 @@ Walk a real Setup install (fresh or clean `%APPDATA%\ElephantTavern` if you need
 
 1. Run Setup.exe (per-user). Optional UAC once for the firewall rule.
 2. Finish with **Launch** checked (default). The exe starts and the browser opens to `http://127.0.0.1:8000`.
-3. First-run tour (`et_product_tour_v6`): **Set up** → API keys → finish.
+3. First-run Setup sheet (`et_product_tour_v6`): OpenRouter, another key, or Ollama. Skip is allowed; chat waits for a backend. To re-test Setup without wiping AppData: Settings → Models → **Show Setup again** (or **Clear keys & Setup**). Full seed/world wipe: quit the app and delete `%APPDATA%\ElephantTavern` (macOS: `~/Library/Application Support/ElephantTavern`).
 4. Home **Recent** shows Crossing Gate and Ren's stall; **Ashfall Crossing** is on the Worlds shelf.
-5. Open Settings → API keys (or take one turn if a key is already present).
+5. If you skipped Setup, Talk reopens it. Settings still has the full key list.
 6. Uninstall: Start Menu shortcut is gone, and Windows Firewall no longer has **ElephantTavern Phone Access**.
 
 Quit any existing `ElephantTavern.exe` or `npm start` on port 8000 before Launch, or the new process cannot bind. A `/VERYSILENT` install skips the firewall UAC prompt, so the phone rule is not added until you run the GUI Setup or `add-firewall-rule.bat`. Unsigned local builds may hit SmartScreen (**More info** → **Run anyway**). If ISCC is missing, the local builder will not produce Setup.exe (CI would fail instead).
@@ -174,10 +174,10 @@ Pushing a `v*` tag builds, signs when those secrets are present, and attaches ar
 
 ### Desktop shell (browser vs Tauri)
 
-v1 opens the system browser against `127.0.0.1:8000`. The process listens on `0.0.0.0:8000` (HTTP) and `0.0.0.0:8443` (HTTPS) so Settings → Phone can hand a **pairing** QR to a device on the same Wi-Fi. Unpaired LAN clients cannot use the API. Closing the tab does **not** stop the engine — end `ElephantTavern.exe` in Task Manager when you’re done.
+v1 opens the system browser against `127.0.0.1:8000`. HTTP is loopback-only. HTTPS listens on `0.0.0.0:8443` so Settings → Phone can hand an encrypted **pairing** QR to a device on the same Wi-Fi. Unpaired LAN clients cannot use the API. LAN HTTP claim/play is refused when the local CA exists. Closing the tab does **not** stop the engine — end `ElephantTavern.exe` in Task Manager when you’re done.
 
 **Tauri** (system WebView + Python sidecar) is a good next step if you want a real app window and “close window = quit.” It’s not overkill for a shipped product; it’s deferred until the first-run UX is solid. Not Electron — Tauri is much lighter.
 
-### Product tour (fresh install)
+### First-run setup (fresh install)
 
-On first launch the UI shows a welcome choice: **Set up** (recommended) or **Skip**. Set up is a short spotlight that opens **Settings → API keys** (the only required post-install step: one provider key or Ollama). Skip marks the tour done. After welcome, click the dim overlay (or → / Enter) to advance; ← goes back; Esc / Skip exits. Completion: `localStorage` `et_product_tour_v6=done`. The first time you open Chat after that, a separate layout tour covers the side strips, Look panel, story area, and input box (`et_chat_tour_v2`). **?** opens contextual guides (Home = Getting started, Chat = Around Chat, Studio = Studio guide, Settings = Models and Writing). Worlds / Characters / Forge teaching stays on shelf copy and those guides, not the first-run path. Studio restores the last edited entry, or opens the first character/world if none. Written world walkthrough: [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md).
+On first launch the host UI opens a **Setup** sheet (not a dump onto Settings). Choose **OpenRouter** (recommended), **I already have a key**, or **I run models on this PC** (Ollama detect). Save+Test applies ready routing so the working provider is first. Skip marks the sheet done (`localStorage` `et_product_tour_v6=done`) but Talk and the composer still ask for a key or Ollama. After a backend is ready, Setup still shows Story and Fast jobs; cheaper/free models remain an explicit button. Settings → Models is the full assignment list (local mode, jobs, embeddings, budget). A finish step then offers **Talk to Ren**, **Crossing Gate**, **Bring SillyTavern**, **Import a card**, or **Go to Home**. The **+** in the top bar is Import thereafter (card / chat / SillyTavern folder). Settings → Models has **Show Setup again** / **Clear keys & Setup** for re-testing. The first time you open Chat after that, a separate layout tour covers the side strips, Look panel, story area, and input box (`et_chat_tour_v2`). **?** opens contextual guides (Home = Getting started, Chat = Around Chat, Studio = Studio guide, Settings = Models and Writing). Worlds / Characters / Studio teaching stays on shelf copy and those guides, not the first-run path. Phone clients do not set keys. Written world walkthrough: [CREATE_WORLD_GUIDE.md](./CREATE_WORLD_GUIDE.md).

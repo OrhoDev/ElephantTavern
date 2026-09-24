@@ -1,9 +1,9 @@
 """
 Desktop launcher for ElephantTavern.
 
-Starts uvicorn (default 0.0.0.0:8000 HTTP so this computer can open
-http://127.0.0.1:8000, plus HTTPS on :8443 so a phone on the same Wi-Fi can
-pair without sending the claim in the clear).
+Starts uvicorn (HTTP on 127.0.0.1:8000 for this computer's browser, plus
+HTTPS on 0.0.0.0:8443 so a phone on the same Wi-Fi can pair without sending
+the claim in the clear).
 Used unpackaged for smoke tests and as the PyInstaller entry.
 
 Frozen Windows builds are windowed (no console). Logs go to
@@ -113,8 +113,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--host",
         default="0.0.0.0",
-        help="Bind address. Default 0.0.0.0 so a phone on the same Wi-Fi can open the app. "
-        "Use 127.0.0.1 to stay on this computer only.",
+        help="HTTPS bind for phones. Default 0.0.0.0 (all interfaces). "
+        "HTTP always stays on 127.0.0.1. Use 127.0.0.1 to disable phone access.",
     )
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument(
@@ -171,8 +171,11 @@ def main(argv: list[str] | None = None) -> int:
 
     app = create_app()
     browser_url = f"http://127.0.0.1:{args.port}"
+    http_host = "127.0.0.1"
+    https_host = str(args.host)
     tls_files = None
-    if args.tls_port > 0 and str(args.host) not in ("127.0.0.1", "localhost", "::1"):
+    phone_ok = args.tls_port > 0 and https_host not in ("127.0.0.1", "localhost", "::1")
+    if phone_ok:
         try:
             ensure_tls_material()
             tls_files = server_paths()
@@ -200,16 +203,19 @@ def main(argv: list[str] | None = None) -> int:
     if not args.no_browser:
         threading.Thread(target=_open_browser, daemon=True).start()
 
-    print(f"[desktop] ElephantTavern listening on {args.host}:{args.port}")
+    print(f"[desktop] HTTP (this computer): {http_host}:{args.port}")
     print(f"[desktop] This computer: {browser_url}")
     try:
         from engine.lan_access import lan_ipv4_addresses
 
-        for ip in lan_ipv4_addresses():
-            if tls_files:
+        if tls_files:
+            print(f"[desktop] HTTPS phones: {https_host}:{args.tls_port}")
+            for ip in lan_ipv4_addresses():
                 print(f"[desktop] Phone (same Wi-Fi): https://{ip}:{args.tls_port}")
-            else:
-                print(f"[desktop] Phone (same Wi-Fi): http://{ip}:{args.port}")
+        elif phone_ok:
+            print("[desktop] Phone access off: HTTPS certs were not created.")
+        else:
+            print("[desktop] Phone access off: HTTP is loopback-only.")
     except Exception:
         pass
     if getattr(sys, "frozen", False):
@@ -217,17 +223,24 @@ def main(argv: list[str] | None = None) -> int:
         print("[desktop] Stop it from Task Manager (ElephantTavern.exe) when finished.")
     else:
         print("[desktop] Press Ctrl+C to stop.")
-    _run_uvicorn(app, host=args.host, port=args.port, tls_port=args.tls_port, tls_files=tls_files)
+    _run_uvicorn(
+        app,
+        http_host=http_host,
+        https_host=https_host,
+        port=args.port,
+        tls_port=args.tls_port,
+        tls_files=tls_files,
+    )
     return 0
 
 
-def _run_uvicorn(app, *, host: str, port: int, tls_port: int, tls_files) -> None:
+def _run_uvicorn(app, *, http_host: str, https_host: str, port: int, tls_port: int, tls_files) -> None:
     import asyncio
 
     import uvicorn
 
     http = uvicorn.Server(
-        uvicorn.Config(app, host=host, port=port, log_level="info", lifespan="on")
+        uvicorn.Config(app, host=http_host, port=port, log_level="info", lifespan="on")
     )
     servers = [http]
     if tls_files and tls_port > 0:
@@ -235,7 +248,7 @@ def _run_uvicorn(app, *, host: str, port: int, tls_port: int, tls_files) -> None
         https = uvicorn.Server(
             uvicorn.Config(
                 app,
-                host=host,
+                host=https_host,
                 port=tls_port,
                 log_level="info",
                 ssl_certfile=str(cert),

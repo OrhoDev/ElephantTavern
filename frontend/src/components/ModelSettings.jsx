@@ -771,8 +771,6 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus, lo
 function BudgetSection({
     apiBase,
     embedded = false,
-    tokenEconomyPreset,
-    setTokenEconomyPreset,
 }) {
     const { notify } = useNotifications();
     const [budget, setBudget] = useState(null);
@@ -844,21 +842,6 @@ function BudgetSection({
 
     const fields = (
         <>
-            {typeof setTokenEconomyPreset === 'function' ? (
-                <label className="et-ms-budget-field">
-                    <span className="et-ms-budget-label">Economy preset</span>
-                    <CustomSelect
-                        className="et-ms-provider-select"
-                        value={tokenEconomyPreset || 'off'}
-                        onChange={setTokenEconomyPreset}
-                        options={[
-                            { label: 'Off (default play)', value: 'off' },
-                            { label: 'Moderate (free API)', value: 'moderate' },
-                            { label: 'Aggressive (Groq TPM)', value: 'aggressive' },
-                        ]}
-                    />
-                </label>
-            ) : null}
             {field('History window', 'history_turns', 'int', { min: 1, max: 40, unit: 'turns' })}
             {field('RAG memory cap', 'rag_max_tokens', 'int', { min: 0, max: 4000, unit: 'tokens' })}
             {field('RAG min relevance', 'rag_min_score', 'float', { min: 0, max: 1, step: 0.05 })}
@@ -1095,72 +1078,6 @@ function CostSummary({ config, embedded = false, localMode = false }) {
     );
 }
 
-function ContentSafetySection({ apiBase, hideTitle = false }) {
-    const { notify } = useNotifications();
-    const [threshold, setThreshold] = useState('none');
-    const [loaded, setLoaded] = useState(false);
-    const [saving, setSaving] = useState(false);
-
-    const load = useCallback(async () => {
-        try {
-            const r = await fetch(`${apiBase}/api/settings/gemini-safety`);
-            if (!r.ok) throw new Error('Failed to load');
-            const d = await r.json();
-            setThreshold(d.threshold === 'high' ? 'high' : 'none');
-        } catch {
-            setThreshold('none');
-        } finally {
-            setLoaded(true);
-        }
-    }, [apiBase]);
-
-    useEffect(() => { load(); }, [load]);
-
-    const save = async (next) => {
-        setSaving(true);
-        try {
-            const r = await fetch(`${apiBase}/api/settings/gemini-safety`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ threshold: next }),
-            });
-            const d = await r.json().catch(() => ({}));
-            if (!r.ok) throw new Error(d.error || 'Save failed');
-            setThreshold(d.threshold === 'high' ? 'high' : 'none');
-            notify('Gemini safety setting saved', 'success');
-        } catch (e) {
-            notify(e.message || 'Save failed', 'error');
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    if (!loaded) return <p className="et-ms-loading">Loading content settings…</p>;
-
-    return (
-        <div className="et-ms-budget">
-            {!hideTitle ? <h3 className="et-ms-section-title">Content</h3> : null}
-            <label className="et-ms-budget-field">
-                <span className="et-ms-budget-label">Gemini safety</span>
-                <CustomSelect
-                    className="et-ms-provider-select"
-                    value={threshold}
-                    disabled={saving}
-                    onChange={(next) => {
-                        const v = next === 'high' ? 'high' : 'none';
-                        setThreshold(v);
-                        void save(v);
-                    }}
-                    options={[
-                        { value: 'none', label: 'Least restrictive' },
-                        { value: 'high', label: 'Block high-risk' },
-                    ]}
-                />
-            </label>
-        </div>
-    );
-}
-
 function MsCollapsiblePanel({
     title,
     actions = null,
@@ -1202,16 +1119,15 @@ function MsCollapsiblePanel({
 
 export default function ModelSettings({
     apiBase,
-    tokenEconomyPreset,
-    setTokenEconomyPreset,
+    onResetSetup = null,
 }) {
     const base = (apiBase || '').replace(/\/$/, '');
     const [config, setConfig] = useState(null);
     const [keysSnapshot, setKeysSnapshot] = useState(null);
     const [providerTests, setProviderTests] = useState({});
-    const [applyingFreeTier, setApplyingFreeTier] = useState(false);
     const [freeTierMsg, setFreeTierMsg] = useState('');
     const [switchingLocal, setSwitchingLocal] = useState(false);
+    const [applyingFree, setApplyingFree] = useState(false);
 
     const handleTestResult = useCallback((provider, result) => {
         setProviderTests((prev) => ({ ...prev, [provider]: result }));
@@ -1250,18 +1166,18 @@ export default function ModelSettings({
     };
 
     const applyFreeTier = async () => {
-        setApplyingFreeTier(true);
+        setApplyingFree(true);
         setFreeTierMsg('');
         try {
             const r = await fetch(`${base}/api/settings/models/apply-free-tier`, { method: 'POST' });
-            const d = await r.json();
-            if (!r.ok) throw new Error(d.error || 'Apply failed');
-            setFreeTierMsg('Free-tier routing applied to all tasks.');
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.error || 'Could not apply cheaper models');
+            setFreeTierMsg('Using cheaper/free models. Configured keys stay first.');
             await loadConfig();
         } catch (e) {
-            setFreeTierMsg(e.message || 'Apply failed');
+            setFreeTierMsg(e.message || 'Could not apply cheaper models');
         } finally {
-            setApplyingFreeTier(false);
+            setApplyingFree(false);
         }
     };
 
@@ -1282,76 +1198,92 @@ export default function ModelSettings({
                     onTestResult={handleTestResult}
                     hideTitle
                 />
-                <ContentSafetySection apiBase={base} hideTitle />
             </MsCollapsiblePanel>
 
-            <MsCollapsiblePanel
-                title="Model assignments"
-                tourKey="settings-assign"
-                actions={(
-                    <>
-                    <GhostButton
-                        onClick={toggleLocalMode}
-                        disabled={switchingLocal}
-                        aria-pressed={localMode}
-                        title="Ollama only"
-                    >
-                        {switchingLocal ? 'Switching…' : (localMode ? 'Local mode on' : 'Local mode')}
-                    </GhostButton>
-                    <GhostButton
-                        onClick={applyFreeTier}
-                        disabled={applyingFreeTier || localMode}
-                        title="Apply free-tier provider order"
-                    >
-                        {applyingFreeTier ? 'Applying…' : 'Apply free-tier preset'}
-                    </GhostButton>
-                    </>
-                )}
-            >
-                {freeTierMsg ? <p className="et-ms-cost-note">{freeTierMsg}</p> : null}
-                {localMode ? (
-                    <p className="et-ms-cost-note">
-                        Showing live Ollama overlay. Stored cloud chains are unchanged until you turn local mode off.
-                    </p>
-                ) : null}
-                <div className="et-ms-table-header">
-                    <span aria-hidden className="et-ms-table-header__chev" />
-                    <span>Task</span>
-                    <span>Model</span>
-                    <span>Fallbacks</span>
-                    <span>Cost</span>
+            <MsCollapsiblePanel title="Models" tourKey="settings-assign" defaultOpen>
+                <div className="et-ms-block">
+                    {localMode ? (
+                        <p className="et-ms-cost-note">
+                            Local mode is on: live turns use Ollama only. Stored cloud chains stay underneath.
+                        </p>
+                    ) : (
+                        <p className="et-ms-cost-note">
+                            Each job has its own model and fallbacks. Local mode switches live turns to Ollama without rewriting the cloud chain.
+                        </p>
+                    )}
+                    {freeTierMsg ? <p className="et-ms-cost-note">{freeTierMsg}</p> : null}
+                    <div className="et-ms-section-actions">
+                        <GhostButton
+                            type="button"
+                            onClick={toggleLocalMode}
+                            disabled={switchingLocal || applyingFree}
+                            aria-pressed={localMode}
+                            title="Ollama only"
+                        >
+                            {switchingLocal ? 'Switching…' : (localMode ? 'Local mode on' : 'Local mode')}
+                        </GhostButton>
+                        <GhostButton
+                            type="button"
+                            disabled={applyingFree || switchingLocal || localMode}
+                            onClick={() => applyFreeTier()}
+                        >
+                            {applyingFree ? 'Applying…' : 'Use cheaper/free models'}
+                        </GhostButton>
+                    </div>
                 </div>
-                {VISIBLE_TASKS.filter((t) => taskSource[t]).map((task) => (
-                    <TaskRow
-                        key={task}
-                        task={task}
-                        chain={taskSource[task]}
+
+                <div className="et-ms-block">
+                    <h4 className="et-ms-subsection-title">Jobs</h4>
+                    <div className="et-ms-table-header">
+                        <span aria-hidden className="et-ms-table-header__chev" />
+                        <span>Task</span>
+                        <span>Model</span>
+                        <span>Fallbacks</span>
+                        <span>Cost</span>
+                    </div>
+                    {VISIBLE_TASKS.filter((t) => taskSource[t]).map((task) => (
+                        <TaskRow
+                            key={task}
+                            task={task}
+                            chain={taskSource[task]}
+                            apiBase={base}
+                            providerKeyStatus={providerKeyStatus}
+                            localMode={localMode}
+                            onSaved={loadConfig}
+                            onReset={loadConfig}
+                        />
+                    ))}
+                </div>
+
+                <div className="et-ms-block">
+                    <h4 className="et-ms-subsection-title">Embeddings</h4>
+                    <EmbeddingSection
                         apiBase={base}
                         providerKeyStatus={providerKeyStatus}
-                        localMode={localMode}
-                        onSaved={loadConfig}
-                        onReset={loadConfig}
+                        hideTitle
                     />
-                ))}
-            </MsCollapsiblePanel>
-
-            <MsCollapsiblePanel title="Embeddings" defaultOpen={false}>
-                <EmbeddingSection
-                    apiBase={base}
-                    providerKeyStatus={providerKeyStatus}
-                    hideTitle
-                />
-            </MsCollapsiblePanel>
-
-            <MsCollapsiblePanel title="Usage &amp; token budget" className="et-ms-panel--usage" tourKey="settings-usage">
-                <div className="et-ms-usage-grid">
-                    <CostSummary config={taskSource} embedded localMode={localMode} />
-                    <BudgetSection
-                        apiBase={base}
-                        embedded
-                        tokenEconomyPreset={tokenEconomyPreset}
-                        setTokenEconomyPreset={setTokenEconomyPreset}
-                    />
+                    <div className="et-ms-usage-grid">
+                        <CostSummary config={taskSource} embedded localMode={localMode} />
+                        <BudgetSection
+                            apiBase={base}
+                            embedded
+                        />
+                    </div>
+                    {typeof onResetSetup === 'function' ? (
+                        <>
+                            <p className="et-ms-cost-note">
+                                Testing first-run: reopen Setup without deleting worlds or chats. Full wipe is still deleting the app data folder.
+                            </p>
+                            <div className="et-ms-section-actions">
+                                <GhostButton type="button" onClick={() => onResetSetup({ clearKeys: false })}>
+                                    Show Setup again
+                                </GhostButton>
+                                <GhostButton type="button" onClick={() => onResetSetup({ clearKeys: true })}>
+                                    Clear keys &amp; Setup
+                                </GhostButton>
+                            </div>
+                        </>
+                    ) : null}
                 </div>
             </MsCollapsiblePanel>
         </div>

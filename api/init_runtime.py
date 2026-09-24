@@ -60,18 +60,24 @@ def sanitize_characters_for_client(
     tagged = tag_session_roster(characters, user_character, persona_id)
     name_to_eid: Dict[str, int] = {}
     location_by_eid: Dict[int, Dict[str, Any]] = {}
-    if not memory_isolated and tagged:
-        names = [str(r.get("name") or "").strip() for r in tagged if isinstance(r, dict) and r.get("name")]
-        entity_world = ""
-        if play_context:
-            from engine.memory_store import world_id_from_context as _world_id_from_context
+    entity_world = ""
+    if play_context:
+        from engine.memory_store import world_id_from_context as _world_id_from_context
 
-            try:
-                entity_world = _world_id_from_context(play_context)
-            except ValueError:
-                entity_world = ""
-        if not entity_world:
-            entity_world = str(world_id or "").strip()
+        try:
+            entity_world = _world_id_from_context(play_context)
+        except ValueError:
+            entity_world = ""
+    if not entity_world:
+        entity_world = str(world_id or "").strip()
+    if memory_isolated:
+        from engine.dm_sandbox import is_dm_sandbox_world
+
+        if not is_dm_sandbox_world(entity_world):
+            entity_world = ""
+    graph_ok = bool(entity_world)
+    if graph_ok and tagged:
+        names = [str(r.get("name") or "").strip() for r in tagged if isinstance(r, dict) and r.get("name")]
         name_to_eid = (
             get_entity_ids_by_names(names, world_id=entity_world) if names and entity_world else {}
         )
@@ -90,17 +96,28 @@ def sanitize_characters_for_client(
             ensure_character_stats(row, system_math)
         ck = str(row.get("character_id") or row.get("char_key") or "").strip()
         row["portrait"] = resolve_play_portrait_url(row.get("portrait"), wid, ck) or ""
-        if not memory_isolated:
+        if graph_ok:
             eid = name_to_eid.get(str(row.get("name") or "").strip()) if name_to_eid else None
             if eid:
                 loc = location_from_attrs(location_by_eid.get(eid))
                 scene = str((play_context or {}).get("scene") or "").strip()
                 if loc and scene:
-                    from engine.location_context import should_skip_location_transfer
+                    from engine.location_context import (
+                        location_is_room_or_threshold,
+                        same_site,
+                        location_index_from_context,
+                        should_skip_location_transfer,
+                    )
 
                     # Present Cast members are at this scene. A leftover site
                     # (card home, prior cafe) must not win the HUD over presence.
-                    if not should_skip_location_transfer(loc, play_context):
+                    # Interior rooms of the current site stay.
+                    index = location_index_from_context(play_context)
+                    if (
+                        not should_skip_location_transfer(loc, play_context)
+                        and not location_is_room_or_threshold(loc)
+                        and not same_site(loc, scene, index)
+                    ):
                         loc = scene
                 if loc:
                     row["current_location"] = loc
@@ -138,7 +155,7 @@ def sanitize_characters_for_client(
             live_mood = status.get("mood") or status.get("emotional_state")
             if live_mood:
                 row["mood"] = str(live_mood)
-        if play_context and not memory_isolated:
+        if play_context and graph_ok:
             from engine.secrets import visible_secrets_for_client
 
             visible = visible_secrets_for_client(play_context, row)

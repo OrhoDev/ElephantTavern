@@ -11,17 +11,23 @@ from engine.memory.schema import _connect
 
 
 class _CapturingThread:
-    def __init__(self, bucket):
-        self._bucket = bucket
+    """Stand in for ``threading.Thread`` as either a factory instance or a class."""
 
-    def __call__(self, target=None, daemon=None, args=(), kwargs=None):
-        kwargs = kwargs or {}
+    def __init__(self, bucket=None, *args, **kwargs):
+        if isinstance(bucket, list):
+            self._bucket = bucket
+            self._target = None
+            return
+        self._bucket = None
+        self._target = kwargs.get("target") or (bucket if callable(bucket) else None)
 
-        class _T:
-            def start(inner_self):
-                self._bucket.append(lambda: target(*args, **kwargs) if target else None)
+    def __call__(self, target=None, daemon=None, **_kwargs):
+        if self._bucket is not None:
+            self._bucket.append(target)
+        return type("_Handle", (), {"start": lambda _self: None})()
 
-        return _T()
+    def start(self):
+        return None
 
 
 @pytest.fixture()
@@ -31,6 +37,11 @@ def isolated_mem(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
     ensure_schema()
     return db_path
+
+
+class _FakeSM:
+    world_name = "test"
+    config = {}
 
 
 def _live_ctx(turn: int = 3):
@@ -258,6 +269,194 @@ def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkey
     assert d1.get("deferred_state_merged") is True
     runtime = latest.get("_runtime") or {}
     assert len(runtime.get("draft_contexts") or []) >= 2
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+
+
+def test_switched_away_worker_fills_slot_not_live_sqlite(isolated_mem, monkeypatch):
+    import api.play_runtime as pr
+    from api.state import GAME_SESSION, current_analyst_generation, mark_analyst_idle
+    from engine.memory.policy import enable_event_sourced_mode
+    from engine.memory_store import create_entity, ensure_memory_event_id, get_entity_id_by_name
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+
+    live = _live_ctx(4)
+    live["state_manager"] = _FakeSM()
+    enable_event_sourced_mode(live)
+    sid = ensure_memory_event_id(live)
+    create_entity("Kim Pine", "character", world_id="test")
+    kim_eid = get_entity_id_by_name("Kim Pine", world_id="test")
+
+    GAME_SESSION["context"] = live
+    GAME_SESSION["session_id"] = "save-slot"
+    GAME_SESSION["analyst_generation"] = 0
+    snap0 = copy.deepcopy(live)
+    snap1 = copy.deepcopy(live)
+    snap1["scene"] = "Kitchen"
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 4,
+            "active_draft_index": 0,
+            "drafts": [
+                {"panels": [], "diagnostics": {}, "scene": "Practice room"},
+                {"panels": [], "diagnostics": {}, "scene": "Kitchen"},
+            ],
+            "_runtime": {
+                "turn": 4,
+                "user_input": "go",
+                "pre_context": copy.deepcopy(live),
+                "draft_contexts": [snap0, snap1],
+            },
+        }
+    ]
+    GAME_SESSION["latest_turn_runtime"] = GAME_SESSION["turn_log"][0]["_runtime"]
+
+    def _analyst_a(*_a, **_k):
+        return {
+            "status": "success",
+            "extractions": [],
+            "ese_ledger": {
+                "applied_ops": [
+                    {
+                        "type": "attribute",
+                        "entity": "Kim Pine",
+                        "attribute": "status.mood",
+                        "new_value": "annoyed",
+                        "committed": True,
+                        "_entity_id": kim_eid,
+                    }
+                ],
+                "vitals_applied": {},
+            },
+        }
+
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
+    monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-slot")
+    monkeypatch.setattr(pr, "merge_character_roster_from_snapshot", lambda *a, **k: True)
+    monkeypatch.setattr(
+        "engine.ese_apply.apply_ghost_commands_after_analyst",
+        lambda commands, ctx, vitals: ([], vitals),
+    )
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _analyst_a)
+
+    pr.launch_deferred_analyst(
+        deferred_payload={
+            "message": "draft a",
+            "memory_session_id": "regen-iso",
+            "active_draft_index": 0,
+        },
+        context_snapshot=copy.deepcopy(snap0),
+        turn_no=4,
+    )
+    GAME_SESSION["turn_log"][-1]["active_draft_index"] = 1
+    gen_before = current_analyst_generation()
+    threads[0]()
+    assert current_analyst_generation() == gen_before
+
+    conn = _connect()
+    try:
+        mood = conn.execute(
+            """
+            SELECT value FROM attributes
+            WHERE session_id = ? AND key = 'status.mood' AND superseded_by IS NULL
+            ORDER BY id DESC LIMIT 1
+            """,
+            (sid,),
+        ).fetchone()
+        assert mood is None
+    finally:
+        conn.close()
+
+    d0 = GAME_SESSION["turn_log"][-1]["drafts"][0]
+    ledger = (d0.get("diagnostics") or {}).get("analyst_pipeline") or {}
+    assert ledger.get("ese_ledger", {}).get("applied_ops")
+    assert GAME_SESSION["context"]["scene"] == "Practice room"
+
+    from api.routers.play import TurnDraftSelectRequest, _select_turn_draft_locked
+
+    payload = _select_turn_draft_locked(TurnDraftSelectRequest(draft_index=0))
+    assert payload["active_draft_index"] == 0
+    assert current_analyst_generation() == gen_before
+
+    conn = _connect()
+    try:
+        mood = conn.execute(
+            """
+            SELECT value FROM attributes
+            WHERE session_id = ? AND key = 'status.mood' AND superseded_by IS NULL
+            ORDER BY id DESC LIMIT 1
+            """,
+            (sid,),
+        ).fetchone()
+        assert mood is not None and mood["value"] == "annoyed"
+    finally:
+        conn.close()
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+    mark_analyst_idle()
+
+
+def test_draft_select_does_not_wait_or_bump_while_worker_busy(isolated_mem, monkeypatch):
+    from api.routers.play import TurnDraftSelectRequest, _select_turn_draft_locked
+    from api.state import (
+        GAME_SESSION,
+        current_analyst_generation,
+        mark_analyst_busy,
+        mark_analyst_idle,
+    )
+    from engine.memory.policy import enable_event_sourced_mode
+    from engine.memory_store import ensure_memory_event_id
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+
+    live = _live_ctx(6)
+    live["state_manager"] = _FakeSM()
+    enable_event_sourced_mode(live)
+    ensure_memory_event_id(live)
+    ctx0 = copy.deepcopy(live)
+    ctx1 = copy.deepcopy(live)
+    ctx1["scene"] = "Bedroom"
+    GAME_SESSION["context"] = live
+    GAME_SESSION["session_id"] = "save-select"
+    GAME_SESSION["analyst_generation"] = 3
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 6,
+            "active_draft_index": 0,
+            "drafts": [
+                {"panels": [], "diagnostics": {"analyst_pipeline": {"deferred": True}}, "scene": "Practice room"},
+                {"panels": [], "diagnostics": {"analyst_pipeline": {"status": "success", "ese_ledger": {"applied_ops": []}}}, "scene": "Bedroom"},
+            ],
+            "_runtime": {
+                "turn": 6,
+                "user_input": "x",
+                "pre_context": copy.deepcopy(live),
+                "draft_contexts": [ctx0, ctx1],
+            },
+        }
+    ]
+    GAME_SESSION["latest_turn_runtime"] = GAME_SESSION["turn_log"][0]["_runtime"]
+
+    monkeypatch.setattr("api.play_runtime.autosave_game_session_turn_log", lambda: "save-select")
+    job = mark_analyst_busy(draft_index=0, generation=3)
+    try:
+        gen_before = current_analyst_generation()
+        payload = _select_turn_draft_locked(TurnDraftSelectRequest(draft_index=1))
+        assert current_analyst_generation() == gen_before
+        assert payload["active_draft_index"] == 1
+        assert payload.get("pending_analyst") is False
+        assert payload.get("scene") == "Bedroom"
+    finally:
+        mark_analyst_idle(job)
 
     GAME_SESSION.clear()
     GAME_SESSION.update(saved)

@@ -48,3 +48,18 @@ def test_episodic_decay_ranks_recent_higher(mem_db):
     assert episodic[0]["turn_number"] == 95
     core_hit = next(h for h in hits if h.get("memory_tier") == "core")
     assert core_hit["turn_number"] == 1
+
+
+def test_bm25_excludes_turns_after_current(mem_db):
+    sid = normalize_memory_event_id("regen-cap")
+    conn = sqlite3.connect(str(mem_db))
+    ts = int(datetime.now().timestamp())
+    _insert_event(conn, sid, 41, "I'll go get you your purple socks", "episodic", ts)
+    _insert_event(conn, sid, 43, "You going to bed purple socks", "episodic", ts + 1)
+    conn.commit()
+    conn.close()
+
+    hits = search_events_bm25("purple socks", session_id=sid, limit=5, current_turn=42)
+    assert [h["turn_number"] for h in hits] == [41]
+    later = search_events_bm25("purple socks", session_id=sid, limit=5, current_turn=43)
+    assert {h["turn_number"] for h in later} == {41, 43}

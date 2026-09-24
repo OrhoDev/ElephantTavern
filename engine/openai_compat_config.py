@@ -106,6 +106,33 @@ FREE_TIER_FAST_MODELS: Dict[str, str] = {
     "ollama": "llama3.2:3b",
 }
 
+# First-run / ready routing: configured providers jump to the front of this list.
+READY_PROVIDER_PRIORITY = (
+    "openrouter",
+    "groq",
+    "openai",
+    "anthropic",
+    "gemini",
+    "cerebras",
+    "sambanova",
+    "mistral",
+    "github_models",
+    "cohere",
+    "ollama",
+)
+
+STORY_MODELS: Dict[str, str] = {
+    **FREE_TIER_DEFAULT_MODELS,
+    "openai": "gpt-4o",
+    "anthropic": "claude-sonnet-4-6",
+}
+
+FAST_MODELS: Dict[str, str] = {
+    **FREE_TIER_FAST_MODELS,
+    "openai": "gpt-4o-mini",
+    "anthropic": "claude-haiku-4-5-20251001",
+}
+
 
 def get_openai_compat_provider(provider: str) -> Optional[OpenAICompatProvider]:
     return OPENAI_COMPAT_PROVIDERS.get(str(provider or "").strip().lower())

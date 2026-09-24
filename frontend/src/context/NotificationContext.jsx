@@ -10,13 +10,15 @@ export function NotificationProvider({ children }) {
     const [prompt, setPrompt] = useState(null); // { message, title, onConfirm, onCancel, confirmText, cancelText, defaultValue }
     const [promptValue, setPromptValue] = useState('');
 
-    const notify = useCallback((message, type = 'info', duration = 5000) => {
+    const notify = useCallback((message, type = 'info', duration) => {
         const id = Date.now() + Math.random();
-        setToasts(prev => [...prev, { id, message, type }]);
-        if (duration > 0) {
+        const text = typeof message === 'string' ? message : String(message ?? '');
+        setToasts(prev => [...prev, { id, message: text, type }]);
+        const ms = duration ?? (type === 'error' ? 14000 : 5000);
+        if (ms > 0) {
             setTimeout(() => {
                 setToasts(prev => prev.filter(t => t.id !== id));
-            }, duration);
+            }, ms);
         }
     }, []);
 

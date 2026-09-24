@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     chronoBandFromMinutes,
+    chronoWeekdayIndex,
     chronoWeekdayLabel,
     clampChronoMinutes,
 } from './chronoBand';
@@ -27,9 +28,11 @@ describe('chronoBandFromMinutes', () => {
 
 describe('chronoWeekdayLabel', () => {
     it('uses Sunday as weekday 0, day 1', () => {
+        expect(chronoWeekdayIndex(1, 0)).toBe(0);
         expect(chronoWeekdayLabel(1, 0)).toBe('Sunday');
         expect(chronoWeekdayLabel(2, 0)).toBe('Monday');
         expect(chronoWeekdayLabel(5, 0)).toBe('Thursday');
+        expect(chronoWeekdayIndex(5, 0)).toBe(4);
     });
 });
 

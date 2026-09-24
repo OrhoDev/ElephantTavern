@@ -32,18 +32,17 @@ def test_budget_payload_includes_waterfall_fields():
     assert "rag_min_score" in body
 
 
-def test_play_prefs_applies_economy_preset_live():
+def test_play_prefs_scene_patch_does_not_require_economy_preset():
     ctx = {
-        "token_economy": {"preset": "off"},
+        "token_economy": {},
         "state_manager": type("SM", (), {"config": {}})(),
         "session_prefs": {},
         "chrono": {},
+        "scene": "Old Yard",
     }
-    _apply_play_prefs_patch(ctx, SessionPlayPrefsBody(token_economy_preset="moderate"))
-    te = ctx["token_economy"]
-    assert te["preset"] == "moderate"
-    assert te["compact_narration_system"] is True
-    assert te["max_history_turns"] == 5
+    _apply_play_prefs_patch(ctx, SessionPlayPrefsBody(scene="Alley", token_economy_preset="aggressive"))
+    assert ctx["scene"] == "Alley"
+    assert ctx["token_economy"].get("skip_validation_llm") is not True
 
 
 def test_compact_narration_system_shortens_compiled_prompt():

@@ -1,6 +1,6 @@
 # ElephantTavern Architecture: Agent Entry Point
 
-Last verified against the working tree: 2026-09-21.
+Last verified against the working tree: 2026-09-25.
 
 This is the first architecture document coding agents should read. It describes the
 current implementation, not only the intended product design. Persistence and AI
@@ -31,45 +31,62 @@ ElephantTavern is a local-first AI roleplay simulation engine:
 **Non-goals:** do not move the simulation graph into browser WASM; do not add a
 creator storefront; do not scrape live Character.ai chats; do not run log-off
 world simulation (“the King moved while you were away”) until import and a
-durable clock exist. Closest current clock is `tick_agendas` after a completed
-player turn.
+durable clock exist. Optional LLM agenda ticks (`systems.agendas`, default off) may
+advance off-screen NPC goals after a turn with logged mechanical events; they run
+outside `session_mutation`, use `llm_router` classifier routing, and cap at three
+evaluations per turn. Authored agenda goals still appear in narrator prompts;
+`agendas.progress` in SQLite remains world-global (not rewind-safe) until
+per-session agenda state exists.
 
-**Migration import:** Home and Studio accept SillyTavern V2/V3 PNG/JSON cards.
-Card persist is the Studio library path (`engine/studio/studio_character_import.py`
-→ `save_studio_character`). Chat JSONL and CAI Tools transferable JSON
-(`histories` / `msgs` / `src.is_human`) become Character DM sessions via
-`engine/chat_import.py` and `api/routers/import_chats.py`. File drops sniff through
-`engine/ingest.py` (cards, chats, ElephantTavern session JSON). World `.etw`
-archives stay on Studio export/import. Imported prose is history, not simulation
-truth. Regex/WI/scripts from ST are dropped. C.ai character defs are often stubs.
-Session JSON 1.2 carries a canonical `memory_graph` (events, current
-attrs/relations, checkpoints); 1.1 files seed Lane B turns from `turn_log`.
-Import mints new save and memory ids unless overwrite is explicit. After chat
+**Migration import:** Home and Studio accept SillyTavern V2/V3 PNG/JSON cards and
+a host-only **SillyTavern data-folder** scan (`engine/st_folder_import.py`,
+`POST /api/import/st-scan` / `st-import`, localhost_guard). The scan walks
+`data/<user>/` (`characters/`, `chats/`, `worlds/` or worldInfo, `User Avatars` /
+personas). Cards persist through Studio (`import_sillytavern_card_bytes` →
+`save_studio_character`). Standalone World Info JSON becomes lorebook files.
+Persona PNG/JSON become Studio personas. Chat JSONL (SillyTavern / Chub), CAI Tools transferable JSON
+(`histories` / `msgs` / `src.is_human`), Janitor downloader JSON, Backyard `ChatItems` JSON,
+generic chat dumps (OpenAI-style `role`/`content`, ChatGPT `mapping`, ShareGPT
+`conversations`, Agnai `msg`/`handle`, or a `Name:` transcript), Character.AI GDPR ZIP,
+and Backyard `.byaf` become Character DM sessions via `engine/chat_import.py`,
+`engine/chat_archives.py`, and `api/routers/import_chats.py`. File drops sniff through
+`engine/ingest.py` (cards, chats, ElephantTavern session JSON). Generic ZIP is never a
+product ingest path; GDPR `.zip` and `.byaf` are the only named-archive exceptions
+(zip-slip guards, size caps, metadata preview, selected-chat import, cap 40). World `.etw`
+archives stay on Studio export/import. Imported
+prose is history, not simulation truth. Regex, instruct/context presets, World Info
+scripts, swipes, group-glue, and extensions do not run. After chat
 import, the player may opt in to a sandbox-only memory scan
 (`engine/import_memory_scan.py`) that runs the Character DM analyst over the
-parked turn_log and persists ESE onto that session's private `memory_session_id`;
-it never writes shared world ESE. Live-roster merge uses an API-supplied
-`live_session_fn`; engine import/studio modules do not import `GAME_SESSION`.
+imported turns and writes private sandbox ESE (notes, milestones, relations). Scan does
+not set inventory, HP, injuries, or NPC mood from the transcript. Engine import/studio
+modules do not import `GAME_SESSION`.
 Roster bootstrap for import and demo lives in `engine/runtime_roster.py`,
-not `api.init_runtime`. Studio dirty reload uses mutation-lock hooks installed
-from `api/state.py`. Relationship flavor is card JSON `relationship_triples`
-plus `relations.memo`; the `relationship_memos` table is leftover storage.
+not `api.init_runtime`. C.ai character defs are often stubs. Session JSON 1.2
+carries a canonical `memory_graph` (events, current attrs/relations, checkpoints);
+1.1 files seed Lane B turns from `turn_log`. Import mints new save and memory ids
+unless overwrite is explicit. After chat import, the player may opt in to a
+sandbox-only memory scan (`engine/import_memory_scan.py`) that runs the Character
+DM analyst over the parked turn_log and persists ESE onto that session's private
+`memory_session_id`; it never writes shared world ESE. Live-roster merge uses an
+API-supplied `live_session_fn`. Studio dirty reload uses mutation-lock hooks
+installed from `api/state.py`. Relationship flavor is card JSON
+`relationship_triples` plus `relations.memo`.
 
 **Host content stance:** ElephantTavern does not add a host-side NSFW classifier.
-Gemini’s SDK threshold is user-controlled (`engine/gemini_safety.py`); default
-is least-restrictive (`BLOCK_NONE`). Providers may still refuse.
+Gemini’s SDK threshold is fixed least-restrictive (`engine/gemini_safety.py`,
+`BLOCK_NONE`). Providers may still refuse.
 
 ## Adaptive play
 
 Full-engine sessions use one **adaptive** profile (`engine/play_profile.py`). Depth
 is on by default; social referee/intent, occupancy, and Lane R still skip when they
 are not relevant. Legacy `casual` / `simulation` values load as the same systems.
-**Deploy** is content setup (persona or world character, cast, location, optional scenario, systems). Character Deploy still folds testing overrides under Advanced; world Deploy shows Systems on the last step. Character DM is a sandbox topology: inventory,
-techniques, and rules stay on; occupancy and semantic/shared Lane R stay off.
+**Deploy** is content setup (persona or world character, cast, location, optional scenario, systems). Character Deploy still folds testing overrides under Advanced; world Deploy shows Systems on the last step. Character DM is a sandbox topology: same adaptive engine as world Play (inventory, techniques, rules, analyst, memory, sandbox Lane R). Occupancy stays off so extra cast cannot walk in from a source pack.
 
 **Talk** is the character action and **Play** is the world action. Character cards one-click Talk and omit `starting_scenario`. World cards open Deploy. Only an explicit scenario pick in Deploy sends `starting_scenario`, which becomes the visible session opening (replacing `intro_message`) and turn-0 narrator guidance.
 
-**Phone / LAN:** Desktop builds bind `0.0.0.0:8000` (HTTP, including the PC browser at `http://127.0.0.1:8000`) and `0.0.0.0:8443` (HTTPS with a machine-local CA in the data-root `tls/` directory). Settings → Phone mints a short-lived claim code and a QR of that claim URL (HTTPS on desktop, HTTP on Vite). Unpaired LAN clients get 403 on protected `/api/*` (`api/pairing_gate.py`); loopback is exempt. After claim, the phone sends `Authorization: Bearer` or cookie `et_pair` (`Secure` when the claim was HTTPS). Pairing never grants key, model, budget, or embedding writes — those stay localhost-only (`api/localhost_guard.py`). Vite-proxied phones are not localhost: the guard honors `X-Forwarded-For` / `X-Real-IP`, and Vite still refuses `/api/keys` and `/api/admin` from non-loopback peers. Packaged Windows Setup adds inbound allow **ElephantTavern Phone Access** for `ElephantTavern.exe` TCP 8000 and 8443 on the **Private** profile; never disable Windows Firewall. `/api/lan` `listening` is a same-machine TCP probe and cannot see firewall or phone routing. `npm start` keeps uvicorn on loopback and uses Vite's LAN listener (`frontend/vite.config.js` `server.host`); a Node inbound Block drops the phone even when `listening` is true. `--host 127.0.0.1` on the desktop launcher disables phone reachability. Packaged desktop (`ELEPHANTTAVERN_DESKTOP=1`) disables `/docs`, `/redoc`, and `/openapi.json`. Public CAs cannot sign RFC1918 IPs, so the phone may warn once about this computer's certificate; Settings → Phone can download an iOS profile or `.crt` so later visits trust it.
+**Phone / LAN:** Desktop HTTP binds `127.0.0.1:8000` (PC browser only). HTTPS binds `0.0.0.0:8443` (machine-local CA in the data-root `tls/` directory). Settings → Phone mints an 8-minute claim code and a QR that is always `https://<lan-ip>:8443` when that CA exists — including from Vite Settings, so the claim never rides cleartext Wi-Fi. Unpaired LAN clients get 403 on protected `/api/*` (`api/pairing_gate.py`); loopback is exempt. When the CA exists, LAN HTTP is refused except ping/health/status/CA (`HTTPS required`); claim and play must be TLS. After claim, the engine sets HttpOnly cookie `et_pair` (Secure on HTTPS, 14-day device TTL). The phone may also send `Authorization: Bearer` from localStorage; the SPA does not write a JS-readable cookie. Pairing never grants key, model, budget, or embedding writes — those stay localhost-only (`api/localhost_guard.py`). Vite-proxied phones are not localhost: the guard honors `X-Forwarded-For` / `X-Real-IP`, and Vite still refuses `/api/keys` and `/api/admin` from non-loopback peers. Packaged Windows Setup adds inbound allow **ElephantTavern Phone Access** for `ElephantTavern.exe` TCP 8000 and 8443 on the **Private** profile; never disable Windows Firewall. `/api/lan` `listening` is a same-machine TCP probe and cannot see firewall or phone routing. `npm start` keeps uvicorn on loopback and uses Vite's LAN listener (`frontend/vite.config.js` `server.host`); a Node inbound Block drops the phone even when `listening` is true. `--host 127.0.0.1` on the desktop launcher disables phone reachability. Packaged desktop (`ELEPHANTTAVERN_DESKTOP=1`) disables `/docs`, `/redoc`, and `/openapi.json`. Public CAs cannot sign RFC1918 IPs, so the phone may warn once about this computer's certificate; Settings → Phone can download an iOS profile or `.crt` so later visits trust it. Do not trust `X-Forwarded-Proto` from a LAN peer.
 
 **Phone layout:** the phone runs the same SPA and the same `App.jsx` tree — there is no separate mobile build. `frontend/src/utils/playNarrow.js` toggles `html.et-narrow` (installed in `main.jsx` before React renders) and every phone rule in `frontend/src/styles/mobile.css` is scoped to that class instead of a bare media query, because component stylesheets (`chat.css`, `home.css`, `forge.css`, `studio.css`) are imported from components and would otherwise win equal-specificity ties. The class is also on when a touch device forces a "Desktop site" viewport, which a `max-width` query alone cannot catch. Layout is bounded to `--vv-height` / `--kb-inset` from `useVisualViewportInsets`, so nothing may set an inline height on `#root`. Narrow mode changes presentation only: same routes, same components, same API calls, and touch must never lose an action that desktop exposes on hover. Chat Help sits in the play toolbar (not a floating overlay on the Cast/Look/Logs strip). Sandbox (Crown, under Rules) and Past are the same drawer/sheet tree (`useNarrowLayout` for structural splits); the fork tree opens in a wide modal from Past, never in the 320px rail. Rewind, branch, and GM edits stay as buttons, never hover-only. Sandbox edits are not host-only — phones may unlock them.
 
@@ -77,7 +94,25 @@ techniques, and rules stay on; occupancy and semantic/shared Lane R stay off.
 
 **Structural narrow behaviour** belongs in components, not CSS: `hooks/useNarrowLayout.js` is the single source (same signal as `html.et-narrow`) and components use it when a phone needs a different tree rather than different styling. Current cases: raw-JSON surfaces (`studio/components/StudioJsonEdit.jsx`, `JsonPasteImport.jsx`, plus the JSON/Export/Import actions in `CharacterEditor.jsx` and `WorldEditor.jsx`) render nothing, and `studio/Studio.jsx` renders either the list or the editor instead of both, with `StudioSidebar` sections always expanded. Hiding such a surface with `display: none` is not equivalent — the state behind it stays live — so gate the render, and keep the underlying capability reachable from a desktop-width client.
 
-**First-run teaching is in-app.** Setup.exe stays a thin install that opens the SPA. The setup spotlight (`frontend/src/onboarding/ProductTour.jsx`, `et_product_tour_v6`) is setup-first: welcome is Set up or Skip, then API keys (or Ollama). A separate Chat layout tour (`et_chat_tour_v2`) runs once on first Chat after setup and from **?** on Chat (side strips, Look panel, story area, input). Worlds / Characters / Studio / Forge are not part of first-run setup; they stay behind **?** guides and Home shelf ledes. There is no installer wizard, name prompt, or mascot chat.
+**First-run teaching is in-app.** Setup.exe stays a thin install that opens the SPA.
+The host Setup sheet (`frontend/src/onboarding/SetupSheet.jsx`, persistence
+`et_product_tour_v6`) is the first-run path: OpenRouter (recommended), another
+key, or detect Ollama. Save+Test applies **ready routing**
+(`engine/model_config.py::apply_ready_routing_preset`) so the working provider is
+narrator hop 0. Skip still means do not show the sheet again. Talk/demo CTAs and
+the Chat composer stay behind `/api/health` `has_any_backend`; session presence is
+not a substitute for a live backend. Phone first-run is host-only (keys stay
+localhost). Settings still holds the full key list. After a backend is ready,
+Setup still offers Story and Fast jobs as the two first-run model controls.
+Settings → Models holds local mode, per-job assignment, embeddings, and budget.
+The sheet then offers next verbs (Talk to Ren,
+Crossing Gate, Bring SillyTavern, Import a card, or Home) via `onAction` into
+`App` / Home import. The top-bar **+** is Import thereafter
+(`frontend/src/components/nav/ImportMenu.jsx`). Settings → Models can clear
+tour flags (and optionally API keys) to reopen Setup for testing. A separate Chat layout tour (`et_chat_tour_v2`)
+runs once on first Chat after setup and from **?** on Chat. Worlds / Characters /
+Studio are not part of first-run setup. There is no installer wizard, name
+prompt, mascot chat, or bundled GGUF / llama.cpp.
 
 Fresh installs seed two authored chats via `engine/demo_session.py` at API startup: `demo_ashfall_crossing` (Jordan Reed at Crossing Gate, world Play) and `demo_talk_ren` (Jordan Reed at Ren's stall, Character DM). Deleting either writes its own skip file (`saves/.skip_demo_ashfall_crossing` / `saves/.skip_demo_talk_ren`) so that one is not recreated. Ashfall Crossing is a normal world pack, not a Home "Try demo" badge. Neither seed assigns `GAME_SESSION`.
 
@@ -98,12 +133,17 @@ Ashfall ships none. Technique retrieval does not emit world-rule documents.
 - API process entry: `api/_app_main.py`.
 - FastAPI factory and router mounting: `api/app.py`.
 - One live process session: `api/state.py::GAME_SESSION`.
-- Session initialization/load/rewind/branch: `api/routers/session.py`.
+- Session initialization/load/rewind/branch: `api/routers/session.py` (route table;
+  helpers in `session_init.py`, `session_load.py`, `session_timeline.py`,
+  `session_prefs.py`).
 - Turn HTTP and stream endpoint: `api/routers/play.py`.
 - Post-turn persistence and deferred analyst: `api/play_runtime.py`.
 - Turn orchestration: `engine/pipeline/turn.py::TurnPipeline.run` (public import
-  `engine.pipeline`). Stations: `dpr.py`, `narration.py`, `turn_rail.py`.
-- Prompt construction: `engine/context/prompts.py` (`build_prompt`); roster
+  `engine.pipeline`). Stage mixins: `turn_combat.py`, `turn_referee_intent.py`,
+  `turn_narration_stage.py`, `turn_post_sync.py`. Stations: `dpr.py`,
+  `narration.py`, `turn_rail.py`.
+- Prompt construction: `engine/context/prompts.py` (`build_prompt` barrel over
+  `prompt_system.py`, `prompt_decision.py`, `prompt_assemble.py`); roster
   identity in `engine/context/roster_labels.py`; session create/history in
   `engine/context/session_lifecycle.py`; block builders in
   `engine/context/prompt_blocks.py`; session save/load in
@@ -112,20 +152,25 @@ Ashfall ships none. Technique retrieval does not emit world-rule documents.
 - Provider routing: `engine/llm_router/`.
 - Deterministic memory/state: `engine/memory_store.py` is the public barrel over
   `engine/memory/` (`schema`, `identity`, `attributes`, `events`, `transfer`).
-  Episodic retrieval (including RRF) is `engine/memory/retrieval.py`; replay is
+  Episodic retrieval (including RRF) is `engine/memory/retrieval.py` (barrel over
+  `retrieval_fuse`, `retrieval_bm25`, `retrieval_semantic`, `retrieval_witness`,
+  `retrieval_graph`, `retrieval_prompt`); replay is
   `engine/memory/replay.py`; event-sourced flags and extraction-tier settings are
   `engine/memory/policy.py`. Session export dump/apply is `engine/memory/transfer.py`.
 - Save documents and turn search: `engine/session_store.py` (SQLite owner).
   Context-facing save/load/list and roster location seeding:
   `engine/context/session_persist.py`.
-- Analyst extraction: `engine/analyst.py`.
+- Analyst extraction: `engine/analyst.py` is the public barrel over
+  `analyst_types`, `analyst_time_skip`, `analyst_extract`, `analyst_validate`,
+  and `analyst_pipeline`.
 - Analyst state application: `engine/ese_apply.py`.
 - World/catalog/retrieval owner: `engine/state_manager.py`.
 - Frontend play state: `frontend/src/hooks/useChatState.jsx`.
 
 Canonical Python modules live under their public names: `engine/model_config.py`,
 `engine/prompt_budget.py`, `engine/dm_sandbox.py`, `engine/authoring.py`,
-`engine/chat_import.py`, `engine/ingest.py`, `engine/runtime_roster.py`,
+`engine/chat_import.py`, `engine/chat_archives.py`, `engine/ingest.py`, `engine/st_folder_import.py`,
+`engine/local_backends.py`, `engine/runtime_roster.py`,
 `engine/import_memory_scan.py`, `engine/gemini_safety.py`,
 `engine/provider_tests.py`, `engine/nce/models.py`. The package `engine.context`
 is the public barrel; `engine.context.runtime` is the compatibility aggregator
@@ -141,14 +186,23 @@ There is no request-scoped session dependency.
 Mutating routes take `api/state.py::session_mutation` (non-blocking; HTTP 409 when
 busy): `/api/turn`, regenerate, draft select, `/init`, `/load`, `/session/rewind`,
 and `/session/branch`. That serializes the one live session; it is not a multi-user
-or general SQLite write lock. Turn and regenerate **await deferred-analyst idle
+or general SQLite write lock. `POST /api/turn/suggest` takes the same lock only
+long enough to copy prompt strings, then releases before the LLM call — it does
+not wait on the deferred analyst and does not write `GAME_SESSION`. `POST /api/god/edit`, character patch, latest-turn prose edit, and play prefs
+apply in Python under the mutation lock. They do **not** wait for deferred-analyst
+idle; simulation writes bump `analyst_generation` so an in-flight extract cannot
+overwrite the player's edit. Turn and
+regenerate **await deferred-analyst idle
 before** taking the mutation lock so the worker can acquire a short publish window
-for live merge. A wait timeout returns HTTP 409 and bumps `analyst_generation`
-instead of starting the turn. Timeline ops also bump `analyst_generation` so an
+for live merge. Draft select does **not** wait on that worker: it loads the stored
+draft slot (snapshot + `ese_ledger`) under the mutation lock (brief wait only if
+the worker is inside its SQLite publish). A wait timeout on turn/regen returns HTTP
+409 and bumps `analyst_generation` instead of starting the turn. Timeline ops also
+bump `analyst_generation` so an
 in-flight deferred analyst cannot commit into a rewound or loaded context.
-`POST /api/god/edit` and simulation fields on `POST /api/session/play_prefs`
-(scene/clock/weather/chapters) use the same idle wait + mutation lock + generation
-bump. Scene labels go through `commit_scene_move`, not a raw string on prefs.
+God Mode and simulation play prefs (scene/clock/weather/chapters) take the mutation
+lock and bump generation after the Python write — no idle wait. Scene labels go
+through `commit_scene_move`, not a raw string on prefs.
 `GET /api/session/tree` returns the save-session fork forest (parent/child at
 `fork_turn`) plus compact turn previews — not the episodic `events` table. The
 Chat Timeline modal projects that forest as a branching turn graph (one lane per
@@ -175,13 +229,15 @@ architecture.
 The authoritative stage order is `TurnPipeline.run` in
 `engine/pipeline/turn.py` (public import `engine.pipeline`):
 
-1. Preflight slash commands and continuation handling.
+1. Preflight slash commands and continuation handling (Continue is a player-off-screen
+   turn; Python does not own a Stay/Morning/Dream beat taxonomy).
 2. Ingest the player turn and compute the fast-path hint.
 3. Apply deterministic combat/technique preflight.
 4. Apply DPR (`combat_active`, named technique, or kinetic input) so occupancy
    can treat a first-strike as combat without waiting for the analyst flag.
-5. Run the occupancy encounter check (`_stage_occupancy_encounter`). Blocked when
-   `combat_active` or `_dpr_mode == combat`; those paths do not stamp last-seen.
+5. Run occupancy (`_stage_occupancy_encounter`): drop authored locals of the old
+   site on a real site change, then inject new-site occupants unless `combat_active`
+   or `_dpr_mode == combat`. Combat/cooldown paths still drop; they do not stamp last-seen.
 6. Prepare remaining validation and retrieval context (hard-rule gate, referee skip).
 7. Run eligible referee and NPC-intent calls concurrently.
 8. Block an explicit rule violation.
@@ -196,12 +252,16 @@ The authoritative stage order is `TurnPipeline.run` in
     `persist_changes=True`, and `token_economy.analyst_validate_retry`) so the HTTP
     turn waits for the database write. It is not a pre-apply PDVA loop. Default play
     still commits from the deferred worker only when session id, `analyst_generation`,
-    regen nonce, draft index, and `live_turn == turn_no` still match. The worker runs
+    regen nonce, draft index, and `live_turn == turn_no` still match. If the player
+    has selected another take of the same turn, the worker still writes the ledger
+    onto that draft's slot and skips live SQLite. The worker runs
     the LLM on the snapshot with no lock, then takes `acquire_session_mutation`
     (`deferred analyst`) for persist/merge/diagnostics/autosave and re-checks identity
     under that lock. Merge includes inventory and `scene`. The next `/api/turn` or
     regenerate **waits for that worker to go idle before taking the mutation lock**;
-    timeout is HTTP 409 plus a generation bump, not a fail-open start. Rewind/load
+    timeout is HTTP 409 plus a generation bump, not a fail-open start. Draft select,
+    God Mode, character patch, play prefs, and latest-turn prose edit do not wait.
+    Rewind/load
     still bump generation and cancel merge; they do not wait for a write into a
     discarded context.
 15. On the next accepted input, finalize the prior provisional narration into
@@ -280,6 +340,9 @@ separately.
 Tasks route independently through fallback chains: classifier, analyst, referee,
 intent, narrator, architect, summarizer, and embedder. Provider adapters include
 Anthropic, OpenAI, Gemini, Groq, Ollama, and OpenAI-compatible services.
+Prompt packing (`engine/model_context.py`) scales narrator, referee, intent, and
+analyst user messages to each task's primary window so local 2k–8k models still
+run the full turn pipeline. Off/moderate/aggressive prompt presets are gone.
 
 The narrator requests a roster-aware JSON schema and transforms marker-linked
 narration/dialogue into panels. Provider capability tiers decide whether structured
@@ -306,8 +369,10 @@ condition — and Python decides whether that resolves against authored content:
   as a label with no mechanics. Soft `status.condition` uses the same catalog gate.
 - `location.current` is the exception for *trivial sites*: a diner, sidewalk,
   or alley may be kept as a session-scoped node on `context["session_locations"]`
-  (`engine/location_context.py::register_session_location`). Travel language and
-  `/location` write the live scene through `commit_scene_move` (roster
+  (`engine/location_context.py::register_session_location`). Travel language commits
+  only catalog/session nodes, allowlisted rooms/venues/dwellings, or a short
+  proper-noun site; clauses and atmosphere NPs do not become `scene`.
+  `/location` writes the live scene through `commit_scene_move` (roster
   `location.current` included). Rooms, doors, and bathrooms of the current site
   are not transfers. Analyst `location.current` on the session player follows
   `scene` via that same writer, so companions still on the live roster are
@@ -330,16 +395,20 @@ same site, so walking between them is not an arrival. A character whose
 whereabouts is a child room still belongs at the parent, and someone placed on the
 parent still belongs inside a child room.
 
-On a site change, off-scene world-roster characters who belong at that site are
-added to the active roster, and a `pending_encounter` note asks the narrator to
-write the arrival it has already been given. Nobody is invented: with no authored
+On a site change, authored locals of the *departed* site are removed from the
+active roster (companions whose authored home is another site stay; the session
+player is never dropped). Off-scene world-roster characters who belong at the
+new site are added, and a `pending_encounter` note asks the narrator to write
+the arrival it has already been given. Nobody is invented: with no authored
 occupant, nothing happens. There is no adjacency graph and no walking simulation.
 
 Pacing is code-side: no arrival while `combat_active`, at most
 `MAX_OCCUPANTS_PER_ARRIVAL` per change, and a `ENCOUNTER_COOLDOWN_TURNS` gap between
-arrivals. Last-seen is stamped only on applied arrivals, `no_authored_occupants`, or
+arrivals. Combat and cooldown still drop authored locals of the old site; they only
+block inject. Last-seen is stamped only on applied arrivals, `no_authored_occupants`, or
 `same_site` — not when combat or cooldown blocked. The `systems.encounters` flag gates
-the feature and is off for Character DM.
+the feature and is off for Character DM (the one-character roster is the difference
+from world Play, not a lighter memory/story mode).
 `/encounter` forces the check for debugging but still refuses to invent anyone.
 Relation- or agenda-driven barge-ins ("push" arrivals) are deliberately not
 implemented. Location authoring lives in Studio's World editor (Structured
@@ -364,9 +433,11 @@ Character DM is a private world, not a thin chat. It creates a `dm_*` sandbox,
 marks `memory_isolated` as a **cross-world leak firewall** (not a memory off
 switch), and gives the chat its own `memory_session_id`. That session runs
 event-sourced memory (ESE, episodic commit, narrator retrieval) the same way
-world Play does, keyed only to that id. Lane R occupancy stays off, the roster
-stays the persona and target NPC, and lore promotion plus scene-location minting
-write only the sandbox. Inventory, techniques, and rules validation stay on
+world Play does, keyed only to that id. Occupancy stays off so extra cast cannot
+walk in from a source pack. The roster stays the persona and target NPC; Lane R
+may still inject mention blurbs from *this* sandbox catalog (locations, kit,
+lorebooks). Lore promotion plus scene-location minting write only the sandbox.
+Inventory, techniques, rules validation, analyst, agendas, and secrets stay on
 unless Advanced overrides turn them off. Imported character lorebooks are copied
 into the sandbox so Talk still sees them. Branches copy the sandbox.
 
@@ -383,7 +454,7 @@ branching, and world/library imports. Do not persist `metadata.world` as
 - Structured narration has schema, repair, validation, and local panel projection.
 - Referee and NPC intent run concurrently to reduce latency.
 - Retrieval has explicit lanes, permission gates, witness filters, and isolation.
-- Provisional turns prevent discarded regenerations from entering canonical memory.
+- Provisional turns prevent discarded regenerations from entering canonical memory; retrieval also caps at the pre-increment turn so a live regen cannot quote that draft.
 - Branch lineage, replay, rewind, and checkpoints exist with focused tests.
 - Diagnostics cover prompts, routes, retrieval selections, timings, and token counts.
 

@@ -217,3 +217,81 @@ def test_rate_limit_response_triggers_cooldown_and_fallback():
     assert provider_in_cooldown("groq")
     assert "groq" in active_cooldowns()
     clear_provider_cooldown()
+
+
+def test_payment_required_402_triggers_cooldown_and_fallback():
+    from engine.llm_router.cooldowns import (
+        active_cooldowns,
+        clear_provider_cooldown,
+        cooldown_remaining_s,
+        is_rate_limit_error,
+        provider_in_cooldown,
+    )
+
+    clear_provider_cooldown()
+    blob = (
+        "API Error: Error code: 402 - {'message': 'Payment required to access this resource. "
+        "Visit your billing tab.', 'type': 'payment_required_error', 'param': 'quota', "
+        "'code': 'payment_required'}"
+    )
+    assert is_rate_limit_error(blob)
+    chain = {
+        "referee": FallbackChain(
+            [
+                ModelAssignment("cerebras", "gpt-oss-120b", max_tokens=100, temperature=0.0),
+                ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=100, temperature=0.0),
+            ]
+        )
+    }
+
+    calls = []
+
+    def fake_call(assignment, prompt, system, **kw):
+        calls.append(assignment.provider)
+        if assignment.provider == "cerebras":
+            return blob, 0, 0, ""
+        return "VALID", 1, 1, ""
+
+    with patch("engine.llm_router._provider_configured", return_value=True), patch(
+        "engine.llm_router._call_provider_sync", side_effect=fake_call
+    ):
+        content, _, _, _ = ask_sync("referee", "x", routing_config=chain)
+        content2, _, _, _ = ask_sync("referee", "x", routing_config=chain)
+
+    assert content == "VALID"
+    assert content2 == "VALID"
+    assert calls == ["cerebras", "groq", "groq"]
+    assert provider_in_cooldown("cerebras")
+    assert cooldown_remaining_s("cerebras") > 60
+    assert "cerebras" in active_cooldowns()
+    clear_provider_cooldown()
+
+
+def test_ask_sync_exhausted_includes_exact_provider_errors():
+    from engine.llm_router.cooldowns import clear_provider_cooldown
+
+    clear_provider_cooldown()
+    chain = {
+        "narrator": FallbackChain(
+            [
+                ModelAssignment("gemini", "gemini-3.1-flash-lite-preview", max_tokens=100, temperature=0.7),
+                ModelAssignment("cerebras", "gpt-oss-120b", max_tokens=100, temperature=0.7),
+            ]
+        )
+    }
+
+    def fake_call(assignment, prompt, system, **kw):
+        if assignment.provider == "gemini":
+            return "API Error: 429 RESOURCE_EXHAUSTED You exceeded your current quota.", 0, 0, ""
+        return "API Error: Error code: 402 - Payment required to access this resource.", 0, 0, ""
+
+    with patch("engine.llm_router._provider_available", return_value=True), patch(
+        "engine.llm_router._call_provider_sync", side_effect=fake_call
+    ):
+        content, _, _, _ = ask_sync("narrator", "prompt", routing_config=chain)
+
+    assert content.startswith("[All providers failed for task 'narrator']")
+    assert "RESOURCE_EXHAUSTED" in content
+    assert "402" in content or "Payment required" in content
+    assert "gemini" in content.lower()
+    clear_provider_cooldown()

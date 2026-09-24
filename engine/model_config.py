@@ -14,10 +14,13 @@ from typing import Literal, Optional
 logger = logging.getLogger(__name__)
 
 from engine.openai_compat_config import (
+    FAST_MODELS,
     FREE_TIER_DEFAULT_MODELS,
     FREE_TIER_FAST_MODELS,
     FREE_TIER_PROVIDER_PRIORITY,
     OPENAI_COMPAT_PROVIDERS,
+    READY_PROVIDER_PRIORITY,
+    STORY_MODELS,
 )
 
 Provider = Literal[
@@ -171,14 +174,78 @@ DEFAULT_ROUTING: dict[str, FallbackChain] = {
 }
 
 
-def _free_tier_assignments(
+def _provider_env_key(provider: str) -> str | None:
+    p = str(provider or "").strip().lower()
+    if p == "ollama":
+        return None
+    if p in OPENAI_COMPAT_PROVIDERS:
+        return OPENAI_COMPAT_PROVIDERS[p].env_key
+    mapping = {
+        "openai": "OPENAI_API_KEY",
+        "anthropic": "ANTHROPIC_API_KEY",
+        "groq": "GROQ_API_KEY",
+        "gemini": "GEMINI_API_KEY",
+    }
+    return mapping.get(p)
+
+
+def configured_chat_providers(*, ollama_ok: bool | None = None) -> list[str]:
+    """Providers that can actually serve a turn right now (key set, or Ollama up)."""
+    from engine.keys import get_key
+
+    out: list[str] = []
+    for provider in READY_PROVIDER_PRIORITY:
+        if provider == "ollama":
+            if ollama_ok is None:
+                from engine.local_backends import probe_ollama
+
+                ollama_ok = bool(probe_ollama(timeout_s=0.45).get("ok"))
+            if ollama_ok:
+                out.append("ollama")
+            continue
+        env_key = _provider_env_key(provider)
+        if env_key and get_key(env_key):
+            out.append(provider)
+    return out
+
+
+def ready_provider_priority(
+    *,
+    prefer: str | None = None,
+    base: tuple[str, ...] | None = None,
+    ollama_ok: bool | None = None,
+) -> list[str]:
+    """Configured providers first (optional prefer), then the rest of ``base``."""
+    order = list(base or READY_PROVIDER_PRIORITY)
+    configured = set(configured_chat_providers(ollama_ok=ollama_ok))
+    seen: set[str] = set()
+    out: list[str] = []
+
+    def _add(name: str) -> None:
+        p = str(name or "").strip().lower()
+        if not p or p in seen:
+            return
+        seen.add(p)
+        out.append(p)
+
+    _add(str(prefer or "").strip().lower())
+    for p in order:
+        if p in configured:
+            _add(p)
+    for p in order:
+        _add(p)
+    return out
+
+
+def _chain_assignments(
     *,
     model_map: dict[str, str],
     max_tokens: int,
     temperature: float,
+    priority: list[str] | tuple[str, ...] | None = None,
 ) -> list[ModelAssignment]:
     out: list[ModelAssignment] = []
-    for provider in FREE_TIER_PROVIDER_PRIORITY:
+    for provider in priority or FREE_TIER_PROVIDER_PRIORITY:
         model = str(model_map.get(provider) or "").strip()
         if not model:
             continue
@@ -193,38 +260,31 @@ def _free_tier_assignments(
     return out
 
 
-def build_free_tier_routing() -> dict[str, FallbackChain]:
-    """Build task routing chains using the ElephantTavern free-tier provider priority."""
-    utility = _free_tier_assignments(
-        model_map=FREE_TIER_FAST_MODELS,
-        max_tokens=200,
-        temperature=0.0,
+def _routing_from_priority(
+    priority: list[str],
+    *,
+    story_map: dict[str, str],
+    fast_map: dict[str, str],
+) -> dict[str, FallbackChain]:
+    utility = _chain_assignments(
+        model_map=fast_map, max_tokens=200, temperature=0.0, priority=priority,
     )
-    structured = _free_tier_assignments(
-        model_map=FREE_TIER_DEFAULT_MODELS,
-        max_tokens=800,
-        temperature=0.1,
+    structured = _chain_assignments(
+        model_map=story_map, max_tokens=800, temperature=0.1, priority=priority,
     )
-    creative = _free_tier_assignments(
-        model_map=FREE_TIER_DEFAULT_MODELS,
-        max_tokens=1000,
-        temperature=0.8,
+    creative = _chain_assignments(
+        model_map=story_map, max_tokens=1000, temperature=0.8, priority=priority,
     )
-    memo = _free_tier_assignments(
-        model_map=FREE_TIER_DEFAULT_MODELS,
-        max_tokens=400,
-        temperature=0.3,
+    memo = _chain_assignments(
+        model_map=story_map, max_tokens=400, temperature=0.3, priority=priority,
+    )
+    intent = _chain_assignments(
+        model_map=fast_map, max_tokens=300, temperature=0.2, priority=priority,
     )
     return {
         "classifier": FallbackChain(utility[:6] or utility),
         "referee": FallbackChain(utility[:6] or utility),
-        "intent": FallbackChain(
-            _free_tier_assignments(
-                model_map=FREE_TIER_FAST_MODELS,
-                max_tokens=300,
-                temperature=0.2,
-            )[:7]
-        ),
+        "intent": FallbackChain(intent[:7] or intent),
         "analyst": FallbackChain(structured),
         "narrator": FallbackChain(creative),
         "architect": FallbackChain(memo),
@@ -233,11 +293,112 @@ def build_free_tier_routing() -> dict[str, FallbackChain]:
     }
 
 
-def apply_free_tier_routing_preset() -> list[str]:
+def build_free_tier_routing(*, prefer: str | None = None) -> dict[str, FallbackChain]:
+    """Cheap-provider chains. Configured keys jump to the front of the free-tier list."""
+    priority = ready_provider_priority(prefer=prefer, base=FREE_TIER_PROVIDER_PRIORITY)
+    return _routing_from_priority(
+        priority, story_map=FREE_TIER_DEFAULT_MODELS, fast_map=FREE_TIER_FAST_MODELS,
+    )
+
+
+def _with_installed_ollama_models(routing: dict[str, FallbackChain]) -> dict[str, FallbackChain]:
+    """If Ollama is up, use installed tags instead of guessed llama3.1:8b."""
+    from engine.local_backends import probe_ollama
+
+    tags = [
+        str(t).strip()
+        for t in (probe_ollama(timeout_s=0.55).get("models") or [])
+        if str(t).strip()
+    ]
+    if not tags:
+        return routing
+    story = STORY_MODELS.get("ollama") if STORY_MODELS.get("ollama") in tags else tags[0]
+    fast_default = FAST_MODELS.get("ollama")
+    fast = fast_default if fast_default in tags else (tags[1] if len(tags) > 1 else tags[0])
+    out: dict[str, FallbackChain] = {}
+    for task, chain in routing.items():
+        if task == "embedder":
+            out[task] = chain
+            continue
+        want = story if task == "narrator" else fast
+        rewritten = []
+        for a in chain.assignments:
+            if str(a.provider).lower() == "ollama":
+                rewritten.append(
+                    ModelAssignment(
+                        "ollama",
+                        want,
+                        max_tokens=a.max_tokens,
+                        temperature=a.temperature,
+                    )
+                )
+            else:
+                rewritten.append(a)
+        out[task] = FallbackChain(rewritten)
+    return out
+
+
+def build_ready_routing(*, prefer: str | None = None) -> dict[str, FallbackChain]:
+    """First-run chains: the working provider is hop 0, then other configured keys."""
+    priority = ready_provider_priority(prefer=prefer, base=READY_PROVIDER_PRIORITY)
+    routing = _routing_from_priority(priority, story_map=STORY_MODELS, fast_map=FAST_MODELS)
+    if "ollama" in priority:
+        routing = _with_installed_ollama_models(routing)
+    return routing
+
+
+def apply_free_tier_routing_preset(*, prefer: str | None = None) -> list[str]:
     """Persist free-tier routing for all pipeline tasks. Returns updated task names."""
     updated: list[str] = []
-    for task, chain in build_free_tier_routing().items():
+    for task, chain in build_free_tier_routing(prefer=prefer).items():
         save_task_config(task, chain)
+        updated.append(task)
+    return updated
+
+
+def apply_ready_routing_preset(*, prefer: str | None = None) -> list[str]:
+    """Persist first-run routing with configured providers first."""
+    updated: list[str] = []
+    for task, chain in build_ready_routing(prefer=prefer).items():
+        save_task_config(task, chain)
+        updated.append(task)
+    return updated
+
+
+def apply_simple_role(role: str, provider: str, model: str) -> list[str]:
+    """Replace the primary assignment for Story (narrator) or Fast jobs."""
+    kind = str(role or "").strip().lower()
+    prov = str(provider or "").strip().lower()
+    model_id = str(model or "").strip()
+    if kind not in {"story", "fast"}:
+        raise ValueError("role must be 'story' or 'fast'")
+    if prov not in set(READY_PROVIDER_PRIORITY):
+        raise ValueError(f"unknown provider '{prov}'")
+    if not model_id:
+        raise ValueError("model is required")
+    if kind == "story":
+        tasks = ("narrator",)
+    else:
+        tasks = ("classifier", "referee", "intent", "analyst", "architect", "summarizer")
+    stored = get_stored_routing_config()
+    updated: list[str] = []
+    for task in tasks:
+        chain = stored.get(task) or DEFAULT_ROUTING.get(task)
+        if chain is None:
+            continue
+        primary = chain.primary()
+        new_primary = ModelAssignment(
+            prov,  # type: ignore[arg-type]
+            model_id,
+            max_tokens=primary.max_tokens,
+            temperature=primary.temperature,
+        )
+        rest = [
+            a
+            for a in chain.assignments
+            if str(a.provider).lower() != prov or str(a.model) != model_id
+        ]
+        save_task_config(task, FallbackChain([new_primary, *rest]))
         updated.append(task)
     return updated
 
@@ -348,8 +509,8 @@ class TokenBudgetConfig:
     # Waterfall budget - chars are used as a tokens*4 v1 proxy. The total cap
     # bounds tier1+tier2+tier3 retriever output; remaining char share is split
     # between techniques, NCE, and session memory.
-    # Defaults target paid APIs / local models. Use token_economy preset
-    # moderate|aggressive (Deploy) for Groq free-tier TPM limits.
+    # Defaults target paid APIs. Window packing in engine/model_context.py
+    # shrinks the same shares for small local models without skipping stages.
     prompt_total_max_chars: int = 24000
     waterfall_dialogue_chars: int = 800
     waterfall_tier1_history_chars: int = 2000

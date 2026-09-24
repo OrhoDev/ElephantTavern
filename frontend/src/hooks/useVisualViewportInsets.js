@@ -14,12 +14,15 @@ export function useVisualViewportInsets() {
             if (!vv) {
                 root.style.setProperty('--vv-height', `${layoutH}px`);
                 root.style.setProperty('--kb-inset', '0px');
+                root.classList.remove('et-kb-open');
                 return;
             }
             const height = Math.round(vv.height);
             const inset = Math.max(0, Math.round(layoutH - vv.height - vv.offsetTop));
             root.style.setProperty('--vv-height', `${height}px`);
             root.style.setProperty('--kb-inset', `${inset}px`);
+            // Hide the tab bar only for a real keyboard, not Safari chrome jitter.
+            root.classList.toggle('et-kb-open', inset > 100);
         };
         sync();
         const vv = window.visualViewport;
@@ -30,6 +33,7 @@ export function useVisualViewportInsets() {
             window.removeEventListener('resize', sync);
             vv?.removeEventListener('resize', sync);
             vv?.removeEventListener('scroll', sync);
+            root.classList.remove('et-kb-open');
         };
     }, []);
 }

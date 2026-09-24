@@ -1,8 +1,10 @@
 import json
 import time
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Set
 
 from engine.memory_store import _connect, ensure_schema, get_entity_id_by_name, world_id_from_context
+
+DEFAULT_MAX_AGENDA_EVALUATIONS = 3
 
 
 def _clamp_priority(value: Any) -> int:
@@ -79,7 +81,7 @@ def seed_entity_agendas(entity_id: int, agendas: List[Dict[str, Any]]) -> int:
     Upsert authored agendas for one entity.
 
     Existing unresolved rows with the same goal text are left untouched so runtime
-    progress is preserved across reloads.
+    progress is preserved across reloads (world-global until per-session state exists).
     """
     ensure_schema()
     if not agendas:
@@ -162,8 +164,8 @@ def update_agenda_progress(agenda_id: int, new_progress: float, is_resolved: boo
         conn.close()
 
 
-def log_offscreen_event(session_id: str, turn_number: int, content: str):
-    """Log an offscreen action to the events table."""
+def log_offscreen_event(session_event_id: int, turn_number: int, content: str) -> None:
+    """Log an offscreen action to the events table (session_event_id is memory events id)."""
     ensure_schema()
     conn = _connect()
     try:
@@ -172,11 +174,47 @@ def log_offscreen_event(session_id: str, turn_number: int, content: str):
             INSERT INTO events (session_id, turn_number, type, content, created_at)
             VALUES (?, ?, 'offscreen', ?, 0)
             """,
-            (session_id, turn_number, content),
+            (int(session_event_id), int(turn_number), content),
         )
         conn.commit()
     finally:
         conn.close()
+
+
+def roster_names_from_context(context: Dict[str, Any]) -> Set[str]:
+    names: Set[str] = set()
+    for row in context.get("characters") or []:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()
+        if name:
+            names.add(name)
+    return names
+
+
+def events_text_for_turn(context: Dict[str, Any], turn_number: int) -> str:
+    """Concatenate event_log rows for one turn; empty when none."""
+    try:
+        turn_no = int(turn_number)
+    except (TypeError, ValueError):
+        return ""
+    lines: List[str] = []
+    for evt in context.get("event_log") or []:
+        if not isinstance(evt, dict):
+            continue
+        try:
+            if int(evt.get("turn") or 0) != turn_no:
+                continue
+        except (TypeError, ValueError):
+            continue
+        detail = str(evt.get("detail") or evt.get("text") or "").strip()
+        if not detail:
+            et = str(evt.get("type") or "").strip()
+            if et:
+                detail = et
+        if detail:
+            lines.append(detail)
+    return "\n".join(lines).strip()
 
 
 def evaluate_agenda_impact(agenda: Dict[str, Any], recent_events_text: str, ask_fn: Callable) -> Dict[str, Any]:
@@ -215,28 +253,59 @@ Return JSON:
         return {"progress": agenda["progress"], "is_resolved": False, "offscreen_event": None}
 
 
-def tick_agendas(session_id: str, context: Dict[str, Any], ask_fn: Callable) -> List[Dict[str, Any]]:
-    """The World Tick. Runs after Analyst to update NPC agendas."""
+def _select_offscreen_agendas(
+    agendas: List[Dict[str, Any]],
+    present: Set[str],
+    *,
+    max_evaluations: int,
+) -> List[Dict[str, Any]]:
+    off = [a for a in agendas if str(a.get("entity_name") or "").strip() not in present]
+    off.sort(key=lambda row: int(row.get("priority") or 0), reverse=True)
+    cap = max(0, int(max_evaluations))
+    return off[:cap]
+
+
+def tick_agendas(
+    session_id: str,
+    context: Dict[str, Any],
+    ask_fn: Callable,
+    *,
+    max_evaluations: int = DEFAULT_MAX_AGENDA_EVALUATIONS,
+) -> List[Dict[str, Any]]:
+    """Update off-screen NPC agendas after a turn with logged mechanical events."""
     try:
         world_id = world_id_from_context(context)
     except ValueError:
+        return []
+
+    turn_num = int(context.get("turn_count") or 0)
+    events_text = events_text_for_turn(context, turn_num)
+    if not events_text:
         return []
 
     agendas = get_active_agendas(session_id, world_id=world_id)
     if not agendas:
         return []
 
-    recent_events = context.get("event_log", [])
-    if not recent_events:
+    present = roster_names_from_context(context)
+    candidates = _select_offscreen_agendas(
+        agendas, present, max_evaluations=max_evaluations
+    )
+    if not candidates:
         return []
 
-    last_event = recent_events[-1].get("detail", "")
-    turn_num = context.get("turn_count", 0)
+    session_event_id: Optional[int] = None
+    try:
+        from engine.memory_store import ensure_memory_event_id
 
-    tick_results = []
+        session_event_id = int(ensure_memory_event_id(context))
+    except Exception:
+        session_event_id = None
 
-    for agenda in agendas:
-        res = evaluate_agenda_impact(agenda, last_event, ask_fn)
+    tick_results: List[Dict[str, Any]] = []
+
+    for agenda in candidates:
+        res = evaluate_agenda_impact(agenda, events_text, ask_fn)
 
         progress_changed = res.get("progress") != agenda["progress"] or res.get("is_resolved")
         if progress_changed:
@@ -247,12 +316,14 @@ def tick_agendas(session_id: str, context: Dict[str, Any], ask_fn: Callable) -> 
             )
 
         offscreen_happened = False
-        if agenda["priority"] >= 4:
-            active_chars = [c.get("name") for c in context.get("characters", [])]
-            is_present = agenda["entity_name"] in active_chars
-
-            if not is_present and res.get("offscreen_event"):
-                log_offscreen_event(session_id, turn_num, res["offscreen_event"])
+        if int(agenda.get("priority") or 0) >= 4:
+            is_present = str(agenda.get("entity_name") or "").strip() in present
+            if not is_present and res.get("offscreen_event") and session_event_id is not None:
+                log_offscreen_event(
+                    session_event_id,
+                    turn_num,
+                    str(res["offscreen_event"]),
+                )
                 offscreen_happened = True
 
         tick_results.append(

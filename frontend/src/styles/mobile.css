@@ -103,6 +103,7 @@ html.et-narrow .et-studio-sidebar {
 html.et-narrow .et-studio-main,
 html.et-narrow .et-studio-sidebar,
 html.et-narrow .play-narrative-stage,
+html.et-narrow .play-main-column .scroll-host,
 html.et-narrow .play-drawer-body,
 html.et-narrow .et-modal-content,
 html.et-narrow .et-nav-screen {
@@ -113,13 +114,17 @@ html.et-narrow .et-nav-screen {
 /* Touch has no hover, so a press needs its own feedback or every tap feels dead. */
 html.et-narrow .et-home-card,
 html.et-narrow .et-studio-nav-item,
-html.et-narrow .et-global-nav__tab {
+html.et-narrow .et-global-nav__tab,
+html.et-narrow .play-rail-icon,
+html.et-narrow .play-rail-help {
     transition: transform 90ms ease-out, background-color 120ms ease-out;
 }
 
 html.et-narrow .et-home-card:active,
 html.et-narrow .et-studio-nav-item:active,
-html.et-narrow .et-global-nav__tab:active {
+html.et-narrow .et-global-nav__tab:active,
+html.et-narrow .play-rail-icon:active,
+html.et-narrow .play-rail-help:active {
     transform: scale(0.985);
 }
 
@@ -132,13 +137,21 @@ html.et-narrow .et-global-nav__tab:active {
 
     html.et-narrow .et-home-card,
     html.et-narrow .et-studio-nav-item,
-    html.et-narrow .et-global-nav__tab {
+    html.et-narrow .et-global-nav__tab,
+    html.et-narrow .play-rail-icon,
+    html.et-narrow .play-rail-help {
+        transition: none;
+    }
+
+    html.et-narrow .et-global-nav {
         transition: none;
     }
 
     html.et-narrow .et-home-card:active,
     html.et-narrow .et-studio-nav-item:active,
-    html.et-narrow .et-global-nav__tab:active {
+    html.et-narrow .et-global-nav__tab:active,
+    html.et-narrow .play-rail-icon:active,
+    html.et-narrow .play-rail-help:active {
         transform: none;
     }
 }
@@ -174,6 +187,7 @@ html.et-narrow .et-global-nav {
     border-top: 1px solid var(--border);
     align-items: stretch;
     z-index: 5000;
+    transition: transform 160ms ease-out;
 }
 
 html.et-narrow .et-global-nav__inner {
@@ -243,7 +257,7 @@ html.et-narrow .et-global-nav__tabs .et-btn.et-global-nav__tab:disabled {
     opacity: 0.3;
 }
 
-/* Create drops the desktop filled square and reads as a plain tab. */
+/* Import drops the desktop filled square and reads as a plain tab. */
 html.et-narrow .et-global-nav__tabs .et-btn.et-global-nav__forge {
     color: var(--text);
 }
@@ -252,7 +266,7 @@ html.et-narrow .et-global-nav__tabs .et-btn.et-global-nav__forge:hover {
     background: transparent;
 }
 
-/* Create menu opens above the tab bar as a wide sheet-ish popover. */
+/* Import menu opens above the tab bar as a wide sheet-ish popover. */
 html.et-narrow .et-forge-menu {
     min-width: min(18rem, 78vw);
     border-radius: var(--radius-lg);
@@ -284,6 +298,22 @@ html.et-narrow .et-global-nav__help {
 }
 
 html.et-narrow .app-shell--play[data-nav='CHAT'] .et-global-nav__help {
+    display: none;
+}
+
+/* Keyboard up: the composer owns the bottom edge. Slide the tab bar away so it
+   cannot sit on top of the field or steal the first tap. */
+html.et-narrow.et-kb-open .et-global-nav {
+    transform: translateY(100%);
+    pointer-events: none;
+}
+
+html.et-narrow.et-kb-open .app-shell--play.et-has-global-nav,
+html.et-narrow.et-kb-open .app-shell--play {
+    padding-bottom: 0;
+}
+
+html.et-narrow.et-kb-open .et-global-nav__help {
     display: none;
 }
 
@@ -606,6 +636,7 @@ html.et-narrow .play-rail-dock {
     background: var(--surface);
     border-bottom: 1px solid var(--border);
     z-index: 55;
+    min-width: 0;
 }
 
 html.et-narrow .play-rail {
@@ -617,34 +648,34 @@ html.et-narrow .play-rail {
     height: 100%;
     padding-top: 0;
     width: auto;
-    flex: 1 1 0;
     min-width: 0;
     flex-direction: row;
     align-items: stretch;
     border-radius: 0;
     border-bottom: none;
     background: transparent;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    z-index: auto;
-}
-
-html.et-narrow .play-rail::-webkit-scrollbar {
-    display: none;
+    overflow: hidden;
+    flex-shrink: 1;
 }
 
 html.et-narrow .play-rail--left {
+    flex: 5 1 0;
     border-right: 1px solid var(--border);
 }
 
+html.et-narrow .play-rail--right {
+    flex: 4 1 0;
+}
+
 html.et-narrow .play-rail-icons {
+    display: flex;
     flex-direction: row;
-    flex: 1 1 auto;
+    flex: 1 1 0;
+    width: 100%;
     min-width: 0;
     height: 100%;
     align-items: stretch;
+    overflow: hidden;
 }
 
 html.et-narrow .play-rail-spacer {
@@ -657,46 +688,62 @@ html.et-narrow .app-shell--play .play-rail-spacer + .play-rail-icon {
 
 html.et-narrow .play-rail-icon,
 html.et-narrow .app-shell--play .play-rail-icon.et-btn--ghost {
-    flex: 0 0 auto;
+    flex: 1 1 0;
     width: auto;
-    min-width: 3.5rem;
+    min-width: 0;
+    max-width: none;
     height: 100%;
     min-height: 0;
-    padding: 0.3rem 0.2rem;
+    padding: 0.2rem 0.05rem 0.15rem;
     border-bottom: none;
     border-radius: 0;
+    overflow: hidden;
+    touch-action: manipulation;
 }
 
 html.et-narrow .play-rail-icon-sq {
-    width: 26px;
-    height: 26px;
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+}
+
+html.et-narrow .play-rail-icon-sq svg,
+html.et-narrow .play-rail-help svg {
+    width: 20px;
+    height: 20px;
+    display: block;
 }
 
 html.et-narrow .play-rail-icon__tip {
     display: block;
-    font-size: 0.64rem;
+    max-width: 100%;
+    font-size: 0.58rem;
     font-weight: 600;
+    letter-spacing: 0;
     opacity: 0.85;
 }
 
 html.et-narrow .play-rail-help,
 html.et-narrow .play-rail-help.et-btn--ghost {
     display: inline-flex;
-    flex: 0 0 auto;
+    flex: 1 1 0;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.15rem;
-    width: 3.15rem;
-    min-width: 3.15rem;
+    gap: 0.12rem;
+    width: auto;
+    min-width: 0;
     height: 100%;
+    min-height: 0;
     margin: 0;
-    padding: 0.3rem 0.15rem;
+    padding: 0.2rem 0.05rem 0.15rem;
     border: none;
     border-left: 1px solid var(--border);
     border-radius: 0;
     background: transparent;
     color: var(--text-secondary);
+    overflow: hidden;
+    touch-action: manipulation;
 }
 
 html.et-narrow .play-rail-help:hover,
@@ -716,12 +763,24 @@ html.et-narrow .play-narrative-stage {
 }
 
 html.et-narrow .play-main-column .scroll-host {
-    padding: 0.75rem max(0.75rem, env(safe-area-inset-left, 0px)) 130px;
+    padding: 0.7rem max(0.7rem, env(safe-area-inset-left, 0px)) 0.85rem;
+}
+
+html.et-narrow .play-empty-wrap {
+    min-height: 36vh;
 }
 
 html.et-narrow .play-jump-bottom-fab {
-    right: 0.85rem;
-    bottom: 7.5rem;
+    right: 0.7rem;
+    bottom: 5.85rem;
+    width: 2.6rem;
+    height: 2.6rem;
+    min-width: 2.6rem;
+    min-height: 2.6rem;
+}
+
+html.et-narrow.et-kb-open .play-jump-bottom-fab {
+    display: none;
 }
 
 /* Chat bubbles: softened and tail-cornered, but close to the desktop radius. */
@@ -745,6 +804,11 @@ html.et-narrow .rt-play-msg__bubble {
 
 html.et-narrow .rt-play-msg__bubble--user {
     border-bottom-right-radius: var(--radius);
+}
+
+html.et-narrow .rt-play-msg__bubble--user,
+html.et-narrow .rt-play-msg--user .rt-play-msg__bubble {
+    max-width: 92%;
 }
 
 html.et-narrow .rt-play-msg__bubble--ai {
@@ -775,25 +839,60 @@ html.et-narrow .et-msg-pencil__btn.et-draft-btn--icon {
 }
 
 html.et-narrow .app-shell--play .input-zone {
-    padding: 0.6rem max(0.65rem, env(safe-area-inset-left, 0px)) 0.7rem;
+    z-index: 25;
+    flex: 0 0 auto;
+    padding: 0.45rem max(0.6rem, env(safe-area-inset-left, 0px)) 0.5rem
+        max(0.6rem, env(safe-area-inset-right, 0px));
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+}
+
+html.et-narrow .app-shell--play[data-play-bg='true'] .input-zone {
+    background: var(--play-glass-bg, var(--surface));
 }
 
 html.et-narrow .app-shell--play .input-form {
     border-radius: 10px;
     overflow: hidden;
     align-items: flex-end;
+    --play-composer-rows: 4;
 }
 
 html.et-narrow .app-shell--play .input-form .input-field {
     min-height: 44px;
-    padding: 0.7rem 0.9rem;
+    padding: 0.55rem 0.75rem;
     font-size: 16px;
+}
+
+html.et-narrow .app-shell--play .input-form .input-field--grow {
+    max-height: calc((1em * 1.38 * var(--play-composer-rows, 4)) + 1.1rem);
 }
 
 html.et-narrow .app-shell--play .play-input-send {
     min-height: 44px;
-    min-width: 52px;
+    min-width: 44px;
+    width: 44px;
+    padding: 0;
+    flex-shrink: 0;
     border-radius: 0;
+}
+
+html.et-narrow .app-shell--play .play-input-suggest {
+    min-height: 44px;
+    min-width: 44px;
+    width: 44px;
+    padding: 0;
+    flex-shrink: 0;
+    border-radius: 0;
+}
+
+html.et-narrow .et-slash-menu .et-combobox__list {
+    max-height: min(200px, 32dvh);
+}
+
+html.et-narrow .play-turn-status {
+    margin: 0 0 0.3rem;
+    font-size: 0.78rem;
 }
 
 /* Drawers become bottom sheets (motion switches to Y in PlayChatChrome). */
@@ -844,6 +943,11 @@ html.et-narrow .play-drawer--dock-right {
     will-change: transform;
 }
 
+html.et-narrow.et-kb-open .play-drawer--dock-left,
+html.et-narrow.et-kb-open .play-drawer--dock-right {
+    max-height: 78%;
+}
+
 html.et-narrow .app-shell--play .play-drawer--dock-left.specular-edge,
 html.et-narrow .app-shell--play .play-drawer--dock-right.specular-edge {
     border: 1px solid var(--border);
@@ -875,7 +979,7 @@ html.et-narrow .play-drawer-title {
 }
 
 html.et-narrow .play-drawer-body {
-    padding: 0.65rem 0.9rem calc(1.25rem + var(--et-safe-bottom));
+    padding: 0.65rem 0.9rem 1.1rem;
 }
 
 html.et-narrow .play-drawer-close,

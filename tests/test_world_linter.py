@@ -27,12 +27,16 @@ def isolated_lint(tmp_path, monkeypatch):
     monkeypatch.setattr(cs, "WORLDS_DIR", worlds)
     monkeypatch.setattr(library_manager, "WORLDS_DIR", worlds)
     monkeypatch.setattr(world_authoring, "WORLDS_DIR", worlds)
+    from engine import library_io as lib_io
     from engine import library_ops as lo
     from engine.studio import world_linter as wl
 
     monkeypatch.setattr(lo, "LIBRARY_DIR", lib)
+    monkeypatch.setattr(lib_io, "LIBRARY_DIR", lib)
     monkeypatch.setattr(lo, "TECHNIQUES_FILE", lib / "techniques.json")
+    monkeypatch.setattr(lib_io, "TECHNIQUES_FILE", lib / "techniques.json")
     monkeypatch.setattr(lo, "ITEMS_FILE", lib / "items.json")
+    monkeypatch.setattr(lib_io, "ITEMS_FILE", lib / "items.json")
     monkeypatch.setattr(wl, "TECHNIQUES_FILE", lib / "techniques.json")
     monkeypatch.setattr(wl, "ITEMS_FILE", lib / "items.json")
 

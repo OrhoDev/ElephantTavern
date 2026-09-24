@@ -320,3 +320,74 @@ def test_analyst_firewall_blocks_third_party_create(isolated_worlds):
 
     # Off-mode: firewall returns None (passes everything through).
     assert _build_dm_firewall({"chat_mode": "world"}) is None
+
+
+def test_dm_firewall_allows_scene_places_not_extra_people():
+    from engine.analyst import (
+        _build_dm_firewall,
+        _firewall_blocks,
+        _firewall_blocks_extra_character,
+    )
+
+    ctx = {
+        "chat_mode": "character_dm",
+        "target_character_name": "Nyx",
+        "user_character_label": "Jordan",
+        "user_character": "jordan",
+        "scene": "Alley",
+        "characters": [{"name": "Nyx"}, {"name": "Jordan", "is_player": True}],
+    }
+    allowed = _build_dm_firewall(ctx)
+    assert allowed is not None
+    assert not _firewall_blocks("Alley", allowed)
+    assert _firewall_blocks("Sukuna", allowed)
+    places = {"crossing gate", "alley"}
+    assert not _firewall_blocks_extra_character("Crossing Gate", allowed, place_names=places)
+    assert _firewall_blocks_extra_character("Sukuna", allowed, place_names=places)
+
+
+def test_character_dm_milestone_keeps_place_names():
+    """Story beats that name a place still commit; extra people stay firewalled."""
+    from engine.analyst import execute_analyst_pipeline
+
+    def _ask(prompt: str, _system: str = "", **_kwargs):
+        p = prompt.lower()
+        if "determine if this message changes" in p:
+            return json.dumps({"state_relevant": True, "confidence": 0.99, "categories": ["milestone"]}), 0, 0, ""
+        if "extract durable world-state deltas" in p:
+            return json.dumps(
+                {
+                    "changes": [
+                        {
+                            "type": "milestone",
+                            "content": "They left the alley for Crossing Gate.",
+                            "confidence": 0.95,
+                        }
+                    ]
+                }
+            ), 0, 0, ""
+        return json.dumps({"status": "clean"}), 0, 0, ""
+
+    ctx = {
+        "memory_session_id": "dm-story-sess",
+        "turn_count": 4,
+        "scene": "Alley",
+        "characters": [{"name": "Nyx"}, {"name": "Jordan", "is_player": True}],
+        "chat_mode": "character_dm",
+        "target_character_name": "Nyx",
+        "target_character_id": "nyx",
+        "user_character_label": "Jordan",
+        "user_character": "jordan",
+        "sandbox_world_id": "dm_storytest",
+    }
+    out = execute_analyst_pipeline(
+        "We leave the alley and walk toward Crossing Gate.",
+        ctx,
+        _ask,
+        persist_changes=False,
+    )
+    committed = [e for e in (out.get("extractions") or []) if e.get("committed")]
+    assert committed
+    assert committed[0].get("type") == "milestone"
+    assert "Crossing Gate" in str(committed[0].get("content") or "")
+    assert committed[0].get("flag") != "firewalled"

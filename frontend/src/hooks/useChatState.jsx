@@ -10,6 +10,7 @@ import { useSavedSessionsApi } from './useSavedSessionsApi';
 import { useTimelineOps } from './useTimelineOps';
 
 import { API_BASE } from '../utils/apiBase';
+import { describeApiError, errorFromResponseBody, isUserAbortError, shouldRetryRegenAsJson } from '../utils/apiError';
 import {
     isDeferredAnalystDiagnostics,
     liveAnalystStillPending,
@@ -59,6 +60,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
     const [sceneDisplay, setSceneDisplay] = useState('');
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
+    const [generating, setGenerating] = useState(false);
     const [turnCount, setTurnCount] = useState(0);
     const [worldState, setWorldState] = useState('');
     const [turnLog, setTurnLog] = useState([]);
@@ -100,10 +102,68 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
     const [draftBusyTurnIdx, setDraftBusyTurnIdx] = useState(null);
     const latestUserPromptOverrideRef = useRef(null);
     const initAbortRef = useRef(null);
+    const turnAbortRef = useRef(null);
+    const suggestAbortRef = useRef(null);
+    const lastSuggestionRef = useRef('');
+    const avoidedSuggestionsRef = useRef([]);
+    const suggestInFlightRef = useRef(false);
+    const [suggesting, setSuggesting] = useState(false);
+    const turnReqGenRef = useRef(0);
     const analystPollRef = useRef(null);
     const analystPollGenRef = useRef(0);
     const [analystPending, setAnalystPending] = useState(false);
     const regenInFlightRef = useRef(false);
+
+    const abortTurnRequest = useCallback(() => {
+        turnAbortRef.current?.abort();
+    }, []);
+
+    const abortSuggestRequest = useCallback(() => {
+        suggestAbortRef.current?.abort();
+        suggestAbortRef.current = null;
+        suggestInFlightRef.current = false;
+        setSuggesting(false);
+    }, []);
+
+    const supersedeTurnRequest = useCallback(() => {
+        abortTurnRequest();
+        abortSuggestRequest();
+        turnAbortRef.current = null;
+        turnReqGenRef.current += 1;
+        setGenerating(false);
+    }, [abortTurnRequest, abortSuggestRequest]);
+
+    const beginTurnRequest = useCallback(() => {
+        abortTurnRequest();
+        abortSuggestRequest();
+        const ac = new AbortController();
+        turnAbortRef.current = ac;
+        const gen = ++turnReqGenRef.current;
+        setGenerating(true);
+        const handle = initFetchSignal(180000, ac.signal);
+        return {
+            signal: handle.signal,
+            isCurrent: () => turnReqGenRef.current === gen,
+            dispose: () => {
+                handle.cancel();
+                if (turnAbortRef.current === ac) turnAbortRef.current = null;
+                if (turnReqGenRef.current === gen) setGenerating(false);
+            },
+        };
+    }, [abortTurnRequest, abortSuggestRequest]);
+
+    const stopTurn = useCallback(() => {
+        turnAbortRef.current?.abort();
+    }, []);
+
+    const stopSuggest = useCallback(() => {
+        abortSuggestRequest();
+    }, [abortSuggestRequest]);
+
+    useEffect(() => () => {
+        turnAbortRef.current?.abort();
+        suggestAbortRef.current?.abort();
+    }, []);
 
     const clearAnalystPoll = useCallback(() => {
         analystPollGenRef.current += 1;
@@ -296,6 +356,8 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             const out = [...prev];
             const merged = { ...out[targetIdx], ...normalized };
             delete merged._pending;
+            delete merged._isStreaming;
+            delete merged.providerError;
             out[targetIdx] = merged;
             return out;
         });
@@ -335,30 +397,47 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         setShowParamSuggestions,
         setParameterSuggestions,
         continuation = false,
+        user_input: userInputOverride,
     } = {}) => {
         if (e?.preventDefault) e.preventDefault();
-        if (loading) return;
+        if (loading || turnAbortRef.current) return;
         const isContinuation = Boolean(continuation);
-        if (!isContinuation && !input.trim()) return;
-        const cur = isContinuation ? '' : input;
+        const cur = isContinuation
+            ? ''
+            : String(userInputOverride != null ? userInputOverride : input).trim();
+        if (!isContinuation && !cur) return;
+        if (turnAbortRef.current) return;
+        const turnReq = beginTurnRequest();
         const hadSessionId = Boolean(sessionId);
-        if (!isContinuation) setInput('');
         setLoading(true);
         setPlayTurnProof(emptyTurnProof());
         clearAnalystPoll();
         setAnalystPending(false);
+        // Composer mirrors the chat bubble once send starts; restore only on abort/failure.
+        if (!isContinuation) {
+            lastSuggestionRef.current = '';
+            avoidedSuggestionsRef.current = [];
+            setInput('');
+        }
         let streamTurnIndex = null;
         setTurns((prev) => {
-            streamTurnIndex = prev.length;
-            return [
-                ...prev,
-                {
-                    user_input: isContinuation ? '' : cur,
-                    continuation: isContinuation,
-                    turn: Number.isFinite(turnCount) ? turnCount + 1 : prev.length + 1,
-                    _pending: true,
-                },
-            ];
+            const last = prev[prev.length - 1];
+            const reuseLast = Boolean(last && (last.isError || last._pending));
+            streamTurnIndex = reuseLast ? prev.length - 1 : prev.length;
+            const nextTurn = {
+                user_input: isContinuation ? '' : cur,
+                continuation: isContinuation,
+                turn: Number.isFinite(turnCount)
+                    ? turnCount + 1
+                    : (reuseLast ? last.turn : prev.length + 1),
+                _pending: true,
+            };
+            if (reuseLast) {
+                const out = [...prev];
+                out[streamTurnIndex] = nextTurn;
+                return out;
+            }
+            return [...prev, nextTurn];
         });
         const replaceOrAppendTurn = (turn) => {
             setTurns((prev) => {
@@ -403,6 +482,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                     continuation: turnIsContinuation,
                 });
                 if (data.diagnostics) setLastDiagnostics(data.diagnostics);
+                if (!isContinuation) setInput(cur);
                 return;
             }
             if (data.blocked) {
@@ -518,11 +598,11 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                     continuation: isContinuation,
                     request_id: requestId,
                 }),
-                signal: AbortSignal.timeout(180000),
+                signal: turnReq.signal,
             });
             if (!res.ok) {
                 const errBody = await res.json().catch(() => ({}));
-                const failure = new Error(errBody.detail || errBody.error || `HTTP ${res.status}`);
+                const failure = new Error(errorFromResponseBody(errBody, res.status) || `HTTP ${res.status}`);
                 failure.busy = res.status === 409;
                 throw failure;
             }
@@ -552,19 +632,35 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                 try {
                     await runTurnRequest(true);
                 } catch (streamErr) {
-                    if (streamErr?.busy) throw streamErr;
+                    if (streamErr?.busy || isUserAbortError(streamErr)) throw streamErr;
                     await runTurnRequest(false);
                 }
             } else {
                 await runTurnRequest(false);
             }
         } catch (err) {
+            if (!turnReq.isCurrent()) return;
+            if (isUserAbortError(err)) {
+                setTurns((prev) => {
+                    if (streamTurnIndex === null || streamTurnIndex >= prev.length) return prev;
+                    return prev.filter((_, i) => i !== streamTurnIndex);
+                });
+                if (!isContinuation) setInput(cur);
+                return;
+            }
+            const busy = Boolean(err?.busy);
+            const text = busy
+                ? (describeApiError(err, 'That turn is still resolving. Wait for it to finish before sending another.'))
+                : describeApiError(
+                    err,
+                    "Couldn't reach the API. Is the backend running?",
+                );
+            // Put the line back so the user can edit and retry; regen clears again.
+            if (!isContinuation) setInput(cur);
             setTurns((prev) => {
                 const errTurn = {
                     isError: true,
-                    text: err?.busy
-                        ? 'That turn is still resolving. Wait for it to finish before sending another.'
-                        : "Couldn't reach the API. Is npm start running?",
+                    text,
                     user_input: isContinuation ? '' : cur,
                     continuation: isContinuation,
                 };
@@ -576,9 +672,10 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                 return [...prev, errTurn];
             });
         } finally {
-            setLoading(false);
+            turnReq.dispose();
+            if (turnReq.isCurrent()) setLoading(false);
         }
-    }, [loading, input, sessionId, scene, turnCount, bumpPlayRailHints, clearAnalystPoll, pollSessionLiveAfterAnalyst]);
+    }, [loading, input, sessionId, scene, turnCount, bumpPlayRailHints, clearAnalystPoll, pollSessionLiveAfterAnalyst, beginTurnRequest]);
 
     const canContinueScene = useMemo(() => {
         if (loading) return false;
@@ -592,10 +689,78 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         await submitTurn(e, { ...ui, continuation: true });
     }, [submitTurn]);
 
+    const suggestReply = useCallback(async () => {
+        if (loading || generating || suggestInFlightRef.current) return;
+        if (!sessionId) {
+            onNotify?.('Start a chat first.', 'info');
+            return;
+        }
+        const rawDraft = String(input || '');
+        const cur = rawDraft.trim();
+        const lastFilled = String(lastSuggestionRef.current || '').trim();
+        const reroll = Boolean(lastFilled && cur === lastFilled);
+        const draft = reroll ? '' : rawDraft;
+        if (isMechanicalSlashCommand(draft)) {
+            onNotify?.('Clear the slash command before asking for a suggested line.', 'info');
+            return;
+        }
+        const priorAvoid = Array.isArray(avoidedSuggestionsRef.current)
+            ? avoidedSuggestionsRef.current.filter(Boolean)
+            : [];
+        const avoid = reroll
+            ? [...priorAvoid, lastFilled].filter((line, i, all) => (
+                line && all.findIndex((other) => other === line) === i
+            )).slice(-8)
+            : [];
+        const ac = new AbortController();
+        suggestAbortRef.current = ac;
+        suggestInFlightRef.current = true;
+        setSuggesting(true);
+        try {
+            const res = await fetch(`${API_BASE}/api/turn/suggest`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ draft, avoid }),
+                signal: ac.signal,
+            });
+            const data = await res.json().catch(() => ({}));
+            if (ac.signal.aborted) return;
+            if (!res.ok) {
+                const err = new Error(errorFromResponseBody(data, res.status) || 'Suggest failed');
+                if (res.status === 409) err.busy = true;
+                throw err;
+            }
+            const text = String(data.suggestion || '').trim();
+            if (!text) {
+                onNotify?.('No suggested line this time.', 'info');
+                return;
+            }
+            lastSuggestionRef.current = text;
+            avoidedSuggestionsRef.current = avoid;
+            setInput(text);
+        } catch (err) {
+            if (isUserAbortError(err)) return;
+            onNotify?.(
+                describeApiError(
+                    err,
+                    err?.busy
+                        ? 'Wait for the current turn to finish, then try again.'
+                        : 'Could not suggest a reply.',
+                ),
+                'error',
+            );
+        } finally {
+            if (suggestAbortRef.current === ac) suggestAbortRef.current = null;
+            suggestInFlightRef.current = false;
+            setSuggesting(false);
+        }
+    }, [loading, generating, input, onNotify, sessionId]);
+
     const loadSession = useCallback(async (sid, {
         setIsSetup, setNavActiveView, setMusicPlaybackActive, setWorldName, setUserChar, setUserCharLabel,
         setPersonaId, setSessionLabel, setWorldConfig, setSessionSystems, setUseInventory,
     } = {}) => {
+        supersedeTurnRequest();
         setLoading(true);
         clearAnalystPoll();
         setAnalystPending(false);
@@ -659,11 +824,11 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         } catch {
             onNotify?.('Could not load session.', 'error');
         } finally { setLoading(false); }
-    }, [onNotify]);
+    }, [onNotify, supersedeTurnRequest]);
 
     const performInit = useCallback(async (e, overrides = {}, {
         worldName, userChar, setupScene, npcList, playMode,
-        sessionLabel, tokenEconomyPreset, rpStyle, useInventory, sessionSystems, roster, playProfile,
+        sessionLabel, rpStyle, useInventory, sessionSystems, roster, playProfile,
         setIsSetup, setNavActiveView, setMusicPlaybackActive,
         setWorldName, setUserChar, setUserCharLabel, setPersonaId, setSessionLabel, setWorldConfig, setInitError,
         setSessionSystems, setUseInventory,
@@ -687,6 +852,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         if (initAbortRef.current) {
             initAbortRef.current.abort();
         }
+        supersedeTurnRequest();
         const initAc = new AbortController();
         initAbortRef.current = initAc;
         const { signal, cancel: cancelInitTimer } = initFetchSignal(120000, initAc.signal);
@@ -715,7 +881,6 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                         ? { starting_scenario: String(overrides.starting_scenario).trim() }
                         : {}),
                     session_label: overrides.session_label !== undefined ? overrides.session_label : sessionLabel || null,
-                    token_economy_preset: tokenEconomyPreset && tokenEconomyPreset !== 'off' ? tokenEconomyPreset : null,
                     rp_style: rpStyle,
                     use_inventory: useInventory,
                     ...(Object.keys(systemsPayload).length ? { systems: systemsPayload } : {}),
@@ -875,7 +1040,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                 setMusicPlaybackActive?.(false);
             }
         }
-    }, []);
+    }, [supersedeTurnRequest]);
 
     const clearPlayUiState = useCallback(({
         setIsSetup,
@@ -905,6 +1070,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
     }, []);
 
     const parkPlaySession = useCallback(async (callbacks = {}, targetView = 'HOME') => {
+        supersedeTurnRequest();
         let parkedSid = null;
         try {
             const res = await fetch(`${API_BASE}/api/park`, {
@@ -937,9 +1103,10 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             /* ignore */
         }
         return { ok: true, session_id: parkedSid };
-    }, [clearPlayUiState]);
+    }, [clearPlayUiState, supersedeTurnRequest]);
 
     const newSimulation = useCallback(async (callbacks = {}, targetView = 'HOME') => {
+        supersedeTurnRequest();
         try {
             await fetch(`${API_BASE}/api/reset`, { method: 'POST' });
         } catch {
@@ -955,7 +1122,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             .then((res) => res.json())
             .then((data) => setSavedSessions(data.sessions || []))
             .catch(() => {});
-    }, [clearPlayUiState]);
+    }, [clearPlayUiState, supersedeTurnRequest]);
 
     const regenerateLatestTurn = useCallback(async (opts = {}) => {
         if (loading || regenInFlightRef.current) return;
@@ -973,18 +1140,31 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         const nextUserInput = payload.user_input || turns[latestIdx]?.user_input || '';
         const turnSnapshot = turns[latestIdx];
 
+        // Message already lives on the turn bubble — don't leave a duplicate in the composer
+        // (common after a failed send that restored the draft for editing).
+        latestUserPromptOverrideRef.current = null;
+        lastSuggestionRef.current = '';
+        avoidedSuggestionsRef.current = [];
+        setInput('');
+
         // Failed turns were never persisted server-side — retry via a fresh /turn.
+        // Keep the error slot until submitTurn replaces it; do not slice first or
+        // an empty composer makes the previous turn look like the current one.
         if (turnSnapshot?.isError) {
-            const isCont = Boolean(turnSnapshot.continuation);
-            setTurns((prev) => (prev.length ? prev.slice(0, -1) : prev));
-            await submitTurn(null, {
-                user_input: nextUserInput || '',
-                continuation: isCont,
-            });
+            regenInFlightRef.current = true;
+            try {
+                await submitTurn(null, {
+                    user_input: nextUserInput || '',
+                    continuation: Boolean(turnSnapshot.continuation),
+                });
+            } finally {
+                regenInFlightRef.current = false;
+            }
             return;
         }
 
         regenInFlightRef.current = true;
+        const turnReq = beginTurnRequest();
         setLoading(true);
         setPlayTurnProof(emptyTurnProof());
         clearAnalystPoll();
@@ -1005,6 +1185,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                 ...t,
                 user_input: nextUserInput,
                 _pending: true,
+                providerError: undefined,
                 ...cleared,
             };
             if (Array.isArray(t?.drafts) && t.drafts.length > 0) {
@@ -1022,11 +1203,11 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ ...payload, stream: !!useStream }),
-                    signal: AbortSignal.timeout(180000),
+                    signal: turnReq.signal,
                 });
                 if (!res.ok) {
                     const data = await res.json().catch(() => ({}));
-                    const failure = new Error(data.detail || data.error || `HTTP ${res.status}`);
+                    const failure = new Error(errorFromResponseBody(data, res.status) || `HTTP ${res.status}`);
                     failure.busy = res.status === 409;
                     throw failure;
                 }
@@ -1094,37 +1275,42 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                     await runRegen(true);
                 } catch (streamErr) {
                     if (streamErr?.busy) throw streamErr;
-                    const msg = String(streamErr?.message || '');
-                    // Dropped stream: uvicorn still holds the lock and will persist.
-                    // A JSON retry 409s and the catch restores the pre-regen snapshot.
-                    if (/ended without a result|abort|Failed to fetch|network/i.test(msg)) {
-                        throw streamErr;
-                    }
+                    if (!shouldRetryRegenAsJson(streamErr)) throw streamErr;
                     await runRegen(false);
                 }
             } else {
                 await runRegen(false);
             }
         } catch (err) {
+            if (!turnReq.isCurrent()) return;
+            if (isUserAbortError(err)) {
+                if (turnSnapshot) {
+                    setTurns((prev) => {
+                        const idx = prev.length - 1;
+                        if (idx < 0) return prev;
+                        const out = [...prev];
+                        out[idx] = turnSnapshot;
+                        return out;
+                    });
+                }
+                return;
+            }
+            const detail = err?.busy
+                ? describeApiError(err, 'Session is busy. Wait a moment, then regenerate again.')
+                : describeApiError(err, 'Regenerate failed.');
             if (turnSnapshot) {
                 setTurns((prev) => {
                     const idx = prev.length - 1;
                     if (idx < 0) return prev;
                     const out = [...prev];
-                    out[idx] = turnSnapshot;
+                    out[idx] = { ...turnSnapshot, providerError: detail };
                     return out;
                 });
             }
-            const detail = String(err?.message || '').trim();
-            onNotify?.(
-                err?.busy
-                    ? (detail || 'Session is busy. Wait a moment, then regenerate again.')
-                    : (detail || 'Regenerate failed.'),
-                'error',
-            );
         } finally {
             regenInFlightRef.current = false;
-            setLoading(false);
+            turnReq.dispose();
+            if (turnReq.isCurrent()) setLoading(false);
         }
     }, [
         loading,
@@ -1134,7 +1320,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         bumpPlayRailHints,
         pollSessionLiveAfterAnalyst,
         clearAnalystPoll,
-        onNotify,
+        beginTurnRequest,
     ]);
 
     const patchLatestTurn = useCallback(async (patchBody) => {
@@ -1147,7 +1333,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(patchBody),
-                signal: AbortSignal.timeout(120000),
+                signal: AbortSignal.timeout(30000),
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || data.error) return;
@@ -1170,7 +1356,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                     ...patchBody,
                     ...(Number.isFinite(turnNo) ? { turn: turnNo } : {}),
                 }),
-                signal: AbortSignal.timeout(120000),
+                signal: AbortSignal.timeout(30000),
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || data.error) return;
@@ -1185,11 +1371,16 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             const target = prev[turnIdx];
             if (!target || !Array.isArray(target.drafts) || target.drafts.length === 0) return prev;
             const out = [...prev];
-            out[turnIdx] = withActiveDraftApplied(target, draftIdx);
+            out[turnIdx] = withActiveDraftApplied(
+                { ...target, providerError: undefined },
+                draftIdx,
+            );
             return out;
         });
         const latestIdx = turns.length - 1;
         if (turnIdx !== latestIdx) return;
+        clearAnalystPoll();
+        setAnalystPending(false);
         setDraftBusyTurnIdx(turnIdx);
         try {
             const res = await fetch(`${API_BASE}/api/turn/draft/select`, {
@@ -1201,6 +1392,11 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             const data = await res.json().catch(() => ({}));
             if (!res.ok || data.error) return;
             patchTurnByTurnNumber(data);
+            if (Array.isArray(data.characters)) setCharacters(data.characters);
+            if (data.scene) applySceneFromPayload(data, setScene, setSceneDisplay);
+            if (data.chrono) setChronoState(data.chrono);
+            if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
+            if (typeof data.world_state === 'string') setWorldState(data.world_state);
             const draftUserInput = String(
                 data.user_input || turns[turnIdx]?.user_input || '',
             );
@@ -1209,15 +1405,22 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                     userInput: draftUserInput,
                 }));
                 bumpPlayRailHints(data.diagnostics);
+            }
+            const thisDraftExtracting = Boolean(data.pending_analyst)
+                && isDeferredAnalystDiagnostics(data.diagnostics);
+            if (thisDraftExtracting) {
+                setAnalystPending(true);
                 pollSessionLiveAfterAnalyst(data.diagnostics, {
                     turnCount: data.turn_count,
                     userInput: draftUserInput,
                     draftIndex: data.active_draft_index,
                 });
+            } else {
+                setAnalystPending(false);
             }
         } catch { /* draft select sync failed */ }
         finally { setDraftBusyTurnIdx(null); }
-    }, [turns.length, patchTurnByTurnNumber, bumpPlayRailHints, pollSessionLiveAfterAnalyst]);
+    }, [turns.length, patchTurnByTurnNumber, bumpPlayRailHints, pollSessionLiveAfterAnalyst, clearAnalystPoll]);
 
     const patchCharacter = useCallback(async (payload) => {
         try {
@@ -1310,6 +1513,8 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         sceneDisplay,
         input,
         loading,
+        generating,
+        suggesting,
         analystPending,
         turnCount,
         worldState,
@@ -1349,6 +1554,9 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         setSessionsLoaded,
 
         submitTurn,
+        stopTurn,
+        suggestReply,
+        stopSuggest,
         continueScene,
         canContinueScene,
         loadSession,

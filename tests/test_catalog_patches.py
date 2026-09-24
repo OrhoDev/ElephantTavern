@@ -69,6 +69,7 @@ def test_merge_technique_patch_applies_at_runtime(tmp_path, monkeypatch):
     (wdir / "techniques.json").write_text("{}", encoding="utf-8")
 
     from engine import catalog_patches as cp
+    from engine import library_io as lib_io
 
     worlds_root = tmp_path / "worlds"
     monkeypatch.setattr(authoring, "WORLDS_DIR", worlds_root)
@@ -76,7 +77,9 @@ def test_merge_technique_patch_applies_at_runtime(tmp_path, monkeypatch):
     monkeypatch.setattr(cp, "WORLDS_DIR", worlds_root)
     monkeypatch.setattr(cr, "TECHNIQUES_FILE", lib_dir / "techniques.json")
     monkeypatch.setattr(lo, "LIBRARY_DIR", lib_dir)
+    monkeypatch.setattr(lib_io, "LIBRARY_DIR", lib_dir)
     monkeypatch.setattr(lo, "TECHNIQUES_FILE", lib_dir / "techniques.json")
+    monkeypatch.setattr(lib_io, "TECHNIQUES_FILE", lib_dir / "techniques.json")
 
     merge_technique_patches(world, {
         "smoke-step": {"description": "Patched campaign description."},

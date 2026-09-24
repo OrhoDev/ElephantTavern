@@ -270,12 +270,17 @@ def test_refused_npc_technique_clears_beat():
 
 
 def test_lookup_by_name(tmp_path, monkeypatch):
+    import engine.library_io as lib_io
     import engine.library_ops as ops
 
-    monkeypatch.setattr(ops, "TECHNIQUES_FILE", tmp_path / "techniques.json")
-    monkeypatch.setattr(ops, "TECHNIQUES_MEDIA_DIR", tmp_path / "techniques")
-    ops.TECHNIQUES_FILE.write_text("{}", encoding="utf-8")
-    ops.TECHNIQUES_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    tech_file = tmp_path / "techniques.json"
+    tech_dir = tmp_path / "techniques"
+    monkeypatch.setattr(ops, "TECHNIQUES_FILE", tech_file)
+    monkeypatch.setattr(ops, "TECHNIQUES_MEDIA_DIR", tech_dir)
+    monkeypatch.setattr(lib_io, "TECHNIQUES_FILE", tech_file)
+    monkeypatch.setattr(lib_io, "TECHNIQUES_MEDIA_DIR", tech_dir)
+    tech_file.write_text("{}", encoding="utf-8")
+    tech_dir.mkdir(parents=True, exist_ok=True)
 
     created = ops.create_technique({
         "name": "Ash Veil",

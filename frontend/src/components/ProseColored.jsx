@@ -36,16 +36,30 @@ function splitDoubleQuotes(src) {
     return out.length ? out : [{ type: 'plain', text: src }];
 }
 
+/** Inner thought span: any run that isn't a closer, plus contraction apostrophes (`won't`, `I'll`). */
+const THOUGHT_INNER = "(?:[^'\\n]|'[a-zA-Z]){2,}";
+const CURLY_THOUGHT_INNER = "(?:[^\\u2018\\u2019\\n]|'[a-zA-Z]){2,}";
+const SINGLE_THOUGHT_RE = new RegExp(
+    `(^|[\\s([{])(?:'(${THOUGHT_INNER})'|\\u2018(${CURLY_THOUGHT_INNER})\\u2019)(?=[\\s)\\]},.:;!?\\u2014…]|$)`,
+    'g',
+);
+
 function splitSingleQuotes(src) {
     const out = [];
     let cursor = 0;
-    const re = /(^|[\s([{])'([^'\n]{2,})'(?=[\s)\]},.:;!?]|$)/g;
+    const re = new RegExp(SINGLE_THOUGHT_RE.source, SINGLE_THOUGHT_RE.flags);
     let m;
     while ((m = re.exec(src)) !== null) {
         if (m.index > cursor) out.push({ type: 'plain', text: src.slice(cursor, m.index) });
         const lead = m[1];
         if (lead) out.push({ type: 'plain', text: lead });
-        out.push({ type: 'squote', text: m[2], open: "'", close: "'" });
+        const curly = Boolean(m[3]);
+        out.push({
+            type: 'squote',
+            text: curly ? m[3] : m[2],
+            open: curly ? '\u2018' : "'",
+            close: curly ? '\u2019' : "'",
+        });
         cursor = m.index + m[0].length;
     }
     if (cursor < src.length) out.push({ type: 'plain', text: src.slice(cursor) });
@@ -80,6 +94,9 @@ function tokenizeCustom(src, markers, decorateQuotes) {
     }
     specs.sort((a, b) => (b.open.length + b.close.length) - (a.open.length + a.close.length));
     const parts = specs.map((s) => {
+        if (s.role === 'thought' && s.open === "'" && s.close === "'") {
+            return `'(?:[^'\\n]|'[a-zA-Z]){2,}'`;
+        }
         const inner = s.close.length === 1
             ? `[^${escapeRegExp(s.close)}]+`
             : `(?:(?!${escapeRegExp(s.close)}).)+?`;

@@ -14,7 +14,7 @@
 6. [Inventory](#6-inventory)
 7. [Character DM Mode](#7-character-dm-mode)
 8. [Sessions and Saves](#8-sessions-and-saves)
-9. [Importing from SillyTavern and Character.ai](#9-importing-from-sillytavern-and-characterai)
+9. [Importing chats and cards](#9-importing-chats-and-cards)
 10. [Token Economy Presets](#10-token-economy-presets)
 11. [Music Moods](#11-music-moods)
 12. [Feedback System](#12-feedback-system)
@@ -27,15 +27,16 @@
 
 1. **Install and run** (see `README.md`). The backend starts on `http://localhost:8000`; the frontend on `http://localhost:5173`.
 2. Open the browser to the frontend URL.
-3. **Talk:** click a character card. If a persona or saved player name exists, chat starts immediately. If the name gate cannot be satisfied, Deploy opens so you can set a name.
-4. **Play:** click a world card to open Deploy. Pick a persona or a world character, NPCs, place, optional scenario, then Play.
-5. **Demo chats:** Fresh installs show **Crossing Gate** (Play, Jordan Reed at the gate) and **Ren's stall** (Talk, a private chat with Ren Carver) under Latest / Recent. Ashfall remains a normal world on the Worlds shelf. Deleting a demo does not bring that one back.
-6. **Import:** On Home, click **Import** or drop a SillyTavern PNG/JSON card, a chat `.jsonl`, or a CAI Tools JSON export onto the page.
-7. Type your action in the input box and press **Enter**.
+3. **Setup (host):** a first-run sheet asks for OpenRouter (recommended), another key, or Ollama on this PC. Save+Test puts that provider first, then Story/Fast models, then where to go next (starter chats, Bring SillyTavern, Import a card, or Home). Skip is allowed; Talk and the chat box stay blocked until a backend is ready. Keys stay on this computer — phones do not set them.
+4. **Talk:** click a character card. If a persona or saved player name exists, chat starts immediately. If the name gate cannot be satisfied, Deploy opens so you can set a name.
+5. **Play:** click a world card to open Deploy. Pick a persona or a world character, NPCs, place, optional scenario, then Play.
+6. **Demo chats:** Fresh installs show **Crossing Gate** (Play, Jordan Reed at the gate) and **Ren's stall** (Talk, a private chat with Ren Carver) under Latest / Recent. Ashfall remains a normal world on the Worlds shelf. Deleting a demo does not bring that one back.
+7. **Import:** The **+** in the top bar is Import (character card, chat export, or SillyTavern folder on the host). Chat export is not SillyTavern-only: SillyTavern or Chub JSONL/PNG, CAI Tools JSON, Character.AI GDPR ZIP, Janitor JSON, Backyard ChatItems JSON or `.byaf`, OpenAI/ChatGPT/ShareGPT JSON, or a `Name: line` transcript. Home → Characters also has **Import** / **Bring SillyTavern**, and you can drop a card or chat on Home. First-run Setup offers the same after models.
+8. Type your action in the input box and press **Enter**.
 
 Full-engine play is one adaptive session: memory, lore, inventory, and techniques stay available and only incur work when the turn needs them. World Deploy shows **Systems** on the last step. Character Deploy keeps testing overrides under **Advanced**. Character Talk never auto-picks a starting scenario; world Play only sends one if you pick it in Deploy.
 
-**Phone:** Settings → **Phone** (same Wi-Fi). Scan the QR or open the pairing link, then **Pair** if the code is not in the URL. Desktop pairing is HTTPS on port 8443; the phone may warn that the certificate is this computer — continue, or install the **iOS profile** / **Certificate** from that Settings panel so later visits stay quiet. Only paired phones can play, load saves, or use Studio. Keys, model, budget changes, and raw JSON editing stay on the computer. Windows Setup may ask once (UAC) to allow ElephantTavern on **Private** networks (TCP 8000 and 8443) — do not turn Windows Firewall off.
+**Phone:** Settings → **Phone** (same Wi-Fi). Scan the QR or open the pairing link, then **Pair** if the code is not in the URL. Pairing is HTTPS on port 8443; the phone may warn that the certificate is this computer — continue, or install the **iOS profile** / **Certificate** from that Settings panel so later visits stay quiet. HTTP on this computer (`127.0.0.1:8000`) is the PC browser only. Only paired phones can play, load saves, or use Studio. Keys, model, budget changes, and raw JSON editing stay on the computer. Windows Setup may ask once (UAC) to allow ElephantTavern on **Private** networks (TCP 8000 and 8443) — do not turn Windows Firewall off.
 
 ---
 
@@ -48,12 +49,12 @@ One full-engine profile. Referee, NPC intent, occupancy, and referenced-entity b
 Shared-world sessions: combat math, technique gating, authored world rules, optional Studio hard rules, the Analyst writing to the world graph, occupancy arrivals, and session memory.
 
 ### Character DM
-One-on-one conversation with a single character in a private sandbox world (`dm_*`). Inventory, techniques, and rules stay on. The analyst writes event-sourced memory (milestones, relations) for that chat only, and the sandbox may mint scene places. Occupancy and shared Lane R stay off so the chat cannot leak into Ashfall or any other pack. Select a character card to **Talk**, or finish Deploy if you still need a player name.
+One-on-one play with a single character in a private sandbox world (`dm_*`). It uses the **same engine** as world Play: inventory, techniques, rules, analyst, event-sourced memory, unfolding story, sandbox lore/places. Occupancy stays off, so extra people cannot walk in from a campaign pack. Select a character card to **Talk**, or finish Deploy if you still need a player name.
 
-Key difference: it is a full private world, not lore-only chat. Extractions stay inside the sandbox.
+Key difference: the roster is you plus one character, not a lighter chat. Extractions stay inside the sandbox.
 
 ### Mobile / phone
-Settings → **Phone**: QR of a short-lived **pairing** URL (same Wi-Fi). Desktop installs listen on the LAN over HTTPS (`:8443`, local CA); `npm start` uses Vite's HTTP LAN URL. After you scan, the phone claims a device token; unpaired devices on the network cannot call play, saves, or Studio. Keys stay on the PC.
+Settings → **Phone**: QR of a short-lived **pairing** URL (same Wi-Fi, HTTPS `:8443` whenever the local CA exists — including from Settings during `npm start`). After you scan, the phone claims a device token over TLS; unpaired devices on the network cannot call play, saves, or Studio. The token is an HttpOnly cookie (14 days). Keys stay on the PC. Vite's own HTTP LAN URL is not the pairing QR.
 
 The phone gets a real touch layout, not a shrunken desktop one: navigation moves to a labelled bottom tab bar (Home / Chat / Create / Studio / Settings) with Help as a top-right button on Home / Studio / Settings and as the last Chat toolbar control (so it does not cover Logs), Home shelves become full-width list rows instead of side-scrolling cards (Recent chats, Worlds, and each Characters group start at five, with **Show N more** / **Show less** for the rest), and play wings and dialogs slide up as bottom sheets. The deployment panel (tapping a world or persona) is one of those sheets, and a world deploys in three short steps instead of two tall ones — **You**, **Cast**, **Scene**, named in the sheet's header. On the You step a switch picks between your persona and a world character rather than showing both lists at once. The title row stays pinned at the top and the Cancel / Play / Next row at the bottom, so **Play** is always one tap away whichever step you are on. Frosted-glass blur is dropped on phones (panels are opaque instead) so sheets and long lists stay at full frame rate. Row menus that appear on hover on desktop (for example a saved session's ⋯) are always visible on touch. It is the same app and the same server — only the layout changes, and it also applies when a phone requests the "Desktop site".
 
@@ -151,9 +152,11 @@ Sometimes you want the scene to advance **without** your character acting. The *
 
 **When to use:** After a dramatic NPC action or dialogue, you might want to let the scene unfold naturally—reactions, follow-up dialogue, physical beats—without typing a placeholder like "I wait." Click **Continue** to advance the narration.
 
-**How it works:** Continuation re-runs the narrator on the last narration (your anchor) but with no player action. The LLM continues the story directly, resolving pending moments and building momentum. No turn is "consumed" by the player; it's pure NPC/environmental continuation.
+**How it works:** Continuation is a full engine turn with no player action. The narrator continues from the last beat, the turn counter advances, and the analyst still runs. Use it when you want the scene to keep moving without typing "I wait."
 
 **Availability:** Only appears when the last turn has narration to build from. If the screen is blank or loading, the button is disabled.
+
+To skip time, type it (`the next morning`, `two hours later`) or use `/pass 8h` / `/time`. Python owns the clock; the narrator is told not to invent a morning or a dream unless you skip in your own words.
 
 ---
 
@@ -245,11 +248,11 @@ Add items with `/give "<Character>" "<Item>"` or by authoring the character's st
 ## 7. Character DM Mode
 
 1. On Home, click a character card (**Talk**) or finish Deploy if you still need a player name. Fresh installs already have **Ren's stall** under Recent as a Talk example next to **Crossing Gate**.
-2. A private sandbox world is created (named `dm_<id>`). The character card, kit, and lorebook are copied; occupancy and shared Lane R stay off.
+2. A private sandbox world is created (named `dm_<id>`). The character card, kit, and lorebook are copied. Occupancy stays off so extra people cannot walk in; sandbox Lane R, analyst, and memory stay on.
 3. Play as normal. Event-sourced memory for this chat (milestones, relations) is stored on the sandbox session. The analyst may mint scene places into the sandbox `locations.json`. Lore promotion writes the sandbox `world.json`.
 4. The sandbox is deleted when you delete the save.
 
-Character DM is a sandbox, not a lighter quality mode. Inventory, techniques, and rules stay available. The narrator still follows the character's voice; world occupancy cannot walk in.
+Character DM is a sandbox, not a lighter quality mode. Inventory, techniques, rules, memory, and story evolution stay on. Occupancy cannot walk extra people in from another pack.
 
 ---
 
@@ -261,7 +264,7 @@ Sessions are stored in SQLite (`saves/engine.db`) and the `saves/` folder (JSON 
 - **Load:** From the Home screen, click an existing session card.
 - **Export:** From the session header → Export. Produces a portable JSON bundle.
 - **Import ElephantTavern session JSON:** Home drop, or the existing session import file picker.
-- **Import SillyTavern / Character.ai chats:** see [§9](#9-importing-from-sillytavern-and-characterai).
+- **Import chats:** see [§9](#9-importing-chats-and-cards).
 - **Rename:** Click the session title to edit it inline.
 - **Continue saved branch:** Session cards show branch labels if forked; click to resume.
 
@@ -269,31 +272,43 @@ Sessions are stored in SQLite (`saves/engine.db`) and the `saves/` folder (JSON 
 
 ---
 
-## 9. Importing from SillyTavern and Character.ai
+## 9. Importing chats and cards
 
-Home and Studio share the same Import modal. Drop files on Home, or use **Import** on the Characters shelf.
+Home and Studio share the same Import modal. The top-bar **+** is Import. Drop files on Home, or use **Import** on the Characters shelf.
 
-**SillyTavern cards (PNG / JSON):** V1 JSON and V2–V3 PNG cards ingest into the library the same way Studio Character Import always did. Lorebook on the card maps. Talk from Home after import.
+**SillyTavern folder (host):** Top-bar **+** → SillyTavern folder, Home → **Bring SillyTavern**, or Import → **SillyTavern folder**. Paste `data\default-user` (or use Browse on the desktop). Preview counts, choose cards/chats/lore/personas, then import. People, chats, and lore **text** come across. Regex, instruct/context presets, World Info scripts, swipes, group-glue, and extensions do not run. Generic ZIP is not a product path. The only archives Import chat reads are a **Character.AI GDPR ZIP** and a **Backyard `.byaf`**. Single-file drop still works for one card or chat.
 
-**SillyTavern chats:** Export a chat as JSON/JSONL (`data/chats/<char>/<file>.jsonl`). User lines become `user_action` panels (markup kept). Character lines become narration/dialogue panels (lossy). The result is a Character DM session with isolated memory. Swipes, regex, World Info scripts, and other extras are dropped. Lorebook belongs on the card, not on the chat log.
+**SillyTavern / Chub cards (PNG / JSON):** V1 JSON and V2–V3 PNG cards ingest into the library the same way Studio Character Import always did. Chub uses this card format; you do not need a converter. Lorebook on the card maps. Talk from Home after import.
 
-**Character.ai (CAI Tools JSON):** Export chats with [CAI Tools](https://github.com/irsat000/CAI-Tools) transferable JSON (`histories` → `msgs` with `src.is_human` and `text`). That is the same path SillyTavern documents. Drop the `.json` on Home or in Import chat. Character definitions are usually thin (name only). Import creates a stub card plus history; drop a PNG or paste a definition in Studio if you have one. GDPR emailed ZIPs and live C.ai scrapes are not supported.
+**SillyTavern / Chub chats:** Export a chat as JSON/JSONL (`data/chats/<char>/<file>.jsonl`, or Chub’s ST JSONL). User lines become `user_action` panels (markup kept). Character lines become narration/dialogue panels (lossy). The result is a Character DM session with isolated memory. Swipes, regex, World Info scripts, and other extras are dropped. Lorebook belongs on the card, not on the chat log.
 
-Imported history is playable and searchable (FTS on turns). It is not shared world memory. After import, ElephantTavern asks whether to **scan** the chat into the character's private sandbox memory (relationship notes, milestones, and that session's own event-sourced memory). Choose **Not now** to keep history only.
+**Character.ai (CAI Tools JSON or GDPR ZIP):** Export chats with [CAI Tools](https://github.com/irsat000/CAI-Tools) transferable JSON (`histories` → `msgs` with `src.is_human` and `text`), or drop the emailed Character.AI GDPR `.zip`. Both become Character DM sessions. A GDPR archive can hold many chats: preview lists titles, then you pick which to import (up to 40). Import will not silently take the first 40 from a huge dump. Character definitions are usually thin (name only). Import creates a stub card plus history; drop a PNG or paste a definition in Studio if you have one. Live C.ai scrapes are not supported. Generic ZIP files are still rejected.
+
+**Janitor:** Chat Downloader JSON (`{role, content}` arrays, or a wrapper with `chat` / `messages` and `is_bot`) imports as a Character DM session. Personality is usually missing; drop a card if you have one.
+
+**Backyard:** `ChatItems` JSON (`input` / `output` pairs) or a `.byaf` ZIP (`manifest` + character + `scenarios[].messages`). `.byaf` persona text can land on a stub card. Same picker as GDPR when an archive has many scenarios. Backgrounds, swipes, and model settings are skipped.
+
+**Other chat JSON / transcripts:** Import chat also sniffs OpenAI-style `{messages:[{role,content}]}`, ChatGPT export `mapping`, ShareGPT `conversations`, Agnai-style `msg`/`handle`, line-delimited JSONL of those objects, and a plain `Name: text` transcript (`.txt` / `.md`). Same Character DM session result. Live scrapes and arbitrary ZIP dumps are not a product path.
+
+Imported history is playable and searchable (FTS on turns). It is not shared world memory and it is **not** HUD/mechanics truth (inventory, HP, injuries, NPC mood stay untouched). After import, ElephantTavern asks whether to **scan** the chat into the character's private sandbox memory (relationship notes, milestones, relations, and that session's own event-sourced memory) so Talk can remember. Scan does not hydrate combat or inventory from the transcript. Choose **Not now** to keep history only.
 
 ---
 
-## 10. Token Economy Presets
+## 10. Prompt size (local and API)
 
-Token economy controls how much context is sent to the LLM per turn. Available presets:
+ElephantTavern does not use off / moderate / aggressive prompt presets. Every
+turn still runs the same systems (referee, intent, narrator, analyst, memory,
+lore). The Story model's context window decides how *much* of each block is
+sent: shorter history, compact instructions, thinner retrieval. Caps never go
+to zero to “save context.”
 
-| Preset | Best for |
-|--------|---------|
-| `off` (default) | Best quality; sends full context |
-| `moderate` | Groq free tier; respects RPM/TPM limits |
-| `aggressive` | Very tight API limits; skips validation LLM, trims history to 2 turns |
+Settings → Models → Token budget is an expert ceiling for large API windows (history
+turns, lore share, a 24k-character narrator cap). Small local models are
+fitted automatically and do not need those fields turned down.
 
-Set the preset on session init from the **Advanced** section, or configure a world-level default in `config.json → system_runtime.token_economy`.
+World JSON may still include `system_runtime.token_economy` as a numeric overlay
+(`rag_max_chars`, and so on). A legacy preset string such as `"moderate"` is
+ignored.
 
 ---
 
@@ -328,7 +343,7 @@ ElephantTavern does **not** add a host-side NSFW or morality filter. The only na
 
 Your **provider** may still refuse or mute:
 
-- **Gemini:** Settings → Content → Gemini safety. Default is **least restrictive** (SDK `BLOCK_NONE`) so the app is not stricter than your key. Google can still apply account or model limits.
+- **Gemini:** SDK safety is fixed to **least restrictive** (`BLOCK_NONE`). ElephantTavern does not add a host-side filter. Google can still apply account or model limits.
 - **OpenAI / Anthropic / Groq / OpenRouter:** each has its own policy. BYOK does not repeal it.
 - **Local Ollama:** uncensored only if the weights are.
 
@@ -346,8 +361,10 @@ Route conflict/romance play to local models or an uncensored OpenRouter model. T
 | "No narration block returned." / empty turn error | Model returned empty or failed output | Click **Regenerate**; check API keys / cooldowns in Settings; empty turns are no longer committed as fake narration |
 | Session memory seems to forget past events | FTS index may be inconsistent | Stop server, run `python -m engine.memory_store rebuild_fts`, restart |
 | Phone shows “Pair this phone” | Device is on LAN without a pairing token | Scan Settings → Phone on the PC, or paste the code |
+| Phone warns the connection is unsafe / not private | Desktop pairing is HTTPS with this computer's certificate | Continue, or install **iOS profile** / **Certificate** from Settings → Phone, then reopen the link |
 | Phone loads then APIs fail / 403 | Token missing, expired, or revoked | New code on the PC, scan again; revoke unused devices in Settings → Phone |
-| Phone cannot open the QR URL | Firewall / Public Wi-Fi / loopback bind | Keep Windows Firewall on. Allow ElephantTavern on **Private** (installer rule `ElephantTavern Phone Access`). Dev: allow Node.js Private. Same Wi-Fi, not guest/AP isolation. Desktop must not use `--host 127.0.0.1` |
+| Phone cannot open the QR URL | Firewall / Public Wi-Fi / loopback bind | Keep Windows Firewall on. Allow ElephantTavern on **Private** (installer rule `ElephantTavern Phone Access`, TCP 8000 and 8443). Dev: allow Node.js Private. Same Wi-Fi, not guest/AP isolation. Desktop must not use `--host 127.0.0.1` |
+| Phone says pairing needs HTTPS | Opened an HTTP Wi-Fi page | Scan the QR again (`https://…:8443`). Install **Certificate** / **iOS profile** from Settings → Phone on the computer if the phone refuses the cert. |
 | Settings says listening but phone fails | Local TCP probe cannot see firewall | Same as above — `listening` is not “phone reachable” |
 | Model returns garbage in streaming mode | Provider streaming misconfiguration | Try again; switch narrator provider or disable stream fallback in dev tools |
 

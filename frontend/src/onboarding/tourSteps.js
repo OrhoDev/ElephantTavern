@@ -42,35 +42,55 @@ export function clearTourDone() {
  */
 
 /**
- * First-run setup only. Worlds / Characters / Studio / Forge live behind ?.
+ * Home Getting started (?). First-run keys live in SetupSheet; this tour is shelf
+ * orientation only. Persistence key `et_product_tour_v6` is only for Setup Skip/Done.
  * @type {TourStep[]}
  */
-export const TOUR_STEPS = [
+export const HOME_GUIDE_STEPS = [
     {
-        id: 'welcome',
-        title: 'One small step first',
-        body: 'Before you can chat, ElephantTavern needs a way to talk to an AI. That usually means pasting a key from a service you already use, or pointing at Ollama if you keep models on this computer. Everything else can wait until later.',
+        id: 'home-welcome',
+        title: 'Home',
+        body: 'This is where you pick a world, talk to someone, or reopen a chat. Crossing Gate and Ren\'s stall are ready on a fresh install whenever you are.',
         view: 'HOME',
         placement: 'bottom',
-        choiceWelcome: true,
     },
     {
-        id: 'settings-keys',
-        title: 'Where your keys live',
-        body: 'This list is the only setup you really need. Pick a row, paste a key, press Test, and stop when one of them says Ready. If you already run models on this PC, scroll to the Ollama row at the bottom and use that instead.',
-        target: 'settings-keys',
-        view: 'SETTINGS',
-        placement: 'auto',
+        id: 'home-worlds',
+        title: 'Worlds',
+        body: 'A world is a shared place with cast and lore. Open one to set who you play as, then Play.',
+        target: 'home-worlds',
+        view: 'HOME',
+        placement: 'bottom',
         fullTarget: true,
     },
     {
-        id: 'finish',
-        title: 'You are set',
-        body: 'On Home you will see two starter chats, Crossing Gate and Ren\'s stall, ready whenever you are. The question mark in the top bar opens a short guide for whatever screen you are looking at.',
+        id: 'home-characters',
+        title: 'Characters',
+        body: 'People live here. Talk starts a one-character story with memory — same engine as a world, without extra cast walking in.',
+        target: 'home-characters',
+        view: 'HOME',
+        placement: 'bottom',
+        fullTarget: true,
+    },
+    {
+        id: 'home-import',
+        title: 'Bring people in',
+        body: 'The + in the top bar is Import: a character card, a chat export (SillyTavern, Chub, Character.AI, Janitor, Backyard, or a Name: transcript), or (on this PC) a SillyTavern data folder.',
+        target: 'nav-import',
+        view: 'HOME',
+        placement: 'bottom',
+    },
+    {
+        id: 'home-done',
+        title: 'That is Home',
+        body: 'The question mark opens this guide again. Chat, Studio, and Settings each have their own.',
         view: 'HOME',
         placement: 'bottom',
     },
 ];
+
+/** @deprecated Prefer HOME_GUIDE_STEPS; kept for older imports. */
+export const TOUR_STEPS = HOME_GUIDE_STEPS;
 
 export const CHAT_TOUR_LS_KEY = 'et_chat_tour_v2';
 
@@ -162,7 +182,7 @@ export const CHAT_GUIDE_STEPS = [
     {
         id: 'chat-input',
         title: 'Your next line',
-        body: 'Type what you want to say or do, then send. Action, speech, and thought use the wrappers in Settings → Writing style (defaults: *action*, "speech", \'thought\'). Commands start with a slash. Little status notes can appear above the box when something in the scene is worth flagging.',
+        body: 'Type what you want to say or do, then send. The wand next to send asks the model to fill a suggested line for you — it never sends on its own. Action, speech, and thought use the wrappers in Settings → Writing style (defaults: *action*, "speech", \'thought\'). Commands start with a slash. Little status notes can appear above the box when something in the scene is worth flagging.',
         target: 'play-input',
         view: 'CHAT',
         placement: 'top',
@@ -172,7 +192,7 @@ export const CHAT_GUIDE_STEPS = [
     {
         id: 'chat-done',
         title: 'That is the chat screen',
-        body: 'You can open the question mark on Chat anytime to see this walkthrough again. Writing wrappers and prose colors are under Settings → Writing style. Home Setup is for keys, and Studio has its own guide.',
+        body: 'You can open the question mark on Chat anytime to see this walkthrough again. Writing wrappers and prose colors are under Settings → Writing style. Home and Studio each have their own guide.',
         view: 'CHAT',
         placement: 'bottom',
         playFocus: 'none',
@@ -204,7 +224,7 @@ export const STUDIO_GUIDE_STEPS = [
     {
         id: 'studio-actions',
         title: 'Making something new',
-        body: 'The chips up here start a new character, persona, world, technique, item, or track. The plus button in the top bar does the same from anywhere in the app.',
+        body: 'The chips up here start a new character, persona, world, technique, item, or track. Import lives on the + in the top bar (and on Home).',
         target: 'studio-actions',
         view: 'STUDIO',
         placement: 'right',
@@ -303,7 +323,7 @@ export const MODELS_GUIDE_STEPS = [
     {
         id: 'models-welcome',
         title: 'Settings',
-        body: 'One page for writing style (markers and colors), API keys, which model does which job, embeddings, and how much past conversation fits in a turn.',
+        body: 'One page for writing style (markers and colors), API keys, which model does which job, embeddings, and how much past conversation fits in a turn. Advanced also has Show Setup again for testing first-run.',
         view: 'SETTINGS',
         placement: 'bottom',
     },
@@ -327,16 +347,8 @@ export const MODELS_GUIDE_STEPS = [
     {
         id: 'models-assign',
         title: 'Who does which job',
-        body: 'The narrator writes the story. Other jobs quietly handle understanding your line, rules, and memory. You can set a main model and backups so a busy service does not stop the chat. Apply free-tier preset fills in a thrifty starter chain for you.',
+        body: 'Each job has its own model and fallbacks. Local mode switches live turns to Ollama without rewriting the cloud chain. Use cheaper/free models if you want the thrifty chain — the key you actually set still goes first. Embeddings and how much past conversation fits in a turn live in the same panel. Raise the budget when scenes run long. Lower it when you want to spend less.',
         target: 'settings-assign',
-        view: 'SETTINGS',
-        placement: 'auto',
-    },
-    {
-        id: 'models-usage',
-        title: 'Usage and budget',
-        body: 'This section shows a rough sense of cost per turn and how much memory stays in view. Raise the budget when scenes run long. Lower it when you want to spend less.',
-        target: 'settings-usage',
         view: 'SETTINGS',
         placement: 'auto',
     },

@@ -7,9 +7,9 @@ import {
     Info,
     Lightbulb,
     Palette,
+    Question,
     UsersThree,
     Wrench,
-    Question,
 } from '@phosphor-icons/react';
 import { useSpring, animated } from '@react-spring/web';
 import { useCallback, useEffect, useMemo, useState, memo } from 'react';
@@ -19,7 +19,6 @@ import HistoryPanel from '../hud/HistoryPanel';
 import AnalystLogs from './AnalystLogs';
 import GodModePanel from './GodModePanel';
 import TimelineModal from './TimelineModal';
-import { WorldChangedStrip } from './PlayTurnStatus';
 import PlaySessionRulesScroll from './PlaySessionRulesScroll';
 import SessionCustomization from './SessionCustomization';
 import WingSection, { WingAccordion } from './WingSection';
@@ -39,7 +38,7 @@ import { isCharacterDmSession } from '../../utils/streamNarration';
 import { loadStreamNarrationPref, saveStreamNarrationPref } from '../../utils/playStreaming';
 import { PROSE_SIZES } from '../../utils/playPreferences';
 import { persistDirectStatPref } from './AdvancedPanel';
-import { chronoBandFromMinutes, chronoWeekdayLabel } from '../../utils/chronoBand';
+import { CHRONO_DOW_FULL, chronoBandFromMinutes, chronoWeekdayIndex } from '../../utils/chronoBand';
 import { useNarrowLayout } from '../../hooks/useNarrowLayout';
 import { useNotifications } from '../../context/NotificationContext';
 
@@ -133,47 +132,62 @@ function ChronoLiveBlock({
     const day = Number(ch.day) || 1;
     const minutes = Number(ch.minutes) || 0;
     const band = chronoBandFromMinutes(minutes);
-    const weekday = chronoWeekdayLabel(day, ch.start_weekday);
+    const weekdayIdx = chronoWeekdayIndex(day, ch.start_weekday);
+    const weekday = CHRONO_DOW_FULL[weekdayIdx];
     const weather = sessionPrefs?.weather?.trim() || '';
     const temp = sessionPrefs?.temp?.trim() || '';
     const showTurn = turnCount != null && Number.isFinite(Number(turnCount));
+    const facts = (
+        <div className="wing-chrono-facts">
+            <div className="wing-chrono-cell">
+                <span className="wing-chrono-lbl">Location</span>
+                <span className="wing-chrono-val">
+                    <AnalystPendingMark pending={analystPending} hideValueWhenPending>
+                        {(sceneDisplay || scene)?.trim() ? (sceneDisplay || scene) : '—'}
+                    </AnalystPendingMark>
+                </span>
+            </div>
+            <div className="wing-chrono-cell">
+                <span className="wing-chrono-lbl">Weather</span>
+                <span className={`wing-chrono-val${!weather ? ' wing-chrono-placeholder' : ''}`}>
+                    {weather || '—'}
+                </span>
+            </div>
+            {temp ? (
+                <div className="wing-chrono-cell">
+                    <span className="wing-chrono-lbl">Temp</span>
+                    <span className="wing-chrono-val">{temp}</span>
+                </div>
+            ) : null}
+            {showTurn ? (
+                <div className="wing-chrono-cell">
+                    <span className="wing-chrono-lbl">Turn</span>
+                    <span className="wing-chrono-val">{Number(turnCount)}</span>
+                </div>
+            ) : null}
+        </div>
+    );
     return (
         <div className={`wing-chrono-block ${placement === 'footer' ? 'wing-chrono-block--footer' : ''}`}>
             {timeOn ? (
-                <p className="wing-chrono-band" role="status" aria-label={`In-world time ${weekday}, ${band}`}>
-                    <span className="wing-chrono-band__when">{weekday}</span>
-                    <span className="wing-chrono-band__sep" aria-hidden>·</span>
-                    <span className="wing-chrono-band__phase">{band}</span>
-                </p>
-            ) : null}
-            <div className="wing-chrono-facts">
-                <div className="wing-chrono-cell">
-                    <span className="wing-chrono-lbl">Location</span>
-                    <span className="wing-chrono-val">
-                        <AnalystPendingMark pending={analystPending} hideValueWhenPending>
-                            {(sceneDisplay || scene)?.trim() ? (sceneDisplay || scene) : '—'}
-                        </AnalystPendingMark>
-                    </span>
-                </div>
-                <div className="wing-chrono-cell">
-                    <span className="wing-chrono-lbl">Weather</span>
-                    <span className={`wing-chrono-val${!weather ? ' wing-chrono-placeholder' : ''}`}>
-                        {weather || '—'}
-                    </span>
-                </div>
-                {temp ? (
-                    <div className="wing-chrono-cell">
-                        <span className="wing-chrono-lbl">Temp</span>
-                        <span className="wing-chrono-val">{temp}</span>
+                <>
+                    <div className="wing-chrono-dow" role="list" aria-label={`Weekday ${weekday}`}>
+                        {CHRONO_DOW_FULL.map((name, i) => (
+                            <span
+                                key={name}
+                                role="listitem"
+                                className={`wing-chrono-dow-item ${i === weekdayIdx ? 'is-active' : 'is-dim'}`}
+                            >
+                                {name.slice(0, 3)}
+                            </span>
+                        ))}
                     </div>
-                ) : null}
-                {showTurn ? (
-                    <div className="wing-chrono-cell">
-                        <span className="wing-chrono-lbl">Turn</span>
-                        <span className="wing-chrono-val">{Number(turnCount)}</span>
-                    </div>
-                ) : null}
-            </div>
+                    <p className="wing-chrono-band" role="status" aria-label={`In-world time ${weekday}, ${band}`}>
+                        <span className="wing-chrono-band__phase">{band}</span>
+                    </p>
+                    {facts}
+                </>
+            ) : facts}
             {sessionPrefs?.narration_verbosity && sessionPrefs.narration_verbosity !== 'normal' ? (
                 <div className="wing-chrono-verbosity">
                     <span className="wing-chrono-lbl">Narration</span>
@@ -199,7 +213,6 @@ function PlayChatChrome({
     turnCount,
     patchCharacter,
     godEdit,
-    playTurnProof = null,
     onRewindTurn,
     onBranchTurn,
     directStatEdit,
@@ -237,8 +250,6 @@ function PlayChatChrome({
     onChronoChange,
     onSessionPrefsChange,
     playMode: _playMode,
-    tokenEconomyPreset: _tokenEconomyPreset,
-    setTokenEconomyPreset: _setTokenEconomyPreset,
     setPlayTopTab: _setPlayTopTab,
     diagnostics = null,
     playRailHints = null,
@@ -275,7 +286,14 @@ function PlayChatChrome({
         setRightWingOpen(false);
     }, [setLeftWingOpen, setRightWingOpen]);
 
+    const blurComposer = useCallback(() => {
+        if (!narrowPlay || typeof document === 'undefined') return;
+        const el = document.activeElement;
+        if (el instanceof HTMLElement && el.closest('.input-zone')) el.blur();
+    }, [narrowPlay]);
+
     const selectLeft = (tab) => {
+        blurComposer();
         if (leftWingOpen && leftWingTab === tab) {
             setLeftWingOpen(false);
             return;
@@ -288,6 +306,7 @@ function PlayChatChrome({
     };
 
     const selectRight = (tab) => {
+        blurComposer();
         if (rightWingOpen && rightWingTab === tab) {
             setRightWingOpen(false);
             return;
@@ -315,8 +334,8 @@ function PlayChatChrome({
     // `.play-workspace` clips, so a phone sheet can slide alone — no opacity fade,
     // which keeps the moving layer cheap and reads as a real sheet.
     const drawerOpenT = narrowPlay ? 'translateY(0px)' : 'translateX(0px)';
-    const leftClosedT = narrowPlay ? 'translateY(100%)' : `translateX(-${DRAWER_WIDTH}px)`;
-    const rightClosedT = narrowPlay ? 'translateY(100%)' : `translateX(${DRAWER_WIDTH}px)`;
+    const leftClosedT = narrowPlay ? 'translateY(110%)' : `translateX(-${DRAWER_WIDTH}px)`;
+    const rightClosedT = narrowPlay ? 'translateY(110%)' : `translateX(${DRAWER_WIDTH}px)`;
     const drawerConfig = narrowPlay ? SPRING_SHEET : SPRING_SNAPPY;
 
     const leftDrawerSpring = useSpring({
@@ -725,7 +744,7 @@ function PlayChatChrome({
                 <RailIcon label="Hard rules" shortLabel="Rules" active={leftWingOpen && leftWingTab === 'hard-rules'} onClick={() => selectLeft('hard-rules')}>
                     <Gavel size={RAIL_ICON} aria-hidden />
                 </RailIcon>
-                <RailIcon label="Sandbox" shortLabel="Sandbox" active={leftWingOpen && leftWingTab === 'god'} onClick={() => selectLeft('god')}>
+                <RailIcon label="Sandbox" shortLabel="God" active={leftWingOpen && leftWingTab === 'god'} onClick={() => selectLeft('god')}>
                     <Crown size={RAIL_ICON} aria-hidden />
                 </RailIcon>
                 </div>
@@ -753,7 +772,10 @@ function PlayChatChrome({
                     className="play-rail-help"
                     aria-label={helpLabel}
                     title={helpLabel}
-                    onClick={onHelp}
+                    onClick={() => {
+                        blurComposer();
+                        onHelp();
+                    }}
                 >
                     <Question size={RAIL_ICON} aria-hidden />
                     <span className="play-rail-icon__tip" aria-hidden>Help</span>
@@ -812,7 +834,6 @@ function PlayChatChrome({
                                             <span className="hud-demo-pill">demo</span>
                                         </div>
                                     ) : null}
-                                    <WorldChangedStrip proof={playTurnProof} pending={analystPending} />
                                     <div className="wing-char-stack">
                                         {sceneRoster.length === 0 && (
                                             <p className="hud-no-chars">No one in scene.</p>
@@ -1275,16 +1296,13 @@ function PlayChatChrome({
                                 )
                             )}
                             {rightWingTab === 'memory' && (
-                                <>
-                                    <WorldChangedStrip proof={playTurnProof} pending={analystPending} />
-                                    <AnalystLogs
-                                        diagnostics={diagnostics}
-                                        characters={characters}
-                                        worldName={worldName}
-                                        onOpenStudioCharacter={onOpenStudioCharacter}
-                                        pending={analystPending}
-                                    />
-                                </>
+                                <AnalystLogs
+                                    diagnostics={diagnostics}
+                                    characters={characters}
+                                    worldName={worldName}
+                                    onOpenStudioCharacter={onOpenStudioCharacter}
+                                    pending={analystPending}
+                                />
                             )}
                             {rightWingTab === 'settings' && (
                                 <>

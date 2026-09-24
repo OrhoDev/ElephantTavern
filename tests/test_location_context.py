@@ -19,6 +19,7 @@ from engine.location_context import (
     off_scene_location_clause,
     player_location_extract_is_actionable,
     register_session_location,
+    scene_display_from_context,
     site_key,
     turn_establishes_place,
 )
@@ -237,6 +238,30 @@ def test_apply_explicit_location_move_skips_rooms_and_doors():
     assert context["scene"] == "Burger joint"
 
 
+def test_habitable_room_updates_scene_bathroom_does_not():
+    context = {
+        "scene": "My Office",
+        "characters": [{"name": "Jack", "location": {"current": "My Office"}}],
+        "session_locations": [],
+    }
+    result = apply_explicit_location_move(
+        context, user_input="*Kim and I head to the bedroom.*", narration=""
+    )
+    assert result is not None
+    assert result["label"] == "Bedroom"
+    assert context["scene"] == "Bedroom"
+    assert scene_display_from_context(context) == "Bedroom"
+    bedroom = next(
+        r for r in (context.get("session_locations") or [])
+        if str(r.get("name") or "").lower() == "bedroom"
+    )
+    assert not bedroom.get("parent")
+    assert apply_explicit_location_move(
+        context, user_input="*I go to the bathroom.*", narration=""
+    ) is None
+    assert context["scene"] == "Bedroom"
+
+
 def test_house_is_a_site_rooms_are_not():
     context = {
         "scene": "Street",
@@ -248,13 +273,24 @@ def test_house_is_a_site_rooms_are_not():
     assert result is not None
     assert result["label"] == "House"
     assert context["scene"] == "House"
-    assert apply_explicit_location_move(
+    kitchen = apply_explicit_location_move(
         context, user_input="*I go to the kitchen.*", narration=""
-    ) is None
+    )
+    assert kitchen is not None
+    assert kitchen["label"] == "Kitchen"
+    assert context["scene"] == "Kitchen"
+    assert scene_display_from_context(context) == "House, Kitchen"
+    bedroom = apply_explicit_location_move(
+        context, user_input="*I head to the bedroom.*", narration=""
+    )
+    assert bedroom is not None
+    assert bedroom["label"] == "Bedroom"
+    assert context["scene"] == "Bedroom"
+    assert scene_display_from_context(context) == "House, Bedroom"
     assert apply_explicit_location_move(
         context, user_input="*I go to the bathroom.*", narration=""
     ) is None
-    assert context["scene"] == "House"
+    assert context["scene"] == "Bedroom"
 
 
 def test_commit_scene_move_noops_when_already_there():
@@ -312,6 +348,11 @@ def test_player_location_extract_requires_this_turn_prose():
     assert turn_establishes_place("*I go to the bathroom.*", ctx) is None
     assert turn_establishes_place("*Jack goes to the door.*", ctx) is None
     assert turn_establishes_place("*We walk to the bar.*", ctx) == "Bar"
+    assert player_location_extract_is_actionable(
+        {"scene": "My Office"},
+        "Bedroom",
+        "*Kim and I head to the bedroom.*",
+    ) is True
 
 
 def test_walk_back_to_apartment_is_a_site_move():
@@ -363,3 +404,148 @@ def test_signpost_phrase_still_finds_real_destination():
     assert result is not None
     assert result["label"] == "Apartment"
     assert context["scene"] == "Apartment"
+
+
+def _gate_ctx(**overrides):
+    ctx = {
+        "scene": "Second Cup",
+        "characters": [{"name": "Jack", "location": {"current": "Second Cup"}}],
+        "state_manager": SimpleNamespace(
+            locations=[
+                {"id": "second-cup", "name": "Second Cup", "parent": ""},
+                {"id": "apartment", "name": "Apartment", "parent": ""},
+                {"id": "gatehouse", "name": "The Gatehouse", "parent": ""},
+            ]
+        ),
+    }
+    ctx.update(overrides)
+    return ctx
+
+
+def test_kinetic_flee_verbs_extract_authored_sites():
+    ctx = _gate_ctx()
+    assert extract_explicit_location_label("*I run to the Gatehouse.*", ctx) == "The Gatehouse"
+    assert extract_explicit_location_label("I fled to the apartment.", ctx) == "Apartment"
+    assert extract_explicit_location_label("Jack sprints into the Gatehouse.", ctx) == "The Gatehouse"
+    assert extract_explicit_location_label("We make for the Gatehouse.", ctx) == "The Gatehouse"
+    assert extract_explicit_location_label("I run for it.", ctx) is None
+
+
+def test_departure_verbs_extract_named_site_past_the_door():
+    prose = (
+        "*Once I'm finished with my morning routine, which includes eating breakfast, "
+        "getting dressed and whatnot, I head out the door and start my trek to the hospital.*"
+    )
+    assert extract_explicit_location_label(prose) == "Hospital"
+    assert extract_explicit_location_label("I leave for the hospital.") == "Hospital"
+    assert extract_explicit_location_label("I head out to the hospital.") == "Hospital"
+    assert extract_explicit_location_label("I make my way to the hospital.") == "Hospital"
+    kitchen = {
+        "scene": "Kitchen",
+        "characters": [{"name": "Jack", "location": {"current": "Kitchen"}}],
+        "session_locations": [
+            {"id": "apartment", "name": "Jack and Kim's apartment", "parent": ""},
+            {"id": "kitchen", "name": "Kitchen", "parent": "Jack and Kim's apartment"},
+        ],
+        "state_manager": SimpleNamespace(
+            locations=[
+                {"id": "apartment", "name": "Jack and Kim's apartment", "parent": ""},
+                {"id": "kitchen", "name": "Kitchen", "parent": "Jack and Kim's apartment"},
+            ]
+        ),
+    }
+    result = apply_explicit_location_move(kitchen, user_input=prose, narration="")
+    assert result is not None
+    assert result["label"] == "Hospital"
+    assert kitchen["scene"] == "Hospital"
+
+
+def test_run_to_gatehouse_commits_a_site_change():
+    ctx = _gate_ctx()
+    result = apply_explicit_location_move(
+        ctx, user_input="*I run to the Gatehouse.*", narration=""
+    )
+    assert result is not None
+    assert result["label"] == "The Gatehouse"
+    assert ctx["scene"] == "The Gatehouse"
+    assert ctx["characters"][0]["location"]["current"] == "The Gatehouse"
+
+
+def test_metaphor_and_purpose_clause_are_not_locations():
+    context = {
+        "scene": "Jack and Kim's apartment",
+        "characters": [{"name": "Jack", "location": {"current": "Jack and Kim's apartment"}}],
+        "state_manager": SimpleNamespace(locations=[{"name": "Jack and Kim's apartment"}]),
+    }
+    assert extract_explicit_location_label("They slipped into a long moment.") is None
+    assert apply_explicit_location_move(
+        context, user_input="They slipped into a long moment.", narration=""
+    ) is None
+    assert context["scene"] == "Jack and Kim's apartment"
+    assert extract_explicit_location_label(
+        "I go to drown out the sound of his inevitable clinical efficiency."
+    ) is None
+    assert apply_explicit_location_move(
+        context,
+        user_input="I go to drown out the sound of his inevitable clinical efficiency.",
+        narration="",
+    ) is None
+    assert context["scene"] == "Jack and Kim's apartment"
+
+
+def test_commit_scene_move_refuses_unregistered_junk():
+    context = {
+        "scene": "Burger joint",
+        "characters": [{"name": "Jack", "location": {"current": "Burger joint"}}],
+    }
+    assert commit_scene_move(context, "Long moment") is None
+    assert context["scene"] == "Burger joint"
+    assert commit_scene_move(
+        context, "Drown out the sound of his inevitable clinical efficiency"
+    ) is None
+    assert context["scene"] == "Burger joint"
+
+
+def test_bedroom_nests_under_apartment_on_hud():
+    context = {
+        "scene": "Jack and Kim's apartment",
+        "characters": [{"name": "Jack", "location": {"current": "Jack and Kim's apartment"}}],
+        "session_locations": [],
+        "state_manager": SimpleNamespace(
+            locations=[{"id": "apartment", "name": "Jack and Kim's apartment", "parent": ""}]
+        ),
+    }
+    result = apply_explicit_location_move(
+        context, user_input="*Kim and I head to the bedroom.*", narration=""
+    )
+    assert result is not None
+    assert result["label"] == "Bedroom"
+    assert context["scene"] == "Bedroom"
+    assert scene_display_from_context(context) == "Jack and Kim's apartment, Bedroom"
+
+
+def test_sibling_rooms_share_apartment_parent():
+    context = {
+        "scene": "Jack and Kim's apartment",
+        "characters": [{"name": "Jack", "location": {"current": "Jack and Kim's apartment"}}],
+        "session_locations": [],
+        "state_manager": SimpleNamespace(
+            locations=[{"id": "apartment", "name": "Jack and Kim's apartment", "parent": ""}]
+        ),
+    }
+    office = apply_explicit_location_move(
+        context, user_input="*I go to the office.*", narration=""
+    )
+    assert office is not None
+    assert office["label"] == "Office"
+    assert scene_display_from_context(context) == "Jack and Kim's apartment, Office"
+    bedroom = apply_explicit_location_move(
+        context, user_input="*I head to the bedroom.*", narration=""
+    )
+    assert bedroom is not None
+    assert bedroom["label"] == "Bedroom"
+    assert scene_display_from_context(context) == "Jack and Kim's apartment, Bedroom"
+
+
+def test_short_proper_noun_site_still_extracts():
+    assert extract_explicit_location_label("I go to Costco.") == "Costco"

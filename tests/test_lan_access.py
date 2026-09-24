@@ -3,7 +3,14 @@
 import re
 from urllib.parse import unquote
 
+import pytest
+
 from engine.lan_access import is_private_lan_ipv4, lan_access_payload, qr_svg_data_uri
+
+
+@pytest.fixture(autouse=True)
+def _isolated_lan_data(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELEPHANTTAVERN_DATA_DIR", str(tmp_path))
 
 
 def test_private_lan_ipv4_accepts_rfc1918():
@@ -82,6 +89,7 @@ def test_qr_svg_keeps_four_module_quiet_zone():
 
 
 def test_lan_payload_uses_https_when_engine_tls_is_ready(tmp_path, monkeypatch):
+    pytest.importorskip("cryptography")
     monkeypatch.setenv("ELEPHANTTAVERN_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ELEPHANTTAVERN_LISTEN_HOST", "0.0.0.0")
     monkeypatch.setenv("ELEPHANTTAVERN_LISTEN_PORT", "8000")
@@ -96,5 +104,6 @@ def test_lan_payload_uses_https_when_engine_tls_is_ready(tmp_path, monkeypatch):
     assert payload["scheme"] == "https"
     assert payload["primary_url"] == "https://192.168.1.40:8443"
     vite = lan_access_payload(page_port=5173)
-    assert vite["tls"] is False
-    assert vite["primary_url"] == "http://192.168.1.40:5173"
+    assert vite["tls"] is True
+    assert vite["scheme"] == "https"
+    assert vite["primary_url"] == "https://192.168.1.40:8443"

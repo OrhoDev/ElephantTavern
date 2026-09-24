@@ -99,7 +99,7 @@ def _world_present() -> bool:
 
 
 def _build_turn_log(scene: str, intro: str, kesh_name: str) -> List[Dict[str, Any]]:
-    from api.play_runtime import ensure_turn_entry_drafts
+    from engine.turn_drafts import ensure_turn_entry_drafts
 
     now = datetime.now().isoformat()
     bootstrap_panels: List[Dict[str, Any]] = []
@@ -240,7 +240,7 @@ def _ren_present() -> bool:
 
 
 def _build_talk_turn_log(scene: str, ren_name: str) -> List[Dict[str, Any]]:
-    from api.play_runtime import ensure_turn_entry_drafts
+    from engine.turn_drafts import ensure_turn_entry_drafts
 
     now = datetime.now().isoformat()
     bootstrap: Dict[str, Any] = {

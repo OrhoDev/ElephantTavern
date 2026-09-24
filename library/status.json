@@ -73,5 +73,51 @@
       "duration_default": 1,
       "auto_expire": true
     }
+  },
+  "ash-lung": {
+    "id": "ash-lung",
+    "name": "Ash Lung",
+    "description": "Cough",
+    "tags": [],
+    "mechanics": {
+      "block_techniques": false,
+      "tick": {
+        "mode": "lose",
+        "amount": 4,
+        "stat": "hp"
+      },
+      "adjust": null,
+      "duration_default": 2,
+      "auto_expire": true
+    }
+  },
+  "locked-aura": {
+    "id": "locked-aura",
+    "name": "Locked Aura",
+    "description": "",
+    "tags": [],
+    "mechanics": {
+      "block_techniques": true,
+      "tick": null,
+      "adjust": {
+        "stat": "energy",
+        "delta": -3
+      },
+      "duration_default": 1,
+      "auto_expire": true
+    }
+  },
+  "cursed-mark": {
+    "id": "cursed-mark",
+    "name": "Cursed Mark",
+    "description": "",
+    "tags": [],
+    "mechanics": {
+      "block_techniques": false,
+      "tick": null,
+      "adjust": null,
+      "duration_default": null,
+      "auto_expire": false
+    }
   }
 }

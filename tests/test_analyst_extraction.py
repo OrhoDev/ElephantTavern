@@ -84,8 +84,10 @@ def test_keeps_valid_items_and_drops_invalid_ones():
     assert parsed[0]["entity"] == "Maki"
 
 
-def test_skip_validator_llm_character_dm():
-    assert _skip_validator_llm({"confidence": 0.5}, {"player"}) is True
+def test_skip_validator_llm_character_dm_uses_world_thresholds():
+    # Character DM is not a prose-only skip; same confidence rule as world Play.
+    assert _skip_validator_llm({"confidence": 0.5}, {"player"}) is False
+    assert _skip_validator_llm({"confidence": 0.95}, {"player"}) is True
 
 
 def test_skip_validator_llm_high_confidence_world():
@@ -272,6 +274,43 @@ def test_invitation_does_not_skip_clock():
     assert apply_explicit_time_skip_to_context(ctx, user_input=msg, narration="") is None
     assert ctx["chrono"]["day"] == 1
     assert ctx["chrono"]["minutes"] == 9 * 60
+
+
+def test_until_past_1am_lands_clock_from_evening():
+    from engine.analyst import apply_explicit_time_skip_to_context
+
+    ctx = {
+        "turn_count": 53,
+        "chrono": {"enabled": True, "day": 1, "minutes": 19 * 60, "start_weekday": 0},
+    }
+    info = apply_explicit_time_skip_to_context(
+        ctx,
+        user_input=(
+            "*I work for quite a while. Until past 1 AM, actually. "
+            "Once I'm finished, I get up and head to the kitchen.*"
+        ),
+        narration="",
+    )
+    assert info is not None
+    assert info["target_clock_minutes"] == 60
+    assert ctx["chrono"]["minutes"] == 60
+    assert ctx["chrono"]["day"] == 2
+
+
+def test_until_1am_question_does_not_skip_clock():
+    from engine.analyst import (
+        apply_explicit_time_skip_to_context,
+        estimate_explicit_time_skip_minutes,
+    )
+
+    msg = "Want to stay up until 1 AM?"
+    ctx = {
+        "turn_count": 2,
+        "chrono": {"enabled": True, "day": 1, "minutes": 19 * 60, "start_weekday": 0},
+    }
+    assert estimate_explicit_time_skip_minutes(msg, ctx) is None
+    assert apply_explicit_time_skip_to_context(ctx, user_input=msg, narration="") is None
+    assert ctx["chrono"]["minutes"] == 19 * 60
 
 
 def test_elapsed_skip_lands_on_named_weekday_and_clock():

@@ -19,6 +19,7 @@ import { buildQuickTalkOverrides } from '../utils/playLaunch';
 import { persistTalkLaunch } from '../utils/talkPrefs';
 import { promptAndScanImportedChats } from '../utils/importMemoryScan';
 import EtInlineSpinner from '../components/ui/EtInlineSpinner';
+import { isHostBrowser } from '../utils/pairToken';
 
 const LS_MRU_WORLDS = 'et_home_mru_worlds';
 /** Horizontal shelf preview; full list opens in All chats. */
@@ -286,6 +287,10 @@ function HomeScreen({
     onCatalogLoaded,
     pendingWorldDeployId = null,
     onPendingWorldDeployHandled,
+    pendingImportTab = null,
+    onPendingImportHandled,
+    hasAnyBackend = true,
+    onNeedBackend,
 }) {
     const { notify, confirm: modalConfirm, prompt: modalPrompt } = useNotifications();
     const narrow = useNarrowLayout();
@@ -312,6 +317,17 @@ function HomeScreen({
     const dragDepthRef = useRef(0);
 
     const launchBusy = Boolean(loading || launchingKey);
+
+    const ensureBackend = () => {
+        if (hasAnyBackend) return true;
+        onNeedBackend?.();
+        return false;
+    };
+
+    const gatedLoadSession = (sid) => {
+        if (!ensureBackend()) return;
+        return loadSession(sid);
+    };
 
     useEffect(() => {
         if (!loading) setLaunchingKey(null);
@@ -433,12 +449,14 @@ function HomeScreen({
     );
 
     const openWorldDeploy = (w) => {
+        if (!ensureBackend()) return;
         bumpMru(LS_MRU_WORLDS, w.id);
         setDeploy({ mode: 'world', world: w });
     };
 
     const launchCharacterTalk = (p) => {
         if (launchBusy) return;
+        if (!ensureBackend()) return;
         const key = `${p.world_id}::${p.char_key}`;
         const overrides = buildQuickTalkOverrides({ persona: p, catalog });
         if (!overrides) {
@@ -545,6 +563,13 @@ function HomeScreen({
         setImportOpen(true);
     }, []);
 
+    useEffect(() => {
+        const tab = String(pendingImportTab || '').trim();
+        if (!tab || !catalogHydrated) return;
+        openImportModal(tab);
+        onPendingImportHandled?.();
+    }, [pendingImportTab, catalogHydrated, openImportModal, onPendingImportHandled]);
+
     const handleBrowseCharacters = () => {
         if (!sortedPersonas.length) {
             openImportModal('card');
@@ -577,7 +602,7 @@ function HomeScreen({
         );
         if (stub) {
             notify(
-                'Some CAI Tools exports only include names. Drop a SillyTavern PNG if you have the card.',
+                'Some chat exports only include names. Drop a character PNG/JSON if you have the card.',
                 'info',
             );
         }
@@ -613,11 +638,11 @@ function HomeScreen({
         if (!f) return;
         void (async () => {
             const n = String(f.name || '').toLowerCase();
-            if (n.endsWith('.zip')) {
-                notify('Use a CAI Tools JSON export, not a ZIP.', 'error');
+            if (n.endsWith('.zip') || n.endsWith('.byaf')) {
+                openImportModal('chat', f);
                 return;
             }
-            if (n.endsWith('.jsonl')) {
+            if (n.endsWith('.jsonl') || n.endsWith('.txt') || n.endsWith('.md')) {
                 openImportModal('chat', f);
                 return;
             }
@@ -656,7 +681,17 @@ function HomeScreen({
                 }
                 return;
             }
-            if (head.includes('"histories"') || head.includes('"mes"') || head.includes('is_user')) {
+            if (
+                head.includes('"histories"')
+                || head.includes('"mes"')
+                || head.includes('is_user')
+                || head.includes('"messages"')
+                || head.includes('"ChatItems"')
+                || head.includes('"chatItems"')
+                || head.includes('is_bot')
+                || head.includes('"mapping"')
+                || head.includes('"conversations"')
+            ) {
                 const fd = new FormData();
                 fd.append('file', f);
                 try {
@@ -789,7 +824,7 @@ function HomeScreen({
 
     const onResumeDeck = () => {
         if (!resumeSnapshot?.session_id) return;
-        loadSession(resumeSnapshot.session_id);
+        gatedLoadSession(resumeSnapshot.session_id);
     };
 
     const openRenameSession = useCallback(
@@ -931,7 +966,7 @@ function HomeScreen({
             variant="persona"
             icon="↗"
             label="Import"
-            hint="PNG, JSON, or JSONL"
+            hint="ST, C.ai, Janitor, Chub, Backyard"
             title="Card or chat"
             onClick={() => openImportModal('card')}
         />
@@ -986,6 +1021,15 @@ function HomeScreen({
                 )}
 
                 {catalogError ? <div className="et-home-banner et-home-banner--warn">{catalogError}</div> : null}
+
+                {!hasAnyBackend ? (
+                    <div className="et-home-banner et-home-banner--warn">
+                        Add a key or start Ollama before you chat.
+                        <GhostButton type="button" className="et-home-shelf__refresh" onClick={() => onNeedBackend?.()}>
+                            Set up
+                        </GhostButton>
+                    </div>
+                ) : null}
 
                 {initError ? (
                     <div className="et-home-banner et-home-banner--err">
@@ -1097,7 +1141,7 @@ function HomeScreen({
                                                 type="button"
                                                 className="et-home-card et-home-card--recent"
                                                 disabled={launchBusy}
-                                                onClick={() => loadSession(chat.session_id)}
+                                                onClick={() => gatedLoadSession(chat.session_id)}
                                             >
                                                 <div className="et-home-card__body">
                                                     {portrait ? (
@@ -1216,6 +1260,16 @@ function HomeScreen({
                             >
                                 Import
                             </GhostButton>
+                            {isHostBrowser() ? (
+                                <GhostButton
+                                    type="button"
+                                    className="et-home-shelf__refresh"
+                                    onClick={() => openImportModal('st')}
+                                    title="Scan a SillyTavern data folder"
+                                >
+                                    Bring SillyTavern
+                                </GhostButton>
+                            ) : null}
                             {sortedPersonas.length > 0 ? (
                                 <GhostButton
                                     type="button"
@@ -1357,7 +1411,7 @@ function HomeScreen({
                     onClose={() => setChatsBrowseOpen(false)}
                     onOpen={(sid) => {
                         setChatsBrowseOpen(false);
-                        loadSession(sid);
+                        gatedLoadSession(sid);
                     }}
                     onRename={openRenameSession}
                     onExport={runExportSession}
@@ -1377,6 +1431,19 @@ function HomeScreen({
                 initialTab={importTab}
                 onImported={afterCardImported}
                 onImportedChat={afterChatImported}
+                onImportedFolder={async (data) => {
+                    await Promise.all([fetchCatalog(), refetchSessions?.()]);
+                    const nCards = data?.counts?.cards || 0;
+                    const nChats = data?.counts?.chats || 0;
+                    notify(
+                        `Brought ${nCards} ${nCards === 1 ? 'person' : 'people'} and ${nChats} ${nChats === 1 ? 'chat' : 'chats'} from SillyTavern.`,
+                        'success',
+                    );
+                    const sessions = Array.isArray(data?.chats) ? data.chats : [];
+                    if (sessions.length) {
+                        void promptAndScanImportedChats(apiBase, sessions, { confirm: modalConfirm, notify });
+                    }
+                }}
             />
             {deploy?.mode === 'world' ? (
                 <DeploymentPanel
@@ -1386,8 +1453,9 @@ function HomeScreen({
                     catalog={catalog}
                     savedSessions={savedSessions}
                     onClose={() => setDeploy(null)}
-                    onResumeSession={loadSession}
+                    onResumeSession={gatedLoadSession}
                     onLaunchInit={(overrides) => {
+                        if (!ensureBackend()) return;
                         launchFromHome(overrides);
                     }}
                     onEditWorld={onEditWorldInStudio}
@@ -1403,8 +1471,9 @@ function HomeScreen({
                     catalog={catalog}
                     savedSessions={savedSessions}
                     onClose={() => setDeploy(null)}
-                    onResumeSession={loadSession}
+                    onResumeSession={gatedLoadSession}
                     onLaunchInit={(overrides) => {
+                        if (!ensureBackend()) return;
                         launchFromHome(overrides);
                     }}
                     onEditWorld={onEditWorldInStudio}

@@ -7,7 +7,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from engine.agenda_manager import (
+    events_text_for_turn,
     get_active_agendas,
+    log_offscreen_event,
     normalize_character_agendas,
     seed_agendas_from_characters,
     seed_entity_agendas,
@@ -123,7 +125,7 @@ def test_tick_agendas_uses_world_scoped_rows():
     )
     context = {
         "world": "tick_world",
-        "event_log": [{"detail": "The party rested at the gate."}],
+        "event_log": [{"turn": 2, "detail": "The party rested at the gate."}],
         "turn_count": 2,
         "characters": [{"name": "Player"}],
     }
@@ -132,3 +134,89 @@ def test_tick_agendas_uses_world_scoped_rows():
     assert out[0]["entity"] == "Offscreen Npc"
     assert out[0]["goal"] == "Scout the ridge"
     ask_fn.assert_called_once()
+
+
+def test_events_text_for_turn_requires_matching_turn():
+    ctx = {
+        "event_log": [
+            {"turn": 1, "detail": "old"},
+            {"turn": 3, "detail": "future"},
+        ],
+        "turn_count": 2,
+    }
+    assert events_text_for_turn(ctx, 2) == ""
+
+
+def test_tick_agendas_skips_without_current_turn_events():
+    ensure_schema()
+    eid = create_entity("Quiet Npc", "character", world_id="quiet_world")
+    seed_entity_agendas(eid, [{"goal": "Wait", "priority": 3}])
+    ask_fn = MagicMock()
+    context = {
+        "world": "quiet_world",
+        "event_log": [{"turn": 1, "detail": "stale"}],
+        "turn_count": 2,
+        "characters": [{"name": "Player"}],
+    }
+    assert tick_agendas("mem-1", context, ask_fn) == []
+    ask_fn.assert_not_called()
+
+
+def test_tick_agendas_skips_on_screen_npc():
+    ensure_schema()
+    eid = create_entity("Present Npc", "character", world_id="present_world")
+    seed_entity_agendas(eid, [{"goal": "Talk", "priority": 5}])
+    ask_fn = MagicMock()
+    context = {
+        "world": "present_world",
+        "event_log": [{"turn": 1, "detail": "fight"}],
+        "turn_count": 1,
+        "characters": [{"name": "Present Npc"}],
+    }
+    assert tick_agendas("mem-1", context, ask_fn) == []
+    ask_fn.assert_not_called()
+
+
+def test_tick_agendas_caps_offscreen_evaluations():
+    ensure_schema()
+    for i in range(5):
+        eid = create_entity(f"Far Npc {i}", "character", world_id="cap_world")
+        seed_entity_agendas(eid, [{"goal": f"Goal {i}", "priority": i}])
+    ask_fn = MagicMock(
+        return_value=(
+            '{"progress": 0.1, "is_resolved": false, "offscreen_event": null}',
+            1,
+            1,
+            "ok",
+        )
+    )
+    context = {
+        "world": "cap_world",
+        "event_log": [{"turn": 4, "detail": "rumble"}],
+        "turn_count": 4,
+        "characters": [{"name": "Player"}],
+    }
+    out = tick_agendas("mem-1", context, ask_fn, max_evaluations=3)
+    assert len(out) == 3
+    assert ask_fn.call_count == 3
+    entities = {row["entity"] for row in out}
+    assert entities == {"Far Npc 4", "Far Npc 3", "Far Npc 2"}
+
+
+def test_log_offscreen_event_uses_integer_session_id():
+    ensure_schema()
+    from engine.memory_store import _connect, ensure_memory_event_id
+
+    sid = int(ensure_memory_event_id({"world": "off_world", "memory_session_id": "off-sess-1"}))
+    log_offscreen_event(sid, 7, "Scouted the ridge")
+    conn = _connect()
+    try:
+        row = conn.execute(
+            "SELECT session_id, turn_number, type, content FROM events WHERE type = 'offscreen'",
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row is not None
+    assert int(row["session_id"]) == sid
+    assert int(row["turn_number"]) == 7
+    assert row["content"] == "Scouted the ridge"

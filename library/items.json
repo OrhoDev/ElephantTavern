@@ -351,5 +351,22 @@
       "scott_pilgrim"
     ],
     "default_qty": 1
+  },
+  "canadian-coin": {
+    "id": "canadian-coin",
+    "name": "Canadian Coin",
+    "description": "Dropped after defeats.",
+    "prompt_blurb": "A cold Canadian coin.",
+    "tags": [
+      "loot"
+    ],
+    "slot": "currency",
+    "effects": "Loot currency",
+    "attributes": {},
+    "stackable": true,
+    "default_qty": 1,
+    "used_by": [
+      "test_world"
+    ]
   }
 }

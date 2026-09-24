@@ -17,6 +17,7 @@ export const ADAPTIVE_SYSTEMS = {
     analyst_strict: false,
     memory: true,
     encounters: true,
+    agendas: false,
     referenced_entities: true,
     referenced_entities_semantic: false,
 };
@@ -26,11 +27,11 @@ export const CASUAL_SYSTEMS = ADAPTIVE_SYSTEMS;
 /** @deprecated Use ADAPTIVE_SYSTEMS. */
 export const SIMULATION_SYSTEMS = ADAPTIVE_SYSTEMS;
 
-/** Character DM sandbox — no shared Lane R catalog, no occupancy arrivals. */
+/** Character DM sandbox — occupancy off; sandbox Lane R and memory stay on. */
 export const DM_SYSTEMS = {
     ...ADAPTIVE_SYSTEMS,
     encounters: false,
-    referenced_entities: false,
+    referenced_entities: true,
     referenced_entities_semantic: false,
 };
 

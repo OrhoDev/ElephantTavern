@@ -250,8 +250,6 @@ def format_secret_lines(secrets: List[Dict[str, Any]], *, heading: str) -> str:
 
 
 def intent_secret_lines_for_npc(context: dict, npc: Optional[dict]) -> str:
-    if bool(context.get("memory_isolated")):
-        return ""
     secrets = secrets_for_character(context, npc)
     return format_secret_lines(secrets, heading="Private knowledge")
 
@@ -264,8 +262,6 @@ def narrator_secret_lines(context: dict) -> str:
     directive (no secret body) so ``prompts.py`` can keep wrapping
     ``<known_secrets>`` without leaking the fact into player-facing prose.
     """
-    if bool(context.get("memory_isolated")):
-        return ""
     from engine.context.runtime import is_session_player
 
     player = session_player_character(context)
@@ -408,7 +404,7 @@ def _reveal_conditions_met(secret: dict, context: dict) -> bool:
 
 
 def tick_secret_reveals(context: dict) -> List[str]:
-    if not isinstance(context, dict) or bool(context.get("memory_isolated")):
+    if not isinstance(context, dict):
         return []
     player = session_player_character(context)
     player_name = str((player or {}).get("name") or "").strip()

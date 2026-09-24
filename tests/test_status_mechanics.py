@@ -43,13 +43,18 @@ def test_legacy_blocker_and_dot(monkeypatch):
 
 
 def test_tick_character_applies_dot_and_expires(tmp_path, monkeypatch):
+    import engine.library_io as lib_io
     import engine.library_ops as ops
     import engine.status_mechanics as sm
 
-    monkeypatch.setattr(ops, "STATUS_FILE", tmp_path / "status.json")
-    monkeypatch.setattr(ops, "STATUS_MEDIA_DIR", tmp_path / "status")
-    ops.STATUS_FILE.write_text("{}", encoding="utf-8")
-    ops.STATUS_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    status_file = tmp_path / "status.json"
+    status_dir = tmp_path / "status"
+    monkeypatch.setattr(ops, "STATUS_FILE", status_file)
+    monkeypatch.setattr(ops, "STATUS_MEDIA_DIR", status_dir)
+    monkeypatch.setattr(lib_io, "STATUS_FILE", status_file)
+    monkeypatch.setattr(lib_io, "STATUS_MEDIA_DIR", status_dir)
+    status_file.write_text("{}", encoding="utf-8")
+    status_dir.mkdir(parents=True, exist_ok=True)
 
     created = ops.create_status_effect({
         "name": "Ash Lung",
@@ -86,12 +91,17 @@ def test_tick_character_applies_dot_and_expires(tmp_path, monkeypatch):
 
 
 def test_catalog_blocker_and_adjust(tmp_path, monkeypatch):
+    import engine.library_io as lib_io
     import engine.library_ops as ops
 
-    monkeypatch.setattr(ops, "STATUS_FILE", tmp_path / "status.json")
-    monkeypatch.setattr(ops, "STATUS_MEDIA_DIR", tmp_path / "status")
-    ops.STATUS_FILE.write_text("{}", encoding="utf-8")
-    ops.STATUS_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    status_file = tmp_path / "status.json"
+    status_dir = tmp_path / "status"
+    monkeypatch.setattr(ops, "STATUS_FILE", status_file)
+    monkeypatch.setattr(ops, "STATUS_MEDIA_DIR", status_dir)
+    monkeypatch.setattr(lib_io, "STATUS_FILE", status_file)
+    monkeypatch.setattr(lib_io, "STATUS_MEDIA_DIR", status_dir)
+    status_file.write_text("{}", encoding="utf-8")
+    status_dir.mkdir(parents=True, exist_ok=True)
 
     ops.create_status_effect({
         "name": "Locked Aura",
@@ -121,12 +131,17 @@ def test_catalog_blocker_and_adjust(tmp_path, monkeypatch):
 
 
 def test_until_cleared_does_not_expire(tmp_path, monkeypatch):
+    import engine.library_io as lib_io
     import engine.library_ops as ops
 
-    monkeypatch.setattr(ops, "STATUS_FILE", tmp_path / "status.json")
-    monkeypatch.setattr(ops, "STATUS_MEDIA_DIR", tmp_path / "status")
-    ops.STATUS_FILE.write_text("{}", encoding="utf-8")
-    ops.STATUS_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    status_file = tmp_path / "status.json"
+    status_dir = tmp_path / "status"
+    monkeypatch.setattr(ops, "STATUS_FILE", status_file)
+    monkeypatch.setattr(ops, "STATUS_MEDIA_DIR", status_dir)
+    monkeypatch.setattr(lib_io, "STATUS_FILE", status_file)
+    monkeypatch.setattr(lib_io, "STATUS_MEDIA_DIR", status_dir)
+    status_file.write_text("{}", encoding="utf-8")
+    status_dir.mkdir(parents=True, exist_ok=True)
 
     ops.create_status_effect({
         "name": "Cursed Mark",

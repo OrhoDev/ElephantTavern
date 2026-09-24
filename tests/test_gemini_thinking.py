@@ -14,6 +14,7 @@ def test_thinking_capable_models():
 def test_gemini_36_rejects_legacy_thinking_budget():
     assert _rejects_legacy_thinking_budget("gemini-3.6-flash")
     assert _rejects_legacy_thinking_budget("gemini-3.5-flash-lite")
+    assert _rejects_legacy_thinking_budget("gemini-3.1-flash-lite-preview")
     assert not _rejects_legacy_thinking_budget("gemini-3.5-flash")
     assert _rejects_sampling_params("gemini-3.6-flash")
     assert not _rejects_sampling_params("gemini-3.5-flash")
@@ -26,12 +27,79 @@ def test_gemini_36_config_omits_rejected_fields():
     dumped = cfg.model_dump(exclude_none=True)
     assert "temperature" not in dumped
     assert "top_p" not in dumped
-    assert "thinking_config" not in dumped
+    think = dumped.get("thinking_config") or {}
+    assert think.get("include_thoughts") is False
+    assert "thinking_budget" not in think
 
     cfg_ok = _build_config("sys", 0.2, 400, top_p=0.9, model_id="gemini-3.5-flash")
     dumped_ok = cfg_ok.model_dump(exclude_none=True)
     assert dumped_ok.get("temperature") == 0.2
     assert dumped_ok.get("thinking_config", {}).get("thinking_budget") == 0
+    assert dumped_ok.get("thinking_config", {}).get("include_thoughts") is False
+
+
+def test_extract_visible_text_skips_thought_parts_without_sdk_text():
+    from types import SimpleNamespace
+
+    from engine.engine_gemini import _extract_visible_text
+
+    class _BoomText:
+        @property
+        def text(self):
+            raise AssertionError("response.text must not be used")
+
+    part_thought = SimpleNamespace(text="secret reasoning", thought=True, thought_signature=b"x")
+    part_visible = SimpleNamespace(text="Hello Kim.", thought=False, thought_signature=b"sig")
+    response = _BoomText()
+    response.candidates = [
+        SimpleNamespace(content=SimpleNamespace(parts=[part_thought, part_visible]))
+    ]
+    assert _extract_visible_text(response) == "Hello Kim."
+
+
+def test_gemini_part_warning_filter_drops_thought_signature_noise():
+    import logging
+
+    from engine.engine_gemini import _SuppressGeminiPartWarnings
+
+    filt = _SuppressGeminiPartWarnings()
+    rec = logging.LogRecord(
+        name="google.genai.types",
+        level=logging.WARNING,
+        pathname=__file__,
+        lineno=1,
+        msg="Warning: there are non-text parts in the response: ['thought_signature'], returning concatenated text result from text parts.",
+        args=(),
+        exc_info=None,
+    )
+    assert filt.filter(rec) is False
+    ok = logging.LogRecord(
+        name="google.genai.types",
+        level=logging.WARNING,
+        pathname=__file__,
+        lineno=1,
+        msg="rate limited",
+        args=(),
+        exc_info=None,
+    )
+    assert filt.filter(ok) is True
+
+
+def test_gemini_config_accepts_analyst_null_unions():
+    from engine.analyst_schema import ANALYST_EXTRACTION_SCHEMA
+    from engine.engine_gemini import _build_config
+
+    cfg = _build_config(
+        "sys",
+        0.1,
+        400,
+        model_id="gemini-3.1-flash-lite-preview",
+        json_schema=ANALYST_EXTRACTION_SCHEMA,
+        json_schema_name="analyst_extraction",
+    )
+    dumped = cfg.model_dump(exclude_none=True)
+    assert dumped.get("response_mime_type") == "application/json"
+    assert dumped.get("response_schema")
 
 
 def test_gemini_safety_normalize_defaults_to_least_restrictive():
@@ -40,12 +108,12 @@ def test_gemini_safety_normalize_defaults_to_least_restrictive():
     assert DEFAULT_THRESHOLD == "none"
     assert normalize_gemini_safety_threshold("none") == "none"
     assert normalize_gemini_safety_threshold("block_none") == "none"
-    assert normalize_gemini_safety_threshold("high") == "high"
-    assert normalize_gemini_safety_threshold("block_only_high") == "high"
+    # Locked product policy: tighter values still resolve to least-restrictive.
+    assert normalize_gemini_safety_threshold("high") == "none"
+    assert normalize_gemini_safety_threshold("block_only_high") == "none"
 
 
-def test_gemini_safety_settings_default_is_block_none(monkeypatch):
-    monkeypatch.setattr("engine.gemini_safety.load_gemini_safety_threshold", lambda: "none")
+def test_gemini_safety_settings_default_is_block_none():
     from engine.engine_gemini import _safety_settings
     from google.genai import types
 

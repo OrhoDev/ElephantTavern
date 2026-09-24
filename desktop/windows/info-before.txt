@@ -1,5 +1,5 @@
 Install finishes quickly. When it is done, ElephantTavern opens in your browser.
 
-Before you chat, open Settings and add an API key, or point at Ollama if you run models on this computer.
+A Setup sheet asks for an OpenRouter key (recommended), another key, or Ollama on this computer. Skip is allowed; chat waits until a backend is ready.
 
 If you want to play from a phone on this Wi-Fi, allow the one-time firewall prompt for Private networks. Leave Windows Firewall on.

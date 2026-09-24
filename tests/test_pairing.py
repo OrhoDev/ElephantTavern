@@ -1,8 +1,14 @@
 """LAN pairing gate: unpaired Wi-Fi clients cannot use the API."""
 
+import pytest
 from fastapi.testclient import TestClient
 
 import api as api_mod
+
+
+@pytest.fixture(autouse=True)
+def _isolated_pair_data(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELEPHANTTAVERN_DATA_DIR", str(tmp_path))
 
 
 def _lan():
@@ -33,6 +39,7 @@ def test_ping_pair_status_and_health_are_public_on_lan():
     assert body["localhost"] is False
     assert body["paired"] is False
     assert body["pairing_required"] is True
+    assert body["https_required"] is False
     assert "tls" in body
     health = _lan().get("/api/health")
     assert health.status_code == 200
@@ -58,6 +65,10 @@ def test_claim_then_sessions_then_revoke(tmp_path, monkeypatch):
     assert claimed.status_code == 200
     token = claimed.json()["device_token"]
     device_id = claimed.json()["device_id"]
+    assert claimed.json()["ttl_sec"] == 14 * 24 * 60 * 60
+    cookie = (claimed.headers.get("set-cookie") or "").lower()
+    assert "et_pair=" in cookie
+    assert "httponly" in cookie
     reuse = lan.post("/api/pair/claim", json={"code": code})
     assert reuse.status_code == 403
 
@@ -153,6 +164,7 @@ def test_rotate_revokes_all_devices(tmp_path, monkeypatch):
 
 
 def test_lan_can_download_ca_when_tls_is_ready(tmp_path, monkeypatch):
+    pytest.importorskip("cryptography")
     monkeypatch.setenv("ELEPHANTTAVERN_DATA_DIR", str(tmp_path))
     from engine.lan_tls import ensure_tls_material
 
@@ -164,3 +176,50 @@ def test_lan_can_download_ca_when_tls_is_ready(tmp_path, monkeypatch):
     profile = lan.get("/api/pair/ca.mobileconfig")
     assert profile.status_code == 200
     assert b"com.apple.security.root" in profile.content
+
+
+def test_lan_http_claim_and_play_blocked_when_tls_ready():
+    pytest.importorskip("cryptography")
+    from engine.lan_tls import ensure_tls_material
+
+    ensure_tls_material(lan_ips=["192.168.1.20"])
+    lan = _lan()
+    sessions = lan.get("/api/sessions")
+    assert sessions.status_code == 403
+    assert sessions.json()["detail"] == "HTTPS required"
+    status = lan.get("/api/pair/status")
+    assert status.status_code == 200
+    assert status.json()["https_required"] is True
+    pc = _pc()
+    code = pc.post("/api/pair/code", json={}).json()["code"]
+    blocked = lan.post("/api/pair/claim", json={"code": code})
+    assert blocked.status_code == 403
+    assert blocked.json()["detail"] == "HTTPS required"
+    tls_lan = TestClient(
+        api_mod.app, base_url="https://testserver", client=("192.168.1.20", 54321)
+    )
+    claimed = tls_lan.post("/api/pair/claim", json={"code": code})
+    assert claimed.status_code == 200
+    cookie = (claimed.headers.get("set-cookie") or "").lower()
+    assert "httponly" in cookie
+    assert "secure" in cookie
+    token = claimed.json()["device_token"]
+    ok = tls_lan.get("/api/sessions", headers={"Authorization": f"Bearer {token}"})
+    assert ok.status_code == 200
+    still_http = lan.get("/api/sessions", headers={"Authorization": f"Bearer {token}"})
+    assert still_http.status_code == 403
+    assert still_http.json()["detail"] == "HTTPS required"
+
+
+def test_expired_device_token_rejected(monkeypatch):
+    monkeypatch.setattr("engine.pairing.DEVICE_TTL_SEC", -1)
+    pc = _pc()
+    lan = _lan()
+    code = pc.post("/api/pair/code", json={}).json()["code"]
+    claimed = lan.post("/api/pair/claim", json={"code": code})
+    assert claimed.status_code == 200
+    token = claimed.json()["device_token"]
+    denied = lan.get("/api/sessions", headers={"Authorization": f"Bearer {token}"})
+    assert denied.status_code == 403
+    assert denied.json()["detail"] == "Pairing required"
+

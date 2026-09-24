@@ -9,10 +9,6 @@ from api.state import GAME_SESSION
 
 router = APIRouter(tags=["import"])
 
-class ImportTextBody(BaseModel):
-    description: str = ""
-    world_id: Optional[str] = None
-
 class ImportPlaintextBody(BaseModel):
     text: str = ""
     world_id: Optional[str] = None
@@ -100,35 +96,6 @@ async def import_character_card(
         "empty_et_fields": out.get("empty_et_fields") or [],
         "lore_count": out.get("lore_count") or 0,
         "character": out["character"],
-        "warnings": out.get("warnings") or [],
-    }
-
-@router.post("/import/text")
-def import_character_text(body: ImportTextBody):
-    """Legacy route: plaintext → Architect extraction → Studio persistence (same as /api/import/plaintext)."""
-    from fastapi.responses import JSONResponse
-
-    from engine.studio.studio_character_import import import_from_plaintext_struct
-
-    text = (body.description or "").strip()
-    if not text:
-        return JSONResponse({"error": "text cannot be empty"}, status_code=400)
-    if len(text) < 20:
-        return JSONResponse({"error": "text is too short to extract a character from"}, status_code=400)
-    wid = _import_resolve_world_id(body.world_id)
-    api_key = GAME_SESSION.get("groq_api_key_override")
-    if isinstance(api_key, str):
-        api_key = api_key.strip() or None
-    else:
-        api_key = None
-    try:
-        out = import_from_plaintext_struct(text, wid, api_key_override=api_key)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e)) from e
-    return {
-        "status": "imported",
-        "success": True,
-        **out,
         "warnings": out.get("warnings") or [],
     }
 

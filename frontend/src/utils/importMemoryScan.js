@@ -59,8 +59,8 @@ export async function promptAndScanImportedChats(apiBase, sessions, { confirm, n
             ? 'Scan this chat into the character\'s private memory?'
             : `Scan ${n} chats into private memory?`,
         message: who
-            ? `Builds relationship notes and milestones from the ${who} history so Talk remembers. Uses your analyst model. Long chats can take a minute.`
-            : 'Builds relationship notes and milestones from the history so Talk remembers. Uses your analyst model. Long chats can take a minute.',
+            ? `Builds private sandbox memory (notes, milestones, relations) from the ${who} history so Talk remembers. It does not set inventory, HP, injuries, or NPC mood. Uses your analyst model. Long chats can take a minute.`
+            : 'Builds private sandbox memory (notes, milestones, relations) from the history so Talk remembers. It does not set inventory, HP, injuries, or NPC mood. Uses your analyst model. Long chats can take a minute.',
         confirmText: n === 1 ? 'Scan' : `Scan ${n}`,
         cancelText: 'Not now',
         type: 'info',

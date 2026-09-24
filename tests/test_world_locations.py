@@ -136,3 +136,42 @@ def test_sanitize_skips_location_when_memory_isolated():
         memory_isolated=True,
     )
     assert "current_location" not in out[0]
+
+
+def test_sanitize_hydrates_sandbox_graph_when_isolated(tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ensure_schema()
+    sandbox = "dm_abc123abc123"
+    eid = create_entity("Nyx", "character", world_id=sandbox)
+    ctx = {
+        "memory_session_id": "dm-sess-ui",
+        "turn_count": 2,
+        "scene": "Alley",
+        "memory_isolated": True,
+        "chat_mode": "character_dm",
+        "sandbox_world_id": sandbox,
+        "world": sandbox,
+        "characters": [{"name": "Nyx"}],
+    }
+    sid = ensure_memory_event_id(ctx)
+    bulk_set_attributes(
+        [
+            {
+                "entity_id": eid,
+                "key": "location.current",
+                "value": "Alley",
+                "value_type": "text",
+                "source": "analyst",
+                "session_id": sid,
+                "turn_number": 2,
+            }
+        ]
+    )
+    out = sanitize_characters_for_client(
+        [{"name": "Nyx", "state": {}}],
+        sandbox,
+        memory_isolated=True,
+        play_context=ctx,
+    )
+    assert out[0].get("current_location") == "Alley"

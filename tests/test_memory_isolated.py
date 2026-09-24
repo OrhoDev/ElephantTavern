@@ -36,13 +36,21 @@ def test_isolated_relations_query_own_session():
     assert "No active relations" in block
 
 
-def test_isolated_referenced_entities_disabled():
+def test_isolated_referenced_entities_uses_sandbox_index():
     state = MagicMock()
-    state.referenced_entity_index = MagicMock()
-    ctx = _isolated_ctx(state_manager=state)
+    idx = MagicMock()
+    idx.entries = []
+    idx.cached_embedding_count.return_value = 0
+    state.referenced_entity_index = idx
+    state.retriever = None
+    ctx = _isolated_ctx(
+        state_manager=state,
+        systems={"memory": True, "referenced_entities": True},
+    )
     block, meta = build_referenced_entities_block(ctx, "Jack walks in.")
+    assert meta.get("reason") != "memory_isolated"
+    assert meta.get("enabled") is True
     assert block == ""
-    assert meta.get("reason") == "memory_isolated"
 
 
 def test_persona_bootstrap_writes_own_session_when_isolated():

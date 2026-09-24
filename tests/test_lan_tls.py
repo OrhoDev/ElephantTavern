@@ -1,5 +1,9 @@
 """Local CA + server cert for LAN HTTPS."""
 
+import pytest
+
+pytest.importorskip("cryptography")
+
 from cryptography import x509
 
 from engine.lan_tls import (

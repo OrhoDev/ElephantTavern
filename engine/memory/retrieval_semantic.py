@@ -1,0 +1,386 @@
+"""Semantic (sqlite-vec) episodic search, embeddings, and score filters."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, List, Optional, Sequence
+
+from engine.embedding import SQLITE_VEC_DIM, embed_text, embed_text_with_meta
+from engine.memory.retrieval_bm25 import (
+    _WITNESS_FILTER_SQL,
+    _session_scope_clause,
+    _turn_cap_clause,
+)
+from engine.memory.schema import get_db_connection
+
+logger = logging.getLogger("engine.memory.retrieval")
+
+try:
+    import sqlite_vec as _sqlite_vec
+    _SQLITE_VEC_AVAILABLE = True
+except ImportError:
+    _sqlite_vec = None
+    _SQLITE_VEC_AVAILABLE = False
+
+EMBEDDING_DIM = SQLITE_VEC_DIM
+OLLAMA_EMBED_MODEL = "nomic-embed-text"
+OLLAMA_EMBED_TIMEOUT = 5.0
+
+# sqlite-vec applies k globally before session/witness filters. Over-fetch so a
+# busy engine.db (many saves) does not starve the current playthrough.
+SEMANTIC_K_FLOOR = 64
+SEMANTIC_K_MULT = 16
+SEMANTIC_K_CAP = 512
+
+
+def semantic_ann_k(limit: int) -> int:
+    """How many ANN neighbors to pull before session/witness predicates."""
+    want = max(int(limit or 0), 1)
+    return min(SEMANTIC_K_CAP, max(SEMANTIC_K_FLOOR, want * SEMANTIC_K_MULT))
+
+
+def semantic_relevance(row: Dict[str, Any] | None) -> Optional[float]:
+    """Map a semantic hit to 0-1 relevance. sqlite-vec MATCH distance is lower-better."""
+    if not isinstance(row, dict):
+        return None
+    raw_score = row.get("score")
+    if raw_score is not None and row.get("distance") is None:
+        try:
+            return float(raw_score)
+        except (TypeError, ValueError):
+            return None
+    dist = row.get("distance")
+    if dist is None:
+        return None
+    try:
+        d = float(dist)
+    except (TypeError, ValueError):
+        return None
+    if d < 0:
+        return None
+    return 1.0 / (1.0 + d)
+
+
+def filter_semantic_hits(
+    rows: Sequence[Dict[str, Any]] | None,
+    min_score: float,
+) -> List[Dict[str, Any]]:
+    """Drop semantic hits below ``rag_min_score``. Rows without a score pass through."""
+    threshold = float(min_score or 0)
+    out: List[Dict[str, Any]] = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        rel = semantic_relevance(row)
+        if rel is None or threshold <= 0 or rel >= threshold:
+            out.append(row)
+    return out
+
+
+def get_embedding(text: str, config: dict | None = None) -> list[float] | None:
+    """Generate embedding via configured provider (Ollama / OpenAI / Gemini / auto)."""
+    return embed_text(text, config)
+
+
+def _event_type_for_id(event_id: int) -> str:
+    conn = get_db_connection()
+    try:
+        row = conn.execute("SELECT type FROM events WHERE id = ?", (int(event_id),)).fetchone()
+        return str(row["type"] or "").strip().lower() if row else ""
+    except Exception:
+        return ""
+    finally:
+        conn.close()
+
+
+def _embed_and_store_event(event_id: int, content: str, config: dict | None = None) -> None:
+    """
+    Embed a canonical turn for sqlite-vec ANN.
+
+    Milestones are BM25 ranking documents (pointer expansion). Embedding them
+    duplicates HTTP cost and vec rows that join back to the same turn.
+    ``event_embeddings.embedding`` stores float32 (same bytes as event_vec), not
+    JSON float arrays.
+    """
+    from engine.memory.retrieval import (
+        EMBEDDING_DIM as _dim,
+        _SQLITE_VEC_AVAILABLE as _vec_ok,
+        _sqlite_vec as _vec,
+        embed_text_with_meta as _embed_text_with_meta,
+    )
+
+    if not content or not content.strip():
+        return
+    if _event_type_for_id(event_id) != "turn":
+        return
+
+    embedding, model_key = _embed_text_with_meta(content, config)
+    if embedding is None:
+        logger.warning(
+            "Skip embedding event %s: embedder returned no vector (%s)",
+            event_id,
+            model_key,
+        )
+        return
+
+    blob = None
+    if len(embedding) == _dim and _vec_ok and _vec is not None:
+        blob = _vec.serialize_float32(embedding)
+    elif len(embedding) != _dim:
+        logger.warning(
+            "Skip event_vec for event %s: dim %s != %s (%s)",
+            event_id,
+            len(embedding),
+            _dim,
+            model_key,
+        )
+
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO event_embeddings
+                (event_id, embedding, model, created_at)
+            VALUES (?, ?, ?, unixepoch())
+            """,
+            (event_id, blob if blob is not None else b"", model_key),
+        )
+        if blob is not None:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO event_vec (rowid, embedding)
+                VALUES (?, ?)
+                """,
+                (event_id, blob),
+            )
+        conn.commit()
+    except Exception as e:
+        logger.warning(f"Failed to store embedding for event {event_id}: {e}")
+    finally:
+        conn.close()
+
+
+def _search_events_semantic_rows(
+    query: str,
+    session_id: int | None,
+    limit: int,
+    config: dict | None,
+    *,
+    session_scope: Sequence[Any] | None = None,
+    witness_name: str | None = None,
+    current_turn: Optional[int] = None,
+) -> list[dict]:
+    """sqlite-vec ANN, then session/witness/turn-cap filters, then the caller's limit."""
+    from engine.memory.retrieval import (
+        EMBEDDING_DIM as _dim,
+        _SQLITE_VEC_AVAILABLE as _vec_ok,
+        _sqlite_vec as _vec,
+        get_embedding as _get_embedding,
+    )
+
+    if not _vec_ok or _vec is None:
+        return []
+
+    query_embedding = _get_embedding(query, config)
+    if query_embedding is None or len(query_embedding) != _dim:
+        return []
+
+    witness = str(witness_name or "").strip()
+    if witness_name is not None and not witness:
+        return []
+
+    query_vec = _vec.serialize_float32(query_embedding)
+    scope_sql, scope_params = _session_scope_clause(session_id, session_scope, alias="m")
+    cap_sql, cap_params = _turn_cap_clause(current_turn)
+    knn = semantic_ann_k(limit)
+    cap = max(int(limit or 0), 1)
+    witness_sql = _WITNESS_FILTER_SQL if witness else ""
+    params: list[Any] = [query_vec, knn, *scope_params, *cap_params]
+    if witness:
+        params.append(witness)
+    params.append(cap)
+
+    conn = get_db_connection()
+    try:
+        rows = conn.execute(
+            f"""
+            SELECT
+                e.id,
+                e.turn_number,
+                e.type,
+                e.content,
+                e.session_id,
+                e.witnesses_json,
+                v.distance
+            FROM event_vec v
+            JOIN events m ON v.rowid = m.id
+            JOIN events e ON e.session_id = m.session_id
+                         AND e.turn_number = m.turn_number
+                         AND e.type = 'turn'
+            WHERE v.embedding MATCH ?
+              AND k = ?
+              {scope_sql}
+              {cap_sql}
+              {witness_sql}
+            ORDER BY v.distance
+            LIMIT ?
+            """,
+            params,
+        ).fetchall()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        logger.warning("Semantic search failed: %s", e)
+        return []
+    finally:
+        conn.close()
+
+
+def search_events_semantic(
+    query: str,
+    session_id: int | None = None,
+    limit: int = 5,
+    config: dict | None = None,
+    *,
+    session_scope: Sequence[Any] | None = None,
+    current_turn: Optional[int] = None,
+) -> list[dict]:
+    """
+    Search event log by semantic similarity via sqlite-vec.
+    Returns empty list if the embedder or sqlite-vec is unavailable.
+
+    sqlite-vec applies ``k`` before the session predicate. ``semantic_ann_k``
+    over-fetches so other saves in engine.db cannot starve this session.
+    """
+    return _search_events_semantic_rows(
+        query,
+        session_id,
+        limit,
+        config,
+        session_scope=session_scope,
+        current_turn=current_turn,
+    )
+
+
+def search_events_semantic_witnessed(
+    query: str,
+    session_id: int | None,
+    witness_name: str,
+    limit: int = 5,
+    config: dict | None = None,
+    *,
+    session_scope: Sequence[Any] | None = None,
+    current_turn: Optional[int] = None,
+) -> list[dict]:
+    """Semantic episodic search scoped to events the witness attended."""
+    return _search_events_semantic_rows(
+        query,
+        session_id,
+        limit,
+        config,
+        session_scope=session_scope,
+        witness_name=witness_name,
+        current_turn=current_turn,
+    )
+
+
+def _budget_rag_min_score() -> float:
+    try:
+        from engine.model_config import load_budget_config
+
+        return max(0.0, float(load_budget_config().rag_min_score or 0))
+    except Exception:
+        return 0.0
+
+
+def _filter_semantic(rows: list[dict], min_score: float | None) -> list[dict]:
+    threshold = _budget_rag_min_score() if min_score is None else max(0.0, float(min_score))
+    return filter_semantic_hits(rows, threshold)
+
+
+def _search_semantic_safe(
+    query: str,
+    session_id: int | None,
+    *,
+    limit: int,
+    config: dict | None,
+    session_scope: Sequence[Any] | None = None,
+    current_turn: Optional[int] = None,
+) -> list[dict]:
+    from engine.memory.retrieval import search_events_semantic as _search
+
+    try:
+        return _search(
+            query,
+            session_id,
+            limit=limit,
+            config=config,
+            session_scope=session_scope,
+            current_turn=current_turn,
+        )
+    except Exception as exc:
+        logger.warning(f"Semantic retrieval skipped: {exc}")
+        return []
+
+
+def _search_semantic_witnessed_safe(
+    query: str,
+    session_id: int | None,
+    witness_name: str,
+    *,
+    limit: int,
+    config: dict | None,
+    session_scope: Sequence[Any] | None = None,
+    current_turn: Optional[int] = None,
+) -> list[dict]:
+    from engine.memory.retrieval import search_events_semantic_witnessed as _search
+
+    try:
+        return _search(
+            query,
+            session_id,
+            witness_name,
+            limit=limit,
+            config=config,
+            session_scope=session_scope,
+            current_turn=current_turn,
+        )
+    except Exception as exc:
+        logger.warning(f"Witnessed semantic retrieval skipped: {exc}")
+        return []
+
+
+def backfill_embeddings(batch_size: int = 50, config: dict | None = None) -> None:
+    """
+    Generate embeddings for all events that don't have one.
+    Run once after deployment. Safe to run multiple times.
+    """
+    from engine.memory.retrieval import _embed_and_store_event as _embed
+
+    conn = get_db_connection()
+    try:
+        unembedded = conn.execute(
+            """
+            SELECT e.id, e.content
+            FROM events e
+            LEFT JOIN event_embeddings ee ON ee.event_id = e.id
+            WHERE ee.id IS NULL
+              AND e.type = 'turn'
+              AND e.content IS NOT NULL
+              AND trim(e.content) != ''
+            """
+        ).fetchall()
+    finally:
+        conn.close()
+
+    total = len(unembedded)
+    if total == 0:
+        logger.info("No events to backfill.")
+        return
+
+    logger.info(f"Backfilling embeddings for {total} events...")
+    for i, row in enumerate(unembedded):
+        _embed(row['id'], row['content'], config)
+        if (i + 1) % batch_size == 0:
+            logger.info(f"  {i + 1}/{total} complete")
+
+    logger.info("Backfill complete.")

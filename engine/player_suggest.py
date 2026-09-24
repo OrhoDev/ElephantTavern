@@ -1,0 +1,469 @@
+"""Player composer suggestion — LLM proposes a line; Python never applies it.
+
+This hop is off the turn pipeline. It snapshots scene/history, asks the narrator
+routing chain to write as the player, and returns untrusted composer text. The
+player still has to send. Nothing here mutates GAME_SESSION or mechanics.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import secrets
+from typing import Any, Dict, List, Optional, Sequence, Union
+
+from engine.context.roster_labels import (
+    get_active_character,
+    is_session_player,
+    user_character_label_for_prompt,
+)
+from engine.message_format import compose_prose_markers_prompt_block, load_prose_markers
+from engine.turn_history import format_role_tagged_history, normalize_history_entry
+from engine.user_input_segments import (
+    neutralize_prompt_markup,
+    parse_user_input_segments,
+    user_body_for_play,
+)
+
+SUGGEST_TASK = "narrator"
+SUGGEST_MAX_CHARS = 900
+SUGGEST_HISTORY_ENTRIES = 8
+SUGGEST_VOICE_CHARS = 480
+SUGGEST_HISTORY_CHARS = 3600
+SUGGEST_MAX_TOKENS = 320
+SUGGEST_TEMPERATURE = 0.95
+SUGGEST_REROLL_TEMPERATURE = 1.2
+SUGGEST_REROLL_PRESENCE_PENALTY = 0.45
+
+SUGGEST_ANGLES = (
+    "Lead with spoken dialogue this time.",
+    "Lead with a physical action this time.",
+    "Lead with an internal thought this time.",
+    "Change the tactic: a different choice than before (ask, leave, work, joke, wait).",
+)
+
+_FENCE_OPEN_RE = re.compile(r"^```(?:\w+)?\s*", re.IGNORECASE)
+_JSON_KEYS = ("suggestion", "reply", "user_input", "player_action", "text")
+_THOUGHT_ATTRIB_RE = re.compile(
+    r"(?:,\s*)?\b(?:he|she|they|it)\s+thought\b(?:\s*,)?",
+    re.IGNORECASE,
+)
+_INTERNAL_MONOLOGUE_RE = re.compile(
+    r"(?:,\s*)?(?:her|his|their)\s+internal\s+monologue\b[^,.]*[.,]?",
+    re.IGNORECASE,
+)
+_INWARDLY_RE = re.compile(
+    r"\b(?:thinking\s+to\s+(?:herself|himself|themselves)|inwardly)\b[^,.]*[.,]?",
+    re.IGNORECASE,
+)
+
+
+def _avoid_lines(avoid: Union[str, Sequence[str], None]) -> List[str]:
+    if avoid is None or avoid == "":
+        return []
+    if isinstance(avoid, str):
+        parts = [p.strip() for p in avoid.split("\n---\n")]
+        return [p for p in parts if p]
+    out: List[str] = []
+    seen = set()
+    for item in avoid:
+        text = str(item or "").strip()
+        key = text.lower()
+        if not text or key in seen:
+            continue
+        seen.add(key)
+        out.append(text)
+    return out[:8]
+
+
+def _pick_angle(n_avoid: int, seed: int) -> str:
+    if n_avoid <= 0:
+        return SUGGEST_ANGLES[seed % len(SUGGEST_ANGLES)]
+    return SUGGEST_ANGLES[(n_avoid - 1) % len(SUGGEST_ANGLES)]
+
+
+class SuggestReplyError(ValueError):
+    """Provider failed or returned nothing usable."""
+
+    def __init__(self, message: str, *, status_code: int = 502):
+        super().__init__(message)
+        self.status_code = int(status_code or 502)
+
+
+def _llm_failure_text(content: Any) -> str:
+    t = str(content or "").strip()
+    if not t:
+        return "empty model response"
+    if t.startswith("API Error:") or t.startswith("[All providers failed") or t.startswith("[Routing error"):
+        return t
+    return ""
+
+
+def _user_visible_llm_error(raw: str) -> str:
+    t = " ".join(str(raw or "").split())
+    low = t.lower()
+    if "resource_exhausted" in low or "quota" in low or "rate limited" in low or "429" in t:
+        return (
+            "The narrator model hit a rate limit. Wait a minute and try again, "
+            "or add another key in Settings."
+        )
+    if t.startswith("[All providers failed"):
+        return t[:420]
+    if t.startswith("empty model"):
+        return "The model did not return a usable player line."
+    return (t[:420] if t else "The model did not return a usable player line.")
+
+
+def suggest_error_http_status(raw: str) -> int:
+    t = str(raw or "")
+    low = t.lower()
+    if "429" in t or "resource_exhausted" in low or "quota" in low or "rate limited" in low:
+        return 429
+    if t.startswith("[All providers failed") or t.startswith("[Routing error"):
+        return 503
+    return 502
+
+
+def routing_for_suggest() -> dict:
+    """Copy narrator routing and append Groq if it is not already on that chain.
+
+    Suggest reuses the narrator task. When Gemini/SambaNova 429, a configured Groq
+    key should still be able to fill the composer.
+    """
+    from engine.model_config import FallbackChain, ModelAssignment, get_routing_config
+    from engine.openai_compat_config import FREE_TIER_DEFAULT_MODELS
+
+    live = get_routing_config()
+    cfg = dict(live)
+    chain = live.get("narrator")
+    assignments = list(chain.assignments) if chain else []
+    providers = {str(a.provider or "").strip().lower() for a in assignments}
+    if "groq" not in providers:
+        groq_model = str(FREE_TIER_DEFAULT_MODELS.get("groq") or "openai/gpt-oss-20b")
+        for task_name in ("classifier", "summarizer", "intent"):
+            other = live.get(task_name)
+            if not other:
+                continue
+            hit = next(
+                (a for a in other.assignments if str(a.provider or "").lower() == "groq"),
+                None,
+            )
+            if hit and str(hit.model or "").strip():
+                groq_model = str(hit.model).strip()
+                break
+        assignments.append(
+            ModelAssignment(
+                "groq",
+                groq_model,
+                max_tokens=SUGGEST_MAX_TOKENS,
+                temperature=SUGGEST_TEMPERATURE,
+            )
+        )
+    cfg["narrator"] = FallbackChain(assignments)
+    return cfg
+
+
+def is_mechanical_slash(text: str) -> bool:
+    t = str(text or "").strip()
+    if not t.startswith("/"):
+        return False
+    first = t.split(None, 1)[0].lower()
+    return first != "/ooc"
+
+
+def _plain_narrator_content(content: Any) -> str:
+    t = str(content or "").strip()
+    if not t.startswith("{"):
+        return t
+    try:
+        doc = json.loads(t)
+    except json.JSONDecodeError:
+        return t
+    if not isinstance(doc, dict):
+        return t
+    bits: List[str] = []
+    narr = doc.get("narration")
+    if isinstance(narr, str) and narr.strip():
+        bits.append(narr.strip())
+    dialogue = doc.get("dialogue")
+    if isinstance(dialogue, list):
+        for row in dialogue:
+            if not isinstance(row, dict):
+                continue
+            line = str(row.get("text") or row.get("line") or "").strip()
+            if not line:
+                continue
+            speaker = str(row.get("speaker") or "").strip()
+            bits.append(f'{speaker}: "{line}"' if speaker else f'"{line}"')
+    return "\n".join(bits) if bits else t
+
+
+def player_perceivable_narration(text: Any, markers: Any = None) -> str:
+    """Drop NPC thought wrappers so the suggester cannot mind-read the narrator."""
+    src = _plain_narrator_content(text)
+    if not src:
+        return ""
+    kept: List[str] = []
+    for seg in parse_user_input_segments(src, markers=markers):
+        if str(seg.get("type") or "") == "thought":
+            continue
+        bit = str(seg.get("text") or "")
+        if bit:
+            kept.append(bit)
+    out = "".join(kept).strip() if kept else ""
+    out = _THOUGHT_ATTRIB_RE.sub("", out)
+    out = _INTERNAL_MONOLOGUE_RE.sub("", out)
+    out = _INWARDLY_RE.sub("", out)
+    out = re.sub(r"\s+,", ",", out)
+    out = re.sub(r",\s*,+", ",", out)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    out = re.sub(r"\n{3,}", "\n\n", out)
+    return out.strip(" ,")
+
+
+def _player_pov_history(history: Any, player_label: str, markers: Any) -> str:
+    rows: List[Dict[str, str]] = []
+    for index, raw in enumerate(history or []):
+        norm = normalize_history_entry(raw, index=index)
+        content = str(norm.get("content") or "").strip()
+        if str(norm.get("role") or "") == "narrator":
+            content = player_perceivable_narration(content, markers)
+        if not content:
+            continue
+        rows.append({"role": norm["role"], "content": content})
+    return format_role_tagged_history(
+        rows,
+        max_entries=SUGGEST_HISTORY_ENTRIES,
+        player_label=player_label,
+    )
+
+
+def snapshot_suggest_context(context: Optional[dict]) -> Dict[str, Any]:
+    """Copy only prompt strings. Live dicts stay canonical elsewhere."""
+    ctx = context if isinstance(context, dict) else {}
+    player = user_character_label_for_prompt(ctx)
+    uc = get_active_character(ctx, ctx.get("user_character") or "") or {}
+    voice_bits: List[str] = []
+    for key in ("speech_style", "personality", "psychology_and_rp"):
+        bit = str(uc.get(key) or "").strip()
+        if bit and bit not in voice_bits:
+            voice_bits.append(bit)
+    voice = " ".join(voice_bits)
+    if len(voice) > SUGGEST_VOICE_CHARS:
+        voice = voice[: SUGGEST_VOICE_CHARS - 1].rstrip() + "…"
+
+    present: List[str] = []
+    seen = set()
+    for row in ctx.get("characters") or []:
+        if not isinstance(row, dict):
+            continue
+        if is_session_player(row, ctx):
+            continue
+        if row.get("present") is False:
+            continue
+        name = str(row.get("name") or "").strip()
+        key = name.lower()
+        if not name or key in seen:
+            continue
+        seen.add(key)
+        present.append(name)
+
+    pending = ctx.get("_pending_turn") if isinstance(ctx.get("_pending_turn"), dict) else {}
+    markers = load_prose_markers()
+    history = _player_pov_history(ctx.get("history") or [], player, markers)
+    if len(history) > SUGGEST_HISTORY_CHARS:
+        history = history[-SUGGEST_HISTORY_CHARS:]
+
+    scene = str(ctx.get("scene") or "").strip()
+    atmosphere = str(ctx.get("atmosphere") or ctx.get("weather") or "").strip()
+    time_of_day = str(ctx.get("time_of_day") or "").strip()
+
+    return {
+        "player_name": player,
+        "voice": voice,
+        "present": present,
+        "scene": scene,
+        "atmosphere": atmosphere,
+        "time_of_day": time_of_day,
+        "history": history,
+        "pending_user": str(pending.get("user_input") or "").strip(),
+        "pending_narration": player_perceivable_narration(
+            pending.get("narration") or "",
+            markers,
+        ),
+        "markers": markers,
+    }
+
+
+def build_suggest_system(snapshot: Dict[str, Any]) -> str:
+    player = str(snapshot.get("player_name") or "the player").strip() or "the player"
+    markers = snapshot.get("markers")
+    parts = [
+        "You fill the player's chat composer. You are not the narrator.",
+        f"Write the next in-character line as {player} would type it.",
+        f"You only know what {player} could perceive: spoken words, visible action, "
+        "and the environment. NPC thoughts, internal monologue, and unread minds "
+        "are not audible — do not answer, quote, or react to them.",
+        "Output ONLY that composer text. No JSON, no markdown fences, no labels, "
+        f"no '{player}:' prefix, no slash commands.",
+        "Do not write NPC dialogue, world outcomes, or other characters' thoughts.",
+        "Do not decide mechanical results (damage, items appearing, HP). Propose the attempt.",
+        "One beat: 1–4 short sentences mixing action, speech, and thought as needed.",
+        compose_prose_markers_prompt_block(markers),
+    ]
+    return "\n".join(parts)
+
+
+def build_suggest_prompt(
+    snapshot: Dict[str, Any],
+    draft: str = "",
+    avoid: Union[str, Sequence[str], None] = "",
+    *,
+    seed: int = 0,
+) -> str:
+    player = neutralize_prompt_markup(snapshot.get("player_name") or "the player")
+    blocks: List[str] = [f"<player>{player}</player>"]
+    scene = neutralize_prompt_markup(snapshot.get("scene") or "")
+    if scene:
+        blocks.append(f"<scene>{scene}</scene>")
+    extras = []
+    tod = neutralize_prompt_markup(snapshot.get("time_of_day") or "")
+    atmo = neutralize_prompt_markup(snapshot.get("atmosphere") or "")
+    if tod:
+        extras.append(f"time: {tod}")
+    if atmo:
+        extras.append(f"atmosphere: {atmo}")
+    if extras:
+        blocks.append("<setting>" + "; ".join(extras) + "</setting>")
+    present = snapshot.get("present") or []
+    if present:
+        names = ", ".join(neutralize_prompt_markup(n) for n in present[:12])
+        blocks.append(f"<present>{names}</present>")
+    voice = neutralize_prompt_markup(snapshot.get("voice") or "")
+    if voice:
+        blocks.append(f"<voice>{voice}</voice>")
+    history = str(snapshot.get("history") or "").strip()
+    blocks.append(f"<history>\n{history}\n</history>")
+    pending_n = neutralize_prompt_markup(snapshot.get("pending_narration") or "")
+    pending_u = neutralize_prompt_markup(snapshot.get("pending_user") or "")
+    if pending_n or pending_u:
+        bits = []
+        if pending_u:
+            bits.append(f"<last_player>{pending_u}</last_player>")
+        if pending_n:
+            bits.append(f"<latest_narration>{pending_n}</latest_narration>")
+        blocks.append("<latest>\n" + "\n".join(bits) + "\n</latest>")
+    draft_text = str(draft or "").strip()
+    avoided = _avoid_lines(avoid)
+    if draft_text and any(draft_text == line for line in avoided):
+        draft_text = ""
+    angle = _pick_angle(len(avoided), int(seed or 0))
+    blocks.append(f"<angle>{angle}</angle>")
+    if draft_text and not is_mechanical_slash(draft_text):
+        blocks.append(
+            "<draft>\n"
+            f"{neutralize_prompt_markup(draft_text)}\n"
+            "</draft>\n"
+            "Rewrite or complete that draft as the player's next line. Keep their intent."
+        )
+    elif avoided:
+        listed = "\n---\n".join(neutralize_prompt_markup(line) for line in avoided)
+        blocks.append(
+            "<avoid>\n"
+            f"{listed}\n"
+            "</avoid>\n"
+            "Write a different player line. Do not repeat or lightly paraphrase any avoided text."
+        )
+    else:
+        blocks.append(
+            "Write the player's next line that answers the latest narration. "
+            "Do not repeat their last action. React only to what they could perceive."
+        )
+    return "\n".join(blocks)
+
+
+def sanitize_suggested_reply(raw: Any, player_name: str = "", markers: Any = None) -> str:
+    """Strip fences, JSON wrappers, name prefixes, and mechanical slash commands."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    if text.startswith("```"):
+        text = _FENCE_OPEN_RE.sub("", text, count=1).strip()
+        if text.endswith("```"):
+            text = text[: -3].strip()
+    text = _maybe_unwrap_json(text)
+    text = user_body_for_play(text, player_name, markers=markers)
+    text = text.strip()
+    if len(text) > SUGGEST_MAX_CHARS:
+        text = text[:SUGGEST_MAX_CHARS].rstrip()
+    if not text or is_mechanical_slash(text):
+        return ""
+    lowered = text.lower()
+    if lowered.startswith("[all providers failed") or lowered.startswith("[routing error"):
+        return ""
+    return text
+
+
+def _maybe_unwrap_json(text: str) -> str:
+    t = text.strip()
+    if not t.startswith("{"):
+        return text
+    try:
+        doc = json.loads(t)
+    except json.JSONDecodeError:
+        return text
+    if not isinstance(doc, dict):
+        return text
+    for key in _JSON_KEYS:
+        val = doc.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    # Narrator-shaped payload is the wrong role — drop it rather than paste GM prose.
+    if "narration" in doc or "dialogue" in doc:
+        return ""
+    return text
+
+
+async def generate_suggested_reply(
+    snapshot: Dict[str, Any],
+    draft: str = "",
+    avoid: Union[str, Sequence[str], None] = "",
+) -> str:
+    from engine.llm_router import ask
+
+    avoided = _avoid_lines(avoid)
+    seed = secrets.randbelow(2_147_483_646) + 1
+    temperature = SUGGEST_TEMPERATURE if not avoided else SUGGEST_REROLL_TEMPERATURE
+    system = build_suggest_system(snapshot)
+    prompt = build_suggest_prompt(snapshot, draft, avoid=avoided, seed=seed)
+    ask_kw: Dict[str, Any] = {
+        "temperature": temperature,
+        "max_tokens": SUGGEST_MAX_TOKENS,
+        "seed": seed,
+    }
+    if avoided:
+        ask_kw["presence_penalty"] = SUGGEST_REROLL_PRESENCE_PENALTY
+    content, _, _, _status = await ask(
+        SUGGEST_TASK,
+        prompt,
+        system=system,
+        routing_config=routing_for_suggest(),
+        **ask_kw,
+    )
+    failed = _llm_failure_text(content)
+    if failed:
+        raise SuggestReplyError(
+            _user_visible_llm_error(failed),
+            status_code=suggest_error_http_status(failed),
+        )
+    cleaned = sanitize_suggested_reply(
+        content,
+        str(snapshot.get("player_name") or ""),
+        markers=snapshot.get("markers"),
+    )
+    if not cleaned:
+        raise SuggestReplyError(
+            "The model did not return a usable player line.",
+            status_code=502,
+        )
+    return cleaned

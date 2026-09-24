@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { Chat, House, PenNib, GearSix, Question } from '@phosphor-icons/react';
-import ForgeMenu from './ForgeMenu';
+import ImportMenu from './ImportMenu';
 import GhostButton from '../ui/GhostButton';
 
 const NAV_TAB_ICON = 24;
@@ -9,14 +9,14 @@ const HELP_ICON = 24;
 export default function GlobalNavbar({
     activeView,
     onNavigate,
-    isForgeMenuOpen,
-    onForgeMenuToggle,
-    onForgePick,
+    isImportMenuOpen,
+    onImportMenuToggle,
+    onImportPick,
     canOpenChat = true,
     onHelp = null,
     helpLabel = 'Help',
 }) {
-    const forgeAnchorRef = useRef(null);
+    const importAnchorRef = useRef(null);
     const showHelp = typeof onHelp === 'function';
 
     return (
@@ -47,15 +47,15 @@ export default function GlobalNavbar({
                         <span className="et-global-nav__tab-label">Chat</span>
                     </GhostButton>
 
-                    <div className="et-global-nav__forge-wrap" data-et-tour="nav-forge">
+                    <div className="et-global-nav__forge-wrap" data-et-tour="nav-import">
                         <GhostButton
-                            ref={forgeAnchorRef}
+                            ref={importAnchorRef}
                             type="button"
-                            className={`et-global-nav__forge ${isForgeMenuOpen ? 'et-global-nav__forge--open' : ''}`}
-                            aria-label="Forge menu"
-                            aria-expanded={isForgeMenuOpen}
+                            className={`et-global-nav__forge ${isImportMenuOpen ? 'et-global-nav__forge--open' : ''}`}
+                            aria-label="Import"
+                            aria-expanded={isImportMenuOpen}
                             aria-haspopup="menu"
-                            onClick={() => onForgeMenuToggle()}
+                            onClick={() => onImportMenuToggle()}
                         >
                             <svg
                                 width="24"
@@ -66,20 +66,20 @@ export default function GlobalNavbar({
                                 strokeWidth="2.5"
                                 aria-hidden
                                 style={{
-                                    transform: isForgeMenuOpen ? 'rotate(45deg)' : 'rotate(0deg)',
+                                    transform: isImportMenuOpen ? 'rotate(45deg)' : 'rotate(0deg)',
                                     transition: 'transform 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
                                 }}
                             >
                                 <path d="M12 5v14M5 12h14" strokeLinecap="round" />
                             </svg>
-                            <span className="et-global-nav__tab-label">Create</span>
+                            <span className="et-global-nav__tab-label">Import</span>
                         </GhostButton>
-                        <ForgeMenu
-                            open={isForgeMenuOpen}
-                            anchorRef={forgeAnchorRef}
-                            onClose={() => onForgeMenuToggle(false)}
-                            onPick={(creationType) => {
-                                onForgePick(creationType);
+                        <ImportMenu
+                            open={isImportMenuOpen}
+                            anchorRef={importAnchorRef}
+                            onClose={() => onImportMenuToggle(false)}
+                            onPick={(pick) => {
+                                onImportPick(pick);
                             }}
                         />
                     </div>

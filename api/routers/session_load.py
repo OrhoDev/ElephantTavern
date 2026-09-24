@@ -1,0 +1,360 @@
+from __future__ import annotations
+
+from typing import Optional
+
+from fastapi import HTTPException
+from pydantic import BaseModel
+
+from api.init_runtime import (
+    _play_world_id,
+    sanitize_characters_for_client,
+    sanitize_turn_log_for_client,
+)
+from api.play_runtime import _coerce_latest_runtime
+from api.routers.session_prefs import _default_session_prefs, _scene_display
+from api.state import GAME_SESSION, set_game_session_context, sync_ui_prefs_into_context
+from api.validators import default_world_slug as _default_world_slug
+from engine.context import create_context, ensure_user_character_label, load_session
+from engine.runtime_roster import ensure_runtime_user_character
+from engine.session_store import (
+    coerce_session_world_slug,
+    persist_session,
+    world_slug_looks_corrupt,
+)
+from engine.state_manager import StateManager, close_state_manager
+
+
+class SaveRequest(BaseModel):
+    label: Optional[str] = None
+
+
+class LoadRequest(BaseModel):
+    session_id: str
+
+
+class SessionPatchBody(BaseModel):
+    """Partial update for a saved session (metadata only)."""
+
+    label: str
+
+
+class ImportRequest(BaseModel):
+    session_data: dict
+    overwrite: bool = False
+
+
+class MigrateEventSourcedBody(BaseModel):
+    session_id: Optional[str] = None
+
+
+def _load_game_unlocked(req: LoadRequest):
+    from engine.dm_sandbox import is_dm_sandbox_world
+
+    session_data = load_session(req.session_id)
+    if not session_data:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    meta = session_data.get("metadata", {})
+    ctx_data = session_data.get("context", {})
+
+    sandbox_meta = str(meta.get("sandbox_world_id") or "").strip().lower()
+    sandbox_ctx = str((ctx_data or {}).get("sandbox_world_id") or "").strip().lower()
+    sandbox_world_id = sandbox_meta or sandbox_ctx
+    is_dm = (
+        str(meta.get("chat_mode") or ctx_data.get("chat_mode") or "").lower() == "character_dm"
+        or is_dm_sandbox_world(sandbox_world_id)
+    )
+
+    world_was_placeholder = world_slug_looks_corrupt(meta.get("world"))
+    if is_dm and is_dm_sandbox_world(sandbox_world_id):
+        wn = sandbox_world_id
+    else:
+        wn = coerce_session_world_slug(
+            meta.get("world"),
+            context=ctx_data if isinstance(ctx_data, dict) else {},
+            session_id=str(req.session_id),
+        )
+        if is_dm_sandbox_world(wn):
+            sandbox_world_id = wn
+        elif is_dm:
+            # Never attach the default shared world to a Character DM save.
+            if world_slug_looks_corrupt(wn):
+                inferred = coerce_session_world_slug(
+                    "",
+                    context=ctx_data if isinstance(ctx_data, dict) else {},
+                    session_id=str(req.session_id),
+                )
+                if inferred and not world_slug_looks_corrupt(inferred):
+                    wn = inferred
+        elif world_slug_looks_corrupt(wn):
+            wn = _default_world_slug()
+
+    state = StateManager(world_name=wn)
+    installed = False
+    try:
+        context = create_context(
+            state_manager=state,
+            characters=ctx_data.get("characters", []),
+            user_character=ctx_data.get("user_character", ""),
+            scene=ctx_data.get("scene", ""),
+            starting_scenario=str(ctx_data.get("starting_scenario") or "").strip(),
+            mode=ctx_data.get("mode", "api"),
+            rp_style=ctx_data.get("rp_style", "balanced"),
+            use_inventory=ctx_data.get("use_inventory"),
+        )
+        if isinstance(ctx_data.get("systems"), dict):
+            context["systems"] = dict(ctx_data.get("systems") or {})
+
+        context["history"] = ctx_data.get("history", [])
+        context["important"] = ctx_data.get("important", [])
+        context["world_state"] = ctx_data.get("world_state", "")
+        context["turn_count"] = ctx_data.get("turn_count", 0)
+        context["seen_techniques"] = ctx_data.get("seen_techniques", [])
+        context["characters"] = ctx_data.get("characters", [])
+        event_log_restored = ctx_data.get("event_log", [])
+        context["event_log"] = event_log_restored
+        if ctx_data.get("max_his_size") is not None:
+            context["max_his_size"] = int(ctx_data["max_his_size"])
+        if ctx_data.get("token_economy") and isinstance(ctx_data["token_economy"], dict):
+            from engine.context.prompt_system import sanitize_token_economy
+
+            context["token_economy"] = sanitize_token_economy(ctx_data["token_economy"])
+        if isinstance(ctx_data.get("global_inventory"), list):
+            context["global_inventory"] = ctx_data["global_inventory"]
+        if isinstance(ctx_data.get("chrono"), dict):
+            context["chrono"] = ctx_data["chrono"]
+            from engine.context.prompt_blocks import normalize_chrono_pace
+
+            normalize_chrono_pace(context["chrono"])
+        if isinstance(ctx_data.get("session_prefs"), dict):
+            context["session_prefs"] = ctx_data["session_prefs"]
+        if isinstance(ctx_data.get("inference"), dict):
+            context["inference"] = ctx_data["inference"]
+        if "persona_id" in ctx_data:
+            context["persona_id"] = ctx_data.get("persona_id")
+        if "standalone" in ctx_data:
+            context["standalone"] = bool(ctx_data.get("standalone"))
+        if "standalone_world_context" in ctx_data:
+            context["standalone_world_context"] = ctx_data.get("standalone_world_context")
+
+        for dm_key in (
+            "chat_mode",
+            "target_character_id",
+            "target_character_name",
+            "target_world_id",
+            "source_world_id",
+            "sandbox_world_id",
+        ):
+            val = ctx_data.get(dm_key) or meta.get(dm_key)
+            if val:
+                context[dm_key] = val
+        if is_dm and not context.get("sandbox_world_id") and is_dm_sandbox_world(wn):
+            context["sandbox_world_id"] = wn
+        if is_dm:
+            context["memory_isolated"] = True
+            _dm_systems = context.setdefault("systems", {})
+            # Older Character DM sessions defaulted mechanics off; re-enable planning + combat loops.
+            if _dm_systems.get("npc_intent") is False:
+                _dm_systems["npc_intent"] = True
+            for _key in ("inventory", "techniques", "rules_validation"):
+                if _dm_systems.get(_key) is False:
+                    _dm_systems[_key] = True
+            _dm_systems.setdefault("analyst", True)
+            _dm_systems.setdefault("memory", True)
+            if _dm_systems.get("referenced_entities") is False:
+                _dm_systems["referenced_entities"] = True
+            _dm_systems.setdefault("encounters", False)
+        if "persona_id" in ctx_data:
+            context["persona_id"] = ctx_data.get("persona_id")
+        if "standalone" in ctx_data:
+            context["standalone"] = bool(ctx_data.get("standalone"))
+        if "standalone_world_context" in ctx_data:
+            context["standalone_world_context"] = ctx_data.get("standalone_world_context")
+
+        persona_seed = None
+        persona_id_saved = str(ctx_data.get("persona_id") or "").strip()
+        if persona_id_saved:
+            try:
+                from engine.studio.library_manager import find_persona_by_id
+
+                persona_seed = (find_persona_by_id(persona_id_saved) or {}).get("character")
+            except Exception:
+                persona_seed = None
+        if (
+            not is_dm
+            and not context.get("standalone")
+            and persona_id_saved
+        ):
+            from engine.player_instance import hydrate_persona_instance_in_state
+
+            hydrate_persona_instance_in_state(state, wn, persona_id_saved)
+
+        ensure_runtime_user_character(
+            state=state,
+            active_chars=context["characters"],
+            user_character_id=context.get("user_character") or "",
+            persona_character=persona_seed,
+            persona_id=persona_id_saved,
+        )
+        if (
+            not is_dm
+            and not context.get("standalone")
+            and persona_seed
+            and persona_id_saved
+            and str(context.get("user_character") or "").strip().lower() != persona_id_saved.lower()
+        ):
+            from api.init_runtime import conjoin_player_persona_on_roster
+
+            conjoin_player_persona_on_roster(
+                state,
+                context["characters"],
+                user_character_id=str(context.get("user_character") or ""),
+                persona_character=persona_seed,
+                persona_id=persona_id_saved,
+            )
+
+        mem_sid = str((ctx_data or {}).get("memory_session_id") or "").strip()
+        if not mem_sid:
+            import uuid as _uuid
+
+            mem_sid = str(_uuid.uuid4())
+        context["memory_session_id"] = mem_sid
+        if (ctx_data or {}).get("memory_event_id") is not None:
+            context["memory_event_id"] = ctx_data.get("memory_event_id")
+        memory_mode = str(meta.get("memory_mode") or ctx_data.get("memory_mode") or "").strip()
+        if memory_mode:
+            context["memory_mode"] = memory_mode
+        if meta.get("parent_session_id") or ctx_data.get("parent_session_id"):
+            context["parent_session_id"] = meta.get("parent_session_id") or ctx_data.get("parent_session_id")
+        fork_turn = meta.get("fork_turn_number")
+        if fork_turn is None:
+            fork_turn = meta.get("branch_point_turn")
+        if fork_turn is None:
+            fork_turn = ctx_data.get("fork_turn_number") or ctx_data.get("branch_point_turn")
+        if fork_turn is not None:
+            context["fork_turn_number"] = int(fork_turn)
+        if isinstance((ctx_data or {}).get("nce_active"), list):
+            context["nce_active"] = list(ctx_data.get("nce_active") or [])
+        if isinstance((ctx_data or {}).get("nce_muted_entries"), dict):
+            context["nce_muted_entries"] = dict(ctx_data.get("nce_muted_entries") or {})
+        from engine.memory_store import ensure_memory_event_id
+
+        ensure_memory_event_id(context)
+        context["memory_migrated"] = bool(ctx_data.get("memory_migrated"))
+        context["style_sample"] = (ctx_data.get("style_sample") or "").strip() or context.get("style_sample", "")
+        context["memory_router_tier"] = ctx_data.get("memory_router_tier") or (
+            "A" if context.get("mode") == "api" else "B"
+        )
+        if "memory_embeddings_enabled" in ctx_data:
+            context["memory_embeddings_enabled"] = bool(ctx_data["memory_embeddings_enabled"])
+        else:
+            try:
+                from engine.memory.policy import resolve_memory_embeddings_enabled
+
+                context["memory_embeddings_enabled"] = resolve_memory_embeddings_enabled(state.config)
+            except Exception:
+                context["memory_embeddings_enabled"] = bool(context.get("memory_embeddings_enabled"))
+
+        try:
+            from engine.memory_store import (
+                backfill_episodic_from_event_log,
+                count_episodic_for_session,
+                resolve_memory_event_id,
+            )
+
+            if not context.get("memory_migrated"):
+                msid = str(resolve_memory_event_id(context) or "")
+                if msid and count_episodic_for_session(msid) == 0 and event_log_restored:
+                    backfill_episodic_from_event_log(msid, event_log_restored)
+                context["memory_migrated"] = True
+        except Exception as ex:
+            print(f"[memory] migration skip: {ex}")
+
+        from engine.memory.policy import enable_event_sourced_mode, is_event_sourced_session
+        from engine.memory.replay import hydrate_event_sourced_session, write_checkpoint
+
+        had_ese = is_event_sourced_session(context, meta)
+        if is_dm:
+            enable_event_sourced_mode(context)
+        if had_ese:
+            try:
+                hydrate_event_sourced_session(
+                    context,
+                    save_session_id=str(req.session_id),
+                    metadata=meta,
+                    target_turn=int(context.get("turn_count") or 0),
+                )
+            except Exception as ex:
+                print(f"[memory] event-sourced replay on load: {ex}")
+        elif is_dm:
+            # Snapshot stays canonical for old RAM-only Talk saves; later turns persist ESE.
+            try:
+                write_checkpoint(context, turn_number=int(context.get("turn_count") or 0))
+            except Exception as ex:
+                print(f"[memory] character DM checkpoint seed: {ex}")
+
+        lbl = ctx_data.get("user_character_label")
+        if isinstance(lbl, str) and lbl.strip():
+            context["user_character_label"] = lbl.strip()
+        else:
+            ensure_user_character_label(context)
+
+        play_world = _play_world_id(context)
+        context["characters"] = sanitize_characters_for_client(
+            context.get("characters") or [],
+            play_world,
+            user_character=str(context.get("user_character") or ""),
+            persona_id=str(context.get("persona_id") or ""),
+            memory_isolated=bool(context.get("memory_isolated")),
+            play_context=context,
+        )
+
+        set_game_session_context(context)
+        installed = True
+    finally:
+        if not installed:
+            close_state_manager(state)
+    GAME_SESSION["turn_log"] = session_data.get("turn_log", [])
+    GAME_SESSION["session_id"] = req.session_id
+    GAME_SESSION["session_label"] = meta.get("label", "")
+    GAME_SESSION["latest_turn_runtime"] = None
+    if GAME_SESSION["turn_log"]:
+        latest_loaded = GAME_SESSION["turn_log"][-1]
+        if isinstance(latest_loaded, dict):
+            _coerce_latest_runtime(latest_loaded)
+    loaded_inf = context.get("inference")
+    GAME_SESSION["inference"] = dict(loaded_inf) if isinstance(loaded_inf, dict) else {}
+    sync_ui_prefs_into_context()
+
+    if is_dm and world_was_placeholder and wn and not world_slug_looks_corrupt(wn):
+        meta = {**meta, "world": wn}
+        session_data["metadata"] = meta
+        try:
+            persist_session(session_data, bump_updated_at=False)
+        except Exception as ex:
+            print(f"[session] repair Character DM world slug: {ex}")
+
+    client_turn_log = sanitize_turn_log_for_client(GAME_SESSION["turn_log"], play_world)
+
+    persona_id_loaded = str(context.get("persona_id") or meta.get("persona_id") or "").strip()
+    if persona_id_loaded:
+        meta = {**meta, "persona_id": persona_id_loaded}
+
+    return {
+        "status": "loaded",
+        "metadata": meta,
+        "persona_id": persona_id_loaded or None,
+        "user_character_label": str(context.get("user_character_label") or "").strip(),
+        "characters": context["characters"],
+        "scene": context["scene"],
+        "scene_display": _scene_display(context),
+        "turn_count": context["turn_count"],
+        "turn_log": client_turn_log,
+        "config": state.config,
+        "world_state": context.get("world_state") or "",
+        "event_log": event_log_restored,
+        "chrono": context.get("chrono") or {},
+        "session_prefs": context.get("session_prefs") or _default_session_prefs(),
+        "global_inventory": context.get("global_inventory") or [],
+        "systems": context.get("systems") or {},
+    }

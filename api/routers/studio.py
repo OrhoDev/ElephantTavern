@@ -130,7 +130,6 @@ class StudioCharacterSaveBody(BaseModel):
     world_id: str
     char_key: str
     character: Dict[str, Any]
-    persist_semantic: bool = True
     is_override: bool = False
 
 
@@ -325,8 +324,7 @@ def studio_save_character(body: StudioCharacterSaveBody):
         raise HTTPException(status_code=404, detail="World folder missing")
     if w and w != "standalone":
         mark_studio_dirty_if_active(GAME_SESSION, w)
-    if body.persist_semantic:
-        _persist_studio_relationship_semantics(dict(body.character), world_id=w)
+    _persist_studio_relationship_semantics(dict(body.character), world_id=w)
     return {"status": "saved", "world_id": w, "char_key": key}
 
 @router.post("/character/delete")

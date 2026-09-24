@@ -28,12 +28,17 @@ def isolated_bundle(tmp_path, monkeypatch):
 
     for mod in (authoring_mod, cs, library_manager, world_authoring, wb):
         monkeypatch.setattr(mod, "WORLDS_DIR", worlds)
+    from engine import library_io as lib_io
     from engine import library_ops as lo
 
     monkeypatch.setattr(lo, "WORLDS_DIR", worlds)
+    monkeypatch.setattr(lib_io, "WORLDS_DIR", worlds)
     monkeypatch.setattr(lo, "LIBRARY_DIR", lib)
+    monkeypatch.setattr(lib_io, "LIBRARY_DIR", lib)
     monkeypatch.setattr(lo, "TECHNIQUES_FILE", lib / "techniques.json")
+    monkeypatch.setattr(lib_io, "TECHNIQUES_FILE", lib / "techniques.json")
     monkeypatch.setattr(lo, "ITEMS_FILE", lib / "items.json")
+    monkeypatch.setattr(lib_io, "ITEMS_FILE", lib / "items.json")
     monkeypatch.setattr(wb, "TECHNIQUES_FILE", lib / "techniques.json")
     monkeypatch.setattr(wb, "ITEMS_FILE", lib / "items.json")
 

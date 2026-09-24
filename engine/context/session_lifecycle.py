@@ -34,7 +34,6 @@ def create_context(
     scene="",
     starting_scenario: str = "",
     mode="api",
-    token_economy_preset: Optional[str] = None,
     rp_style: str = "balanced",
     use_inventory: Optional[bool] = None,
     memory_isolated: bool = False,
@@ -45,7 +44,7 @@ def create_context(
     brief = compose_narrator_brief(config)
     system = brief or "You are a roleplay engine."
 
-    token_economy = resolve_token_economy(config, token_economy_preset)
+    token_economy = resolve_token_economy(config)
     max_hist = token_economy.get("max_history_turns")
     _hist_turns = int(max_hist) if max_hist is not None else 5
     max_his_size = max(2, _hist_turns * 2)

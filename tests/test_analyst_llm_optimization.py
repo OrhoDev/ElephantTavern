@@ -100,6 +100,20 @@ def test_material_signal_detects_enter_travel():
     assert reason == "material_cue"
 
 
+def test_material_signal_detects_trek_to_hospital():
+    hit, reason = _turn_has_material_state_signal(
+        user_input=(
+            "*Once I'm finished with my morning routine, which includes eating breakfast, "
+            "getting dressed and whatnot, I head out the door and start my trek to the hospital.*"
+        ),
+        narration="",
+        diagnostics={"dpr": {"mode": "social"}},
+        context={"scene": "Kitchen"},
+    )
+    assert hit is True
+    assert reason in ("material_cue", "place_shift")
+
+
 def test_material_signal_ignores_bathroom_and_door_inside_site():
     hit, reason = _turn_has_material_state_signal(
         user_input="*I go to the bathroom.*",

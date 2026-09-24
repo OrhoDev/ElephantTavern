@@ -36,8 +36,6 @@ def test_studio_persist_does_not_write_live_session_or_legacy_memos():
         _persist_studio_relationship_semantics(KIM, world_id="camp")
         conn = _connect()
         try:
-            memos = conn.execute("SELECT COUNT(*) AS n FROM relationship_memos").fetchone()["n"]
-            assert memos == 0
             live_sid = normalize_memory_event_id("99")
             legacy = conn.execute(
                 "SELECT COUNT(*) AS n FROM attributes WHERE session_id = ? AND key LIKE 'legacy.%'",
@@ -69,7 +67,10 @@ def test_upsert_relationship_memo_writes_relations_not_legacy_table():
     )
     conn = _connect()
     try:
-        assert conn.execute("SELECT COUNT(*) AS n FROM relationship_memos").fetchone()["n"] == 0
+        row = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='relationship_memos'"
+        ).fetchone()
+        assert row is None
     finally:
         conn.close()
     text = get_relationship_memo_text("Kim Pine", "Stephen Stills", world_id="camp")

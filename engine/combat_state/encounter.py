@@ -2,12 +2,15 @@
 
 The engine, not the narrator, decides who is present. When the session enters a
 new *site* (a leaf place, or the parent building/market a room sits inside),
-Python puts authored occupants on the active roster *before* narration and
-leaves a ``pending_encounter`` note asking the narrator to write the arrival.
+Python drops authored locals of the *old* site, puts authored occupants of the
+new site on the active roster *before* narration, and leaves a
+``pending_encounter`` note asking the narrator to write the arrival.
 
 A site is containment, not a map: sibling rooms share a parent, so walking
-Kitchen → Living Room is not an arrival. Child-room whereabouts still count at
-the parent. Nobody is invented. Barge-in ("push") arrivals stay out of scope.
+Kitchen → Living Room is not an arrival and does not despawn. Child-room
+whereabouts still count at the parent. Nobody is invented. Companions whose
+authored home is another site travel with the player. Barge-in ("push")
+arrivals stay out of scope.
 """
 
 from __future__ import annotations
@@ -20,7 +23,12 @@ from engine.location_context import (
     loose_location_key as _loose,
     site_key,
 )
-from engine.scene_roster import add_entity_to_active_scene, is_entity_in_active_scene
+from engine.scene_roster import (
+    add_entity_to_active_scene,
+    is_entity_in_active_scene,
+    remove_entity_from_active_scene,
+    resolve_world_entity_key,
+)
 
 MAX_OCCUPANTS_PER_ARRIVAL = 2
 ENCOUNTER_COOLDOWN_TURNS = 8
@@ -123,6 +131,117 @@ def find_occupants(
     return found[: max(0, int(limit))]
 
 
+def _restore_leaver_location(context: Dict[str, Any], name: str, whereabouts: str) -> None:
+    """Put a departed local back at their authored site so they are not injected elsewhere."""
+    label = str(whereabouts or "").strip()
+    shown = str(name or "").strip()
+    if not label or not shown:
+        return
+    try:
+        from engine.memory_store import (
+            get_entity_id_by_name,
+            set_attribute,
+            world_id_from_context,
+            ensure_memory_event_id,
+        )
+
+        wid = world_id_from_context(context)
+        eid = get_entity_id_by_name(shown, world_id=wid)
+        if not eid:
+            return
+        sid = ensure_memory_event_id(context)
+        set_attribute(
+            eid,
+            "location.current",
+            label,
+            "text",
+            source="occupancy",
+            session_id=sid,
+            turn_number=int(context.get("turn_count") or 0),
+        )
+    except Exception:
+        pass
+
+
+def drop_old_site_occupants(
+    context: Dict[str, Any],
+    departed_label: str,
+) -> List[str]:
+    """Remove authored locals of ``departed_label`` from the live roster.
+
+    Belonging uses world-roster ``location`` / ``home_location``, never live
+    ``location.current`` (``commit_scene_move`` already rewrote that). The
+    session player is never dropped. Companions authored at another site stay.
+    """
+    departed_label = str(departed_label or "").strip()
+    if not isinstance(context, dict) or not departed_label:
+        return []
+    if not encounters_enabled(context):
+        return []
+
+    from engine.context import is_session_player
+
+    index = _location_index(context)
+    sm = context.get("state_manager")
+    world_roster = getattr(sm, "characters", None) or {}
+    departed: List[str] = []
+    for char in list(context.get("characters") or []):
+        if not isinstance(char, dict):
+            continue
+        if is_session_player(char, context):
+            continue
+        name = str(char.get("name") or char.get("character_id") or "").strip()
+        if not name:
+            continue
+        key = resolve_world_entity_key(name, context)
+        if not key:
+            cid = str(char.get("character_id") or char.get("char_key") or "").strip()
+            if cid:
+                key = resolve_world_entity_key(cid, context)
+        record = world_roster.get(key) if key else None
+        if not isinstance(record, dict):
+            continue
+        whereabouts = _authored_whereabouts(record)
+        if not belongs_at_site(whereabouts, departed_label, index):
+            continue
+        ok, shown = remove_entity_from_active_scene(key or name, context)
+        if not ok:
+            continue
+        departed.append(str(shown or name))
+        _restore_leaver_location(context, str(shown or name), whereabouts)
+    return departed
+
+
+def drop_locals_before_site_transfer(
+    context: Dict[str, Any],
+    *,
+    user_input: str = "",
+    narration: str = "",
+) -> List[str]:
+    """If travel names a new site, drop authored locals of the current scene first."""
+    if not isinstance(context, dict) or not encounters_enabled(context):
+        return []
+    from engine.location_context import (
+        extract_explicit_location_label,
+        same_site,
+        should_skip_location_transfer,
+    )
+
+    label = extract_explicit_location_label(
+        f"{user_input or ''}\n{narration or ''}",
+        context,
+    )
+    if not label or should_skip_location_transfer(label, context):
+        return []
+    current = current_location_label(context)
+    if not current:
+        return []
+    index = _location_index(context)
+    if same_site(current, label, index):
+        return []
+    return drop_old_site_occupants(context, current)
+
+
 def _commit_arrival(
     context: Dict[str, Any],
     occupants: List[Tuple[str, str]],
@@ -183,7 +302,8 @@ def try_schedule_encounter(context: Dict[str, Any]) -> Dict[str, Any]:
     """Occupancy check for this turn. Returns a diagnostics dict.
 
     Occupancy fires when the *site* changes — entering a building or district —
-    not when the player walks between sibling rooms inside it.
+    not when the player walks between sibling rooms inside it. Site change also
+    drops authored locals of the departed site before new arrivals inject.
     """
     label = current_location_label(context)
     index = _location_index(context)
@@ -194,23 +314,41 @@ def try_schedule_encounter(context: Dict[str, Any]) -> Dict[str, Any]:
 
     if not label:
         return {"applied": False, "reason": "no_location"}
+    if not encounters_enabled(context):
+        return {"applied": False, "reason": "systems_encounters_off"}
     if previous_site is not None and previous_site == current_site:
         return {"applied": False, "reason": "same_site", "site": current_site}
 
+    departed: List[str] = []
+    if previous_raw not in (None, ""):
+        departed = drop_old_site_occupants(context, str(previous_raw))
+
     blocker = encounter_blocker(context)
     if blocker:
-        return {"applied": False, "reason": blocker}
+        out = {"applied": False, "reason": blocker}
+        if departed:
+            out["departed"] = departed
+        return out
 
     occupants = find_occupants(context)
     if not occupants:
         context[_LAST_SEEN_KEY] = current_site
-        return {"applied": False, "reason": "no_authored_occupants", "location": label}
+        out = {"applied": False, "reason": "no_authored_occupants", "location": label}
+        if departed:
+            out["departed"] = departed
+        return out
 
     pending = _commit_arrival(context, occupants, reason="occupancy")
     if not pending:
-        return {"applied": False, "reason": "roster_inject_failed", "location": label}
+        out = {"applied": False, "reason": "roster_inject_failed", "location": label}
+        if departed:
+            out["departed"] = departed
+        return out
     context[_LAST_SEEN_KEY] = current_site
-    return {"applied": True, "reason": "occupancy", "location": label, "names": pending["names"]}
+    out = {"applied": True, "reason": "occupancy", "location": label, "names": pending["names"]}
+    if departed:
+        out["departed"] = departed
+    return out
 
 
 def force_encounter(context: Dict[str, Any], hint: str = "") -> Dict[str, Any]:

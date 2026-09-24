@@ -11,6 +11,11 @@ import { setBootSplashVisible } from '../utils/bootSplash';
 import PrimaryButton from './ui/PrimaryButton';
 import './phoneAccess.css';
 
+function onCleartextLan() {
+    if (typeof window === 'undefined') return false;
+    return window.location.protocol !== 'https:' && pairingRequiredHere();
+}
+
 export default function PairClaimGate({ children }) {
     const needed = pairingRequiredHere();
     const [ready, setReady] = useState(() => !needed || Boolean(readPairToken()));
@@ -18,8 +23,18 @@ export default function PairClaimGate({ children }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [tls, setTls] = useState(false);
+    const [httpsRequired, setHttpsRequired] = useState(false);
+    const [statusKnown, setStatusKnown] = useState(() => !needed);
 
-    const claim = useCallback(async (raw) => {
+    const blockedCleartext = needed && httpsRequired && onCleartextLan();
+
+    const claim = useCallback(async (raw, requireHttps) => {
+        if (requireHttps && onCleartextLan()) {
+            setError(
+                'This page is HTTP. Scan the HTTPS QR from Settings → Phone so the pairing code cannot be intercepted on Wi-Fi.',
+            );
+            return;
+        }
         const trimmed = String(raw || '').trim().toUpperCase().replace(/[\s-]/g, '');
         if (!trimmed) {
             setError('Enter the code from Settings → Phone on the computer.');
@@ -30,10 +45,17 @@ export default function PairClaimGate({ children }) {
         try {
             const r = await fetch(`${API_BASE}/api/pair/claim`, {
                 method: 'POST',
+                credentials: 'same-origin',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ code: trimmed }),
             });
-            const data = r.ok ? await r.json() : null;
+            const data = await r.json().catch(() => null);
+            if (String(data?.detail || '') === 'HTTPS required') {
+                setError(
+                    'This page is HTTP. Scan the HTTPS QR from Settings → Phone so the pairing code cannot be intercepted on Wi-Fi.',
+                );
+                return;
+            }
             const token = String(data?.device_token || '').trim();
             if (!token) {
                 setError('Invalid or expired code. Generate a new one on the computer.');
@@ -51,18 +73,28 @@ export default function PairClaimGate({ children }) {
 
     useEffect(() => {
         if (!needed || ready) return undefined;
-        const fromUrl = pairCodeFromLocation();
-        if (fromUrl) {
-            setCode(fromUrl);
-            void claim(fromUrl);
-        }
         let cancelled = false;
         fetch(`${API_BASE}/api/pair/status`)
             .then((r) => (r.ok ? r.json() : null))
             .then((data) => {
-                if (!cancelled) setTls(Boolean(data?.tls));
+                if (cancelled) return;
+                const requireHttps = Boolean(data?.https_required);
+                setTls(Boolean(data?.tls));
+                setHttpsRequired(requireHttps);
+                setStatusKnown(true);
+                const fromUrl = pairCodeFromLocation();
+                if (fromUrl) setCode(fromUrl);
+                if (requireHttps && onCleartextLan()) {
+                    setError(
+                        'This page is HTTP. Scan the HTTPS QR from Settings → Phone so the pairing code cannot be intercepted on Wi-Fi.',
+                    );
+                    return;
+                }
+                if (fromUrl) void claim(fromUrl, requireHttps);
             })
-            .catch(() => {});
+            .catch(() => {
+                if (!cancelled) setStatusKnown(true);
+            });
         return () => {
             cancelled = true;
         };
@@ -76,6 +108,8 @@ export default function PairClaimGate({ children }) {
 
     if (!showPairUi) return children;
 
+    const trustOnHttps = tls && typeof window !== 'undefined' && window.location.protocol === 'https:';
+
     return (
         <div className="app-shell app-shell--setup et-pair-gate" data-ambient="home">
             <div className="setup-card et-pair-gate__panel">
@@ -83,11 +117,16 @@ export default function PairClaimGate({ children }) {
                 <p className="et-ms-keys-hint">
                     Scan the QR in Settings → Phone on the computer, or type the code.
                 </p>
+                {blockedCleartext ? (
+                    <p className="et-ms-keys-hint et-ms-keys-hint--warn">
+                        Pairing over HTTP is blocked. Use the encrypted QR (https) from the computer.
+                    </p>
+                ) : null}
                 <form
                     className="et-pair-gate__form"
                     onSubmit={(e) => {
                         e.preventDefault();
-                        void claim(code);
+                        void claim(code, httpsRequired);
                     }}
                 >
                     <input
@@ -98,14 +137,14 @@ export default function PairClaimGate({ children }) {
                         autoCorrect="off"
                         spellCheck={false}
                         aria-label="Pairing code"
-                        disabled={busy}
+                        disabled={busy || blockedCleartext || !statusKnown}
                     />
-                    <PrimaryButton type="submit" disabled={busy}>
+                    <PrimaryButton type="submit" disabled={busy || blockedCleartext || !statusKnown}>
                         {busy ? 'Pairing…' : 'Pair'}
                     </PrimaryButton>
                 </form>
                 {error ? <p className="et-ms-keys-hint et-ms-keys-hint--warn">{error}</p> : null}
-                {tls ? (
+                {trustOnHttps ? (
                     <p className="et-ms-keys-hint">
                         <a
                             className="et-pair-gate__trust"

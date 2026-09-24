@@ -1,0 +1,494 @@
+"""Fit prompt packing to a model's usable context window.
+
+Does not disable referee, intent, analyst, memory, NCE, or Lane R. Small windows
+get a smaller *share* of the same blocks. Large API windows keep the global budget.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from typing import Any, Optional, Tuple
+
+from engine.prompt_budget import estimate_tokens
+
+# Usable windows we will actually send — not marketing maxima.
+# Ollama `num_ctx` is VRAM; keep a modest default and grow toward the model max.
+PROVIDER_DEFAULT_WINDOW = {
+    "ollama": 8192,
+    "groq": 32768,
+    "gemini": 128000,
+    "openai": 128000,
+    "anthropic": 200000,
+    "cerebras": 32768,
+    "sambanova": 32768,
+    "openrouter": 32768,
+    "mistral": 32768,
+    "github_models": 32768,
+    "cohere": 32768,
+}
+
+# First matching substring wins (lowercase).
+_MODEL_WINDOW_HINTS: Tuple[Tuple[str, int], ...] = (
+    ("phi3:mini", 4096),
+    ("phi3", 4096),
+    ("phi-3", 4096),
+    ("tinyllama", 2048),
+    ("llama3.2:1b", 8192),
+    ("llama3.2:3b", 8192),
+    ("gemma2:2b", 8192),
+    ("qwen2.5:0.5b", 8192),
+    ("qwen2.5:1.5b", 8192),
+    ("qwen2.5:3b", 16384),
+    ("qwen2.5:7b", 32768),
+    ("qwen2.5:14b", 32768),
+    ("qwen2.5", 32768),
+    ("mistral", 8192),
+    ("mixtral", 32768),
+    ("llama3.1:8b", 8192),
+    ("llama3.1:70b", 8192),
+    ("llama3.3", 8192),
+    ("llama3.2", 8192),
+    ("gpt-oss-20b", 8192),
+    ("gpt-oss-120b", 32768),
+)
+
+_OLLAMA_NUM_CTX_MIN = 2048
+_OLLAMA_NUM_CTX_MAX = 32768
+_OLLAMA_CTX_BUCKETS = (2048, 4096, 8192, 16384, 32768)
+_GLOBAL_USER_CHAR_DEFAULT = 24000
+# Leave room for BOS/template and a completion that is not cut off.
+_OVERHEAD_TOKENS = 256
+_COMPLETION_RESERVE = 768
+# Floor so <turn_frame> + live state still fit after packing.
+_USER_CHAR_FLOOR = 3600
+# Below this window, compact the YAML system prompt (style extras, not mechanics).
+_COMPACT_SYSTEM_BELOW = 8192
+# Per-task completion reserve and a default user-message ceiling (large windows).
+_TASK_COMPLETION = {
+    "narrator": 768,
+    "referee": 192,
+    "intent": 384,
+    "analyst": 512,
+    "classifier": 96,
+}
+_TASK_USER_CHAR_CEILING = {
+    "narrator": _GLOBAL_USER_CHAR_DEFAULT,
+    "referee": 4000,
+    "intent": 5600,
+    "analyst": 4200,
+    "classifier": 2500,
+}
+_TASK_CRITICAL_TAIL = {
+    "narrator": "<turn_frame>",
+    "referee": "User Action:",
+    "intent": "[PLANNER CHECKLIST]",
+    "analyst": "Message:",
+}
+
+
+@dataclass(frozen=True)
+class ContextPack:
+    provider: str
+    model: str
+    window_tokens: int
+    prompt_total_max_chars: int
+    history_turns: int
+    history_chars: int
+    dialogue_chars: int
+    memory_top_k: int
+    compact_system: bool
+    applied: bool
+    reason: str
+
+
+def context_window_tokens(provider: str, model: str) -> int:
+    p = str(provider or "").strip().lower()
+    m = str(model or "").strip().lower()
+    for needle, tokens in _MODEL_WINDOW_HINTS:
+        if needle in m:
+            return int(tokens)
+    return int(PROVIDER_DEFAULT_WINDOW.get(p) or 32000)
+
+
+def primary_task_route(task: str = "narrator") -> Tuple[str, str]:
+    try:
+        from engine.model_config import get_routing_config
+
+        chain = (get_routing_config() or {}).get(task)
+        assignments = getattr(chain, "assignments", None) or []
+        if assignments:
+            a = assignments[0]
+            return str(getattr(a, "provider", "") or ""), str(getattr(a, "model", "") or "")
+    except Exception:
+        pass
+    return "", ""
+
+
+def _smaller_int(current: Any, packed: int) -> int:
+    """Keep an explicit smaller cap (including 0); fill only when unset."""
+    if current is None:
+        return int(packed)
+    try:
+        return min(int(current), int(packed))
+    except (TypeError, ValueError):
+        return int(packed)
+
+
+def user_prompt_char_budget(
+    window_tokens: int,
+    *,
+    system_text: str = "",
+    completion_tokens: int = _COMPLETION_RESERVE,
+    global_char_cap: int = _GLOBAL_USER_CHAR_DEFAULT,
+) -> int:
+    """Character ceiling for the narrator *user* message so system+user+output fit."""
+    try:
+        window = max(1024, int(window_tokens or 0))
+    except (TypeError, ValueError):
+        window = 8192
+    sys_tok = estimate_tokens(system_text) if system_text else 0
+    try:
+        out_tok = max(64, int(completion_tokens or _COMPLETION_RESERVE))
+    except (TypeError, ValueError):
+        out_tok = _COMPLETION_RESERVE
+    remaining = window - sys_tok - out_tok - _OVERHEAD_TOKENS
+    if remaining < 256:
+        remaining = 256
+    try:
+        global_cap = int(global_char_cap or _GLOBAL_USER_CHAR_DEFAULT)
+    except (TypeError, ValueError):
+        global_cap = _GLOBAL_USER_CHAR_DEFAULT
+    if global_cap <= 0:
+        global_cap = _GLOBAL_USER_CHAR_DEFAULT
+    # char≈token*4 is conservative vs tiktoken; never raise the global API cap.
+    chars = remaining * 4
+    if window <= 2048:
+        floor = 1200
+    elif window <= 4096:
+        floor = 2400
+    else:
+        floor = _USER_CHAR_FLOOR
+    chars = max(floor, chars)
+    return min(global_cap, chars)
+
+
+def ollama_num_ctx(
+    model: str,
+    *,
+    prompt: str = "",
+    system: str = "",
+    max_tokens: int | None = None,
+) -> int:
+    """Request enough ctx for this call, clamped to the model's usable window."""
+    window = context_window_tokens("ollama", model)
+    window = max(_OLLAMA_NUM_CTX_MIN, min(_OLLAMA_NUM_CTX_MAX, window))
+    try:
+        completion = int(max_tokens) if max_tokens is not None else _COMPLETION_RESERVE
+    except (TypeError, ValueError):
+        completion = _COMPLETION_RESERVE
+    needed = (
+        estimate_tokens(system)
+        + estimate_tokens(prompt)
+        + max(128, completion)
+        + _OVERHEAD_TOKENS
+    )
+    needed = max(needed, _OLLAMA_NUM_CTX_MIN)
+    # Buckets avoid reloading the runner on every slightly different prompt size.
+    chosen = window
+    for bucket in _OLLAMA_CTX_BUCKETS:
+        if needed <= bucket:
+            chosen = bucket
+            break
+    return max(_OLLAMA_NUM_CTX_MIN, min(window, chosen))
+
+
+def plan_context_pack(
+    context: Optional[dict] = None,
+    *,
+    global_char_cap: int = _GLOBAL_USER_CHAR_DEFAULT,
+    task: str = "narrator",
+    provider: str | None = None,
+    model: str | None = None,
+) -> ContextPack:
+    routed_provider, routed_model = primary_task_route(task)
+    provider = str(provider or routed_provider or "").strip()
+    model = str(model or routed_model or "").strip()
+    window = context_window_tokens(provider, model) if provider else 32000
+    ctx = context if isinstance(context, dict) else {}
+    te = ctx.get("token_economy") if isinstance(ctx.get("token_economy"), dict) else {}
+    system_text = str(ctx.get("system") or "")
+    if te.get("compact_narration_system") is False:
+        compact = False
+    elif te.get("compact_narration_system"):
+        compact = True
+    else:
+        compact = window <= _COMPACT_SYSTEM_BELOW
+    if window <= 2048:
+        history_turns, history_chars, dialogue_chars, mem_k = 2, 800, 280, 2
+        completion = 256
+        assumed_sys_tok = 800 if compact else 1600
+    elif window <= 4096:
+        history_turns, history_chars, dialogue_chars, mem_k = 3, 1200, 400, 3
+        completion = 384
+        assumed_sys_tok = 1200 if compact else 2400
+    elif window <= 8192:
+        history_turns, history_chars, dialogue_chars, mem_k = 4, 1600, 560, 4
+        completion = int(te.get("narration_max_tokens") or _COMPLETION_RESERVE)
+        assumed_sys_tok = 1200 if compact else 2800
+    else:
+        history_turns, history_chars, dialogue_chars, mem_k = 10, 2000, 800, 5
+        completion = int(te.get("narration_max_tokens") or _COMPLETION_RESERVE)
+        assumed_sys_tok = 2800
+    try:
+        completion = max(64, int(completion))
+    except (TypeError, ValueError):
+        completion = _COMPLETION_RESERVE
+    assumed_sys = system_text if system_text else ("x" * (assumed_sys_tok * 4))
+    user_chars = user_prompt_char_budget(
+        window,
+        system_text=assumed_sys,
+        completion_tokens=completion,
+        global_char_cap=global_char_cap,
+    )
+    try:
+        global_cap = int(global_char_cap or _GLOBAL_USER_CHAR_DEFAULT)
+    except (TypeError, ValueError):
+        global_cap = _GLOBAL_USER_CHAR_DEFAULT
+    applied = user_chars < global_cap or compact or window <= 8192
+    return ContextPack(
+        provider=provider,
+        model=model,
+        window_tokens=window,
+        prompt_total_max_chars=user_chars,
+        history_turns=history_turns,
+        history_chars=history_chars,
+        dialogue_chars=dialogue_chars,
+        memory_top_k=mem_k,
+        compact_system=compact,
+        applied=applied,
+        reason="fit_primary_window" if applied else "window_holds_global_budget",
+    )
+
+
+def apply_context_window_pack(
+    context: dict,
+    *,
+    global_char_cap: int = _GLOBAL_USER_CHAR_DEFAULT,
+    provider: str | None = None,
+    model: str | None = None,
+) -> ContextPack:
+    """Mutate token_economy so every lane still runs, just smaller on small windows."""
+    pack = plan_context_pack(
+        context, global_char_cap=global_char_cap, provider=provider, model=model
+    )
+    if not isinstance(context, dict):
+        return pack
+    incoming = context.get("token_economy") if isinstance(context.get("token_economy"), dict) else {}
+    stored_base = context.get("_token_economy_base")
+    if incoming.get("_context_pack") and isinstance(stored_base, dict):
+        base = stored_base
+    else:
+        base = dict(incoming)
+        base.pop("_context_pack", None)
+        context["_token_economy_base"] = base
+    te = dict(base)
+    # Never disable lanes. Only shrink unset-or-larger caps (0 stays 0).
+    if pack.compact_system:
+        te["compact_narration_system"] = True
+    if pack.window_tokens <= 8192:
+        te["prompt_total_max_chars"] = _smaller_int(
+            te.get("prompt_total_max_chars"), pack.prompt_total_max_chars
+        )
+        te["max_history_turns"] = _smaller_int(te.get("max_history_turns"), pack.history_turns)
+        te["memory_top_k"] = max(1, _smaller_int(te.get("memory_top_k"), pack.memory_top_k))
+        te["dialogue_bank_max_chars"] = _smaller_int(
+            te.get("dialogue_bank_max_chars"), pack.dialogue_chars
+        )
+        rag_k = 2 if pack.window_tokens <= 4096 else 3
+        if te.get("rag_top_k") is None:
+            te["rag_top_k"] = rag_k
+        else:
+            try:
+                current_rag = int(te.get("rag_top_k"))
+            except (TypeError, ValueError):
+                current_rag = rag_k
+            if current_rag > 0:
+                te["rag_top_k"] = max(1, min(current_rag, rag_k))
+        if pack.window_tokens <= 2048:
+            te["narration_max_tokens"] = _smaller_int(te.get("narration_max_tokens"), 256)
+            te["decision_max_tokens"] = _smaller_int(te.get("decision_max_tokens"), 192)
+            te["world_rules_max_chars"] = _smaller_int(te.get("world_rules_max_chars"), 1800)
+            te["technique_text_max_chars"] = _smaller_int(te.get("technique_text_max_chars"), 160)
+            te["item_text_max_chars"] = _smaller_int(te.get("item_text_max_chars"), 120)
+            te["referenced_entities_max_hits"] = max(
+                1, _smaller_int(te.get("referenced_entities_max_hits"), 2)
+            )
+            te["referenced_entities_max_chars"] = _smaller_int(
+                te.get("referenced_entities_max_chars"), 280
+            )
+        elif pack.window_tokens <= 4096:
+            te["narration_max_tokens"] = _smaller_int(te.get("narration_max_tokens"), 384)
+            te["decision_max_tokens"] = _smaller_int(te.get("decision_max_tokens"), 256)
+            te["world_rules_max_chars"] = _smaller_int(te.get("world_rules_max_chars"), 3200)
+            te["technique_text_max_chars"] = _smaller_int(te.get("technique_text_max_chars"), 240)
+            te["referenced_entities_max_hits"] = max(
+                1, _smaller_int(te.get("referenced_entities_max_hits"), 3)
+            )
+            te["referenced_entities_max_chars"] = _smaller_int(
+                te.get("referenced_entities_max_chars"), 480
+            )
+        else:
+            te["decision_max_tokens"] = _smaller_int(te.get("decision_max_tokens"), 384)
+            te["world_rules_max_chars"] = _smaller_int(te.get("world_rules_max_chars"), 5000)
+            te["technique_text_max_chars"] = _smaller_int(te.get("technique_text_max_chars"), 320)
+        try:
+            current_hist = int(context.get("max_his_size") or pack.history_turns)
+        except (TypeError, ValueError):
+            current_hist = pack.history_turns
+        context["max_his_size"] = min(current_hist, pack.history_turns)
+    te["_context_pack"] = {
+        "provider": pack.provider,
+        "model": pack.model,
+        "window_tokens": pack.window_tokens,
+        "prompt_total_max_chars": pack.prompt_total_max_chars,
+        "history_turns": pack.history_turns,
+        "memory_top_k": pack.memory_top_k,
+        "compact_system": pack.compact_system,
+        "applied": pack.applied,
+        "reason": pack.reason,
+    }
+    context["token_economy"] = te
+    return pack
+
+
+def budget_for_pack(budget: Any, pack: ContextPack) -> Any:
+    """Copy of TokenBudgetConfig with waterfall totals fitted to the window."""
+    if budget is None:
+        return None
+    try:
+        return replace(
+            budget,
+            prompt_total_max_chars=min(
+                int(getattr(budget, "prompt_total_max_chars", pack.prompt_total_max_chars)),
+                pack.prompt_total_max_chars,
+            ),
+            waterfall_tier1_history_chars=min(
+                int(getattr(budget, "waterfall_tier1_history_chars", pack.history_chars)),
+                pack.history_chars,
+            ),
+            waterfall_dialogue_chars=min(
+                int(getattr(budget, "waterfall_dialogue_chars", pack.dialogue_chars)),
+                pack.dialogue_chars,
+            ),
+        )
+    except Exception:
+        return budget
+
+
+def task_completion_tokens(task: str, window_tokens: int | None = None) -> int:
+    """Completion reserve for a pipeline task, shrunk on tiny windows."""
+    name = str(task or "narrator").strip().lower() or "narrator"
+    base = int(_TASK_COMPLETION.get(name, 384))
+    window = int(window_tokens or 0)
+    if window <= 0:
+        provider, model = primary_task_route(name if name != "intent" else "intent")
+        window = context_window_tokens(provider, model) if provider else 32000
+    if window <= 2048:
+        return min(base, 192 if name != "narrator" else 256)
+    if window <= 4096:
+        return min(base, 256 if name == "referee" else (384 if name != "narrator" else 384))
+    return base
+
+
+def referee_lore_char_budget() -> int:
+    """NCE/world-rules slice for the referee — always > 0."""
+    pack = plan_context_pack(task="referee")
+    if pack.window_tokens <= 2048:
+        return 240
+    if pack.window_tokens <= 4096:
+        return 400
+    if pack.window_tokens <= 8192:
+        return 600
+    return 800
+
+
+def intent_text_limits(window_tokens: int | None = None) -> dict:
+    """Field clamps for the NPC planner. Lanes stay on; blurbs get shorter."""
+    window = int(window_tokens or 0)
+    if window <= 0:
+        pack = plan_context_pack(task="intent")
+        window = pack.window_tokens
+    if window <= 2048:
+        return {
+            "goals": 80,
+            "enemies": 60,
+            "psych": 100,
+            "combat": 80,
+            "techs": 80,
+            "voice": 60,
+            "history_turns": 2,
+            "history_chars": 600,
+        }
+    if window <= 4096:
+        return {
+            "goals": 140,
+            "enemies": 100,
+            "psych": 180,
+            "combat": 140,
+            "techs": 140,
+            "voice": 90,
+            "history_turns": 2,
+            "history_chars": 1000,
+        }
+    if window <= 8192:
+        return {
+            "goals": 220,
+            "enemies": 140,
+            "psych": 280,
+            "combat": 200,
+            "techs": 220,
+            "voice": 120,
+            "history_turns": 3,
+            "history_chars": 1600,
+        }
+    return {
+        "goals": 280,
+        "enemies": 200,
+        "psych": 420,
+        "combat": 280,
+        "techs": 320,
+        "voice": 180,
+        "history_turns": 3,
+        "history_chars": 2400,
+    }
+
+
+def fit_task_user_prompt(
+    prompt: str,
+    task: str,
+    *,
+    system_text: str = "",
+) -> tuple[str, dict]:
+    """Cap a non-narrator (or narrator) user message to that task's primary window."""
+    name = str(task or "narrator").strip().lower() or "narrator"
+    pack = plan_context_pack(task=name)
+    ceiling = int(_TASK_USER_CHAR_CEILING.get(name, 8000))
+    completion = task_completion_tokens(name, pack.window_tokens)
+    assumed = system_text
+    if not assumed:
+        assumed = "x" * (800 * 4 if pack.window_tokens <= 8192 else 1600 * 4)
+    cap = user_prompt_char_budget(
+        pack.window_tokens,
+        system_text=assumed,
+        completion_tokens=completion,
+        global_char_cap=ceiling,
+    )
+    from engine.prompt_budget import hard_cap_prompt
+
+    marker = _TASK_CRITICAL_TAIL.get(name, "<turn_frame>")
+    capped, debug = hard_cap_prompt(prompt, cap, critical_tail_marker=marker)
+    debug["task"] = name
+    debug["window_tokens"] = pack.window_tokens
+    debug["provider"] = pack.provider
+    debug["model"] = pack.model
+    return capped, debug

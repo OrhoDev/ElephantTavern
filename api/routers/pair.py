@@ -9,10 +9,11 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from api.localhost_guard import require_localhost
-from api.pairing_gate import request_is_paired, request_is_pairing_exempt
+from api.pairing_gate import lan_https_required, request_is_paired, request_is_pairing_exempt, request_is_tls
 from engine.lan_access import lan_access_payload, qr_svg_data_uri
 from engine.lan_tls import ca_mobileconfig, read_ca_pem, tls_material_present
 from engine.pairing import (
+    DEVICE_TTL_SEC,
     claim_code,
     claim_is_throttled,
     list_devices,
@@ -26,7 +27,6 @@ from engine.pairing import (
 router = APIRouter(tags=["pair"])
 
 _PAIR_COOKIE = "et_pair"
-_COOKIE_MAX_AGE = 60 * 60 * 24 * 400
 
 
 class ClaimBody(BaseModel):
@@ -53,11 +53,18 @@ def pair_status(request: Request) -> Dict[str, Any]:
         "paired": paired,
         "pairing_required": not localhost and not paired,
         "tls": tls_material_present(),
+        "https_required": lan_https_required(),
     }
 
 
 @router.post("/pair/claim")
 def pair_claim(body: ClaimBody, request: Request):
+    if (
+        lan_https_required()
+        and not request_is_tls(request)
+        and not request_is_pairing_exempt(request)
+    ):
+        raise HTTPException(status_code=403, detail="HTTPS required")
     peer = str(getattr(getattr(request, "client", None), "host", "") or "")
     if claim_is_throttled(peer):
         raise HTTPException(status_code=429, detail="Too many pairing attempts")
@@ -70,11 +77,11 @@ def pair_claim(body: ClaimBody, request: Request):
     response.set_cookie(
         key=_PAIR_COOKIE,
         value=result["device_token"],
-        max_age=_COOKIE_MAX_AGE,
-        httponly=False,
+        max_age=DEVICE_TTL_SEC,
+        httponly=True,
         samesite="lax",
         path="/",
-        secure=request.url.scheme == "https",
+        secure=request_is_tls(request),
     )
     return response
 

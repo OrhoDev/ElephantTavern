@@ -22,15 +22,20 @@ def temp_world(tmp_path, monkeypatch):
     (wdir / "techniques.json").write_text("{}", encoding="utf-8")
     (wdir / "items.json").write_text("{}", encoding="utf-8")
 
+    import engine.library_io as lib_io
     import engine.library_ops as lib_ops
     import engine.studio.world_authoring as wa
 
     lib_dir = tmp_path / "library"
     monkeypatch.setattr(wa, "WORLDS_DIR", worlds)
     monkeypatch.setattr(lib_ops, "WORLDS_DIR", worlds)
+    monkeypatch.setattr(lib_io, "WORLDS_DIR", worlds)
     monkeypatch.setattr(lib_ops, "LIBRARY_DIR", lib_dir)
+    monkeypatch.setattr(lib_io, "LIBRARY_DIR", lib_dir)
     monkeypatch.setattr(lib_ops, "TECHNIQUES_FILE", lib_dir / "techniques.json")
+    monkeypatch.setattr(lib_io, "TECHNIQUES_FILE", lib_dir / "techniques.json")
     monkeypatch.setattr(lib_ops, "ITEMS_FILE", lib_dir / "items.json")
+    monkeypatch.setattr(lib_io, "ITEMS_FILE", lib_dir / "items.json")
     lib_ops.ensure_library()
     return wid, worlds, lib_dir
 

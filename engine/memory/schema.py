@@ -119,14 +119,6 @@ def _dedupe_entity_world_names(conn: sqlite3.Connection) -> None:
         conn.execute("UPDATE relations SET object_id = ? WHERE object_id = ?", (keeper, dup))
         conn.execute("UPDATE agendas SET entity_id = ? WHERE entity_id = ?", (keeper, dup))
         conn.execute("UPDATE voices SET entity_id = ? WHERE entity_id = ?", (keeper, dup))
-        conn.execute(
-            "UPDATE relationship_memos SET subject_id = ? WHERE subject_id = ?",
-            (keeper, dup),
-        )
-        conn.execute(
-            "UPDATE relationship_memos SET object_id = ? WHERE object_id = ?",
-            (keeper, dup),
-        )
         conn.execute("UPDATE scene_summaries SET location_id = ? WHERE location_id = ?", (keeper, dup))
         conn.execute("DELETE FROM entities WHERE id = ?", (dup,))
         logger.warning("Merged duplicate entity id=%s into id=%s (name=%r)", dup, keeper, row["name"])
@@ -233,17 +225,6 @@ def ensure_schema() -> None:
                 avoids TEXT, -- things they would never say
                 emotional_tell TEXT, -- how speech changes under stress
                 updated_at INTEGER
-            );
-
-            -- Relationship memos (Tier 2 soft structured)
-            CREATE TABLE IF NOT EXISTS relationship_memos (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                subject_id INTEGER REFERENCES entities(id),
-                object_id INTEGER REFERENCES entities(id),
-                memo TEXT NOT NULL, -- prose summary of relationship state
-                session_id INTEGER, -- when last updated
-                created_at INTEGER,
-                UNIQUE(subject_id, object_id)
             );
 
             -- Scene summaries (Tier 2 soft structured)
@@ -460,6 +441,12 @@ def ensure_schema() -> None:
 
         try:
             conn.execute("DROP TABLE IF EXISTS snapshots")
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass
+
+        try:
+            conn.execute("DROP TABLE IF EXISTS relationship_memos")
             conn.commit()
         except sqlite3.OperationalError:
             pass

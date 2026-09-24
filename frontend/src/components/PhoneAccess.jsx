@@ -156,9 +156,16 @@ export default function PhoneAccess({ apiBase }) {
                             </p>
                             {encrypted ? (
                                 <p className="et-ms-keys-hint">
-                                    Encrypted link. Continue past the phone&apos;s certificate warning — it is this computer.
+                                    Encrypted HTTPS link — the pairing code is not sent over plain Wi-Fi.
+                                    Continue past the phone&apos;s certificate warning, or install Certificate / iOS
+                                    profile first. Pairing lasts 14 days.
                                 </p>
-                            ) : null}
+                            ) : (
+                                <p className="et-ms-keys-hint et-ms-keys-hint--warn">
+                                    This link is HTTP. Anyone on this Wi-Fi can read the pairing code. Use the
+                                    desktop app for encrypted pairing.
+                                </p>
+                            )}
                             {pair?.code ? (
                                 <p className="et-phone-access__code" aria-label="Pairing code">
                                     {pair.code}

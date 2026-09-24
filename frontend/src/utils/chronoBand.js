@@ -27,8 +27,12 @@ export function chronoBandFromMinutes(minutes) {
     return 'Night';
 }
 
-export function chronoWeekdayLabel(day, startWeekday = 0) {
+export function chronoWeekdayIndex(day, startWeekday = 0) {
     const d = Math.max(1, Number(day) || 1);
     const start = ((Number(startWeekday) || 0) % 7 + 7) % 7;
-    return CHRONO_DOW_FULL[(start + d - 1) % 7];
+    return (start + d - 1) % 7;
+}
+
+export function chronoWeekdayLabel(day, startWeekday = 0) {
+    return CHRONO_DOW_FULL[chronoWeekdayIndex(day, startWeekday)];
 }

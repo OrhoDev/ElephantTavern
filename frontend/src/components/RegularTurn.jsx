@@ -35,10 +35,6 @@ function isContinuationTurn(turn) {
     return Boolean(turn?.continuation);
 }
 
-function continuationTurnLabel() {
-    return 'Continue scene';
-}
-
 function isMechanicalCommandPanel(panel) {
     if (!panel || (panel.type !== 'system' && panel.type !== 'sys_event')) return false;
     const t = String(panel.text || '').trim();
@@ -616,13 +612,15 @@ export default function RegularTurn({
         const continuationTurn = isContinuationTurn(turn);
         const showUser = continuationTurn || !!(userInput || '').trim();
         const errorText = turn?.isError ? String(turn?.text || '').trim() : '';
+        const providerError = !errorText ? String(turn?.providerError || '').trim() : '';
+        const displayError = errorText || providerError;
         const showAi =
-            blocks.length > 0
-            || Boolean(errorText)
+            Boolean(displayError)
+            || blocks.length > 0
             || !!(turn?._pending && (loading || messageEdit?.busy));
         const turnNo = turn?.turn ?? turn?.turn_count;
-        const showTimeline = !turn?.isError && (onRewindTurn || onBranchTurn);
-        const showBubbleActions = !turn?.isError && (onCopyMessage || onDeleteTurn);
+        const showTimeline = !errorText && (onRewindTurn || onBranchTurn);
+        const showBubbleActions = !displayError && (onCopyMessage || onDeleteTurn);
         const timelineControls = showTimeline ? (
             <TurnTimelineActions
                 turnNo={turnNo}
@@ -762,7 +760,7 @@ export default function RegularTurn({
                                         </div>
                                     </>
                                 ) : continuationTurn ? (
-                                    <div className="rt-play-continuation-label">{continuationTurnLabel()}</div>
+                                    <div className="rt-play-continuation-label">Continue scene</div>
                                 ) : (
                                     <>
                                         {userPlayBody ? (
@@ -886,9 +884,9 @@ export default function RegularTurn({
                                 ) : (
                                     <>
                                         <div className="rt-blocks rt-blocks--ai-bubble">
-                                            {errorText ? (
+                                            {displayError ? (
                                                 <div className="rt-system rt-block rt-block--play rt-play-error" role="alert">
-                                                    {errorText}
+                                                    {displayError}
                                                     <div className="rt-play-error-hint">
                                                         Use Regenerate after checking Models &amp; API keys.
                                                     </div>

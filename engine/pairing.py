@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 from engine.paths import data_root
 
 CLAIM_TTL_SEC = 8 * 60
+DEVICE_TTL_SEC = 14 * 24 * 60 * 60
 _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _CLAIM_FAIL_WINDOW_SEC = 60
 _CLAIM_FAIL_MAX = 8
@@ -124,7 +125,7 @@ def mint_claim_code() -> Dict[str, Any]:
     return {"code": code, "expires_at": now + CLAIM_TTL_SEC, "ttl_sec": CLAIM_TTL_SEC}
 
 
-def claim_code(code: str) -> Optional[Dict[str, str]]:
+def claim_code(code: str) -> Optional[Dict[str, Any]]:
     """Single-use claim. Returns plaintext device_token once."""
     raw = str(code or "").strip().upper().replace(" ", "").replace("-", "")
     if not raw:
@@ -132,6 +133,7 @@ def claim_code(code: str) -> Optional[Dict[str, str]]:
     now = int(time.time())
     token = secrets.token_urlsafe(32)
     device_id = str(uuid.uuid4())
+    device_expires = now + DEVICE_TTL_SEC
     with _lock:
         data = _load_unlocked()
         secret = str(data["pairing_secret"])
@@ -152,16 +154,23 @@ def claim_code(code: str) -> Optional[Dict[str, str]]:
                 "id": device_id,
                 "token_hash": _hash_secret(secret, token),
                 "created_at": now,
+                "expires_at": device_expires,
             }
         )
         _save_unlocked(data)
-    return {"device_token": token, "device_id": device_id}
+    return {
+        "device_token": token,
+        "device_id": device_id,
+        "expires_at": device_expires,
+        "ttl_sec": DEVICE_TTL_SEC,
+    }
 
 
 def token_is_valid(token: str) -> bool:
     raw = str(token or "").strip()
     if not raw:
         return False
+    now = int(time.time())
     with _lock:
         data = _load_unlocked()
         secret = str(data["pairing_secret"])
@@ -170,8 +179,15 @@ def token_is_valid(token: str) -> bool:
             if not isinstance(row, dict):
                 continue
             stored = str(row.get("token_hash") or "")
-            if stored and hmac.compare_digest(stored, digest):
-                return True
+            if not stored or not hmac.compare_digest(stored, digest):
+                continue
+            expires = int(row.get("expires_at") or 0)
+            if not expires:
+                created = int(row.get("created_at") or 0)
+                expires = created + DEVICE_TTL_SEC if created else 0
+            if not expires or expires < now:
+                return False
+            return True
     return False
 
 
@@ -185,7 +201,17 @@ def list_devices() -> List[Dict[str, Any]]:
             did = str(row.get("id") or "").strip()
             if not did:
                 continue
-            out.append({"id": did, "created_at": int(row.get("created_at") or 0)})
+            created = int(row.get("created_at") or 0)
+            expires_at = int(row.get("expires_at") or 0)
+            if not expires_at and created:
+                expires_at = created + DEVICE_TTL_SEC
+            out.append(
+                {
+                    "id": did,
+                    "created_at": created,
+                    "expires_at": expires_at,
+                }
+            )
         return out
 
 

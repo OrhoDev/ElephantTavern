@@ -27,21 +27,6 @@ export function buildPlayTurnStatusLines(diagnostics) {
 
 export { buildPlayTurnProof, emptyTurnProof } from './turnProofCopy';
 
-/** Compact analyst proof for Cast / Logs — not the input bar. */
-export function WorldChangedStrip({ proof = null, pending = false }) {
-    const lines = pending ? [] : (proof?.changed || []).filter((l) => l && String(l).trim());
-    if (!lines.length) return null;
-    return (
-        <div className="play-world-changed" role="status">
-            {lines.map((line, i) => (
-                <span key={`${i}-${line}`} className="play-world-changed__line">
-                    {line}
-                </span>
-            ))}
-        </div>
-    );
-}
-
 function ProofGroup({ label, lines }) {
     const visible = (lines || []).filter((l) => l && String(l).trim());
     if (!visible.length) return null;

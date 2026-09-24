@@ -1,0 +1,330 @@
+import re
+from typing import Any, List, Union, Literal, Optional
+from pydantic import BaseModel, Field, ValidationError
+
+
+def _clean_json(text: str) -> str:
+    text = text.strip()
+    if text.startswith("```json"):
+        text = text[7:]
+    elif text.startswith("```"):
+        text = text[3:]
+    if text.endswith("```"):
+        text = text[:-3]
+    return text.strip()
+
+
+_PLACEHOLDER_ENTITY_NAMES = frozenset({
+    "targetnpc",
+    "target_npc",
+    "player",
+    "user",
+    "npc",
+    "character",
+})
+
+
+def _contains_placeholder_entity(*names: Any, known: Optional[frozenset] = None) -> bool:
+    """True when a name is template boilerplate rather than a real entity.
+
+    A blocklisted token is still legitimate when it is the actual name of an
+    entity in this scene (a character genuinely called "Player"), so `known`
+    overrides the blocklist.
+    """
+    for raw in names:
+        token = str(raw or "").strip().lower()
+        if token in _PLACEHOLDER_ENTITY_NAMES and token not in (known or frozenset()):
+            return True
+    return False
+
+
+def _milestone_uses_template_names(content: str) -> bool:
+    low = str(content or "").lower()
+    if "targetnpc" in low or "target_npc" in low:
+        return True
+    return bool(re.search(r"\bplayer\b", low))
+
+
+_TYPE_ALIASES = {
+    "attribute": "attribute",
+    "state": "attribute",
+    "state change": "attribute",
+    "state_change": "attribute",
+    "status": "attribute",
+    "status declaration": "attribute",
+    "status_declaration": "attribute",
+    "relation": "relation",
+    "relationship": "relation",
+    "relationship change": "relation",
+    "relationship_change": "relation",
+    "milestone": "milestone",
+    "hard milestone": "milestone",
+    "hard_milestone": "milestone",
+    "event": "milestone",
+    "lore_invalidate": "lore_invalidate",
+    "lore invalidate": "lore_invalidate",
+    "lore_mute": "lore_invalidate",
+    "lore mute": "lore_invalidate",
+    "vitals_delta": "vitals_delta",
+    "vitals": "vitals_delta",
+    "vitals delta": "vitals_delta",
+    "combat_state": "combat_state",
+    "combat state": "combat_state",
+    "session_flag": "combat_state",
+    "spawn_entity": "spawn_entity",
+    "spawn entity": "spawn_entity",
+    "spawn": "spawn_entity",
+    "despawn_entity": "despawn_entity",
+    "despawn entity": "despawn_entity",
+    "despawn": "despawn_entity",
+    "remove_entity": "despawn_entity",
+    "time_skip": "time_skip",
+    "time skip": "time_skip",
+    "timeskip": "time_skip",
+}
+
+
+def _infer_change_type(item: dict) -> Optional[str]:
+    raw_type = str(item.get("type") or "").strip().lower()
+    if raw_type in _TYPE_ALIASES:
+        return _TYPE_ALIASES[raw_type]
+    if item.get("content") or item.get("description") or item.get("milestone"):
+        return "milestone"
+    if item.get("subject") or item.get("predicate") or item.get("object"):
+        return "relation"
+    if item.get("impact_severity") is not None or item.get("hp_delta") is not None:
+        return "vitals_delta"
+    if item.get("minutes_passed") is not None:
+        return "time_skip"
+    if item.get("combat_active") is not None:
+        return "combat_state"
+    if str(item.get("type") or "").strip().lower() in {"spawn_entity", "despawn_entity"}:
+        return str(item.get("type") or "").strip().lower()
+    if item.get("entity_id") and not item.get("attribute") and not item.get("impact_severity"):
+        raw = str(item.get("type") or "").strip().lower()
+        if raw in {"spawn_entity", "despawn_entity"}:
+            return raw
+    if item.get("entity") or item.get("entity_name") or item.get("attribute") or item.get("key"):
+        return "attribute"
+    return None
+
+
+def _normalize_change_item(item: Any) -> Optional[dict]:
+    if not isinstance(item, dict):
+        return None
+
+    norm = dict(item)
+    canonical = _infer_change_type(norm)
+    if not canonical:
+        return None
+    norm["type"] = canonical
+
+    if canonical == "attribute":
+        norm["entity"] = (
+            norm.get("entity")
+            or norm.get("entity_name")
+            or norm.get("name")
+            or norm.get("subject")
+        )
+        norm["attribute"] = norm.get("attribute") or norm.get("key") or norm.get("field")
+        if norm.get("new_value") is None and "value" in norm:
+            norm["new_value"] = norm.get("value")
+        if norm.get("old_value") is None and "previous_value" in norm:
+            norm["old_value"] = norm.get("previous_value")
+    elif canonical == "relation":
+        norm["subject"] = norm.get("subject") or norm.get("entity") or norm.get("from")
+        norm["predicate"] = norm.get("predicate") or norm.get("relation") or norm.get("relationship")
+        norm["object"] = norm.get("object") or norm.get("target") or norm.get("to")
+    elif canonical == "milestone":
+        norm["content"] = (
+            norm.get("content")
+            or norm.get("description")
+            or norm.get("text")
+            or norm.get("milestone")
+        )
+    elif canonical == "lore_invalidate":
+        mentions = norm.get("mentions")
+        if isinstance(mentions, str):
+            norm["mentions"] = [mentions]
+        elif mentions is None:
+            norm["mentions"] = []
+        entry_ids = norm.get("entry_ids")
+        if isinstance(entry_ids, str):
+            norm["entry_ids"] = [entry_ids]
+        elif entry_ids is None:
+            norm["entry_ids"] = []
+        if not norm.get("mentions") and not norm.get("entry_ids"):
+            content = (
+                norm.get("content")
+                or norm.get("description")
+                or norm.get("text")
+                or norm.get("reason")
+            )
+            if content:
+                norm["mentions"] = [str(content)]
+    elif canonical == "vitals_delta":
+        norm["entity"] = norm.get("entity") or norm.get("entity_name") or norm.get("name")
+        if norm.get("impact_severity") is None:
+            norm["impact_severity"] = "none"
+        try:
+            norm["ce_delta"] = int(norm.get("ce_delta") or 0)
+        except (TypeError, ValueError):
+            norm["ce_delta"] = 0
+    elif canonical == "combat_state":
+        raw_active = norm.get("combat_active")
+        if isinstance(raw_active, bool):
+            norm["combat_active"] = raw_active
+        elif isinstance(raw_active, str):
+            norm["combat_active"] = raw_active.strip().lower() in {"true", "1", "yes", "active", "combat"}
+        else:
+            norm["combat_active"] = bool(raw_active)
+    elif canonical in {"spawn_entity", "despawn_entity"}:
+        norm["entity_id"] = (
+            norm.get("entity_id")
+            or norm.get("entity")
+            or norm.get("entity_name")
+            or norm.get("name")
+        )
+    elif canonical == "time_skip":
+        mins = norm.get("minutes_passed")
+        if mins is None:
+            mins = norm.get("minutes")
+        if mins is None and norm.get("hours") is not None:
+            try:
+                mins = int(float(norm.get("hours")) * 60)
+            except (TypeError, ValueError):
+                mins = None
+        if mins is None and norm.get("days") is not None:
+            try:
+                mins = int(float(norm.get("days")) * 24 * 60)
+            except (TypeError, ValueError):
+                mins = None
+        if mins is None and norm.get("weeks") is not None:
+            try:
+                mins = int(float(norm.get("weeks")) * 7 * 24 * 60)
+            except (TypeError, ValueError):
+                mins = None
+        try:
+            norm["minutes_passed"] = int(mins or 0)
+        except (TypeError, ValueError):
+            norm["minutes_passed"] = 0
+
+    if norm.get("confidence") is None:
+        norm["confidence"] = 1.0
+    else:
+        try:
+            norm["confidence"] = float(norm["confidence"])
+        except (TypeError, ValueError):
+            norm["confidence"] = 1.0
+
+    return norm
+
+
+class AttributeChange(BaseModel):
+    type: Literal['attribute']
+    entity: str
+    attribute: str
+    old_value: Any = None
+    new_value: Any
+    confidence: float
+
+class RelationChange(BaseModel):
+    type: Literal['relation']
+    subject: str
+    predicate: str
+    object: str
+    strength: float = 0.5
+    valence: str = 'neutral'
+    confidence: float
+    memo: Optional[str] = None
+
+class MilestoneChange(BaseModel):
+    type: Literal['milestone']
+    content: str
+    confidence: float
+
+
+class LoreInvalidateChange(BaseModel):
+    type: Literal['lore_invalidate']
+    mentions: List[str] = Field(default_factory=list)
+    entry_ids: List[str] = Field(default_factory=list)
+    reason: Optional[str] = None
+    confidence: float
+
+
+class VitalsDeltaChange(BaseModel):
+    type: Literal['vitals_delta']
+    entity: str
+    impact_severity: str = "none"
+    ce_delta: int = 0
+    condition_applied: Optional[str] = None
+    condition_removed: Optional[str] = None
+    confidence: float
+
+
+class CombatStateChange(BaseModel):
+    type: Literal['combat_state']
+    combat_active: bool
+    evidence: Optional[str] = None
+    confidence: float
+
+
+class SpawnEntityChange(BaseModel):
+    type: Literal['spawn_entity']
+    entity_id: str
+    confidence: float
+    evidence: Optional[str] = None
+
+
+class DespawnEntityChange(BaseModel):
+    type: Literal['despawn_entity']
+    entity_id: str
+    confidence: float
+    evidence: Optional[str] = None
+
+
+class TimeSkipChange(BaseModel):
+    type: Literal['time_skip']
+    minutes_passed: int
+    confidence: float
+
+
+ExtractionChange = Union[
+    AttributeChange,
+    RelationChange,
+    MilestoneChange,
+    LoreInvalidateChange,
+    VitalsDeltaChange,
+    CombatStateChange,
+    SpawnEntityChange,
+    DespawnEntityChange,
+    TimeSkipChange,
+]
+
+class AnalystExtraction(BaseModel):
+    changes: List[ExtractionChange] = Field(default_factory=list)
+
+
+def _validate_change_item(norm: dict) -> Optional[ExtractionChange]:
+    try:
+        if norm.get("type") == "attribute":
+            return AttributeChange.model_validate(norm)
+        if norm.get("type") == "relation":
+            return RelationChange.model_validate(norm)
+        if norm.get("type") == "milestone":
+            return MilestoneChange.model_validate(norm)
+        if norm.get("type") == "vitals_delta":
+            return VitalsDeltaChange.model_validate(norm)
+        if norm.get("type") == "combat_state":
+            return CombatStateChange.model_validate(norm)
+        if norm.get("type") == "spawn_entity":
+            return SpawnEntityChange.model_validate(norm)
+        if norm.get("type") == "despawn_entity":
+            return DespawnEntityChange.model_validate(norm)
+        if norm.get("type") == "time_skip":
+            return TimeSkipChange.model_validate(norm)
+        if norm.get("type") == "lore_invalidate":
+            return LoreInvalidateChange.model_validate(norm)
+    except ValidationError:
+        return None
+    return None

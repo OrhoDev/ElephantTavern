@@ -3,17 +3,23 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useSpring, animated } from '@react-spring/web';
 import GhostButton from '../ui/GhostButton';
 import { SPRING_SNAPPY } from '../../springs';
+import { isHostBrowser } from '../../utils/pairToken';
+
+/** @typedef {'card' | 'chat' | 'st'} ImportPick */
 
 const ITEMS = [
-    { creationType: 'character', label: 'Character' },
-    { creationType: 'persona', label: 'Persona' },
-    { creationType: 'world', label: 'World' },
-    { creationType: 'technique', label: 'Technique' },
-    { creationType: 'track', label: 'Track' },
+    { pick: 'card', label: 'Character card', hint: 'PNG or JSON' },
+    { pick: 'chat', label: 'Chat export', hint: 'ST, C.ai, Janitor, Chub, Backyard' },
+    { pick: 'st', label: 'SillyTavern folder', hint: 'Host PC only', hostOnly: true },
 ];
 
-export default function ForgeMenu({ open, anchorRef, onClose, onPick }) {
+/**
+ * Center-nav import menu. Creating new cards stays in Studio / Home empty states.
+ */
+export default function ImportMenu({ open, anchorRef, onClose, onPick }) {
     const wrapRef = useRef(null);
+    const host = isHostBrowser();
+    const visible = ITEMS.filter((row) => !row.hostOnly || host);
 
     const spring = useSpring({
         opacity: open ? 1 : 0,
@@ -31,7 +37,7 @@ export default function ForgeMenu({ open, anchorRef, onClose, onPick }) {
         const margin = 8;
         wrap.style.top = `${r.bottom + margin}px`;
         const menuRect = menu.getBoundingClientRect();
-        const menuWidth = menuRect.width || 192;
+        const menuWidth = menuRect.width || 220;
         const menuHeight = menuRect.height || wrap.offsetHeight || 160;
         const pad = 12;
         const centeredLeft = r.left + r.width / 2 - menuWidth / 2;
@@ -44,7 +50,7 @@ export default function ForgeMenu({ open, anchorRef, onClose, onPick }) {
     }, [open, anchorRef]);
 
     useEffect(() => {
-        if (!open) return;
+        if (!open) return undefined;
         const onDoc = (e) => {
             const t = e.target;
             if (wrapRef.current?.contains(t)) return;
@@ -72,17 +78,18 @@ export default function ForgeMenu({ open, anchorRef, onClose, onPick }) {
                 visibility: open ? 'visible' : 'hidden',
             }}
         >
-            <animated.div className="et-forge-menu" role="menu" aria-label="Forge quick menu" style={spring}>
+            <animated.div className="et-forge-menu" role="menu" aria-label="Import" style={spring}>
                 <ul className="et-forge-menu__list">
-                    {ITEMS.map(({ creationType, label }) => (
-                        <li key={creationType} className="et-forge-menu__item">
+                    {visible.map(({ pick, label, hint }) => (
+                        <li key={pick} className="et-forge-menu__item">
                             <GhostButton
                                 type="button"
                                 role="menuitem"
                                 className="et-forge-menu__btn"
-                                onClick={() => onPick(creationType)}
+                                onClick={() => onPick(pick)}
                             >
-                                {label}
+                                <span className="et-forge-menu__btn-label">{label}</span>
+                                {hint ? <span className="et-forge-menu__btn-hint">{hint}</span> : null}
                             </GhostButton>
                         </li>
                     ))}

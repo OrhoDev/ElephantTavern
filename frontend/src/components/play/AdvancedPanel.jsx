@@ -30,8 +30,6 @@ export function persistDirectStatPref(v) {
 }
 
 export default function AdvancedPanel({
-    tokenEconomyPreset,
-    setTokenEconomyPreset,
     smartBgm,
     setSmartBgm,
     smartBgmAutoplay,
@@ -93,19 +91,6 @@ export default function AdvancedPanel({
                 <div className="adv-layout">
                     <div className="adv-section">
                         <div className="adv-block">
-                            <div className="adv-label">
-                                Token budget preset
-                                <CustomSelect
-                                    value={tokenEconomyPreset}
-                                    onChange={setTokenEconomyPreset}
-                                    options={[
-                                        { label: 'Off (default play)', value: 'off' },
-                                        { label: 'Moderate (free API)', value: 'moderate' },
-                                        { label: 'Aggressive (Groq TPM)', value: 'aggressive' },
-                                    ]}
-                                />
-                            </div>
-
                             <label className="adv-check">
                                 <input type="checkbox" checked={smartBgm} onChange={(e) => setSmartBgm(e.target.checked)} />
                                 Smart BGM

@@ -2,26 +2,14 @@ from __future__ import annotations
 
 import os
 from typing import Any, Dict
-
-import requests
 from fastapi import APIRouter, Query, Request
 
 from api.localhost_guard import require_localhost
-from api.state import GAME_SESSION, has_groq_session_override
-from engine.keys import get_key, get_ollama_base_url
+from api.state import has_groq_session_override
+from engine.keys import get_key
+from engine.local_backends import probe_ollama
 
 router = APIRouter(tags=["health"])
-
-
-def _probe_ollama(timeout_s: float = 1.0) -> bool:
-    """Quick Ollama reachability check; never blocks longer than timeout_s."""
-    try:
-        from engine.keys import ollama_url
-
-        r = requests.get(ollama_url("/api/tags"), timeout=(0.4, timeout_s))
-        return bool(r.ok)
-    except Exception:
-        return False
 
 
 @router.get("/ping")
@@ -50,7 +38,7 @@ def api_health() -> Dict[str, Any]:
     github_models = bool(get_key("GITHUB_MODELS_TOKEN"))
     gemini = bool(get_key("GEMINI_API_KEY"))
 
-    ollama = _probe_ollama(0.35)
+    ollama = bool(probe_ollama(timeout_s=0.35).get("ok"))
 
     has_cloud = any((
         groq, openai, openrouter, anthropic, cerebras, sambanova,
@@ -60,7 +48,7 @@ def api_health() -> Dict[str, Any]:
 
     if not has_any:
         status = "no_backend"
-        message = "No AI service yet. Add a key in Settings, or start Ollama on this computer."
+        message = "No AI service yet. Add a key, or start Ollama on this computer."
     elif has_cloud and ollama:
         status = "ok"
         message = "Ready — cloud keys and Ollama are both available."

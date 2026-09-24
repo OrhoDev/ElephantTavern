@@ -987,8 +987,10 @@
 
   .input-form {
       display: flex;
+      align-items: flex-end;
       border: var(--border-thick);
       background: var(--color-white);
+      --play-composer-rows: 6;
   }
 
   .input-form .input-field {
@@ -1008,8 +1010,12 @@
   }
 
   .input-form .input-field--grow {
-      overflow-y: hidden;
-      max-height: none;
+      align-self: auto;
+      overflow-x: hidden;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      max-height: calc((1em * 1.38 * var(--play-composer-rows, 6)) + 1.7rem);
   }
 
   .input-form .input-field::placeholder {
@@ -1408,7 +1414,7 @@
       font-family: var(--font-sans);
       font-weight: 500;
       font-size: 1rem;
-      align-self: stretch;
+      align-self: auto;
       min-height: 3rem;
   }
 
@@ -1448,6 +1454,68 @@
           background-color 0.15s ease,
           color 0.15s ease,
           transform 0.15s ease;
+  }
+
+  .app-shell--play .play-input-suggest {
+      flex: 0 0 2.35rem;
+      width: 2.35rem;
+      min-width: 2.35rem;
+      max-width: 2.35rem;
+      height: auto;
+      min-height: 3rem;
+      padding: 0;
+      margin: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      align-self: stretch;
+      background: transparent;
+      color: var(--text-muted, var(--text));
+      border: none;
+      border-left: 1px solid var(--border);
+      border-radius: 0;
+      box-sizing: border-box;
+      line-height: 0;
+      transition:
+          background-color 0.15s ease,
+          color 0.15s ease;
+  }
+
+  .app-shell--play .play-input-suggest svg {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+      display: block;
+  }
+
+  .app-shell--play .play-input-suggest:hover:not(:disabled) {
+      background: var(--btn-hover);
+      color: var(--text);
+  }
+
+  .app-shell--play .play-input-suggest--busy {
+      color: var(--text);
+  }
+
+  .app-shell--play .play-input-suggest--busy svg {
+      width: 14px;
+      height: 14px;
+      animation: et-suggest-pulse 0.9s ease-in-out infinite;
+  }
+
+  .app-shell--play .play-input-suggest:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+  }
+
+  .app-shell--play .play-input-suggest.et-btn--ghost {
+      border-radius: 0;
+      min-width: 2.35rem;
+  }
+
+  @keyframes et-suggest-pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
   }
 
   .et-draft-btn.et-draft-continue:hover:not(:disabled) .et-draft-icon {
@@ -1490,6 +1558,8 @@
 .rt-play-error {
     color: var(--danger, #b42318);
     font-weight: 600;
+    white-space: pre-wrap;
+    word-break: break-word;
 }
 
 .rt-play-error-hint {
@@ -1511,6 +1581,15 @@
       background: var(--btn-hover);
       color: var(--text);
       transform: none;
+  }
+
+  .app-shell--play .play-input-send--stop {
+      color: var(--text);
+  }
+
+  .app-shell--play .play-input-send--stop svg {
+      width: 14px;
+      height: 14px;
   }
 
   .app-shell--play .play-input-send:active:not(:disabled) {
@@ -3540,19 +3619,6 @@
   .wing-color-input::-webkit-color-swatch {
       border: none;
       border-radius: 2px;
-  }
-
-  .play-world-changed {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-1);
-      margin: 0 0 var(--space-3);
-  }
-
-  .play-world-changed__line {
-      font-size: 0.78rem;
-      line-height: 1.35;
-      color: var(--text-muted);
   }
 
   .et-god-panel {

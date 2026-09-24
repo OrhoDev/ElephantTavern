@@ -858,6 +858,8 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   flex: 1;
   font-weight: 400;
   color: inherit;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .et-toast__close.et-btn,

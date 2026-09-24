@@ -16,24 +16,15 @@ from api.state import (
     acquire_session_mutation,
     bump_analyst_generation,
     release_session_mutation,
-    wait_analyst_idle,
 )
 from engine.context import save_session
 from engine.god_mode import apply_god_ops, god_snapshot
 
 router = APIRouter(tags=["god"])
 
-_ANALYST_WAIT = "Deferred analyst is still running; retry after it finishes."
-
 
 class GodEditBody(BaseModel):
     ops: List[Dict[str, Any]] = []
-
-
-def _wait_idle() -> None:
-    if not wait_analyst_idle():
-        bump_analyst_generation()
-        raise HTTPException(status_code=409, detail=_ANALYST_WAIT)
 
 
 def _client_projection(ctx: Dict[str, Any]) -> Dict[str, Any]:
@@ -70,10 +61,10 @@ def get_god_state():
 
 @router.post("/god/edit")
 def post_god_edit(body: GodEditBody):
+    """Apply typed Python ops. Does not wait on the deferred analyst; bumps generation after."""
     ctx = GAME_SESSION.get("context")
     if not ctx:
         raise HTTPException(status_code=400, detail="Game not initialized")
-    _wait_idle()
     try:
         acquire_session_mutation("god edit")
     except SessionBusyError as ex:

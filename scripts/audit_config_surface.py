@@ -41,15 +41,33 @@ def _report(label: str, keys, src: str, pattern: str, threshold: int = 1) -> lis
 def main() -> int:
     src = _source_text()
 
-    from engine.context.runtime import TOKEN_ECONOMY_PRESETS
     from engine.nce.models import NceConfig
     from engine.prompt_budget import WaterfallSettings
 
-    te_keys = set()
-    for preset in TOKEN_ECONOMY_PRESETS.values():
-        te_keys |= set(preset)
+    te_keys = {
+        "compact_narration_system",
+        "max_history_turns",
+        "memory_top_k",
+        "rag_top_k",
+        "rag_max_chars",
+        "dialogue_bank_top_k",
+        "dialogue_bank_max_chars",
+        "world_rules_max_chars",
+        "technique_text_max_chars",
+        "item_text_max_chars",
+        "max_state_chars",
+        "narration_max_tokens",
+        "decision_max_tokens",
+        "memory_broaden_once",
+        "always_pruned_character_profiles",
+        "analyst_validate_retry",
+        "referenced_entities_max_hits",
+        "referenced_entities_max_chars",
+        "skip_validation_llm",
+        "skip_narration_few_shot",
+    }
 
-    dead_te = _report("token_economy preset keys", te_keys, src, r"[\"']{key}[\"']")
+    dead_te = _report("token_economy keys", te_keys, src, r"[\"']{key}[\"']")
     dead_nce = _report(
         "NceConfig fields",
         NceConfig.__dataclass_fields__,

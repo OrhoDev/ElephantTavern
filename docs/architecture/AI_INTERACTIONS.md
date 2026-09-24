@@ -1,6 +1,6 @@
 # AI Interaction Architecture
 
-Last verified against the working tree: 2026-09-20.
+Last verified against the working tree: 2026-09-25.
 
 This document maps every major LLM role, prompt/retrieval path, structured-output
 contract, and the boundary between model proposals and deterministic state.
@@ -27,8 +27,9 @@ Diagnostics → Routes). Embeddings use a separate runtime chain in
 Play is **adaptive by default** (`play_profile=adaptive`; legacy `casual`/`simulation`
 normalize to the same systems). Enabled systems still skip LLM work when the turn
 does not need them: social DPR skips referee/intent, occupancy only runs on a
-qualifying world site change and is blocked during combat or kinetic DPR, and Character DM keeps Lane R / encounters off as
-sandbox isolation rather than a lighter quality mode. Optional starting scenarios are
+qualifying world site change and is blocked during combat or kinetic DPR, and
+Character DM keeps occupancy off (one-character roster) while sandbox Lane R
+stays on. Optional starting scenarios are
 init-only: they become the visible session opening (replacing `intro_message`) and
 turn-0 narrator guidance, and are never auto-applied on Talk/Play.
 
@@ -63,7 +64,7 @@ applies technique permission, energy, cooldown, and status checks in Python.
 
 Primary code:
 
-- `engine/pipeline/turn.py` (`TurnPipeline._stage_combat_math`)
+- `engine/pipeline/turn_combat.py` (`TurnPipeline._stage_combat_math`)
 - `engine/technique_mechanics.py`
 - `engine/status_mechanics.py`
 - `engine/inventory.py`
@@ -96,18 +97,28 @@ given one in order to be charged.
 ### 2b. Occupancy encounters
 
 Python applies unambiguous *site* travel (`enter the burger joint`, `walk into`,
-`head to`) through `commit_scene_move` (`engine/location_context.py`)
+`head to`, `head out to`, `trek to`, `leave for`, `run to`, `flee to`, `sprint to`, `make for`) through `commit_scene_move` (`engine/location_context.py`)
 to live `context["scene"]` and the active roster's `location.current` *before* occupancy.
-The same writer serves `/location`. Rooms, doors, booths, and bathrooms of the
-current place are **not** transfers (`should_skip_location_transfer`); occupancy
-already treated them as `same_site`. Signposts and "on the way" / "way back"
+Travel verbs only **detect** a move. Python commits a destination only when it is an
+authored catalog / session node, an allowlisted interior room, an allowlisted venue
+or dwelling (`diner`, `street`, `apartment`, `house`, …), or a short proper-noun site
+(1–3 tokens, no preposition). Clauses and atmosphere NPs (`a long moment`,
+`go to drown out the sound of…`) do not become `scene`. `register_session_location`
+must succeed or `commit_scene_move` is a no-op. The same writer serves `/location`.
+Bathrooms, doors, booths, and hallways of the
+current place are **not** transfers (`should_skip_location_transfer`). Habitable
+rooms (kitchen, bedroom, office, living room) **do** update `scene` / the HUD
+(displayed as `Site, Room` when nested); occupancy still treats sibling rooms as
+`same_site` under the parent. Signposts and "on the way" / "way back"
 fragments are waypoints, not sites. Everyday *sites* the catalog never listed
 (diners, sidewalks, alleys) are registered on `context["session_locations"]` —
 session-scoped nodes, not `worlds/*/locations.json`. Occupancy still
-only injects catalogued occupants. After narration, the pipeline calls the same
+only injects catalogued occupants, and on a site change also **drops** authored
+locals of the old site (companions not authored there stay). After narration, the pipeline calls the same
 travel extract again with the narrator blob so a site move that exists only in prose still
 hits the HUD. The analyst may propose the same labels as `location.current`; Python
-drops room/door extracts (`location_interior`). If the extract is the session player
+drops bathroom/door/hallway extracts (`location_interior`). Habitable rooms
+(kitchen, bedroom, office) apply. If the extract is the session player
 and names a new site, `_sync_scene_to_player_location` calls `commit_scene_move` so
 `scene` and present-roster `location.current` move together. ESE publish copies
 companion `location` through `_merge_character_state`. NPC `location.current`
@@ -118,14 +129,16 @@ narrator prompt is built. Occupancy fires on a *site* change, not every room cha
 the site is the root of the `locations.json` parent tree (a leaf with no parent is
 its own site; sibling rooms share the parent). Belonging walks that tree, so a
 character in North Corner counts at Ember Market. Matching occupants are moved onto
-the active roster, then `context["pending_encounter"]` is set. `build_prompt` renders
+the active roster, then `context["pending_encounter"]` is set. Authored locals of
+the previous site are removed first. `build_prompt` renders
 that as an `<encounter>` block plus rule `0b` in the user turn frame (never the
 cached system prompt), telling the narrator to write an arrival that is already true
 and to introduce nobody else. The flag is cleared in `_stage_post_turn_sync`.
 
 Code decides both who and whether: `combat_active` blocks arrivals, a cooldown paces
 them, at most two arrive per change, and `systems.encounters` can turn the whole
-mechanism off (default off for Character DM). Walking Kitchen → Living Room is
+mechanism off (default off for Character DM). Combat and cooldown still drop authored
+locals of the old site. Walking Kitchen → Living Room is
 `same_site` and does not spawn. There is no room-adjacency graph.
 `_encounter_last_location` is stamped when an arrival is applied, when the skip
 reason is `same_site`, or when there are `no_authored_occupants`. Combat and
@@ -206,7 +219,9 @@ path. The user prompt omits narrator `message_format` markup and is hard-capped
 
 ### 5. Retrieval plan and prompt assembly
 
-`engine/context/prompts.py::build_prompt` (imported via `engine.context.runtime`) applies token settings, builds deterministic
+`engine/context/prompts.py::build_prompt` (implemented in
+`engine/context/prompt_assemble.py`, imported via `engine.context.runtime`)
+applies token settings, builds deterministic
 state, fans out retrieval lanes, and assembles tagged narrator input.
 
 The prompt includes:
@@ -329,12 +344,17 @@ material gate. Python commits every skip through `commit_time_skip`
 (`engine/analyst.py`): post-turn skip language, `/pass`, and ESE `time_skip` share
 that writer. Elapsed language advances **live** `chrono` in post-turn sync before the
 HTTP response returns, so the HUD does not wait on deferred extract. When the blob
-also names a weekday and/or clock ("until Thursday", "seven o'clock",
-"seven-oh-two", "Thursday evening"), Python lands on that weekday and sets
-`chrono.minutes`. Chat projects a time-of-day band (Morning / Evening / Night) from that value, not a running `HH:MM` watch. The clock does **not** creep by a few minutes each turn;
+also names a weekday and/or clock ("until Thursday", "until past 1 AM",
+"seven o'clock", "seven-oh-two", "Thursday evening"), Python lands on that
+weekday and/or clock and sets `chrono.minutes`. "Until past 1 AM" from Evening
+is a clock landing (forward to 01:00, Late Night) and does **not** wait on the
+deferred analyst. Chat projects a time-of-day band (Morning / Evening / Night) from that value, not a running `HH:MM` watch. The clock does **not** creep by a few minutes each turn;
 `minutes_per_turn` defaults to `0`, and the old factory `5` is frozen on load
 unless the player opts into a rate (`chrono.tick_opt_in`). Players move time
-with skip language, `/time`, `/pass`, or that opt-in per-turn rate. The same
+with skip language, `/time`, `/pass`, or that
+opt-in per-turn rate. The narrator prompt
+includes a TIME CUTS hint so prose does not linger after sleep or departure,
+and does not invent a clock skip. The same
 marker prevents the deferred analyst from applying the skip twice. When the
 extractor still omits a clear skip (or the LLM call fails), Python may also
 inject a `time_skip` for the deferred path, which then calls `commit_time_skip`.
@@ -344,7 +364,15 @@ The deferred snapshot is a proposal. `execute_analyst_pipeline` runs with
 `launch_deferred_analyst` commits live roster/inventory/scene/chrono plus SQLite only when
 all of these still match: `GAME_SESSION.session_id`, `memory_session_id`,
 `analyst_generation`, `_regen_nonce`, `active_draft_index` on the matching turn-log
-row, and `live_turn == turn_no`. Before commit it purges durable writes for that
+row, and `live_turn == turn_no`. If the player has flipped to another take of the
+same turn, the worker still writes `ese_ledger` and the post-analyst snapshot onto
+**that draft's slot** (`drafts[i]` + `_runtime.draft_contexts[i]`) and does not
+merge live SQLite. Draft select never waits on or launches an LLM: it restores the
+stored slot and replays that take's ledger (or purges turn-N rows while the slot is
+still pending). Regen/rewind/load/init bump `analyst_generation`; draft select does
+not. God Mode, character patch, and simulation play prefs bump after a Python write
+and do not wait for idle. Editing the latest turn's stored prose also bumps so an
+in-flight extract of the old text cannot merge. Before a *live* commit it purges durable writes for that
 exact turn (`purge_session_memory_at_turn`) so regenerate drafts replace prior
 same-turn analyst state instead of stacking moods/milestones. That purge runs
 **before** the replacement draft's extractor as well as at persist, so Known Schema
@@ -353,9 +381,7 @@ does not still show the discarded draft's `location.current` / mood. Player
 prose never established (travel language or an everyday place noun), is not
 committed — otherwise a regen that mentioned a door keeps the HUD there on the
 next take that never left the burger joint. Rewind, load, init,
-branch, regenerate, and draft select bump `analyst_generation`. Draft select also
-replays the selected draft's `ese_ledger` into SQLite (or purges turn-N rows while
-that draft's analyst is still pending). `persist_changes=False` is not a dry run of
+branch, and regenerate bump `analyst_generation`. `persist_changes=False` is not a dry run of
 live state: it still mutates the snapshot. Treating it as “no writes” without the
 identity gate would not close rewind/regen races.
 
@@ -400,9 +426,11 @@ that already exist. Concretely:
   (`analyst_*` sections) and teach the same ladder. Player mood is also omitted
   from the narrator state block so a leftover SQLite value cannot puppeteer them.
 - `location.current` may be an authored catalog name **or** a short everyday *site*
-  the catalog never listed (diner, sidewalk). Rooms, doors, booths, and bathrooms
+  the catalog never listed (diner, sidewalk). Bathrooms, doors, booths, and hallways
   of the current site are dropped (`location_interior`), as are signposts and
-  "on the way" landmarks. Python registers sites on
+  "on the way" landmarks. Habitable rooms (kitchen, bedroom, office, living room)
+  apply and update the HUD; occupancy still treats sibling rooms as `same_site`
+  under the parent. Python registers sites on
   `context["session_locations"]` and moves the live scene; it does not write
   `locations.json`. Occupancy still only injects catalogued occupants.
 - `spawn_entity` applies only an authored world-roster key that occupancy already
@@ -421,15 +449,48 @@ example; Python allowlists remain authoritative. Output shape stays
 places do not.
 
 The frontend polls `/api/session/live` when the analyst was deferred, because
-those changes may arrive after narration is visible. `pending_analyst` is the
-deferred worker gate (`analyst_worker_busy`), not a leftover queued stub, so a
-reloaded save does not spin the HUD. The play UI marks location as busy (spinner, previous label hidden) while a turn
+those changes may arrive after narration is visible. `pending_analyst` is true only
+when a deferred worker is busy **for the currently selected draft**
+(`analyst_pending_for_live`), not a leftover queued stub and not an extract still
+running for a take the player already left. A reloaded save does not spin the HUD. The play UI marks location as busy (spinner, previous label hidden) while a turn
 is still generating *or* until the analyst gate clears. Inventory, status, and
 relationships stay on last committed values and only dim while the worker runs.
 The UI does not apply live roster/scene from the poll while the worker is still running (that was
 how draft location leaked into the HUD). Polls start near model TTFT (~280ms)
 instead of waiting 1.5s. Strict Mode skips that poll: the turn response already
-includes committed extractions.
+includes committed extractions. Draft select applies the stored slot HUD immediately
+and only polls if that take's own extract is still in flight.
+
+## Off-pipeline: player reply suggestion
+
+`POST /api/turn/suggest` (`engine/player_suggest.py`) asks the **narrator** routing
+chain to fill the Chat composer as the player. It is not a turn stage:
+
+- Snapshot under the session mutation lock (scene, present names, recent
+  role-tagged history, pending narration, player voice strings), then **release**.
+  Narrator hops stay omniscient over the scene; this hop does **not** share
+  retrieval, secrets, or NPC internals. Python strips thought wrappers and
+  “she thought” / internal-monologue glue from narrator prose first, so the
+  suggester only sees what the player character could perceive (speech, visible
+  action, environment).
+- A second wand press on an unedited fill overwrites it with a new line. Each
+  hop gets a fresh `seed` (Groq/OpenAI/Ollama honor it; Anthropic/Gemini ignore
+  it). Rerolls also raise temperature, add a presence penalty where supported,
+  rotate an angle (speech / action / thought / tactic), and pass every prior
+  fill for this beat in `avoid`. Edited composer text is a rewrite draft. The
+  hop does not auto-send.
+- LLM call happens unlocked so a suggestion cannot hold the live session.
+  Provider exhaustion is returned as HTTP 429/503 with a short reason instead of
+  a generic 502. The hop copies narrator routing and appends Groq when that
+  provider is missing from the narrator chain, so a Gemini free-tier quota miss
+  can still fill the composer.
+- Returned text is untrusted composer draft only. Python never applies mechanics,
+  history, or analyst from it. The player still sends `/api/turn`.
+- Output is stripped of markdown fences, narrator-shaped JSON, name prefixes, and
+  mechanical slash commands. Empty/failed hops return HTTP 502.
+- Continue-scene remains a separate RegularTurn control; suggest does not auto-send.
+
+Primary code: `api/routers/play.py` (`/turn/suggest`), `engine/player_suggest.py`.
 
 ## Model routing
 
@@ -460,7 +521,9 @@ translation, usage accounting, and API evolution the project's responsibility.
 of saved task chains. Local mode routes every pipeline task through Ollama
 (`llama3.1:8b` narrator/analyst, `llama3.2:3b` utility, `nomic-embed-text` embeddings)
 and ignores cloud keys until switched off. Settings still edit the stored cloud chain.
-Toggle: Settings → Model assignments → Local mode (`POST /api/settings/models/routing-mode`).
+Toggle: Settings → Models → Local mode (`POST /api/settings/models/routing-mode`).
+Ollama `num_ctx` is computed per request from the packed prompt (`engine/model_context.py`),
+snapped to a 2k/4k/8k/16k bucket, not hardcoded to 4096.
 
 ### Required routing contract
 
@@ -499,7 +562,15 @@ the graph does not duplicate the full technique/item libraries.
 
 ### Episodic memory
 
-`engine/memory/retrieval.py` always runs event BM25 (FTS5) and semantic search
+Live `/api/turn` calls `commit_pending_turn_to_history` before the next
+`TurnPipeline.run`. That is when the previous beat becomes a canonical
+`events` type=`turn` row (FTS included). `process_turn` does not commit;
+`process_play_turn` matches the HTTP order so a test can actually build a
+recallable corpus. Regeneration still replaces `_pending_turn` instead of
+writing a draft.
+
+`engine/memory/retrieval.py` (public barrel over fuse/BM25/semantic/witness/graph/prompt
+siblings) always runs event BM25 (FTS5) and semantic search
 (`sqlite-vec` in the same SQLite file; no external vector database), then ranks the
 union with reciprocal rank fusion (RRF). Graph relation chains may append leftover
 slots when `include_graph=True`; the live narrator path keeps graph off because
@@ -546,7 +617,21 @@ deterministic state, relations, history, voice references, and directives are ap
 after allocation, `build_prompt` applies a second and authoritative guard to the complete
 assembled narrator **user** message.
 
-`engine.prompt_budget.hard_cap_prompt` enforces `prompt_total_max_chars` as a ceiling
+Packing is fitted to each **task's primary route** (`engine/model_context.py`), not
+the tightest model on a fallback chain. Small windows keep every lane (referee, intent,
+analyst, memory, NCE, Lane R) and take a smaller *share* of the same blocks: compact
+YAML system prompt, fewer history turns, lower `memory_top_k` / dialogue / waterfall
+totals, and a user-message ceiling that leaves room for system + completion. Referee
+lore, intent psychology, and analyst examples shrink the same way. Caps never
+go to zero to “save context.” There are no off/moderate/aggressive prompt presets;
+legacy `system_runtime.token_economy` preset strings are ignored. Large API windows
+keep the global 24k-char narrator budget.
+
+Ollama `num_ctx` is requested per call from packed prompt size, snapped to 2k/4k/8k/16k
+buckets, and clamped to the model’s usable window (not a hardcoded 4096).
+
+`engine.prompt_budget.hard_cap_prompt` enforces that fitted `prompt_total_max_chars` as a
+ceiling
 on the assembled narrator **user** message. The system prompt is a separate request
 field and is **not** counted (A3 residual). When truncation is required, the cap
 prefers block/tag boundaries so tags stay balanced. `<turn_frame>` is kept intact;
@@ -557,7 +642,6 @@ omitted characters, estimated final tokens, truncation strategy, and reason.
 
 Remaining improvements:
 
-- Reserve response and provider-overhead capacity at the provider-chain level.
 - Track provider cache-read/cache-write tokens and time-to-first-token.
 - Version system prompts, schemas, and examples.
 
@@ -618,9 +702,9 @@ actually read.
 
 **Interpreted, by the model.** Whether a triggered rule is genuinely violated, and whether
 a named ability exists in no catalog at all. `_should_skip_referee` treats a triggered
-rule as outranking every cost gate including DPR social mode **and**
-`token_economy.skip_validation_llm`. A social or aggressive-economy turn with no
-triggered rule still skips. Residual: a compiled trigger miss (no vocabulary hit)
+rule as outranking every cost gate including DPR social mode **and** an explicit
+`token_economy.skip_validation_llm` flag (not set by the engine; packing never
+skips the referee). A social turn with no triggered rule still skips. Residual: a compiled trigger miss (no vocabulary hit)
 still skips, so uncatalogued named abilities need the LLM referee when it runs.
 
 An unusable referee response no longer reads as a pass. `parse_referee_verdict` returns
@@ -720,6 +804,18 @@ for:
 - Prompt-injection resistance in lore, memories, cards, and imported worlds.
 - Provider capability conformance and fallback parity.
 - Full turn durability and idempotency.
+
+Offline CI fixtures (no live LLM, no live embeddings) live in
+`tests/gauntlets/`: nDCG@5 and competing-secrets (real FTS + stubbed semantic
+ranks), witness / session / Character DM isolation, prompt-injection
+neutralization inside `<memory_context>`, dual-charge referee restore,
+occupancy retry, spawn allowlist, HP authority vs ghost `/damage`, multi-actor
+techniques, authored-secret retrieval firewall, rewind vs deferred analyst,
+and turn idempotency. Adversarial ranking fixtures (BM25 saturation, semantic
+distractors, milestone collapse, `current_turn` cap, poisoned witness pool,
+branch lineage through `retrieve_memory_context`) live in
+`tests/gauntlets/test_retrieval_adversarial.py`. `tests/test_memory_hard_eval.py`
+remains the optional live-embedder gauntlet.
 
 Track at least:
 

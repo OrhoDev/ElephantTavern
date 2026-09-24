@@ -16,6 +16,7 @@ def _client():
 def test_catalog_verify_endpoint(tmp_path, monkeypatch):
     from engine import authoring
     from engine import catalog_resolve as cr
+    from engine import library_io as lib_io
     from engine import library_ops as lo
     from engine.studio import world_authoring as wa
 
@@ -48,7 +49,9 @@ def test_catalog_verify_endpoint(tmp_path, monkeypatch):
     monkeypatch.setattr(wa, "WORLDS_DIR", worlds_root)
     monkeypatch.setattr(cr, "TECHNIQUES_FILE", lib_dir / "techniques.json")
     monkeypatch.setattr(lo, "LIBRARY_DIR", lib_dir)
+    monkeypatch.setattr(lib_io, "LIBRARY_DIR", lib_dir)
     monkeypatch.setattr(lo, "TECHNIQUES_FILE", lib_dir / "techniques.json")
+    monkeypatch.setattr(lib_io, "TECHNIQUES_FILE", lib_dir / "techniques.json")
 
     r = _client().post(
         f"/api/studio/world/{world}/catalog-verify",

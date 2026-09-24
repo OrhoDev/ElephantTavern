@@ -35,6 +35,15 @@ describe('adaptive play profile', () => {
         expect(systemsDifferFromDefault(ADAPTIVE_SYSTEMS)).toBe(false);
         expect(systemsDifferFromDefault({ ...ADAPTIVE_SYSTEMS, memory: false })).toBe(true);
     });
+
+    it('character DM keeps occupancy off and sandbox Lane R on', () => {
+        const s = systemsForProfile(PROFILE_ADAPTIVE, { characterDm: true });
+        expect(s.encounters).toBe(false);
+        expect(s.referenced_entities).toBe(true);
+        expect(s.referenced_entities_semantic).toBe(false);
+        expect(s.memory).toBe(true);
+        expect(s.analyst).toBe(true);
+    });
 });
 
 describe('quick world play', () => {
@@ -101,8 +110,9 @@ describe('quick character talk', () => {
         expect(isValidPlayerLabel(overrides.user_character_label)).toBe(true);
         expect(overrides).not.toHaveProperty('starting_scenario');
         expect(overrides.systems.encounters).toBe(false);
-        expect(overrides.systems.referenced_entities).toBe(false);
+        expect(overrides.systems.referenced_entities).toBe(true);
         expect(overrides.systems.inventory).toBe(true);
+        expect(overrides.systems.memory).toBe(true);
     });
 
     it('uses last Talk prefs before inventing a name', () => {

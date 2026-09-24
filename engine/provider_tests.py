@@ -138,7 +138,9 @@ async def test_gemini() -> dict:
                 contents="Reply with exactly: ok",
                 config=types.GenerateContentConfig(max_output_tokens=64),
             )
-            if (response.text or "").strip():
+            from engine.engine_gemini import _extract_visible_text
+
+            if _extract_visible_text(response).strip():
                 return {"ok": True, "model": "gemini-3.5-flash"}
             return {"ok": False, "error": "Empty response from Gemini"}
         except Exception as e:

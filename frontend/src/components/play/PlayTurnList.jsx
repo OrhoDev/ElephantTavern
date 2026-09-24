@@ -42,16 +42,18 @@ export default function PlayTurnList({
         const activeIdx = activeDraft?.idx ?? 0;
         const isLatestTurn = i === turns.length - 1;
         const isTurnError = Boolean(t?.isError);
+        const hasProviderError = Boolean(String(t?.providerError || '').trim());
+        const displayAsError = isTurnError || hasProviderError;
         const hasDraftUi = !isTurnError && draftCount > 0 && (isLatestTurn || t?.bootstrap);
         const showMessageEdit =
-            (hasDraftUi || (isTurnError && isLatestTurn))
+            (hasDraftUi || (displayAsError && isLatestTurn))
             && !t?.diagnostics?.command_mode;
         const isDraftBusy = draftBusyTurnIdx === i;
         const messageEdit = showMessageEdit
             ? {
-                canEditUser: !!String(t?.user_input || '').trim() && !isTurnError,
+                canEditUser: !!String(t?.user_input || '').trim() && !displayAsError,
                 canEditAi:
-                    !isTurnError && !loading && aiBlocksFromTurn(t).length > 0,
+                    !displayAsError && !loading && aiBlocksFromTurn(t).length > 0,
                 busy: loading || isDraftBusy,
                 userOverrideRef: latestUserPromptOverrideRef,
                 onRegenerateUser: regenerateLatestTurn,
@@ -61,7 +63,7 @@ export default function PlayTurnList({
                     onPrev: hasDraftUi ? () => selectDraftAtTurn(i, activeIdx - 1) : null,
                     onNext: hasDraftUi ? () => selectDraftAtTurn(i, activeIdx + 1) : null,
                     onRegen: regenerateLatestTurn,
-                    onContinue: (!isTurnError && canContinueScene) ? continueScene : null,
+                    onContinue: (!displayAsError && canContinueScene) ? continueScene : null,
                 } : null,
                 onPatchAiPanels: (body) =>
                     isLatestTurn

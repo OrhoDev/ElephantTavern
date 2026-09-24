@@ -244,7 +244,7 @@ def run_character_dm_simulation(
     persona = args.persona
     world = args.world
 
-    # Simulation mechanics ON inside Character DM; Lane R stays off (sandbox).
+    # Simulation mechanics ON inside Character DM; occupancy stays off.
     systems = {
         "inventory": True,
         "techniques": True,
@@ -252,8 +252,9 @@ def run_character_dm_simulation(
         "rules_validation": True,
         "analyst": True,
         "memory": True,
-        "referenced_entities": False,
+        "referenced_entities": True,
         "referenced_entities_semantic": False,
+        "encounters": False,
         "referee": True,
     }
     init_body = {
@@ -627,8 +628,8 @@ def run_character_dm_simulation(
         "info",
     )
 
-    # Lane R must stay off (fall back to last successful LLM turn if this turn
-    # early-exited without diagnostics — avoids cascading false fails).
+    # Lane R stays on for sandbox catalogs (fall back to last successful LLM
+    # turn if this turn early-exited without diagnostics).
     lane = d.get("referenced_entities") or {}
     if not isinstance(lane, dict) or "enabled" not in lane:
         for prev in reversed(turns[:-1]):
@@ -640,8 +641,8 @@ def run_character_dm_simulation(
                 break
     check(
         checks,
-        "feature:lane_r_off_in_dm",
-        lane.get("enabled") is False,
+        "feature:lane_r_on_in_dm",
+        lane.get("enabled") is not False,
         f"lane={preview(lane)}",
         "fail",
     )

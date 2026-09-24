@@ -296,3 +296,55 @@ def test_build_prompt_passes_current_turn_and_rrf_debug(monkeypatch):
     assert dbg["hits"][0]["fusion_score"] == 0.03
     assert dbg["hits"][0]["bm25_rank"] == 1
     assert dbg["hits"][0]["semantic_rank"] == 2
+
+
+def test_cap_hits_to_current_turn_drops_in_progress_regen_draft():
+    from engine.memory.retrieval import cap_hits_to_current_turn
+
+    rows = [
+        {"id": 41, "turn_number": 41, "type": "turn", "content": "I'll go get you your socks."},
+        {"id": 43, "turn_number": 43, "type": "turn", "content": "You going to bed?"},
+        {"id": "graph", "turn_number": None, "type": "relation", "content": "Kim-knows-Jack"},
+    ]
+    out = cap_hits_to_current_turn(rows, 42)
+    assert [row["id"] for row in out] == [41, "graph"]
+    assert cap_hits_to_current_turn(rows, 0) == rows
+    assert cap_hits_to_current_turn(rows, None) == rows
+
+
+def test_retrieve_memory_context_hides_in_progress_turn():
+    prior = {
+        "id": 41,
+        "content": "I'll go get you your socks.",
+        "turn_number": 41,
+        "type": "turn",
+    }
+    in_progress = {
+        "id": 43,
+        "content": "You going to bed?",
+        "turn_number": 43,
+        "type": "turn",
+    }
+    debug: dict = {}
+    with (
+        patch("engine.memory.retrieval.search_events_bm25", return_value=[]),
+        patch(
+            "engine.memory.retrieval.search_events_semantic",
+            return_value=[prior, in_progress],
+        ) as mock_sem,
+    ):
+        out = retrieve_memory_context(
+            "purple socks",
+            session_id=1,
+            limit_per_source=5,
+            total_limit=5,
+            include_graph=False,
+            current_turn=42,
+            out_debug=debug,
+        )
+    assert mock_sem.call_args.kwargs.get("current_turn") == 42
+    turns = [row["turn_number"] for row in out]
+    assert 41 in turns
+    assert 43 not in turns
+    assert debug["fused_count"] == 1
+    assert debug["semantic_candidates"] == 1

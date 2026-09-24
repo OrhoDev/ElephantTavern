@@ -120,16 +120,11 @@ def qr_svg_data_uri(text: str) -> str:
     return "data:image/svg+xml;charset=utf-8," + quote(svg, safe="")
 
 
-def _phone_uses_tls(page_port: int, engine_port: int) -> bool:
-    """HTTPS is the engine's TLS port, not Vite's LAN page."""
+def _phone_uses_tls() -> bool:
+    """Pairing QR is HTTPS whenever the local CA exists. Never advertise LAN HTTP."""
     from engine.lan_tls import tls_listen_port, tls_material_present
 
-    if not listen_all_interfaces():
-        return False
-    tls_port = tls_listen_port()
-    if tls_port <= 0:
-        return False
-    if page_port not in (engine_port, tls_port):
+    if tls_listen_port() <= 0:
         return False
     return tls_material_present()
 
@@ -139,14 +134,15 @@ def lan_access_payload(*, page_port: int | None = None) -> Dict[str, Any]:
 
     Each candidate address is probed on the advertised port from this machine. That
     proves a listener exists; it cannot see Windows Firewall or phone routing.
-    Desktop pairing prefers HTTPS (local CA on the TLS port). Vite keeps HTTP.
+    Desktop pairing always prefers HTTPS (local CA on the TLS port). Vite's
+    HTTP LAN URL is never the pairing QR — that would send the claim in the clear.
     """
     from engine.lan_tls import tls_listen_port
 
     ips = lan_ipv4_addresses()[:6]
     engine_port = listen_port()
     ui_port = int(page_port) if page_port and int(page_port) > 0 else engine_port
-    use_tls = _phone_uses_tls(ui_port, engine_port)
+    use_tls = _phone_uses_tls()
     tls_port = tls_listen_port()
     advertise_port = tls_port if use_tls else ui_port
     scheme = "https" if use_tls else "http"

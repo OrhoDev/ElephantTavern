@@ -25,11 +25,12 @@ import {
 } from './utils/playPreferences';
 import GlobalNavbar from './components/nav/GlobalNavbar';
 import ProductTour from './onboarding/ProductTour';
+import SetupSheet from './onboarding/SetupSheet';
 import {
     CHAT_GUIDE_STEPS,
+    HOME_GUIDE_STEPS,
     MODELS_GUIDE_STEPS,
     STUDIO_GUIDE_STEPS,
-    TOUR_STEPS,
     clearChatTourDone,
     clearTourDone,
     isChatTourDone,
@@ -78,7 +79,6 @@ function AppContent() {
         rosterNonce, setRosterNonce,
         setupScene,
         playMode,
-        tokenEconomyPreset, setTokenEconomyPreset,
         useInventory, setUseInventory,
         setPlayProfile,
         sessionSystems, setSessionSystems,
@@ -111,6 +111,8 @@ function AppContent() {
         setSceneDisplay,
         input,
         loading,
+        generating,
+        suggesting,
         analystPending,
         turnCount,
         worldState,
@@ -130,6 +132,9 @@ function AppContent() {
         draftBusyTurnIdx,
         latestUserPromptOverrideRef,
         submitTurn: _hookSubmitTurn,
+        stopTurn,
+        suggestReply,
+        stopSuggest,
         continueScene: _hookContinueScene,
         canContinueScene,
         loadSession: _hookLoadSession,
@@ -175,8 +180,11 @@ function AppContent() {
     const [navActiveView, setNavActiveView] = useState('HOME');
     /** @type {[{ steps: object[], persist: boolean | 'product' | 'chat' } | null, function]} */
     const [tourPack, setTourPack] = useState(null);
+    const [setupOpen, setSetupOpen] = useState(false);
+    /** @type {[null | 'card' | 'chat' | 'st', function]} */
+    const [pendingImportTab, setPendingImportTab] = useState(null);
     const [studioGuideOpen, setStudioGuideOpen] = useState(false);
-    const [isForgeMenuOpen, setIsForgeMenuOpen] = useState(false);
+    const [isImportMenuOpen, setIsImportMenuOpen] = useState(false);
     const [studioCreationType, setStudioCreationType] = useState(null);
     const [studioOpenTarget, setStudioOpenTarget] = useState(null);
     const [pendingWorldDeployId, setPendingWorldDeployId] = useState(null);
@@ -198,9 +206,10 @@ function AppContent() {
     }, []);
 
     useEffect(() => {
-        if (!catalogHydrated || !sessionsLoaded || isTourDone() || tourPack) return;
-        setTourPack({ steps: TOUR_STEPS, persist: 'product' });
-    }, [catalogHydrated, sessionsLoaded, tourPack]);
+        if (!catalogHydrated || !sessionsLoaded || isTourDone() || setupOpen || tourPack) return;
+        if (!isHostBrowser()) return;
+        setSetupOpen(true);
+    }, [catalogHydrated, sessionsLoaded, setupOpen, tourPack]);
 
     useEffect(() => {
         if (!catalogHydrated || !sessionsLoaded || !isTourDone() || isChatTourDone() || tourPack) return;
@@ -289,14 +298,6 @@ function AppContent() {
             /* quota or private mode */
         }
     }, [playBackgroundDataUrl]);
-
-    useEffect(() => {
-        try {
-            localStorage.setItem('ELEPHANTTAVERN_TOKEN_ECONOMY', tokenEconomyPreset);
-        } catch {
-            /* ignore */
-        }
-    }, [tokenEconomyPreset]);
 
     useEffect(() => {
         if (isSetup) document.body.setAttribute('data-ui-theme', 'accuracy');
@@ -479,18 +480,6 @@ function AppContent() {
     useEffect(() => {
         if (customFont) persistCustomFont(customFont);
     }, [customFont]);
-
-    useEffect(() => {
-        if (!sessionId || !isSetup) return;
-        // The budget preset belongs to the host: a phone has no control for it, so
-        // pushing its own default would silently overwrite what the PC chose.
-        if (!isHostBrowser()) return;
-        fetch(`${API_BASE}/api/session/play_prefs`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token_economy_preset: tokenEconomyPreset }),
-        }).catch(() => {});
-    }, [sessionId, isSetup, tokenEconomyPreset]);
 
     useEffect(() => {
         if (sessionId) {
@@ -688,7 +677,7 @@ function AppContent() {
         savePlayProfile(PROFILE_ADAPTIVE);
         await _hookPerformInit(e, { ...overrides, play_profile: PROFILE_ADAPTIVE }, {
             worldName, userChar, setupScene, npcList, playMode,
-            sessionLabel, tokenEconomyPreset, useInventory, sessionSystems, roster,
+            sessionLabel, useInventory, sessionSystems, roster,
             playProfile: PROFILE_ADAPTIVE,
             ..._uiSettersForInit,
         });
@@ -855,6 +844,7 @@ function AppContent() {
     const showGlobalNav = bootstrapDone && !serverUnreachable;
     const hasResumableChat = savedSessions.some((s) => Boolean(s?.session_id));
     const canOpenChat = isSetup || hasResumableChat;
+    const hasAnyBackend = Boolean(health?.has_any_backend);
     const latestResumableSessionId =
         savedSessions.find((s) => Boolean(s?.session_id))?.session_id || null;
 
@@ -957,7 +947,7 @@ function AppContent() {
     }, [sessionsLoaded, isSetup, navActiveView, sessionId, location.pathname, location.search, loadSession, navigate]);
 
     const navigateView = async (view) => {
-        setIsForgeMenuOpen(false);
+        setIsImportMenuOpen(false);
         if (view === 'HOME') {
             setStudioOpenTarget(null);
             playNavLockRef.current = 'leaving';
@@ -1000,9 +990,41 @@ function AppContent() {
         }
     };
 
+    const openSetup = () => {
+        if (!isHostBrowser()) {
+            notify('Set this up on the computer that runs ElephantTavern.', 'info');
+            return;
+        }
+        setSetupOpen(true);
+        if (navActiveView !== 'CHAT' && navActiveView !== 'HOME') {
+            void navigateView('HOME');
+        }
+    };
+
+    const handleSetupAction = useCallback((action) => {
+        const key = String(action || '').trim();
+        if (key === 'demo-ren') {
+            void loadSession('demo_talk_ren');
+            return;
+        }
+        if (key === 'demo-crossing') {
+            void loadSession('demo_ashfall_crossing');
+            return;
+        }
+        if (key === 'import-st' || key === 'import-card') {
+            setPendingImportTab(key === 'import-st' ? 'st' : 'card');
+            if (navActiveView !== 'HOME') {
+                void navigateView('HOME');
+            }
+            return;
+        }
+        if (navActiveView !== 'HOME') {
+            void navigateView('HOME');
+        }
+    }, [loadSession, navigateView, navActiveView]);
+
     const startProductTour = () => {
-        clearTourDone();
-        setTourPack({ steps: TOUR_STEPS, persist: 'product' });
+        setTourPack({ steps: HOME_GUIDE_STEPS, persist: false });
         void navigateView('HOME');
     };
 
@@ -1097,15 +1119,67 @@ function AppContent() {
                   : { onHelp: null, helpLabel: 'Help' };
 
     const forgePick = (creationType) => {
-        setIsForgeMenuOpen(false);
+        setIsImportMenuOpen(false);
         setStudioOpenTarget(null);
         setStudioCreationType(creationType);
         setNavActiveView('STUDIO');
         navigate('/studio');
     };
 
+    const openImportFromNav = useCallback((pick) => {
+        setIsImportMenuOpen(false);
+        const tab = pick === 'st' || pick === 'chat' || pick === 'card' ? pick : 'card';
+        setPendingImportTab(tab);
+        if (navActiveView !== 'HOME') {
+            void navigateView('HOME');
+        }
+    }, [navActiveView, navigateView]);
+
+    const resetFirstRunSetup = useCallback(async ({ clearKeys = false } = {}) => {
+        if (!isHostBrowser()) {
+            notify('Do this on the computer that runs ElephantTavern.', 'info');
+            return;
+        }
+        const wipeKeys = Boolean(clearKeys);
+        const ok = await modalConfirm({
+            title: wipeKeys ? 'Clear keys and reopen Setup?' : 'Reopen first-run Setup?',
+            message: wipeKeys
+                ? 'Clears saved API keys on this PC, forgets Setup/Chat tour flags, and opens the Setup sheet again. Worlds, chats, and library files stay.'
+                : 'Forgets Setup/Chat tour flags and opens the Setup sheet again. Keys and library stay.',
+            confirmText: wipeKeys ? 'Clear keys & Setup' : 'Show Setup',
+            cancelText: 'Cancel',
+        });
+        if (!ok) return;
+        clearTourDone();
+        clearChatTourDone();
+        setTourPack(null);
+        if (wipeKeys) {
+            const keyNames = [
+                'OPENROUTER_API_KEY',
+                'GROQ_API_KEY',
+                'OPENAI_API_KEY',
+                'ANTHROPIC_API_KEY',
+                'GEMINI_API_KEY',
+                'CEREBRAS_API_KEY',
+                'SAMBANOVA_API_KEY',
+                'MISTRAL_API_KEY',
+                'GITHUB_MODELS_TOKEN',
+                'COHERE_API_KEY',
+            ];
+            await Promise.allSettled(
+                keyNames.map((name) => fetch(`${API_BASE}/api/keys/${name}`, { method: 'DELETE' })),
+            );
+            await loadHealth();
+        }
+        setSetupOpen(true);
+        if (navActiveView !== 'HOME') {
+            void navigateView('HOME');
+        }
+        notify(wipeKeys ? 'Keys cleared. Setup is open.' : 'Setup is open again.', 'success');
+    }, [modalConfirm, navActiveView, navigateView, notify, loadHealth]);
+
     const openStudioFromHome = useCallback((target) => {
-        setIsForgeMenuOpen(false);
+        setIsImportMenuOpen(false);
         setStudioCreationType(null);
         setStudioOpenTarget(target);
         setNavActiveView('STUDIO');
@@ -1138,11 +1212,11 @@ function AppContent() {
         await performInit(null, overrides);
     }, [cachedCatalog, savedSessions, notify, performInit]);
 
-    const toggleForgeMenu = (forced) => {
+    const toggleImportMenu = (forced) => {
         if (typeof forced === 'boolean') {
-            setIsForgeMenuOpen(forced);
+            setIsImportMenuOpen(forced);
         } else {
-            setIsForgeMenuOpen((o) => !o);
+            setIsImportMenuOpen((o) => !o);
         }
     };
 
@@ -1207,6 +1281,8 @@ function AppContent() {
                 deleteSession={deleteSession}
                 exportSession={exportSession}
                 renameSession={renameSession}
+                hasAnyBackend={hasAnyBackend}
+                onNeedBackend={openSetup}
                 onStudioOpenWorld={(worldId) => openStudioFromHome({ type: 'world', worldId })}
                 onStudioOpenCharacter={(worldId, charId) =>
                     openStudioFromHome({ type: 'character', worldId, charId })
@@ -1227,6 +1303,8 @@ function AppContent() {
                 onCatalogLoaded={onCatalogLoaded}
                 pendingWorldDeployId={pendingWorldDeployId}
                 onPendingWorldDeployHandled={() => setPendingWorldDeployId(null)}
+                pendingImportTab={pendingImportTab}
+                onPendingImportHandled={() => setPendingImportTab(null)}
             />
         );
 
@@ -1262,8 +1340,7 @@ function AppContent() {
             ) : navActiveView === 'SETTINGS' ? (
                 <SettingsView
                     apiBase={API_BASE}
-                    tokenEconomyPreset={tokenEconomyPreset}
-                    setTokenEconomyPreset={setTokenEconomyPreset}
+                    onResetSetup={resetFirstRunSetup}
                 />
             ) : (
                 homeScreen
@@ -1279,9 +1356,9 @@ function AppContent() {
                     <GlobalNavbar
                         activeView={navActiveView}
                         onNavigate={navigateView}
-                        isForgeMenuOpen={isForgeMenuOpen}
-                        onForgeMenuToggle={toggleForgeMenu}
-                        onForgePick={forgePick}
+                        isImportMenuOpen={isImportMenuOpen}
+                        onImportMenuToggle={toggleImportMenu}
+                        onImportPick={openImportFromNav}
                         canOpenChat={canOpenChat}
                         onHelp={screenHelp.onHelp}
                         helpLabel={screenHelp.helpLabel}
@@ -1292,6 +1369,16 @@ function AppContent() {
                 >
                     {setupBody}
                 </div>
+                {setupOpen ? (
+                    <SetupSheet
+                        apiBase={API_BASE}
+                        open
+                        persistDone
+                        onClose={() => setSetupOpen(false)}
+                        onReady={() => { void loadHealth(); }}
+                        onAction={handleSetupAction}
+                    />
+                ) : null}
                 {tourPack ? (
                     <ProductTour
                         active
@@ -1333,9 +1420,9 @@ function AppContent() {
                 <GlobalNavbar
                     activeView={navActiveView}
                     onNavigate={navigateView}
-                    isForgeMenuOpen={isForgeMenuOpen}
-                    onForgeMenuToggle={toggleForgeMenu}
-                    onForgePick={forgePick}
+                    isImportMenuOpen={isImportMenuOpen}
+                    onImportMenuToggle={toggleImportMenu}
+                    onImportPick={openImportFromNav}
                     canOpenChat={canOpenChat}
                     onHelp={screenHelp.onHelp}
                     helpLabel={screenHelp.helpLabel}
@@ -1368,8 +1455,7 @@ function AppContent() {
                 <div key="play-settings" className="et-play-nav-fill et-nav-screen screen-enter">
                     <SettingsView
                         apiBase={API_BASE}
-                        tokenEconomyPreset={tokenEconomyPreset}
-                        setTokenEconomyPreset={setTokenEconomyPreset}
+                        onResetSetup={resetFirstRunSetup}
                     />
                 </div>
             ) : (
@@ -1394,7 +1480,6 @@ function AppContent() {
                             turnCount={turnCount}
                             patchCharacter={patchCharacter}
                             godEdit={godEdit}
-                            playTurnProof={playTurnProof}
                             onRewindTurn={handleRewindTurn}
                             onBranchTurn={handleBranchTurn}
                             directStatEdit={directStatEdit}
@@ -1432,8 +1517,6 @@ function AppContent() {
                             onChronoChange={setChronoState}
                             onSessionPrefsChange={setSessionPrefs}
                             playMode={playMode}
-                            tokenEconomyPreset={tokenEconomyPreset}
-                            setTokenEconomyPreset={setTokenEconomyPreset}
                             setPlayTopTab={setPlayTopTab}
                             diagnostics={lastDiagnostics}
                             playRailHints={playRailHints}
@@ -1514,12 +1597,19 @@ function AppContent() {
                 <PlayInputZone
                     input={input}
                     loading={loading}
+                    generating={generating}
+                    suggesting={suggesting}
                     playTurnProof={playTurnProof}
                     slash={slash}
                     onSubmit={submitTurn}
+                    onStop={stopTurn}
+                    onSuggest={suggestReply}
+                    onStopSuggest={stopSuggest}
                     analystStrict={Boolean(sessionSystems?.analyst_strict)}
                     analystPending={analystPending}
                     godPaused={Boolean(leftWingOpen && leftWingTab === 'god' && directStatEdit)}
+                    backendReady={hasAnyBackend}
+                    onNeedBackend={openSetup}
                 />
             </div>
                             }
@@ -1532,8 +1622,6 @@ function AppContent() {
                         hidden={playTopTab !== 'advanced'}
                     >
                         <AdvancedPanel
-                            tokenEconomyPreset={tokenEconomyPreset}
-                            setTokenEconomyPreset={setTokenEconomyPreset}
                             smartBgm={smartBgm}
                             setSmartBgm={setSmartBgm}
                             smartBgmAutoplay={smartBgmAutoplay}
@@ -1550,6 +1638,16 @@ function AppContent() {
                 </div>
             </div>
             )}
+            {setupOpen ? (
+                <SetupSheet
+                    apiBase={API_BASE}
+                    open
+                    persistDone
+                    onClose={() => setSetupOpen(false)}
+                    onReady={() => { void loadHealth(); }}
+                    onAction={handleSetupAction}
+                />
+            ) : null}
             {tourPack ? (
                 <ProductTour
                     active

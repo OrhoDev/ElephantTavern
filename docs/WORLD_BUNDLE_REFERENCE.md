@@ -86,8 +86,7 @@ library/
     "show_turn_counter": true
   },
   "system_runtime": {
-    "post_narration_checks": { "enabled": true, "weapon_proximity_chars": 160 },
-    "token_economy": "moderate"
+    "post_narration_checks": { "enabled": true, "weapon_proximity_chars": 160 }
   },
   "nce": {
     "enabled": true,

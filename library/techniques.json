@@ -674,5 +674,61 @@
       "energy_cost": 10,
       "cooldown": 0
     }
+  },
+  "ash-veil-2": {
+    "id": "ash-veil-2",
+    "name": "Ash Veil",
+    "description": "Smoke screen",
+    "cost": "",
+    "requirements": "",
+    "tags": [],
+    "used_by": [],
+    "mechanics": {
+      "energy_cost": 15,
+      "cooldown": 1,
+      "applies_status": "Blinded",
+      "requires_technique": ""
+    }
+  },
+  "ash-veil-3": {
+    "id": "ash-veil-3",
+    "name": "Ash Veil",
+    "description": "Smoke screen",
+    "cost": "",
+    "requirements": "",
+    "tags": [],
+    "used_by": [],
+    "mechanics": {
+      "energy_cost": 15,
+      "cooldown": 1,
+      "applies_status": "Blinded",
+      "requires_technique": ""
+    }
+  },
+  "the-glow": {
+    "id": "the-glow",
+    "name": "The Glow",
+    "description": "Locks a target in apathy. Projects a cold psychic pulse. Target skips their next action. 40 Willpower; line of sight required.",
+    "cost": "40 Willpower",
+    "requirements": "Line of sight",
+    "tags": [
+      "debuff"
+    ],
+    "used_by": [
+      "test_world"
+    ]
+  },
+  "basic-strike": {
+    "id": "basic-strike",
+    "name": "Basic Strike",
+    "description": "Simple strike.",
+    "cost": "5",
+    "requirements": "",
+    "tags": [
+      "offensive"
+    ],
+    "used_by": [
+      "test_world"
+    ]
   }
 }

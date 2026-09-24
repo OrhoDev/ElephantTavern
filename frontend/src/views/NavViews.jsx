@@ -96,8 +96,7 @@ function MobileSettingsView() {
 /** Single settings page: writing, keys, routing, embeddings, budget. */
 export function SettingsView({
     apiBase,
-    tokenEconomyPreset,
-    setTokenEconomyPreset,
+    onResetSetup = null,
 }) {
     // Layout width is not authority: a narrow PC still hosts Phone QR + models.
     if (!isHostBrowser()) return <MobileSettingsView />;
@@ -107,8 +106,7 @@ export function SettingsView({
             <PhoneAccess apiBase={apiBase} />
             <ModelSettings
                 apiBase={apiBase}
-                tokenEconomyPreset={tokenEconomyPreset}
-                setTokenEconomyPreset={setTokenEconomyPreset}
+                onResetSetup={onResetSetup}
             />
         </div>
     );

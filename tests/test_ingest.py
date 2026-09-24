@@ -69,5 +69,7 @@ def test_dispatch_et_session_mints_new_id():
 def test_chat_import_source_does_not_import_api_init_runtime():
     text = Path("engine/chat_import.py").read_text(encoding="utf-8")
     assert "api.init_runtime" not in text
+    assert "api.play_runtime" not in text
     demo = Path("engine/demo_session.py").read_text(encoding="utf-8")
     assert "api.init_runtime" not in demo
+    assert "api.play_runtime" not in demo

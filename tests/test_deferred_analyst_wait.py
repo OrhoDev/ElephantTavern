@@ -169,3 +169,143 @@ def test_deferred_publish_holds_the_mutation_guard(monkeypatch):
     GAME_SESSION.clear()
     GAME_SESSION.update(saved)
     mark_analyst_idle()
+
+
+def test_select_turn_draft_route_does_not_wait_analyst_idle(monkeypatch):
+    """Public draft select must not call the 180s idle wait even while a worker is busy."""
+    import copy
+    import time
+
+    from api.routers.play import TurnDraftSelectRequest, select_turn_draft
+    from api.state import mark_analyst_busy
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+
+    live = {
+        "scene": "Hall",
+        "turn_count": 5,
+        "characters": [],
+        "memory_session_id": "select-nowait",
+    }
+    ctx0 = copy.deepcopy(live)
+    ctx1 = copy.deepcopy(live)
+    ctx1["scene"] = "Bedroom"
+    GAME_SESSION["context"] = live
+    GAME_SESSION["session_id"] = "save-select-nowait"
+    GAME_SESSION["analyst_generation"] = 2
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 5,
+            "active_draft_index": 0,
+            "drafts": [
+                {"panels": [], "diagnostics": {}, "scene": "Hall"},
+                {"panels": [], "diagnostics": {}, "scene": "Bedroom"},
+            ],
+            "_runtime": {
+                "turn": 5,
+                "user_input": "x",
+                "pre_context": copy.deepcopy(live),
+                "draft_contexts": [ctx0, ctx1],
+            },
+        }
+    ]
+    GAME_SESSION["latest_turn_runtime"] = GAME_SESSION["turn_log"][0]["_runtime"]
+    monkeypatch.setattr("api.play_runtime.autosave_game_session_turn_log", lambda: "save-select-nowait")
+
+    def _must_not_wait(*_a, **_k):
+        raise AssertionError("draft select must not wait on analyst idle")
+
+    monkeypatch.setattr("api.routers.play.wait_analyst_idle", _must_not_wait)
+    monkeypatch.setattr("api.routers.play._wait_prior_analyst_sync", _must_not_wait)
+
+    job = mark_analyst_busy(draft_index=0, generation=2)
+    try:
+        started = time.monotonic()
+        payload = select_turn_draft(TurnDraftSelectRequest(draft_index=1))
+        elapsed = time.monotonic() - started
+        assert elapsed < 1.0
+        assert payload["active_draft_index"] == 1
+        assert payload.get("scene") == "Bedroom"
+        assert payload.get("pending_analyst") is False
+    finally:
+        mark_analyst_idle(job)
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+        mark_analyst_idle()
+
+
+def test_patch_latest_does_not_wait_and_bumps_on_latest(monkeypatch):
+    import copy
+    import time
+
+    from api.routers.play import TurnPatchLatestRequest, patch_latest_turn
+    from api.state import current_analyst_generation, mark_analyst_busy
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+
+    live = {
+        "scene": "Hall",
+        "turn_count": 5,
+        "characters": [],
+        "history": ["hi", "There."],
+        "memory_session_id": "patch-nowait",
+    }
+    GAME_SESSION["context"] = live
+    GAME_SESSION["session_id"] = "save-patch-nowait"
+    GAME_SESSION["analyst_generation"] = 7
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 5,
+            "user_input": "hi",
+            "active_draft_index": 0,
+            "drafts": [
+                {
+                    "panels": [{"type": "narration", "text": "There."}],
+                    "narration_text": "There.",
+                    "diagnostics": {},
+                }
+            ],
+            "_runtime": {
+                "turn": 5,
+                "user_input": "hi",
+                "draft_contexts": [copy.deepcopy(live)],
+            },
+        }
+    ]
+    GAME_SESSION["latest_turn_runtime"] = GAME_SESSION["turn_log"][0]["_runtime"]
+    monkeypatch.setattr("api.play_runtime.autosave_game_session_turn_log", lambda: "save-patch-nowait")
+    monkeypatch.setattr(
+        "api.routers.play._coerce_latest_runtime",
+        lambda _entry: {
+            "turn": 5,
+            "user_input": "hi",
+            "pre_context": {},
+            "draft_contexts": [{}],
+        },
+    )
+
+    def _must_not_wait(*_a, **_k):
+        raise AssertionError("turn edit must not wait on analyst idle")
+
+    monkeypatch.setattr("api.routers.play.wait_analyst_idle", _must_not_wait)
+    monkeypatch.setattr("api.routers.play._wait_prior_analyst_sync", _must_not_wait)
+
+    job = mark_analyst_busy(draft_index=0, generation=7)
+    try:
+        gen_before = current_analyst_generation()
+        started = time.monotonic()
+        payload = patch_latest_turn(
+            TurnPatchLatestRequest(panels=[{"type": "narration", "text": "Edited."}])
+        )
+        assert time.monotonic() - started < 1.0
+        assert current_analyst_generation() == gen_before + 1
+        assert "Edited." in str((payload.get("drafts") or [{}])[0].get("narration_text") or payload)
+    finally:
+        mark_analyst_idle(job)
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+        mark_analyst_idle()

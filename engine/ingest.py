@@ -1,7 +1,8 @@
 """Sniff-and-dispatch for dropped files (cards, chats, ElephantTavern sessions).
 
 Studio card preview UX and world ``.etw`` archives stay on their own routes.
-ZIP is never a product ingest path.
+Generic ZIP is never a product ingest path. Character.AI GDPR ZIP and Backyard
+``.byaf`` are the only named-archive exceptions.
 """
 
 from __future__ import annotations
@@ -10,11 +11,10 @@ import json
 from typing import Any, Dict, Optional
 
 from engine.chat_import import (
-    FORMAT_CAI_TOOLS,
+    CHAT_SESSION_FORMATS,
     FORMAT_ET_SESSION,
     FORMAT_ST_CARD_JSON,
     FORMAT_ST_CARD_PNG,
-    FORMAT_ST_JSONL,
     FORMAT_UNKNOWN,
     ChatImportError,
     import_chats_to_sessions,
@@ -85,7 +85,7 @@ def dispatch_import_bytes(
             "review_required": out.get("review_required", False),
             "warnings": out.get("warnings") or [],
         }
-    if kind in {FORMAT_ST_JSONL, FORMAT_CAI_TOOLS}:
+    if kind in CHAT_SESSION_FORMATS:
         try:
             parsed = parse_chat_upload(blob, filename)
             out = import_chats_to_sessions(
@@ -119,10 +119,14 @@ def dispatch_import_bytes(
         }
     if kind == FORMAT_UNKNOWN:
         raise IngestError(
-            "Unrecognized file. Drop a SillyTavern PNG/JSON card, a chat JSONL, "
-            "a CAI Tools JSON export, or an ElephantTavern session JSON."
+            "Unrecognized file. Drop a character PNG/JSON card, a chat export "
+            "(SillyTavern/Chub JSONL, CAI Tools, Janitor JSON, Backyard ChatItems, "
+            "OpenAI/ChatGPT/ShareGPT JSON, a Name: transcript, a Character.AI GDPR ZIP, "
+            "or a Backyard .byaf), or an ElephantTavern session JSON. Generic ZIP is not imported."
         )
     raise IngestError(
-        "Unrecognized file. Drop a SillyTavern PNG/JSON card, a chat JSONL, "
-        "a CAI Tools JSON export, or an ElephantTavern session JSON."
+        "Unrecognized file. Drop a character PNG/JSON card, a chat export "
+        "(SillyTavern/Chub JSONL, CAI Tools, Janitor JSON, Backyard ChatItems, "
+        "OpenAI/ChatGPT/ShareGPT JSON, a Name: transcript, a Character.AI GDPR ZIP, "
+        "or a Backyard .byaf), or an ElephantTavern session JSON. Generic ZIP is not imported."
     )

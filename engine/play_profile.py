@@ -25,6 +25,7 @@ _ADAPTIVE_SYSTEMS: Dict[str, bool] = {
     "analyst_strict": False,
     "memory": True,
     "encounters": True,
+    "agendas": False,
     "referenced_entities": True,
     "referenced_entities_semantic": False,
 }
@@ -32,12 +33,13 @@ _ADAPTIVE_SYSTEMS: Dict[str, bool] = {
 _CASUAL_SYSTEMS = _ADAPTIVE_SYSTEMS
 _SIMULATION_SYSTEMS = _ADAPTIVE_SYSTEMS
 
-# Character DM: isolated sandbox — Lane R off (no shared catalog blurbs), and no
-# occupancy arrivals: the sandbox roster is the persona and the target NPC only.
+# Character DM: same adaptive engine as world Play. Occupancy stays off so a
+# one-character sandbox cannot pull extra cast from a source pack. Lane R may
+# still inject blurbs from *this* sandbox catalog (locations, kit, lore).
 _DM_SYSTEMS: Dict[str, bool] = {
     **_ADAPTIVE_SYSTEMS,
     "encounters": False,
-    "referenced_entities": False,
+    "referenced_entities": True,
     "referenced_entities_semantic": False,
 }
 
@@ -59,12 +61,6 @@ def base_systems_for_profile(
         return dict(_DM_SYSTEMS)
     _ = normalize_play_profile(profile)
     return dict(_ADAPTIVE_SYSTEMS)
-
-
-def default_token_economy_preset(profile: Optional[str]) -> str:
-    """Adaptive play defaults to full prompts unless the user overrides."""
-    _ = profile
-    return "off"
 
 
 def merge_systems(

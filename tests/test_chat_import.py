@@ -1,4 +1,4 @@
-"""SillyTavern JSONL + CAI Tools JSON chat import (no live scrape, no ZIP)."""
+"""SillyTavern JSONL, CAI Tools, generic, Janitor, and Backyard chat import."""
 
 from __future__ import annotations
 
@@ -7,12 +7,14 @@ import json
 from engine.chat_import import (
     FORMAT_CAI_TOOLS,
     FORMAT_ET_SESSION,
+    FORMAT_GENERIC_CHAT,
     FORMAT_ST_CARD_JSON,
     FORMAT_ST_JSONL,
     FORMAT_UNKNOWN,
     messages_to_turn_log,
     parse_cai_tools_json,
     parse_chat_upload,
+    parse_generic_chat,
     parse_sillytavern_jsonl,
     sniff_import_bytes,
 )
@@ -147,6 +149,168 @@ def test_cai_tools_rejects_empty_and_zip_is_not_chat():
         parse_cai_tools_json(b'{"histories":{"histories":[]}}', "empty.json")
     with pytest.raises(ChatImportError):
         parse_chat_upload(b"PK\x03\x04not-a-chat", "export.zip")
+
+
+def _openai_messages() -> bytes:
+    return json.dumps(
+        {
+            "title": "Alley",
+            "messages": [
+                {"role": "user", "content": "Hey."},
+                {"role": "assistant", "content": "Keep your voice down."},
+            ],
+        }
+    ).encode("utf-8")
+
+
+def _sharegpt() -> bytes:
+    return json.dumps(
+        {
+            "conversations": [
+                {"from": "human", "value": "Papers?"},
+                {"from": "gpt", "value": "Show them."},
+            ]
+        }
+    ).encode("utf-8")
+
+
+def _chatgpt_mapping() -> bytes:
+    return json.dumps(
+        {
+            "title": "Alley",
+            "current_node": "c",
+            "mapping": {
+                "a": {
+                    "parent": None,
+                    "message": {
+                        "author": {"role": "system"},
+                        "content": {"content_type": "text", "parts": ["ignore"]},
+                    },
+                },
+                "b": {
+                    "parent": "a",
+                    "message": {
+                        "author": {"role": "user"},
+                        "content": {"content_type": "text", "parts": ["Hey."]},
+                    },
+                },
+                "c": {
+                    "parent": "b",
+                    "children": [],
+                    "message": {
+                        "author": {"role": "assistant", "name": "Nyx"},
+                        "content": {"content_type": "text", "parts": ["Keep your voice down."]},
+                    },
+                },
+            },
+        }
+    ).encode("utf-8")
+
+
+def test_generic_openai_sharegpt_chatgpt_and_transcript():
+    openai = parse_generic_chat(_openai_messages(), "alley.json")
+    assert openai["format"] == FORMAT_GENERIC_CHAT
+    assert [m["text"] for m in openai["chats"][0]["messages"]] == ["Hey.", "Keep your voice down."]
+    assert openai["chats"][0]["messages"][0]["is_user"] is True
+
+    share = parse_chat_upload(_sharegpt(), "nyx.json")
+    assert share["format"] == FORMAT_GENERIC_CHAT
+    assert [m["text"] for m in share["chats"][0]["messages"]] == ["Papers?", "Show them."]
+
+    gpt = parse_chat_upload(_chatgpt_mapping(), "chatgpt.json")
+    texts = [m["text"] for m in gpt["chats"][0]["messages"]]
+    assert texts == ["Hey.", "Keep your voice down."]
+    assert gpt["chats"][0]["character_name"] == "Nyx"
+
+    transcript = parse_chat_upload(b"Jordan: Hey.\nNyx: Keep your voice down.\n", "alley.txt")
+    assert transcript["format"] == FORMAT_GENERIC_CHAT
+    assert transcript["chats"][0]["user_name"] == "Jordan"
+    assert transcript["chats"][0]["character_name"] == "Nyx"
+
+    jsonl = (
+        '{"role":"user","content":"Hi."}\n{"role":"assistant","content":"Hello."}\n'
+    ).encode("utf-8")
+    assert sniff_import_bytes(jsonl, "dump.jsonl") == FORMAT_GENERIC_CHAT
+    parsed = parse_chat_upload(jsonl, "dump.jsonl")
+    assert [m["text"] for m in parsed["chats"][0]["messages"]] == ["Hi.", "Hello."]
+
+
+def _janitor_wrapper() -> bytes:
+    return json.dumps(
+        {
+            "character": {"name": "Nyx"},
+            "chat": {
+                "messages": [
+                    {"role": "user", "content": "Hey."},
+                    {"is_bot": True, "message": "Keep your voice down."},
+                ]
+            },
+        }
+    ).encode("utf-8")
+
+
+def _backyard_chatitems() -> bytes:
+    return json.dumps(
+        {
+            "character": {"name": "Nyx"},
+            "ChatItems": [
+                {"input": "Hey.", "output": "Keep your voice down.", "createdAt": 1},
+                {"input": "Papers?", "output": "Show them.", "createdAt": 2},
+            ],
+        }
+    ).encode("utf-8")
+
+
+def test_janitor_wrapper_json_sniff_and_parse():
+    from engine.chat_import import FORMAT_JANITOR
+
+    raw = _janitor_wrapper()
+    assert sniff_import_bytes(raw, "nyx.json") == FORMAT_JANITOR
+    parsed = parse_chat_upload(raw, "nyx.json")
+    assert parsed["format"] == FORMAT_JANITOR
+    chat = parsed["chats"][0]
+    assert chat["character_name"] == "Nyx"
+    assert [m["text"] for m in chat["messages"]] == ["Hey.", "Keep your voice down."]
+    assert chat["messages"][0]["is_user"] is True
+    assert chat["messages"][1]["is_user"] is False
+
+    nested = json.dumps(
+        {
+            "data": {
+                "chat": {
+                    "messages": [
+                        {"role": "user", "content": "Hi."},
+                        {"is_bot": True, "message": "Hello."},
+                    ]
+                }
+            }
+        }
+    ).encode("utf-8")
+    assert sniff_import_bytes(nested, "dump.json") == FORMAT_JANITOR
+    nested_parsed = parse_chat_upload(nested, "dump.json")
+    assert [m["text"] for m in nested_parsed["chats"][0]["messages"]] == ["Hi.", "Hello."]
+
+
+def test_backyard_chatitems_input_then_output():
+    from engine.chat_import import FORMAT_BACKYARD
+
+    raw = _backyard_chatitems()
+    assert sniff_import_bytes(raw, "Nyx.json") == FORMAT_BACKYARD
+    parsed = parse_chat_upload(raw, "Nyx.json")
+    assert parsed["format"] == FORMAT_BACKYARD
+    texts = [m["text"] for m in parsed["chats"][0]["messages"]]
+    assert texts == ["Hey.", "Keep your voice down.", "Papers?", "Show them."]
+    flags = [m["is_user"] for m in parsed["chats"][0]["messages"]]
+    assert flags == [True, False, True, False]
+    assert parsed["chats"][0]["character_name"] == "Nyx"
+
+
+def test_sniff_generic_does_not_steal_cards_or_st():
+    assert sniff_import_bytes(_st_jsonl(), "nyx.jsonl") == FORMAT_ST_JSONL
+    card = json.dumps({"spec": "chara_card_v3", "data": {"name": "Nyx", "description": "A broker"}}).encode()
+    assert sniff_import_bytes(card, "nyx.json") == FORMAT_ST_CARD_JSON
+    assert sniff_import_bytes(_openai_messages(), "alley.json") == FORMAT_GENERIC_CHAT
+    assert sniff_import_bytes(b"Jordan: Hey.\nNyx: Later.\n", "alley.txt") == FORMAT_GENERIC_CHAT
 
 
 def test_import_chats_writes_character_dm_session(tmp_path, monkeypatch):

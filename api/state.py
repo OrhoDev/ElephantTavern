@@ -36,6 +36,8 @@ _ANALYST_IDLE = threading.Event()
 _ANALYST_IDLE.set()
 _ANALYST_JOB_LOCK = threading.Lock()
 _ANALYST_JOB_SEQ = 0
+_ANALYST_JOB_DRAFT: Optional[int] = None
+_ANALYST_JOB_GENERATION: Optional[int] = None
 
 _MAX_REMEMBERED_REQUESTS = 32
 
@@ -88,7 +90,7 @@ def session_mutation(operation: str) -> Iterator[None]:
 
 
 def current_analyst_generation() -> int:
-    """Monotonic token invalidated by rewind/load/init/regen/draft switch."""
+    """Monotonic token invalidated by rewind/load/init/regen — not draft select."""
     try:
         return int(GAME_SESSION.get("analyst_generation") or 0)
     except (TypeError, ValueError):
@@ -108,26 +110,64 @@ def bump_analyst_generation() -> int:
     return n
 
 
-def mark_analyst_busy() -> int:
+def mark_analyst_busy(
+    draft_index: int = 0,
+    generation: Optional[int] = None,
+) -> int:
     """Clear the idle event for a new deferred-analyst job. Returns that job id."""
-    global _ANALYST_JOB_SEQ
+    global _ANALYST_JOB_SEQ, _ANALYST_JOB_DRAFT, _ANALYST_JOB_GENERATION
+    gen = current_analyst_generation() if generation is None else int(generation)
+    try:
+        draft = int(draft_index or 0)
+    except (TypeError, ValueError):
+        draft = 0
     with _ANALYST_JOB_LOCK:
         _ANALYST_JOB_SEQ += 1
         job_id = _ANALYST_JOB_SEQ
+        _ANALYST_JOB_DRAFT = draft
+        _ANALYST_JOB_GENERATION = gen
         _ANALYST_IDLE.clear()
         return job_id
 
 
 def mark_analyst_idle(job_id: Optional[int] = None) -> None:
     """Set idle when ``job_id`` is current, or unconditionally when omitted."""
+    global _ANALYST_JOB_DRAFT, _ANALYST_JOB_GENERATION
     with _ANALYST_JOB_LOCK:
         if job_id is None or job_id == _ANALYST_JOB_SEQ:
             _ANALYST_IDLE.set()
+            _ANALYST_JOB_DRAFT = None
+            _ANALYST_JOB_GENERATION = None
 
 
 def analyst_worker_busy() -> bool:
     """True while a deferred-analyst thread holds the idle gate."""
     return not _ANALYST_IDLE.is_set()
+
+
+def analyst_pending_for_live() -> bool:
+    """True when a deferred worker is busy for the currently selected draft.
+
+    An extract still running for output 1 must not hold the HUD spinner after
+    the player flips to output 2. Next turn still uses ``analyst_worker_busy``.
+    """
+    if not analyst_worker_busy():
+        return False
+    with _ANALYST_JOB_LOCK:
+        job_draft = _ANALYST_JOB_DRAFT
+        job_gen = _ANALYST_JOB_GENERATION
+    if job_gen is not None and int(job_gen) != current_analyst_generation():
+        return False
+    turn_log = GAME_SESSION.get("turn_log") or []
+    live_draft = 0
+    if turn_log:
+        try:
+            live_draft = int((turn_log[-1] or {}).get("active_draft_index") or 0)
+        except (TypeError, ValueError):
+            live_draft = 0
+    if job_draft is None:
+        return True
+    return int(job_draft) == live_draft
 
 
 def wait_analyst_idle(timeout: float = ANALYST_IDLE_TIMEOUT_S) -> bool:

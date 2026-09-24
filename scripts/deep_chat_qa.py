@@ -382,15 +382,16 @@ def run_character_dm_suite(
     target = str(args.target or "mira_ashford").strip().lower()
     persona = str(args.persona or "jordan_reed").strip().lower()
     source_world = str(args.world or "ashfall_crossing").strip().lower()
-    # Match deploy UI: casual DM systems kill Lane R.
+    # Match deploy UI: occupancy off, sandbox Lane R on.
     systems = {
         "lore": True,
         "techniques": False,
         "inventory": False,
         "analyst": True,
         "referee": False,
-        "referenced_entities": False,
+        "referenced_entities": True,
         "referenced_entities_semantic": False,
+        "encounters": False,
     }
     init_body = {
         "world": source_world,
@@ -514,10 +515,10 @@ def run_character_dm_suite(
         if isinstance(lane_r, dict) and "enabled" in lane_r:
             checks.append(
                 Check(
-                    "dm:lane_r_off",
-                    lane_r.get("enabled") is False,
+                    "dm:lane_r_sandbox",
+                    lane_r.get("enabled") is not False,
                     f"referenced_entities={_preview(json.dumps(lane_r), 140)}",
-                    "warn" if lane_r.get("enabled") else "info",
+                    "warn" if lane_r.get("enabled") is False else "info",
                 )
             )
         # Target should appear in narration somewhere across turns

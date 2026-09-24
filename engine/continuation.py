@@ -1,8 +1,8 @@
-"""Scene continuation turns — advance narration without a player action."""
+"""Scene continuation turns (player off-screen; NPCs and environment advance)."""
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, List
 
 from engine.user_input_segments import _escape_xml_text
 
@@ -12,7 +12,8 @@ CONTINUATION_SENTINEL = "__continue_scene__"
 def is_continuation_turn(context_or_input: Any) -> bool:
     if isinstance(context_or_input, dict):
         return bool(context_or_input.get("_continuation_turn"))
-    return str(context_or_input or "").strip() == CONTINUATION_SENTINEL
+    token = str(context_or_input or "").strip()
+    return token == CONTINUATION_SENTINEL
 
 
 def begin_continuation_turn(context: dict, anchor_narration: str = "") -> str:
@@ -55,7 +56,7 @@ def format_continuation_user_action(anchor: str = "", player_name: str = "") -> 
     autonomy = (
         f"CRITICAL: You are FORBIDDEN from writing {player}'s spoken dialogue, "
         f"internal thoughts, or voluntary physical actions. {player} is completely "
-        "absent from this beat. Focus ONLY on NPCs and the environment."
+        "absent from this turn. Focus ONLY on NPCs and the environment."
     )
     if anchor:
         return (
@@ -80,8 +81,18 @@ def format_continuation_user_action(anchor: str = "", player_name: str = "") -> 
 def continuation_directive_block(player_name: str = "") -> str:
     player = str(player_name or "the player character").strip()
     return (
-        f"0c. CONTINUATION: {player} is OFF-SCREEN this beat. You MUST NOT write "
+        f"0c. CONTINUATION: {player} is OFF-SCREEN this turn. You MUST NOT write "
         f"{player}'s dialogue, thoughts, or voluntary actions. Focus entirely on "
         "NPCs advancing the scene — pick up unfinished lines, reactions, and tension. "
-        "Do not stall or re-describe the same closing beat.\n"
+        "Do not stall or re-describe the same closing moment.\n"
+    )
+
+
+def time_cut_directive_block() -> str:
+    """Standing hint so the narrator does not linger after a cut-point, or invent a skip."""
+    return (
+        "0d. TIME CUTS: If the player character has gone to sleep, left, or otherwise "
+        "ended the waking moment, do not linger watching them. Close the scene. Do not "
+        "write the next morning or a dream unless the player used skip language "
+        "(/pass, /time, 'the next morning'). Python owns the clock.\n"
     )

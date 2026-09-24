@@ -760,7 +760,7 @@ Studio bulk edit is **JSON only** (matches files on disk). No YAML in the author
 | Lore never appears | Save world to recompile NCE; use player keywords |
 | World missing on Home | `config.json` exists; folder name = slug |
 | Broken portraits | Upload in Studio; avoid dead CDN placeholders |
-| World play vs Character DM | World deploy uses shared memory; Character DM is isolated sandbox |
+| World play vs Character DM | Same engine; DM is a one-character sandbox (occupancy off, memory isolated to that chat) |
 
 ---
 

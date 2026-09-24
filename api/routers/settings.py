@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from api.localhost_guard import require_localhost
@@ -136,17 +136,63 @@ def set_routing_mode_route(payload: dict, request: Request):
 
 
 @router.post("/settings/models/apply-free-tier")
-def apply_free_tier_models(request: Request):
-    """Apply ElephantTavern free-tier provider priority to all pipeline tasks."""
+def apply_free_tier_models(request: Request, payload: Optional[dict] = Body(None)):
+    """Apply cheap-provider order. Configured keys still jump to the front."""
     require_localhost(request)
     from engine.model_config import apply_free_tier_routing_preset, build_free_tier_routing
 
-    tasks = apply_free_tier_routing_preset()
+    prefer = str((payload or {}).get("prefer") or "").strip().lower() or None
+    tasks = apply_free_tier_routing_preset(prefer=prefer)
+    routing = build_free_tier_routing(prefer=prefer)
     return {
         "status": "applied",
         "tasks": tasks,
-        "priority": list(build_free_tier_routing().keys()),
+        "prefer": prefer,
+        "priority": [a.provider for a in routing["narrator"].assignments],
     }
+
+
+@router.post("/settings/models/apply-ready")
+def apply_ready_models(request: Request, payload: Optional[dict] = Body(None)):
+    """First-run routing: the working provider is narrator hop 0."""
+    require_localhost(request)
+    from engine.model_config import apply_ready_routing_preset, build_ready_routing
+
+    prefer = str((payload or {}).get("prefer") or "").strip().lower() or None
+    tasks = apply_ready_routing_preset(prefer=prefer)
+    routing = build_ready_routing(prefer=prefer)
+    return {
+        "status": "applied",
+        "tasks": tasks,
+        "prefer": prefer,
+        "priority": [a.provider for a in routing["narrator"].assignments],
+    }
+
+
+@router.post("/settings/models/simple")
+def apply_simple_models(request: Request, payload: Optional[dict] = Body(None)):
+    """Set Story (narrator) or Fast jobs from two controls."""
+    require_localhost(request)
+    from engine.model_config import apply_simple_role
+
+    try:
+        tasks = apply_simple_role(
+            str((payload or {}).get("role") or ""),
+            str((payload or {}).get("provider") or ""),
+            str((payload or {}).get("model") or ""),
+        )
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return {"status": "saved", "tasks": tasks}
+
+
+@router.get("/settings/local-backends")
+def get_local_backends(request: Request):
+    """Ollama tags + LM Studio probe (host only)."""
+    require_localhost(request)
+    from engine.local_backends import local_backends_payload
+
+    return local_backends_payload()
 
 
 @router.post("/settings/models/{task}/reset")
@@ -295,28 +341,29 @@ def update_budget_settings(payload: dict, request: Request):
 
 @router.get("/settings/gemini-safety")
 def get_gemini_safety_settings():
-    """Gemini SDK block threshold. ElephantTavern does not add a host-side content filter."""
-    from engine.gemini_safety import DEFAULT_THRESHOLD, load_gemini_safety_threshold
+    """Fixed least-restrictive Gemini SDK threshold. No host-side content filter."""
+    from engine.gemini_safety import DEFAULT_THRESHOLD
 
-    threshold = load_gemini_safety_threshold()
     return {
-        "threshold": threshold,
+        "threshold": DEFAULT_THRESHOLD,
         "default": DEFAULT_THRESHOLD,
         "host_filters": False,
+        "locked": True,
     }
 
 
 @router.post("/settings/gemini-safety")
 def update_gemini_safety_settings(payload: dict, request: Request):
-    """Least-restrictive (none) or BLOCK_ONLY_HIGH. Localhost-only."""
+    """Gemini safety is fixed to least-restrictive; writes are ignored."""
     require_localhost(request)
-    from engine.gemini_safety import save_gemini_safety_threshold
+    from engine.gemini_safety import DEFAULT_THRESHOLD
 
-    try:
-        threshold = save_gemini_safety_threshold((payload or {}).get("threshold"))
-        return {"status": "saved", "threshold": threshold, "host_filters": False}
-    except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=400)
+    return {
+        "status": "unchanged",
+        "threshold": DEFAULT_THRESHOLD,
+        "host_filters": False,
+        "locked": True,
+    }
 
 
 @router.get("/settings/embedding")

@@ -32,9 +32,15 @@ export default function MangaPage({
     onDeleteTurn,
     timelineDisabled,
 }) {
-    if (turn.isError) return (
+    const engineError = turn.isError
+        ? String(turn.text || '').trim()
+        : String(turn.providerError || '').trim();
+    if (engineError) return (
         <div className="manga-page asl">
-            <div className="p-imp ash flow-clear"><div className="speedlines" /><span style={{ fontSize: '1.4rem' }}>ENGINE ERROR: {turn.text}</span></div>
+            <div className="p-imp ash flow-clear" role="alert">
+                <div className="speedlines" />
+                <span style={{ fontSize: '1.4rem', whiteSpace: 'pre-wrap' }}>{engineError}</span>
+            </div>
         </div>
     );
 

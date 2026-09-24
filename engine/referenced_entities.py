@@ -548,8 +548,6 @@ def build_referenced_entities_block(context: dict, scan_buffer: str) -> Tuple[st
     systems = context.get("systems") or {}
     if systems.get("referenced_entities", True) is False:
         return "", {"enabled": False, "reason": "disabled"}
-    if bool(context.get("memory_isolated")):
-        return "", {"enabled": False, "reason": "memory_isolated"}
 
     scan = (scan_buffer or "").strip()
     if not scan:
@@ -568,9 +566,7 @@ def build_referenced_entities_block(context: dict, scan_buffer: str) -> Tuple[st
     max_chars = int(te.get("referenced_entities_max_chars") or 900)
 
     scene_chars = [c for c in (context.get("characters") or []) if isinstance(c, dict)]
-    roster_locations: Dict[str, str] = {}
-    if not bool(context.get("memory_isolated")):
-        roster_locations = build_roster_location_map(state, context)
+    roster_locations: Dict[str, str] = build_roster_location_map(state, context)
     scene_techniques: Set[str] = set()
     for c in scene_chars:
         for t in c.get("base_techniques") or []:

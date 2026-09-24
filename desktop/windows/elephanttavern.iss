@@ -26,7 +26,7 @@ AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
-AppComments=Local AI roleplay on your computer. Opens in your browser; add a key under Settings before you chat.
+AppComments=Local AI roleplay on your computer. Opens in your browser; a Setup sheet asks for a key or Ollama.
 AppCopyright=Copyright (C) 2026 {#MyAppPublisher}
 VersionInfoVersion={#MyAppVersion}
 VersionInfoProductVersion={#MyAppVersion}
@@ -58,7 +58,7 @@ SignedUninstaller=yes
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
-ReadyLabel1=Setup is ready to install ElephantTavern for this user account. It finishes quickly, then the app opens in your browser. Add a key under Settings before you chat. Phone play on this Wi-Fi needs the Private firewall allow.
+ReadyLabel1=Setup is ready to install ElephantTavern for this user account. It finishes quickly, then the app opens in your browser. A Setup sheet asks for a key or Ollama before you chat. Phone play on this Wi-Fi needs the Private firewall allow.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

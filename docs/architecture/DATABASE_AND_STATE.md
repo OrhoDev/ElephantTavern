@@ -115,13 +115,14 @@ sqlite-vec, and `world_play_state` are omitted. Import mints a new `session_id` 
 and rebuilds `session_turns` first). 1.1 JSON without `memory_graph` still seeds
 Lane B turn rows from `turn_log`. Import never assigns `GAME_SESSION`. File drops
 go through `engine/ingest.py` (`sniff` + dispatch) for cards, chats, and session
-JSON; world `.etw` stays on Studio routes. Card bytes persist through Studio
+JSON; a host SillyTavern data-folder scan is `engine/st_folder_import.py` (never
+generic ZIP, never `GAME_SESSION`). Character.AI GDPR ZIP and Backyard `.byaf` are named-archive exceptions on the chat import path. World `.etw` stays on Studio routes. Card bytes persist through Studio
 (`import_sillytavern_card_bytes` → `save_studio_character`), not a second
-override-only ingest. Studio character save with `persist_semantic` mirrors
+override-only ingest. Studio character save mirrors
 card `relationship_triples` onto world-scoped `relations.memo` (`session_id`
-NULL, `source=studio`). It does not write the live `GAME_SESSION` memory id,
-`insert_semantic` / `legacy.*` attributes, or the leftover `relationship_memos`
-table. `get_relationship_memo_text` reads active `relations.memo`. Engine
+NULL, `source=studio`). It does not write the live `GAME_SESSION` memory id
+or `insert_semantic` / `legacy.*` attributes.
+`get_relationship_memo_text` reads active `relations.memo`. Engine
 studio reload/purge uses hooks installed from `api/state.py` (`install_session_mutation_hooks`,
 `install_live_session_provider`) instead of importing `GAME_SESSION`.
 
@@ -140,7 +141,7 @@ domain:
 - Versioned attributes and relations.
 - Events and event FTS.
 - Embedding metadata and optional vector index.
-- Agendas, voices, leftover `relationship_memos` rows (unread), and scene summaries.
+- Agendas, voices, and scene summaries.
 - Rules.
 - Checkpoints and session memory statistics.
 - A singleton world clock.
@@ -179,8 +180,9 @@ Events feed:
 - Milestones, combat-state notes, and related diagnostics.
 
 The previous provisional narration is committed to episodic memory only when the
-next accepted turn begins. This prevents discarded regeneration drafts from becoming
-canonical. When `memory_embeddings_enabled` is true (embedder probe succeeded on
+next accepted turn begins (`commit_pending_turn_to_history` in HTTP `/api/turn`,
+or `process_play_turn` in tests). This prevents discarded regeneration drafts from becoming
+canonical. `process_turn` alone leaves the beat in `_pending_turn`. When `memory_embeddings_enabled` is true (embedder probe succeeded on
 init/load), that commit also enqueues `_embed_and_store_event` for the turn row,
 the same path milestones already use. `event_embeddings` is unique on
 `(event_id, model)` so repeat inserts are ignored. `event_vec` stays 768-d; other
@@ -191,7 +193,10 @@ rebuild. Branch clone copies embeddings and vectors with the events.
 below that 0–1 relevance (mapped from sqlite-vec distance) are dropped before
 fusion. FTS/BM25 is unchanged. Token-budget waterfall fields
 (`prompt_total_max_chars` and the dialogue/history/technique/NCE/memory shares)
-are user-visible on Settings → Usage.
+are user-visible on Settings → Models. Retrieval also drops episodic rows with
+`turn_number` greater than the live `turn_count` at prompt build. That hides the
+in-progress beat: console `TURN #N` is post-increment, retrieval runs at `N-1`,
+and a regenerate reseeds that pre-increment count.
 
 ## Live context mechanics
 
@@ -244,8 +249,11 @@ transaction commits (`merge_character_roster_from_snapshot` for the deferred wor
 the same merge for inline `persist_changes=True`). If persist raises, live state is
 unchanged.
 
-Never hold that write transaction during an LLM request. `tick_agendas`, sandbox lore
-promotion, autosave, and checkpoints stay outside the ESE transaction.
+Never hold that write transaction during an LLM request. Sandbox lore promotion,
+autosave, and checkpoints stay outside the ESE transaction. LLM `tick_agendas` is
+opt-in (`systems.agendas`), runs only after `release_session_mutation`, and must
+not run inside the deferred-analyst publish lock. World-global `agendas.progress`
+is not replayed on rewind/branch yet.
 `session_store.save_session` uses a different connection and is not joined. A crash
 after ESE commit and before autosave is recovered by dense checkpoints, same as before.
 
@@ -366,7 +374,8 @@ active draft, not always draft zero.
 
 ## Retrieval storage
 
-Episodic retrieval in `engine/memory/retrieval.py` (RRF helpers live in the same module):
+Episodic retrieval in `engine/memory/retrieval.py` (RRF helpers in `retrieval_fuse.py`,
+re-exported from the barrel):
 
 1. Fetches a candidate pool from event FTS/BM25.
 2. Fetches the same-sized pool from sqlite-vec (empty if embeddings are unavailable).
@@ -403,9 +412,14 @@ composed against state the player never saw. `/api/turn` and regenerate **await
 deferred-analyst idle first**, then take the guard. Waiting under the lock deadlocks
 the worker, which needs a short blocking acquire (`deferred analyst`, 30s) for
 persist/merge/diagnostics/autosave after the unlocked LLM call. If idle wait times out,
-the route bumps `analyst_generation` and returns 409 without starting the turn. The
+the route bumps `analyst_generation` and returns 409 without starting the turn. God
+Mode, character patch, play prefs, and latest-turn prose edit skip that idle wait:
+they apply in Python under the guard and bump generation when they change live
+simulation or the latest turn's stored text. The
 streaming turn holds the guard until its response generator finishes persisting, not
-just until the `StreamingResponse` is constructed. The same guard wraps `/init`,
+just until the `StreamingResponse` is constructed. If the client disconnects (Stop),
+the generator cancels the pipeline producer, rolls live context back to the
+pre-turn deepcopy when persist never ran, then releases the guard. The same guard wraps `/init`,
 `/load`, `/session/rewind`, `/session/branch`, regenerate, draft select, studio
 reload of the active world (`mark_studio_dirty_if_active` reloads immediately when
 the lock is free; otherwise it sets `studio_dirty` for the next-turn fallback),

@@ -103,6 +103,42 @@ def test_session_live_pending_analyst_and_diagnostics():
         mark_analyst_idle(job)
 
 
+def test_session_live_pending_analyst_is_scoped_to_active_draft():
+    from api.state import mark_analyst_busy, mark_analyst_idle
+
+    GAME_SESSION["context"] = {
+        "scene": "Test",
+        "turn_count": 1,
+        "user_character": "hero",
+        "characters": [{"name": "Hero", "char_key": "hero", "hp": 80, "max_hp": 100}],
+        "global_inventory": [],
+        "chrono": {"day": 1, "minutes": 480},
+        "play_profile": "casual",
+        "_rehydrate_world": "standalone",
+        "standalone": True,
+    }
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 1,
+            "active_draft_index": 1,
+            "drafts": [{}, {}],
+            "diagnostics": {
+                "analyst_pipeline": {"status": "success"},
+            },
+        },
+    ]
+    GAME_SESSION["session_id"] = "test-session"
+    GAME_SESSION["analyst_generation"] = 0
+
+    job = mark_analyst_busy(draft_index=0, generation=0)
+    try:
+        body = session_live()
+        assert body["pending_analyst"] is False
+        assert body["active_draft_index"] == 1
+    finally:
+        mark_analyst_idle(job)
+
+
 def test_session_live_analyst_complete():
     GAME_SESSION["context"] = {
         "scene": "Test",

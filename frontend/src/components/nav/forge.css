@@ -221,11 +221,32 @@
       transition: background 150ms ease, color 150ms ease;
       justify-content: flex-start;
       min-height: unset;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.15rem;
+  }
+
+  .et-forge-menu__btn-label {
+      font-size: 0.88rem;
+      font-weight: 600;
+      line-height: 1.25;
+  }
+
+  .et-forge-menu__btn-hint {
+      font-size: 0.75rem;
+      font-weight: 450;
+      color: var(--text-muted, #999);
+      line-height: 1.3;
   }
 
   .et-forge-menu__btn:hover {
       background: var(--surface);
       color: var(--text);
+  }
+
+  .et-forge-menu__btn:hover .et-forge-menu__btn-hint {
+      color: var(--text-secondary, #bbb);
   }
 
   .app-shell--setup.et-has-global-nav {

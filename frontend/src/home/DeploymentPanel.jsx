@@ -592,7 +592,7 @@ export default function DeploymentPanel({
         const locationText = (selectedStructuredLocation || location).trim() || 'Open scene';
         const scenarioText = effectiveScenario;
         const label = String(dmLabelOverride || dmName.trim() || `${charLabel(persona)}, chat`).trim();
-        const dmSystems = { ...DM_SYSTEMS, ...systems, encounters: false, referenced_entities: false, referenced_entities_semantic: false };
+        const dmSystems = { ...DM_SYSTEMS, ...systems, encounters: false };
         const overrides = {
             world: sourceWorldId,
             user_character: playerKey,
@@ -972,10 +972,12 @@ export default function DeploymentPanel({
                         Encounters
                     </label>
                     ) : null}
-                    {scope === 'world' ? (
+                    <label title="After a turn with logged events, up to three off-screen NPC goals may advance via a local model call">
+                        <input type="checkbox" checked={!!systems.agendas} onChange={() => toggleSystem('agendas')} />
+                        {' '}
+                        NPC agenda ticks
+                    </label>
                 <label><input type="checkbox" checked={!!systems.referenced_entities} onChange={() => toggleSystem('referenced_entities')} /> Referenced entities</label>
-                    ) : null}
-                    {scope === 'world' ? (
                         <label>
                             <input
                                 type="checkbox"
@@ -986,7 +988,6 @@ export default function DeploymentPanel({
                             {' '}
                             Semantic refs
                         </label>
-                    ) : null}
             </div>
             <div className="et-home-deploy-rules">
                 <LibraryRulesSection

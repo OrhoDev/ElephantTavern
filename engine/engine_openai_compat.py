@@ -107,7 +107,12 @@ def ask(
         logger.debug("[%s] %s → %sP / %sC", provider.upper(), model_id, p_tok, c_tok)
         return content, p_tok, c_tok, ""
     except Exception as exc:
-        logger.error("[%s] %s: %s", provider.upper(), type(exc).__name__, exc)
+        status = getattr(exc, "status_code", None)
+        blob = str(exc).lower()
+        if status in (402, 429) or "payment_required" in blob or "rate limit" in blob:
+            logger.warning("[%s] %s: %s", provider.upper(), type(exc).__name__, exc)
+        else:
+            logger.error("[%s] %s: %s", provider.upper(), type(exc).__name__, exc)
         return f"API Error: {exc}", 0, 0, ""
 
 

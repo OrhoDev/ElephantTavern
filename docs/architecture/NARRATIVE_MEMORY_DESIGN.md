@@ -19,11 +19,13 @@ files were owned by concurrent God Mode / Timeline work.
    `<scene_social_map>` and `[3] ACTIVE RELATIONS` render it. Live memo wins
    over static card labels. Authored baseline is card JSON `relationship_triples`;
    Studio may also write world-scoped `relations.memo` (`session_id` NULL).
-   Analyst/God must not dual-write into the leftover `relationship_memos` table.
+   Analyst/God must not dual-write relationship flavor.
 3. **Guarded secrets.** `narrator_secret_lines` still returns one string so
    `prompts.py` can keep wrapping `<known_secrets>`. Player/`world` audiences
    stay **Known secrets**. A scene NPC audience without the player gets a
-   hide / deflect directive. `memory_isolated` blanks all. Intent is unchanged
+   hide / deflect directive. `memory_isolated` is a cross-world leak firewall,
+   not a secrets off switch — sandbox StateManager secrets still inject. Intent
+   is unchanged
    (shared planner still does not receive secret bodies).
 
 4. **Lane contract.** RRF keys on `(session_id, turn_number)` so BM25 (after
@@ -46,7 +48,7 @@ scripting are **out**.
 |---|---|---|
 | Verbatim turn | `events` type=`turn` | Milestone `content` as a second quote |
 | Plot ranking key | Short milestone text + existing `turn_number` | Extra pointer column; 1–10 score |
-| Live relationship flavor | `relations.memo` | `impression.*` attributes; leftover `relationship_memos` table |
+| Live relationship flavor | `relations.memo` | `impression.*` attributes |
 | Authored secret body | `secrets.json` / card `secrets` | `is_revealed` SQLite column |
 | Who learned it | `context["_secret_discoveries"]` | A second secrets table |
 | Session document | `save_sessions` | Fat JSON clone in `sessions` |
@@ -108,6 +110,11 @@ dropped from scene-gated recall: missing witness data is not public.
 `recall_hits_for_prompt` is the gap-fill helper that also drops turns Lane B
 already injected. Narrator assembly calls `search_session_turns` with
 `exclude_turn_nos` so recall does not repeat Lane B quotes.
+
+Narration retrieves **before** `turn_count += 1`. BM25 and semantic therefore
+cap at `current_turn` (`turn_number <= current_turn`) so a regenerate, which
+reseeds the pre-increment count, cannot inject the discarded draft already
+stored as `current_turn + 1`. Console `TURN #N` is the post-increment number.
 
 ## Dual-copy cleanup
 

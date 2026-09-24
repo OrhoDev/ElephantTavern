@@ -184,13 +184,11 @@ def test_god_edit_http_idle_lock_generation(monkeypatch):
         assert GAME_SESSION["analyst_generation"] == 5
 
         gen = GAME_SESSION["analyst_generation"]
-        monkeypatch.setattr("api.routers.god.wait_analyst_idle", lambda *a, **k: False)
         r2 = client.post("/api/god/edit", json={"ops": [{"op": "combat", "active": False}]})
-        assert r2.status_code == 409
+        assert r2.status_code == 200
+        assert GAME_SESSION["context"]["combat_active"] is False
         assert GAME_SESSION["analyst_generation"] == gen + 1
-        assert GAME_SESSION["context"]["combat_active"] is True
 
-        monkeypatch.setattr("api.routers.god.wait_analyst_idle", lambda *a, **k: True)
         acquire_session_mutation("turn")
         try:
             r3 = client.post("/api/god/edit", json={"ops": [{"op": "combat", "active": False}]})
@@ -202,11 +200,11 @@ def test_god_edit_http_idle_lock_generation(monkeypatch):
         GAME_SESSION.update(saved)
 
 
-def test_play_prefs_sim_fields_409_when_busy(monkeypatch):
+def test_play_prefs_sim_fields_apply_while_analyst_busy(monkeypatch):
     from fastapi.testclient import TestClient
 
     import api as api_mod
-    from api.state import GAME_SESSION, mark_analyst_idle
+    from api.state import GAME_SESSION, mark_analyst_busy, mark_analyst_idle
 
     saved = dict(GAME_SESSION)
     GAME_SESSION.clear()
@@ -218,13 +216,78 @@ def test_play_prefs_sim_fields_409_when_busy(monkeypatch):
         "chrono": {},
     }
     GAME_SESSION["analyst_generation"] = 1
-    monkeypatch.setattr("api.routers.session.wait_analyst_idle", lambda *a, **k: False)
+    job = mark_analyst_busy(draft_index=0, generation=1)
     try:
         client = TestClient(api_mod.app)
         r = client.post("/api/session/play_prefs", json={"weather": "rain"})
-        assert r.status_code == 409
+        assert r.status_code == 200
         assert GAME_SESSION["analyst_generation"] == 2
-        assert (GAME_SESSION["context"].get("session_prefs") or {}).get("weather") != "rain"
+        assert (GAME_SESSION["context"].get("session_prefs") or {}).get("weather") == "rain"
     finally:
+        mark_analyst_idle(job)
         GAME_SESSION.clear()
         GAME_SESSION.update(saved)
+        mark_analyst_idle()
+
+
+def test_play_prefs_non_sim_does_not_bump_generation(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import api as api_mod
+    from api.state import GAME_SESSION, mark_analyst_busy, mark_analyst_idle
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    GAME_SESSION["context"] = {
+        "characters": [],
+        "scene": "Hall",
+        "session_prefs": {},
+        "chrono": {},
+    }
+    GAME_SESSION["analyst_generation"] = 4
+    job = mark_analyst_busy(draft_index=0, generation=4)
+    try:
+        client = TestClient(api_mod.app)
+        r = client.post("/api/session/play_prefs", json={"prose_format": "quotes"})
+        assert r.status_code == 200
+        assert GAME_SESSION["analyst_generation"] == 4
+        assert (GAME_SESSION["context"].get("session_prefs") or {}).get("prose_format")
+    finally:
+        mark_analyst_idle(job)
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+        mark_analyst_idle()
+
+
+def test_play_prefs_409_when_mutation_lock_held(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import api as api_mod
+    from api.state import (
+        GAME_SESSION,
+        acquire_session_mutation,
+        mark_analyst_idle,
+        release_session_mutation,
+    )
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    GAME_SESSION["context"] = {
+        "characters": [],
+        "scene": "Hall",
+        "session_prefs": {},
+        "chrono": {},
+    }
+    try:
+        acquire_session_mutation("turn")
+        client = TestClient(api_mod.app)
+        r = client.post("/api/session/play_prefs", json={"weather": "rain"})
+        assert r.status_code == 409
+        assert (GAME_SESSION["context"].get("session_prefs") or {}).get("weather") != "rain"
+    finally:
+        release_session_mutation()
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+

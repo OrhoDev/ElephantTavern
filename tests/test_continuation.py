@@ -22,7 +22,7 @@ def test_format_continuation_user_action_includes_anchor():
     assert "<continuation>" in block
     assert "<anchor_narration>" in block
     assert "Kim waits" in block
-    assert "player does not act" in block.lower()
+    assert "absent from this turn" in block.lower()
 
 
 def test_commit_pending_skips_player_line_for_continuation():
@@ -70,3 +70,16 @@ def test_begin_continuation_turn_sets_context_flag():
     assert sentinel == CONTINUATION_SENTINEL
     assert ctx["_continuation_turn"] is True
     assert ctx["_continuation_anchor"] == "Anchor prose."
+    assert "_scene_beat" not in ctx
+
+
+def test_time_cut_directive_does_not_invent_a_skip():
+    from engine.continuation import time_cut_directive_block
+
+    block = time_cut_directive_block()
+    assert "TIME CUTS" in block
+    assert "Python owns the clock" in block
+    assert "do not linger" in block.lower()
+    assert "skip language" in block
+    assert "Morning/Dream" not in block
+

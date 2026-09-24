@@ -1,15 +1,22 @@
 """
-Import SillyTavern chat JSONL and CAI Tools transferable JSON.
+Import chat files into Character DM sessions.
+
+Known shapes: SillyTavern / Chub JSONL and CCv2–v3 cards, CAI Tools JSON,
+Janitor downloader wrappers, Backyard ChatItems JSON, generic OpenAI/ChatGPT/
+ShareGPT/Agnai JSON, Name: transcripts, plus two named archives (CAI GDPR ZIP
+and Backyard .byaf).
 
 Writes Character DM sessions (turn_log + export_session shape). Does not scrape
 live C.ai, run regex/WI/scripts, or treat imported prose as simulation truth.
-Never assigns GAME_SESSION. GDPR ZIPs are not a product path.
+Never assigns GAME_SESSION. Generic ZIP is still rejected.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from engine.authoring import slugify
@@ -19,8 +26,35 @@ FORMAT_ST_CARD_PNG = "st_card_png"
 FORMAT_ST_CARD_JSON = "st_card_json"
 FORMAT_ST_JSONL = "st_jsonl"
 FORMAT_CAI_TOOLS = "cai_tools"
+FORMAT_JANITOR = "janitor"
+FORMAT_BACKYARD = "backyard"
+FORMAT_CAI_GDPR = "cai_gdpr"
+FORMAT_BYAF = "byaf"
+FORMAT_GENERIC_CHAT = "generic_chat"
 FORMAT_ET_SESSION = "et_session"
 FORMAT_UNKNOWN = "unknown"
+
+CHAT_SESSION_FORMATS = frozenset(
+    {
+        FORMAT_ST_JSONL,
+        FORMAT_CAI_TOOLS,
+        FORMAT_JANITOR,
+        FORMAT_BACKYARD,
+        FORMAT_CAI_GDPR,
+        FORMAT_BYAF,
+        FORMAT_GENERIC_CHAT,
+    }
+)
+_STUB_FORMATS = frozenset(
+    {
+        FORMAT_CAI_TOOLS,
+        FORMAT_JANITOR,
+        FORMAT_BACKYARD,
+        FORMAT_CAI_GDPR,
+        FORMAT_BYAF,
+        FORMAT_GENERIC_CHAT,
+    }
+)
 
 MAX_TURNS_PER_CHAT = 4000
 MAX_SESSIONS_PER_ARCHIVE = 40
@@ -37,12 +71,19 @@ def sniff_import_bytes(raw: bytes, filename: str = "") -> str:
     blob = raw or b""
     if blob.startswith(PNG_SIGNATURE) or name.endswith(".png"):
         return FORMAT_ST_CARD_PNG
-    if blob.startswith(_ZIP_MAGIC) or name.endswith(".zip"):
-        return FORMAT_UNKNOWN
+    if blob.startswith(_ZIP_MAGIC) or name.endswith((".zip", ".byaf")):
+        from engine.chat_archives import sniff_named_archive
+
+        named = sniff_named_archive(blob, filename)
+        return named or FORMAT_UNKNOWN
     text = _decode_text(blob)
     if not text.strip():
         return FORMAT_UNKNOWN
-    if name.endswith(".jsonl") or _looks_like_st_jsonl(text):
+    if _looks_like_st_jsonl(text):
+        return FORMAT_ST_JSONL
+    if _looks_like_generic_jsonl(text):
+        return FORMAT_GENERIC_CHAT
+    if name.endswith(".jsonl"):
         return FORMAT_ST_JSONL
     obj = _try_json_object(text)
     if isinstance(obj, dict) and _looks_like_et_session(obj):
@@ -53,6 +94,14 @@ def sniff_import_bytes(raw: bytes, filename: str = "") -> str:
         return FORMAT_ST_CARD_JSON
     if _json_has_st_messages(obj):
         return FORMAT_ST_JSONL
+    if isinstance(obj, dict) and _looks_like_backyard(obj):
+        return FORMAT_BACKYARD
+    if _looks_like_janitor(obj):
+        return FORMAT_JANITOR
+    if _looks_like_generic_chat(obj):
+        return FORMAT_GENERIC_CHAT
+    if name.endswith((".txt", ".md")) and _looks_like_plain_transcript(text):
+        return FORMAT_GENERIC_CHAT
     if name.endswith(".json"):
         if isinstance(obj, dict) and (obj.get("name") or obj.get("data")):
             return FORMAT_ST_CARD_JSON
@@ -208,7 +257,7 @@ def messages_to_turn_log(
     scene: str = "",
 ) -> List[Dict[str, Any]]:
     """Map imported lines to ElephantTavern turn_log entries."""
-    from api.play_runtime import ensure_turn_entry_drafts
+    from engine.turn_drafts import ensure_turn_entry_drafts
     from engine.narration_panels import narration_to_panels
 
     now = datetime.now().isoformat()
@@ -325,12 +374,17 @@ def import_chats_to_sessions(
         )
         created_stub = False
         if match is None:
-            match = _create_stub_character(char_name, title=chat.get("character_title") or "", source=fmt)
+            match = _create_stub_character(
+                char_name,
+                title=chat.get("character_title") or "",
+                source=fmt,
+                personality=str(chat.get("character_persona") or "").strip(),
+            )
             created_stub = True
-            if stub_recommended or fmt == FORMAT_CAI_TOOLS:
+            if stub_recommended or fmt in _STUB_FORMATS:
                 warnings.append(
                     f"{char_name}: imported as a stub card. Personality is usually missing from "
-                    "CAI Tools exports. Drop a SillyTavern PNG or paste a definition in Studio."
+                    "chat exports. Drop a character PNG/JSON or paste a definition in Studio."
                 )
         session_id = _write_character_dm_session(
             source_world_id=match["world_id"],
@@ -363,16 +417,151 @@ def import_chats_to_sessions(
     }
 
 
-def parse_chat_upload(raw: bytes, filename: str = "") -> Dict[str, Any]:
+def parse_chat_upload(
+    raw: bytes,
+    filename: str = "",
+    selected_indices: Optional[Sequence[int]] = None,
+) -> Dict[str, Any]:
     kind = sniff_import_bytes(raw, filename)
+    if kind in {FORMAT_CAI_GDPR, FORMAT_BYAF}:
+        from engine.chat_archives import parse_named_archive
+
+        return parse_named_archive(raw, filename, selected_indices=selected_indices)
     if kind == FORMAT_ST_JSONL:
-        return parse_sillytavern_jsonl(raw, filename)
-    if kind == FORMAT_CAI_TOOLS:
-        return parse_cai_tools_json(raw, filename)
-    raise ChatImportError(
-        "Not a SillyTavern chat JSONL or a CAI Tools JSON export. "
-        "Cards use Import card. ElephantTavern session JSON uses session import."
-    )
+        parsed = parse_sillytavern_jsonl(raw, filename)
+    elif kind == FORMAT_CAI_TOOLS:
+        parsed = parse_cai_tools_json(raw, filename)
+    elif kind == FORMAT_BACKYARD:
+        parsed = parse_backyard_chat(raw, filename)
+    elif kind == FORMAT_JANITOR:
+        parsed = parse_generic_chat(raw, filename)
+        parsed["format"] = FORMAT_JANITOR
+    elif kind == FORMAT_GENERIC_CHAT:
+        parsed = parse_generic_chat(raw, filename)
+    else:
+        raise ChatImportError(
+            "Not a chat export we recognize. Use SillyTavern or Chub JSONL/PNG, "
+            "CAI Tools JSON, a Character.AI GDPR ZIP, Janitor JSON, Backyard "
+            "ChatItems JSON or .byaf, OpenAI-style {messages: [{role, content}]}, "
+            "ChatGPT/ShareGPT JSON, or a Name: line transcript (.txt). "
+            "Cards use Import card. ElephantTavern session JSON uses session import. "
+            "Generic ZIP files are not imported."
+        )
+    return _select_parsed_chats(parsed, selected_indices)
+
+
+def preview_chat_upload(raw: bytes, filename: str = "") -> Dict[str, Any]:
+    """Metadata-only preview. Named archives do not expand every message body."""
+    kind = sniff_import_bytes(raw, filename)
+    if kind in {FORMAT_CAI_GDPR, FORMAT_BYAF}:
+        from engine.chat_archives import preview_named_archive
+
+        return preview_named_archive(raw, filename)
+    parsed = parse_chat_upload(raw, filename)
+    chats: List[Dict[str, Any]] = []
+    for i, chat in enumerate(parsed.get("chats") or []):
+        if not isinstance(chat, dict):
+            continue
+        chats.append(
+            {
+                "index": i,
+                "character_name": chat.get("character_name"),
+                "user_name": chat.get("user_name"),
+                "title": chat.get("title"),
+                "message_count": len(chat.get("messages") or []),
+                "stub_recommended": bool(parsed.get("stub_recommended")),
+            }
+        )
+    return {
+        "format": parsed.get("format"),
+        "filename": filename,
+        "chats": chats,
+        "warnings": parsed.get("warnings") or [],
+        "stub_recommended": bool(parsed.get("stub_recommended")),
+        "archive": False,
+        "archive_chat_count": len(chats),
+        "needs_selection": False,
+    }
+
+
+def parse_backyard_chat(raw: bytes, filename: str = "") -> Dict[str, Any]:
+    """Parse Backyard ChatItems JSON (input/output pairs)."""
+    text = _decode_text(raw)
+    obj = _try_json_object(text)
+    if not isinstance(obj, dict) or not _looks_like_backyard(obj):
+        raise ChatImportError("Not a Backyard ChatItems JSON export.")
+    items = obj.get("ChatItems") or obj.get("chatItems") or obj.get("chat_items")
+    if not isinstance(items, list):
+        raise ChatImportError("Backyard export has no ChatItems.")
+    meta = _generic_meta(obj)
+    char_name = meta.get("character_name") or _stem_title(filename) or "Imported character"
+    user_name = meta.get("user_name") or "You"
+    messages: List[Dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        inp = str(item.get("input") or "").strip()
+        out = str(item.get("output") or "").strip()
+        if inp:
+            messages.append({"is_user": True, "name": user_name, "text": inp})
+        if out:
+            messages.append({"is_user": False, "name": char_name, "text": out})
+        if len(messages) >= MAX_TURNS_PER_CHAT * 2:
+            break
+    if len(messages) < 2:
+        raise ChatImportError("Backyard ChatItems had no message text.")
+    title = meta.get("title") or char_name or _stem_title(filename) or "Imported chat"
+    return {
+        "format": FORMAT_BACKYARD,
+        "filename": filename,
+        "chats": [
+            {
+                "character_name": char_name,
+                "user_name": user_name,
+                "title": title,
+                "messages": messages,
+            }
+        ],
+        "warnings": [],
+        "stub_recommended": True,
+    }
+
+
+def parse_generic_chat(raw: bytes, filename: str = "") -> Dict[str, Any]:
+    """Parse OpenAI / ChatGPT / ShareGPT / Agnai-ish JSON, JSONL, or Name: transcripts."""
+    text = _decode_text(raw)
+    if not text.strip():
+        raise ChatImportError("Empty chat file.")
+    chats: List[Dict[str, Any]] = []
+    obj = _try_json_object(text)
+    if obj is None and _looks_like_generic_jsonl(text):
+        obj = [_try_json_object(ln) for ln in text.splitlines() if ln.strip()]
+        obj = [x for x in obj if isinstance(x, dict)]
+    if obj is not None:
+        chats = _generic_chats_from_obj(obj, filename)
+    if not chats and _looks_like_plain_transcript(text):
+        one = _parse_plain_transcript(text, filename)
+        if one:
+            chats.append(one)
+    if not chats:
+        raise ChatImportError(
+            "No chat messages found. Exports we read: SillyTavern/Chub JSONL, CAI Tools JSON, "
+            "Janitor JSON, Backyard ChatItems, OpenAI-style messages, ChatGPT mapping, "
+            "ShareGPT conversations, or Name: lines."
+        )
+    if len(chats) > MAX_SESSIONS_PER_ARCHIVE:
+        extra = len(chats) - MAX_SESSIONS_PER_ARCHIVE
+        chats = chats[:MAX_SESSIONS_PER_ARCHIVE]
+        warnings = [f"Imported the first {MAX_SESSIONS_PER_ARCHIVE} chats and skipped {extra} more."]
+    else:
+        warnings = []
+    return {
+        "format": FORMAT_GENERIC_CHAT,
+        "filename": filename,
+        "chats": chats,
+        "warnings": warnings,
+        "stub_recommended": True,
+    }
 
 
 def _write_character_dm_session(
@@ -530,7 +719,13 @@ def _resolve_character(
     return None
 
 
-def _create_stub_character(name: str, *, title: str = "", source: str = "") -> Dict[str, str]:
+def _create_stub_character(
+    name: str,
+    *,
+    title: str = "",
+    source: str = "",
+    personality: str = "",
+) -> Dict[str, str]:
     from engine.studio.library_manager import save_studio_character
     from engine.studio.studio_character_import import allocate_unique_char_key
     from engine.studio.world_authoring import ensure_standalone_world
@@ -546,12 +741,24 @@ def _create_stub_character(name: str, *, title: str = "", source: str = "") -> D
             "Stub from a CAI Tools JSON export. Prompt and personality "
             "are usually missing. Drop a SillyTavern PNG or paste a definition if you have one."
         )
+    elif source == FORMAT_CAI_GDPR:
+        note = (
+            "Stub from a Character.AI GDPR ZIP. Prompt and personality are usually missing. "
+            "Drop a SillyTavern PNG or paste a definition if you have one."
+        )
+    elif source == FORMAT_BYAF:
+        note = "Stub from a Backyard .byaf archive. Add a portrait in Studio if you have one."
+    elif source == FORMAT_BACKYARD:
+        note = "Stub from a Backyard ChatItems JSON export. Add a definition in Studio if you have one."
+    elif source == FORMAT_JANITOR:
+        note = "Stub from a Janitor chat export. Drop a PNG/JSON card or paste a definition if you have one."
+    persona = str(personality or "").strip()
     card = {
         "name": name,
         "type": "character",
         "appearance": "",
         "background": str(title or "").strip(),
-        "personality": "",
+        "personality": persona[:8000],
         "speech_style": "",
         "combat_behavior": "",
         "goals": [],
@@ -619,6 +826,104 @@ def _max_turn(turn_log: Sequence[Dict[str, Any]]) -> int:
         except (TypeError, ValueError):
             continue
     return n
+
+
+def _select_parsed_chats(
+    parsed: Dict[str, Any],
+    selected_indices: Optional[Sequence[int]],
+) -> Dict[str, Any]:
+    chats = [c for c in (parsed.get("chats") or []) if isinstance(c, dict)]
+    if selected_indices is None:
+        parsed["chats"] = chats
+        return parsed
+    warnings = list(parsed.get("warnings") or [])
+    picked: List[Dict[str, Any]] = []
+    seen = set()
+    for raw_i in selected_indices:
+        try:
+            i = int(raw_i)
+        except (TypeError, ValueError):
+            continue
+        if i < 0 or i >= len(chats) or i in seen:
+            continue
+        seen.add(i)
+        picked.append(chats[i])
+        if len(picked) >= MAX_SESSIONS_PER_ARCHIVE:
+            extra = len(list(selected_indices)) - len(picked)
+            if extra > 0:
+                warnings.append(
+                    f"Imported the first {MAX_SESSIONS_PER_ARCHIVE} selected chats."
+                )
+            break
+    if not picked:
+        raise ChatImportError("Select at least one chat to import.")
+    parsed["chats"] = picked
+    parsed["warnings"] = _unique_warnings(warnings)
+    return parsed
+
+
+def _looks_like_backyard(obj: Any) -> bool:
+    if not isinstance(obj, dict):
+        return False
+    items = obj.get("ChatItems") or obj.get("chatItems") or obj.get("chat_items")
+    if not isinstance(items, list) or not items:
+        return False
+    first = next((x for x in items if isinstance(x, dict)), None)
+    return isinstance(first, dict) and ("input" in first or "output" in first)
+
+
+def _looks_like_janitor(obj: Any) -> bool:
+    if obj is None:
+        return False
+    blob = _unwrap_janitor(obj) if isinstance(obj, dict) else obj
+    if isinstance(blob, dict):
+        if blob is not obj and (blob.get("messages") or blob.get("chat")):
+            return True
+        msgs = blob.get("messages")
+        if isinstance(msgs, list):
+            for item in msgs[:12]:
+                if isinstance(item, dict) and ("is_bot" in item or item.get("is_name") is True):
+                    return True
+        if isinstance(obj.get("chat"), (dict, list)):
+            return True
+    if isinstance(obj, list) and obj and isinstance(obj[0], dict):
+        if _looks_like_janitor(obj[0]):
+            return True
+    return False
+
+
+def _unwrap_janitor(obj: Any, depth: int = 0) -> Any:
+    if not isinstance(obj, dict) or depth > 6:
+        return obj
+    data = obj.get("data")
+    if (
+        isinstance(data, dict)
+        and not obj.get("messages")
+        and not isinstance(obj.get("chat"), (dict, list))
+        and (data.get("messages") or data.get("chat"))
+    ):
+        merged = {k: v for k, v in obj.items() if k != "data"}
+        for key, val in data.items():
+            if key == "data":
+                continue
+            if key not in merged or not merged[key]:
+                merged[key] = val
+        return _unwrap_janitor(merged, depth + 1)
+    chat = obj.get("chat")
+    if isinstance(chat, list):
+        merged = dict(obj)
+        merged["messages"] = [x for x in chat if isinstance(x, dict)]
+        return merged
+    if isinstance(chat, dict):
+        merged = dict(obj)
+        nested = chat.get("messages")
+        if isinstance(nested, list):
+            merged["messages"] = [x for x in nested if isinstance(x, dict)]
+        for key in ("character_name", "character", "title", "name", "user_name"):
+            if not merged.get(key) and chat.get(key):
+                merged[key] = chat.get(key)
+        return merged
+    return obj
 
 
 def _unique_warnings(items: Iterable[str]) -> List[str]:
@@ -790,3 +1095,332 @@ def _looks_like_cai_tools(obj: Any) -> bool:
         return False
     m0 = next((m for m in msgs if isinstance(m, dict)), None)
     return isinstance(m0, dict) and ("text" in m0 or "src" in m0)
+
+
+_USER_ROLES = {"user", "human", "you", "player", "person", "input"}
+_ASSISTANT_ROLES = {
+    "assistant", "bot", "gpt", "chatgpt", "character", "char", "npc",
+    "model", "ai", "charai",
+}
+_SKIP_ROLES = {"system", "tool", "developer", "function"}
+_PLAIN_LINE = re.compile(r"^\s*(?:\*\*)?([^:*\n]{1,48})(?:\*\*)?:\s+(.+)$")
+
+
+def _looks_like_generic_jsonl(text: str) -> bool:
+    n = 0
+    for ln in text.splitlines():
+        s = ln.strip()
+        if not s:
+            continue
+        try:
+            obj = json.loads(s)
+        except json.JSONDecodeError:
+            return False
+        if not isinstance(obj, dict):
+            return False
+        if not (_content_to_text(obj) or _generic_role(obj)):
+            return False
+        n += 1
+        if n >= 2:
+            return True
+    return False
+
+
+def _looks_like_generic_chat(obj: Any) -> bool:
+    if obj is None:
+        return False
+    if isinstance(obj, dict) and isinstance(obj.get("mapping"), dict):
+        return bool(_chatgpt_branch_raw(obj))
+    chats = _generic_chats_from_obj(obj, "")
+    return any(len(c.get("messages") or []) >= 2 for c in chats)
+
+
+def _looks_like_plain_transcript(text: str) -> bool:
+    names: set[str] = set()
+    n = 0
+    for ln in text.splitlines():
+        m = _PLAIN_LINE.match(ln)
+        if not m:
+            continue
+        names.add(m.group(1).strip().lower())
+        n += 1
+        if n >= 2 and len(names) >= 2:
+            return True
+    return False
+
+
+def _generic_chats_from_obj(obj: Any, filename: str) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    if isinstance(obj, list):
+        if obj and isinstance(obj[0], dict) and _looks_like_chat_container(obj[0]):
+            for item in obj[:MAX_SESSIONS_PER_ARCHIVE]:
+                chat = _chat_from_generic_blob(item, filename)
+                if chat:
+                    out.append(chat)
+            return out
+        chat = _chat_from_generic_blob(obj, filename)
+        if chat:
+            out.append(chat)
+        return out
+    if not isinstance(obj, dict):
+        return out
+    bundled = obj.get("chats")
+    if isinstance(bundled, list) and bundled and not _extract_generic_raw(obj):
+        for item in bundled[:MAX_SESSIONS_PER_ARCHIVE]:
+            chat = _chat_from_generic_blob(item, filename)
+            if chat:
+                out.append(chat)
+        if out:
+            return out
+    chat = _chat_from_generic_blob(obj, filename)
+    if chat:
+        out.append(chat)
+    return out
+
+
+def _looks_like_chat_container(obj: Dict[str, Any]) -> bool:
+    if isinstance(obj.get("mapping"), dict):
+        return True
+    if isinstance(obj.get("conversations"), list):
+        return True
+    if isinstance(obj.get("messages"), list):
+        return True
+    if isinstance(obj.get("message"), list):
+        return True
+    if isinstance(obj.get("chat"), (dict, list)):
+        return True
+    if isinstance(obj.get("ChatItems") or obj.get("chatItems"), list):
+        return True
+    return False
+
+
+def _chat_from_generic_blob(blob: Any, filename: str) -> Optional[Dict[str, Any]]:
+    if isinstance(blob, dict):
+        blob = _unwrap_janitor(blob)
+    meta = _generic_meta(blob)
+    raw_msgs = _extract_generic_raw(blob)
+    user_name = meta.get("user_name") or "You"
+    char_name = meta.get("character_name") or ""
+    normalized: List[Dict[str, Any]] = []
+    for item in raw_msgs:
+        row = _normalize_generic_message(item, user_name, char_name)
+        if row:
+            normalized.append(row)
+    if len(normalized) < 2:
+        return None
+    if not char_name:
+        char_name = _infer_character_name(normalized, user_name)
+    title = meta.get("title") or char_name or _stem_title(filename)
+    return {
+        "character_name": char_name or "Imported character",
+        "user_name": user_name,
+        "title": title or char_name or "Imported chat",
+        "messages": normalized,
+    }
+
+
+def _generic_meta(blob: Any) -> Dict[str, str]:
+    if isinstance(blob, dict):
+        char = blob.get("character")
+        char_name = ""
+        if isinstance(char, dict):
+            char_name = str(char.get("name") or "").strip()
+        elif isinstance(char, str):
+            char_name = char.strip()
+        user = blob.get("user") or blob.get("persona")
+        user_name = ""
+        if isinstance(user, dict):
+            user_name = str(user.get("name") or "").strip()
+        elif isinstance(user, str):
+            user_name = user.strip()
+        return {
+            "character_name": str(
+                blob.get("character_name") or char_name or blob.get("bot") or ""
+            ).strip(),
+            "user_name": str(blob.get("user_name") or user_name).strip(),
+            "title": str(blob.get("title") or blob.get("chat_name") or blob.get("name") or "").strip(),
+        }
+    return {"character_name": "", "user_name": "", "title": ""}
+
+
+def _extract_generic_raw(blob: Any) -> List[Dict[str, Any]]:
+    if isinstance(blob, list):
+        return [x for x in blob if isinstance(x, dict)]
+    if not isinstance(blob, dict):
+        return []
+    mapped = _chatgpt_branch_raw(blob)
+    if mapped:
+        return mapped
+    for key in ("messages", "message", "chat_messages", "conversations", "entries", "history", "chat"):
+        val = blob.get(key)
+        if isinstance(val, list) and val and isinstance(val[0], dict):
+            return [x for x in val if isinstance(x, dict)]
+        if isinstance(val, dict):
+            nested = val.get("messages") or val.get("message")
+            if isinstance(nested, list):
+                return [x for x in nested if isinstance(x, dict)]
+    data = blob.get("data")
+    if isinstance(data, dict):
+        nested = data.get("message") or data.get("messages")
+        if isinstance(nested, list):
+            return [x for x in nested if isinstance(x, dict)]
+    return []
+
+
+def _chatgpt_branch_raw(obj: Dict[str, Any]) -> List[Dict[str, Any]]:
+    mapping = obj.get("mapping")
+    if not isinstance(mapping, dict) or not mapping:
+        return []
+    node_id = obj.get("current_node")
+    if not node_id:
+        for nid, node in mapping.items():
+            if isinstance(node, dict) and not node.get("children"):
+                node_id = nid
+                break
+    chain: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    while node_id and node_id not in seen:
+        seen.add(str(node_id))
+        node = mapping.get(node_id)
+        if not isinstance(node, dict):
+            break
+        msg = node.get("message")
+        if isinstance(msg, dict):
+            chain.append(msg)
+        node_id = node.get("parent")
+    chain.reverse()
+    return chain
+
+
+def _generic_role(obj: Dict[str, Any]) -> str:
+    if "is_bot" in obj:
+        return "assistant" if obj.get("is_bot") else "user"
+    if isinstance(obj.get("author"), dict):
+        role = str(obj["author"].get("role") or "").strip().lower()
+        if role:
+            return role
+    for key in ("role", "from", "adapter", "type", "sender"):
+        val = obj.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip().lower()
+    src = obj.get("src")
+    if isinstance(src, dict):
+        if "is_human" in src:
+            return "user" if src.get("is_human") else "assistant"
+        role = str(src.get("role") or "").strip().lower()
+        if role:
+            return role
+    return ""
+
+
+def _generic_name(obj: Dict[str, Any]) -> str:
+    if isinstance(obj.get("author"), dict):
+        name = str(obj["author"].get("name") or "").strip()
+        if name:
+            return name
+    src = obj.get("src")
+    if isinstance(src, dict):
+        name = str(src.get("name") or "").strip()
+        if name:
+            return name
+    for key in ("name", "handle", "speaker", "character"):
+        val = obj.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return ""
+
+
+def _content_to_text(value: Any, depth: int = 0) -> str:
+    if depth > 5 or value is None:
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, (int, float)):
+        return str(value).strip()
+    if isinstance(value, list):
+        parts = [_content_to_text(p, depth + 1) for p in value]
+        return "\n".join(p for p in parts if p).strip()
+    if isinstance(value, dict):
+        if isinstance(value.get("parts"), list):
+            t = _content_to_text(value["parts"], depth + 1)
+            if t:
+                return t
+        for key in ("text", "mes", "msg", "value", "say", "data", "content", "message"):
+            if key in value:
+                t = _content_to_text(value[key], depth + 1)
+                if t:
+                    return t
+    return ""
+
+
+def _normalize_generic_message(
+    obj: Dict[str, Any],
+    user_name: str,
+    char_name: str,
+) -> Optional[Dict[str, Any]]:
+    role = _generic_role(obj)
+    if role in _SKIP_ROLES:
+        return None
+    text = _content_to_text(obj)
+    if not text:
+        return None
+    name = _generic_name(obj)
+    is_user: Optional[bool] = None
+    if "is_user" in obj:
+        is_user = bool(obj.get("is_user"))
+    elif "is_human" in obj:
+        is_user = bool(obj.get("is_human"))
+    elif "is_bot" in obj:
+        is_user = not bool(obj.get("is_bot"))
+    elif role in _USER_ROLES:
+        is_user = True
+    elif role in _ASSISTANT_ROLES:
+        is_user = False
+    elif name:
+        lower = name.lower()
+        if lower in {user_name.lower(), "you", "user"}:
+            is_user = True
+        elif char_name and lower == char_name.lower():
+            is_user = False
+        elif lower in {"you"}:
+            is_user = True
+    if is_user is None:
+        is_user = False
+    if not name:
+        name = user_name if is_user else (char_name or "Character")
+    return {"is_user": is_user, "name": name, "text": text}
+
+
+def _parse_plain_transcript(text: str, filename: str) -> Optional[Dict[str, Any]]:
+    messages: List[Dict[str, Any]] = []
+    for ln in text.splitlines():
+        m = _PLAIN_LINE.match(ln)
+        if m:
+            messages.append({"name": m.group(1).strip(), "text": m.group(2).strip(), "is_user": False})
+            continue
+        if messages and ln.strip():
+            messages[-1]["text"] = (messages[-1]["text"] + "\n" + ln.strip()).strip()
+    if len(messages) < 2:
+        return None
+    names: List[str] = []
+    for msg in messages:
+        n = msg["name"]
+        if n not in names:
+            names.append(n)
+    if len(names) < 2:
+        return None
+    user_name = next((n for n in names if n.lower() in {"you", "user", "player"}), names[0])
+    char_name = next((n for n in names if n.lower() != user_name.lower()), names[-1])
+    for msg in messages:
+        msg["is_user"] = msg["name"].lower() == user_name.lower()
+    return {
+        "character_name": char_name,
+        "user_name": user_name,
+        "title": _stem_title(filename) or char_name,
+        "messages": messages,
+    }
+
+
+def _stem_title(filename: str) -> str:
+    stem = Path(str(filename or "")).stem.replace("_", " ").replace("-", " ").strip()
+    return stem

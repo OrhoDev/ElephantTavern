@@ -69,6 +69,7 @@ def build_hiddenimports() -> list[str]:
         "google.genai",
         "multipart",
         "python_multipart",
+        "cryptography",
     ]
     try:
         hiddenimports += collect_submodules("api")

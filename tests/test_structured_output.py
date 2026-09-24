@@ -8,6 +8,7 @@ import pytest
 
 from engine.provider_json_schema import (
     apply_groq_schema,
+    coerce_gemini_json_schema,
     groq_supports_json_schema,
     openai_compatible_response_format,
     pop_json_schema_kwargs,
@@ -65,6 +66,46 @@ def test_strip_additional_properties_removes_nested_keys():
     cleaned = strip_additional_properties(raw)
     assert "additionalProperties" not in cleaned
     assert "additionalProperties" not in cleaned["properties"]["x"]
+
+
+def _schema_types(node, acc=None):
+    acc = [] if acc is None else acc
+    if isinstance(node, dict):
+        if "type" in node:
+            acc.append(node["type"])
+        for value in node.values():
+            _schema_types(value, acc)
+    elif isinstance(node, list):
+        for item in node:
+            _schema_types(item, acc)
+    return acc
+
+
+def test_coerce_gemini_json_schema_flattens_null_unions():
+    raw = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "memo": {"type": ["string", "null"]},
+            "reason": {"type": ["null", "string"]},
+        },
+    }
+    cleaned = coerce_gemini_json_schema(raw)
+    assert "additionalProperties" not in cleaned
+    assert cleaned["properties"]["memo"] == {"type": "string", "nullable": True}
+    assert cleaned["properties"]["reason"]["type"] == "string"
+    assert cleaned["properties"]["reason"]["nullable"] is True
+    assert not any(isinstance(t, list) for t in _schema_types(cleaned))
+
+
+def test_analyst_schema_gemini_has_no_list_types():
+    from engine.analyst_schema import ANALYST_EXTRACTION_SCHEMA
+
+    cleaned = coerce_gemini_json_schema(ANALYST_EXTRACTION_SCHEMA)
+    assert not any(isinstance(t, list) for t in _schema_types(cleaned))
+    memo = cleaned["properties"]["changes"]["items"]["anyOf"][1]["properties"]["memo"]
+    assert memo["type"] == "string"
+    assert memo["nullable"] is True
 
 
 def test_groq_schema_fallback_for_llama():
