@@ -30,6 +30,13 @@ def resolve_tier(provider: str, model: str) -> StructuredOutputTier:
     model_id = str(model or "").strip()
     if prov == "groq" and groq_supports_json_schema(model_id):
         return StructuredOutputTier.JSON_SCHEMA_STRICT
+    try:
+        from engine.openai_compat_config import OPENAI_COMPAT_PROVIDERS
+
+        if prov in OPENAI_COMPAT_PROVIDERS:
+            return StructuredOutputTier.JSON_OBJECT
+    except Exception:
+        pass
     return CAPABILITY_TABLE.get(prov, StructuredOutputTier.PROMPT_ONLY)
 
 

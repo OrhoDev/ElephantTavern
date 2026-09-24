@@ -124,6 +124,22 @@ def primary_task_route(task: str = "narrator") -> Tuple[str, str]:
     return "", ""
 
 
+def _weakest_chain_window(task: str) -> int | None:
+    try:
+        from engine.model_config import get_routing_config
+
+        chain = (get_routing_config() or {}).get(task)
+        assignments = list(getattr(chain, "assignments", None) or [])
+        if not assignments:
+            return None
+        return min(
+            context_window_tokens(str(a.provider or ""), str(a.model or ""))
+            for a in assignments
+        )
+    except Exception:
+        return None
+
+
 def _smaller_int(current: Any, packed: int) -> int:
     """Keep an explicit smaller cap (including 0); fill only when unset."""
     if current is None:
@@ -213,7 +229,12 @@ def plan_context_pack(
     routed_provider, routed_model = primary_task_route(task)
     provider = str(provider or routed_provider or "").strip()
     model = str(model or routed_model or "").strip()
-    window = context_window_tokens(provider, model) if provider else 32000
+    explicit_hop = bool(str(provider or "").strip() and str(model or "").strip())
+    if explicit_hop:
+        window = context_window_tokens(provider, model)
+    else:
+        chain_window = _weakest_chain_window(task)
+        window = chain_window if chain_window is not None else 32000
     ctx = context if isinstance(context, dict) else {}
     te = ctx.get("token_economy") if isinstance(ctx.get("token_economy"), dict) else {}
     system_text = str(ctx.get("system") or "")

@@ -351,6 +351,16 @@ def ask_sync(
                 schema_requested=schema_requested,
                 schema_dropped=schema_dropped,
             )
+            if schema_requested and schema_dropped:
+                has_more = any(
+                    _provider_available(a.provider, kwargs)
+                    for a in chain.assignments[i + 1 :]
+                )
+                if has_more:
+                    failed.append(
+                        f"{assignment.provider}/{resolved_model}: schema_dropped"
+                    )
+                    continue
             if skipped or failed:
                 logger.info(
                     f"[llm_router] task='{task}' using {assignment.provider}/{resolved_model} "
@@ -555,6 +565,21 @@ async def ask_stream(
                 schema_requested=schema_requested,
                 schema_dropped=schema_dropped,
             )
+            if schema_requested and schema_dropped:
+                has_more = any(
+                    _provider_available(a.provider, kwargs)
+                    for a in chain.assignments[i + 1 :]
+                )
+                if has_more:
+                    stream_fallback_log.append(
+                        {
+                            "task": task,
+                            "failed_provider": assignment.provider,
+                            "failed_model": resolved_model,
+                            "error": "schema_dropped",
+                        }
+                    )
+                    continue
             _set_last_llm_route(
                 assignment.provider,
                 resolved_model,

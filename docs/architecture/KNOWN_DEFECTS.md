@@ -97,7 +97,10 @@ after the 2026-08-15/16 work and needed a second pass; some remain residual.
 - **Routing (P2, not this pass).** Groq Llama-class hops stay `json_object`.
   HTTP 400 retries can still drop `json_schema`; the hop now records
   `schema_dropped` and `structured_output` (`json_schema` / `json_object` /
-  `prompt_only`) on `diagnostics.llm_routes`. OpenAI has no real `ask_stream`.
+  `prompt_only`) on `diagnostics.llm_routes`, and the router tries the next hop
+  when schema was dropped and a fallback remains. OpenAI-compat provider ids
+  resolve as `json_object`, not silent `prompt_only`. Context packing uses the
+  smallest window in the task fallback chain. OpenAI has no real `ask_stream`.
   Play Analyst extractor/validator now send JSON Schema on the existing provider
   path (`engine/analyst_schema.py`). Schema-valid JSON is still a proposal;
   Python `parse_analyst_extraction` / `validate_extraction` / `apply_ese_ops`
