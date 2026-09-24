@@ -62,24 +62,35 @@ def extract_chara_from_png(png_bytes: bytes) -> Optional[Dict[str, Any]]:
 
 
 def normalize_card(raw: Dict[str, Any]) -> Dict[str, Any]:
-    """Normalize SillyTavern V2 / V3 to a flat import dict."""
-    data = raw.get("data", raw) if isinstance(raw.get("data"), dict) else raw
-    tags = data.get("tags", [])
+    """Normalize SillyTavern V2 / V3 to a flat import dict (via shared card flatten)."""
+    from engine.card_parser import CardParseError, normalize_card_for_mapping
+
+    try:
+        flat = normalize_card_for_mapping(raw if isinstance(raw, dict) else {})
+    except CardParseError:
+        data = raw.get("data", raw) if isinstance(raw.get("data"), dict) else raw
+        flat = data if isinstance(data, dict) else {}
+    tags = flat.get("tags", [])
     if not isinstance(tags, list):
         tags = []
+    envelope = flat.get("_envelope") if isinstance(flat.get("_envelope"), dict) else {}
+    raw_card = flat.get("_raw_card") if isinstance(flat.get("_raw_card"), dict) else raw
+    spec = str(envelope.get("spec") or raw_card.get("spec") or "V2")
     return {
-        "name": str(data.get("name") or "").strip(),
-        "description": str(data.get("description") or "").strip(),
-        "personality": str(data.get("personality") or "").strip(),
-        "scenario": str(data.get("scenario") or "").strip(),
+        "name": str(flat.get("name") or "").strip(),
+        "description": str(flat.get("description") or "").strip(),
+        "personality": str(flat.get("personality") or "").strip(),
+        "scenario": str(flat.get("scenario") or "").strip(),
         "first_message": _normalize_import_first_message(
-            str(data.get("first_mes") or data.get("first_message") or "").strip()
+            str(flat.get("first_mes") or flat.get("first_message") or "").strip()
         ),
-        "example_dialogue": str(data.get("mes_example") or data.get("example_dialogue") or "").strip(),
-        "system_prompt": str(data.get("system_prompt") or "").strip(),
-        "creator_notes": str(data.get("creator_notes") or "").strip(),
+        "example_dialogue": str(
+            flat.get("mes_example") or flat.get("example_dialogue") or ""
+        ).strip(),
+        "system_prompt": str(flat.get("system_prompt") or "").strip(),
+        "creator_notes": str(flat.get("creator_notes") or "").strip(),
         "tags": [str(t) for t in tags],
-        "source_format": str(raw.get("spec") or "V2"),
+        "source_format": spec,
     }
 
 
