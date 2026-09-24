@@ -86,10 +86,9 @@ from engine.memory.events import (
 )
 
 def advance_world_clock(session_id: Optional[int], minutes: int, context: Optional[Dict[str, Any]] = None) -> None:
-    """Helper to manually push the SQLite world clock forward (and optionally update live context)."""
+    """Advance live chrono and mirror SQLite ``world_clock`` from that truth."""
     if not minutes:
         return
-    advance_world_time(minutes)
     if context is not None:
         ch = context.setdefault("chrono", {})
         ch_mins = int(ch.get("minutes", 0)) + minutes
@@ -99,6 +98,43 @@ def advance_world_clock(session_id: Optional[int], minutes: int, context: Option
             ch_day += 1
         ch["minutes"] = ch_mins
         ch["day"] = ch_day
+        sync_world_clock_from_chrono(context)
+        return
+    from engine.memory.schema import advance_world_time
+
+    advance_world_time(minutes)
+
+
+def chrono_absolute_minutes(context: Optional[Dict[str, Any]]) -> int:
+    """Monotonic in-world minute counter from live ``context[\"chrono\"]``."""
+    ch = (context or {}).get("chrono") if isinstance(context, dict) else {}
+    if not isinstance(ch, dict):
+        ch = {}
+    day = max(1, int(ch.get("day", 1)))
+    minutes = max(0, min(24 * 60 - 1, int(ch.get("minutes", 0))))
+    return (day - 1) * (24 * 60) + minutes
+
+
+def sync_world_clock_from_chrono(context: Optional[Dict[str, Any]]) -> None:
+    """Write SQLite ``world_clock.ticks`` from live HUD chrono (single stamp source)."""
+    if not isinstance(context, dict):
+        return
+    from engine.context.prompt_blocks import format_clock
+    from engine.memory.schema import _connect, ensure_schema
+
+    ticks = chrono_absolute_minutes(context)
+    ch = context.get("chrono") or {}
+    display = format_clock(int(ch.get("minutes", 0) or 0))
+    ensure_schema()
+    conn = _connect()
+    try:
+        conn.execute(
+            "UPDATE world_clock SET ticks = ?, display = ? WHERE id = 1",
+            (ticks, display),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 # Tests monkeypatch these on the barrel.
 DB_PATH = _SCHEMA_DB_PATH

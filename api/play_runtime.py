@@ -23,6 +23,7 @@ from api.state import (
     release_session_mutation,
 )
 from api.validators import default_world_slug as _default_world_slug
+from api.routers.session_prefs import _default_session_prefs
 from engine.turn_drafts import (
     TURN_DRAFT_FIELDS as _TURN_DRAFT_FIELDS,
     active_draft_from_entry as _active_draft_from_entry,
@@ -287,17 +288,6 @@ def autosave_game_session_turn_log() -> Optional[str]:
 
 
 _autosave_game_session_turn_log = autosave_game_session_turn_log
-
-
-def _default_session_prefs() -> Dict[str, Any]:
-    return {
-        "chapter_turns": 20,
-        "chapter_names": {},
-        "weather": "",
-        "temp": "",
-        "narration_verbosity": "normal",
-        "prose_format": "asterisk",
-    }
 
 
 def enrich_turn_payload(payload: Dict[str, Any], sid: Optional[str] = None) -> Dict[str, Any]:

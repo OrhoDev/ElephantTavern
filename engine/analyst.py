@@ -63,6 +63,7 @@ from engine.analyst_time_skip import (
     _format_clock_label,
     _parse_count_token,
     apply_explicit_time_skip_to_context,
+    commit_clock_set,
     commit_time_skip,
     estimate_explicit_time_skip,
     estimate_explicit_time_skip_minutes,

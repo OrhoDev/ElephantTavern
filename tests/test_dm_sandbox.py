@@ -206,6 +206,12 @@ def test_is_dm_sandbox_world_helper():
     assert not dm_sandbox.is_dm_sandbox_world(None)
 
 
+def test_is_character_dm_session_helper():
+    assert dm_sandbox.is_character_dm_session({"chat_mode": "character_dm"})
+    assert not dm_sandbox.is_character_dm_session({"chat_mode": "world"})
+    assert not dm_sandbox.is_character_dm_session({})
+
+
 def test_promote_sandbox_lore_appends_world_json(isolated_worlds, monkeypatch):
     wid = dm_sandbox.provision_dm_sandbox("jjk", "maki")["world_id"]
 

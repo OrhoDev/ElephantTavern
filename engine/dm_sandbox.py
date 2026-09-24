@@ -30,6 +30,13 @@ def is_dm_sandbox_world(world_id: Any) -> bool:
     return bool(s) and s.startswith(DM_PREFIX)
 
 
+def is_character_dm_session(context: Any) -> bool:
+    """True when play is a Character DM chat (distinct from world play)."""
+    if not isinstance(context, dict):
+        return False
+    return str(context.get("chat_mode") or "").strip().lower() == "character_dm"
+
+
 def _new_sandbox_id() -> str:
     return f"{DM_PREFIX}{uuid.uuid4().hex[:12]}"
 

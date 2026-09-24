@@ -43,7 +43,9 @@ def encounters_enabled(context: Dict[str, Any]) -> bool:
     flag = systems.get("encounters")
     if isinstance(flag, bool):
         return flag
-    if context.get("memory_isolated") or context.get("chat_mode") == "character_dm":
+    from engine.dm_sandbox import is_character_dm_session
+
+    if is_character_dm_session(context) or context.get("memory_isolated"):
         return False
     return True
 

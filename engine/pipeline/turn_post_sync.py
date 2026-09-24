@@ -24,7 +24,6 @@ from engine.llm_router import (
     make_classifier_ask_fns,
 )
 from engine.memory_store import (
-    advance_world_time,
     push_state_to_db,
     world_id_from_context,
 )
@@ -172,7 +171,9 @@ class PostSyncStages:
         enable_strict_analyst_runtime(tc.context)
         systems = tc.context.get("systems") or {}
         memory_enabled = systems.get("memory", True) is not False
-        is_character_dm = str(tc.context.get("chat_mode") or "").lower() == "character_dm"
+        from engine.dm_sandbox import is_character_dm_session
+
+        is_character_dm = is_character_dm_session(tc.context)
         run_sandbox_only_analyst = mem_isolated and is_character_dm
 
         fast_path_eligible = bool(
@@ -351,9 +352,6 @@ class PostSyncStages:
                     world_id=world_id_from_context(tc.context),
                 )
 
-        if advance_world_time:
-            await asyncio.to_thread(advance_world_time, 1)
-
         tc.context["_feedback_snapshot"] = {"user_input": tc.user_input, "narration_text": tc.final_output}
 
         before_time = dict(tc.context.get("chrono") or {})
@@ -373,6 +371,12 @@ class PostSyncStages:
                 after_time = dict(tc.context.get("chrono") or {})
         except Exception as ex:
             tc.diagnostics["explicit_time_skip"] = {"error": str(ex)}
+        try:
+            from engine.memory_store import sync_world_clock_from_chrono
+
+            await asyncio.to_thread(sync_world_clock_from_chrono, tc.context)
+        except Exception as ex:
+            tc.diagnostics["world_clock_sync"] = {"error": str(ex)}
         try:
             from engine.location_context import apply_explicit_location_move
 

@@ -476,7 +476,37 @@ def commit_time_skip(
         "label": str(label or ""),
     }
     context["_explicit_time_skip_applied"] = marker
+    from engine.memory_store import sync_world_clock_from_chrono
+
+    sync_world_clock_from_chrono(context)
     return dict(marker)
+
+
+def commit_clock_set(
+    context: Dict[str, Any],
+    minutes_from_midnight: int,
+    *,
+    label: str = "",
+    source: str = "slash_time",
+) -> Optional[Dict[str, Any]]:
+    """Set live chrono to an absolute clock (``/time`` / ``/clock``) without skip semantics."""
+    if not isinstance(context, dict):
+        return None
+    try:
+        mins = max(0, min(_DAY_MINUTES - 1, int(minutes_from_midnight)))
+    except (TypeError, ValueError):
+        return None
+    ch = context.setdefault("chrono", {})
+    ch["minutes"] = mins
+    from engine.memory_store import sync_world_clock_from_chrono
+
+    sync_world_clock_from_chrono(context)
+    return {
+        "target_clock_minutes": mins,
+        "turn": int(context.get("turn_count") or 0),
+        "source": str(source or "slash_time"),
+        "label": str(label or ""),
+    }
 
 
 def apply_explicit_time_skip_to_context(

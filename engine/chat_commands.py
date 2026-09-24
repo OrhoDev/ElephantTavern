@@ -793,8 +793,14 @@ def handle_command(cmd_input, context, turn_events=None):
                     "text": "Usage: /time 14:30  or  /time 870  (minutes from midnight)",
                 })
         else:
-            ch = context.setdefault("chrono", {})
-            ch["minutes"] = mins
+            from engine.analyst import commit_clock_set
+
+            commit_clock_set(
+                context,
+                mins,
+                label=f"/time {rest.strip()}",
+                source="slash_time",
+            )
             if turn_events is not None:
                 turn_events.append({
                     "type": "system",
