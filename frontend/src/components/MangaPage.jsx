@@ -7,8 +7,7 @@ import PlayMessagePencil from './play/PlayMessagePencil';
 import TurnTimelineActions from './play/TurnTimelineActions';
 import MessageBubbleActions from './play/MessageBubbleActions';
 import { aiBlocksFromTurn, blocksToEditablePlain } from '../utils/turnEditing';
-import { narrationNeedsClientParse } from '../utils/narrationBlocks';
-import { parseNarration } from '../utils/parser';
+import { turnPanelsToMangaRawPanels } from '../utils/narrationBlocks';
 import { resolveUserDisplayName } from '../utils/userDisplayName';
 
 export default function MangaPage({
@@ -53,47 +52,16 @@ export default function MangaPage({
         : '';
 
     let userActionText = turn.user_input || '';
-    let rawPanels = [];
-
+    let rawPanels = turnPanelsToMangaRawPanels(turn, characters);
     if (turn.panels && turn.panels.length > 0) {
-        turn.panels.forEach(p => {
-            if (p.type === 'user_action') { userActionText = userActionText || p.text; }
-            else if (p.type === 'narration') {
-                if (narrationNeedsClientParse(p.text)) {
-                    rawPanels.push(...parseNarration(p.text, { characters }));
-                } else {
-                    rawPanels.push({ type: 'explanation', text: String(p.text || '').trim() });
-                }
-            }
-            else if (p.type === 'dialogue') rawPanels.push({ type: 'dialogue', speaker: p.speaker, text: p.text, shout: p.text?.endsWith('!') });
-            else if (p.type === 'thought') rawPanels.push({ type: 'thought', speaker: p.speaker, text: p.text });
-            else if (p.type === 'impact') {
-                const cleanText = p.text.replace(/[*💥]/gu, '').trim();
-                if (cleanText.includes(' 0 ')) { /* suppress */ }
-                else {
-                    const wordCount = cleanText.split(/\s+/).length;
-                    const hasDigit = /\d/.test(cleanText);
-                    if (wordCount <= 4 && !hasDigit) rawPanels.push({ type: 'impact', text: cleanText });
-                    else rawPanels.push({ type: 'exclamation', text: cleanText });
-                }
-            }
-            else if (p.type === 'system') rawPanels.push({ type: 'sys_event', text: p.text.replace('⚙️', '').trim() });
+        turn.panels.forEach((p) => {
+            if (p.type === 'user_action') userActionText = userActionText || p.text;
         });
-    } else {
-        const fallback = turn.narration || turn.text || '';
-        if (narrationNeedsClientParse(fallback)) {
-            rawPanels = parseNarration(fallback, { characters });
-        } else if (String(fallback).trim()) {
-            rawPanels = [{ type: 'explanation', text: String(fallback).trim() }];
-        }
     }
 
     const userDisplayName = resolveUserDisplayName(userChar, characters, userCharLabel);
     const turnNo = turn?.turn ?? turn?.turn_count ?? idx + 1;
     const showHeadActions = onCopyMessage || onDeleteTurn || onRewindTurn || onBranchTurn;
-
-    const wu = (turn.world_update || '').trim();
-    if (wu && wu.toLowerCase() !== 'none.' && wu !== '') rawPanels.push({ type: 'world_update', text: wu });
 
     const CLEAR = ['impact', 'announcement', 'exclamation'];
 

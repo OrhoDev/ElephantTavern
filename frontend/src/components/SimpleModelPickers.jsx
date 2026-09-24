@@ -4,34 +4,6 @@ import GhostButton from './ui/GhostButton';
 import { providerOptions } from '../utils/modelGuide';
 import '../onboarding/setupSheet.css';
 
-const STORY_DEFAULTS = {
-    openrouter: 'meta-llama/llama-3.3-70b-instruct:free',
-    groq: 'openai/gpt-oss-20b',
-    openai: 'gpt-4o',
-    anthropic: 'claude-sonnet-4-6',
-    gemini: 'gemini-3.5-flash',
-    cerebras: 'gpt-oss-120b',
-    sambanova: 'Meta-Llama-3.3-70B-Instruct',
-    mistral: 'mistral-small-latest',
-    github_models: 'openai/gpt-4o-mini',
-    cohere: 'command-a-plus-05-2026',
-    ollama: 'llama3.1:8b',
-};
-
-const FAST_DEFAULTS = {
-    openrouter: 'meta-llama/llama-3.1-8b-instruct:free',
-    groq: 'openai/gpt-oss-20b',
-    openai: 'gpt-4o-mini',
-    anthropic: 'claude-haiku-4-5-20251001',
-    gemini: 'gemini-3.1-flash-lite',
-    cerebras: 'gpt-oss-120b',
-    sambanova: 'Meta-Llama-3.3-70B-Instruct',
-    mistral: 'mistral-small-latest',
-    github_models: 'openai/gpt-4o-mini',
-    cohere: 'command-a-plus-05-2026',
-    ollama: 'llama3.2:3b',
-};
-
 function primaryOf(config, task) {
     const chain = config?.[task] || config?.live?.[task];
     const a = chain?.assignments?.[0];
@@ -42,19 +14,18 @@ function primaryOf(config, task) {
     };
 }
 
-function modelsFor(provider, ollamaTags, role) {
-    if (provider === 'ollama') {
-        if (ollamaTags.length) return ollamaTags;
-        return [role === 'story' ? STORY_DEFAULTS.ollama : FAST_DEFAULTS.ollama];
+function modelsForProvider(config, provider, ollamaTags, task) {
+    const p = String(provider || '').toLowerCase();
+    if (p === 'ollama') {
+        return ollamaTags.length ? ollamaTags : [];
     }
-    const defaults = role === 'story' ? STORY_DEFAULTS : FAST_DEFAULTS;
-    const preferred = defaults[provider];
-    const rest = Object.values(role === 'story' ? STORY_DEFAULTS : FAST_DEFAULTS);
+    const chain = config?.[task] || config?.live?.[task];
     const out = [];
-    if (preferred) out.push(preferred);
-    rest.forEach((m) => {
-        if (m && !out.includes(m)) out.push(m);
-    });
+    for (const a of chain?.assignments || []) {
+        if (String(a.provider || '').toLowerCase() !== p) continue;
+        const mid = String(a.model || '').trim();
+        if (mid && !out.includes(mid)) out.push(mid);
+    }
     return out;
 }
 
@@ -69,8 +40,8 @@ export default function SimpleModelPickers({
     const [ollamaTags, setOllamaTags] = useState([]);
     const [saving, setSaving] = useState('');
     const [msg, setMsg] = useState('');
-    const [story, setStory] = useState({ provider: 'openrouter', model: STORY_DEFAULTS.openrouter });
-    const [fast, setFast] = useState({ provider: 'openrouter', model: FAST_DEFAULTS.openrouter });
+    const [story, setStory] = useState({ provider: 'openrouter', model: '' });
+    const [fast, setFast] = useState({ provider: 'openrouter', model: '' });
 
     const load = useCallback(async () => {
         try {
@@ -89,14 +60,8 @@ export default function SimpleModelPickers({
             if (models) {
                 const s = primaryOf(models, 'narrator');
                 const f = primaryOf(models, 'classifier');
-                setStory({
-                    provider: s.provider,
-                    model: s.model || STORY_DEFAULTS[s.provider] || '',
-                });
-                setFast({
-                    provider: f.provider,
-                    model: f.model || FAST_DEFAULTS[f.provider] || '',
-                });
+                setStory({ provider: s.provider, model: s.model || '' });
+                setFast({ provider: f.provider, model: f.model || '' });
             }
         } catch {
             /* ignore */
@@ -116,6 +81,7 @@ export default function SimpleModelPickers({
             });
             const d = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(d.error || d.detail || 'Could not save model');
+            await load();
             onSaved?.();
         } catch (e) {
             setMsg(e.message || 'Could not save model');
@@ -144,7 +110,8 @@ export default function SimpleModelPickers({
     const providerOpts = useMemo(() => providerOptions(), []);
 
     const renderPicker = (role, value, setValue, label, hint) => {
-        const presets = modelsFor(value.provider, ollamaTags, role);
+        const task = role === 'story' ? 'narrator' : 'classifier';
+        const presets = modelsForProvider(config, value.provider, ollamaTags, task);
         const modelValue = value.model && presets.includes(value.model) ? value.model : (value.model || presets[0] || '');
         const modelOpts = [
             ...presets.map((m) => ({ value: m, label: m })),
@@ -163,7 +130,7 @@ export default function SimpleModelPickers({
                         disabled={Boolean(saving)}
                         onChange={(provider) => {
                             const nextProvider = String(provider || '').toLowerCase();
-                            const nextModels = modelsFor(nextProvider, ollamaTags, role);
+                            const nextModels = modelsForProvider(config, nextProvider, ollamaTags, task);
                             const next = { provider: nextProvider, model: nextModels[0] || '' };
                             setValue(next);
                             if (next.model) void saveRole(role, next);
@@ -173,20 +140,20 @@ export default function SimpleModelPickers({
                     <CustomSelect
                         className="et-ms-provider-select"
                         value={modelValue}
-                        disabled={Boolean(saving)}
+                        disabled={Boolean(saving) || !modelOpts.length}
                         onChange={(model) => {
                             const next = { ...value, model: String(model || '').trim() };
                             setValue(next);
                             if (next.model) void saveRole(role, next);
                         }}
-                        options={modelOpts}
+                        options={modelOpts.length ? modelOpts : [{ value: '', label: 'Pick a model in Settings' }]}
                     />
                 </div>
             </label>
         );
     };
 
-    if (!config && !story.model) {
+    if (!config) {
         return <p className="et-ms-loading">Loading models…</p>;
     }
 

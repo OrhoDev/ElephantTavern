@@ -10,7 +10,7 @@ import { aiBlocksFromTurn, blocksToEditablePlain, plainToPanels } from '../utils
 import { isPlayerCharacter, resolveUserDisplayName, characterMatchesUserToken } from '../utils/userDisplayName';
 import { isCharacterDmSession } from '../utils/streamNarration';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
-import { parsedNarrationToPlayBlocks } from '../utils/narrationBlocks';
+import { parsedNarrationToPlayBlocks, isMechanicalCommandPanel } from '../utils/narrationBlocks';
 import { parseUserInputSegments, userBodyForPlay, needsSpaceBetweenSegments } from '../utils/userInputSegments';
 import { annotateDialogueHeaders, expandMixedNarrationBlocks, isEchoedPlayerDialogue, stripLeadingSpeakerPrefix, stripOuterDialogueQuotes, stripTrailingEchoedUserQuote } from '../utils/dialogueDisplay';
 import { sanitizeSpeakerName } from '../utils/speakerNames';
@@ -33,21 +33,6 @@ import {
 
 function isContinuationTurn(turn) {
     return Boolean(turn?.continuation);
-}
-
-function isMechanicalCommandPanel(panel) {
-    if (!panel || (panel.type !== 'system' && panel.type !== 'sys_event')) return false;
-    const t = String(panel.text || '').trim();
-    if (!t) return false;
-    return (
-        /\bCE\s*[+-]?\d+\s*\.?\s*$/i.test(t)
-        || /\btook \d+ damage\.?$/i.test(t)
-        || /\bhealed \d+/i.test(t)
-        || /^Summoned /i.test(t)
-        || /^Removed .+ from scene\.?$/i.test(t)
-        || /^No character in scene matching/i.test(t)
-        || /^SYSTEM WARNING:/i.test(t)
-    );
 }
 
 function isIntroPanel(panel, turn) {
