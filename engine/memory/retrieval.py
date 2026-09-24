@@ -34,6 +34,7 @@ from engine.memory.retrieval_bm25 import (  # noqa: F401
     _temporal_order_sql,
     _turn_cap_clause,
     cap_hits_to_current_turn,
+    exclude_turn_numbers,
     normalize_session_scope,
     search_events_bm25,
     search_events_bm25_witnessed,

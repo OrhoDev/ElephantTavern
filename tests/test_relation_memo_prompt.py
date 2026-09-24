@@ -69,5 +69,5 @@ def test_social_map_and_relations_block_render_memo():
     assert MEMO in smap
     assert "Roommate / Handler" not in smap
     rel_block = _build_active_relations_block(ctx)
-    assert MEMO in rel_block
-    assert "tolerates" in rel_block
+    assert MEMO not in rel_block
+    assert "No off-scene relations tracked." in rel_block

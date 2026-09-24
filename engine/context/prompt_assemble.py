@@ -55,6 +55,19 @@ from engine.session_store import (
 )
 
 
+def _history_window_exclude_turn_nos(context: dict) -> list[int]:
+    """Turn numbers already quoted in `<history>` — Lane B and recall must not repeat them."""
+    try:
+        current_turn = int(context.get("turn_count") or 0)
+    except (TypeError, ValueError):
+        return []
+    hist_n = min(len(context.get("history") or []), max(1, int(context.get("max_his_size") or 5)))
+    if current_turn <= 0 or hist_n <= 0:
+        return []
+    cutoff = max(0, current_turn - hist_n)
+    return [t for t in range(cutoff + 1, current_turn + 1) if t > 0]
+
+
 def _build_turn_retrieval_plan(context: dict, user_input: str, npc_decisions: str, active_sorted: list, parsed_intent=None) -> dict:
     """
     Build one normalized retrieval plan shared by all retrieval lanes.
@@ -280,6 +293,8 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         except (TypeError, ValueError):
             _mem_turn = None
 
+        _hist_exclude = _history_window_exclude_turn_nos(context)
+
         _mem_hits = retrieve_memory_context(
             query=_mem_query,
             session_id=_mem_sid_int,
@@ -292,6 +307,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             out_debug=_mem_lane_dbg,
             scene_names=_scene_names,
             session_scope=_mem_scope or None,
+            exclude_turn_nos=_hist_exclude,
         )
         _mem_lane_dbg["lineage_segments"] = len(_mem_scope)
 
@@ -313,6 +329,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
                     out_debug=_second_dbg,
                     scene_names=_scene_names,
                     session_scope=_mem_scope or None,
+                    exclude_turn_nos=_hist_exclude,
                 )
                 _second_dbg["lineage_segments"] = len(_mem_scope)
                 _second_injectable = filter_episodic_hits_for_prompt(_second)
@@ -398,23 +415,18 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     recall_limit = int(te.get("recall_top_k") or 3)
     # Gate session recall: only fill gaps when injectable episodic is thin.
     if _mem_session and recall_limit > 0 and len(_injectable) < 2:
-        # Look up on the prompts barrel so runtime's patch bridge still applies.
-        from engine.context.prompts import search_session_turns
+        from engine.memory.retrieval import recall_hits_for_prompt
 
-        recall_hits = search_session_turns(
+        _recall_skip = set(_injectable.keys()) | set(_history_window_exclude_turn_nos(context))
+        recall_hits = recall_hits_for_prompt(
             _mem_session,
             retrieval_plan["recall_query"],
+            memory_session_id=_mem_sid_int,
+            scene_names=_scene_names,
+            session_scope=_mem_scope or None,
+            injectable_turns=_recall_skip,
             limit=recall_limit,
-            exclude_turn_nos=list(_injectable.keys()),
         )
-        current_turn = int(context.get("turn_count") or 0)
-        hist_n = min(len(context.get("history") or []), max(1, int(context.get("max_his_size") or 5)))
-        if current_turn > 0 and hist_n:
-            cutoff = max(0, current_turn - hist_n)
-            recall_hits = [
-                row for row in recall_hits
-                if int(row.get("turn_no") or 0) <= cutoff
-            ]
         user_needle = re.sub(r"\s+", " ", str(user_input or "")).strip().lower()
         filtered_hits = []
         for row in recall_hits:
@@ -1037,10 +1049,7 @@ rp_style={rp_style}
 {solo_scene_block}[DIRECTIVE: RESOLVE STATE]
 {act_speak_line}
 FORBIDDEN TO ACT/SPEAK: {user_cn}
-0. PLAYER COMMIT: <user_action> already happened. Do not reprint, rephrase, or
-re-stage {user_cn}'s dialogue, thoughts, or voluntary actions. Narrate NPC reaction,
-environment, and consequences only. Never write as {user_cn} (no first-person I/we
-as the player).
+0. PLAYER COMMIT: kernel LAW 1 — <user_action> is already committed; narrate NPC reaction, environment, and consequences only (never write as {user_cn}).
 
 {player_directive_rule}{encounter_rule}{critical_directive}{opening_guidance_rule}{regen_directive}{continuation_directive}{time_cut_directive}{pacing_directive}{npc_dialogue_rule}{decision_rule}{prose_variety_rule}{intent_follow_rule if (npc_decisions and not solo_scene) else ''}
 3. Gear lock: Inventory/Appearance props only (no invented carried items; history loses to Inventory).

@@ -66,6 +66,33 @@ def cap_hits_to_current_turn(
     return kept
 
 
+def exclude_turn_numbers(
+    rows: Sequence[Any] | None,
+    exclude_turn_nos: Sequence[Any] | None,
+) -> List[dict]:
+    """Drop episodic rows whose turn_number is in exclude_turn_nos (e.g. history window)."""
+    out = [row for row in (rows or []) if isinstance(row, dict)]
+    skip: set[int] = set()
+    for raw in exclude_turn_nos or []:
+        try:
+            n = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if n > 0:
+            skip.add(n)
+    if not skip:
+        return out
+    kept: List[dict] = []
+    for row in out:
+        try:
+            n = int(row.get("turn_number") or 0)
+        except (TypeError, ValueError):
+            continue
+        if n not in skip:
+            kept.append(row)
+    return kept
+
+
 def _sanitize_fts_query(raw: str) -> str:
     import re as _re
     cleaned = _re.sub(r'[^\w\s]', ' ', raw.lower())

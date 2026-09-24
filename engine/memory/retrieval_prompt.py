@@ -10,6 +10,7 @@ from engine.memory.retrieval_bm25 import (
     _has_episodic_scope,
     _session_scope_clause,
     cap_hits_to_current_turn,
+    exclude_turn_numbers,
 )
 from engine.memory.retrieval_fuse import (
     candidate_limit,
@@ -334,6 +335,7 @@ def _retrieve_memory_context_legacy_fill(
     out_debug: dict | None,
     scene_names: list[str] | None = None,
     session_scope: Sequence[Any] | None = None,
+    exclude_turn_nos: Sequence[Any] | None = None,
 ) -> list[dict]:
     from engine.memory.retrieval import search_events_bm25
 
@@ -410,6 +412,7 @@ def _retrieve_memory_context_legacy_fill(
         semantic_rows=semantic,
         fused_rows=episodic,
     )
+    results = exclude_turn_numbers(results, exclude_turn_nos)
     return results[:total_limit]
 
 
@@ -428,6 +431,7 @@ def retrieve_memory_context(
     min_score: float | None = None,
     scene_names: list[str] | None = None,
     session_scope: Sequence[Any] | None = None,
+    exclude_turn_nos: Sequence[Any] | None = None,
 ) -> list[dict]:
     """
     Rank-fused episodic retrieval: always-run BM25 + semantic, then optional graph.
@@ -464,6 +468,7 @@ def retrieve_memory_context(
             out_debug=out_debug,
             scene_names=scene_names,
             session_scope=session_scope,
+            exclude_turn_nos=exclude_turn_nos,
         )
 
     pool = candidate_limit(limit_per_source=limit_per_source, total_limit=total_limit)
@@ -517,6 +522,7 @@ def retrieve_memory_context(
             active_entity_names=active_entity_names,
             total_limit=total_limit,
         )
+    results = exclude_turn_numbers(results, exclude_turn_nos)
     return results[:total_limit]
 
 

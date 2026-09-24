@@ -16,7 +16,8 @@ files were owned by concurrent God Mode / Timeline work.
    regen) drops the hit. Witness filtering runs on the **turn** row after
    expansion. Milestone summary prose is never injected.
 2. **Impressions.** `get_active_relations` SELECTs `relations.memo`. Narrator
-   `<scene_social_map>` and `[3] ACTIVE RELATIONS` render it. Live memo wins
+   `<scene_social_map>` renders scene-cast edges and memo; `[3] ACTIVE RELATIONS`
+   lists **off-scene** edges only so memo is not injected twice. Live memo wins
    over static card labels. Authored baseline is card JSON `relationship_triples`;
    Studio may also write world-scoped `relations.memo` (`session_id` NULL).
    Analyst/God must not dual-write relationship flavor.
@@ -31,9 +32,9 @@ files were owned by concurrent God Mode / Timeline work.
 4. **Lane contract.** RRF keys on `(session_id, turn_number)` so BM25 (after
    pointer expand) and sqlite-vec fuse as one quote. Witnessed retrieval expands
    then re-filters on the **turn** row. Session recall FTS snippets are replaced
-   with that same `events` turn quote. `recall_hits_for_prompt` also drops turns
-   Lane B already injected (narrator `prompts.py` still calls `search_session_turns`
-   directly).
+   with that same `events` turn quote. `recall_hits_for_prompt` is the sole
+   session-recall gap-fill helper (witness + injectable skip + history-window skip).
+   Lane B episodic retrieval passes the same history-window `exclude_turn_nos`.
 5. **`sessions` stub.** Persist still inserts a parent row for legacy FKs, but
    the JSON blobs stay in `save_sessions` only.
 6. **Play universe overlay.** Deaths / unlocks / play events write SQLite

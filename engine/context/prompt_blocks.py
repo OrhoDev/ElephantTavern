@@ -489,20 +489,32 @@ def _build_deterministic_state_block(context) -> str:
     return result
 
 def _build_active_relations_block(context) -> str:
-    """Fetch active relationships from the DB for this session."""
+    """Off-scene relationship edges only (scene-cast edges live in scene_social_map)."""
     session_id = context.get("memory_session_id")
     rels = get_active_relations(session_id, context)
     if not rels:
-        return "No active relations tracked."
-    
+        return "No off-scene relations tracked."
+
+    scene_chars = [c for c in (context.get("characters") or []) if isinstance(c, dict)]
+
     lines = []
     for r in rels:
+        sub = str(r.get("subject") or "").strip()
+        obj = str(r.get("object") or "").strip()
+        if sub and obj:
+            if _character_present_in_scene(sub, scene_chars) and _character_present_in_scene(
+                obj, scene_chars
+            ):
+                continue
         line = f"{r['subject']} -> {r['object']}: {r['predicate']} (strength={r['strength']}, valence={r['valence']})"
         memo = str(r.get("memo") or "").strip()
         if memo:
             line += f" — {memo}"
         lines.append(line)
-    
+
+    if not lines:
+        return "No off-scene relations tracked."
+
     return "\n".join(lines)
 
 

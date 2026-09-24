@@ -286,6 +286,9 @@ def build_decision_prompt(context, user_input):
         if voice_cues:
             # One short planning line only — full examples stay on the narrator path.
             lines.append(f"**Voice cues (planning):** {_clamp_plain_text(voice_cues, limits['voice'])}")
+        witnessed = _witnessed_memory_lines_for_npc(context, npc_name, user_input)
+        if witnessed:
+            lines.append(_clamp_plain_text(witnessed, limits.get("history_chars", 800)))
         npc_blocks.append("\n".join(lines))
 
     npc_text = "\n\n".join(npc_blocks)
