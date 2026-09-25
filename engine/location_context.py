@@ -864,6 +864,10 @@ def commit_scene_move(context: Optional[dict], label: str) -> Optional[Dict[str,
         seed_session_roster_locations(context)
     except Exception:
         pass
+    try:
+        context["_explicit_location_move_turn"] = int(context.get("turn_count") or 0)
+    except (TypeError, ValueError):
+        pass
     return {"label": label, "previous": previous}
 
 

@@ -241,7 +241,7 @@ def test_deferred_persist_failure_leaves_live_roster_unchanged(monkeypatch):
     )
 
     threads = []
-    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    monkeypatch.setattr(pr.threading, "Thread", _capturing_thread_class(threads))
     snap = dict(live_ctx)
     snap["characters"] = [{"name": "A", "state": {"stats": {"hp": 10}}}]
     snap["scene"] = "Rooftop"
@@ -331,7 +331,7 @@ def test_deferred_identity_fail_after_ese_persist_purges_and_skips_merge(tmp_pat
     monkeypatch.setattr("engine.memory.replay.purge_session_memory_after_turn", _purge)
 
     threads = []
-    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    monkeypatch.setattr(pr.threading, "Thread", _capturing_thread_class(threads))
     pr.launch_deferred_analyst(
         deferred_payload={"message": "x", "memory_session_id": "ese-identity-fail"},
         context_snapshot=dict(live_ctx),
@@ -350,10 +350,15 @@ def test_deferred_identity_fail_after_ese_persist_purges_and_skips_merge(tmp_pat
     GAME_SESSION.update(saved)
 
 
-class _CapturingThread:
-    def __init__(self, sink):
-        self._sink = sink
+def _capturing_thread_class(sink):
+    """Drop-in for threading.Thread (deferred worker + ESE embed threads)."""
 
-    def __call__(self, target=None, daemon=None, **_kwargs):
-        self._sink.append(target)
-        return type("_Handle", (), {"start": lambda _self: None})()
+    class _CapturingThread:
+        def __init__(self, target=None, args=(), kwargs=None, daemon=None, name=None):
+            self._target = target
+            sink.append(target)
+
+        def start(self):
+            return None
+
+    return _CapturingThread

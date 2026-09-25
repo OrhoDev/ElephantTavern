@@ -2,7 +2,6 @@ import argparse
 import time
 import json
 from engine.analyst import execute_analyst_pipeline
-from engine.agenda_manager import tick_agendas
 from engine.memory_store import (
     ensure_schema, 
     create_entity, 
@@ -118,7 +117,6 @@ def run_benchmark(args):
         for turn in scenario["setup_turns"]:
             ctx["event_log"].append({"detail": f"Turn: {turn}"})
             execute_analyst_pipeline(turn, ctx, ask_fn)
-            tick_agendas("bench", ctx, ask_fn)
             ctx["turn_count"] += 1
 
         # Check extraction immediately (Retained@0)

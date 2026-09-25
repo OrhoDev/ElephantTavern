@@ -83,6 +83,7 @@ ALLOWED_PREFIXES = ("knowledge.", "inventory.")
 MAX_ATTRIBUTE_CHANGES_PER_TURN = 4
 MAX_RELATION_CHANGES_PER_TURN = 2
 MAX_MILESTONE_CHANGES_PER_TURN = 1
+MAX_COMPLETE_AGENDA_CHANGES_PER_TURN = 2
 MAX_VITALS_DELTAS_PER_TURN = 2
 MAX_SPAWN_ENTITIES_PER_TURN = 3
 MAX_DESPAWN_ENTITIES_PER_TURN = 3
@@ -308,6 +309,7 @@ def cap_extractions(changes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         reverse=True,
     )
     milestones = [c for c in changes if c.get("type") == "milestone"]
+    complete_agendas = [c for c in changes if c.get("type") == "complete_agenda"]
     lore_invalidates = [c for c in changes if c.get("type") == "lore_invalidate"]
     vitals = sorted(
         [c for c in changes if c.get("type") == "vitals_delta"],
@@ -340,6 +342,7 @@ def cap_extractions(changes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     out.extend(time_skips[:MAX_TIME_SKIP_CHANGES_PER_TURN])
     out.extend(spawns[:MAX_SPAWN_ENTITIES_PER_TURN])
     out.extend(despawns[:MAX_DESPAWN_ENTITIES_PER_TURN])
+    out.extend(complete_agendas[:MAX_COMPLETE_AGENDA_CHANGES_PER_TURN])
     out.extend(milestones[:MAX_MILESTONE_CHANGES_PER_TURN])
     out.extend(lore_invalidates[:MAX_MILESTONE_CHANGES_PER_TURN])
     out.extend(vitals[:MAX_VITALS_DELTAS_PER_TURN])
@@ -355,9 +358,8 @@ def requires_validator_llm(ext: Dict[str, Any]) -> bool:
     attr = str(ext.get("attribute") or "").strip()
     if attr == "location.current" or attr.startswith("inventory."):
         return False
-    # Mood is free-text and easy to overstate — always run the intensity check.
     if is_mood_attribute(attr):
-        return True
+        return False
     if not is_allowed_analyst_attribute(attr):
         return True
     return False

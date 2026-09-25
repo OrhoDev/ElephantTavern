@@ -55,10 +55,9 @@ export function turnPanelsToMangaRawPanels(turn, characters = []) {
     } else {
         const fallback = turn?.narration || turn?.text || '';
         if (narrationNeedsClientParse(fallback)) {
-            return parseNarration(fallback, { characters });
-        }
-        if (String(fallback).trim()) {
-            return [{ type: 'explanation', text: String(fallback).trim() }];
+            rawPanels.push(...parseNarration(fallback, { characters }));
+        } else if (String(fallback).trim()) {
+            rawPanels.push({ type: 'explanation', text: String(fallback).trim() });
         }
     }
     const wu = String(turn?.world_update || '').trim();

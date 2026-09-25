@@ -125,16 +125,24 @@ def sync_world_clock_from_chrono(context: Optional[Dict[str, Any]]) -> None:
     ticks = chrono_absolute_minutes(context)
     ch = context.get("chrono") or {}
     display = format_clock(int(ch.get("minutes", 0) or 0))
-    ensure_schema()
-    conn = _connect()
     try:
-        conn.execute(
-            "UPDATE world_clock SET ticks = ?, display = ? WHERE id = 1",
-            (ticks, display),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+        ensure_schema()
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT ticks, display FROM world_clock WHERE id = 1").fetchone()
+            if row is not None and int(row["ticks"] or 0) == ticks and (row["display"] or "") == display:
+                return
+            conn.execute(
+                "UPDATE world_clock SET ticks = ?, display = ? WHERE id = 1",
+                (ticks, display),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as exc:
+        import logging
+
+        logging.getLogger(__name__).warning("[world_clock] sync from chrono failed: %s", exc)
 
 # Tests monkeypatch these on the barrel.
 DB_PATH = _SCHEMA_DB_PATH

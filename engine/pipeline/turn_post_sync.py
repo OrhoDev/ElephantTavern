@@ -8,7 +8,6 @@ import time
 from typing import Any, Dict, List
 
 from engine import llm_debug
-from engine.agenda_manager import tick_agendas
 from engine.analyst import execute_analyst_pipeline
 from engine.chat import handle_command
 from engine.context import (
@@ -214,6 +213,75 @@ class PostSyncStages:
             "total": tc.turn_p_tokens + tc.turn_c_tokens,
         }
 
+        # Scene travel and explicit time skips commit on live context before extract
+        # so analyst sees stamped scene/roster and redundant location.current can drop.
+        try:
+            from engine.analyst import apply_explicit_time_skip_to_context
+
+            skip_info = apply_explicit_time_skip_to_context(
+                tc.context,
+                user_input=tc.user_input,
+                narration=tc.final_output,
+            )
+            if skip_info:
+                tc.diagnostics["explicit_time_skip"] = skip_info
+        except Exception as ex:
+            tc.diagnostics["explicit_time_skip"] = {"error": str(ex)}
+        try:
+            from engine.memory_store import sync_world_clock_from_chrono
+
+            await asyncio.to_thread(sync_world_clock_from_chrono, tc.context)
+        except Exception as ex:
+            tc.diagnostics["world_clock_sync"] = {"error": str(ex)}
+        try:
+            from engine.location_context import apply_explicit_location_move
+
+            loc_info = apply_explicit_location_move(
+                tc.context,
+                user_input=tc.user_input,
+                narration=tc.final_output,
+            )
+            if loc_info:
+                tc.diagnostics["explicit_location_move"] = loc_info
+                tc.turn_events.append(
+                    {"type": "system", "text": f"Location: {loc_info.get('label')}"}
+                )
+                from engine.combat_state.encounter import (
+                    drop_old_site_occupants,
+                    try_schedule_encounter,
+                )
+
+                departed = drop_old_site_occupants(
+                    tc.context, str(loc_info.get("previous") or "")
+                )
+                if departed:
+                    tc.diagnostics["encounter_departed"] = departed
+                    try:
+                        from engine.context.session_persist import seed_session_roster_locations
+
+                        seed_session_roster_locations(tc.context)
+                    except Exception:
+                        pass
+                    for name in departed:
+                        tc.turn_events.append(
+                            {"type": "system", "text": f"{name} stays behind."}
+                        )
+                try:
+                    outcome = try_schedule_encounter(tc.context)
+                    tc.diagnostics["encounter"] = outcome
+                    for name in (outcome.get("names") or []) if outcome.get("applied") else []:
+                        tc.turn_events.append(
+                            {"type": "system", "text": f"{name} is here."}
+                        )
+                except Exception as exc:
+                    logger.warning("[encounter] post-narration occupancy failed: %s", exc)
+        except Exception as ex:
+            existing = tc.diagnostics.get("explicit_location_move")
+            if not isinstance(existing, dict) or existing.get("label"):
+                pass
+            else:
+                tc.diagnostics["explicit_location_move"] = {"error": str(ex)}
+
         analyst_runnable = (
             execute_analyst_pipeline
             and memory_enabled
@@ -225,7 +293,6 @@ class PostSyncStages:
                 "deferred": True,
                 "reason": "queued_background",
             }
-            tc.diagnostics["agenda_tick"] = []
             intent_block = (tc.npc_decisions or "").strip()
             player_label = user_character_label_for_prompt(tc.context)
             from engine.message_format import format_analyst_turn_message
@@ -309,17 +376,15 @@ class PostSyncStages:
             )
             tc.diagnostics["vitals_applied"] = {k: sorted(v) for k, v in vitals_map.items()}
             tc.diagnostics["ghost_fallback_applied"] = ghost_applied
+            from engine.pipeline.dpr import sync_combat_active_after_analyst
 
-            if tick_agendas and systems.get("agendas"):
-                _agenda_ask = make_classifier_ask_fns(_routing_cfg)
-                tc.diagnostics["agenda_tick"] = tick_agendas(
-                    _mem_sid, tc.context, _agenda_ask
-                )
-            else:
-                tc.diagnostics["agenda_tick"] = []
+            sync_combat_active_after_analyst(
+                tc.context,
+                [e for e in (analyst_out.get("extractions") or []) if e.get("committed")],
+            )
+
         else:
             tc.diagnostics["analyst_pipeline"] = {"skipped": True}
-            tc.diagnostics["agenda_tick"] = []
             llm_debug.record_stage_skip("analyst", analyst_reason)
             ghost_applied: List[str] = []
             for cmd in tc.pending_ghost_commands or []:
@@ -327,6 +392,9 @@ class PostSyncStages:
                 ghost_applied.append(cmd)
             tc.diagnostics["vitals_applied"] = {}
             tc.diagnostics["ghost_fallback_applied"] = ghost_applied
+            from engine.pipeline.dpr import sync_combat_active_after_analyst
+
+            sync_combat_active_after_analyst(tc.context, [])
 
         tc.diagnostics["turn_rail"] = build_turn_rail(tc.diagnostics)
 
@@ -356,75 +424,6 @@ class PostSyncStages:
 
         before_time = dict(tc.context.get("chrono") or {})
         after_time = advance_chrono(tc.context, turns=1)
-        # Explicit skips belong on live context now — deferred analyst is too late
-        # for the HUD (UI often stops polling before Gemini extract finishes).
-        try:
-            from engine.analyst import apply_explicit_time_skip_to_context
-
-            skip_info = apply_explicit_time_skip_to_context(
-                tc.context,
-                user_input=tc.user_input,
-                narration=tc.final_output,
-            )
-            if skip_info:
-                tc.diagnostics["explicit_time_skip"] = skip_info
-                after_time = dict(tc.context.get("chrono") or {})
-        except Exception as ex:
-            tc.diagnostics["explicit_time_skip"] = {"error": str(ex)}
-        try:
-            from engine.memory_store import sync_world_clock_from_chrono
-
-            await asyncio.to_thread(sync_world_clock_from_chrono, tc.context)
-        except Exception as ex:
-            tc.diagnostics["world_clock_sync"] = {"error": str(ex)}
-        try:
-            from engine.location_context import apply_explicit_location_move
-
-            loc_info = apply_explicit_location_move(
-                tc.context,
-                user_input=tc.user_input,
-                narration=tc.final_output,
-            )
-            if loc_info:
-                tc.diagnostics["explicit_location_move"] = loc_info
-                tc.turn_events.append(
-                    {"type": "system", "text": f"Location: {loc_info.get('label')}"}
-                )
-                from engine.combat_state.encounter import (
-                    drop_old_site_occupants,
-                    try_schedule_encounter,
-                )
-
-                departed = drop_old_site_occupants(
-                    tc.context, str(loc_info.get("previous") or "")
-                )
-                if departed:
-                    tc.diagnostics["encounter_departed"] = departed
-                    try:
-                        from engine.context.session_persist import seed_session_roster_locations
-
-                        seed_session_roster_locations(tc.context)
-                    except Exception:
-                        pass
-                    for name in departed:
-                        tc.turn_events.append(
-                            {"type": "system", "text": f"{name} stays behind."}
-                        )
-                try:
-                    outcome = try_schedule_encounter(tc.context)
-                    tc.diagnostics["encounter"] = outcome
-                    for name in (outcome.get("names") or []) if outcome.get("applied") else []:
-                        tc.turn_events.append(
-                            {"type": "system", "text": f"{name} is here."}
-                        )
-                except Exception as exc:
-                    logger.warning("[encounter] post-narration occupancy failed: %s", exc)
-        except Exception as ex:
-            existing = tc.diagnostics.get("explicit_location_move")
-            if not isinstance(existing, dict) or existing.get("label"):
-                pass
-            else:
-                tc.diagnostics["explicit_location_move"] = {"error": str(ex)}
         use_time = should_surface_time(tc.user_input, tc.npc_decisions, tc.final_output)
         tc.diagnostics["chrono"] = {"used_in_turn": use_time, "before": before_time, "after": dict(after_time or {})}
         

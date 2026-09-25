@@ -240,6 +240,9 @@ def _load_game_unlocked(req: LoadRequest):
         from engine.memory_store import ensure_memory_event_id
 
         ensure_memory_event_id(context)
+        from engine.agenda_manager import hydrate_agendas_for_context
+
+        hydrate_agendas_for_context(context)
         context["memory_migrated"] = bool(ctx_data.get("memory_migrated"))
         context["style_sample"] = (ctx_data.get("style_sample") or "").strip() or context.get("style_sample", "")
         context["memory_router_tier"] = ctx_data.get("memory_router_tier") or (

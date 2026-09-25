@@ -1,0 +1,105 @@
+"""Analyst shrink: Python owns mechanics; extractor focuses on interpretation."""
+
+from engine.analyst import execute_analyst_pipeline, run_extractor
+from engine.ese_apply import apply_ese_ops
+from engine.pipeline.dpr import (
+    _apply_dpr_to_context,
+    sync_combat_active_after_analyst,
+)
+from engine.pipeline.turn import TurnContextState
+
+
+def test_dpr_kinetic_sets_combat_active_without_extract():
+    tc = TurnContextState(
+        user_input="I punch him in the jaw.",
+        context={"combat_active": False},
+        diagnostics={},
+    )
+    dpr = _apply_dpr_to_context(tc)
+    assert dpr["kinetic_input"] is True
+    assert dpr["mode"] == "combat"
+    assert tc.context["combat_active"] is True
+
+
+def test_sync_combat_active_clears_on_social_banter():
+    ctx = {
+        "combat_active": True,
+        "_dpr_mode": "social",
+    }
+    cleared = sync_combat_active_after_analyst(ctx, [])
+    assert cleared is False
+    assert ctx["combat_active"] is False
+
+
+def test_apply_ese_ops_combat_state_still_commits_flag():
+    ctx = {"combat_active": False, "characters": [], "turn_count": 1}
+    apply_ese_ops(
+        [
+            {
+                "type": "combat_state",
+                "combat_active": True,
+                "confidence": 0.95,
+                "committed": True,
+            }
+        ],
+        ctx,
+        persist_changes=False,
+    )
+    assert ctx["combat_active"] is True
+
+
+def test_run_extractor_prompt_omits_python_owned_types():
+    captured = {}
+
+    def fake_ask(prompt, system="", **kw):
+        captured["prompt"] = prompt
+        return '{"changes": []}', 0, 0, ""
+
+    run_extractor(
+        "Kim listens.",
+        '{"Kim Pine": {"status.mood": "guarded"}}',
+        fake_ask,
+        roster=["Kim Pine"],
+        world_roster=["Tollkeep Vane"],
+    )
+    prompt = captured.get("prompt") or ""
+    low = prompt.lower()
+    assert "\n- spawn_entity" not in low and "use spawn_entity" not in low
+    assert "combat_state" not in low
+    assert "time_skip" not in low
+    assert "despawn_entity" in low
+
+
+def test_mood_extract_does_not_require_spawn_entity():
+    ctx = {
+        "scene": "The Gatehouse",
+        "characters": [
+            {"name": "Jordan Reed", "character_id": "jordan_reed", "state": {}},
+            {"name": "Tollkeep Vane", "character_id": "tollkeep_vane", "state": {}},
+        ],
+        "turn_count": 2,
+        "memory_session_id": "1",
+        "_dpr_mode": "social",
+        "state_manager": type("SM", (), {})(),
+    }
+
+    def ask_fn(prompt, system="", **kw):
+        if "Extract durable" in prompt:
+            return (
+                '{"changes": [{"type": "attribute", "entity": "Tollkeep Vane", '
+                '"attribute": "status.mood", "new_value": "wary", "confidence": 0.85}]}',
+                0,
+                0,
+                "",
+            )
+        return '{"validations": [{"id": 0, "status": "clean", "reason": "ok"}]}', 0, 0, ""
+
+    out = execute_analyst_pipeline(
+        "Narrator: Tollkeep Vane watches from the door.",
+        ctx,
+        ask_fn,
+        persist_changes=False,
+    )
+    assert out.get("status") == "success"
+    assert not any(e.get("type") == "spawn_entity" for e in (out.get("extractions") or []))
+    assert len(ctx["characters"]) == 2

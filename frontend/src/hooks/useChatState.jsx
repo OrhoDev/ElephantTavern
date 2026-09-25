@@ -233,7 +233,6 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                         analyst_pipeline: td.analyst_pipeline != null
                             ? td.analyst_pipeline
                             : prev?.analyst_pipeline,
-                        agenda_tick: td.agenda_tick != null ? td.agenda_tick : prev?.agenda_tick,
                         turn_rail: td.turn_rail != null ? td.turn_rail : prev?.turn_rail,
                         deferred_state_merged: td.deferred_state_merged != null
                             ? td.deferred_state_merged
@@ -265,7 +264,6 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                     const nextDiag = {
                         ...(cur.diagnostics && typeof cur.diagnostics === 'object' ? cur.diagnostics : {}),
                         analyst_pipeline: td.analyst_pipeline ?? cur.diagnostics?.analyst_pipeline,
-                        agenda_tick: td.agenda_tick ?? cur.diagnostics?.agenda_tick,
                         turn_rail: td.turn_rail ?? cur.diagnostics?.turn_rail,
                         deferred_state_merged: td.deferred_state_merged ?? cur.diagnostics?.deferred_state_merged,
                         explicit_time_skip: td.explicit_time_skip
@@ -332,6 +330,11 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                     return;
                 }
                 applyLiveHud(data, data.turn_diagnostics || {});
+                const saveFailures = (Array.isArray(data.persist_failures) ? data.persist_failures : [])
+                    .filter((f) => !Number.isFinite(expectedTurn) || Number(f?.turn) === expectedTurn);
+                if (saveFailures.length && typeof onNotify === 'function') {
+                    onNotify("Couldn't save this turn's state to disk.", 'error');
+                }
                 finishPending();
             } catch {
                 if (stillMine()) schedule();

@@ -9,8 +9,10 @@ from __future__ import annotations
 import json
 import logging
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import httpx
 import requests
@@ -457,12 +459,32 @@ def embed_text(text: str, config: Optional[dict] = None) -> Optional[List[float]
     return vec
 
 
+_scoped_embed_cache: ContextVar[Optional[Dict[Tuple[str, str], Tuple[List[float], str]]]] = ContextVar(
+    "scoped_embed_cache", default=None
+)
+
+
+@contextmanager
+def scoped_embedding_cache() -> Iterator[None]:
+    """Reuse identical query embeddings within one prompt build (e.g. per-NPC intent recall)."""
+    token = _scoped_embed_cache.set({})
+    try:
+        yield
+    finally:
+        _scoped_embed_cache.reset(token)
+
+
 def embed_text_with_meta(text: str, config: Optional[dict] = None) -> Tuple[Optional[List[float]], str]:
     """Return (vector, model_key) for storage / diagnostics."""
     blob = (text or "").strip()
     settings = resolve_embedding_settings(config)
     if not blob:
         return None, settings.model_key
+    cache = _scoped_embed_cache.get()
+    cache_key = (settings.model_key, blob)
+    if cache is not None and cache_key in cache:
+        vec, key = cache[cache_key]
+        return list(vec), key
     last_key = settings.model_key
     for attempt in embedding_attempt_chain(config):
         last_key = attempt.model_key
@@ -474,6 +496,8 @@ def embed_text_with_meta(text: str, config: Optional[dict] = None) -> Tuple[Opti
                     settings.model_key,
                     attempt.model_key,
                 )
+            if cache is not None:
+                cache[cache_key] = (list(vec), attempt.model_key)
             return vec, attempt.model_key
     return None, last_key
 

@@ -116,9 +116,12 @@ def get_model_settings():
             for task, chain in config.items()
         }
 
+    from engine.openai_compat_config import FAST_MODELS, STORY_MODELS
+
     payload = _payload(get_stored_routing_config())
     payload["routing_mode"] = load_routing_mode()
     payload["live"] = _payload(get_routing_config())
+    payload["provider_defaults"] = {"story": dict(STORY_MODELS), "fast": dict(FAST_MODELS)}
     return payload
 
 

@@ -91,6 +91,7 @@ function topUnresolvedGoal(agendas, name) {
     const mine = (Array.isArray(agendas) ? agendas : []).filter((row) => (
         String(row.entity_name || '').trim().toLowerCase() === n
         && String(row.goal || '').trim()
+        && String(row.status || 'active').toLowerCase() !== 'done'
     ));
     mine.sort((a, b) => (Number(b.priority) || 0) - (Number(a.priority) || 0));
     return String(mine[0]?.goal || '').trim();

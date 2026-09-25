@@ -32,7 +32,7 @@ def test_legacy_aliases_share_adaptive_systems():
     assert adaptive["inventory"] is True
     assert adaptive["techniques"] is True
     assert adaptive["encounters"] is True
-    assert adaptive["agendas"] is False
+    assert "agendas" not in adaptive
     assert adaptive["referenced_entities"] is True
     assert adaptive["referenced_entities_semantic"] is False
 

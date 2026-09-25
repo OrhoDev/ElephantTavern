@@ -685,6 +685,52 @@ def replace_session_turn_index(session_id: str, turn_log: List[Dict[str, Any]]) 
         conn.close()
 
 
+def _save_memory_identity(conn: sqlite3.Connection, sid: str) -> Dict[str, Any]:
+    """Memory identity fields of one save; the save id when the context has none."""
+    row = conn.execute(
+        """
+        SELECT json_extract(context_json, '$.memory_event_id') AS mei,
+               json_extract(context_json, '$.memory_session_id') AS msi
+        FROM save_sessions WHERE session_id = ?
+        """,
+        (sid,),
+    ).fetchone()
+    if row is not None:
+        mei, msi = row["mei"], row["msi"]
+    else:
+        legacy = load_legacy_json_file(sid) or {}
+        ctx = legacy.get("context") if isinstance(legacy.get("context"), dict) else {}
+        mei, msi = ctx.get("memory_event_id"), ctx.get("memory_session_id")
+    return {"memory_event_id": mei, "memory_session_id": str(msi or "").strip() or sid}
+
+
+def _memory_event_id_of(ident: Dict[str, Any]) -> int:
+    from engine.memory.identity import ensure_memory_event_id
+
+    return ensure_memory_event_id(dict(ident))
+
+
+def _other_saves_memory_event_ids(conn: sqlite3.Connection, sid: str) -> set:
+    rows = conn.execute(
+        """
+        SELECT json_extract(context_json, '$.memory_event_id') AS mei,
+               json_extract(context_json, '$.memory_session_id') AS msi,
+               session_id
+        FROM save_sessions WHERE session_id != ?
+        """,
+        (sid,),
+    ).fetchall()
+    return {
+        _memory_event_id_of(
+            {
+                "memory_event_id": r["mei"],
+                "memory_session_id": str(r["msi"] or "").strip() or str(r["session_id"]),
+            }
+        )
+        for r in rows
+    }
+
+
 def delete_session(session_id: str) -> bool:
     sid = str(session_id or "").strip()
     if not sid:
@@ -728,17 +774,22 @@ def delete_session(session_id: str) -> bool:
             logger.warning("delete_session: could not resolve sandbox world for %r: %s", sid, ex)
             sandbox_world_id = ""
 
-        try:
-            from engine.memory_store import delete_session_memory
+        from engine.memory_store import delete_session_memory
 
-            delete_session_memory(sid)
-        except Exception:
+        mem_ctx = _save_memory_identity(conn, sid)
+        mem_event_id = _memory_event_id_of(mem_ctx)
+        if mem_event_id in _other_saves_memory_event_ids(conn, sid):
+            logger.warning(
+                "delete_session: memory session %s of %r is shared with another save; keeping it",
+                mem_event_id,
+                sid,
+            )
+        else:
             try:
-                from memory_store import delete_session_memory  # type: ignore
-
-                delete_session_memory(sid)
+                delete_session_memory(sid, context=mem_ctx)
             except Exception:
-                pass
+                logger.exception("delete_session: memory delete failed for %r; save kept", sid)
+                raise
         conn.execute("DELETE FROM turns_fts WHERE session_id = ?", (sid,))
         conn.execute("DELETE FROM session_turns WHERE session_id = ?", (sid,))
         conn.execute("DELETE FROM sessions WHERE session_id = ?", (sid,))

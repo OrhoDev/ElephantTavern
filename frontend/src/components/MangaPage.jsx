@@ -52,7 +52,7 @@ export default function MangaPage({
         : '';
 
     let userActionText = turn.user_input || '';
-    let rawPanels = turnPanelsToMangaRawPanels(turn, characters);
+    const rawPanels = turnPanelsToMangaRawPanels(turn, characters);
     if (turn.panels && turn.panels.length > 0) {
         turn.panels.forEach((p) => {
             if (p.type === 'user_action') userActionText = userActionText || p.text;

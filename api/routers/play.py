@@ -22,8 +22,11 @@ from api.play_runtime import (
     _persist_turn_from_data,
     _public_turn_payload,
     _sanitize_turn_log_for_persistence,
+    attach_persist_failures,
     launch_deferred_analyst,
+    record_persist_failure,
     replace_turn_analyst_ledger,
+    write_turn_checkpoint,
 )
 from engine.turn_drafts import (
     _active_draft_from_entry,
@@ -76,10 +79,48 @@ async def _cancel_pipeline_producer(producer: asyncio.Task) -> None:
         pass
 
 
+def _purge_turn_rows(ctx: Any, turn_no: int, stage: str) -> None:
+    """Drop SQLite rows already written for ``turn_no`` (post-sync vitals, strict inline ESE)."""
+    if not isinstance(ctx, dict) or not str(ctx.get("memory_session_id") or "").strip():
+        return
+    try:
+        from engine.memory.replay import purge_session_memory_at_turn
+        from engine.memory_store import ensure_memory_event_id
+
+        purge_session_memory_at_turn(int(ensure_memory_event_id(ctx)), int(turn_no))
+    except Exception as ex:
+        record_persist_failure(stage, turn_no, ex, ctx)
+
+
 def _rollback_uncommitted_turn(committed: bool, rollback_ctx: Optional[Dict[str, Any]]) -> None:
     if committed or rollback_ctx is None:
         return
+    failed_ctx = GAME_SESSION.get("context")
+    try:
+        failed_turn = int((failed_ctx or {}).get("turn_count") or 0)
+        prior_turn = int(rollback_ctx.get("turn_count") or 0)
+    except (AttributeError, TypeError, ValueError):
+        failed_turn = prior_turn = 0
+    # Durable writes start after narration advances turn_count; ``prior_turn`` is committed.
+    if failed_turn > prior_turn:
+        _purge_turn_rows(rollback_ctx, failed_turn, "uncommitted_turn_purge")
     set_game_session_context(rollback_ctx)
+
+
+def _restore_active_draft_rows(latest_entry: Dict[str, Any]) -> None:
+    """Failed regenerate: rewrite the still-active draft's rows purged before the run."""
+    live = GAME_SESSION.get("context")
+    if not isinstance(live, dict) or not str(live.get("memory_session_id") or "").strip():
+        return
+    active, _ = _active_draft_from_entry(latest_entry)
+    ap = ((active or {}).get("diagnostics") or {}).get("analyst_pipeline")
+    ledger = ap.get("ese_ledger") if isinstance(ap, dict) else None
+    replace_turn_analyst_ledger(
+        live_ctx=live,
+        ese_ledger=ledger if isinstance(ledger, dict) else {},
+        turn_no=int(latest_entry.get("turn") or 0),
+    )
+    write_turn_checkpoint(live)
 
 
 async def _await_prior_analyst() -> None:
@@ -350,7 +391,7 @@ async def _play_turn_locked(req: TurnRequest):
         try:
             turn_data = await pipeline.run()
         except asyncio.CancelledError:
-            set_game_session_context(rollback_ctx)
+            _rollback_uncommitted_turn(False, rollback_ctx)
             raise
         payload = _persist_turn_from_data(
             user_input,
@@ -358,7 +399,9 @@ async def _play_turn_locked(req: TurnRequest):
             pre_turn_context,
             continuation=continuation,
         )
-        if "error" not in payload:
+        if "error" in payload:
+            _rollback_uncommitted_turn(False, rollback_ctx)
+        else:
             remember_completed_request(req.request_id, payload)
         return payload
 
@@ -399,9 +442,9 @@ async def _play_turn_locked(req: TurnRequest):
                     if "error" in payload:
                         yield json.dumps({"type": "error", **payload}, ensure_ascii=False) + "\n"
                     else:
+                        committed = True
                         remember_completed_request(req.request_id, payload)
                         yield json.dumps({"type": "sync_complete", **payload}, ensure_ascii=False) + "\n"
-                    committed = True
                     break
                 yield json.dumps(item, ensure_ascii=False) + "\n"
         finally:
@@ -596,6 +639,7 @@ def _finalize_regenerate(turn_data, *, base_ctx, runtime, latest_entry, regen_at
     payload = _public_turn_payload(latest_entry)
     if sid:
         payload["session_id"] = sid
+    turn_no = int(latest_entry.get("turn") or 0)
     if deferred_payload:
         try:
             deferred_payload["active_draft_index"] = int(latest_entry.get("active_draft_index") or 0)
@@ -604,13 +648,19 @@ def _finalize_regenerate(turn_data, *, base_ctx, runtime, latest_entry, regen_at
         launch_deferred_analyst(
             deferred_payload=deferred_payload,
             context_snapshot=deepcopy_context(GAME_SESSION["context"]),
-            turn_no=int(latest_entry.get("turn") or 0),
+            turn_no=turn_no,
         )
-    return payload
+    else:
+        write_turn_checkpoint(GAME_SESSION["context"])
+    return attach_persist_failures(payload, turn_no)
 
 
 async def _regenerate_turn_locked(req: TurnRegenerateRequest):
     user_input, base_ctx, sampling, runtime, latest_entry, regen_attempt = _prepare_regenerate(req)
+    # The rerun must neither retrieve nor replay the discarded take's rows for this turn.
+    _purge_turn_rows(
+        GAME_SESSION.get("context"), int(latest_entry.get("turn") or 0), "regenerate_purge"
+    )
 
     from engine.pipeline import TurnPipeline
 
@@ -621,14 +671,21 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
             sampling=sampling,
             defer_analyst=_play_defer_analyst(base_ctx),
         )
-        turn_data = await pipeline.run()
-        return _finalize_regenerate(
-            turn_data,
-            base_ctx=base_ctx,
-            runtime=runtime,
-            latest_entry=latest_entry,
-            regen_attempt=regen_attempt,
-        )
+        committed = False
+        try:
+            turn_data = await pipeline.run()
+            payload = _finalize_regenerate(
+                turn_data,
+                base_ctx=base_ctx,
+                runtime=runtime,
+                latest_entry=latest_entry,
+                regen_attempt=regen_attempt,
+            )
+            committed = True
+            return payload
+        finally:
+            if not committed:
+                _restore_active_draft_rows(latest_entry)
 
     queue: asyncio.Queue = asyncio.Queue()
     pipeline = TurnPipeline(
@@ -654,6 +711,7 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
     producer = asyncio.create_task(_run_pipeline())
 
     async def _event_stream():
+        committed = False
         try:
             while True:
                 item = await queue.get()
@@ -666,6 +724,7 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
                             latest_entry=latest_entry,
                             regen_attempt=regen_attempt,
                         )
+                        committed = True
                         yield json.dumps({"type": "sync_complete", **payload}, ensure_ascii=False) + "\n"
                     except HTTPException as ex:
                         detail = ex.detail if isinstance(ex.detail, str) else "Regenerate failed"
@@ -674,7 +733,11 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
                 yield json.dumps(item, ensure_ascii=False) + "\n"
         finally:
             await _cancel_pipeline_producer(producer)
-            release_session_mutation()
+            try:
+                if not committed:
+                    _restore_active_draft_rows(latest_entry)
+            finally:
+                release_session_mutation()
 
     return StreamingResponse(_event_stream(), media_type="application/x-ndjson")
 
@@ -853,21 +916,11 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
     ) and status not in ("success", "skipped", "error", "failed")
     ese_ledger = ap.get("ese_ledger") if isinstance(ap.get("ese_ledger"), dict) else None
     if isinstance(live, dict):
-        if ese_ledger is not None and not pending:
-            replace_turn_analyst_ledger(
-                live_ctx=live,
-                ese_ledger=ese_ledger,
-                turn_no=latest_turn_no,
-            )
-        else:
-            try:
-                from engine.memory_store import ensure_memory_event_id
-                from engine.memory.replay import purge_session_memory_at_turn
-
-                sid = ensure_memory_event_id(live)
-                purge_session_memory_at_turn(int(sid), int(latest_turn_no))
-            except Exception as ex:
-                print(f"[draft/select] pending purge: {ex}")
+        replace_turn_analyst_ledger(
+            live_ctx=live,
+            ese_ledger=ese_ledger if ese_ledger is not None and not pending else {},
+            turn_no=latest_turn_no,
+        )
         try:
             client_chars = sanitize_characters_for_client(
                 live.get("characters") or [],
@@ -912,7 +965,11 @@ def get_session_agendas():
             world_id = world_id_from_context(ctx)
         except ValueError:
             world_id = None
-        return {"agendas": get_active_agendas(str(sid), world_id=world_id)}
+        return {
+            "agendas": get_active_agendas(
+                str(sid), world_id=world_id, context=ctx, include_done=True
+            )
+        }
     except Exception as e:
         print(f"[API] Error fetching agendas: {e}")
         return {"agendas": [], "error": str(e)}

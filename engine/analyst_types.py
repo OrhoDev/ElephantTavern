@@ -61,6 +61,9 @@ _TYPE_ALIASES = {
     "hard milestone": "milestone",
     "hard_milestone": "milestone",
     "event": "milestone",
+    "complete_agenda": "complete_agenda",
+    "complete agenda": "complete_agenda",
+    "agenda_complete": "complete_agenda",
     "lore_invalidate": "lore_invalidate",
     "lore invalidate": "lore_invalidate",
     "lore_mute": "lore_invalidate",
@@ -88,6 +91,8 @@ def _infer_change_type(item: dict) -> Optional[str]:
     raw_type = str(item.get("type") or "").strip().lower()
     if raw_type in _TYPE_ALIASES:
         return _TYPE_ALIASES[raw_type]
+    if item.get("agenda_key") and (item.get("entity") or item.get("entity_name")):
+        return "complete_agenda"
     if item.get("content") or item.get("description") or item.get("milestone"):
         return "milestone"
     if item.get("subject") or item.get("predicate") or item.get("object"):
@@ -142,6 +147,9 @@ def _normalize_change_item(item: Any) -> Optional[dict]:
             or norm.get("text")
             or norm.get("milestone")
         )
+    elif canonical == "complete_agenda":
+        norm["entity"] = norm.get("entity") or norm.get("entity_name") or norm.get("name")
+        norm["agenda_key"] = str(norm.get("agenda_key") or "").strip().lower()
     elif canonical == "lore_invalidate":
         mentions = norm.get("mentions")
         if isinstance(mentions, str):
@@ -244,6 +252,14 @@ class MilestoneChange(BaseModel):
     confidence: float
 
 
+class CompleteAgendaChange(BaseModel):
+    type: Literal['complete_agenda']
+    entity: str
+    agenda_key: str
+    evidence: Optional[str] = None
+    confidence: float
+
+
 class LoreInvalidateChange(BaseModel):
     type: Literal['lore_invalidate']
     mentions: List[str] = Field(default_factory=list)
@@ -293,6 +309,7 @@ ExtractionChange = Union[
     AttributeChange,
     RelationChange,
     MilestoneChange,
+    CompleteAgendaChange,
     LoreInvalidateChange,
     VitalsDeltaChange,
     CombatStateChange,
@@ -313,6 +330,8 @@ def _validate_change_item(norm: dict) -> Optional[ExtractionChange]:
             return RelationChange.model_validate(norm)
         if norm.get("type") == "milestone":
             return MilestoneChange.model_validate(norm)
+        if norm.get("type") == "complete_agenda":
+            return CompleteAgendaChange.model_validate(norm)
         if norm.get("type") == "vitals_delta":
             return VitalsDeltaChange.model_validate(norm)
         if norm.get("type") == "combat_state":

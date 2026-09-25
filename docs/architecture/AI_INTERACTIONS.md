@@ -114,7 +114,10 @@ fragments are waypoints, not sites. Everyday *sites* the catalog never listed
 (diners, sidewalks, alleys) are registered on `context["session_locations"]` —
 session-scoped nodes, not `worlds/*/locations.json`. Occupancy still
 only injects catalogued occupants, and on a site change also **drops** authored
-locals of the old site (companions not authored there stay). After narration, the pipeline calls the same
+locals of the old site (companions not authored there stay). In post-turn sync, explicit
+time skip and `apply_explicit_location_move` (encounter included) run **before** analyst
+extract so live `scene` and roster locations are stamped first. Redundant player/party
+`location.current` on the same turn is dropped (`scene_already_committed`). After narration, the pipeline calls the same
 travel extract again with the narrator blob so a site move that exists only in prose still
 hits the HUD. The analyst may propose the same labels as `location.current`; Python
 drops bathroom/door/hallway extracts (`location_interior`). Habitable rooms
@@ -299,9 +302,29 @@ The narrator receives a roster-aware JSON Schema built by
 2. Uses synchronous forced structured output when incremental structure is not
    supported.
 3. Otherwise streams provider output through an incremental marker/dialogue parser.
-4. Parses and repairs the final raw response.
-5. Validates the local document.
-6. Splices narration and dialogue into UI panels.
+4. Parses and repairs the final raw response (code fences, prose preamble and
+   trailing junk around the JSON object are ignored).
+5. Validates the local document. Dialogue rows are validated one by one: a
+   near-miss speaker is remapped onto a unique roster name ("Julie" ->
+   "Julie Powers"); an off-roster or malformed row is dropped together with its
+   marker and listed under `diagnostics.narration_structured.dropped_dialogue`.
+   The session player (`is_player` roster row) is not a schema speaker.
+6. Splices narration and dialogue into UI panels. Each row is used at most once
+   (duplicate markers do not replay a line), unresolvable markers are removed
+   without splitting the sentence, and orphan rows already quoted in the
+   narration are not appended again.
+
+`structured_narration_enabled(context)` (`narration_panels/schemas.py`) is the
+single switch for the request schema, the system `<output_contract>` (marker +
+dialogue-row JSON contract with a one-line example) and the turn-frame final
+line; the quote/prose contract applies only when it is off.
+
+When the document does not validate, `salvage_narration_document` recovers the
+complete fields of broken/truncated JSON through the same validation; otherwise
+`extract_narration_text_fallback` produces display text only. Neither path, nor
+`_extract_narration_from_response`, ever passes JSON syntax or `[[Dn:...]]`
+markers to the player or history. Legacy/analyst/history text renders dialogue
+as `Speaker: "text"`.
 
 Incremental parsing plus final repair/validation does not imply provider-enforced
 schema during streaming. Anthropic `ask_stream` and Ollama `ask_stream` **do**
@@ -309,9 +332,16 @@ forward the caller's tools/`format` schema (`engine/engine_anthropic.py`,
 `engine/engine_local.py`). Remaining P2 weakenings: Groq Llama-class hops stay
 `json_object`; HTTP 400 retries still drop `json_schema`, but the hop now records
 `schema_dropped` and `structured_output` (`json_schema` / `json_object` /
-`prompt_only`) on `diagnostics.llm_routes`. OpenAI has no real `ask_stream`;
-unknown OpenAI-compat IDs in `CAPABILITY_TABLE` resolve as `PROMPT_ONLY` while
-adapters may still send schema.
+`prompt_only`) on `diagnostics.llm_routes`. On the synchronous path, a
+schema-dropped answer is held while the router tries a later reachable hop that
+still enforces the schema (`json_schema_strict` / forced tool call); if that hop
+fails, the held answer is returned. Streaming never retries after output was
+yielded: a failure chunk or exception after the first yielded chunk ends the
+stream (no second provider is spliced on) and is recorded as
+`diagnostics.stream_interrupted`. OpenAI `ask_stream` streams Chat Completions deltas with the caller's
+`json_schema` as `response_format` and reports usage via `set_last_stream_usage`
+(`engine/engine_openai.py`). OpenAI-compatible providers resolve as
+`json_object` (their adapters send the schema, but enforcement varies by model).
 
 Legacy prose/XML/beats parsing remains as compatibility fallback.
 
@@ -338,11 +368,12 @@ not material and must not skip the clock. Diagnostics record
 `analyst_material` (`hit` / `reason`).
 Social extractor prompts require NPC `status.mood` only on clear emotional beats;
 player mood is dropped (`player_mood_owned`) — the player owns inner state in
-their own lines. Banter should return `{"changes":[]}`. Significant time jumps are analyst
-`time_skip` ops (`minutes_passed`); they must not be skipped by the social
-material gate. Python commits every skip through `commit_time_skip`
-(`engine/analyst.py`): post-turn skip language, `/pass`, and ESE `time_skip` share
-that writer. Elapsed language advances **live** `chrono` in post-turn sync before the
+their own lines. Banter should return `{"changes":[]}`. Significant time jumps are **not**
+extracted by the analyst: Python commits them through `apply_explicit_time_skip_to_context`
+and `commit_time_skip` (`engine/analyst_time_skip.py`) on post-turn sync, `/pass`, and
+ESE replay rows. `/time` and `/clock` set an absolute clock through `commit_clock_set`
+(no skip marker). Both writers mirror the result into SQLite `world_clock`.
+Elapsed language advances **live** `chrono` in post-turn sync before the
 HTTP response returns, so the HUD does not wait on deferred extract. When the blob
 also names a weekday and/or clock ("until Thursday", "until past 1 AM",
 "seven o'clock", "seven-oh-two", "Thursday evening"), Python lands on that
@@ -355,9 +386,9 @@ with skip language, `/time`, `/pass`, or that
 opt-in per-turn rate. The narrator prompt
 includes a TIME CUTS hint so prose does not linger after sleep or departure,
 and does not invent a clock skip. The same
-marker prevents the deferred analyst from applying the skip twice. When the
-extractor still omits a clear skip (or the LLM call fails), Python may also
-inject a `time_skip` for the deferred path, which then calls `commit_time_skip`.
+marker prevents the deferred analyst from applying the skip twice. When inline sync
+missed a skip, `maybe_inject_explicit_time_skip` may still inject for the deferred
+extract path (no-op if already applied).
 
 The deferred snapshot is a proposal. `execute_analyst_pipeline` runs with
 `persist_changes=False` (RAM on the snapshot only; no `create_entity` minting).
@@ -393,9 +424,12 @@ The analyst receives:
 - Scene/world roster and witnesses.
 - Existing scoped database attributes.
 
-It proposes typed changes such as vitals, attributes, relations, milestones, combat
-state, and roster changes. Python resolves entities, applies confidence/allowlist
-rules, validates changes, and dispatches committed operations through ESE.
+It proposes typed changes such as vitals (residual injury only), attributes,
+relations, milestones, lore, agenda completion, and walk-away `despawn_entity`.
+Python resolves entities, applies confidence/allowlist rules, validates changes,
+and dispatches committed operations through ESE. Occupancy, `/spawn`, explicit
+clock skips, and sticky `combat_active` (DPR + post-analyst `_derive_combat_active`)
+are Python-owned and are not in the extractor JSON schema.
 `run_extractor` and `run_bulk_validator_detailed` now send JSON Schema
 (`engine/analyst_schema.py`, `json_schema_strict=False`) on the same provider path
 as narrator/intent. Schema-shaped JSON is still a **proposal**:
@@ -405,8 +439,8 @@ are a separate typed API (`POST /api/god/edit`) and may skip the Analyst mood
 intensity clamp while still canonicalizing labels.
 
 The analyst is a judge and a witness, not an author. Its remit is soft state (mood,
-relations, knowledge, milestones) plus confirmation of physical changes to entities
-that already exist. Concretely:
+relations, knowledge, milestones) plus residual vitals and confirming walk-aways
+(`despawn_entity`). Concretely:
 
 - `inventory.<item_id>` is applied by `add_item` / `remove_item` against the session
   item catalog. An unresolvable id is dropped along with its SQLite flag
@@ -422,6 +456,8 @@ that already exist. Concretely:
   `status.condition` still apply to the player. NPC moods are free-text but
   intensity-clamped (`clamp_mood_transition`): known labels sit on a 0–3 tier
   ladder, and a single turn may rise by at most one tier from the prior mood.
+  Mood-only extracts skip the bulk validator LLM (same bypass path as vitals,
+  inventory, and location); tier clamp and material gates remain in Python.
   Extractor/validator prompts live in `engine/prompts/library.yaml`
   (`analyst_*` sections) and teach the same ladder. Player mood is also omitted
   from the narrator state block so a leftover SQLite value cannot puppeteer them.
@@ -755,9 +791,10 @@ Long-term, the narrator should describe a committed deterministic outcome. The
 analyst should remain for genuinely semantic discoveries, relationships, and lore,
 not reconstruct mechanics already known to Python.
 
-That shrink is already partly done: item grants, status effects, technique costs, and
-scene occupancy are Python decisions. What the analyst still owns is interpretation —
-what the prose means — and confirmation that an authored entity changed.
+That shrink is already partly done: item grants, status effects, technique costs,
+scene occupancy (including arrivals), clock skips, and sticky combat mode are Python
+decisions. The extractor focuses on interpretation — mood, relations, knowledge,
+agenda, lore — plus residual vitals and despawn when someone leaves without a site change.
 
 ## Observability
 

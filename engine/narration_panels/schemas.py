@@ -12,14 +12,25 @@ BEAT_TYPES = frozenset({"narration", "action", "dialogue", "thought"})
 SEGMENT_TYPES = frozenset({"narration", "dialogue"})
 
 
-def _roster_names(active_roster: List[dict]) -> List[str]:
+def _roster_names(active_roster: List[dict], *, include_player: bool = False) -> List[str]:
     names: List[str] = []
     for row in active_roster or []:
         if isinstance(row, dict):
+            if row.get("is_player") and not include_player:
+                continue
             nm = str(row.get("name") or "").strip()
             if nm:
                 names.append(nm)
     return names
+
+
+def structured_narration_enabled(context: Optional[dict] = None) -> bool:
+    """Whether the narrator is asked for the marker/dialogue JSON document.
+
+    Single switch for both the request schema and the prompt output contract, so the
+    model is never told to write plain prose while being forced into JSON (or vice versa).
+    """
+    return (context or {}).get("narration_structured_output", True) is not False
 
 
 def build_narration_schema(active_roster: List[dict]) -> Dict[str, Any]:
@@ -52,23 +63,43 @@ def build_narration_schema(active_roster: List[dict]) -> Dict[str, Any]:
     }
 
 
-def allowed_speakers(active_roster: List[dict]) -> Set[str]:
-    return set(_roster_names(active_roster)) | {"Narrator"}
+def allowed_speakers(active_roster: List[dict], *, include_player: bool = False) -> Set[str]:
+    return set(_roster_names(active_roster, include_player=include_player)) | {"Narrator"}
 
 
-def resolve_roster_speaker(name: str, active_roster: Optional[List[dict]] = None) -> Optional[str]:
-    """Return the canonical roster name, or None if the speaker is not on the roster."""
+def _name_tokens(name: str) -> Set[str]:
+    return {t for t in re.split(r"[^\w']+", name.lower()) if len(t) >= 3}
+
+
+def resolve_roster_speaker(
+    name: str,
+    active_roster: Optional[List[dict]] = None,
+    *,
+    fuzzy: bool = False,
+    include_player: bool = False,
+) -> Optional[str]:
+    """Return the canonical roster name, or None if the speaker is not on the roster.
+
+    ``fuzzy`` also accepts a partial name ("Julie" -> "Julie Powers") when exactly one
+    roster name shares a name token with it.
+    """
     raw = str(name or "").strip()
     if not raw:
         return None
-    allowed = allowed_speakers(active_roster or [])
+    allowed = allowed_speakers(active_roster or [], include_player=include_player)
     if raw in allowed:
         return raw
     low = raw.lower()
     for candidate in allowed:
         if candidate.lower() == low:
             return candidate
-    return None
+    if not fuzzy:
+        return None
+    tokens = _name_tokens(raw)
+    if not tokens:
+        return None
+    hits = [c for c in allowed if c != "Narrator" and tokens & _name_tokens(c)]
+    return hits[0] if len(hits) == 1 else None
 
 
 _PATCH_PANEL_TYPES = frozenset({
@@ -108,7 +139,7 @@ def validate_patched_panels(
             has_text = True
         speaker = str(panel.get("speaker") or "").strip()
         if ptype in _SPEAKER_PANEL_TYPES and speaker:
-            resolved = resolve_roster_speaker(speaker, active_roster)
+            resolved = resolve_roster_speaker(speaker, active_roster, include_player=True)
             if resolved is None:
                 return None, f"speaker {speaker!r} not on active roster"
             speaker = resolved
@@ -130,21 +161,46 @@ def validate_patched_panels(
     return out, None
 
 
-def validate_dialogue_row(row: dict, *, active_roster: Optional[List[dict]] = None) -> Optional[str]:
+def normalize_dialogue_row(
+    row: Any,
+    *,
+    active_roster: Optional[List[dict]] = None,
+) -> tuple[Optional[dict], Optional[str]]:
+    """Validate one dialogue row, remapping near-miss speakers onto the roster."""
     if not isinstance(row, dict):
-        return "dialogue row is not an object"
+        return None, "dialogue row is not an object"
     did = str(row.get("id") or "").strip()
     if not did or not re.match(r"^D[0-9]+$", did):
-        return f"invalid dialogue id: {did!r}"
+        return None, f"invalid dialogue id: {did!r}"
     speaker = str(row.get("speaker") or "").strip()
     if not speaker:
-        return "dialogue requires speaker"
-    if active_roster is not None and speaker not in allowed_speakers(active_roster):
-        return f"speaker {speaker!r} not on active roster"
+        return None, "dialogue requires speaker"
+    if active_roster is not None:
+        resolved = resolve_roster_speaker(speaker, active_roster, fuzzy=True)
+        if resolved is None:
+            return None, f"speaker {speaker!r} not on active roster"
+        speaker = resolved
     text = str(row.get("text") or "").strip()
     if not text:
-        return "empty dialogue text"
-    return None
+        return None, "empty dialogue text"
+    return {"id": did, "speaker": speaker, "text": text}, None
+
+
+def validate_dialogue_row(row: dict, *, active_roster: Optional[List[dict]] = None) -> Optional[str]:
+    return normalize_dialogue_row(row, active_roster=active_roster)[1]
+
+
+def strip_markers_for_ids(narration: str, ids: Set[str]) -> str:
+    """Remove ``[[Dn:...]]`` markers whose id is in ``ids`` without gluing words together."""
+    if not ids:
+        return narration
+
+    def _sub(m: re.Match) -> str:
+        return " " if f"D{m.group(1)}" in ids else m.group(0)
+
+    out = MARKER_RE.sub(_sub, narration)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    return re.sub(r"[ \t]+([.,;:!?])", r"\1", out).strip()
 
 
 def validate_narration_document(
@@ -152,6 +208,11 @@ def validate_narration_document(
     *,
     active_roster: Optional[List[dict]] = None,
 ) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """Validate a narrator document; invalid dialogue rows are dropped, not fatal.
+
+    Dropped rows (and their now-dangling markers) are listed under
+    ``dropped_dialogue`` so callers can surface them in diagnostics.
+    """
     if not isinstance(doc, dict):
         return None, "document is not an object"
     narration = doc.get("narration")
@@ -162,19 +223,25 @@ def validate_narration_document(
         return None, "dialogue must be an array"
 
     out_dialogue: List[dict] = []
+    dropped: List[dict] = []
     for i, row in enumerate(dialogue):
-        err = validate_dialogue_row(row, active_roster=active_roster)
-        if err:
-            return None, f"dialogue[{i}]: {err}"
-        out_dialogue.append(
-            {
-                "id": str(row["id"]).strip(),
-                "speaker": str(row["speaker"]).strip(),
-                "text": str(row["text"]).strip(),
-            }
-        )
+        clean, err = normalize_dialogue_row(row, active_roster=active_roster)
+        if clean is None:
+            did = str(row.get("id") or "").strip() if isinstance(row, dict) else ""
+            dropped.append({"index": i, "id": did, "reason": err})
+            continue
+        out_dialogue.append(clean)
 
-    return {"narration": narration.strip(), "dialogue": out_dialogue}, None
+    kept_ids = {row["id"] for row in out_dialogue}
+    dangling = {d["id"] for d in dropped if d["id"] and d["id"] not in kept_ids}
+    narration = strip_markers_for_ids(narration, dangling).strip()
+    if not MARKER_RE.sub("", narration).strip() and not out_dialogue:
+        return None, "narration must be a non-empty string"
+
+    out: Dict[str, Any] = {"narration": narration, "dialogue": out_dialogue}
+    if dropped:
+        out["dropped_dialogue"] = dropped
+    return out, None
 
 
 def validate_beat(beat: dict, *, active_roster: Optional[List[dict]] = None) -> Optional[str]:

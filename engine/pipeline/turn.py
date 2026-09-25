@@ -267,7 +267,7 @@ class TurnPipeline(CombatStages, RefereeStages, NarrationStages, PostSyncStages)
                 return self.tc.result
 
             # DPR before occupancy so a kinetic first-strike blocks travel inject
-            # without waiting for analyst-set combat_active.
+            # without waiting for a deferred analyst combat flag.
             self.tc.tier = _apply_dpr_to_context(self.tc)["tier"]
 
             t0 = time.monotonic()

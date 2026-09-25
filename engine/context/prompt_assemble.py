@@ -11,6 +11,7 @@ from engine.context.prompt_blocks import (
     _char_to_narrator_block,
     chrono_prompt_block as _chrono_prompt_block,
     global_inventory_prompt_block as _global_inventory_prompt_block,
+    history_window_turn_numbers,
     narration_length_hint as _narration_length_hint,
     session_atmosphere_block as _session_atmosphere_block,
 )
@@ -53,19 +54,6 @@ from engine.session_store import (
     recent_bad_feedback_notes,
     recent_good_feedback_excerpts,
 )
-
-
-def _history_window_exclude_turn_nos(context: dict) -> list[int]:
-    """Turn numbers already quoted in `<history>` — Lane B and recall must not repeat them."""
-    try:
-        current_turn = int(context.get("turn_count") or 0)
-    except (TypeError, ValueError):
-        return []
-    hist_n = min(len(context.get("history") or []), max(1, int(context.get("max_his_size") or 5)))
-    if current_turn <= 0 or hist_n <= 0:
-        return []
-    cutoff = max(0, current_turn - hist_n)
-    return [t for t in range(cutoff + 1, current_turn + 1) if t > 0]
 
 
 def _build_turn_retrieval_plan(context: dict, user_input: str, npc_decisions: str, active_sorted: list, parsed_intent=None) -> dict:
@@ -293,7 +281,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         except (TypeError, ValueError):
             _mem_turn = None
 
-        _hist_exclude = _history_window_exclude_turn_nos(context)
+        _hist_exclude = history_window_turn_numbers(context)
 
         _mem_hits = retrieve_memory_context(
             query=_mem_query,
@@ -416,8 +404,11 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     # Gate session recall: only fill gaps when injectable episodic is thin.
     if _mem_session and recall_limit > 0 and len(_injectable) < 2:
         from engine.memory.retrieval import recall_hits_for_prompt
+        # Look up on the prompts barrel so runtime's patch bridge still applies.
+        from engine.context.prompts import search_session_turns
 
-        _recall_skip = set(_injectable.keys()) | set(_history_window_exclude_turn_nos(context))
+        _recall_skip = set(_injectable.keys()) | set(_hist_exclude)
+        _recall_dbg: dict = {}
         recall_hits = recall_hits_for_prompt(
             _mem_session,
             retrieval_plan["recall_query"],
@@ -426,6 +417,8 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             session_scope=_mem_scope or None,
             injectable_turns=_recall_skip,
             limit=recall_limit,
+            search_fn=search_session_turns,
+            out_debug=_recall_dbg,
         )
         user_needle = re.sub(r"\s+", " ", str(user_input or "")).strip().lower()
         filtered_hits = []
@@ -439,28 +432,12 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             filtered_hits.append(row)
         recall_hits = filtered_hits
 
-        # session_turns carries no witness data, so recall would otherwise be a
-        # side channel around the scene-public rule Lane B enforces.
-        _recall_before_witness = len(recall_hits)
-        if recall_hits:
-            from engine.memory.retrieval import scene_public_turn_numbers
-
-            _allowed_turns = scene_public_turn_numbers(
-                [row.get("turn_no") for row in recall_hits],
-                session_id=_mem_sid_int,
-                session_scope=_mem_scope or None,
-                scene_names=_scene_names,
-            )
-            recall_hits = [
-                row for row in recall_hits if int(row.get("turn_no") or 0) in _allowed_turns
-            ]
-
         context["_last_recall_debug"] = {
             "session_id": _mem_session,
             "query_preview": str(retrieval_plan.get("recall_query") or "")[:160],
             "hit_count": len(recall_hits),
             "hits": len(recall_hits),
-            "witness_dropped": _recall_before_witness - len(recall_hits),
+            "witness_dropped": int(_recall_dbg.get("witness_dropped") or 0),
             "limit": recall_limit,
             "selected": [
                 {
@@ -990,7 +967,16 @@ user_character={user_cn}
     _pb_ms["total_ms"] = int((time.monotonic() - _pb_t0) * 1000)
     context["_prompt_build_ms"] = _pb_ms
 
+    from engine.narration_panels.schemas import structured_narration_enabled
     from engine.secrets import narrator_secret_lines
+
+    if structured_narration_enabled(context):
+        output_start_line = (
+            "Reply with the JSON object only: narration prose with [[Dn:Speaker]] markers "
+            "plus one matching dialogue row per marker — no fences, no XML tags."
+        )
+    else:
+        output_start_line = "Start immediately with story prose — no XML tags."
 
     known_secrets_text = narrator_secret_lines(context)
     known_secrets_block = (
@@ -1055,7 +1041,7 @@ FORBIDDEN TO ACT/SPEAK: {user_cn}
 3. Gear lock: Inventory/Appearance props only (no invented carried items; history loses to Inventory).
 4. Style: {style_hint}. {length_hint}
 {kinetic_directive}
-Start immediately with story prose — no XML tags.
+{output_start_line}
 </turn_frame>
 """
     from engine.prompt_budget import estimate_tokens, hard_cap_prompt

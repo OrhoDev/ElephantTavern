@@ -120,6 +120,9 @@ def create_context(
     from engine.memory_store import ensure_memory_event_id
 
     ensure_memory_event_id(ctx)
+    from engine.agenda_manager import hydrate_agendas_for_context
+
+    hydrate_agendas_for_context(ctx)
     return ctx
 
 

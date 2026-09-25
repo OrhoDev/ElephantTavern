@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from engine.memory.retrieval_bm25 import (
     DEFAULT_MEMORY_DECAY_RATE,
@@ -251,9 +251,17 @@ def recall_hits_for_prompt(
     session_scope: Sequence[Any] | None = None,
     injectable_turns: Iterable[Any] | None = None,
     limit: int = 3,
+    search_fn: Callable[..., List[Dict[str, Any]]] | None = None,
+    out_debug: dict | None = None,
 ) -> List[Dict[str, Any]]:
-    """Session-recall gap fill that shares Lane B's turn quote and witness rule."""
-    from engine.session_store import search_session_turns
+    """Session-recall gap fill that shares Lane B's turn quote and witness rule.
+
+    ``injectable_turns`` should include both Lane B hits and the `<history>` window.
+    session_turns carries no witness data, so the scene-public filter here keeps
+    recall from becoming a side channel around Lane B's witness rule.
+    """
+    if search_fn is None:
+        from engine.session_store import search_session_turns as search_fn
 
     cap = max(0, int(limit or 0))
     if cap <= 0:
@@ -266,15 +274,16 @@ def recall_hits_for_prompt(
             continue
         if turn_no > 0:
             skip.add(turn_no)
-    hits = search_session_turns(
+    hits = search_fn(
         save_session_id,
         query,
         limit=cap + len(skip),
-        exclude_turn_nos=skip or None,
-    )
+        exclude_turn_nos=sorted(skip) or None,
+    ) or []
     if skip:
         hits = [h for h in hits if int(h.get("turn_no") or 0) not in skip]
-    if scene_names is not None:
+    before_witness = len(hits)
+    if scene_names is not None and hits:
         allowed = scene_public_turn_numbers(
             [h.get("turn_no") for h in hits],
             session_id=memory_session_id,
@@ -282,6 +291,8 @@ def recall_hits_for_prompt(
             scene_names=scene_names,
         )
         hits = [h for h in hits if int(h.get("turn_no") or 0) in allowed]
+    if out_debug is not None:
+        out_debug["witness_dropped"] = before_witness - len(hits)
     return hits[:cap]
 
 

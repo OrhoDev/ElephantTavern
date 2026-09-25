@@ -13,6 +13,7 @@ from engine.analyst_extract import (
     resolve_entity,
     run_extractor,
 )
+from engine.analyst_despawn import maybe_inject_scene_despawn
 from engine.analyst_time_skip import (
     _explicit_time_skip_already_applied,
     maybe_inject_explicit_time_skip,
@@ -129,6 +130,27 @@ def execute_analyst_pipeline(
     if scene:
         place_names.add(str(scene).strip().lower())
 
+    from engine.agenda_manager import active_agendas_for_extractor, complete_agenda_allowlist
+
+    active_agenda_rows: List[Dict[str, str]] = []
+    agenda_allowlist: set = set()
+    if session_id:
+        try:
+            names_for_agenda = list(chars)
+            for w in turn_witnesses or []:
+                ws = str(w or "").strip()
+                if ws:
+                    names_for_agenda.append(ws)
+            active_agenda_rows = active_agendas_for_extractor(
+                int(session_id), world_id, names_for_agenda
+            )
+            agenda_allowlist = complete_agenda_allowlist(
+                int(session_id), world_id, names_for_agenda
+            )
+        except Exception:
+            active_agenda_rows = []
+            agenda_allowlist = set()
+
     extract_debug: Dict[str, Any] = {}
     try:
         extractions = run_extractor(
@@ -142,6 +164,7 @@ def execute_analyst_pipeline(
             world_roster=world_roster,
             scene_objects=scene_objects,
             extract_debug=extract_debug,
+            active_agendas=active_agenda_rows,
         )
     except Exception as ex:
         print(f"[analyst] extractor failed: {ex}")
@@ -151,6 +174,7 @@ def execute_analyst_pipeline(
         extractions, turn_witnesses, exempt_entities=scene_objects
     )
     extractions = maybe_inject_explicit_time_skip(message, extractions, context)
+    extractions = maybe_inject_scene_despawn(message, extractions, context)
 
     # Keep at most one combat_state; prefer highest confidence.
     combat_states = [e for e in extractions if e.get("type") == "combat_state"]
@@ -207,7 +231,14 @@ def execute_analyst_pipeline(
         targets: List[tuple[int, Dict[str, Any]]] = []
         for idx, ext in enumerate(rows):
             ext_type = ext.get("type", "attribute")
-            if ext_type in {"milestone", "lore_invalidate", "combat_state", "spawn_entity", "despawn_entity"}:
+            if ext_type in {
+                "milestone",
+                "complete_agenda",
+                "lore_invalidate",
+                "combat_state",
+                "spawn_entity",
+                "despawn_entity",
+            }:
                 continue
             if _is_player_owned_mood(ext, context):
                 rows[idx]["flag"] = PLAYER_MOOD_OWNED_FLAG
@@ -274,6 +305,7 @@ def execute_analyst_pipeline(
             world_roster=world_roster,
             scene_objects=scene_objects,
             retry_feedback=retry_feedback,
+            active_agendas=active_agenda_rows,
         )
         extractions = filter_extractions_by_witnesses(
             extractions, turn_witnesses, exempt_entities=scene_objects
@@ -447,6 +479,34 @@ def execute_analyst_pipeline(
                 if not persist_changes:
                     ext["flag"] = "sandbox_only"
                 results.append(ext)
+            return None
+
+        if ext_type == "complete_agenda":
+            entity_name = str(ext.get("entity") or "").strip()
+            agenda_key = str(ext.get("agenda_key") or "").strip().lower()
+            if not entity_name or not agenda_key:
+                return None
+            if confidence < 0.65:
+                ext["committed"] = False
+                ext["flag"] = "uncertain"
+                results.append(ext)
+                return None
+            if (entity_name.lower(), agenda_key) not in agenda_allowlist:
+                ext["committed"] = False
+                ext["flag"] = "unknown_agenda_key"
+                results.append(ext)
+                return None
+            eid = get_entity_id_by_name(entity_name, world_id=world_id)
+            if not eid:
+                ext["committed"] = False
+                ext["flag"] = "entity_not_found"
+                results.append(ext)
+                return None
+            ext["_entity_id"] = eid
+            ext["committed"] = True
+            if not persist_changes:
+                ext["flag"] = "sandbox_only"
+            results.append(ext)
             return None
 
         if ext_type == "lore_invalidate":
@@ -657,6 +717,19 @@ def execute_analyst_pipeline(
                 results.append(ext)
                 return None
 
+            if str(ext.get("attribute") or "").strip() == "location.current":
+                try:
+                    move_turn = int(context.get("_explicit_location_move_turn"))
+                    turn_no = int(context.get("turn_count") or 0)
+                except (TypeError, ValueError):
+                    move_turn = None
+                    turn_no = -1
+                if move_turn is not None and move_turn == turn_no:
+                    ext["committed"] = False
+                    ext["flag"] = "scene_already_committed"
+                    results.append(ext)
+                    return None
+
             if _location_extract_is_interior(ext, context):
                 ext["committed"] = False
                 ext["flag"] = "location_interior"
@@ -721,7 +794,7 @@ def execute_analyst_pipeline(
         committed_ops,
         context,
         turn_events=turn_events,
-        session_id=session_id if persist_changes else None,
+        session_id=session_id,
         turn_number=turn_number,
         persist_changes=persist_changes,
         char_entities=char_entities,

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import copy
+import logging
 from datetime import datetime
 from typing import Any, Dict, Optional
+
+logger = logging.getLogger(__name__)
 
 from fastapi import HTTPException
 from pydantic import BaseModel
@@ -122,6 +125,21 @@ def _timeline_apply_to_active(max_turn: int) -> Dict[str, Any]:
             merged.get("event_log") or live.get("event_log") or [],
             max_turn,
         )
+        if str(merged.get("memory_session_id") or "").strip():
+            try:
+                from engine.memory.replay import purge_session_memory_after_turn
+                from engine.memory_store import ensure_memory_event_id
+
+                purge_session_memory_after_turn(
+                    int(ensure_memory_event_id(merged)),
+                    int(max_turn),
+                )
+            except Exception as ex:
+                logger.exception("snapshot rewind memory purge failed")
+                raise HTTPException(
+                    status_code=500,
+                    detail="Could not rewind memory; the save was not changed.",
+                ) from ex
     set_game_session_context(merged)
     restored_inf = merged.get("inference")
     GAME_SESSION["inference"] = dict(restored_inf) if isinstance(restored_inf, dict) else {}

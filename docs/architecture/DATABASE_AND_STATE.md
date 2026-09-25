@@ -144,7 +144,12 @@ domain:
 - Agendas, voices, and scene summaries.
 - Rules.
 - Checkpoints and session memory statistics.
-- A singleton world clock.
+- A singleton world clock. `world_clock.ticks` is a mirror of the live session's
+  `chrono` (absolute in-world minutes, `(day - 1) * 1440 + minutes`), written by
+  `sync_world_clock_from_chrono` after every chrono commit and in post-turn sync. It
+  is the stamp copied into `events.world_clock`. It no longer advances +1 per turn,
+  so a session with chrono disabled stamps a constant value; order events by
+  `turn_number`, never by `world_clock`.
 - Model configuration in a lazily created table.
 
 ### Entity identity
@@ -250,10 +255,18 @@ the same merge for inline `persist_changes=True`). If persist raises, live state
 unchanged.
 
 Never hold that write transaction during an LLM request. Sandbox lore promotion,
-autosave, and checkpoints stay outside the ESE transaction. LLM `tick_agendas` is
-opt-in (`systems.agendas`), runs only after `release_session_mutation`, and must
-not run inside the deferred-analyst publish lock. World-global `agendas.progress`
-is not replayed on rewind/branch yet.
+autosave, and checkpoints stay outside the ESE transaction. Agenda **templates**
+live on `agendas` (world-authored); per-save progress is `agenda_session_state`
+(`active` / `done`, `resolved_turn`). Analyst `complete_agenda` marks session rows
+and writes a milestone event; `purge_session_memory_after_turn` / `_at_turn` reset
+agenda completions in the same window as ESE purge. Agenda helpers that write
+(`hydrate_session_agendas`, `complete_session_agenda`) take the caller's `conn`
+inside the ESE transaction; a second connection would wait on its write lock.
+Branch clone copies `agenda_session_state` with completions after the fork turn
+reset to `active`; `delete_session_memory` deletes it with `scene_summaries`, and
+`session_store.delete_session` resolves the save's memory identity from its context,
+keeps memory another save still references, and aborts the save delete if the
+memory delete fails.
 `session_store.save_session` uses a different connection and is not joined. A crash
 after ESE commit and before autosave is recovered by dense checkpoints, same as before.
 

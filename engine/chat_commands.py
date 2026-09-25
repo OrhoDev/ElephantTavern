@@ -853,7 +853,9 @@ def handle_command(cmd_input, context, turn_events=None):
             from engine.location_context import commit_scene_move
 
             info = commit_scene_move(context, label)
-            if str(context.get("chat_mode") or "").lower() == "character_dm":
+            from engine.dm_sandbox import is_character_dm_session
+
+            if is_character_dm_session(context):
                 try:
                     from engine.dm_sandbox import maybe_mint_sandbox_location
 

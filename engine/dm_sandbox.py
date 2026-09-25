@@ -347,7 +347,7 @@ def maybe_promote_sandbox_lore(
 
     Returns a debug dict; does nothing when called outside a DM sandbox.
     """
-    if str(context.get("chat_mode") or "").lower() != "character_dm":
+    if not is_character_dm_session(context):
         return {"skipped": True, "reason": "not_character_dm"}
     wid = str(context.get("sandbox_world_id") or "").strip().lower()
     if not is_dm_sandbox_world(wid):
@@ -431,7 +431,7 @@ def maybe_mint_sandbox_location(context: Dict[str, Any], label: str) -> Dict[str
     World Play stays catalog-gated. This is sandbox-only authoring: it never writes
     ``source_world_id`` / a non-``dm_*`` world.
     """
-    if str(context.get("chat_mode") or "").lower() != "character_dm":
+    if not is_character_dm_session(context):
         return {"skipped": True, "reason": "not_character_dm"}
     name = str(label or "").strip()
     if not name or name.lower() in {"none", "unknown"}:

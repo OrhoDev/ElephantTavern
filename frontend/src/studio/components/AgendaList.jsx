@@ -13,7 +13,13 @@ const PRIORITY_OPTIONS = [
     { value: '5', label: '5, urgent' },
 ];
 
-const EMPTY_ROW = { goal: '', priority: 3, blocking_condition: '' };
+const EMPTY_ROW = {
+    goal: '',
+    priority: 3,
+    blocking_condition: '',
+    agenda_key: '',
+    requires_agenda_key: '',
+};
 
 export default function AgendaList({ agendas, onChange }) {
     const scrollRef = useRef(null);
@@ -40,7 +46,7 @@ export default function AgendaList({ agendas, onChange }) {
 
     return (
         <section className="et-studio-section">
-            <StudioSectionTitle hint="Tracked in play after each turn.">
+            <StudioSectionTitle hint="Keyed goals complete via Analyst when narration finishes the arc (session-scoped).">
                 Goals
             </StudioSectionTitle>
 
@@ -94,6 +100,28 @@ export default function AgendaList({ agendas, onChange }) {
                                             placeholder="e.g. needs guild papers"
                                         />
                                     </label>
+                                    <div className="et-rel-row__main">
+                                        <label className="et-rel-field et-rel-field--grow">
+                                            <span className="et-studio-field__l">Key (optional)</span>
+                                            <input
+                                                type="text"
+                                                className="et-studio-input et-studio-input--sm"
+                                                value={row.agenda_key || ''}
+                                                onChange={(e) => update(i, 'agenda_key', e.target.value)}
+                                                placeholder="surpass_yujiro"
+                                            />
+                                        </label>
+                                        <label className="et-rel-field et-rel-field--grow">
+                                            <span className="et-studio-field__l">After key</span>
+                                            <input
+                                                type="text"
+                                                className="et-studio-input et-studio-input--sm"
+                                                value={row.requires_agenda_key || ''}
+                                                onChange={(e) => update(i, 'requires_agenda_key', e.target.value)}
+                                                placeholder="prior_arc_key"
+                                            />
+                                        </label>
+                                    </div>
                                 </div>
                             </EtRow>
                         </EtRowItem>

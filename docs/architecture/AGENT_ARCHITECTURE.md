@@ -31,12 +31,12 @@ ElephantTavern is a local-first AI roleplay simulation engine:
 **Non-goals:** do not move the simulation graph into browser WASM; do not add a
 creator storefront; do not scrape live Character.ai chats; do not run log-off
 world simulation (“the King moved while you were away”) until import and a
-durable clock exist. Optional LLM agenda ticks (`systems.agendas`, default off) may
-advance off-screen NPC goals after a turn with logged mechanical events; they run
-outside `session_mutation`, use `llm_router` classifier routing, and cap at three
-evaluations per turn. Authored agenda goals still appear in narrator prompts;
-`agendas.progress` in SQLite remains world-global (not rewind-safe) until
-per-session agenda state exists.
+durable clock exist. Character **agendas** are authored goals on cards (`agendas`
+templates in SQLite). Runtime completion is **session-scoped** (`agenda_session_state`)
+and committed by the Analyst via `complete_agenda` (entity + `agenda_key`), not
+background LLM ticks. Replay purge reverts `done` rows when `resolved_turn` is
+after the cut. Narrator prompts show **Active** goals (chained goals stay hidden
+until `requires_agenda_key` is done in that save).
 
 **Migration import:** Home and Studio accept SillyTavern V2/V3 PNG/JSON cards and
 a host-only **SillyTavern data-folder** scan (`engine/st_folder_import.py`,
@@ -325,10 +325,16 @@ RAG blob:
 - Permission-gated technique FTS (catalog name, tags, costs, mechanics keywords; items and statuses on the Lane R mention pass).
 - Episodic memory using BM25 + sqlite-vec fused with RRF.
 - Session-turn recall fallback (FTS over the current line only; recent history hits dropped).
-- Witness-scoped NPC memories.
+- Witness-scoped NPC memories (intent prompt, one block per acting NPC).
 - Referenced/off-scene entity summaries.
 - Dialogue-bank examples.
-- Deterministic state and active relations.
+- Deterministic state; relations split by owner: `<scene_social_map>` carries every
+  edge between scene members (live memo or live predicate beats card labels), and
+  `[3] ACTIVE RELATIONS` carries only edges with an off-scene endpoint.
+
+Episodic memory, session recall, and intent witnessed memory all exclude the turns
+already quoted in `<history>` (`history_window_turn_numbers`), so the model never
+receives the same beat twice.
 
 This separation is a strength. Episodic retrieval fuses FTS/BM25 and in-file
 sqlite-vec ranks (RRF); it is not NCE and not ESE. Relation graph retrieval is
@@ -342,7 +348,10 @@ intent, narrator, architect, summarizer, and embedder. Provider adapters include
 Anthropic, OpenAI, Gemini, Groq, Ollama, and OpenAI-compatible services.
 Prompt packing (`engine/model_context.py`) scales narrator, referee, intent, and
 analyst user messages to each task's primary window so local 2k–8k models still
-run the full turn pipeline. Off/moderate/aggressive prompt presets are gone.
+run the full turn pipeline. When the router falls through to a hop with a smaller
+window, `fit_prompt_for_hop` re-caps that hop's prompt block-aware (turn frame kept)
+instead of letting the provider truncate from the front. Off/moderate/aggressive
+prompt presets are gone.
 
 The narrator requests a roster-aware JSON schema and transforms marker-linked
 narration/dialogue into panels. Provider capability tiers decide whether structured
@@ -380,9 +389,9 @@ condition — and Python decides whether that resolves against authored content:
   `location.current` (card home, prior cafe) onto the live scene for present
   members. Authored catalog names still win. This does not write
   `worlds/*/locations.json`. Occupancy still refuses to invent people.
-- `spawn_entity` applies only occupancy-scheduled or player-summoned authored roster
-  keys (`context["_turn_allowed_spawns"]`). Prose arrival alone is not confirmation.
-  Unresolved names are dropped; the play path does not mint entities.
+- `spawn_entity` is applied by occupancy, `/spawn`, or replay — not the extractor.
+  Analyst `despawn_entity` confirms walk-aways when occupancy did not drop someone.
+  Unresolved spawn names are dropped; the play path does not mint entities.
 
 ### Occupancy encounters
 

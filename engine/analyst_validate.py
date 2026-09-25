@@ -105,7 +105,7 @@ def _location_extract_is_interior(
 def _physical_validator_bypass(ext: Dict[str, Any]) -> bool:
     """
     Physical transitions from the extractor bypass the 8B validator.
-    Trust vitals, location.current, inventory.*, and time_skip commits directly.
+    Trust vitals, location.current, inventory.*, mood labels (tier clamp at apply), and time_skip directly.
     """
     change_type = str(ext.get("type") or "").strip().lower()
     attribute_name = str(ext.get("attribute") or "").strip()
@@ -119,6 +119,8 @@ def _physical_validator_bypass(ext: Dict[str, Any]) -> bool:
         if attribute_name == "location.current":
             return True
         if attribute_name.startswith("inventory."):
+            return True
+        if is_mood_attribute(attribute_name):
             return True
     return False
 
@@ -233,7 +235,9 @@ def _build_dm_firewall(context: Dict[str, Any]) -> Optional[set]:
     target NPC, current scene, and this-turn sandbox places/objects are allowed.
     Returns a lowercased name allowlist, or None if firewall is off.
     """
-    if str(context.get("chat_mode") or "").lower() != "character_dm":
+    from engine.dm_sandbox import is_character_dm_session
+
+    if not is_character_dm_session(context):
         return None
     allowed: set = set()
     target = str(context.get("target_character_name") or "").strip().lower()

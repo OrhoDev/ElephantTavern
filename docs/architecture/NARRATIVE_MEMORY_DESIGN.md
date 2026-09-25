@@ -108,9 +108,10 @@ milestone that lists Kim cannot leak a Scott-only turn. `search_session_turns`
 replaces FTS snippets with that same turn quote. Turns with no `events` row are
 dropped from scene-gated recall: missing witness data is not public.
 
-`recall_hits_for_prompt` is the gap-fill helper that also drops turns Lane B
-already injected. Narrator assembly calls `search_session_turns` with
-`exclude_turn_nos` so recall does not repeat Lane B quotes.
+`recall_hits_for_prompt` is the only session-recall gap-fill path. Narrator
+assembly passes the Lane B turns plus the `<history>` window as
+`injectable_turns`; the helper excludes them and applies the scene-public witness
+rule, so recall repeats neither Lane B nor history.
 
 Narration retrieves **before** `turn_count += 1`. BM25 and semantic therefore
 cap at `current_turn` (`turn_number <= current_turn`) so a regenerate, which

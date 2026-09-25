@@ -1,0 +1,290 @@
+"""Narrator output hardening: tolerant parsing, safe fallbacks, splice edges, stream, hard cap."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from unittest.mock import patch
+
+from engine.narration_panels.repair import (
+    extract_narration_text_fallback,
+    parse_narration_with_repair,
+    salvage_narration_document,
+    strip_dialogue_markers,
+)
+from engine.narration_panels.schemas import build_narration_schema, validate_narration_document
+from engine.narration_panels.splice import (
+    format_narration_document_as_legacy_text,
+    splice_narration_and_dialogue,
+)
+from engine.pipeline.narration import _extract_narration_from_response
+
+ROSTER = [
+    {"name": "Jack Doyle", "is_player": True},
+    {"name": "Julie Powers"},
+    {"name": "Kim Pine"},
+]
+
+NARRATION = (
+    "Julie Powers stands in the doorway, clipboard clutched in both hands, "
+    "glaring at everyone who dares to look up. [[D1:Julie Powers]] "
+    "Kim Pine rolls her eyes from the couch. [[D2:Kim Pine]]"
+)
+DOC = {
+    "narration": NARRATION,
+    "dialogue": [
+        {"id": "D1", "speaker": "Julie Powers", "text": "You think you're so special?"},
+        {"id": "D2", "speaker": "Kim Pine", "text": "Here we go again."},
+    ],
+}
+
+
+def _assert_player_safe(text: str) -> None:
+    assert text.strip()
+    assert "{" not in text and "}" not in text
+    assert "[[" not in text and "]]" not in text
+    assert '"narration"' not in text
+
+
+def test_parse_strips_json_fence():
+    raw = "```json\n" + json.dumps(DOC) + "\n```"
+    doc = parse_narration_with_repair(raw, active_roster=ROSTER)
+    assert doc is not None
+    assert doc["dialogue"][1]["speaker"] == "Kim Pine"
+
+
+def test_parse_ignores_prose_preamble_and_trailing_junk():
+    raw = "Sure! Here is the scene:\n" + json.dumps(DOC) + "\nLet me know if you want more."
+    doc = parse_narration_with_repair(raw, active_roster=ROSTER)
+    assert doc is not None
+    assert len(doc["dialogue"]) == 2
+
+
+def test_off_roster_partial_name_is_remapped():
+    doc = dict(DOC, dialogue=[dict(DOC["dialogue"][0], speaker="Julie"), DOC["dialogue"][1]])
+    validated, err = validate_narration_document(doc, active_roster=ROSTER)
+    assert err is None
+    assert validated["dialogue"][0]["speaker"] == "Julie Powers"
+    assert "dropped_dialogue" not in validated
+
+
+def test_off_roster_speaker_row_and_marker_dropped_rest_kept():
+    doc = {
+        "narration": NARRATION + " A stranger coughs. [[D3:Mystery Person]]",
+        "dialogue": DOC["dialogue"] + [{"id": "D3", "speaker": "Mystery Person", "text": "Ahem."}],
+    }
+    validated, err = validate_narration_document(doc, active_roster=ROSTER)
+    assert err is None
+    assert [r["id"] for r in validated["dialogue"]] == ["D1", "D2"]
+    assert "[[D3" not in validated["narration"]
+    assert "A stranger coughs." in validated["narration"]
+    assert validated["dropped_dialogue"][0]["id"] == "D3"
+    assert "not on active roster" in validated["dropped_dialogue"][0]["reason"]
+
+
+def test_player_is_not_a_schema_speaker_and_player_rows_drop():
+    enum = build_narration_schema(ROSTER)["properties"]["dialogue"]["items"]["properties"]["speaker"]["enum"]
+    assert "Jack Doyle" not in enum
+    assert "Kim Pine" in enum
+    doc = dict(DOC, dialogue=DOC["dialogue"] + [{"id": "D3", "speaker": "Jack Doyle", "text": "Hey."}])
+    validated, _ = validate_narration_document(doc, active_roster=ROSTER)
+    assert all(r["speaker"] != "Jack Doyle" for r in validated["dialogue"])
+
+
+def test_patched_panels_still_accept_player_speaker():
+    from engine.narration_panels.schemas import validate_patched_panels
+
+    panels, err = validate_patched_panels(
+        [{"type": "dialogue", "speaker": "Jack Doyle", "text": "Hi."}], active_roster=ROSTER
+    )
+    assert err is None and panels[0]["speaker"] == "Jack Doyle"
+
+
+def test_raw_json_never_becomes_plain_prose():
+    raw = json.dumps({"narration": "Kim looks up. [[D1:Mystery]]", "dialogue": [{"id": "D1", "speaker": "Mystery", "text": "Hi."}]})
+    text, diag = _extract_narration_from_response(raw)
+    assert diag.get("source") != "plain_prose"
+    assert "{" not in text and "[[" not in text
+
+
+def test_truncated_json_salvages_narration_and_complete_rows():
+    raw = json.dumps(DOC)[:-40]
+    doc = salvage_narration_document(raw, active_roster=ROSTER)
+    assert doc is not None
+    text = extract_narration_text_fallback(raw, active_roster=ROSTER)
+    _assert_player_safe(text)
+    assert "Julie Powers stands" in text
+
+
+def test_truncated_mid_marker_leaves_no_partial_marker():
+    raw = '{"narration": "Kim looks up from the amp, unimpressed and tired. [[D1:Ki'
+    text = extract_narration_text_fallback(raw, active_roster=ROSTER)
+    _assert_player_safe(text)
+    assert text.startswith("Kim looks up")
+
+
+def test_prose_markers_are_replaced_or_stripped():
+    out = strip_dialogue_markers(
+        "Kim looks up. [[D1:Kim Pine]] She waits. [[D2:Kim Pine]]",
+        [{"id": "D1", "text": "Late again."}],
+    )
+    assert out == 'Kim looks up. "Late again." She waits.'
+    text, diag = _extract_narration_from_response("Kim looks up. [[D1:Kim Pine]] She waits.")
+    assert text == "Kim looks up. She waits."
+    assert diag["source"] == "structured_fallback"
+
+
+def test_legacy_text_carries_speaker_names():
+    legacy = format_narration_document_as_legacy_text(DOC)
+    assert 'Julie Powers: "You think you\'re so special?"' in legacy
+    assert 'Kim Pine: "Here we go again."' in legacy
+
+
+def test_legacy_text_is_readable_by_defeated_dialogue_filter():
+    from engine.combat_state import suppress_defeated_dialogue
+
+    legacy = format_narration_document_as_legacy_text(DOC)
+    ctx = {
+        "characters": [{"name": "Kim Pine", "state": {"conditions": ["defeated"]}, "defeated": True}],
+        "user_character": "",
+    }
+    with patch("engine.combat_state.incapacitation.is_defeated", side_effect=lambda c: c.get("name") == "Kim Pine"):
+        out = suppress_defeated_dialogue(legacy, ctx)
+    assert "Here we go again." not in out
+    assert "You think you're so special?" in out
+
+
+def test_duplicate_marker_does_not_replay_line():
+    segs = splice_narration_and_dialogue(
+        "Kim sighs. [[D1:Kim Pine]] Nobody moves. [[D1:Kim Pine]] The amp hums.",
+        [{"id": "D1", "speaker": "Kim Pine", "text": "Great."}],
+    )
+    assert [s["type"] for s in segs] == ["narration", "dialogue", "narration"]
+    assert segs[2]["text"] == "Nobody moves. The amp hums."
+
+
+def test_missing_marker_row_keeps_sentence_flow():
+    segs = splice_narration_and_dialogue("Kim says [[D4:Kim Pine]] and walks out.", [])
+    assert segs == [{"type": "narration", "text": "Kim says and walks out."}]
+
+
+def test_orphan_rows_already_quoted_in_narration_not_duplicated():
+    segs = splice_narration_and_dialogue(
+        'Kim leans back. "Hello there," she says, and leaves.',
+        [
+            {"id": "D1", "speaker": "Kim Pine", "text": "Hello there."},
+            {"id": "D2", "speaker": "Julie Powers", "text": "Rude."},
+        ],
+    )
+    dialogue = [s for s in segs if s["type"] == "dialogue"]
+    assert [d["text"] for d in dialogue] == ["Rude."]
+
+
+def _stream_chain():
+    from engine.model_config import FallbackChain, ModelAssignment
+
+    return {
+        "narrator": FallbackChain(
+            [
+                ModelAssignment("gemini", "gemini-2.0-flash", max_tokens=100, temperature=0.7),
+                ModelAssignment("groq", "llama-3.3-70b-versatile", max_tokens=100, temperature=0.7),
+            ]
+        )
+    }
+
+
+def _run_stream(first_stream):
+    from engine.llm_router import ask_stream
+
+    async def groq_ok():
+        yield "SECOND ANSWER"
+
+    async def fake_call(assignment, prompt, system, **kw):
+        return first_stream() if assignment.provider == "gemini" else groq_ok()
+
+    diagnostics: dict = {}
+
+    async def _run():
+        with patch("engine.llm_router._provider_available", return_value=True), patch(
+            "engine.llm_router._call_provider_stream", side_effect=fake_call
+        ):
+            return [p async for p in ask_stream("narrator", "prompt", routing_config=_stream_chain(), diagnostics=diagnostics)]
+
+    return asyncio.run(_run()), diagnostics
+
+
+def test_stream_failure_chunk_after_output_does_not_fall_through():
+    async def partial_then_error():
+        yield "Kim steps forward."
+        yield "\n[Stream Error: 500 upstream]"
+
+    chunks, diag = _run_stream(partial_then_error)
+    assert chunks == ["Kim steps forward."]
+    assert diag["stream_interrupted"]["failed_provider"] == "gemini"
+
+
+def test_stream_exception_after_output_does_not_fall_through():
+    async def partial_then_raise():
+        yield "Kim steps forward."
+        raise ConnectionError("socket closed")
+
+    chunks, diag = _run_stream(partial_then_raise)
+    assert chunks == ["Kim steps forward."]
+    assert "socket closed" in diag["stream_interrupted"]["error"]
+
+
+def test_stream_failure_before_output_still_falls_back():
+    async def fail_first():
+        yield "\n[Stream Error: 429]"
+
+    chunks, diag = _run_stream(fail_first)
+    assert chunks == ["SECOND ANSWER"]
+    assert "stream_interrupted" not in diag
+
+
+def _tag_balanced(text: str, *names: str) -> bool:
+    return all(text.count(f"<{n}>") == text.count(f"</{n}>") for n in names)
+
+
+def test_hard_cap_turn_frame_split_keeps_tags_balanced():
+    from engine.prompt_budget import hard_cap_prompt
+
+    prompt = (
+        "<context_manifest>\nworld=test\n</context_manifest>\n"
+        "<turn_frame>\nturn=3\n<user_action>\n"
+        + ("I keep talking about the sealed door.\n" * 400)
+        + "</user_action>\n[DIRECTIVE: RESOLVE STATE]\nReply with the JSON object only.\n</turn_frame>\n"
+    )
+    for cap in (400, 1_000, 3_000):
+        capped, debug = hard_cap_prompt(prompt, cap)
+        assert debug["strategy"] == "turn_frame_split"
+        assert len(capped) <= cap
+        assert _tag_balanced(capped, "turn_frame", "user_action")
+        assert capped.index("<user_action>") < capped.index("</user_action>")
+
+
+def test_hard_cap_split_mid_user_action_closes_it_before_marker():
+    from engine.prompt_budget import hard_cap_prompt
+
+    prompt = (
+        "<turn_frame>\n<user_action>\n" + ("word " * 2_000) + "\n</user_action>\n"
+        "<resolved_npc_actions>\n" + ("npc move\n" * 300) + "</resolved_npc_actions>\n"
+        "Final directive.\n</turn_frame>\n"
+    )
+    capped, _ = hard_cap_prompt(prompt, 1_500)
+    assert len(capped) <= 1_500
+    assert _tag_balanced(capped, "turn_frame", "user_action", "resolved_npc_actions")
+    assert "Final directive." in capped
+
+
+def test_system_contract_matches_structured_mode():
+    from engine.context.prompt_system import compile_system_prompt
+
+    structured = compile_system_prompt("tier3", "Jack Doyle", context={})
+    assert "[[D<n>:<Speaker>]]" in structured
+    assert '"dialogue"' in structured
+    assert "Wrap spoken dialogue" not in structured
+
+    legacy = compile_system_prompt("tier3", "Jack Doyle", context={"narration_structured_output": False})
+    assert "[[D" not in legacy.split("<output_contract>")[1]
+    assert "Write natural, flowing prose." in legacy

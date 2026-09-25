@@ -33,6 +33,18 @@ def wrap_narration_prose(prose: str) -> str:
     return f"<narration>\n{body}\n</narration>"
 
 
+def _is_provider_error_text(text: str) -> bool:
+    cleaned = str(text or "").strip()
+    return bool(
+        re.search(r"rate\s*limit", cleaned, re.I)
+        or cleaned.startswith("ERROR:")
+        or cleaned.startswith("API Error")
+        or cleaned.startswith("[All providers failed")
+        or cleaned.startswith("[Stream Error:")
+        or cleaned.startswith("[Routing error:")
+    )
+
+
 def _extract_narration_from_response(response: str) -> tuple[str, dict]:
     """Parse narrator LLM output; accept tagged or plain prose."""
     cleaned = _STREAM_ERROR_RE.sub("", str(response or "")).strip()
@@ -44,18 +56,22 @@ def _extract_narration_from_response(response: str) -> tuple[str, dict]:
     if narration_open:
         parse_diag = {"partial": True, "reason": "missing_closing_narration_tag"}
         return narration_open.group(1).strip(), parse_diag
-    if (
-        re.search(r"rate\s*limit", cleaned, re.I)
-        or cleaned.startswith("ERROR:")
-        or cleaned.startswith("API Error")
-        or cleaned.startswith("[All providers failed")
-        or cleaned.startswith("[Stream Error:")
-        or cleaned.startswith("[Routing error:")
-    ):
+    if _is_provider_error_text(cleaned):
         parse_diag = {"error": "provider_error", "raw": cleaned[:500]}
         return cleaned, parse_diag
     prose = _strip_auxiliary_narrator_tags(cleaned)
     if prose:
+        from engine.narration_panels.repair import (
+            extract_narration_text_fallback,
+            looks_like_structured_output,
+        )
+        from engine.narration_panels.schemas import MARKER_RE
+
+        if looks_like_structured_output(prose) or MARKER_RE.search(prose):
+            prose = extract_narration_text_fallback(prose)
+            if not prose:
+                return "(No narration block returned.)", {"error": "empty_narration"}
+            return prose, {"source": "structured_fallback"}
         parse_diag = {"source": "plain_prose"}
         return prose, parse_diag
     parse_diag = {"error": "empty_narration"}

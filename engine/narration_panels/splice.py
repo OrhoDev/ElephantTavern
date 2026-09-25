@@ -92,59 +92,95 @@ def splice_narration_and_dialogue(narration: str, dialogue: List[dict]) -> List[
         for i, row in enumerate(dialogue_rows):
             if isinstance(row, dict) and str(row.get("id") or "").strip() in ("Dn", "DN"):
                 dialogue_rows[i] = dict(row, id=f"D{i + 1}")
-    dialogue_by_id: Dict[str, dict] = {}
-    for row in dialogue_rows:
+    row_index_by_id: Dict[str, int] = {}
+    for idx, row in enumerate(dialogue_rows):
         if not isinstance(row, dict):
             continue
         did = str(row.get("id") or "").strip()
-        if did:
-            dialogue_by_id[did] = row
+        if did and did not in row_index_by_id:
+            row_index_by_id[did] = idx
 
     rendered: List[dict] = []
-    used_ids: set[str] = set()
+    used_rows: set[int] = set()
+    pending = ""
     last_end = 0
 
     for m in MARKER_RE.finditer(narration_text):
-        chunk = narration_text[last_end : m.start()]
-        if chunk.strip():
-            rendered.append({"type": "narration", "text": chunk.strip()})
-
-        marker_id = f"D{m.group(1)}"
-        d = dialogue_by_id.get(marker_id)
-        if d is not None:
-            rendered.append(
-                {
-                    "type": "dialogue",
-                    "speaker": str(d.get("speaker") or "").strip(),
-                    "text": str(d.get("text") or "").strip(),
-                    "id": marker_id,
-                }
-            )
-            used_ids.add(marker_id)
-        else:
-            logger.warning("dialogue_marker_missing marker_id=%s", marker_id)
-
+        pending = _join_across_marker(pending, narration_text[last_end : m.start()])
         last_end = m.end()
 
-    tail = narration_text[last_end:]
-    if tail.strip():
-        rendered.append({"type": "narration", "text": tail.strip()})
+        marker_id = f"D{m.group(1)}"
+        idx = row_index_by_id.get(marker_id)
+        if idx is None or idx in used_rows:
+            # Unresolvable marker: drop it and keep the surrounding sentence intact.
+            logger.warning(
+                "dialogue_marker_%s marker_id=%s",
+                "missing" if idx is None else "duplicate",
+                marker_id,
+            )
+            continue
+        if pending.strip():
+            rendered.append({"type": "narration", "text": pending.strip()})
+        pending = ""
+        d = dialogue_rows[idx]
+        rendered.append(
+            {
+                "type": "dialogue",
+                "speaker": str(d.get("speaker") or "").strip(),
+                "text": str(d.get("text") or "").strip(),
+                "id": marker_id,
+            }
+        )
+        used_rows.add(idx)
 
-    for row in dialogue_rows:
-        if not isinstance(row, dict):
+    pending = _join_across_marker(pending, narration_text[last_end:])
+    if pending.strip():
+        rendered.append({"type": "narration", "text": pending.strip()})
+
+    prose_only = MARKER_RE.sub(" ", narration_text)
+    for idx, row in enumerate(dialogue_rows):
+        if not isinstance(row, dict) or idx in used_rows:
             continue
         did = str(row.get("id") or "").strip()
-        if did and did not in used_ids:
-            rendered.append(
-                {
-                    "type": "dialogue",
-                    "speaker": str(row.get("speaker") or "").strip(),
-                    "text": str(row.get("text") or "").strip(),
-                    "id": did,
-                }
-            )
+        text = str(row.get("text") or "").strip()
+        if not did or not text or _dialogue_already_in_prose(text, prose_only):
+            continue
+        rendered.append(
+            {
+                "type": "dialogue",
+                "speaker": str(row.get("speaker") or "").strip(),
+                "text": text,
+                "id": did,
+            }
+        )
 
     return merge_consecutive_narration(rendered)
+
+
+def _join_across_marker(left: str, right: str) -> str:
+    if not left.strip():
+        return right
+    if not right.strip():
+        return left
+    if right.lstrip(" \t").startswith("\n"):
+        return left.rstrip(" \t") + right.lstrip(" \t")
+    lhs, rhs = left.rstrip(" \t"), right.lstrip(" \t")
+    if rhs[:1] in ".,;:!?" or lhs.endswith("\n"):
+        return lhs + rhs
+    return f"{lhs} {rhs}"
+
+
+_QUOTE_NORMALIZE = str.maketrans({"\u201c": '"', "\u201d": '"', "\u00ab": '"', "\u00bb": '"'})
+
+
+def _dialogue_already_in_prose(text: str, prose: str) -> bool:
+    """True when the narration already carries this line as quoted speech."""
+    core = " ".join(text.translate(_QUOTE_NORMALIZE).strip().strip('"').split())
+    core = core.rstrip(".,!?;:\u2026 ").lower()
+    if not core:
+        return False
+    hay = " ".join(prose.translate(_QUOTE_NORMALIZE).split()).lower()
+    return f'"{core}' in hay
 
 
 def beats_to_segments(beats: List[dict]) -> List[dict]:
@@ -175,7 +211,13 @@ def format_segment_as_legacy_text(segment: dict) -> str:
     if not text:
         return ""
     if seg_type == "dialogue":
-        return f'"{text}"'
+        spoken = text
+        if len(spoken) >= 2 and spoken[0] in '"\u201c' and spoken[-1] in '"\u201d':
+            spoken = spoken[1:-1].strip() or text
+        speaker = str(segment.get("speaker") or "").strip()
+        if speaker and speaker.lower() != "narrator":
+            return f'{speaker}: "{spoken}"'
+        return f'"{spoken}"'
     return text
 
 

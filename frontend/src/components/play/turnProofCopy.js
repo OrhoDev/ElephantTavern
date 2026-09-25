@@ -4,6 +4,7 @@ const STRIP_TYPES = new Set([
     'vitals_delta',
     'relation',
     'milestone',
+    'complete_agenda',
     'attribute',
     'time_skip',
     'combat_state',
@@ -90,6 +91,13 @@ export function formatProofExtraction(ext) {
     }
     if (t === 'milestone') {
         return String(ext.content || '').replace(/\s+/g, ' ').trim();
+    }
+    if (t === 'complete_agenda') {
+        const who = displayName(ext.entity);
+        const key = String(ext.agenda_key || '').replace(/_/g, ' ').trim();
+        const detail = String(ext._milestone_content || ext.evidence || '').replace(/\s+/g, ' ').trim();
+        if (detail) return detail;
+        return key ? `${who} finished arc: ${key}.` : `${who} finished a story goal.`;
     }
     if (t === 'attribute') {
         const attr = String(ext.attribute || '');

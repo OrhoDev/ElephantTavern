@@ -1,65 +1,60 @@
-"""Agenda authoring, seeding, and world scoping."""
+"""Session-scoped agenda arcs (templates + per-save state)."""
 
 from __future__ import annotations
-
-from unittest.mock import MagicMock
 
 import pytest
 
 from engine.agenda_manager import (
-    events_text_for_turn,
+    backfill_agenda_keys_for_world,
+    complete_session_agenda,
     get_active_agendas,
-    log_offscreen_event,
+    get_session_agendas,
+    hydrate_session_agendas,
     normalize_character_agendas,
+    purge_agenda_state_after_turn,
     seed_agendas_from_characters,
     seed_entity_agendas,
-    tick_agendas,
+    slugify_agenda_key,
 )
-from engine.memory_store import create_entity, ensure_schema, get_entity_id_by_name
+from engine.memory.identity import ensure_memory_event_id
+from engine.memory_store import _connect, create_entity, ensure_schema, get_entity_id_by_name
 
 
 def test_normalize_character_agendas_from_structured_rows():
     rows = normalize_character_agendas(
         {
             "agendas": [
-                {"goal": "Pay the toll", "priority": 4, "blocking_condition": "needs papers"},
+                {
+                    "goal": "Pay the toll",
+                    "priority": 4,
+                    "blocking_condition": "needs papers",
+                    "agenda_key": "pay_toll",
+                    "requires_agenda_key": "get_papers",
+                },
                 {"goal": "", "priority": 2},
             ]
         }
     )
     assert len(rows) == 1
     assert rows[0]["goal"] == "Pay the toll"
-    assert rows[0]["priority"] == 4
-    assert rows[0]["blocking_condition"] == "needs papers"
+    assert rows[0]["agenda_key"] == "pay_toll"
+    assert rows[0]["requires_agenda_key"] == "get_papers"
 
 
 def test_normalize_character_agendas_hydrates_legacy_goals():
     rows = normalize_character_agendas({"goals": ["Escort the convoy", "  ", "Find Ren"]})
     assert [r["goal"] for r in rows] == ["Escort the convoy", "Find Ren"]
-    assert all(r["priority"] == 3 for r in rows)
+    assert rows[0]["agenda_key"] == slugify_agenda_key("Escort the convoy")
 
 
-def test_seed_entity_agendas_upserts_without_resetting_progress():
+def test_seed_entity_agendas_idempotent_and_backfills_key():
     ensure_schema()
     eid = create_entity("AgendaSeedNpc", "character", world_id="world_a")
     created = seed_entity_agendas(
         eid,
-        [{"goal": "Recover the ledger", "priority": 3}],
+        [{"goal": "Recover the ledger", "priority": 3, "agenda_key": "recover_ledger"}],
     )
     assert created == 1
-
-    from engine.memory_store import _connect
-
-    conn = _connect()
-    try:
-        conn.execute(
-            "UPDATE agendas SET progress = 0.42 WHERE entity_id = ? AND goal = ?",
-            (eid, "Recover the ledger"),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-
     again = seed_entity_agendas(
         eid,
         [{"goal": "Recover the ledger", "priority": 5}],
@@ -69,24 +64,161 @@ def test_seed_entity_agendas_upserts_without_resetting_progress():
     conn = _connect()
     try:
         row = conn.execute(
-            "SELECT progress, priority FROM agendas WHERE entity_id = ? AND goal = ?",
+            "SELECT agenda_key, priority FROM agendas WHERE entity_id = ? AND goal = ?",
             (eid, "Recover the ledger"),
         ).fetchone()
     finally:
         conn.close()
     assert row is not None
-    assert float(row["progress"]) == pytest.approx(0.42)
+    assert row["agenda_key"] == "recover_ledger"
     assert int(row["priority"]) == 3
+
+
+def test_hydrate_and_complete_session_agenda():
+    ensure_schema()
+    eid = create_entity("ArcNpc", "character", world_id="arc_world")
+    seed_entity_agendas(
+        eid,
+        [{"goal": "First step", "priority": 3, "agenda_key": "step_one"}],
+    )
+    ctx = {"world": "arc_world", "memory_session_id": "arc-session-1"}
+    sid = int(ensure_memory_event_id(ctx))
+    hydrate_session_agendas(sid, "arc_world")
+    active = get_session_agendas(sid, "arc_world")
+    assert len(active) == 1
+    assert active[0]["status"] == "active"
+
+    goal = complete_session_agenda(sid, eid, "step_one", 3, world_id="arc_world")
+    assert goal == "First step"
+    again = complete_session_agenda(sid, eid, "step_one", 4, world_id="arc_world")
+    assert again is None
+
+    done_rows = get_session_agendas(sid, "arc_world", include_done=True)
+    assert done_rows[0]["status"] == "done"
+
+
+def test_backfill_agenda_keys_for_legacy_rows():
+    ensure_schema()
+    eid = create_entity("LegacyNpc", "character", world_id="legacy_world")
+    conn = _connect()
+    try:
+        conn.execute(
+            """
+            INSERT INTO agendas (entity_id, goal, priority, progress, created_at, agenda_key)
+            VALUES (?, ?, 3, 0.0, 0, NULL)
+            """,
+            (eid, "Recover the ancient blade"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    n = backfill_agenda_keys_for_world("legacy_world")
+    assert n >= 1
+    conn = _connect()
+    try:
+        row = conn.execute(
+            "SELECT agenda_key FROM agendas WHERE entity_id = ? AND goal = ?",
+            (eid, "Recover the ancient blade"),
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row["agenda_key"] == slugify_agenda_key("Recover the ancient blade")
+
+
+def test_hydrate_session_agendas_is_idempotent():
+    ensure_schema()
+    eid = create_entity("HydrateNpc", "character", world_id="hydr_world")
+    seed_entity_agendas(eid, [{"goal": "One goal", "priority": 3, "agenda_key": "one"}])
+    sid = 424242
+    first = hydrate_session_agendas(sid, "hydr_world")
+    second = hydrate_session_agendas(sid, "hydr_world")
+    assert first >= 1
+    assert second == 0
+    conn = _connect()
+    try:
+        count = conn.execute(
+            "SELECT COUNT(*) AS n FROM agenda_session_state WHERE session_id = ?",
+            (sid,),
+        ).fetchone()["n"]
+    finally:
+        conn.close()
+    assert int(count) == 1
+
+
+def test_allowlist_scoped_to_named_entities():
+    ensure_schema()
+    eid_on = create_entity("OnScreen", "character", world_id="allow_world")
+    eid_off = create_entity("OffScreen", "character", world_id="allow_world")
+    seed_entity_agendas(eid_on, [{"goal": "Visible", "priority": 3, "agenda_key": "vis"}])
+    seed_entity_agendas(eid_off, [{"goal": "Hidden", "priority": 3, "agenda_key": "hid"}])
+    sid = 515151
+    hydrate_session_agendas(sid, "allow_world")
+    from engine.agenda_manager import complete_agenda_allowlist
+
+    scoped = complete_agenda_allowlist(sid, "allow_world", ["OnScreen"])
+    assert ("onscreen", "vis") in scoped
+    assert ("offscreen", "hid") not in scoped
+
+
+def test_prereq_hides_chained_goal_until_first_done():
+    ensure_schema()
+    eid = create_entity("ChainNpc", "character", world_id="chain_world")
+    seed_entity_agendas(
+        eid,
+        [
+            {"goal": "Train basics", "priority": 3, "agenda_key": "train"},
+            {
+                "goal": "Win the match",
+                "priority": 4,
+                "agenda_key": "win_match",
+                "requires_agenda_key": "train",
+            },
+        ],
+    )
+    ctx = {"world": "chain_world", "memory_session_id": "chain-sess"}
+    sid = int(ensure_memory_event_id(ctx))
+    hydrate_session_agendas(sid, "chain_world")
+
+    visible = get_session_agendas(sid, "chain_world")
+    keys = {r["agenda_key"] for r in visible}
+    assert keys == {"train"}
+
+    complete_session_agenda(sid, eid, "train", 1, world_id="chain_world")
+    visible = get_session_agendas(sid, "chain_world")
+    keys = {r["agenda_key"] for r in visible}
+    assert keys == {"win_match"}
+
+    from engine.agenda_manager import active_agendas_for_extractor, complete_agenda_allowlist
+
+    allow = complete_agenda_allowlist(sid, "chain_world", ["ChainNpc"])
+    assert ("chainnpc", "win_match") in allow
+    assert ("chainnpc", "train") not in allow
+    extract_rows = active_agendas_for_extractor(sid, "chain_world", ["ChainNpc"])
+    assert {r["agenda_key"] for r in extract_rows} == {"win_match"}
+
+
+def test_purge_reverts_done_after_rewind_turn():
+    ensure_schema()
+    eid = create_entity("RewindNpc", "character", world_id="rew_world")
+    seed_entity_agendas(eid, [{"goal": "Finish", "priority": 3, "agenda_key": "finish"}])
+    ctx = {"world": "rew_world", "memory_session_id": "rew-sess"}
+    sid = int(ensure_memory_event_id(ctx))
+    hydrate_session_agendas(sid, "rew_world")
+    complete_session_agenda(sid, eid, "finish", 5, world_id="rew_world")
+    purge_agenda_state_after_turn(sid, 4)
+    rows = get_session_agendas(sid, "rew_world", include_done=True)
+    assert rows[0]["status"] == "active"
 
 
 def test_get_active_agendas_scoped_by_world():
     ensure_schema()
     eid_a = create_entity("WorldA Npc", "character", world_id="world_a")
     eid_b = create_entity("WorldB Npc", "character", world_id="world_b")
-    seed_entity_agendas(eid_a, [{"goal": "Goal A", "priority": 3}])
-    seed_entity_agendas(eid_b, [{"goal": "Goal B", "priority": 3}])
+    seed_entity_agendas(eid_a, [{"goal": "Goal A", "priority": 3, "agenda_key": "goal_a"}])
+    seed_entity_agendas(eid_b, [{"goal": "Goal B", "priority": 3, "agenda_key": "goal_b"}])
 
-    scoped = get_active_agendas("session-1", world_id="world_a")
+    ctx = {"world": "world_a", "memory_session_id": "scoped-sess"}
+    scoped = get_active_agendas("scoped-sess", world_id="world_a", context=ctx)
     goals = {row["goal"] for row in scoped}
     assert goals == {"Goal A"}
 
@@ -105,118 +237,3 @@ def test_seed_agendas_from_characters_uses_character_name():
     )
     assert total == 1
     assert get_entity_id_by_name("Jordan Reed", world_id="ashfall")
-
-
-def test_tick_agendas_uses_world_scoped_rows():
-    ensure_schema()
-    eid = create_entity("Offscreen Npc", "character", world_id="tick_world")
-    seed_entity_agendas(eid, [{"goal": "Scout the ridge", "priority": 3}])
-
-    other = create_entity("Other World Npc", "character", world_id="other_world")
-    seed_entity_agendas(other, [{"goal": "Other goal", "priority": 3}])
-
-    ask_fn = MagicMock(
-        return_value=(
-            '{"progress": 0.5, "is_resolved": false, "offscreen_event": null}',
-            1,
-            1,
-            "ok",
-        )
-    )
-    context = {
-        "world": "tick_world",
-        "event_log": [{"turn": 2, "detail": "The party rested at the gate."}],
-        "turn_count": 2,
-        "characters": [{"name": "Player"}],
-    }
-    out = tick_agendas("mem-1", context, ask_fn)
-    assert len(out) == 1
-    assert out[0]["entity"] == "Offscreen Npc"
-    assert out[0]["goal"] == "Scout the ridge"
-    ask_fn.assert_called_once()
-
-
-def test_events_text_for_turn_requires_matching_turn():
-    ctx = {
-        "event_log": [
-            {"turn": 1, "detail": "old"},
-            {"turn": 3, "detail": "future"},
-        ],
-        "turn_count": 2,
-    }
-    assert events_text_for_turn(ctx, 2) == ""
-
-
-def test_tick_agendas_skips_without_current_turn_events():
-    ensure_schema()
-    eid = create_entity("Quiet Npc", "character", world_id="quiet_world")
-    seed_entity_agendas(eid, [{"goal": "Wait", "priority": 3}])
-    ask_fn = MagicMock()
-    context = {
-        "world": "quiet_world",
-        "event_log": [{"turn": 1, "detail": "stale"}],
-        "turn_count": 2,
-        "characters": [{"name": "Player"}],
-    }
-    assert tick_agendas("mem-1", context, ask_fn) == []
-    ask_fn.assert_not_called()
-
-
-def test_tick_agendas_skips_on_screen_npc():
-    ensure_schema()
-    eid = create_entity("Present Npc", "character", world_id="present_world")
-    seed_entity_agendas(eid, [{"goal": "Talk", "priority": 5}])
-    ask_fn = MagicMock()
-    context = {
-        "world": "present_world",
-        "event_log": [{"turn": 1, "detail": "fight"}],
-        "turn_count": 1,
-        "characters": [{"name": "Present Npc"}],
-    }
-    assert tick_agendas("mem-1", context, ask_fn) == []
-    ask_fn.assert_not_called()
-
-
-def test_tick_agendas_caps_offscreen_evaluations():
-    ensure_schema()
-    for i in range(5):
-        eid = create_entity(f"Far Npc {i}", "character", world_id="cap_world")
-        seed_entity_agendas(eid, [{"goal": f"Goal {i}", "priority": i}])
-    ask_fn = MagicMock(
-        return_value=(
-            '{"progress": 0.1, "is_resolved": false, "offscreen_event": null}',
-            1,
-            1,
-            "ok",
-        )
-    )
-    context = {
-        "world": "cap_world",
-        "event_log": [{"turn": 4, "detail": "rumble"}],
-        "turn_count": 4,
-        "characters": [{"name": "Player"}],
-    }
-    out = tick_agendas("mem-1", context, ask_fn, max_evaluations=3)
-    assert len(out) == 3
-    assert ask_fn.call_count == 3
-    entities = {row["entity"] for row in out}
-    assert entities == {"Far Npc 4", "Far Npc 3", "Far Npc 2"}
-
-
-def test_log_offscreen_event_uses_integer_session_id():
-    ensure_schema()
-    from engine.memory_store import _connect, ensure_memory_event_id
-
-    sid = int(ensure_memory_event_id({"world": "off_world", "memory_session_id": "off-sess-1"}))
-    log_offscreen_event(sid, 7, "Scouted the ridge")
-    conn = _connect()
-    try:
-        row = conn.execute(
-            "SELECT session_id, turn_number, type, content FROM events WHERE type = 'offscreen'",
-        ).fetchone()
-    finally:
-        conn.close()
-    assert row is not None
-    assert int(row["session_id"]) == sid
-    assert int(row["turn_number"]) == 7
-    assert row["content"] == "Scouted the ridge"

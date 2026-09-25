@@ -135,17 +135,13 @@ def _last_narrator_narration_string(history: list) -> str:
     return ""
 
 
-def _output_contract_narration(markers=None) -> str:
+def _output_contract_narration(markers=None, *, structured: bool = False) -> str:
     from engine.user_input_segments import normalize_prose_markers, wrap_pair
 
     table = normalize_prose_markers(markers)
     d_open, d_close = wrap_pair(table.get("dialogue") or "")
     t_open, t_close = wrap_pair(table.get("thought") or "")
     a_open, a_close = wrap_pair(table.get("action") or "")
-    if d_open:
-        speak = f"Wrap spoken dialogue as {d_open}...{d_close}."
-    else:
-        speak = "Spoken dialogue is unmarked in the dialogue field."
     thought = (
         f"Internal thought uses {t_open}...{t_close}."
         if t_open
@@ -156,6 +152,20 @@ def _output_contract_narration(markers=None) -> str:
         if a_open
         else "Physical action is unmarked prose."
     )
+    if structured:
+        return f"""<output_contract>
+Reply with one JSON object only: {{"narration": "...", "dialogue": [...]}}. No code fences, no text outside it, no XML tags.
+- narration: the story prose. Where an NPC speaks, write the marker [[D<n>:<Speaker>]] in place of the spoken words (D1, D2, ... in order).
+- dialogue: one row per marker, {{"id": "D<n>", "speaker": "<roster name>", "text": "<spoken words only, no wrapping quotes>"}}.
+Example: "narration": "Mira sets the cup down. [[D1:Mira]] She does not wait for an answer." with "dialogue": [{{"id": "D1", "speaker": "Mira", "text": "You're late."}}]
+Speakers are NPCs from <active_entities> or Narrator — never the player.
+Inside narration: {thought} {action} No labels, headers, markup, or meta commentary.
+Props match <active_entities> Inventory and Appearance — <history> does not override them.
+</output_contract>"""
+    if d_open:
+        speak = f"Wrap spoken dialogue as {d_open}...{d_close}."
+    else:
+        speak = "Spoken dialogue is unmarked prose."
     return f"""<output_contract>
 Write natural, flowing prose. Mix dialogue, action, and thought organically to create a cinematic flow.
 {speak} {thought} {action}
@@ -205,6 +215,7 @@ def _compile_system_prompt(
     world_brief: str = "",
     markers=None,
     compact: bool = False,
+    structured: bool = False,
 ) -> str:
     """System text with a single active protocol block (no protocol bleed)."""
     lib = _load_prompt_library()
@@ -236,7 +247,7 @@ def _compile_system_prompt(
         example_block = (lib.get(example_key) or {}).get("content", "").strip()
         if example_block:
             parts.append(example_block)
-    parts.append(_output_contract_narration(markers))
+    parts.append(_output_contract_narration(markers, structured=structured))
     return "\n".join(parts)
 
 
@@ -276,6 +287,9 @@ def compile_system_prompt(
     protocol_key = _protocol_key_for_turn(tier, context)
     world_brief = _narrator_brief_from_context(context)
     markers = load_prose_markers()
+    from engine.narration_panels.schemas import structured_narration_enabled
+
+    structured = structured_narration_enabled(context)
     cache_key = (
         tier,
         (user_char or "").strip().lower(),
@@ -283,7 +297,8 @@ def compile_system_prompt(
         bool(economy.get("compact_narration_system")),
         world_brief,
         prose_markers_fingerprint(markers),
-        8,  # bump when narration output contract / library.yaml revision changes
+        structured,
+        9,  # bump when narration output contract / library.yaml revision changes
     )
     cached = _SYSTEM_PROMPT_CACHE.get(cache_key)
     if cached is not None:
@@ -296,6 +311,7 @@ def compile_system_prompt(
         world_brief=world_brief,
         markers=markers,
         compact=compact,
+        structured=structured,
     )
     _SYSTEM_PROMPT_CACHE[cache_key] = result
     return result

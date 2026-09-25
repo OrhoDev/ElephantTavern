@@ -456,6 +456,9 @@ def purge_session_memory_after_turn(session_event_id: int, target_turn: int) -> 
                 "DELETE FROM relations WHERE session_id = ? AND created_at > ?",
                 (session_event_id, cutoff),
             )
+        from engine.agenda_manager import purge_agenda_state_after_turn
+
+        purge_agenda_state_after_turn(session_event_id, target_turn, conn=conn)
 
 
 def purge_session_memory_at_turn(session_event_id: int, turn_number: int) -> None:
@@ -536,6 +539,9 @@ def purge_session_memory_at_turn(session_event_id: int, turn_number: int) -> Non
                 """,
                 (session_event_id, rel_lo, hi),
             )
+        from engine.agenda_manager import purge_agenda_state_at_turn
+
+        purge_agenda_state_at_turn(session_event_id, turn_number, conn=conn)
 
 
 def fetch_ese_events(

@@ -11,6 +11,7 @@ from api.localhost_guard import require_localhost
 from api.play_runtime import (
     _autosave_game_session_turn_log,
     _sanitize_turn_log_for_persistence,
+    persist_failures_for,
 )
 from api.routers.session_init import InitRequest, run_init_game
 from api.routers.session_load import (
@@ -224,7 +225,6 @@ def session_live() -> Dict[str, Any]:
             "referenced_entities": turn_diagnostics.get("referenced_entities"),
             "prompt_blocks": turn_diagnostics.get("prompt_blocks"),
             "analyst_pipeline": analyst_pipeline,
-            "agenda_tick": turn_diagnostics.get("agenda_tick"),
             "turn_rail": turn_diagnostics.get("turn_rail"),
             "deferred_state_merged": turn_diagnostics.get("deferred_state_merged"),
             "explicit_time_skip": turn_diagnostics.get("explicit_time_skip"),
@@ -233,6 +233,7 @@ def session_live() -> Dict[str, Any]:
         },
         "pending_analyst": bool(worker_busy),
         "active_draft_index": idx,
+        "persist_failures": persist_failures_for(ctx),
     }
 
 
@@ -496,6 +497,7 @@ def branch_session(body: TimelineTurnBody):
     merged = merge_snapshot_into_context(live, snap, truncated)
     merged["turn_count"] = int(max_turn)
     merged["memory_session_id"] = new_sid
+    merged.pop("memory_event_id", None)
     if branch_sandbox_id:
         merged["sandbox_world_id"] = branch_sandbox_id
     meta = {
@@ -521,7 +523,9 @@ def branch_session(body: TimelineTurnBody):
     from engine.memory_store import ensure_memory_event_id
 
     parent_event_sourced = is_event_sourced_session(live, parent_meta)
-    is_dm_branch = str(merged.get("chat_mode") or "").lower() == "character_dm"
+    from engine.dm_sandbox import is_character_dm_session
+
+    is_dm_branch = is_character_dm_session(merged)
     if parent_event_sourced or is_dm_branch or str(parent_meta.get("memory_mode") or "").strip() == "event_sourced":
         enable_event_sourced_mode(merged)
         merged["memory_session_id"] = new_sid
@@ -555,7 +559,12 @@ def branch_session(body: TimelineTurnBody):
         try:
             from engine.memory_store import clone_session_memory_upto
 
-            clone_session_memory_upto(parent_mem, new_sid, max_turn)
+            clone_session_memory_upto(
+                parent_mem,
+                new_sid,
+                max_turn,
+                src_context=live if live.get("memory_session_id") else None,
+            )
         except Exception as ex:
             print(f"[timeline] branch memory: {ex}")
     load_req = LoadRequest(session_id=new_sid)
@@ -581,7 +590,14 @@ def patch_saved_session(session_id: str, body: SessionPatchBody):
 @router.delete("/sessions/{session_id}")
 def remove_session(session_id: str):
     """Delete a saved session."""
-    if delete_session(session_id):
+    try:
+        deleted = delete_session(session_id)
+    except Exception as ex:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Session memory could not be deleted; save kept: {ex}",
+        )
+    if deleted:
         return {"status": "deleted"}
     raise HTTPException(status_code=404, detail="Session not found")
 

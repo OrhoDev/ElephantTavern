@@ -392,6 +392,35 @@ def ensure_schema() -> None:
         except sqlite3.OperationalError:
             pass
 
+        try:
+            conn.execute("ALTER TABLE agendas ADD COLUMN agenda_key TEXT")
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass
+
+        try:
+            conn.execute("ALTER TABLE agendas ADD COLUMN requires_agenda_key TEXT")
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass
+
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS agenda_session_state (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER NOT NULL,
+                agenda_id INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active',
+                resolved_turn INTEGER,
+                resolved_at INTEGER,
+                UNIQUE(session_id, agenda_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_agenda_session_state_session
+                ON agenda_session_state(session_id);
+            """
+        )
+        conn.commit()
+
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_events_session_turn ON events(session_id, turn_number)"
         )

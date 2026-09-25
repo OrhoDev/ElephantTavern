@@ -23,7 +23,7 @@ export const TASK_GUIDE = {
         label: 'Narrator',
         user: 'Writes scene, dialogue, and action outcomes.',
         technical:
-            'Largest prompt each turn (world state, history, NPC intents). Outputs <narration> only. Temperature ~0.35–0.8. Progressive stream works best on Groq, Gemini, Anthropic, and Ollama; OpenAI may finish in one burst.',
+            'Largest prompt each turn (world state, history, NPC intents). Outputs <narration> only. Temperature ~0.35–0.8. All built-in providers stream progressively.',
         when: 'Every turn (unless blocked by the referee).',
     },
     intent: {

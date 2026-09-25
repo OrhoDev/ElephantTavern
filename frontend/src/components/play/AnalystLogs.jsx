@@ -84,7 +84,6 @@ export default function AnalystLogs({
 
     const pipeline = diagnostics.analyst_pipeline || {};
     const extractions = Array.isArray(pipeline.extractions) ? pipeline.extractions : [];
-    const agendas = Array.isArray(diagnostics.agenda_tick) ? diagnostics.agenda_tick : [];
     const combat = resolveCombat(diagnostics, extractions);
     const budget = budgetRows(diagnostics.waterfall);
     const rawDump = collectRawModelOutput(diagnostics);
@@ -236,23 +235,6 @@ export default function AnalystLogs({
                                 </li>
                             );
                         })}
-                    </ul>
-                </section>
-            ) : null}
-
-            {agendas.length > 0 ? (
-                <section className="analyst-section">
-                    <header className="analyst-header">
-                        <span className="analyst-title">Agendas</span>
-                    </header>
-                    <ul className="diag-agenda-list">
-                        {agendas.map((ag, idx) => (
-                            <li key={idx} className="diag-agenda-row">
-                                <strong>{ag.entity}</strong>
-                                <span>{ag.goal}</span>
-                                <span className="diag-agenda-pct">{Math.round((ag.new_progress || 0) * 100)}%</span>
-                            </li>
-                        ))}
                     </ul>
                 </section>
             ) : null}

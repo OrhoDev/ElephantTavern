@@ -972,11 +972,6 @@ export default function DeploymentPanel({
                         Encounters
                     </label>
                     ) : null}
-                    <label title="After a turn with logged events, up to three off-screen NPC goals may advance via a local model call">
-                        <input type="checkbox" checked={!!systems.agendas} onChange={() => toggleSystem('agendas')} />
-                        {' '}
-                        NPC agenda ticks
-                    </label>
                 <label><input type="checkbox" checked={!!systems.referenced_entities} onChange={() => toggleSystem('referenced_entities')} /> Referenced entities</label>
                         <label>
                             <input

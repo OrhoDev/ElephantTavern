@@ -124,22 +124,6 @@ def primary_task_route(task: str = "narrator") -> Tuple[str, str]:
     return "", ""
 
 
-def _weakest_chain_window(task: str) -> int | None:
-    try:
-        from engine.model_config import get_routing_config
-
-        chain = (get_routing_config() or {}).get(task)
-        assignments = list(getattr(chain, "assignments", None) or [])
-        if not assignments:
-            return None
-        return min(
-            context_window_tokens(str(a.provider or ""), str(a.model or ""))
-            for a in assignments
-        )
-    except Exception:
-        return None
-
-
 def _smaller_int(current: Any, packed: int) -> int:
     """Keep an explicit smaller cap (including 0); fill only when unset."""
     if current is None:
@@ -229,12 +213,7 @@ def plan_context_pack(
     routed_provider, routed_model = primary_task_route(task)
     provider = str(provider or routed_provider or "").strip()
     model = str(model or routed_model or "").strip()
-    explicit_hop = bool(str(provider or "").strip() and str(model or "").strip())
-    if explicit_hop:
-        window = context_window_tokens(provider, model)
-    else:
-        chain_window = _weakest_chain_window(task)
-        window = chain_window if chain_window is not None else 32000
+    window = context_window_tokens(provider, model) if provider else 32000
     ctx = context if isinstance(context, dict) else {}
     te = ctx.get("token_economy") if isinstance(ctx.get("token_economy"), dict) else {}
     system_text = str(ctx.get("system") or "")
@@ -512,4 +491,44 @@ def fit_task_user_prompt(
     debug["window_tokens"] = pack.window_tokens
     debug["provider"] = pack.provider
     debug["model"] = pack.model
+    return capped, debug
+
+
+def fit_prompt_for_hop(
+    prompt: str,
+    task: str,
+    *,
+    provider: str,
+    model: str,
+    system_text: str = "",
+    max_tokens: Any = None,
+) -> tuple[str, dict]:
+    """Re-fit a prompt packed for the primary hop to the hop that is about to answer.
+
+    Packing sizes to the primary window so large-window hops keep full context.
+    A smaller fallback (e.g. local Ollama behind Claude) would otherwise receive a
+    prompt it silently truncates from the front, dropping state and the turn frame.
+    """
+    text = str(prompt or "")
+    window = context_window_tokens(provider, model)
+    try:
+        completion = int(max_tokens) if max_tokens is not None else _COMPLETION_RESERVE
+    except (TypeError, ValueError):
+        completion = _COMPLETION_RESERVE
+    cap = user_prompt_char_budget(
+        window,
+        system_text=str(system_text or ""),
+        completion_tokens=completion,
+        global_char_cap=max(1, len(text)),
+    )
+    debug: dict = {"window_tokens": window, "cap_chars": cap, "truncated": False}
+    if len(text) <= cap:
+        return text, debug
+    from engine.prompt_budget import hard_cap_prompt
+
+    name = str(task or "narrator").strip().lower() or "narrator"
+    marker = _TASK_CRITICAL_TAIL.get(name, "<turn_frame>")
+    capped, cap_debug = hard_cap_prompt(text, cap, critical_tail_marker=marker)
+    debug.update(cap_debug)
+    debug["window_tokens"] = window
     return capped, debug

@@ -15,7 +15,7 @@ from engine.chat_commands import (
 
 
 def get_engine(context):
-    """Groq-vs-local ask/validate pair for tests, CLI, and agenda ticks.
+    """Groq-vs-local ask/validate pair for tests, CLI, and session agendas.
 
     Live narration and analyst LLM calls go through ``engine.llm_router``.
     Do not add new play-loop stages that bypass the router via this helper.

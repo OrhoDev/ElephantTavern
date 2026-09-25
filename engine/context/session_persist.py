@@ -288,6 +288,9 @@ def import_session(session_data, *, overwrite: bool = False) -> Dict[str, Any]:
 
     enable_event_sourced_mode(ctx)
     ensure_memory_event_id(ctx)
+    from engine.agenda_manager import hydrate_agendas_for_context
+
+    hydrate_agendas_for_context(ctx)
     payload["context"] = ctx
     persist_session(payload)
 

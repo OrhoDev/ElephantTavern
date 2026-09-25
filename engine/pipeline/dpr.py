@@ -178,9 +178,11 @@ def _looks_like_active_combat(user_input: str) -> bool:
 
 def resolve_dpr(tc: "TurnContextState") -> Dict[str, Any]:
     """
-    Social mode: no active combat session flag, no named technique, no kinetic act.
-    Combat mode: context.combat_active (analyst-set, so it lags a turn behind) OR a
-    named technique OR the player's line reads as a physical attack this turn.
+    Social mode: no sticky combat flag, no named technique, no kinetic act.
+    Combat mode: sticky ``combat_active`` OR a named technique OR kinetic player input.
+    Sticky flag is set this turn in ``_apply_dpr_to_context`` when technique/kinetic
+    fire; cleared after narration via ``sync_combat_active_after_analyst`` on social
+    turns with no combat vitals/hostile relations.
     """
     npc_count = len(_active_npc_roster(tc.context))
     combat_active = bool(tc.context.get("combat_active"))
@@ -199,9 +201,26 @@ def resolve_dpr(tc: "TurnContextState") -> Dict[str, Any]:
 
 def _apply_dpr_to_context(tc: "TurnContextState") -> Dict[str, Any]:
     dpr = resolve_dpr(tc)
+    if dpr.get("is_combat_move") or dpr.get("kinetic_input"):
+        tc.context["combat_active"] = True
+        dpr["combat_active"] = True
     tc.diagnostics["dpr"] = dpr
     tc.context["_dpr_mode"] = dpr["mode"]
     return dpr
+
+
+def sync_combat_active_after_analyst(
+    context: Dict[str, Any],
+    applied_ops: Optional[List[Dict[str, Any]]] = None,
+) -> Optional[bool]:
+    """Update sticky ``combat_active`` from DPR mode and committed extract ops (not LLM combat_state)."""
+    from engine.ese_apply import _derive_combat_active
+
+    social_mode = str(context.get("_dpr_mode") or "").strip().lower() == "social"
+    write = _derive_combat_active(list(applied_ops or []), context, social_mode=social_mode)
+    if write is not None:
+        context["combat_active"] = bool(write)
+    return write
 
 
 def _should_skip_analyst(

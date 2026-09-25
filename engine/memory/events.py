@@ -93,8 +93,7 @@ def replace_turn_episodic_event(
 ) -> int:
     """Replace canonical turn episodic rows for one turn (commit-on-advance / regen-safe)."""
     ensure_schema()
-    conn = _connect()
-    try:
+    with memory_transaction() as conn:
         rows = conn.execute(
             "SELECT id FROM events WHERE session_id = ? AND turn_number = ? AND type = 'turn'",
             (session_id, int(turn_number)),
@@ -108,10 +107,9 @@ def replace_turn_episodic_event(
                 pass
             _delete_event_vec_rows(conn, [eid])
             conn.execute("DELETE FROM events WHERE id = ?", (eid,))
-        conn.commit()
-    finally:
-        conn.close()
-    return log_event(session_id, int(turn_number), "turn", content, witnesses=witnesses)
+        return log_event(
+            session_id, int(turn_number), "turn", content, witnesses=witnesses, conn=conn
+        )
 
 def _memory_tier_for_event(
     event_type: str,
@@ -308,8 +306,7 @@ def load_embedding_blob(blob: Any) -> Optional[List[float]]:
 def delete_session_memory(session_id: str, context: Optional[dict] = None) -> None:
     ensure_schema()
     sid = normalize_memory_event_id(session_id, context)
-    conn = _connect()
-    try:
+    with memory_transaction() as conn:
         event_ids = [
             int(row["id"])
             for row in conn.execute("SELECT id FROM events WHERE session_id = ?", (sid,)).fetchall()
@@ -325,14 +322,14 @@ def delete_session_memory(session_id: str, context: Optional[dict] = None) -> No
                 conn.executemany("DELETE FROM event_embeddings WHERE event_id = ?", params)
             except Exception as exc:
                 logger.warning("Could not drop embeddings for deleted session %s: %s", sid, exc)
+            conn.executemany("UPDATE agendas SET triggered_by = NULL WHERE triggered_by = ?", params)
         conn.execute("DELETE FROM events WHERE session_id = ?", (sid,))
         conn.execute("DELETE FROM attributes WHERE session_id = ?", (sid,))
         conn.execute("DELETE FROM relations WHERE session_id = ?", (sid,))
         conn.execute("DELETE FROM checkpoints WHERE session_id = ?", (sid,))
         conn.execute("DELETE FROM session_memory_stats WHERE session_id = ?", (sid,))
-        conn.commit()
-    finally:
-        conn.close()
+        conn.execute("DELETE FROM agenda_session_state WHERE session_id = ?", (sid,))
+        conn.execute("DELETE FROM scene_summaries WHERE session_id = ?", (sid,))
 
 def clone_session_memory_upto(
     src_sid: str,
@@ -496,6 +493,20 @@ def clone_session_memory_upto(
             )
         except Exception:
             pass
+
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO agenda_session_state
+                (session_id, agenda_id, status, resolved_turn, resolved_at)
+            SELECT ?, agenda_id,
+                   CASE WHEN COALESCE(resolved_turn, 0) > ? THEN 'active' ELSE status END,
+                   CASE WHEN COALESCE(resolved_turn, 0) > ? THEN NULL ELSE resolved_turn END,
+                   CASE WHEN COALESCE(resolved_turn, 0) > ? THEN NULL ELSE resolved_at END
+            FROM agenda_session_state
+            WHERE session_id = ?
+            """,
+            (dst, max_turn, max_turn, max_turn, src),
+        )
 
         conn.commit()
     except Exception:

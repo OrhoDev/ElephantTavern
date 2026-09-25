@@ -3,6 +3,7 @@
 from engine.context.prompt_blocks import (
     _build_combat_status_block,
     _build_scene_social_map,
+    history_window_turn_numbers,
 )
 from engine.context.prompt_system import _clamp_plain_text, get_decision_system_prompt
 from engine.context.roster_labels import (
@@ -185,14 +186,18 @@ def _witnessed_memory_lines_for_npc(
         if not query:
             return ""
         sm_cfg = getattr(context.get("state_manager"), "config", None)
+        from engine.memory.retrieval import exclude_turn_numbers
+
+        in_history = history_window_turn_numbers(context)
         hits = retrieve_witnessed_episodic(
             query,
             session_id,
             name,
-            limit=limit,
+            limit=limit + len(in_history),
             config=sm_cfg,
             current_turn=int(context.get("turn_count") or 0) or None,
         )
+        hits = exclude_turn_numbers(hits, in_history)[:limit]
     except Exception:
         return ""
 
@@ -226,6 +231,13 @@ def build_decision_prompt(context, user_input):
 
     _intent_pack = plan_context_pack(task="intent")
     limits = intent_text_limits(_intent_pack.window_tokens)
+    from engine.embedding import scoped_embedding_cache
+
+    witnessed_by_npc: dict[str, str] = {}
+    with scoped_embedding_cache():
+        for npc in acting:
+            nm = str(npc.get("name") or "")
+            witnessed_by_npc[nm] = _witnessed_memory_lines_for_npc(context, nm, user_input)
     for npc in scene_npcs:
         npc_name = str(npc.get("name") or "")
         if is_defeated(npc):
@@ -286,7 +298,7 @@ def build_decision_prompt(context, user_input):
         if voice_cues:
             # One short planning line only — full examples stay on the narrator path.
             lines.append(f"**Voice cues (planning):** {_clamp_plain_text(voice_cues, limits['voice'])}")
-        witnessed = _witnessed_memory_lines_for_npc(context, npc_name, user_input)
+        witnessed = witnessed_by_npc.get(npc_name, "")
         if witnessed:
             lines.append(_clamp_plain_text(witnessed, limits.get("history_chars", 800)))
         npc_blocks.append("\n".join(lines))

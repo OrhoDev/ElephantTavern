@@ -268,18 +268,41 @@ def _character_present_in_scene(name: str, scene_chars: list) -> bool:
     return any(_names_match_fuzzy(name, str(c.get("name") or "")) for c in scene_chars if isinstance(c, dict))
 
 
-def _live_relation_memo(memos: list, subject: str, obj: str) -> str:
-    """One-sentence live SQLite memo for a directed scene pair, if any."""
-    for row in memos or []:
+def history_window_turn_numbers(context: dict) -> list[int]:
+    """Turn numbers already quoted in `<history>`; memory lanes must not repeat them."""
+    try:
+        current_turn = int(context.get("turn_count") or 0)
+    except (TypeError, ValueError):
+        return []
+    hist_n = min(len(context.get("history") or []), max(1, int(context.get("max_his_size") or 5)))
+    if current_turn <= 0 or hist_n <= 0:
+        return []
+    cutoff = max(0, current_turn - hist_n)
+    return list(range(cutoff + 1, current_turn + 1))
+
+
+def _live_relation_label(row: dict) -> str:
+    """Memo when present, else live predicate/valence (SQLite beats card labels)."""
+    memo = str(row.get("memo") or "").strip()
+    if memo:
+        return memo
+    pred = str(row.get("predicate") or "").strip()
+    if not pred:
+        return ""
+    valence = str(row.get("valence") or "").strip()
+    return f"{pred} ({valence})" if valence else pred
+
+
+def _live_relation_for_pair(rows: list, subject: str, obj: str) -> str:
+    for row in rows or []:
         if not isinstance(row, dict):
-            continue
-        memo = str(row.get("memo") or "").strip()
-        if not memo:
             continue
         if _names_match_fuzzy(subject, str(row.get("subject") or "")) and _names_match_fuzzy(
             obj, str(row.get("object") or "")
         ):
-            return memo
+            label = _live_relation_label(row)
+            if label:
+                return label
     return ""
 
 
@@ -314,7 +337,7 @@ def _build_scene_social_map(context: dict) -> str:
             if not _character_present_in_scene(t, scene_chars):
                 continue
             covered.add(t.lower())
-            memo = _live_relation_memo(live_rels, cname, t)
+            memo = _live_relation_for_pair(live_rels, cname, t)
             if memo:
                 bits.append(f"{t} — {memo}")
             else:
@@ -338,7 +361,7 @@ def _build_scene_social_map(context: dict) -> str:
                     bits.append(f"toward {pc_name}: enemy (player declared)")
             for target, rel in (pc.get("state") or {}).get("relationships", {}).items():
                 if _names_match_fuzzy(target, cname):
-                    memo = _live_relation_memo(live_rels, pc_name, cname)
+                    memo = _live_relation_for_pair(live_rels, pc_name, cname)
                     if memo:
                         bits.append(f"toward {pc_name} — {memo}")
                     else:
@@ -351,7 +374,7 @@ def _build_scene_social_map(context: dict) -> str:
         for row in live_rels:
             if not isinstance(row, dict):
                 continue
-            memo = str(row.get("memo") or "").strip()
+            memo = _live_relation_label(row)
             if not memo:
                 continue
             if not _names_match_fuzzy(cname, str(row.get("subject") or "")):
@@ -420,7 +443,7 @@ def _build_deterministic_state_block(context) -> str:
     agendas_by_name: dict = {}
     if get_active_agendas and session_id:
         try:
-            agendas = get_active_agendas(session_id, world_id=wid)
+            agendas = get_active_agendas(session_id, world_id=wid, context=context)
         except ValueError:
             agendas = []
         for a in agendas:
@@ -464,8 +487,13 @@ def _build_deterministic_state_block(context) -> str:
 
         char_agendas = agendas_by_name.get(name, [])
         for a in char_agendas:
+            status = str(a.get("status") or "active").strip().lower()
             block_txt = f" (Blocked: {a['blocking_condition']})" if a.get('blocking_condition') else ""
-            agenda_str = f"Agenda: {a['goal']} (Progress: {a['progress']}){block_txt}"
+            if status == "done":
+                label = "Done"
+            else:
+                label = "Active"
+            agenda_str = f"Agenda [{label}]: {a['goal']}{block_txt}"
             attr_str += f" | {agenda_str}"
 
         if get_entity_voice:
@@ -493,7 +521,7 @@ def _build_active_relations_block(context) -> str:
     session_id = context.get("memory_session_id")
     rels = get_active_relations(session_id, context)
     if not rels:
-        return "No off-scene relations tracked."
+        return "No active relations tracked."
 
     scene_chars = [c for c in (context.get("characters") or []) if isinstance(c, dict)]
 

@@ -16,11 +16,13 @@ function primaryOf(config, task) {
 
 function modelsForProvider(config, provider, ollamaTags, task) {
     const p = String(provider || '').toLowerCase();
-    if (p === 'ollama') {
-        return ollamaTags.length ? ollamaTags : [];
+    const role = task === 'narrator' ? 'story' : 'fast';
+    const serverDefault = String(config?.provider_defaults?.[role]?.[p] || '').trim();
+    if (p === 'ollama' && ollamaTags.length) {
+        return ollamaTags;
     }
     const chain = config?.[task] || config?.live?.[task];
-    const out = [];
+    const out = serverDefault ? [serverDefault] : [];
     for (const a of chain?.assignments || []) {
         if (String(a.provider || '').toLowerCase() !== p) continue;
         const mid = String(a.model || '').trim();
@@ -50,7 +52,8 @@ export default function SimpleModelPickers({
                 fetch(`${base}/api/settings/local-backends`).catch(() => null),
             ]);
             const models = modelsR.ok ? await modelsR.json() : null;
-            setConfig(models);
+            setConfig(models || {});
+            if (!models) setMsg('Could not load models from the engine.');
             let tags = [];
             if (localR && localR.ok) {
                 const local = await localR.json();
@@ -64,7 +67,8 @@ export default function SimpleModelPickers({
                 setFast({ provider: f.provider, model: f.model || '' });
             }
         } catch {
-            /* ignore */
+            setConfig({});
+            setMsg('Could not load models from the engine.');
         }
     }, [base]);
 

@@ -1,10 +1,11 @@
-import json
+import re
 import time
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
+from engine.memory.schema import owned_write_conn
 from engine.memory_store import _connect, ensure_schema, get_entity_id_by_name, world_id_from_context
 
-DEFAULT_MAX_AGENDA_EVALUATIONS = 3
+_AGENDA_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
 
 
 def _clamp_priority(value: Any) -> int:
@@ -13,6 +14,23 @@ def _clamp_priority(value: Any) -> int:
     except (TypeError, ValueError):
         n = 3
     return max(1, min(5, n))
+
+
+def slugify_agenda_key(goal: str, explicit: Optional[str] = None) -> str:
+    """Stable slug for agenda completion matching."""
+    raw = str(explicit or "").strip().lower()
+    if raw:
+        key = re.sub(r"[^a-z0-9_]+", "_", raw)
+        key = re.sub(r"_+", "_", key).strip("_")
+        if key and _AGENDA_KEY_RE.match(key):
+            return key[:80]
+    base = re.sub(r"[^a-z0-9]+", "_", str(goal or "").strip().lower())
+    base = re.sub(r"_+", "_", base).strip("_")
+    if not base:
+        base = "goal"
+    if not base[0].isalpha():
+        base = f"g_{base}"
+    return base[:80]
 
 
 def normalize_character_agendas(cdata: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -36,6 +54,14 @@ def normalize_character_agendas(cdata: Dict[str, Any]) -> List[Dict[str, Any]]:
             block = str(item.get("blocking_condition") or "").strip()
             if block:
                 row["blocking_condition"] = block
+            akey = str(item.get("agenda_key") or "").strip()
+            if akey:
+                row["agenda_key"] = slugify_agenda_key(goal, akey)
+            else:
+                row["agenda_key"] = slugify_agenda_key(goal)
+            prereq = str(item.get("requires_agenda_key") or "").strip()
+            if prereq:
+                row["requires_agenda_key"] = slugify_agenda_key("", prereq)
             out.append(row)
         if out:
             return out
@@ -43,45 +69,429 @@ def normalize_character_agendas(cdata: Dict[str, Any]) -> List[Dict[str, Any]]:
     goals = cdata.get("goals")
     if isinstance(goals, list):
         return [
-            {"goal": str(g).strip(), "priority": 3}
+            {
+                "goal": str(g).strip(),
+                "priority": 3,
+                "agenda_key": slugify_agenda_key(str(g).strip()),
+            }
             for g in goals
             if str(g).strip()
         ]
     return []
 
 
-def get_active_agendas(session_id: str = "", *, world_id: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Fetch unresolved agendas for entities in the given world."""
-    _ = session_id  # reserved for future per-session agenda rows
+def backfill_agenda_keys_for_world(world_id: str, conn: Any = None) -> int:
+    """Assign slugs to legacy template rows missing agenda_key (same world)."""
     ensure_schema()
-    conn = _connect()
+    wid = str(world_id or "").strip()
+    if not wid:
+        return 0
+    sql_select = """
+        SELECT a.id, a.goal
+        FROM agendas a
+        JOIN entities e ON a.entity_id = e.id
+        WHERE e.world_id = ? AND a.resolved_at IS NULL
+          AND (a.agenda_key IS NULL OR TRIM(a.agenda_key) = '')
+        """
+    updated = 0
+
+    def _run(db: Any) -> int:
+        n = 0
+        for row in db.execute(sql_select, (wid,)).fetchall():
+            key = slugify_agenda_key(str(row["goal"] or ""))
+            db.execute("UPDATE agendas SET agenda_key = ? WHERE id = ?", (key, int(row["id"])))
+            n += 1
+        return n
+
+    if conn is not None:
+        updated = _run(conn)
+        return updated
+    db = _connect()
     try:
-        params: tuple[Any, ...] = ()
-        world_clause = ""
-        if world_id and str(world_id).strip():
-            world_clause = " AND e.world_id = ?"
-            params = (str(world_id).strip(),)
-        cur = conn.execute(
-            f"""
-            SELECT a.id, a.entity_id, e.name as entity_name, a.goal, a.priority,
-                   a.deadline, a.progress, a.blocking_condition
+        updated = _run(db)
+        db.commit()
+        return updated
+    finally:
+        db.close()
+
+
+def hydrate_session_agendas(session_event_id: int, world_id: str, conn: Any = None) -> int:
+    """Ensure session rows exist for every unresolved agenda template in the world.
+
+    Pass ``conn`` when already inside a write transaction; a second connection would
+    block on the caller's write lock.
+    """
+    ensure_schema()
+    wid = str(world_id or "").strip()
+    if not wid:
+        return 0
+    sid = int(session_event_id)
+    with owned_write_conn(conn) as db:
+        backfill_agenda_keys_for_world(wid, conn=db)
+        cur = db.execute(
+            """
+            INSERT OR IGNORE INTO agenda_session_state (session_id, agenda_id, status)
+            SELECT ?, a.id, 'active'
             FROM agendas a
             JOIN entities e ON a.entity_id = e.id
-            WHERE a.resolved_at IS NULL{world_clause}
+            WHERE e.world_id = ? AND a.resolved_at IS NULL
             """,
-            params,
+            (sid, wid),
         )
-        return [dict(row) for row in cur.fetchall()]
+        return int(cur.rowcount or 0)
+
+
+def _session_done_keys(
+    conn: Any, session_event_id: int, entity_id: int
+) -> Set[str]:
+    rows = conn.execute(
+        """
+        SELECT a.agenda_key
+        FROM agenda_session_state s
+        JOIN agendas a ON a.id = s.agenda_id
+        WHERE s.session_id = ? AND a.entity_id = ? AND s.status = 'done'
+          AND a.agenda_key IS NOT NULL AND TRIM(a.agenda_key) != ''
+        """,
+        (int(session_event_id), int(entity_id)),
+    ).fetchall()
+    return {str(r["agenda_key"]).strip().lower() for r in rows if r["agenda_key"]}
+
+
+def _prereq_satisfied(requires_key: Optional[str], done_keys: Set[str]) -> bool:
+    req = str(requires_key or "").strip().lower()
+    if not req:
+        return True
+    return req in done_keys
+
+
+def get_session_agendas(
+    session_event_id: int,
+    world_id: str,
+    *,
+    include_done: bool = False,
+    prompt_visible_only: bool = True,
+    entity_names: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
+    """Join world templates with per-session status."""
+    ensure_schema()
+    wid = str(world_id or "").strip()
+    if not wid:
+        return []
+    sid = int(session_event_id)
+    hydrate_session_agendas(sid, wid)
+    name_filter: Set[str] = set()
+    if entity_names:
+        name_filter = {str(n).strip().lower() for n in entity_names if str(n).strip()}
+
+    conn = _connect()
+    try:
+        cur = conn.execute(
+            """
+            SELECT a.id, a.entity_id, e.name AS entity_name, a.goal, a.priority,
+                   a.deadline, a.blocking_condition, a.agenda_key, a.requires_agenda_key,
+                   s.status, s.resolved_turn
+            FROM agendas a
+            JOIN entities e ON a.entity_id = e.id
+            JOIN agenda_session_state s ON s.agenda_id = a.id AND s.session_id = ?
+            WHERE e.world_id = ? AND a.resolved_at IS NULL
+            ORDER BY a.priority DESC, a.id ASC
+            """,
+            (sid, wid),
+        )
+        rows = [dict(r) for r in cur.fetchall()]
+        out: List[Dict[str, Any]] = []
+        done_by_entity: Dict[int, Set[str]] = {}
+        for row in rows:
+            eid = int(row["entity_id"])
+            if eid not in done_by_entity:
+                done_by_entity[eid] = _session_done_keys(conn, sid, eid)
+
+        for row in rows:
+            status = str(row.get("status") or "active").strip().lower()
+            if status == "done" and not include_done:
+                continue
+            if status not in {"active", "blocked", "done"}:
+                continue
+            ename = str(row.get("entity_name") or "").strip()
+            if name_filter and ename.lower() not in name_filter:
+                continue
+            eid = int(row["entity_id"])
+            if prompt_visible_only and status == "active":
+                if not _prereq_satisfied(row.get("requires_agenda_key"), done_by_entity[eid]):
+                    continue
+            item = dict(row)
+            item["progress"] = 1.0 if status == "done" else 0.0
+            out.append(item)
+        return out
     finally:
         conn.close()
+
+
+def get_active_agendas(
+    session_id: str = "",
+    *,
+    world_id: Optional[str] = None,
+    context: Optional[Dict[str, Any]] = None,
+    include_done: bool = False,
+) -> List[Dict[str, Any]]:
+    """Session-scoped agendas for prompts, God Mode, and API."""
+    from engine.memory.identity import normalize_memory_event_id
+
+    if context is not None and world_id is None:
+        try:
+            world_id = world_id_from_context(context)
+        except ValueError:
+            return []
+    if not world_id:
+        return []
+    sid = normalize_memory_event_id(session_id or (context or {}).get("memory_session_id"), context)
+    return get_session_agendas(
+        sid,
+        str(world_id),
+        include_done=include_done,
+        prompt_visible_only=not include_done,
+    )
+
+
+def active_agendas_for_extractor(
+    session_event_id: int,
+    world_id: str,
+    entity_names: List[str],
+) -> List[Dict[str, str]]:
+    """Active keyed goals for analyst allowlist (scene + witnesses)."""
+    rows = get_session_agendas(
+        session_event_id,
+        world_id,
+        include_done=False,
+        prompt_visible_only=True,
+        entity_names=entity_names,
+    )
+    out: List[Dict[str, str]] = []
+    for row in rows:
+        if str(row.get("status") or "").lower() != "active":
+            continue
+        key = str(row.get("agenda_key") or "").strip()
+        if not key:
+            continue
+        out.append(
+            {
+                "entity": str(row.get("entity_name") or ""),
+                "agenda_key": key,
+                "goal": str(row.get("goal") or ""),
+            }
+        )
+    return out
+
+
+def complete_agenda_allowlist(
+    session_event_id: int,
+    world_id: str,
+    entity_names: Optional[List[str]] = None,
+) -> Set[Tuple[str, str]]:
+    """Lowercased (entity_name, agenda_key) pairs completable this turn (scene + witnesses)."""
+    rows = get_session_agendas(
+        session_event_id,
+        world_id,
+        include_done=False,
+        prompt_visible_only=True,
+        entity_names=entity_names,
+    )
+    pairs: Set[Tuple[str, str]] = set()
+    for row in rows:
+        if str(row.get("status") or "").lower() != "active":
+            continue
+        en = str(row.get("entity_name") or "").strip().lower()
+        key = str(row.get("agenda_key") or "").strip().lower()
+        if en and key:
+            pairs.add((en, key))
+    return pairs
+
+
+def preview_completable_agenda_goal(
+    session_event_id: int,
+    entity_id: int,
+    agenda_key: str,
+    *,
+    world_id: Optional[str] = None,
+) -> Optional[str]:
+    """Read-only: goal text if this agenda could be marked done now (no SQLite write)."""
+    ensure_schema()
+    key = str(agenda_key or "").strip().lower()
+    if not key:
+        return None
+    sid = int(session_event_id)
+    eid = int(entity_id)
+    if world_id:
+        hydrate_session_agendas(sid, str(world_id))
+    conn = _connect()
+    try:
+        row = conn.execute(
+            """
+            SELECT a.id, a.goal, a.requires_agenda_key, s.status
+            FROM agendas a
+            JOIN agenda_session_state s ON s.agenda_id = a.id AND s.session_id = ?
+            WHERE a.entity_id = ? AND LOWER(a.agenda_key) = ? AND a.resolved_at IS NULL
+            LIMIT 1
+            """,
+            (sid, eid, key),
+        ).fetchone()
+        if not row:
+            return None
+        status = str(row["status"] or "active").strip().lower()
+        if status == "done":
+            return None
+        done_keys = _session_done_keys(conn, sid, eid)
+        if not _prereq_satisfied(row["requires_agenda_key"], done_keys):
+            return None
+        return str(row["goal"] or "")
+    finally:
+        conn.close()
+
+
+def complete_session_agenda(
+    session_event_id: int,
+    entity_id: int,
+    agenda_key: str,
+    turn_number: int,
+    *,
+    world_id: Optional[str] = None,
+    conn: Any = None,
+) -> Optional[str]:
+    """Mark one agenda done for this session; idempotent. Returns goal text if newly committed."""
+    ensure_schema()
+    key = str(agenda_key or "").strip().lower()
+    if not key:
+        return None
+    sid = int(session_event_id)
+    eid = int(entity_id)
+
+    def _write(db: Any) -> Optional[str]:
+        if world_id:
+            hydrate_session_agendas(sid, str(world_id), conn=db)
+        row = db.execute(
+            """
+            SELECT a.id, a.goal, a.requires_agenda_key, s.status
+            FROM agendas a
+            JOIN agenda_session_state s ON s.agenda_id = a.id AND s.session_id = ?
+            WHERE a.entity_id = ? AND LOWER(a.agenda_key) = ? AND a.resolved_at IS NULL
+            LIMIT 1
+            """,
+            (sid, eid, key),
+        ).fetchone()
+        if not row:
+            return None
+        status = str(row["status"] or "active").strip().lower()
+        if status == "done":
+            return None
+        done_keys = _session_done_keys(db, sid, eid)
+        if not _prereq_satisfied(row["requires_agenda_key"], done_keys):
+            return None
+        now = int(time.time())
+        cur = db.execute(
+            """
+            UPDATE agenda_session_state
+            SET status = 'done', resolved_turn = ?, resolved_at = ?
+            WHERE session_id = ? AND agenda_id = ? AND status = 'active'
+            """,
+            (int(turn_number), now, sid, int(row["id"])),
+        )
+        if cur.rowcount:
+            return str(row["goal"] or "")
+        return None
+
+    with owned_write_conn(conn) as db:
+        return _write(db)
+
+
+def complete_session_agenda_by_template_id(
+    session_event_id: int,
+    agenda_template_id: int,
+    turn_number: int,
+    *,
+    world_id: Optional[str] = None,
+) -> Optional[str]:
+    ensure_schema()
+    sid = int(session_event_id)
+    aid = int(agenda_template_id)
+    if world_id:
+        hydrate_session_agendas(sid, str(world_id))
+    conn = _connect()
+    try:
+        row = conn.execute(
+            """
+            SELECT a.entity_id, a.agenda_key, a.goal, a.requires_agenda_key, s.status
+            FROM agendas a
+            JOIN agenda_session_state s ON s.agenda_id = a.id AND s.session_id = ?
+            WHERE a.id = ?
+            """,
+            (sid, aid),
+        ).fetchone()
+        if not row:
+            return None
+        key = str(row["agenda_key"] or "").strip()
+        if not key:
+            return None
+        return complete_session_agenda(
+            sid,
+            int(row["entity_id"]),
+            key,
+            turn_number,
+            world_id=world_id,
+        )
+    finally:
+        conn.close()
+
+
+def purge_agenda_state_after_turn(
+    session_event_id: int, turn_number: int, conn: Any = None
+) -> None:
+    """Rewind agenda completions after a replay cut."""
+    ensure_schema()
+    params = (int(session_event_id), int(turn_number))
+    sql = """
+            UPDATE agenda_session_state
+            SET status = 'active', resolved_turn = NULL, resolved_at = NULL
+            WHERE session_id = ? AND COALESCE(resolved_turn, 0) > ?
+            """
+    if conn is not None:
+        conn.execute(sql, params)
+        return
+    db = _connect()
+    try:
+        db.execute(sql, params)
+        db.commit()
+    finally:
+        db.close()
+
+
+def purge_agenda_state_at_turn(
+    session_event_id: int, turn_number: int, conn: Any = None
+) -> None:
+    """Revert completions recorded on exactly this turn (same-turn regen)."""
+    ensure_schema()
+    params = (int(session_event_id), int(turn_number))
+    sql = """
+            UPDATE agenda_session_state
+            SET status = 'active', resolved_turn = NULL, resolved_at = NULL
+            WHERE session_id = ? AND resolved_turn = ?
+            """
+    if conn is not None:
+        conn.execute(sql, params)
+        return
+    db = _connect()
+    try:
+        db.execute(sql, params)
+        db.commit()
+    finally:
+        db.close()
 
 
 def seed_entity_agendas(entity_id: int, agendas: List[Dict[str, Any]]) -> int:
     """
     Upsert authored agendas for one entity.
 
-    Existing unresolved rows with the same goal text are left untouched so runtime
-    progress is preserved across reloads (world-global until per-session state exists).
+    Existing unresolved rows with the same goal text are left untouched; missing
+    agenda_key columns on existing rows are backfilled.
     """
     ensure_schema()
     if not agendas:
@@ -93,22 +503,36 @@ def seed_entity_agendas(entity_id: int, agendas: List[Dict[str, Any]]) -> int:
             goal = str(row.get("goal") or "").strip()
             if not goal:
                 continue
+            agenda_key = slugify_agenda_key(goal, row.get("agenda_key"))
+            requires = str(row.get("requires_agenda_key") or "").strip()
+            requires_key = slugify_agenda_key("", requires) if requires else None
             existing = conn.execute(
                 """
-                SELECT id FROM agendas
+                SELECT id, agenda_key FROM agendas
                 WHERE entity_id = ? AND goal = ? AND resolved_at IS NULL
                 LIMIT 1
                 """,
                 (int(entity_id), goal),
             ).fetchone()
             if existing:
+                if not existing["agenda_key"]:
+                    conn.execute(
+                        "UPDATE agendas SET agenda_key = ? WHERE id = ?",
+                        (agenda_key, int(existing["id"])),
+                    )
+                if requires_key:
+                    conn.execute(
+                        "UPDATE agendas SET requires_agenda_key = ? WHERE id = ?",
+                        (requires_key, int(existing["id"])),
+                    )
                 continue
             conn.execute(
                 """
                 INSERT INTO agendas (
                     entity_id, goal, priority, deadline, progress,
-                    blocking_condition, triggered_by, resolved_at, created_at
-                ) VALUES (?, ?, ?, NULL, 0.0, ?, NULL, NULL, ?)
+                    blocking_condition, triggered_by, resolved_at, created_at,
+                    agenda_key, requires_agenda_key
+                ) VALUES (?, ?, ?, NULL, 0.0, ?, NULL, NULL, ?, ?, ?)
                 """,
                 (
                     int(entity_id),
@@ -116,6 +540,8 @@ def seed_entity_agendas(entity_id: int, agendas: List[Dict[str, Any]]) -> int:
                     _clamp_priority(row.get("priority", 3)),
                     str(row.get("blocking_condition") or "").strip() or None,
                     int(time.time()),
+                    agenda_key,
+                    requires_key,
                 ),
             )
             created += 1
@@ -147,194 +573,13 @@ def seed_agendas_from_characters(world_id: str, characters: Dict[str, Any]) -> i
     return total
 
 
-def update_agenda_progress(agenda_id: int, new_progress: float, is_resolved: bool = False):
-    """Update progress or resolve an agenda."""
-    ensure_schema()
-    conn = _connect()
+def hydrate_agendas_for_context(context: Dict[str, Any]) -> None:
+    """Call after memory session id is established."""
     try:
-        if is_resolved:
-            conn.execute(
-                "UPDATE agendas SET progress = ?, resolved_at = ? WHERE id = ?",
-                (new_progress, int(time.time()), agenda_id),
-            )
-        else:
-            conn.execute("UPDATE agendas SET progress = ? WHERE id = ?", (new_progress, agenda_id))
-        conn.commit()
-    finally:
-        conn.close()
+        from engine.memory.identity import ensure_memory_event_id
 
-
-def log_offscreen_event(session_event_id: int, turn_number: int, content: str) -> None:
-    """Log an offscreen action to the events table (session_event_id is memory events id)."""
-    ensure_schema()
-    conn = _connect()
-    try:
-        conn.execute(
-            """
-            INSERT INTO events (session_id, turn_number, type, content, created_at)
-            VALUES (?, ?, 'offscreen', ?, 0)
-            """,
-            (int(session_event_id), int(turn_number), content),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-
-
-def roster_names_from_context(context: Dict[str, Any]) -> Set[str]:
-    names: Set[str] = set()
-    for row in context.get("characters") or []:
-        if not isinstance(row, dict):
-            continue
-        name = str(row.get("name") or "").strip()
-        if name:
-            names.add(name)
-    return names
-
-
-def events_text_for_turn(context: Dict[str, Any], turn_number: int) -> str:
-    """Concatenate event_log rows for one turn; empty when none."""
-    try:
-        turn_no = int(turn_number)
-    except (TypeError, ValueError):
-        return ""
-    lines: List[str] = []
-    for evt in context.get("event_log") or []:
-        if not isinstance(evt, dict):
-            continue
-        try:
-            if int(evt.get("turn") or 0) != turn_no:
-                continue
-        except (TypeError, ValueError):
-            continue
-        detail = str(evt.get("detail") or evt.get("text") or "").strip()
-        if not detail:
-            et = str(evt.get("type") or "").strip()
-            if et:
-                detail = et
-        if detail:
-            lines.append(detail)
-    return "\n".join(lines).strip()
-
-
-def evaluate_agenda_impact(agenda: Dict[str, Any], recent_events_text: str, ask_fn: Callable) -> Dict[str, Any]:
-    """Uses LLM to determine if recent events affected this agenda."""
-    system = "You are an NPC logic engine. Return ONLY valid JSON."
-    prompt = f"""NPC Agenda Evaluation
-Entity: {agenda['entity_name']}
-Current Goal: {agenda['goal']}
-Current Progress: {agenda['progress']}
-Blocking Condition: {agenda['blocking_condition'] or 'None'}
-
-Recent World Events:
-{recent_events_text}
-
-Did the recent events advance, block, or resolve this goal? If the NPC is acting off-screen to advance a high-priority goal, describe the off-screen event.
-Progress should be 0.0 to 1.0. If complete, set is_resolved to true.
-
-Return JSON:
-{{
-  "progress": float,
-  "is_resolved": bool,
-  "offscreen_event": "string or null if no offscreen action happened"
-}}
-"""
-    response, _, _, _ = ask_fn(prompt, system, temperature=0.2, max_tokens=256)
-    try:
-        clean = response.strip()
-        if clean.startswith("```json"):
-            clean = clean[7:]
-        elif clean.startswith("```"):
-            clean = clean[3:]
-        if clean.endswith("```"):
-            clean = clean[:-3]
-        return json.loads(clean.strip())
+        sid = ensure_memory_event_id(context)
+        wid = world_id_from_context(context)
+        hydrate_session_agendas(sid, wid)
     except Exception:
-        return {"progress": agenda["progress"], "is_resolved": False, "offscreen_event": None}
-
-
-def _select_offscreen_agendas(
-    agendas: List[Dict[str, Any]],
-    present: Set[str],
-    *,
-    max_evaluations: int,
-) -> List[Dict[str, Any]]:
-    off = [a for a in agendas if str(a.get("entity_name") or "").strip() not in present]
-    off.sort(key=lambda row: int(row.get("priority") or 0), reverse=True)
-    cap = max(0, int(max_evaluations))
-    return off[:cap]
-
-
-def tick_agendas(
-    session_id: str,
-    context: Dict[str, Any],
-    ask_fn: Callable,
-    *,
-    max_evaluations: int = DEFAULT_MAX_AGENDA_EVALUATIONS,
-) -> List[Dict[str, Any]]:
-    """Update off-screen NPC agendas after a turn with logged mechanical events."""
-    try:
-        world_id = world_id_from_context(context)
-    except ValueError:
-        return []
-
-    turn_num = int(context.get("turn_count") or 0)
-    events_text = events_text_for_turn(context, turn_num)
-    if not events_text:
-        return []
-
-    agendas = get_active_agendas(session_id, world_id=world_id)
-    if not agendas:
-        return []
-
-    present = roster_names_from_context(context)
-    candidates = _select_offscreen_agendas(
-        agendas, present, max_evaluations=max_evaluations
-    )
-    if not candidates:
-        return []
-
-    session_event_id: Optional[int] = None
-    try:
-        from engine.memory_store import ensure_memory_event_id
-
-        session_event_id = int(ensure_memory_event_id(context))
-    except Exception:
-        session_event_id = None
-
-    tick_results: List[Dict[str, Any]] = []
-
-    for agenda in candidates:
-        res = evaluate_agenda_impact(agenda, events_text, ask_fn)
-
-        progress_changed = res.get("progress") != agenda["progress"] or res.get("is_resolved")
-        if progress_changed:
-            update_agenda_progress(
-                agenda["id"],
-                res.get("progress", agenda["progress"]),
-                res.get("is_resolved", False),
-            )
-
-        offscreen_happened = False
-        if int(agenda.get("priority") or 0) >= 4:
-            is_present = str(agenda.get("entity_name") or "").strip() in present
-            if not is_present and res.get("offscreen_event") and session_event_id is not None:
-                log_offscreen_event(
-                    session_event_id,
-                    turn_num,
-                    str(res["offscreen_event"]),
-                )
-                offscreen_happened = True
-
-        tick_results.append(
-            {
-                "entity": agenda["entity_name"],
-                "goal": agenda["goal"],
-                "old_progress": agenda["progress"],
-                "new_progress": res.get("progress"),
-                "resolved": res.get("is_resolved"),
-                "offscreen_event": res.get("offscreen_event") if offscreen_happened else None,
-            }
-        )
-
-    return tick_results
+        return

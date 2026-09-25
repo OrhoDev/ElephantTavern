@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import copy
+import logging
 import threading
-import traceback
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -33,6 +33,49 @@ from engine.turn_drafts import (
 )
 
 _ensure_turn_entry_drafts = ensure_turn_entry_drafts
+
+logger = logging.getLogger("api.play_runtime")
+
+_PERSIST_FAILURE_LIMIT = 20
+
+
+def record_persist_failure(
+    stage: str,
+    turn: Any,
+    error: BaseException,
+    context: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Log a durable-write failure and keep it visible on the live session."""
+    ctx = context if isinstance(context, dict) else GAME_SESSION.get("context")
+    try:
+        turn_no = int(turn or 0)
+    except (TypeError, ValueError):
+        turn_no = 0
+    entry = {
+        "stage": str(stage),
+        "turn": turn_no,
+        "error": f"{type(error).__name__}: {error}",
+        "memory_session_id": str((ctx or {}).get("memory_session_id") or "") if isinstance(ctx, dict) else "",
+        "at": datetime.now().isoformat(),
+    }
+    failures = GAME_SESSION.setdefault("persist_failures", [])
+    failures.append(entry)
+    del failures[:-_PERSIST_FAILURE_LIMIT]
+    logger.error("[persist] %s failed at turn %s", stage, turn_no, exc_info=error)
+    return entry
+
+
+def persist_failures_for(context: Any, *, turn: Optional[int] = None) -> List[Dict[str, Any]]:
+    """Failures recorded for ``context``'s memory session (GAME_SESSION outlives loads)."""
+    mem_sid = str((context or {}).get("memory_session_id") or "") if isinstance(context, dict) else ""
+    out: List[Dict[str, Any]] = []
+    for entry in GAME_SESSION.get("persist_failures") or []:
+        if not isinstance(entry, dict) or str(entry.get("memory_session_id") or "") != mem_sid:
+            continue
+        if turn is not None and int(entry.get("turn") or 0) != int(turn):
+            continue
+        out.append(dict(entry))
+    return out
 
 
 def _context_for_runtime_snapshot(ctx: Dict[str, Any]) -> Dict[str, Any]:
@@ -282,8 +325,7 @@ def autosave_game_session_turn_log() -> Optional[str]:
             GAME_SESSION["session_id"] = sid
         return sid
     except Exception as ex:
-        print(f"[API] Auto-save error: {ex}")
-        print(traceback.format_exc())
+        record_persist_failure("autosave", ctx.get("turn_count") if isinstance(ctx, dict) else 0, ex, ctx)
         return None
 
 
@@ -386,6 +428,17 @@ def persist_turn_from_data(
         )
     else:
         write_turn_checkpoint(GAME_SESSION["context"])
+    return attach_persist_failures(payload, int(turn_entry.get("turn") or 0))
+
+
+def attach_persist_failures(payload: Dict[str, Any], turn_no: int) -> Dict[str, Any]:
+    failures = persist_failures_for(GAME_SESSION.get("context"), turn=turn_no)
+    if failures:
+        diagnostics = payload.get("diagnostics")
+        if not isinstance(diagnostics, dict):
+            diagnostics = {}
+            payload["diagnostics"] = diagnostics
+        diagnostics["persist_failures"] = failures
     return payload
 
 
@@ -396,7 +449,7 @@ def write_turn_checkpoint(context: Dict[str, Any]) -> bool:
 
         return bool(maybe_write_checkpoint(context))
     except Exception as ex:
-        print(f"[memory] checkpoint: {ex}")
+        record_persist_failure("checkpoint", (context or {}).get("turn_count"), ex, context)
         return False
 
 
@@ -512,7 +565,7 @@ def replace_turn_analyst_ledger(
         )
         return True
     except Exception as ex:
-        print(f"[analyst] replace_turn_analyst_ledger: {ex}")
+        record_persist_failure("replace_turn_ledger", turn_no, ex, live_ctx)
         return False
 
 
@@ -585,7 +638,6 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
         checkpoint_ctx = None
         try:
             from engine.analyst import execute_analyst_pipeline
-            from engine.agenda_manager import tick_agendas
             from engine.llm_router import make_analyst_ask_fns, make_classifier_ask_fns
             from engine.ese_apply import apply_ghost_commands_after_analyst, persist_applied_ese_ops
             from engine.memory.replay import purge_session_memory_at_turn, purge_session_memory_after_turn
@@ -598,12 +650,6 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                 return
 
             pipeline_scene = str(context_snapshot.get("scene") or "").strip()
-            if _identity_allows_commit(live_at_start):
-                try:
-                    pre_sid = ensure_memory_event_id(live_at_start)
-                    purge_session_memory_at_turn(int(pre_sid), int(turn_no))
-                except Exception as ex:
-                    print(f"[analyst] pre-extract purge: {ex}")
 
             routing_cfg = deferred_payload.get("routing_config")
             message = str(deferred_payload.get("message") or "").strip()
@@ -639,7 +685,12 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
             analyst_out = dict(analyst_out)
             analyst_out["ghost_fallback_applied"] = ghost_applied
             analyst_out["vitals_applied"] = {k: sorted(v) for k, v in vitals_map.items()}
-            agenda_out: List[Any] = []
+            from engine.pipeline.dpr import sync_combat_active_after_analyst
+
+            sync_combat_active_after_analyst(
+                context_snapshot,
+                [e for e in (analyst_out.get("extractions") or []) if e.get("committed")],
+            )
             sandbox_out = None
             persist_ok = False
             latest_diag: Optional[Dict[str, Any]] = None
@@ -674,14 +725,26 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                         )
                     except Exception as ex:
                         persist_ok = False
-                        print(f"[analyst] deferred persist_applied_ese_ops: {ex}")
+                        record_persist_failure("deferred_ese_persist", turn_no, ex, live_ctx)
+                        if persisted_sid is not None:
+                            # The purge may have dropped post-sync vitals for this turn.
+                            try:
+                                persist_applied_ese_ops(
+                                    {},
+                                    live_ctx,
+                                    session_id=persisted_sid,
+                                    turn_number=int(turn_no),
+                                    push_character_vitals=True,
+                                )
+                            except Exception as repush_ex:
+                                record_persist_failure("deferred_vitals_repush", turn_no, repush_ex, live_ctx)
                     if persist_ok and not _identity_allows_commit(GAME_SESSION.get("context")):
                         persist_ok = False
                         if persisted_sid is not None:
                             try:
                                 purge_session_memory_after_turn(int(persisted_sid), int(turn_no) - 1)
                             except Exception as ex:
-                                print(f"[analyst] deferred identity-fail ESE purge: {ex}")
+                                record_persist_failure("deferred_identity_purge", turn_no, ex, live_ctx)
                     if persist_ok and _identity_allows_commit(GAME_SESSION.get("context")):
                         live_ctx = GAME_SESSION.get("context")
                         checkpoint_ctx = live_ctx
@@ -722,11 +785,10 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                         try:
                             autosave_game_session_turn_log()
                         except Exception as ex:
-                            print(f"[analyst] deferred autosave: {ex}")
+                            record_persist_failure("deferred_autosave", turn_no, ex, live_ctx)
 
                 latest_diag = {
                     "analyst_pipeline": analyst_out,
-                    "agenda_tick": agenda_out,
                     "ghost_fallback_applied": ghost_applied,
                     "vitals_applied": analyst_out.get("vitals_applied") or {},
                 }
@@ -761,53 +823,12 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                         try:
                             autosave_game_session_turn_log()
                         except Exception as ex:
-                            print(f"[analyst] deferred slot autosave: {ex}")
+                            record_persist_failure("deferred_slot_autosave", turn_no, ex, context_snapshot)
             finally:
                 release_session_mutation()
 
-            systems = (
-                (context_snapshot.get("systems") or {})
-                if isinstance(context_snapshot, dict)
-                else {}
-            )
-            if systems.get("agendas") and tick_agendas:
-                tick_ctx = GAME_SESSION.get("context")
-                if not isinstance(tick_ctx, dict) or not persist_ok:
-                    tick_ctx = context_snapshot
-                try:
-                    agenda_out = tick_agendas(
-                        memory_sid,
-                        tick_ctx,
-                        make_classifier_ask_fns(routing_cfg),
-                    )
-                except Exception:
-                    agenda_out = []
-                if isinstance(latest_diag, dict):
-                    latest_diag["agenda_tick"] = agenda_out
-                if agenda_out and _identity_allows_slot_write(GAME_SESSION.get("context")):
-                    try:
-                        acquire_session_mutation(
-                            "agenda tick diagnostics",
-                            blocking=True,
-                            timeout=5.0,
-                        )
-                    except SessionBusyError:
-                        pass
-                    else:
-                        try:
-                            turn_log = GAME_SESSION.get("turn_log") or []
-                            if turn_log:
-                                latest = turn_log[-1]
-                                if int(latest.get("turn") or 0) == int(turn_no):
-                                    diag = latest.get("diagnostics")
-                                    if isinstance(diag, dict):
-                                        diag["agenda_tick"] = agenda_out
-                                    elif isinstance(latest_diag, dict):
-                                        latest["diagnostics"] = latest_diag
-                        finally:
-                            release_session_mutation()
         except Exception as ex:
-            print(f"[analyst] deferred worker failed: {ex}")
+            record_persist_failure("deferred_analyst", turn_no, ex, context_snapshot)
         finally:
             try:
                 if checkpoint_ctx is not None and _identity_allows_commit(checkpoint_ctx):

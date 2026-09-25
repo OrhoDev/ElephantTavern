@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass
 from typing import Iterator, List, Optional, Union
 
-from engine.narration_panels.schemas import MARKER_RE, validate_dialogue_row
+from engine.narration_panels.schemas import MARKER_RE, normalize_dialogue_row
 
 logger = logging.getLogger(__name__)
 
@@ -98,16 +98,12 @@ class DialogueItemStreamParser:
             return None
         if not isinstance(parsed, dict) or "id" not in parsed:
             return None
-        err = validate_dialogue_row(parsed, active_roster=self._active_roster)
-        if err:
+        row, err = normalize_dialogue_row(parsed, active_roster=self._active_roster)
+        if row is None:
             logger.warning("dialogue_stream_invalid: %s", err)
             return None
         self._item_index += 1
-        return DialogueFilledEvent(
-            id=str(parsed["id"]).strip(),
-            speaker=str(parsed["speaker"]).strip(),
-            text=str(parsed["text"]).strip(),
-        )
+        return DialogueFilledEvent(id=row["id"], speaker=row["speaker"], text=row["text"])
 
 
 def _decode_json_string_char(ch: str, escape: bool) -> tuple[str, bool]:

@@ -65,52 +65,31 @@ const ALLOWED_PROVIDERS = [
     'gemini', 'ollama', 'anthropic', 'openai',
 ];
 const CUSTOM_MODEL_VALUE = '__custom__';
-const PROVIDER_MODELS = {
-    cerebras: ['gpt-oss-120b'],
-    sambanova: ['Meta-Llama-3.3-70B-Instruct', 'DeepSeek-V3.1'],
-    openrouter: [
-        'meta-llama/llama-3.3-70b-instruct:free',
-        'meta-llama/llama-3.1-8b-instruct:free',
-    ],
-    mistral: ['mistral-small-latest'],
-    github_models: ['openai/gpt-4o-mini'],
-    cohere: ['command-a-plus-05-2026'],
-    ollama: [
-        'llama3.2:3b',
-        'llama3.1:8b',
-        'nomic-embed-text',
-    ],
-    groq: [
-        'qwen/qwen3.6-27b',
-        'openai/gpt-oss-20b',
-        'openai/gpt-oss-120b',
-    ],
-    anthropic: [
-        'claude-haiku-4-5-20251001',
-        'claude-sonnet-4-6',
-    ],
-    openai: [
-        'gpt-4o-mini',
-        'gpt-4o',
-    ],
-    gemini: [
-        'gemini-3.6-flash',
-        'gemini-3.5-flash',
-        'gemini-3.5-flash-lite',
-        'gemini-3.1-flash-lite',
-        'gemini-3.1-flash-lite-preview',
-        'gemini-3.1-pro-preview',
-        'gemini-3-flash-preview',
-        'gemini-3-pro-preview',
-        'gemini-2.5-flash',
-        'gemini-2.5-flash-lite',
-        'gemini-2.5-pro',
-    ],
-};
 
-function defaultModelForProvider(provider) {
-    const list = PROVIDER_MODELS[provider] || [];
-    return list[0] || '';
+function modelPresetsForProvider(config, provider, task) {
+    const p = String(provider || '').toLowerCase();
+    const role = task === 'narrator' ? 'story' : 'fast';
+    const otherRole = role === 'story' ? 'fast' : 'story';
+    const out = [];
+    const add = (model) => {
+        const id = String(model || '').trim();
+        if (id && !out.includes(id)) out.push(id);
+    };
+    add(config?.provider_defaults?.[role]?.[p]);
+    add(config?.provider_defaults?.[otherRole]?.[p]);
+    for (const source of [config, config?.live]) {
+        for (const chain of Object.values(source || {})) {
+            if (!Array.isArray(chain?.assignments)) continue;
+            for (const a of chain.assignments) {
+                if (String(a?.provider || '').toLowerCase() === p) add(a.model);
+            }
+        }
+    }
+    return out;
+}
+
+function defaultModelForProvider(config, provider, task) {
+    return modelPresetsForProvider(config, provider, task)[0] || '';
 }
 
 function validateAssignments(task, assignments) {
@@ -228,12 +207,12 @@ function routingTaskSource(config) {
     return config || {};
 }
 
-function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
+function AssignmentRow({ a, idx, config, task, onChange, onRemove, canRemove }) {
     const provider = String(a.provider || 'ollama');
-    const presets = PROVIDER_MODELS[provider] || [];
+    const presets = modelPresetsForProvider(config, provider, task);
     const model = String(a.model || '');
     const isCustomModel = model !== '' && !presets.includes(model);
-    const modelSelectValue = isCustomModel ? CUSTOM_MODEL_VALUE : (model || defaultModelForProvider(provider));
+    const modelSelectValue = isCustomModel ? CUSTOM_MODEL_VALUE : (model || presets[0] || CUSTOM_MODEL_VALUE);
     const modelOptions = [
         ...presets.map((m) => ({
             value: m,
@@ -253,7 +232,7 @@ function AssignmentRow({ a, idx, onChange, onRemove, canRemove }) {
                     onChange({
                         ...a,
                         provider: nextProvider,
-                        model: defaultModelForProvider(nextProvider),
+                        model: defaultModelForProvider(config, nextProvider, task),
                     });
                 }}
                 options={providerOptions()}
@@ -615,7 +594,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
     );
 }
 
-function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus, localMode = false }) {
+function TaskRow({ task, chain, config, onSaved, onReset, apiBase, providerKeyStatus, localMode = false }) {
     const { notify } = useNotifications();
     const [expanded, setExpanded] = useState(false);
     const [assignments, setAssignments] = useState(chain.assignments);
@@ -734,6 +713,8 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus, lo
                             key={i}
                             a={a}
                             idx={i}
+                            config={config}
+                            task={task}
                             onChange={(updated) =>
                                 setAssignments((prev) => prev.map((x, j) => (j === i ? updated : x)))
                             }
@@ -750,7 +731,12 @@ function TaskRow({ task, chain, onSaved, onReset, apiBase, providerKeyStatus, lo
                             onClick={() =>
                                 setAssignments((prev) => [
                                     ...prev,
-                                    { provider: 'gemini', model: 'gemini-3.5-flash', max_tokens: 512, temperature: 0.1 },
+                                    {
+                                        provider: 'gemini',
+                                        model: defaultModelForProvider(config, 'gemini', task),
+                                        max_tokens: 512,
+                                        temperature: 0.1,
+                                    },
                                 ])
                             }
                         >
@@ -1246,6 +1232,7 @@ export default function ModelSettings({
                             key={task}
                             task={task}
                             chain={taskSource[task]}
+                            config={config}
                             apiBase={base}
                             providerKeyStatus={providerKeyStatus}
                             localMode={localMode}

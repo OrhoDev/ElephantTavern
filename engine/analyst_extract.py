@@ -72,6 +72,10 @@ def parse_analyst_extraction(
             continue
         if norm.get("type") == "milestone" and _milestone_uses_template_names(str(norm.get("content") or "")):
             continue
+        if norm.get("type") == "complete_agenda" and _contains_placeholder_entity(
+            norm.get("entity"), known=known
+        ):
+            continue
         validated = _validate_change_item(norm)
         if validated is None:
             continue
@@ -167,6 +171,7 @@ def run_extractor(
     scene_objects: Optional[List[str]] = None,
     retry_feedback: str = "",
     extract_debug: Optional[Dict[str, Any]] = None,
+    active_agendas: Optional[List[Dict[str, str]]] = None,
 ) -> List[Dict[str, Any]]:
     system = get_analyst_extractor_system_prompt()
     
@@ -190,10 +195,10 @@ def run_extractor(
     world_line = ""
     if world_roster:
         world_line = (
-            f"\nWORLD ROSTER (spawnable off-screen characters): {', '.join(world_roster)}.\n"
-            "Use spawn_entity ONLY for world-roster IDs when prose shows physical arrival into the scene.\n"
-            "Use despawn_entity when a character physically leaves the scene (exits, walks away, dismissed).\n"
-            "spawn_entity / despawn_entity may reference world-roster IDs NOT in the scene roster.\n"
+            f"\nWORLD ROSTER (off-screen characters): {', '.join(world_roster)}.\n"
+            "Use despawn_entity when a world-roster character physically leaves the scene "
+            "(exits, walks away, dismissed). Arrivals are handled by occupancy — do not spawn.\n"
+            "despawn_entity may reference world-roster IDs NOT in the scene roster.\n"
         )
 
     object_line = ""
@@ -211,6 +216,21 @@ def run_extractor(
             "Do not update off-screen internals.\n"
         )
 
+    agenda_line = ""
+    if active_agendas:
+        lines = [
+            f"- {row.get('entity')}: {row.get('agenda_key')} — {row.get('goal')}"
+            for row in active_agendas
+            if row.get("entity") and row.get("agenda_key")
+        ]
+        if lines:
+            agenda_line = (
+                "\nACTIVE AGENDA KEYS (complete_agenda only when narration clearly finishes the goal; "
+                "use roster entity name + key verbatim):\n"
+                + "\n".join(lines)
+                + "\n"
+            )
+
     intent_block = ""
     if (intent_plan or "").strip():
         intent_block = f"\nIntent plan (validate prose against this):\n{intent_plan.strip()}\n"
@@ -226,26 +246,25 @@ def run_extractor(
     social_turn = mode == "social"
 
     # Compact type list — Python allowlists/normalize are authoritative.
+    # Occupancy, clock, combat flag, and /spawn are Python-owned; do not extract them.
     type_lines = [
-        'spawn_entity / despawn_entity (world-roster physical enter/leave; not rumor/phone)',
-        'combat_state (combat_active true on contact fight; false on clear stand-down; max 1)',
+        'despawn_entity (world-roster character physically leaves the scene; not site travel)',
         'attribute (allowlisted keys only; max '
         f'{MAX_ATTRIBUTE_CHANGES_PER_TURN})',
         'relation (named social edge; prefer over mood-only for trust/betrayal/hatred)',
+        'complete_agenda (authored arc finished on-screen; entity + agenda_key from Active Agenda Keys; max 2)',
         'milestone / lore_invalidate (irreversible story or world retire)',
-        'time_skip (when player or narration advances significant time: sleep, travel, '
-        '"spend the week/day", "until Saturday", "hours/days later"; emit minutes_passed as total minutes — '
-        "1 hour=60, 1 day=1440, 1 week=10080; omit for ordinary turn pacing)",
     ]
     if not social_turn:
         type_lines.insert(
             0,
-            'vitals_delta (HP/CE/conditions when prose is clear; max 2; skip threats/misses)',
+            'vitals_delta (residual only — when narrator shows injury not already applied by '
+            'technique/combat math; max 2; skip threats/misses)',
         )
     elif social_turn:
         type_lines.insert(
             0,
-            'vitals_delta (only if prose shows actual contact damage this turn — rare)',
+            'vitals_delta (residual contact damage only — rare; technique/ghost commands own HP)',
         )
 
     attr_keys = (
@@ -280,9 +299,8 @@ def run_extractor(
             ),
         )
         example_changes = """[
-    {"type": "combat_state", "combat_active": true, "evidence": "blow landed", "confidence": 0.9},
     {"type": "vitals_delta", "entity": "NPC", "impact_severity": "medium", "ce_delta": -15, "condition_applied": "none", "condition_removed": "none", "confidence": 0.9},
-    {"type": "attribute", "entity": "NPC", "attribute": "inventory.item_id", "old_value": true, "new_value": false, "confidence": 0.9}
+    {"type": "attribute", "entity": "NPC", "attribute": "status.mood", "old_value": "calm", "new_value": "angry", "confidence": 0.85}
   ]"""
         example_note = "Shape example (replace NPC/PC with real roster names):"
 
@@ -293,6 +311,8 @@ def run_extractor(
         "those stay at the parent site. Do not extract a signpost, lamppost, or "
         "anything they pass on the way — wait for the destination. Prefer an authored "
         "catalog name when it matches. "
+        "Session travel to a new scene is committed in Python before this extract — do not "
+        "re-emit location.current for the player or companions when prose only restates the live scene. "
         "Do not invent famous landmarks that contradict the world. Place labels are not catalog ids."
     )
 
@@ -309,7 +329,7 @@ Reuse Known Schema keys verbatim. Skip micro-narration (posture/eyes/grip). Pref
 {location_rule}
 Use roster/message names only — never TargetNPC, Player, or template placeholders.
 Empty turn -> {{"changes": []}}.
-{roster_line}{world_line}{object_line}{witness_line}
+{roster_line}{world_line}{object_line}{witness_line}{agenda_line}
 Known Schema:
 {schema_info}
 {intent_block}{retry_block}

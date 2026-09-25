@@ -331,8 +331,9 @@ def test_kitchen_playthrough_pointer_witness_recall_and_memo():
     smap = _build_scene_social_map(ctx)
     assert MEMO in smap
     assert "Roommate / Handler" not in smap
+    # Both endpoints are in the scene, so the social map owns the edge alone.
     rel_block = _build_active_relations_block(ctx)
-    assert MEMO in rel_block
+    assert MEMO not in rel_block
 
 
 def test_other_save_and_unscoped_retrieve_do_not_leak_kitchen():

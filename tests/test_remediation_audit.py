@@ -55,8 +55,10 @@ def test_create_context_sets_memory_isolated():
     assert ctx.get("memory_isolated") is True
 
 
-def test_openai_stream_yields_whole_message():
-    from engine.llm_router import _call_provider_stream
+def test_openai_stream_yields_deltas_and_forwards_schema():
+    from types import SimpleNamespace
+
+    from engine.llm_router import _call_provider_stream, get_last_stream_usage
     from engine.model_config import ModelAssignment
 
     assignment = ModelAssignment(
@@ -66,13 +68,40 @@ def test_openai_stream_yields_whole_message():
         max_tokens=64,
     )
 
-    def _fake_ask(prompt, system="", **kwargs):
-        return "Hello from OpenAI", 1, 1, ""
+    def _delta(text):
+        return SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=text))], usage=None)
+
+    chunks_in = [
+        _delta("Hello "),
+        _delta("from OpenAI"),
+        SimpleNamespace(choices=[], usage=SimpleNamespace(prompt_tokens=7, completion_tokens=3)),
+    ]
+    captured: dict = {}
+
+    async def _fake_stream():
+        for c in chunks_in:
+            yield c
+
+    async def _fake_create(**params):
+        captured.update(params)
+        return _fake_stream()
+
+    fake_client = MagicMock()
+    fake_client.chat.completions.create = _fake_create
+    schema = {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]}
 
     async def _run():
-        with patch("engine.engine_openai.ask", side_effect=_fake_ask):
-            stream = await _call_provider_stream(assignment, "hi", "sys")
-            return [c async for c in stream]
+        with patch("engine.engine_openai.get_key", return_value="sk-test"), \
+                patch("openai.AsyncOpenAI", return_value=fake_client):
+            stream = await _call_provider_stream(
+                assignment, "hi", "sys", json_schema=schema, json_schema_name="t"
+            )
+            out = [c async for c in stream]
+            return out, get_last_stream_usage()
 
-    chunks = asyncio.run(_run())
-    assert chunks == ["Hello from OpenAI"]
+    chunks, usage = asyncio.run(_run())
+    assert chunks == ["Hello ", "from OpenAI"]
+    assert usage == (7, 3)
+    assert captured["stream"] is True
+    assert captured["stream_options"] == {"include_usage": True}
+    assert captured["response_format"]["type"] == "json_schema"

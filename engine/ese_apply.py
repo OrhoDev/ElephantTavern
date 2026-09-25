@@ -498,6 +498,46 @@ def apply_ese_ops(
             applied_ops.append(change)
             continue
 
+        if op_type == "complete_agenda":
+            from engine.agenda_manager import preview_completable_agenda_goal
+            from engine.memory.identity import resolve_memory_event_id
+
+            eid = change.get("_entity_id") or change.get("entity_id")
+            if not eid:
+                entity_name = change.get("entity")
+                eid = get_entity_id_by_name(
+                    str(entity_name or ""), world_id=world_id_from_context(context)
+                )
+            agenda_key = str(change.get("agenda_key") or "").strip().lower()
+            scoped_sid = session_id or resolve_memory_event_id(context)
+            if not eid or not agenda_key or not scoped_sid:
+                change["committed"] = False
+                change["flag"] = "unknown_agenda_key"
+                continue
+            try:
+                wid = world_id_from_context(context)
+            except ValueError:
+                wid = None
+            goal = preview_completable_agenda_goal(
+                int(scoped_sid),
+                int(eid),
+                agenda_key,
+                world_id=wid,
+            )
+            if not goal:
+                change["committed"] = False
+                change["flag"] = "unknown_agenda_key"
+                continue
+            who = str(change.get("entity") or "").strip()
+            evidence = str(change.get("evidence") or "").strip()
+            milestone = f"{who} completed arc: {goal}" if who else f"agenda:{agenda_key}"
+            if evidence:
+                milestone = f"{milestone} — {evidence}"
+            change["_milestone_content"] = milestone
+            change["committed"] = True
+            applied_ops.append(change)
+            continue
+
         if op_type == "combat_state":
             new_active = bool(change.get("combat_active"))
             change["previous_combat_active"] = bool(context.get("combat_active"))
@@ -611,6 +651,12 @@ def persist_applied_ese_ops(
     turn_no = int(turn_number or context.get("turn_count") or 0)
     witnesses = context.get("_turn_witnesses")
 
+    pending_embeds: List[tuple] = []
+
+    def _queue_embed(event_id: Any, content: str) -> None:
+        if event_id and str(content or "").strip():
+            pending_embeds.append((int(event_id), str(content)))
+
     def _write(db: sqlite3.Connection) -> None:
         attr_batch: List[Dict[str, Any]] = []
         rel_batch: List[Dict[str, Any]] = []
@@ -675,14 +721,44 @@ def persist_applied_ese_ops(
                         conn=db,
                     )
                     if event_id:
-                        import threading
-                        from engine.memory.retrieval import _embed_and_store_event
-                        sm_cfg = getattr(context.get("state_manager"), "config", None)
-                        threading.Thread(
-                            target=_embed_and_store_event,
-                            args=(event_id, content, sm_cfg),
-                            daemon=True,
-                        ).start()
+                        _queue_embed(event_id, content)
+            elif op_type == "complete_agenda":
+                from engine.agenda_manager import complete_session_agenda
+
+                eid = change.get("_entity_id") or change.get("entity_id")
+                agenda_key = str(change.get("agenda_key") or "").strip().lower()
+                if not eid or not agenda_key:
+                    continue
+                try:
+                    wid = world_id_from_context(context)
+                except ValueError:
+                    wid = None
+                goal = complete_session_agenda(
+                    int(session_id),
+                    int(eid),
+                    agenda_key,
+                    turn_no,
+                    world_id=wid,
+                    conn=db,
+                )
+                if not goal:
+                    continue
+                content = str(change.get("_milestone_content") or "").strip()
+                if not content:
+                    who = str(change.get("entity") or "").strip()
+                    content = f"{who} completed arc: {goal}" if who else f"agenda:{agenda_key}"
+                if content:
+                    event_id = log_event(
+                        session_id=session_id,
+                        turn_number=turn_no,
+                        event_type="milestone",
+                        content=content,
+                        is_milestone=True,
+                        witnesses=witnesses,
+                        conn=db,
+                    )
+                    if event_id:
+                        _queue_embed(event_id, content)
             elif op_type == "combat_state":
                 evidence = str(change.get("evidence") or "").strip()
                 log_event(
@@ -756,10 +832,22 @@ def persist_applied_ese_ops(
                 )
 
     if conn is not None:
+        # Caller still holds the write transaction; embedding now would outlive a rollback.
         _write(conn)
         return
     with memory_transaction() as txn:
         _write(txn)
+    if pending_embeds:
+        import threading
+        from engine.memory.retrieval import _embed_and_store_event
+
+        sm_cfg = getattr(context.get("state_manager"), "config", None)
+        for event_id, content in pending_embeds:
+            threading.Thread(
+                target=_embed_and_store_event,
+                args=(event_id, content, sm_cfg),
+                daemon=True,
+            ).start()
 
 
 def apply_ghost_commands_after_analyst(

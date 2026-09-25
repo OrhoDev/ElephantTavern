@@ -12,16 +12,16 @@ from typing import Any, Dict, List
 ANALYST_EXTRACTION_SCHEMA_NAME = "analyst_extraction"
 ANALYST_VALIDATOR_SCHEMA_NAME = "analyst_validator"
 
+# Types the extractor LLM may emit. Python-authored ESE (occupancy, /spawn, clock,
+# replay) still uses combat_state, spawn_entity, and time_skip via apply_ese_ops.
 _CHANGE_TYPES: List[str] = [
     "attribute",
     "relation",
     "milestone",
+    "complete_agenda",
     "lore_invalidate",
     "vitals_delta",
-    "combat_state",
-    "spawn_entity",
     "despawn_entity",
-    "time_skip",
 ]
 
 _ATTRIBUTE_CHANGE: Dict[str, Any] = {
@@ -62,6 +62,19 @@ _MILESTONE_CHANGE: Dict[str, Any] = {
         "confidence": {"type": "number"},
     },
     "required": ["type", "content", "confidence"],
+    "additionalProperties": False,
+}
+
+_COMPLETE_AGENDA_CHANGE: Dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "type": {"type": "string", "const": "complete_agenda"},
+        "entity": {"type": "string"},
+        "agenda_key": {"type": "string"},
+        "evidence": {"type": ["string", "null"]},
+        "confidence": {"type": "number"},
+    },
+    "required": ["type", "entity", "agenda_key", "confidence"],
     "additionalProperties": False,
 }
 
@@ -150,12 +163,10 @@ ANALYST_EXTRACTION_SCHEMA: Dict[str, Any] = {
                     _ATTRIBUTE_CHANGE,
                     _RELATION_CHANGE,
                     _MILESTONE_CHANGE,
+                    _COMPLETE_AGENDA_CHANGE,
                     _LORE_INVALIDATE_CHANGE,
                     _VITALS_DELTA_CHANGE,
-                    _COMBAT_STATE_CHANGE,
-                    _SPAWN_ENTITY_CHANGE,
                     _DESPAWN_ENTITY_CHANGE,
-                    _TIME_SKIP_CHANGE,
                 ]
             },
         }

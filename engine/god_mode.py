@@ -179,7 +179,9 @@ def god_snapshot(context: Dict[str, Any]) -> Dict[str, Any]:
         relations = []
     agendas = []
     try:
-        agendas = get_active_agendas(str(sid or ""), world_id=wid or None)
+        agendas = get_active_agendas(
+            str(sid or ""), world_id=wid or None, context=context, include_done=True
+        )
     except Exception:
         agendas = []
     return {
@@ -418,7 +420,13 @@ def _apply_weather(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, s
 
 
 def _apply_agenda(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str]:
-    from engine.agenda_manager import seed_entity_agendas, update_agenda_progress
+    from engine.agenda_manager import (
+        complete_session_agenda_by_template_id,
+        hydrate_agendas_for_context,
+        seed_entity_agendas,
+    )
+    from engine.memory.identity import ensure_memory_event_id
+    from engine.memory_store import world_id_from_context
 
     action = str(op.get("action") or "create").strip().lower()
     if action == "create":
@@ -429,11 +437,17 @@ def _apply_agenda(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, st
         eid = _ensure_entity(entity, context)
         if not eid:
             return False, "agenda entity missing"
-        n = seed_entity_agendas(eid, [{
+        row = {
             "goal": goal,
             "priority": op.get("priority", 3),
             "blocking_condition": op.get("blocking_condition") or "",
-        }])
+        }
+        if op.get("agenda_key"):
+            row["agenda_key"] = op.get("agenda_key")
+        if op.get("requires_agenda_key"):
+            row["requires_agenda_key"] = op.get("requires_agenda_key")
+        n = seed_entity_agendas(eid, [row])
+        hydrate_agendas_for_context(context)
         return True, goal if n else "exists"
     try:
         agenda_id = int(op.get("id") or 0)
@@ -442,15 +456,17 @@ def _apply_agenda(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, st
     if agenda_id <= 0:
         return False, "agenda id required"
     if action == "resolve":
-        update_agenda_progress(agenda_id, 1.0, is_resolved=True)
+        sid = ensure_memory_event_id(context)
+        turn = int(context.get("turn_count") or 0)
+        try:
+            wid = world_id_from_context(context)
+        except ValueError:
+            wid = None
+        goal = complete_session_agenda_by_template_id(sid, agenda_id, turn, world_id=wid)
+        if not goal:
+            return False, "not active"
         return True, "resolved"
-    try:
-        progress = float(op.get("progress", 0))
-    except (TypeError, ValueError):
-        progress = 0.0
-    progress = max(0.0, min(1.0, progress))
-    update_agenda_progress(agenda_id, progress, is_resolved=False)
-    return True, f"{progress:.2f}"
+    return False, "progress updates disabled; use resolve"
 
 
 def _apply_vitals(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str]:

@@ -25,7 +25,6 @@ _ADAPTIVE_SYSTEMS: Dict[str, bool] = {
     "analyst_strict": False,
     "memory": True,
     "encounters": True,
-    "agendas": False,
     "referenced_entities": True,
     "referenced_entities_semantic": False,
 }

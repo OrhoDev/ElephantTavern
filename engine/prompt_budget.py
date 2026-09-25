@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field, asdict
 from typing import Any, Dict, Iterable, List, Tuple
 
@@ -116,13 +117,118 @@ def _pack_prefix_blocks(blocks: List[Tuple[int, str]], budget: int) -> str:
     packed = "".join(kept)
     if packed:
         return packed
-    # Even the highest-priority block is larger than the budget: keep a newline-aligned prefix.
+    # Even the highest-priority block is larger than the budget: keep a newline-aligned,
+    # re-closed prefix.
     _prio, first = ranked[0][1]
-    cut = first[:budget]
-    nl = cut.rfind("\n")
-    if nl >= max(40, budget // 4):
-        cut = cut[: nl + 1]
-    return cut
+    names = _paired_tag_names(first)
+    size = budget
+    while size > 0:
+        head = _cut_head(first, size)
+        closers = _closers_for(_open_tag_stack(head, names), head)
+        if len(head) + len(closers) <= budget:
+            return head + closers
+        size -= max(1, len(head) + len(closers) - budget)
+    return ""
+
+
+_TAG_RE = re.compile(r"<(/?)([A-Za-z_][\w.\-]*)[^<>]*>")
+
+
+def _paired_tag_names(text: str) -> set[str]:
+    """Tag names that are actually closed somewhere (ignores stray ``<br>``-style text)."""
+    return {m.group(2) for m in _TAG_RE.finditer(text) if m.group(1)}
+
+
+def _open_tag_stack(text: str, names: set[str]) -> List[str]:
+    stack: List[str] = []
+    for m in _TAG_RE.finditer(text):
+        name = m.group(2)
+        if name not in names or m.group(0).endswith("/>"):
+            continue
+        if not m.group(1):
+            stack.append(name)
+        elif name in stack:
+            while stack and stack.pop() != name:
+                pass
+    return stack
+
+
+def _unmatched_closers(text: str, names: set[str]) -> List[str]:
+    """Closing tags in ``text`` whose opener lies before it, innermost first."""
+    stack: List[str] = []
+    out: List[str] = []
+    for m in _TAG_RE.finditer(text):
+        name = m.group(2)
+        if name not in names or m.group(0).endswith("/>"):
+            continue
+        if not m.group(1):
+            stack.append(name)
+        elif name in stack:
+            while stack and stack.pop() != name:
+                pass
+        else:
+            out.append(name)
+    return out
+
+
+def _closers_for(stack: List[str], head: str) -> str:
+    if not stack:
+        return ""
+    sep = "" if not head or head.endswith("\n") else "\n"
+    return sep + "".join(f"</{name}>\n" for name in reversed(stack))
+
+
+def _cut_head(text: str, size: int) -> str:
+    """Prefix of at most ``size`` chars that never ends inside a tag; line-aligned when close."""
+    if size <= 0:
+        return ""
+    head = text[:size]
+    lt = head.rfind("<")
+    if lt > head.rfind(">"):
+        head = head[:lt]
+    nl = head.rfind("\n")
+    if nl >= 0 and nl >= len(head) // 2:
+        head = head[: nl + 1]
+    return head
+
+
+def _cut_tail(text: str, size: int) -> str:
+    """Suffix of at most ``size`` chars that never starts inside a tag; line-aligned when close."""
+    if size <= 0:
+        return ""
+    tail = text[-size:]
+    gt, lt = tail.find(">"), tail.find("<")
+    if gt >= 0 and (lt < 0 or gt < lt) and len(tail) < len(text):
+        tail = tail[gt + 1 :]
+    nl = tail.find("\n")
+    if 0 <= nl <= len(tail) // 2 and len(tail) < len(text):
+        tail = tail[nl + 1 :]
+    return tail
+
+
+def _split_critical_tail(critical_tail: str, cap: int, marker: str) -> str:
+    """Head + marker + tail of the turn frame within ``cap``, with tags balanced across the cut."""
+    names = _paired_tag_names(critical_tail)
+    available = cap - len(marker)
+    left = max(1, available * 3 // 4)
+    right = max(0, available - left)
+    while True:
+        head = _cut_head(critical_tail, left)
+        tail = _cut_tail(critical_tail, right)
+        opened = _open_tag_stack(head, names)
+        expected = list(reversed(_unmatched_closers(tail, names)))
+        common = 0
+        while common < min(len(opened), len(expected)) and opened[common] == expected[common]:
+            common += 1
+        closers = _closers_for(opened[common:], head)
+        openers = "".join(f"<{name}>\n" for name in expected[common:])
+        capped = head + closers + marker + openers + tail
+        over = len(capped) - cap
+        if over <= 0 or (left <= 0 and right <= 0):
+            return capped if over <= 0 else marker[:cap]
+        cut_right = min(right, max(1, over // 4))
+        right -= cut_right
+        left = max(0, left - max(0, over - cut_right))
 
 
 def hard_cap_prompt(
@@ -178,10 +284,7 @@ def hard_cap_prompt(
     available = cap - len(marker)
 
     if len(critical_tail) >= available:
-        left = max(1, available * 3 // 4)
-        right = max(0, available - left)
-        capped = critical_tail[:left] + marker + (critical_tail[-right:] if right else "")
-        capped = capped[:cap]
+        capped = _split_critical_tail(critical_tail, cap, marker)
         strategy = "turn_frame_split"
     else:
         prefix_budget = available - len(critical_tail)

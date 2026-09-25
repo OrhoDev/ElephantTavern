@@ -1,6 +1,9 @@
-"""Analyst combat_state extraction commits combat_active on context."""
+"""Combat flag: DPR sets sticky mode; ESE still applies combat_state for replay."""
 
-from engine.analyst import _normalize_change_item, execute_analyst_pipeline
+from engine.analyst import _normalize_change_item
+from engine.ese_apply import apply_ese_ops
+from engine.pipeline.dpr import _apply_dpr_to_context
+from engine.pipeline.turn import TurnContextState
 
 
 def test_normalize_combat_state():
@@ -11,38 +14,41 @@ def test_normalize_combat_state():
     assert norm["combat_active"] is True
 
 
-def test_analyst_commits_combat_active():
-    calls = []
+def test_dpr_kinetic_commits_combat_active_without_analyst_extract():
+    tc = TurnContextState(
+        user_input="I punch him in the jaw.",
+        context={
+            "characters": [{"name": "Kim", "state": {}}],
+            "combat_active": False,
+        },
+        diagnostics={},
+        is_combat=False,
+    )
+    _apply_dpr_to_context(tc)
+    assert tc.context["combat_active"] is True
 
-    def ask_fn(prompt, system="", **kw):
-        calls.append(prompt)
-        if "Extract durable" in prompt:
-            return (
-                '{"changes": [{"type": "combat_state", "combat_active": true, '
-                '"evidence": "Kim swung and connected.", "confidence": 0.92}]}',
-                0,
-                0,
-                "ACTIVE",
-            )
-        return ('{"status": "clean"}', 0, 0, "ACTIVE")
 
+def test_ese_apply_commits_combat_state_for_replay_path():
     ctx = {
         "characters": [{"name": "Kim", "state": {}}],
         "combat_active": False,
-        "memory_session_id": "test-session",
         "turn_count": 3,
         "_dpr_mode": "social",
-        "state_manager": type("SM", (), {})(),
     }
-    out = execute_analyst_pipeline(
-        "User: hi\nNarrator: Kim swung and connected.",
+    apply_ese_ops(
+        [
+            {
+                "type": "combat_state",
+                "combat_active": True,
+                "evidence": "Kim swung and connected.",
+                "confidence": 0.92,
+                "committed": True,
+            }
+        ],
         ctx,
-        ask_fn,
         persist_changes=False,
     )
     assert ctx["combat_active"] is True
-    committed = [e for e in out.get("extractions") or [] if e.get("type") == "combat_state"]
-    assert committed and committed[0].get("committed") is True
 
 
 def test_strip_defeated_from_narration_document_drops_speaker_and_marker():

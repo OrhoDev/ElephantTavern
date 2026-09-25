@@ -27,7 +27,7 @@ Status legend (historical, for the 2026-08-15 inspection): **CONFIRMED** /
 | D3 string session IDs in scoped tables | Fixed (coerce-at-write; TEXT rows wiped, not migrated) | `engine/memory/identity.py` — `coerce_scoped_session_id` |
 | D4 hard rules skipped on social turns | Fixed; residual below | `engine/rule_compiler.py`, `engine/code_referee.py`, `engine/pipeline/dpr.py` |
 | D5 referee fails open | Fixed; residual below | `engine/hard_rules.py`, `engine/pipeline/dpr.py` |
-| D6 streaming drops the JSON schema | Fixed (Anthropic/Ollama `ask_stream` forward schema) | `engine/engine_local.py`, `engine/engine_openai_compat.py`, `engine/engine_anthropic.py` |
+| D6 streaming drops the JSON schema | Fixed (Anthropic/Ollama/OpenAI `ask_stream` forward schema) | `engine/engine_local.py`, `engine/engine_openai_compat.py`, `engine/engine_anthropic.py`, `engine/engine_openai.py` |
 | D7 tier resolved from the primary | Fixed | `engine/llm_router/{capabilities,structured_output}.py` |
 | D8 no concurrency guard | Fixed; timeline routes take the same lock | `api/state.py` — `session_mutation`, `api/routers/play.py`, `api/routers/session.py` |
 | D9 turn submission not idempotent | Fixed | `api/state.py` request recall, `frontend/src/hooks/useChatState.jsx` |
@@ -100,7 +100,8 @@ after the 2026-08-15/16 work and needed a second pass; some remain residual.
   `prompt_only`) on `diagnostics.llm_routes`, and the router tries the next hop
   when schema was dropped and a fallback remains. OpenAI-compat provider ids
   resolve as `json_object`, not silent `prompt_only`. Context packing uses the
-  smallest window in the task fallback chain. OpenAI has no real `ask_stream`.
+  smallest window in the task fallback chain. OpenAI `ask_stream` is a real
+  incremental stream that forwards `json_schema`.
   Play Analyst extractor/validator now send JSON Schema on the existing provider
   path (`engine/analyst_schema.py`). Schema-valid JSON is still a proposal;
   Python `parse_analyst_extraction` / `validate_extraction` / `apply_ese_ops`

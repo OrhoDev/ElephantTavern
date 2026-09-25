@@ -1,7 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import { parseNarration } from './parser';
 import { plainToPanels } from './turnEditing';
-import { narrationNeedsClientParse, parsedNarrationToPlayBlocks } from './narrationBlocks';
+import {
+    isMechanicalCommandPanel,
+    narrationNeedsClientParse,
+    parsedNarrationToPlayBlocks,
+    turnPanelsToMangaRawPanels,
+} from './narrationBlocks';
+
+describe('shared turn projection', () => {
+    it('hides ghost mechanical lines in both layouts', () => {
+        expect(isMechanicalCommandPanel({ type: 'system', text: 'Kesh took 12 damage.' })).toBe(true);
+        expect(isMechanicalCommandPanel({ type: 'system', text: 'The gate creaks open.' })).toBe(false);
+        const raw = turnPanelsToMangaRawPanels({
+            panels: [
+                { type: 'narration', text: 'Rain on the plaza.' },
+                { type: 'system', text: 'Kesh took 12 damage.' },
+                { type: 'system', text: 'The gate creaks open.' },
+            ],
+        });
+        expect(raw.map((p) => p.text)).toEqual(['Rain on the plaza.', 'The gate creaks open.']);
+    });
+
+    it('keeps world_update on the no-panels fallback path', () => {
+        const raw = turnPanelsToMangaRawPanels({ narration: 'Rain falls.', world_update: 'Curfew begins.' });
+        expect(raw).toEqual([
+            { type: 'explanation', text: 'Rain falls.' },
+            { type: 'world_update', text: 'Curfew begins.' },
+        ]);
+    });
+});
 
 describe('narrationNeedsClientParse', () => {
     it('skips plain prose', () => {

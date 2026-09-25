@@ -16,7 +16,7 @@ from engine.combat_state import (
 )
 from engine.context import build_prompt, sanitize_kinetic_narration
 from engine.llm_router import ask as llm_ask, ask_stream as llm_ask_stream
-from engine.pipeline.narration import _extract_narration_from_response
+from engine.pipeline.narration import _extract_narration_from_response, _is_provider_error_text
 
 
 class NarrationStages:
@@ -129,8 +129,10 @@ class NarrationStages:
                 estimate_token_count,
                 get_last_llm_route,
             )
-            from engine.narration_panels.repair import extract_narration_text_fallback
-            from engine.narration_panels.splice import splice_narration_and_dialogue
+            from engine.narration_panels.repair import (
+                extract_narration_text_fallback,
+                salvage_narration_document,
+            )
 
             p_tok = estimate_prompt_tokens(prompt, system, nar_kw.get("few_shot"))
             c_tok = max(1, estimate_token_count(raw))
@@ -153,24 +155,18 @@ class NarrationStages:
                 pass
 
             if doc:
-                doc = strip_defeated_from_narration_document(doc, tc.context)
-                tc.narration_document = dict(doc)
-                tc.narration_segments = splice_narration_and_dialogue(
-                    doc["narration"], doc.get("dialogue") or []
-                )
-                legacy = legacy_from_doc(doc)
-                tc.diagnostics["narration_structured"] = {
-                    "mode": "structured",
-                    "dialogue_count": len(doc.get("dialogue") or []),
-                }
-                return legacy or raw, ""
+                self._adopt_narration_document(doc, "structured")
+                return legacy_from_doc(tc.narration_document) or "", ""
 
-            legacy = extract_narration_text_fallback(raw)
+            doc = salvage_narration_document(raw, active_roster=active_roster)
+            if doc:
+                self._adopt_narration_document(doc, "repair_fallback")
+                return legacy_from_doc(tc.narration_document) or "", ""
             tc.diagnostics["narration_structured"] = {
                 "mode": "repair_fallback",
                 "dialogue_count": 0,
             }
-            return legacy or "", ""
+            return extract_narration_text_fallback(raw, active_roster=active_roster), ""
 
         if self.stream_events is not None and not use_structured:
             await self._emit_stream_event(
@@ -239,16 +235,33 @@ class NarrationStages:
         tc.turn_c_tokens += c
         if use_structured:
             from engine.llm_router.structured_output import parse_narration_response
-            from engine.narration_panels.splice import splice_narration_and_dialogue
+            from engine.narration_panels.repair import salvage_narration_document
 
             doc = parse_narration_response(tc.response, active_roster=active_roster)
             if doc:
-                doc = strip_defeated_from_narration_document(doc, tc.context)
-                tc.narration_document = doc
-                tc.narration_segments = splice_narration_and_dialogue(
-                    doc["narration"], doc.get("dialogue") or []
-                )
+                self._adopt_narration_document(doc, "structured")
+            elif not _is_provider_error_text(tc.response):
+                doc = salvage_narration_document(tc.response, active_roster=active_roster)
+                if doc:
+                    self._adopt_narration_document(doc, "repair_fallback")
         return tc.response, tc.status
+
+    def _adopt_narration_document(self, doc: dict, mode: str) -> None:
+        """Make a validated narrator document the turn's narration (panels + legacy text)."""
+        from engine.narration_panels.splice import splice_narration_and_dialogue
+
+        tc = self.tc
+        doc = dict(doc)
+        dropped = doc.pop("dropped_dialogue", None)
+        doc = strip_defeated_from_narration_document(doc, tc.context)
+        tc.narration_document = dict(doc)
+        tc.narration_segments = splice_narration_and_dialogue(
+            doc["narration"], doc.get("dialogue") or []
+        )
+        diag = {"mode": mode, "dialogue_count": len(doc.get("dialogue") or [])}
+        if dropped:
+            diag["dropped_dialogue"] = dropped
+        tc.diagnostics["narration_structured"] = diag
 
     def _apply_narration_safety_filters(self):
         tc = self.tc
@@ -287,8 +300,10 @@ class NarrationStages:
             if api_key_ov:
                 kw["api_key"] = api_key_ov
             from engine.llm_router.structured_output import narrator_structured_kwargs
+            from engine.narration_panels.schemas import structured_narration_enabled
 
-            kw.update(narrator_structured_kwargs(tc.context.get("characters") or []))
+            if structured_narration_enabled(tc.context):
+                kw.update(narrator_structured_kwargs(tc.context.get("characters") or []))
             return kw
 
         if "INVALID" in tc.verdict.upper():
@@ -393,6 +408,14 @@ class NarrationStages:
 
         tc.diagnostics["narration_prompt"] = tc.narration_prompt
         tc.diagnostics["raw_response"] = tc.response
+        if tc.diagnostics.get("stream_interrupted"):
+            tc.diagnostics["narration_failed"] = {"reason": "stream_interrupted"}
+            tc.result = {
+                "error": "Narration was cut off; the turn was not saved.",
+                "diagnostics": tc.diagnostics,
+            }
+            tc.early_exit = True
+            return
         tc.diagnostics["retrieval"] = tc.context.get("_last_retrieval_debug", {})
         tc.diagnostics["nce"] = tc.context.get("_last_nce_debug", {})
         tc.diagnostics["dialogue_bank"] = tc.context.get("_last_dialogue_bank_debug", {})
@@ -494,7 +517,9 @@ class NarrationStages:
         if scene_update_match:
             new_scene = scene_update_match.group(1).strip()
             if new_scene and new_scene.lower() != "none":
-                if str(tc.context.get("chat_mode") or "").lower() == "character_dm":
+                from engine.dm_sandbox import is_character_dm_session
+
+                if is_character_dm_session(tc.context):
                     try:
                         from engine.dm_sandbox import maybe_mint_sandbox_location
 

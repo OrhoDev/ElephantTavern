@@ -17,7 +17,7 @@ def test_physical_validator_bypass_gate():
     ) is True
     assert _physical_validator_bypass(
         {"type": "attribute", "attribute": "status.mood", "new_value": "annoyed"}
-    ) is False
+    ) is True
     assert _physical_validator_bypass(
         {"type": "relation", "subject": "A", "predicate": "trusts", "object": "B"}
     ) is False
@@ -77,7 +77,7 @@ def test_pipeline_validates_semantic_changes_only():
                 "",
             )
         calls.append("validate")
-        return '{"validations": [{"id": 0, "status": "clean"}, {"id": 1, "status": "clean"}]}', 0, 0, ""
+        return '{"validations": [{"id": 0, "status": "clean"}]}', 0, 0, ""
 
     ctx = {
         "scene": "Apartment",
@@ -89,8 +89,37 @@ def test_pipeline_validates_semantic_changes_only():
     assert out.get("status") == "success"
     assert calls == ["validate"]
     bypass = out.get("validation_bypass") or {}
-    assert bypass.get("physical_count") == 0
-    assert bypass.get("validated_count") == 2
+    assert bypass.get("physical_count") == 1
+    assert bypass.get("validated_count") == 1
+
+
+def test_pipeline_skips_validator_for_mood_only():
+    calls: list[str] = []
+
+    def ask_fn(prompt, system="", **kw):
+        if "Extract durable" in prompt:
+            return (
+                '{"changes": ['
+                '{"type": "attribute", "entity": "Kim Pine", "attribute": "status.mood", "new_value": "annoyed", "confidence": 0.7}'
+                "]}",
+                0,
+                0,
+                "",
+            )
+        calls.append("validate")
+        return '{"validations": []}', 0, 0, ""
+
+    ctx = {
+        "scene": "Apartment",
+        "characters": [{"name": "Kim Pine", "character_id": "kim", "state": {}}],
+        "turn_count": 2,
+        "memory_session_id": "1",
+    }
+    out = execute_analyst_pipeline("Kim scowls.", ctx, ask_fn, persist_changes=False)
+    assert out.get("status") == "success"
+    assert calls == []
+    bypass = out.get("validation_bypass") or {}
+    assert bypass.get("validator_called") is False
 
 
 def test_run_bulk_validator_noop_on_empty():

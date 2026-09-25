@@ -72,9 +72,10 @@ style:
       comparison are in bounds when they serve the beat.
     - One or two sensory details beat a physics dump. Do not inventory angles,
       lighting geometry, or clothing friction unless it matters.
-    - Weave spoken lines organically into the prose. Wrap spoken words with the
-      dialogue markers from <prose_markers>. Spoken lines are NPC lines only —
-      never echo or rephrase the player's dialogue from <user_action>.
+    - Weave spoken lines organically into the prose, placed the way
+      <output_contract> specifies; <prose_markers> sets how thought and action
+      are styled. Spoken lines are NPC lines only — never echo or rephrase the
+      player's dialogue from <user_action>.
     - Unspoken action, description, and NPC thought should mix naturally with dialogue.
     - Prefer one or two speakers for the beat; idle roster characters may stay unmentioned.
     </style_constraints>

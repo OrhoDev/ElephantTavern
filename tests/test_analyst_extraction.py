@@ -91,13 +91,13 @@ def test_skip_validator_llm_character_dm_uses_world_thresholds():
 
 
 def test_skip_validator_llm_high_confidence_world():
-    # Mood always requires the validator (intensity check) even at high confidence.
+    # Mood bypasses the bulk validator (tier clamp in Python); high confidence skips like location.
     assert _skip_validator_llm(
         {"type": "attribute", "attribute": "status.mood", "confidence": 0.9}, None
-    ) is False
+    ) is True
     assert _skip_validator_llm(
         {"type": "attribute", "attribute": "status.mood", "confidence": 0.7}, None
-    ) is False
+    ) is True
     assert _physical_validator_bypass(
         {"type": "attribute", "attribute": "location.current", "confidence": 0.99}
     ) is True
@@ -562,7 +562,12 @@ def test_malformed_validator_json_does_not_commit_mood_or_relation():
         persist_changes=False,
     )
     committed = [e for e in out.get("extractions") or [] if e.get("committed")]
-    assert not committed
+    rel = next((e for e in out.get("extractions") or [] if e.get("type") == "relation"), None)
+    assert rel is not None
+    assert rel.get("committed") is False
+    mood = next((e for e in out.get("extractions") or [] if e.get("attribute") == "status.mood"), None)
+    assert mood is not None
+    assert mood.get("committed") is True
     assert (out.get("validation_bypass") or {}).get("validator_parse") == "invalid_json"
 
 
@@ -573,10 +578,11 @@ def test_ambiguous_validator_status_does_not_commit_attribute():
     extract_payload = json.dumps({
         "changes": [
             {
-                "type": "attribute",
-                "entity": "Mira Ashford",
-                "attribute": "status.mood",
-                "new_value": "angry",
+                "type": "relation",
+                "subject": "Mira Ashford",
+                "predicate": "trusts",
+                "object": "Jordan Reed",
+                "new_value": 0.2,
                 "confidence": 0.7,
             }
         ]
@@ -595,13 +601,13 @@ def test_ambiguous_validator_status_does_not_commit_attribute():
         "_dpr_mode": "social",
     }
     out = execute_analyst_pipeline(
-        "Mira looks angry.",
+        "Mira hesitates toward Jordan.",
         ctx,
         ask_fn,
         persist_changes=False,
     )
     rows = out.get("extractions") or []
-    mood = next((e for e in rows if e.get("attribute") == "status.mood"), None)
-    assert mood is not None
-    assert mood.get("committed") is False
-    assert mood.get("flag") == "ambiguous"
+    rel = next((e for e in rows if e.get("type") == "relation"), None)
+    assert rel is not None
+    assert rel.get("committed") is False
+    assert rel.get("flag") == "ambiguous"
