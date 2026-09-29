@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable, Dict, Optional
 
-from engine.analyst_types import _clean_json
+from engine.analyst.types import _clean_json
 from engine.context.runtime import get_analyst_durable_gate_system_prompt
 
 _GATE_SCHEMA: Dict[str, Any] = {
@@ -31,7 +31,7 @@ def run_durable_gate(
     if ask_fn is None:
         return {"durable_change": "yes", "confidence": 0.0, "reason": "no_classifier"}
     try:
-        from engine.analyst_context import build_analyst_canonical_frame
+        from engine.analyst.context import build_analyst_canonical_frame
 
         frame = build_analyst_canonical_frame(context)
     except Exception:

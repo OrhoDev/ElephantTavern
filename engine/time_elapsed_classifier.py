@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable, Dict, Optional
 
-from engine.analyst_types import _clean_json
+from engine.analyst.types import _clean_json
 from engine.context.runtime import get_time_elapsed_classifier_system_prompt
 
 _CONFIDENCE_THRESHOLD = 0.65
@@ -26,7 +26,7 @@ def run_time_elapsed_classifier(
             "confidence": 0.0,
         }
     try:
-        from engine.analyst_context import build_analyst_canonical_frame
+        from engine.analyst.context import build_analyst_canonical_frame
         from engine.context.roster_labels import user_character_label_for_prompt
         from engine.message_format import prefix_player_content_for_prompt
 

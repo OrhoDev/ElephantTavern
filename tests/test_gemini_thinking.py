@@ -86,7 +86,7 @@ def test_gemini_part_warning_filter_drops_thought_signature_noise():
 
 
 def test_gemini_config_accepts_analyst_null_unions():
-    from engine.analyst_schema import ANALYST_EXTRACTION_SCHEMA
+    from engine.analyst.schema import ANALYST_EXTRACTION_SCHEMA
     from engine.engine_gemini import _build_config
 
     cfg = _build_config(

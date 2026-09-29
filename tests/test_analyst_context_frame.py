@@ -1,6 +1,6 @@
 """Analyst ingest bundle: canonical frame, history caps, packing."""
 
-from engine.analyst_context import (
+from engine.analyst.context import (
     assemble_analyst_turn_message,
     build_analyst_canonical_frame,
     build_analyst_recent_history,

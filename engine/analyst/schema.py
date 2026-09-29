@@ -10,7 +10,7 @@ from __future__ import annotations
 import copy
 from typing import Any, Dict, List, Optional
 
-from engine.analyst_attributes import MAX_ATTRIBUTE_CHANGES_PER_TURN
+from engine.analyst.attributes import MAX_ATTRIBUTE_CHANGES_PER_TURN
 
 ANALYST_EXTRACTION_SCHEMA_NAME = "analyst_extraction"
 ANALYST_VALIDATOR_SCHEMA_NAME = "analyst_validator"

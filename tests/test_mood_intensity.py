@@ -1,6 +1,6 @@
 """Mood intensity clamp and analyst mood map helpers."""
 
-from engine.analyst_attributes import (
+from engine.analyst.attributes import (
     clamp_mood_transition,
     mood_same_tier,
     mood_tier,
@@ -8,7 +8,7 @@ from engine.analyst_attributes import (
     prepare_mood_attribute_extraction,
     requires_validator_llm,
 )
-from engine.analyst_validate import _attribute_is_restated
+from engine.analyst.validate import _attribute_is_restated
 from engine.ese_apply import apply_ese_ops
 
 
@@ -137,7 +137,7 @@ def test_restated_false_when_mood_key_missing_from_state():
 
 
 def test_extractor_schema_lists_mood_tier_and_map():
-    from engine.analyst_extract import run_extractor
+    from engine.analyst.extract import run_extractor
 
     captured = {}
 

@@ -3,7 +3,7 @@ import logging
 import re
 from typing import Any, Callable, Dict, List, Optional
 
-from engine.analyst_attributes import (
+from engine.analyst.attributes import (
     MAX_ATTRIBUTE_CHANGES_PER_TURN,
     cap_extractions,
     is_allowed_analyst_attribute,
@@ -13,10 +13,10 @@ from engine.context.runtime import (
     get_analyst_extractor_system_prompt,
     get_prompt_library_section,
 )
-from engine.analyst_schema import (
+from engine.analyst.schema import (
     analyst_structured_kwargs,
 )
-from engine.analyst_types import (
+from engine.analyst.types import (
     _clean_json,
     _contains_placeholder_entity,
     _milestone_uses_template_names,
@@ -97,7 +97,7 @@ def parse_analyst_extraction(
                     continue
         parsed.append(row)
     if db_state:
-        from engine.analyst_attributes import fill_attribute_baselines
+        from engine.analyst.attributes import fill_attribute_baselines
 
         fill_attribute_baselines(parsed, db_state)
     return cap_extractions(parsed)
@@ -185,7 +185,7 @@ def build_extractor_prompt(
     db_data: Dict[str, Any] = {}
     
     try:
-        from engine.analyst_attributes import (
+        from engine.analyst.attributes import (
             is_mood_attribute,
             mood_map_prompt_lines,
             normalize_mood_label,
@@ -362,7 +362,7 @@ def build_extractor_prompt(
     )
 
     turn_blob = f"{user_input or ''}\n{narration or ''}".strip() or str(message or "")
-    from engine.analyst_time_skip import build_time_skip_extractor_hint
+    from engine.analyst.time_skip import build_time_skip_extractor_hint
 
     time_skip_hint = build_time_skip_extractor_hint(turn_blob, extract_context)
 
@@ -392,7 +392,7 @@ Message: {message}
 }}"""
 
     from engine.model_context import fit_task_user_prompt, plan_context_pack, task_completion_tokens
-    from engine.analyst_schema_context import analyst_extraction_schema_for_turn
+    from engine.analyst.schema_context import analyst_extraction_schema_for_turn
 
     pack = plan_context_pack(task="analyst")
     if pack.window_tokens <= 2048:
@@ -439,7 +439,7 @@ def run_extractor(
     mode = str(extraction_mode or "combat").strip().lower()
 
     from engine.model_context import plan_context_pack, task_completion_tokens
-    from engine.analyst_schema_context import analyst_extraction_schema_for_turn
+    from engine.analyst.schema_context import analyst_extraction_schema_for_turn
 
     pack = plan_context_pack(task="analyst")
     extract_schema = analyst_extraction_schema_for_turn(

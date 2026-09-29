@@ -75,7 +75,7 @@ def format_analyst_turn_message(
 ) -> str:
     """Analyst ingest — enriched with canonical frame when ``context`` is provided."""
     if context is not None:
-        from engine.analyst_context import assemble_analyst_turn_message
+        from engine.analyst.context import assemble_analyst_turn_message
 
         return assemble_analyst_turn_message(
             player_label,

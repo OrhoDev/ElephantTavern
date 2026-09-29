@@ -36,7 +36,7 @@ def _cast_attribute_value(val: Any, value_type: str) -> Any:
     return val
 
 def _is_session_scoped_attribute(key: str) -> bool:
-    from engine.analyst_attributes import is_session_scoped_attribute
+    from engine.analyst.attributes import is_session_scoped_attribute
 
     return is_session_scoped_attribute(key)
 
@@ -166,7 +166,7 @@ def resolve_entity_attributes_bulk(
     if not session_event_id:
         return get_active_attributes_bulk(entity_ids)
 
-    from engine.analyst_attributes import is_session_scoped_attribute
+    from engine.analyst.attributes import is_session_scoped_attribute
 
     baseline = get_baseline_attributes_bulk(entity_ids)
     baseline_sources = get_baseline_attribute_sources_bulk(entity_ids)

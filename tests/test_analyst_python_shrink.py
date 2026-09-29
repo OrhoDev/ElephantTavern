@@ -98,7 +98,7 @@ def test_run_extractor_dynamic_schema_includes_entity_enum():
         captured["schema"] = kw.get("json_schema") or {}
         return '{"changes": []}', 0, 0, ""
 
-    from engine.analyst_schema_context import AnalystSchemaContext
+    from engine.analyst.schema_context import AnalystSchemaContext
 
     ctx = AnalystSchemaContext(
         db_state={"Kim Pine": {"status.mood": "guarded"}},

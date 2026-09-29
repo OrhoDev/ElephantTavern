@@ -1,7 +1,7 @@
 """Analyst attribute allowlist, caps, and prompt filtering."""
 
 from engine.analyst import _physical_validator_bypass, _skip_validator_llm, parse_analyst_extraction
-from engine.analyst_attributes import (
+from engine.analyst.attributes import (
     cap_extractions,
     filter_attributes_for_prompt,
     is_allowed_analyst_attribute,
@@ -46,7 +46,7 @@ def test_allows_technique_level_key():
 
 
 def test_snap_inventory_key_collapses_invented_variants():
-    from engine.analyst_attributes import snap_inventory_key
+    from engine.analyst.attributes import snap_inventory_key
 
     existing = ["inventory.gold", "status.mood"]
     assert snap_inventory_key("inventory.gold_coins", existing) == "inventory.gold"
@@ -58,7 +58,7 @@ def test_snap_inventory_key_collapses_invented_variants():
 
 
 def test_inventory_precondition_flags_false_premise_and_negatives():
-    from engine.analyst_attributes import inventory_precondition_conflict
+    from engine.analyst.attributes import inventory_precondition_conflict
 
     # Model asserts a count that contradicts the record.
     assert inventory_precondition_conflict("inventory.gold", 1000, 15, 0)

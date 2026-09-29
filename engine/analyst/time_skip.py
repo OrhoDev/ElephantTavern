@@ -372,7 +372,20 @@ def _estimate_time_skip_candidate(
     minutes_passed: Optional[int] = None
     source = "elapsed"
 
-    if weekday:
+    spend_week = bool(_SPEND_WEEK_RE.search(blob))
+    if weekday and (
+        _UNTIL_FINALLY_WEEKDAY_RE.search(blob)
+        or (spend_week and re.search(r"(?i)\bas usual\b", blob))
+    ):
+        minutes_passed = _days_until_weekday(weekday, context) * _DAY_MINUTES
+        source = "weekday_landing"
+    elif spend_week:
+        minutes_passed = 7 * _DAY_MINUTES
+        source = "spend_week"
+    elif _SPEND_WEEKEND_RE.search(blob):
+        minutes_passed = 2 * _DAY_MINUTES
+        source = "spend_weekend"
+    elif weekday:
         minutes_passed = _days_until_weekday(weekday, context) * _DAY_MINUTES
         source = "weekday_landing"
     else:
@@ -388,13 +401,7 @@ def _estimate_time_skip_candidate(
                 else:
                     minutes_passed = n * _DAY_MINUTES
                 source = "counted_span"
-        if minutes_passed is None and _SPEND_WEEK_RE.search(blob):
-            minutes_passed = 7 * _DAY_MINUTES
-            source = "spend_week"
-        elif minutes_passed is None and _SPEND_WEEKEND_RE.search(blob):
-            minutes_passed = 2 * _DAY_MINUTES
-            source = "spend_weekend"
-        elif minutes_passed is None and _SPEND_DAY_RE.search(blob):
+        if minutes_passed is None and _SPEND_DAY_RE.search(blob):
             minutes_passed = 12 * 60
             source = "spend_day"
         elif minutes_passed is None and _NEXT_MORNING_RE.search(blob):
@@ -906,7 +913,7 @@ def maybe_inject_explicit_time_skip(
         return rows
     prepare_time_skip_gate_for_analyst_phase(context)
 
-    if context.get("_analyst_extract_ran"):
+    if _explicit_time_skip_already_applied(context):
         return rows
 
     gate = _get_time_skip_gate(context)
@@ -1043,12 +1050,18 @@ def apply_explicit_time_skip_to_context(
     narration: str = "",
     classifier_ask_fn=None,
 ) -> Optional[Dict[str, Any]]:
-    """Advance live chrono for Tier-A skip language in **player input only**."""
-    _ = narration
-    _ = classifier_ask_fn
+    """Advance live chrono for Tier-A skip language (player input + narration)."""
     if not isinstance(context, dict):
         return None
-    result = apply_tier_a_time_skip_to_context(context, user_input=user_input)
+    result = resolve_and_apply_time_skip(
+        context,
+        user_input=user_input,
+        narration=narration,
+        classifier_ask_fn=classifier_ask_fn,
+        source_prefix="inline_tier_a",
+        apply_commit=True,
+        tier_a_only=True,
+    )
     if not result or not result.get("committed"):
         return None
     return result

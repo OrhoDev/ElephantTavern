@@ -1,7 +1,7 @@
 """Python fills attribute old_value from Known Schema after extract parse."""
 
 from engine.analyst import parse_analyst_extraction
-from engine.analyst_attributes import fill_attribute_baselines
+from engine.analyst.attributes import fill_attribute_baselines
 
 
 def test_fill_attribute_baselines_from_db_state():

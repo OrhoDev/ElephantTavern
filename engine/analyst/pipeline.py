@@ -1,36 +1,40 @@
 import json
 from typing import Any, Callable, Dict, List, Optional
 
-from engine.analyst_attributes import (
+from engine.analyst.attributes import (
     inventory_precondition_conflict,
     is_allowed_analyst_attribute,
     is_location_value_sane,
     prepare_mood_attribute_extraction,
     snap_inventory_key,
 )
-from engine.analyst_extract import (
+from engine.analyst.extract import (
     _entity_named_in_text,
     get_confidence_tier,
     resolve_entity,
     run_extractor,
 )
 from engine.presence.despawn import maybe_inject_scene_despawn
-from engine.analyst_time_skip import (
+from engine.analyst.time_skip import (
     _explicit_time_skip_already_applied,
     maybe_inject_explicit_time_skip,
     prepare_time_skip_gate_for_analyst_phase,
     time_skip_op_matches_applied,
 )
-from engine.analyst_validate import (
+from engine.analyst.validate import (
     PLAYER_MOOD_OWNED_FLAG,
+    _apply_physical_validator_bypass,
     _attribute_is_restated,
     _build_dm_firewall,
     _firewall_blocks,
     _firewall_blocks_extra_character,
     _is_player_owned_mood,
     _location_extract_is_interior,
+    _physical_validator_bypass,
     _player_location_ungrounded,
+    _skip_validator_llm,
     _spawn_is_scheduled,
+    run_bulk_validator_detailed,
 )
 from engine.ese_apply import apply_ese_ops
 from engine.memory_store import (
@@ -51,9 +55,12 @@ def execute_analyst_pipeline(
     turn_events: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Run extract → validate → commit. persist_changes=False skips DB writes."""
-    from engine.memory_store import resolve_memory_event_id
+    from engine.memory_store import (
+        get_entity_id_by_name,
+        resolve_entity_attributes_for_context,
+        resolve_memory_event_id,
+    )
     from engine.witness_utils import filter_extractions_by_witnesses, witnesses_from_context
-    from engine.analyst import get_entity_id_by_name, resolve_entity_attributes_for_context
 
     session_id = resolve_memory_event_id(context)
     turn_number = context.get("turn_count", 0)
@@ -150,7 +157,7 @@ def execute_analyst_pipeline(
 
     db_state_json = json.dumps(db_state)
     extraction_mode = str(context.get("_dpr_mode") or "combat").strip().lower()
-    from engine.analyst_schema_context import AnalystSchemaContext
+    from engine.analyst.schema_context import AnalystSchemaContext
 
     schema_context = AnalystSchemaContext.from_pipeline_inputs(
         relevant_db_state_json=db_state_json,
@@ -241,12 +248,55 @@ def execute_analyst_pipeline(
     results = []
     vitals_applied: Dict[str, set] = {}
 
+    social_mode = str(context.get("_dpr_mode") or "combat").strip().lower() == "social"
+
+    def _build_validation_targets(rows: List[Dict[str, Any]]):
+        bypassed: set[int] = set()
+        targets: List[tuple[int, Dict[str, Any]]] = []
+        for idx, ext in enumerate(rows):
+            ext_type = ext.get("type", "attribute")
+            if ext_type in {
+                "milestone",
+                "complete_agenda",
+                "lore_invalidate",
+                "combat_state",
+                "spawn_entity",
+                "despawn_entity",
+            }:
+                continue
+            if _is_player_owned_mood(ext, context):
+                rows[idx]["flag"] = PLAYER_MOOD_OWNED_FLAG
+                continue
+            if _physical_validator_bypass(ext):
+                bypassed.add(idx)
+                _apply_physical_validator_bypass(rows[idx])
+                continue
+            if _skip_validator_llm(ext, dm_firewall, social_mode=social_mode):
+                continue
+            targets.append((idx, ext))
+        return bypassed, targets
+
+    bypassed_indices, validation_targets = _build_validation_targets(extractions)
+    validation_detailed = (
+        run_bulk_validator_detailed(validation_targets, db_state, ask_fn)
+        if validation_targets
+        else {}
+    )
+    validation_map = {
+        idx: str(row.get("status") or "ambiguous")
+        for idx, row in validation_detailed.items()
+    }
+
     validate_retry_info: Dict[str, Any] = {"attempted": False, "retry_count": 0}
 
+    default_validation = "ambiguous"
+
     def validation_status_for(idx: int, ext: Dict[str, Any]) -> str:
-        """Python commit gates below are authoritative; no bulk-validator LLM."""
-        _ = idx, ext
-        return "clean"
+        if idx in bypassed_indices or _physical_validator_bypass(ext):
+            return "clean"
+        if _skip_validator_llm(ext, dm_firewall, social_mode=social_mode):
+            return "clean"
+        return validation_map.get(idx, default_validation)
 
     def validate_extraction(ext, idx: int):
         ext_type = ext.get("type", "attribute")
@@ -750,10 +800,18 @@ def execute_analyst_pipeline(
         "ese_ledger": ese_out,
         "vitals_applied": {k: sorted(v) for k, v in vitals_applied.items()},
         "validation_bypass": {
-            "physical_count": 0,
-            "validator_called": False,
-            "validated_count": 0,
-            "validator_parse": "python",
+            "physical_count": len(bypassed_indices),
+            "validator_called": bool(validation_targets),
+            "validated_count": len(validation_targets),
+            "validator_parse": (
+                "invalid_json"
+                if validation_targets
+                and all(
+                    str(validation_map.get(idx) or "") == "error"
+                    for idx, _ in validation_targets
+                )
+                else "ok"
+            ),
         },
         "validate_retry": validate_retry_info,
         "extract_debug": extract_debug,

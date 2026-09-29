@@ -14,7 +14,7 @@ def _ctx(**chrono):
 
 
 def test_plan_three_days_later_tier_b_analyst_declines_no_commit():
-    from engine.analyst_time_skip import (
+    from engine.analyst.time_skip import (
         apply_regex_to_time_skip_extractions,
         classify_time_skip_tier,
         maybe_inject_explicit_time_skip,
@@ -41,7 +41,7 @@ def test_plan_three_days_later_tier_b_analyst_declines_no_commit():
 
 
 def test_montage_spend_week_tier_a_commits_without_classifier():
-    from engine.analyst_time_skip import resolve_and_apply_time_skip
+    from engine.analyst.time_skip import resolve_and_apply_time_skip
 
     ctx = _ctx()
     msg = "They spend the week preparing for Saturday."
@@ -60,7 +60,7 @@ def test_montage_spend_week_tier_a_commits_without_classifier():
 
 
 def test_analyst_ran_omits_time_skip_fail_closed():
-    from engine.analyst_time_skip import maybe_inject_explicit_time_skip
+    from engine.analyst.time_skip import maybe_inject_explicit_time_skip
 
     ctx = _ctx()
     msg = "Three days later, the rain had stopped."
@@ -97,7 +97,7 @@ def test_inject_uses_turn_fields_not_history():
 
 
 def test_analyst_extract_affirms_tier_b_commit():
-    from engine.analyst_time_skip import (
+    from engine.analyst.time_skip import (
         apply_regex_to_time_skip_extractions,
         resolve_and_apply_time_skip,
     )

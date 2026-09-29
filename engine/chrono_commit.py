@@ -143,7 +143,7 @@ def resolve_chrono_advance_plan(
 
     weekday = est.get("weekday")
     if weekday:
-        return {
+        plan: Dict[str, Any] = {
             "kind": "land_weekday",
             "weekday": str(weekday).lower(),
             "minutes_passed": mins,
@@ -151,6 +151,13 @@ def resolve_chrono_advance_plan(
             "source": source,
             "tier": tier or "A",
         }
+        target_clock = est.get("target_clock_minutes")
+        if target_clock is not None:
+            try:
+                plan["target_clock_minutes"] = clamp_minutes(int(target_clock))
+            except (TypeError, ValueError):
+                pass
+        return plan
 
     target_clock = est.get("target_clock_minutes")
     if target_clock is not None:
@@ -229,9 +236,21 @@ def commit_chrono_advance(
         wd = str(plan.get("weekday") or "").strip().lower()
         if wd in _WEEKDAY_NAMES:
             day = day + _days_until_weekday(wd, context)
-        minutes = clamp_minutes(morning.anchor_minute)
+        clock_target = plan.get("target_clock_minutes")
+        if clock_target is not None:
+            try:
+                minutes = clamp_minutes(int(clock_target))
+            except (TypeError, ValueError):
+                minutes = clamp_minutes(morning.anchor_minute)
+        else:
+            minutes = clamp_minutes(morning.anchor_minute)
     elif kind == "land_clock_band":
-        minutes = snap_to_band_anchor(int(plan.get("target_clock_minutes") or minutes))
+        add = max(0, int(plan.get("minutes_passed") or 0))
+        minutes = minutes + add
+        while minutes >= DAY_MINUTES:
+            minutes -= DAY_MINUTES
+            day += 1
+        minutes = clamp_minutes(minutes)
     elif kind == "add_days":
         day = day + max(0, int(plan.get("day_delta") or 0))
         md = int(plan.get("minute_delta") or 0)

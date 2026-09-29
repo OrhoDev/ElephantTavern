@@ -64,7 +64,7 @@ def test_commit_time_skip_via_plan_tier_b():
 
 
 def test_montage_heuristic_requires_pressure():
-    from engine.analyst_time_skip import resolve_and_apply_time_skip
+    from engine.analyst.time_skip import resolve_and_apply_time_skip
 
     ctx = _ctx(time_pressure=0)
     msg = "Three days later, Jack finally opened the door."

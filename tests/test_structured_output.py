@@ -99,7 +99,7 @@ def test_coerce_gemini_json_schema_flattens_null_unions():
 
 
 def test_analyst_schema_gemini_has_no_list_types():
-    from engine.analyst_schema import ANALYST_EXTRACTION_SCHEMA
+    from engine.analyst.schema import ANALYST_EXTRACTION_SCHEMA
 
     cleaned = coerce_gemini_json_schema(ANALYST_EXTRACTION_SCHEMA)
     assert not any(isinstance(t, list) for t in _schema_types(cleaned))
@@ -189,7 +189,7 @@ def test_run_world_analyst_passes_json_schema(monkeypatch):
 
 
 def test_analyst_extraction_schema_covers_change_types():
-    from engine.analyst_schema import (
+    from engine.analyst.schema import (
         ANALYST_EXTRACTION_SCHEMA,
         ANALYST_VALIDATOR_SCHEMA,
         analyst_extraction_change_types,

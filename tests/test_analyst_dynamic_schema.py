@@ -1,7 +1,7 @@
 """Dynamic per-turn enums on analyst extraction JSON Schema."""
 
-from engine.analyst_schema import build_extraction_schema
-from engine.analyst_schema_context import AnalystSchemaContext, build_dynamic_extraction_schema
+from engine.analyst.schema import build_extraction_schema
+from engine.analyst.schema_context import AnalystSchemaContext, build_dynamic_extraction_schema
 
 
 def _attribute_arm(schema: dict) -> dict:

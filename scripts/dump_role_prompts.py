@@ -176,8 +176,8 @@ def _analyst_prompts(
     user_input: str,
     narration: str,
 ) -> Tuple[str, str]:
-    from engine.analyst_context import assemble_analyst_turn_message
-    from engine.analyst_extract import build_extractor_prompt
+    from engine.analyst.context import assemble_analyst_turn_message
+    from engine.analyst.extract import build_extractor_prompt
     from engine.context.roster_labels import user_character_label_for_prompt
     from engine.memory_store import world_id_from_context
     from engine.analyst import get_entity_id_by_name, resolve_entity_attributes_for_context

@@ -1,7 +1,7 @@
 import json
 from typing import Any, Callable, Dict, List, Optional
 
-from engine.analyst_attributes import (
+from engine.analyst.attributes import (
     is_mood_attribute,
     mood_same_tier,
     requires_validator_llm,
@@ -9,10 +9,10 @@ from engine.analyst_attributes import (
 from engine.context.runtime import (
     get_analyst_validator_system_prompt,
 )
-from engine.analyst_schema import (
+from engine.analyst.schema import (
     analyst_validator_structured_kwargs,
 )
-from engine.analyst_types import (
+from engine.analyst.types import (
     _clean_json,
 )
 
@@ -143,7 +143,7 @@ def _physical_validator_bypass(ext: Dict[str, Any]) -> bool:
             return True
         if attribute_name.startswith("inventory."):
             return True
-        from engine.analyst_attributes import is_technique_unlock_key
+        from engine.analyst.attributes import is_technique_unlock_key
 
         if is_technique_unlock_key(attribute_name):
             return True

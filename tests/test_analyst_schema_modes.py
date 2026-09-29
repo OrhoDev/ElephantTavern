@@ -1,6 +1,6 @@
 """Mode-split analyst extraction JSON Schema."""
 
-from engine.analyst_schema import (
+from engine.analyst.schema import (
     EXTRACTION_CHANGES_MAX_ITEMS,
     build_extraction_schema,
     extraction_types_for_mode,
@@ -39,7 +39,7 @@ def test_social_and_combat_schemas_include_time_skip():
 
 
 def test_time_skip_schema_includes_elapsed_enum():
-    from engine.analyst_schema import build_extraction_schema
+    from engine.analyst.schema import build_extraction_schema
 
     schema = build_extraction_schema("social")
     items = schema["properties"]["changes"]["items"]["anyOf"]

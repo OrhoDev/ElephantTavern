@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from engine.analyst_context import (
+from engine.analyst.context import (
     assemble_analyst_turn_message,
     build_analyst_episodic_slice,
     build_analyst_retrieval_query,

@@ -6,12 +6,12 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set
 
-from engine.analyst_attributes import (
+from engine.analyst.attributes import (
     ALLOWED_EXACT_KEYS,
     MOOD_TIER_BY_LABEL,
     is_allowed_analyst_attribute,
 )
-from engine.analyst_schema import build_extraction_schema, extraction_types_for_mode
+from engine.analyst.schema import build_extraction_schema, extraction_types_for_mode
 
 MAX_ENUM_ITEMS = 120
 
