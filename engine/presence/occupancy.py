@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from engine.location_context import (
+from engine.location import (
     belongs_at_site,
     location_index_from_context,
     loose_location_key as _loose,
@@ -96,7 +96,7 @@ def list_eligible_occupants(
 
     live_locations: Dict[str, str] = {}
     try:
-        from engine.location_context import build_roster_location_map
+        from engine.location import build_roster_location_map
 
         live_locations = build_roster_location_map(sm, context) or {}
     except Exception:
@@ -291,7 +291,7 @@ def drop_locals_before_site_transfer(
 ) -> List[str]:
     if not isinstance(context, dict) or not encounters_enabled(context):
         return []
-    from engine.location_context import (
+    from engine.location import (
         extract_explicit_location_label,
         same_site,
         should_skip_location_transfer,
@@ -511,15 +511,3 @@ def pending_encounter_directive(context: Dict[str, Any]) -> str:
 
 def clear_pending_encounter(context: Dict[str, Any]) -> None:
     context.pop("pending_encounter", None)
-
-
-def finalize_site_transfer(
-    context: Dict[str, Any],
-    *,
-    previous: str,
-    source: str,
-) -> Dict[str, Any]:
-    """Backward-compatible alias; prefer ``engine.presence.after_scene_commit``."""
-    from engine.presence.commit import after_scene_commit
-
-    return after_scene_commit(context, previous=previous, source=source)

@@ -269,7 +269,7 @@ class PostSyncStages:
         tc.diagnostics["combat_sync"] = {"post_narration": post_narration_combat}
 
         def _apply_narrator_scene_safety_net(*, analyst_committed_location: bool = False) -> None:
-            from engine.location_context import try_narrator_scene_safety_net
+            from engine.location import try_narrator_scene_safety_net
 
             sn = try_narrator_scene_safety_net(
                 tc.context,
@@ -324,7 +324,7 @@ class PostSyncStages:
             tc.diagnostics["vitals_applied"] = {}
             tc.diagnostics["ghost_fallback_applied"] = []
             if not tc.diagnostics.get("explicit_location_move"):
-                from engine.location_context import apply_explicit_location_move
+                from engine.location import apply_explicit_location_move
 
                 loc_post = apply_explicit_location_move(
                     tc.context,
@@ -407,7 +407,7 @@ class PostSyncStages:
                 narration=tc.final_output,
                 is_combat_move=bool(tc.is_combat),
             )
-            from engine.location_context import extractions_committed_location
+            from engine.location import extractions_committed_location
 
             if not extractions_committed_location(analyst_out.get("extractions")):
                 _apply_narrator_scene_safety_net(analyst_committed_location=False)
@@ -435,20 +435,19 @@ class PostSyncStages:
                 is_combat_move=bool(tc.is_combat),
             )
             if not tc.diagnostics.get("explicit_location_move"):
-                from engine.location_context import apply_tier_a_location_move
-
-                loc_fb = apply_tier_a_location_move(
-                    tc.context, user_input=tc.user_input
+                from engine.presence.preflight import (
+                    apply_travel_result_to_turn,
+                    run_travel_occupancy_cycle,
                 )
-                if loc_fb:
-                    tc.diagnostics["explicit_location_move"] = loc_fb
-                    tc.turn_events.append(
-                        {
-                            "type": "system",
-                            "text": f"Location: {loc_fb.get('label')}",
-                        }
-                    )
-                    _merge_location_finalize_into_turn(tc, loc_fb)
+
+                result = run_travel_occupancy_cycle(
+                    tc.context,
+                    user_input=tc.user_input,
+                    early_drop_locals=False,
+                    run_tier_a=True,
+                    encounter_if_no_move=False,
+                )
+                apply_travel_result_to_turn(tc, result)
             _apply_narrator_scene_safety_net(analyst_committed_location=False)
 
         tc.diagnostics["turn_rail"] = build_turn_rail(tc.diagnostics)

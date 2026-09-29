@@ -14,7 +14,7 @@ from engine.analyst_extract import (
     resolve_entity,
     run_extractor,
 )
-from engine.analyst_despawn import maybe_inject_scene_despawn
+from engine.presence.despawn import maybe_inject_scene_despawn
 from engine.analyst_time_skip import (
     _explicit_time_skip_already_applied,
     maybe_inject_explicit_time_skip,
@@ -654,7 +654,7 @@ def execute_analyst_pipeline(
                 except (TypeError, ValueError):
                     move_turn = None
                     turn_no = -1
-                from engine.location_context import same_location_label
+                from engine.location import same_location_label
 
                 new_loc = str(ext.get("new_value") or "").strip()
                 if (

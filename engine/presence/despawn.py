@@ -6,10 +6,9 @@ import re
 from typing import Any, Dict, List, Optional
 
 from engine.analyst_extract import _entity_named_in_text
-from engine.location_context import extract_explicit_location_label
-from engine.presence import resolve_world_entity_key
+from engine.location import extract_explicit_location_label
+from engine.presence.roster import resolve_world_entity_key
 
-# Same-site walk-off language — not macro travel (occupancy / explicit_location_move).
 _EXIT_VERB_RE = re.compile(
     r"(?ix)"
     r"\b("
@@ -25,7 +24,6 @@ _EXIT_VERB_RE = re.compile(
 
 
 def _roster_exit_candidates(context: Dict[str, Any]) -> List[tuple[str, str]]:
-    """(display_name, world_key) for non-player characters still in scene."""
     from engine.context import is_session_player
 
     out: List[tuple[str, str]] = []
@@ -51,7 +49,6 @@ def estimate_scene_exit_despawns(
     message: str,
     context: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
-    """Return despawn_entity ops when prose clearly removes someone from the scene."""
     if not isinstance(context, dict):
         return []
     blob = str(message or "").strip()

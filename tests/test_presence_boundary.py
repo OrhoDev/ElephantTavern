@@ -36,7 +36,7 @@ def test_apply_scene_side_effects_calls_after_commit_once(mock_after):
 
 
 @patch("engine.presence.boundary.after_scene_commit")
-@patch("engine.location_context.commit_scene_move")
+@patch("engine.location.commit_scene_move")
 def test_apply_player_location_follow_player_only(mock_commit, mock_after):
     mock_commit.return_value = {"label": "Video Store", "previous": "Diner"}
     mock_after.return_value = {"encounter": {"applied": False}}
@@ -54,7 +54,7 @@ def test_apply_player_location_follow_player_only(mock_commit, mock_after):
 
 
 @patch("engine.presence.boundary.after_scene_commit")
-@patch("engine.location_context.commit_scene_move")
+@patch("engine.location.commit_scene_move")
 def test_apply_player_location_follow_skips_npc(mock_commit, mock_after):
     ctx = _player_context("Diner")
     with patch(

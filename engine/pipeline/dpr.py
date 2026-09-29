@@ -96,7 +96,7 @@ def _turn_has_material_state_signal(
     if _MATERIAL_STATE_RE.search(blob):
         return True, "material_cue"
     try:
-        from engine.location_context import turn_establishes_place
+        from engine.location import turn_establishes_place
 
         if turn_establishes_place(blob, ctx):
             return True, "place_shift"

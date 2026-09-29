@@ -14,7 +14,7 @@ from engine.catalog_text import compile_technique_description, format_status_blu
 from engine.embedding import embed_text, probe_embedder
 from engine.embedding import cosine_similarity
 from engine.relationship_context import relationship_bridge_suffix
-from engine.location_context import (
+from engine.location import (
     build_roster_location_map,
     lookup_roster_location,
     off_scene_location_clause,

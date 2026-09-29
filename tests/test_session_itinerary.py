@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 
 from engine.context.session_persist import _context_for_persistence
-from engine.location_context import commit_scene_move
+from engine.location import commit_scene_move
 from engine.session_itinerary import (
     apply_itinerary_change,
     itinerary_prompt_block,

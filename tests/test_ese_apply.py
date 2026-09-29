@@ -135,7 +135,7 @@ class TestApplyEseOps(unittest.TestCase):
         self.assertEqual(changes[0].get("flag"), "player_mood_owned")
         mock_bulk.assert_not_called()
 
-    @patch("engine.location_context.commit_scene_move")
+    @patch("engine.location.commit_scene_move")
     @patch("engine.ese_apply.log_event")
     @patch("engine.ese_apply.bulk_set_attributes")
     def test_player_location_move_drags_the_scene(self, mock_bulk, mock_log, mock_move):

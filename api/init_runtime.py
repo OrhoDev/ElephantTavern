@@ -53,7 +53,7 @@ def sanitize_characters_for_client(
 ) -> List[Dict[str, Any]]:
     """Resolve portraits for play UI; tag player vs NPC rows."""
     from engine.character_vitals import ensure_character_stats
-    from engine.location_context import location_from_attrs
+    from engine.location import location_from_attrs
     from engine.memory_store import get_entity_ids_by_names, resolve_entity_attributes_for_context
     from engine.studio.media_manager import resolve_play_portrait_url
     from engine.studio.world_authoring import load_config, world_exists
@@ -111,7 +111,7 @@ def sanitize_characters_for_client(
                 loc = location_from_attrs(location_by_eid.get(eid))
                 scene = str((play_context or {}).get("scene") or "").strip()
                 if loc and scene:
-                    from engine.location_context import (
+                    from engine.location import (
                         location_is_room_or_threshold,
                         same_site,
                         location_index_from_context,
@@ -131,7 +131,7 @@ def sanitize_characters_for_client(
                 if loc:
                     row["current_location"] = loc
                     try:
-                        from engine.location_context import (
+                        from engine.location import (
                             format_location_display,
                             location_index_from_context,
                         )

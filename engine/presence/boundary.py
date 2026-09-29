@@ -48,7 +48,7 @@ def apply_player_location_follow(
         return None
     from engine.context import get_active_character
     from engine.context.runtime import is_session_player
-    from engine.location_context import commit_scene_move, same_location_label
+    from engine.location import commit_scene_move, same_location_label
 
     char = get_active_character(context, name)
     if not char or not is_session_player(char, context):

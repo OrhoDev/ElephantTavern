@@ -394,7 +394,7 @@ condition — and Python decides whether that resolves against authored content:
   as a label with no mechanics. Soft `status.condition` uses the same catalog gate.
 - `location.current` is the exception for *trivial sites*: a diner, sidewalk,
   or alley may be kept as a session-scoped node on `context["session_locations"]`
-  (`engine/location_context.py::register_session_location`). Travel language commits
+  (`engine/location/session.py::register_session_location`). Travel language commits
   only catalog/session nodes, allowlisted rooms/venues/dwellings, or a short
   proper-noun site; clauses and atmosphere NPs do not become `scene`.
   `/location` writes the live scene through `commit_scene_move`, stamping the
@@ -409,6 +409,10 @@ condition — and Python decides whether that resolves against authored content:
   Unresolved spawn names are dropped; the play path does not mint entities.
 
 ### Occupancy encounters
+
+Pre-narrator travel and occupancy on combat turns use
+`engine/presence/preflight.py::run_travel_occupancy_cycle`. Scene-exit despawn heuristics
+live in `engine/presence/despawn.py`.
 
 `engine/presence/` (barrel: `engine.presence`) decides who is present before the narrator writes anything.
 Occupancy fires when the session enters a new *site* — the root of the authored

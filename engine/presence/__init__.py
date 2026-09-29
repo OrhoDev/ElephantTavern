@@ -16,7 +16,6 @@ from engine.presence.occupancy import (
     drop_locals_before_site_transfer,
     drop_old_site_occupants,
     encounter_blocker,
-    finalize_site_transfer,
     find_occupants,
     find_occupants_with_meta,
     force_encounter,
@@ -32,7 +31,6 @@ from engine.presence.roster import (
 from engine.presence.commit import after_scene_commit
 from engine.presence.travel import (
     append_occupancy_turn_events,
-    on_scene_committed,
     stamp_player_on_scene_commit,
 )
 
@@ -51,12 +49,10 @@ __all__ = [
     "encounter_cooldown_turns",
     "encounter_max_arrivals",
     "encounters_enabled",
-    "finalize_site_transfer",
     "find_occupants",
     "find_occupants_with_meta",
     "force_encounter",
     "is_entity_in_active_scene",
-    "on_scene_committed",
     "pending_encounter_directive",
     "remove_entity_from_active_scene",
     "resolve_world_entity_key",

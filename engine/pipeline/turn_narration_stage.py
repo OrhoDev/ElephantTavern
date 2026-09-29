@@ -527,7 +527,7 @@ class NarrationStages:
                         maybe_mint_sandbox_location(tc.context, new_scene)
                     except Exception:
                         pass
-                from engine.location_context import build_location_index, resolve_location_node
+                from engine.location import build_location_index, resolve_location_node
 
                 sm = tc.context.get("state_manager")
                 index = build_location_index(getattr(sm, "locations", None) or [])

@@ -7,7 +7,7 @@ from engine.inventory import (  # noqa: F401
     format_carried_items_detail,
     format_inventory_for_prompt,
 )
-from engine.location_context import (  # noqa: F401
+from engine.location import (  # noqa: F401
     build_session_snapshot_text,
     collect_scene_character_locations,
 )

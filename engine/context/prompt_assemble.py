@@ -38,7 +38,7 @@ from engine.context.roster_labels import (
     user_character_label_for_prompt,
 )
 from engine.inventory import ensure_state_inventory
-from engine.location_context import (
+from engine.location import (
     build_session_snapshot_text,
     collect_scene_character_locations,
 )
@@ -86,7 +86,7 @@ def _build_turn_retrieval_plan(context: dict, user_input: str, npc_decisions: st
 
     scene_label = str(context.get("scene") or "").strip()
     try:
-        from engine.location_context import scene_display_from_context
+        from engine.location import scene_display_from_context
 
         scene_label = scene_display_from_context(context) or scene_label
     except Exception:

@@ -1,10 +1,8 @@
-"""Travel side-effects: player location stamp and occupancy cycle after scene commit."""
+"""Travel side-effects: player location stamp and occupancy turn events."""
 
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
-
-from engine.presence.commit import after_scene_commit
 
 
 def stamp_player_on_scene_commit(context: Dict[str, Any], scene: str) -> None:
@@ -64,16 +62,6 @@ def stamp_player_on_scene_commit(context: Dict[str, Any], scene: str) -> None:
         )
     except Exception:
         pass
-
-
-def on_scene_committed(
-    context: Dict[str, Any],
-    *,
-    previous: str,
-    source: str,
-) -> Dict[str, Any]:
-    """Backward-compatible alias; prefer ``engine.presence.after_scene_commit``."""
-    return after_scene_commit(context, previous=previous, source=source)
 
 
 def append_occupancy_turn_events(

@@ -615,7 +615,7 @@ def test_deferred_analyst_keeps_pipeline_scene_without_location_commit(isolated_
     monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
     monkeypatch.setattr("engine.memory_store.ensure_memory_event_id", lambda ctx: 1)
     monkeypatch.setattr(
-        "engine.location_context.try_narrator_scene_safety_net",
+        "engine.location.try_narrator_scene_safety_net",
         lambda *a, **k: None,
     )
 

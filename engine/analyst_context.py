@@ -54,7 +54,7 @@ def _char_location_current(char: dict) -> str:
 def build_analyst_canonical_frame(context: Optional[Dict[str, Any]]) -> str:
     """Deterministic simulation frame: scene, time, roster (pins omit scene/chrono)."""
     ctx = context if isinstance(context, dict) else {}
-    from engine.location_context import scene_display_from_context
+    from engine.location import scene_display_from_context
     from engine.session_locks import is_location_locked, is_time_locked
 
     loc_locked = is_location_locked(ctx)

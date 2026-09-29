@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from engine.location_context import (
+from engine.location import (
     apply_explicit_location_move,
     belongs_at_site,
     build_location_index,

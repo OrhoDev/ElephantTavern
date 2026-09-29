@@ -1,6 +1,6 @@
 """Safety-net scene sync runs only when analyst did not commit location."""
 
-from engine.location_context import (
+from engine.location import (
     extractions_committed_location,
     infer_scene_label_from_story_prose,
     try_narrator_scene_safety_net,

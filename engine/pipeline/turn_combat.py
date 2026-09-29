@@ -122,49 +122,19 @@ class CombatStages:
     async def _stage_occupancy_encounter(self):
         """Drop old-site locals, stamp travel, then inject authored occupants."""
         tc = self.tc
-        from engine.presence import (
-            drop_locals_before_site_transfer,
-            try_schedule_encounter,
+        from engine.presence.preflight import (
+            apply_travel_result_to_turn,
+            run_travel_occupancy_cycle,
         )
         from engine.secrets import tick_secret_reveals
 
         tick_secret_reveals(tc.context)
-
-        try:
-            departed = drop_locals_before_site_transfer(
-                tc.context, user_input=tc.user_input, narration=""
-            )
-            if departed:
-                tc.diagnostics["encounter_departed"] = departed
-        except Exception as ex:
-            tc.diagnostics["encounter_departed"] = {"error": str(ex)}
-
-        try:
-            from engine.location_context import apply_tier_a_location_move
-            from engine.presence.travel import append_occupancy_turn_events
-
-            loc_info = apply_tier_a_location_move(
-                tc.context, user_input=tc.user_input
-            )
-            if loc_info:
-                tc.diagnostics["explicit_location_move"] = loc_info
-                tc.turn_events.append(
-                    {"type": "system", "text": f"Location: {loc_info.get('label')}"}
-                )
-                fin = loc_info.get("finalize") or {}
-                tc.diagnostics["encounter"] = fin.get("encounter") or tc.diagnostics.get("encounter")
-                append_occupancy_turn_events(tc.turn_events, fin)
-        except Exception as ex:
-            tc.diagnostics["explicit_location_move"] = {"error": str(ex)}
-
-        try:
-            from engine.presence import try_schedule_encounter
-            from engine.presence.travel import append_occupancy_turn_events
-
-            if not (tc.diagnostics.get("explicit_location_move") or {}).get("label"):
-                outcome = try_schedule_encounter(tc.context)
-                tc.diagnostics["encounter"] = outcome
-                append_occupancy_turn_events(tc.turn_events, outcome)
-        except Exception as exc:
-            logger.warning("[encounter] occupancy check failed: %s", exc)
+        result = run_travel_occupancy_cycle(
+            tc.context,
+            user_input=tc.user_input,
+            early_drop_locals=True,
+            run_tier_a=True,
+            encounter_if_no_move=True,
+        )
+        apply_travel_result_to_turn(tc, result)
 

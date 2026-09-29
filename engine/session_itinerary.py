@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional
 
-from engine.location_context import loose_location_key
+from engine.location import loose_location_key
 
 _MAX_STOPS = 8
 _STOP_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")

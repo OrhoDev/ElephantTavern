@@ -887,7 +887,7 @@ def handle_command(cmd_input, context, turn_events=None):
             if turn_events is not None:
                 turn_events.append({"type": "system", "text": "Usage: /location Market square"})
         else:
-            from engine.location_context import commit_scene_move
+            from engine.location import commit_scene_move
 
             info = commit_scene_move(context, label)
             from engine.dm_sandbox import is_character_dm_session

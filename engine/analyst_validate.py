@@ -83,7 +83,7 @@ def _attribute_is_restated(ext: Dict[str, Any], entity_state: Dict[str, Any]) ->
     new_val = ext.get("new_value")
     cur = entity_state.get(key)
     if key == "location.current":
-        from engine.location_context import same_location_label
+        from engine.location import same_location_label
 
         return same_location_label(cur, new_val)
     if is_mood_attribute(key):
@@ -102,7 +102,7 @@ def _player_location_ungrounded(
         return False
     if not _extraction_targets_session_player(ext, context):
         return False
-    from engine.location_context import player_location_extract_is_actionable
+    from engine.location import player_location_extract_is_actionable
 
     return not player_location_extract_is_actionable(
         context,
@@ -120,7 +120,7 @@ def _location_extract_is_interior(
         return False
     if str(ext.get("attribute") or "").strip() != "location.current":
         return False
-    from engine.location_context import should_skip_location_transfer
+    from engine.location import should_skip_location_transfer
 
     return should_skip_location_transfer(str(ext.get("new_value") or ""), context)
 

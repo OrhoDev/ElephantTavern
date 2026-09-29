@@ -1,7 +1,7 @@
 """Tier-1 code-first analyst follow-ups: location dedupe, despawn inject."""
 
 from engine.analyst import execute_analyst_pipeline
-from engine.analyst_despawn import maybe_inject_scene_despawn
+from engine.presence.despawn import maybe_inject_scene_despawn
 
 
 def test_location_current_dropped_after_explicit_move_turn():

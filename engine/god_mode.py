@@ -10,7 +10,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from engine.analyst_attributes import MOOD_TIER_BY_LABEL, is_mood_attribute
-from engine.location_context import commit_scene_move
+from engine.location import commit_scene_move
 from engine.memory_store import (
     create_entity,
     ensure_memory_event_id,

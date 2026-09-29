@@ -97,7 +97,7 @@ given one in order to be charged.
 ### 2b. Occupancy encounters
 
 Python applies unambiguous *site* travel (`enter the burger joint`, `walk into`,
-`head to`, `get to the venue`, `park at`, `arrive at`, …) through `commit_scene_move` (`engine/location_context.py`)
+`head to`, `get to the venue`, `park at`, `arrive at`, …) through `commit_scene_move` (`engine/location/travel.py`)
 to live `context["scene"]` and the **session player's** `location.current` *before* occupancy.
 Travel verbs only **detect** a move. Python commits a destination only when it is an
 authored catalog / session node, an allowlisted interior room, an allowlisted venue
@@ -116,7 +116,7 @@ fragments are waypoints, not sites. Everyday *sites* the catalog never listed
 session-scoped nodes, not `worlds/*/locations.json`. Occupancy still
 only injects catalogued occupants, and on a site change **drops only NPCs added by
 occupancy inject** at the departed site (co-travelers on the live roster stay).
-**Tier-A player-input regex** (`apply_tier_a_location_move`) may commit scene pre-narration
+**Tier-A player-input regex** (`engine/presence/preflight.py::apply_tier_a_location_move`) may commit scene pre-narration
 (for `<encounter>`) and as fallback when analyst is skipped; when analyst is deferred it
 also runs once on player+narration after the narrator if pre-turn regex did not fire.
 **Primary:** analyst player `location.current` from the full turn message;

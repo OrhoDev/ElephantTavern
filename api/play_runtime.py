@@ -391,7 +391,7 @@ def enrich_turn_payload(payload: Dict[str, Any], sid: Optional[str] = None) -> D
     payload["session_prefs"] = copy.deepcopy(ctx.get("session_prefs") or _default_session_prefs())
     payload["scene"] = ctx.get("scene", payload.get("scene", ""))
     try:
-        from engine.location_context import scene_display_from_context
+        from engine.location import scene_display_from_context
 
         payload["scene_display"] = scene_display_from_context(ctx) or payload.get("scene") or ""
     except Exception:
@@ -866,7 +866,7 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                 narration=str(deferred_payload.get("narration") or ""),
                 is_combat_move=bool(deferred_payload.get("is_combat_move")),
             )
-            from engine.location_context import (
+            from engine.location import (
                 extractions_committed_location,
                 try_narrator_scene_safety_net,
             )

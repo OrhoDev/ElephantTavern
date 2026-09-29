@@ -9,7 +9,7 @@ from engine.analyst import apply_explicit_time_skip_to_context, commit_clock_set
 from engine.chat import handle_command
 from engine.context import create_context
 from engine.ese_apply import apply_ese_ops
-from engine.location_context import apply_explicit_location_move, commit_scene_move
+from engine.location import apply_explicit_location_move, commit_scene_move
 from engine.session_locks import set_location_locked, set_time_locked
 from engine.state_manager import StateManager
 

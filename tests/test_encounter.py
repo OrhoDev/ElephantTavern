@@ -294,7 +294,7 @@ def test_leaving_the_building_is_a_new_site():
 
 def test_trek_to_hospital_drops_apartment_local():
     from engine.presence import drop_locals_before_site_transfer
-    from engine.location_context import apply_explicit_location_move
+    from engine.location import apply_explicit_location_move
 
     ctx = _house_context(scene="Kitchen")
     ctx["characters"] = [
@@ -323,7 +323,7 @@ def test_trek_to_hospital_drops_apartment_local():
 
 
 def test_enter_unauthored_diner_is_not_same_site():
-    from engine.location_context import apply_explicit_location_move
+    from engine.location import apply_explicit_location_move
 
     ctx = _context(scene="Jack and Kim's apartment")
     try_schedule_encounter(ctx)
@@ -341,7 +341,7 @@ def test_enter_unauthored_diner_is_not_same_site():
 
 
 def test_bathroom_inside_session_diner_is_same_site():
-    from engine.location_context import apply_explicit_location_move
+    from engine.location import apply_explicit_location_move
 
     ctx = _context(scene="Jack and Kim's apartment")
     try_schedule_encounter(ctx)
@@ -511,7 +511,7 @@ def test_depart_then_arrive_new_site_occupants():
 
 def test_drop_before_stamp_uses_authored_home_not_live_location():
     from engine.presence import drop_locals_before_site_transfer
-    from engine.location_context import apply_explicit_location_move
+    from engine.location import apply_explicit_location_move
 
     ctx = _cafe_context()
     try_schedule_encounter(ctx)

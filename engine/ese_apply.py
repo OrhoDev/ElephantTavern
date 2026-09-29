@@ -583,7 +583,7 @@ def apply_ese_ops(
                 loc = str(change.get("new_value") or "").strip()
                 if loc:
                     try:
-                        from engine.location_context import register_session_location
+                        from engine.location import register_session_location
 
                         node = register_session_location(context, loc)
                         if node and node.get("name"):

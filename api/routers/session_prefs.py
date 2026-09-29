@@ -11,7 +11,7 @@ from engine.message_format import normalize_prose_format
 def _scene_display(ctx: Optional[Dict[str, Any]]) -> str:
     """Parent, sublocation for HUD; falls back to raw scene."""
     try:
-        from engine.location_context import scene_display_from_context
+        from engine.location import scene_display_from_context
 
         return scene_display_from_context(ctx) or str((ctx or {}).get("scene") or "")
     except Exception:
