@@ -13,6 +13,15 @@ from engine.runtime_roster import (
 )
 from engine.state_manager import StateManager
 
+CLIENT_TURN_WINDOW = 40
+CLIENT_TURN_SLICE_DEFAULT = 30
+CLIENT_TURN_SLICE_MAX = 50
+
+# Turn log hygiene (keep in sync when adding new paths):
+# - Client load/window/slice + portrait strip: _sanitize_turn_entry_for_client here
+# - Durable saves: play_runtime.sanitize_turn_log_for_persistence
+# - Live RAM between turns: play_runtime.prune_live_turn_log_runtime
+
 _ensure_runtime_user_character = ensure_runtime_user_character
 _inject_runtime_npc_character = inject_runtime_npc_character
 _upsert_active_char = upsert_active_char
@@ -166,34 +175,214 @@ def sanitize_characters_for_client(
     return out
 
 
+def turn_engine_number(entry: Any) -> int:
+    if not isinstance(entry, dict):
+        return 0
+    try:
+        if entry.get("turn") is not None:
+            return int(entry.get("turn"))
+        return int(entry.get("turn_count") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _strip_heavy_client_diagnostics(row: Dict[str, Any], *, keep: bool) -> Dict[str, Any]:
+    if keep:
+        return row
+    out = dict(row)
+    out.pop("diagnostics", None)
+    drafts = out.get("drafts")
+    if isinstance(drafts, list):
+        cleaned: List[Any] = []
+        for d in drafts:
+            if not isinstance(d, dict):
+                cleaned.append(d)
+                continue
+            dd = dict(d)
+            dd.pop("diagnostics", None)
+            cleaned.append(dd)
+        out["drafts"] = cleaned
+    return out
+
+
+def _sanitize_turn_entry_for_client(
+    entry: Any,
+    *,
+    world_id: str,
+    latest_no: int,
+    strip_heavy_diagnostics: bool = True,
+) -> Any:
+    if not isinstance(entry, dict):
+        return entry
+    row = dict(entry)
+    row.pop("_runtime", None)
+    if isinstance(row.get("characters"), list):
+        row["characters"] = sanitize_characters_for_client(row["characters"], world_id)
+    drafts = row.get("drafts")
+    if isinstance(drafts, list):
+        row["drafts"] = [
+            (
+                {
+                    **d,
+                    "characters": sanitize_characters_for_client(d["characters"], world_id),
+                }
+                if isinstance(d, dict) and isinstance(d.get("characters"), list)
+                else d
+            )
+            for d in drafts
+        ]
+    if strip_heavy_diagnostics:
+        return _strip_heavy_client_diagnostics(
+            row,
+            keep=turn_engine_number(row) == latest_no,
+        )
+    return row
+
+
+def build_turn_log_pagination(
+    full_log: List[Dict[str, Any]],
+    window_log: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    total = len(full_log or [])
+    if not window_log:
+        return {"total": total, "first_turn_no": 0, "has_older": False}
+    first_turn_no = turn_engine_number(window_log[0])
+    has_older = len(window_log) < total
+    return {
+        "total": total,
+        "first_turn_no": first_turn_no,
+        "has_older": has_older,
+    }
+
+
+def window_turn_log_entries(
+    turn_log: List[Dict[str, Any]],
+    *,
+    window: int = CLIENT_TURN_WINDOW,
+) -> List[Dict[str, Any]]:
+    rows = list(turn_log or [])
+    if len(rows) <= max(1, int(window)):
+        return rows
+    return rows[-int(window) :]
+
+
+def build_turn_index_for_client(
+    session_id: str,
+    turn_log: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Lightweight turn rows for History search (no panel payloads)."""
+    sid = str(session_id or "").strip()
+    if sid:
+        try:
+            from engine.session_store import session_turn_index
+
+            indexed = session_turn_index(sid)
+            if indexed:
+                return indexed
+        except Exception:
+            pass
+    out: List[Dict[str, Any]] = []
+    for entry in turn_log or []:
+        if not isinstance(entry, dict):
+            continue
+        turn_no = turn_engine_number(entry)
+        user_input = str(entry.get("user_input") or "").strip()
+        narration = str(
+            entry.get("narration_text") or entry.get("narration") or ""
+        ).strip()
+        if not narration and isinstance(entry.get("panels"), list):
+            bits = []
+            for p in entry["panels"]:
+                if isinstance(p, dict) and p.get("text"):
+                    bits.append(str(p["text"]))
+            narration = "\n".join(bits)[:2000]
+        out.append(
+            {
+                "turn": turn_no,
+                "turn_count": turn_no,
+                "user_input": user_input,
+                "narration_text": narration,
+                "scene": str(entry.get("scene") or "").strip(),
+            }
+        )
+    return out
+
+
+def slice_turn_log_before_turn(
+    turn_log: List[Dict[str, Any]],
+    *,
+    before_turn: int,
+    limit: int,
+    world_id: str = "",
+) -> Dict[str, Any]:
+    """Older turns strictly before ``before_turn`` (for lazy client scroll-up)."""
+    try:
+        before = int(before_turn)
+    except (TypeError, ValueError):
+        before = 0
+    lim = max(1, min(int(limit or CLIENT_TURN_SLICE_DEFAULT), CLIENT_TURN_SLICE_MAX))
+    full = [e for e in (turn_log or []) if isinstance(e, dict)]
+    older = [e for e in full if turn_engine_number(e) < before]
+    chunk = older[-lim:] if older else []
+    latest_no = max((turn_engine_number(e) for e in full), default=0)
+    sanitized = [
+        _sanitize_turn_entry_for_client(
+            entry,
+            world_id=world_id,
+            latest_no=latest_no,
+        )
+        for entry in chunk
+    ]
+    first_no = turn_engine_number(sanitized[0]) if sanitized else before
+    has_older = any(turn_engine_number(e) < first_no for e in full) if sanitized else False
+    return {
+        "turns": sanitized,
+        "pagination": {
+            "first_turn_no": first_no,
+            "has_older": has_older,
+            "count": len(sanitized),
+        },
+    }
+
+
+def package_client_turn_log(
+    turn_log: List[Dict[str, Any]],
+    *,
+    world_id: str = "",
+    window: int = CLIENT_TURN_WINDOW,
+) -> Dict[str, Any]:
+    raw_full = list(turn_log or [])
+    latest_no = max((turn_engine_number(e) for e in raw_full if isinstance(e, dict)), default=0)
+    window_raw = window_turn_log_entries(raw_full, window=window)
+    window_sanitized = [
+        _sanitize_turn_entry_for_client(
+            entry,
+            world_id=world_id,
+            latest_no=latest_no,
+        )
+        for entry in window_raw
+    ]
+    return {
+        "turn_log": window_sanitized,
+        "turn_log_pagination": build_turn_log_pagination(raw_full, window_sanitized),
+    }
+
+
 def sanitize_turn_log_for_client(
     turn_log: List[Dict[str, Any]], world_id: str = ""
 ) -> List[Dict[str, Any]]:
     """Strip dead portrait URLs from turn snapshots before sending to the client."""
-    out: List[Dict[str, Any]] = []
-    for entry in turn_log or []:
-        if not isinstance(entry, dict):
-            out.append(entry)
-            continue
-        row = dict(entry)
-        row.pop("_runtime", None)
-        if isinstance(row.get("characters"), list):
-            row["characters"] = sanitize_characters_for_client(row["characters"], world_id)
-        drafts = row.get("drafts")
-        if isinstance(drafts, list):
-            row["drafts"] = [
-                (
-                    {
-                        **d,
-                        "characters": sanitize_characters_for_client(d["characters"], world_id),
-                    }
-                    if isinstance(d, dict) and isinstance(d.get("characters"), list)
-                    else d
-                )
-                for d in drafts
-            ]
-        out.append(row)
-    return out
+    rows = list(turn_log or [])
+    latest_no = max((turn_engine_number(e) for e in rows if isinstance(e, dict)), default=0)
+    return [
+        _sanitize_turn_entry_for_client(
+            entry,
+            world_id=world_id,
+            latest_no=latest_no,
+            strip_heavy_diagnostics=False,
+        )
+        for entry in rows
+    ]
 
 
 def _inject_persona_bootstrap(context: Dict[str, Any], persona: Dict[str, Any]) -> None:

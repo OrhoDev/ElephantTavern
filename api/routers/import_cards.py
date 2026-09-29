@@ -13,12 +13,8 @@ class ImportPlaintextBody(BaseModel):
     text: str = ""
     world_id: Optional[str] = None
 
-def _form_bool(v: Any) -> bool:
-    if v is None:
-        return False
-    if isinstance(v, bool):
-        return v
-    return str(v).strip().lower() in ("1", "true", "yes", "on")
+from api.form_parsing import parse_form_bool as _form_bool
+
 
 def _import_resolve_world_id(world_id: Optional[str]) -> str:
     from engine.ingest import resolve_ingest_world_id
@@ -27,6 +23,7 @@ def _import_resolve_world_id(world_id: Optional[str]) -> str:
         return resolve_ingest_world_id(world_id)
     except ValueError as ex:
         raise HTTPException(status_code=400, detail=str(ex)) from ex
+
 
 @router.post("/import/card")
 async def import_character_card(

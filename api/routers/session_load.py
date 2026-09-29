@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from typing import Optional
 
 from fastapi import HTTPException
@@ -7,8 +8,9 @@ from pydantic import BaseModel
 
 from api.init_runtime import (
     _play_world_id,
+    build_turn_index_for_client,
+    package_client_turn_log,
     sanitize_characters_for_client,
-    sanitize_turn_log_for_client,
 )
 from api.play_runtime import _coerce_latest_runtime
 from api.routers.session_prefs import _default_session_prefs, _scene_display
@@ -32,6 +34,11 @@ class LoadRequest(BaseModel):
     session_id: str
 
 
+class TurnSliceRequest(BaseModel):
+    before_turn: int
+    limit: int = 30
+
+
 class SessionPatchBody(BaseModel):
     """Partial update for a saved session (metadata only)."""
 
@@ -50,9 +57,17 @@ class MigrateEventSourcedBody(BaseModel):
 def _load_game_unlocked(req: LoadRequest):
     from engine.dm_sandbox import is_dm_sandbox_world
 
+    load_profile_ms: dict = {}
+    t_total = time.perf_counter()
+
+    t0 = time.perf_counter()
     session_data = load_session(req.session_id)
+    load_profile_ms["load_session_ms"] = round((time.perf_counter() - t0) * 1000)
     if not session_data:
         raise HTTPException(status_code=404, detail="Session not found")
+
+    memory_hydrate_info: dict = {}
+    t_state = time.perf_counter()
 
     meta = session_data.get("metadata", {})
     ctx_data = session_data.get("context", {})
@@ -121,6 +136,10 @@ def _load_game_unlocked(req: LoadRequest):
             context["token_economy"] = sanitize_token_economy(ctx_data["token_economy"])
         if isinstance(ctx_data.get("global_inventory"), list):
             context["global_inventory"] = ctx_data["global_inventory"]
+        if isinstance(ctx_data.get("session_items"), list):
+            context["session_items"] = ctx_data["session_items"]
+        if isinstance(ctx_data.get("session_itinerary"), list):
+            context["session_itinerary"] = ctx_data["session_itinerary"]
         if isinstance(ctx_data.get("chrono"), dict):
             context["chrono"] = ctx_data["chrono"]
             from engine.context.prompt_blocks import normalize_chrono_pace
@@ -280,8 +299,9 @@ def _load_game_unlocked(req: LoadRequest):
         if is_dm:
             enable_event_sourced_mode(context)
         if had_ese:
+            t_mem = time.perf_counter()
             try:
-                hydrate_event_sourced_session(
+                memory_hydrate_info = hydrate_event_sourced_session(
                     context,
                     save_session_id=str(req.session_id),
                     metadata=meta,
@@ -289,6 +309,7 @@ def _load_game_unlocked(req: LoadRequest):
                 )
             except Exception as ex:
                 print(f"[memory] event-sourced replay on load: {ex}")
+            load_profile_ms["memory_hydrate_ms"] = round((time.perf_counter() - t_mem) * 1000)
         elif is_dm:
             # Snapshot stays canonical for old RAM-only Talk saves; later turns persist ESE.
             try:
@@ -314,10 +335,14 @@ def _load_game_unlocked(req: LoadRequest):
 
         set_game_session_context(context)
         installed = True
+        load_profile_ms["state_manager_ms"] = round((time.perf_counter() - t_state) * 1000)
     finally:
         if not installed:
             close_state_manager(state)
     GAME_SESSION["turn_log"] = session_data.get("turn_log", [])
+    from engine.turn_numbering import sync_turn_count_from_turn_log
+
+    sync_turn_count_from_turn_log(context, GAME_SESSION["turn_log"])
     GAME_SESSION["session_id"] = req.session_id
     GAME_SESSION["session_label"] = meta.get("label", "")
     GAME_SESSION["latest_turn_runtime"] = None
@@ -329,6 +354,18 @@ def _load_game_unlocked(req: LoadRequest):
     GAME_SESSION["inference"] = dict(loaded_inf) if isinstance(loaded_inf, dict) else {}
     sync_ui_prefs_into_context()
 
+    from engine.context.session_hygiene import reconcile_simulation_hygiene
+
+    t_hygiene = time.perf_counter()
+    hygiene_report = reconcile_simulation_hygiene(
+        context,
+        apply=True,
+        turn_log=GAME_SESSION.get("turn_log"),
+    )
+    load_profile_ms["hygiene_ms"] = round((time.perf_counter() - t_hygiene) * 1000)
+    if hygiene_report.get("fixes_applied"):
+        load_profile_ms["hygiene_fixes"] = hygiene_report["fixes_applied"]
+
     if is_dm and world_was_placeholder and wn and not world_slug_looks_corrupt(wn):
         meta = {**meta, "world": wn}
         session_data["metadata"] = meta
@@ -337,7 +374,24 @@ def _load_game_unlocked(req: LoadRequest):
         except Exception as ex:
             print(f"[session] repair Character DM world slug: {ex}")
 
-    client_turn_log = sanitize_turn_log_for_client(GAME_SESSION["turn_log"], play_world)
+    t_pkg = time.perf_counter()
+    packaged = package_client_turn_log(GAME_SESSION["turn_log"], world_id=play_world)
+    load_profile_ms["package_turn_log_ms"] = round((time.perf_counter() - t_pkg) * 1000)
+
+    t_idx = time.perf_counter()
+    turn_index = build_turn_index_for_client(
+        str(req.session_id),
+        GAME_SESSION.get("turn_log") or [],
+    )
+    load_profile_ms["turn_index_ms"] = round((time.perf_counter() - t_idx) * 1000)
+
+    load_profile_ms["total_ms"] = round((time.perf_counter() - t_total) * 1000)
+    if memory_hydrate_info:
+        for key in ("cache_hit", "skipped", "reason", "turn"):
+            if key in memory_hydrate_info:
+                load_profile_ms[f"memory_{key}"] = memory_hydrate_info[key]
+    if load_profile_ms["total_ms"] >= 500:
+        print(f"[load] profile session={req.session_id} {load_profile_ms}")
 
     persona_id_loaded = str(context.get("persona_id") or meta.get("persona_id") or "").strip()
     if persona_id_loaded:
@@ -352,7 +406,9 @@ def _load_game_unlocked(req: LoadRequest):
         "scene": context["scene"],
         "scene_display": _scene_display(context),
         "turn_count": context["turn_count"],
-        "turn_log": client_turn_log,
+        "turn_log": packaged["turn_log"],
+        "turn_log_pagination": packaged["turn_log_pagination"],
+        "turn_index": turn_index,
         "config": state.config,
         "world_state": context.get("world_state") or "",
         "event_log": event_log_restored,
@@ -360,4 +416,5 @@ def _load_game_unlocked(req: LoadRequest):
         "session_prefs": context.get("session_prefs") or _default_session_prefs(),
         "global_inventory": context.get("global_inventory") or [],
         "systems": context.get("systems") or {},
+        "load_profile_ms": load_profile_ms,
     }

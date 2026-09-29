@@ -6,11 +6,12 @@ from typing import Any, Dict, List
 
 from fastapi import APIRouter, HTTPException, Request
 
-from api.init_runtime import _play_world_id, sanitize_characters_for_client
+from api.init_runtime import _play_world_id, sanitize_characters_for_client, slice_turn_log_before_turn
 from api.localhost_guard import require_localhost
 from api.play_runtime import (
     _autosave_game_session_turn_log,
     _sanitize_turn_log_for_persistence,
+    hud_context_for_session_live,
     persist_failures_for,
 )
 from api.routers.session_init import InitRequest, run_init_game
@@ -20,6 +21,7 @@ from api.routers.session_load import (
     MigrateEventSourcedBody,
     SaveRequest,
     SessionPatchBody,
+    TurnSliceRequest,
     _load_game_unlocked,
 )
 from api.routers.session_prefs import (
@@ -41,6 +43,7 @@ from api.state import (
     acquire_session_mutation,
     analyst_pending_for_live,
     bump_analyst_generation,
+    refresh_pins_frozen_on_context,
     release_session_mutation,
     sync_ui_prefs_into_context,
 )
@@ -177,7 +180,9 @@ def session_live() -> Dict[str, Any]:
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
     ctx = GAME_SESSION["context"]
+    refresh_pins_frozen_on_context(ctx)
     turn_log = GAME_SESSION.get("turn_log") or []
+    hud_ctx = hud_context_for_session_live(ctx, turn_log)
     analyst_pipeline: Dict[str, Any] = {}
     turn_diagnostics: Dict[str, Any] = {}
     idx = 0
@@ -206,8 +211,8 @@ def session_live() -> Dict[str, Any]:
     )
     return {
         "characters": client_chars,
-        "scene": str(ctx.get("scene") or ""),
-        "scene_display": _scene_display(ctx),
+        "scene": str(hud_ctx.get("scene") or ""),
+        "scene_display": _scene_display(hud_ctx),
         "global_inventory": ctx.get("global_inventory") or [],
         "chrono": ctx.get("chrono") or {},
         "world_state": ctx.get("world_state") or "",
@@ -310,6 +315,10 @@ def post_session_play_prefs(body: SessionPlayPrefsBody):
     except SessionBusyError as ex:
         raise HTTPException(status_code=409, detail=str(ex))
     try:
+        if (body.lock_time is not None or body.lock_location is not None) and analyst_pending_for_live():
+            raise HTTPException(status_code=409, detail="Wait for world-state update to finish")
+        if body.advance_chrono_phase and analyst_pending_for_live():
+            raise HTTPException(status_code=409, detail="Wait for world-state update to finish")
         scene_label = body.scene
         if scene_label is not None:
             from engine.location_context import commit_scene_move
@@ -330,6 +339,9 @@ def post_session_play_prefs(body: SessionPlayPrefsBody):
                 body.chapters_enabled,
                 body.chapter_turns,
                 body.chapter_number,
+                body.lock_time,
+                body.lock_location,
+                body.advance_chrono_phase,
             )
         )
         _apply_play_prefs_patch(ctx, body)
@@ -414,6 +426,28 @@ def manual_save(req: SaveRequest):
 def load_game(req: LoadRequest):
     """Load a saved session and rebuild the engine context."""
     return _load_game_unlocked(req)
+
+
+@router.post("/session/turn_slice")
+@_http_session_lock("turn slice")
+def turn_log_slice(req: TurnSliceRequest):
+    """Return older turn bodies before ``before_turn`` from the active session log."""
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+    try:
+        before_turn = int(req.before_turn)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid before_turn")
+    if before_turn <= 0:
+        raise HTTPException(status_code=400, detail="Invalid before_turn")
+    play_world = _play_world_id(GAME_SESSION.get("context"))
+    payload = slice_turn_log_before_turn(
+        GAME_SESSION.get("turn_log") or [],
+        before_turn=before_turn,
+        limit=req.limit,
+        world_id=play_world,
+    )
+    return {"status": "ok", **payload}
 
 
 @router.post("/session/rewind")

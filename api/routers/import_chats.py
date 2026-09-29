@@ -49,12 +49,7 @@ def _parse_selected_indices(raw: Any) -> Optional[list]:
     return out
 
 
-def _form_bool(v: Any) -> bool:
-    if v is None:
-        return False
-    if isinstance(v, bool):
-        return v
-    return str(v).strip().lower() in ("1", "true", "yes", "on")
+from api.form_parsing import parse_form_bool as _form_bool
 
 
 @router.post("/import/chat")

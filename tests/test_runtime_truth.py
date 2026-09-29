@@ -137,3 +137,17 @@ def test_enqueue_event_embedding_gates_on_flag(monkeypatch):
     enqueue_event_embedding({"memory_embeddings_enabled": False}, 1, "text")
     enqueue_event_embedding({}, 1, "text")
     assert called["n"] == 0
+
+
+def test_refresh_memory_embeddings_flag_flips_when_probe_succeeds(monkeypatch):
+    from engine.memory.policy import refresh_memory_embeddings_flag
+
+    monkeypatch.setattr(
+        "engine.memory.policy.resolve_memory_embeddings_enabled",
+        lambda _cfg: True,
+    )
+    ctx = {"turn_count": 5, "memory_embeddings_enabled": False}
+    assert refresh_memory_embeddings_flag(ctx, {}) is True
+    assert ctx["memory_embeddings_enabled"] is True
+    assert ctx["_embed_probe_turn"] == 5
+    assert refresh_memory_embeddings_flag(ctx, {}) is True

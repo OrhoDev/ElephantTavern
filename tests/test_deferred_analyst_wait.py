@@ -24,6 +24,39 @@ class _CapturingThread:
         return type("_Handle", (), {"start": lambda _self: None})()
 
 
+def _patch_deferred_llm_stubs(monkeypatch):
+    monkeypatch.setattr(
+        "engine.llm_router.make_analyst_ask_fns",
+        lambda *a, **k: (lambda *_a, **_k: ""),
+    )
+    monkeypatch.setattr(
+        "engine.llm_router.make_classifier_ask_fns",
+        lambda *a, **k: None,
+    )
+
+    class _InlineExecutor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def submit(self, fn, *args, **kwargs):
+            class _Fut:
+                def result(self, timeout=None):
+                    return fn(*args, **kwargs)
+
+            return _Fut()
+
+        def shutdown(self, wait=True, cancel_futures=False):
+            return None
+
+    monkeypatch.setattr(
+        "concurrent.futures.ThreadPoolExecutor",
+        lambda *a, **k: _InlineExecutor(),
+    )
+
+
 def test_wait_analyst_idle_is_true_when_no_worker():
     mark_analyst_idle()
     assert wait_analyst_idle(timeout=0.05) is True
@@ -32,6 +65,7 @@ def test_wait_analyst_idle_is_true_when_no_worker():
 def test_deferred_worker_merges_before_idle(monkeypatch):
     import api.play_runtime as pr
 
+    _patch_deferred_llm_stubs(monkeypatch)
     saved = dict(GAME_SESSION)
     GAME_SESSION.clear()
     mark_analyst_idle()
@@ -89,6 +123,95 @@ def test_deferred_worker_merges_before_idle(monkeypatch):
     mark_analyst_idle()
 
 
+def test_invalidate_before_turn_bumps_generation_when_worker_busy():
+    from api.routers import play as play_mod
+
+    saved_gen = GAME_SESSION.get("analyst_generation")
+    from api.state import mark_analyst_busy
+
+    GAME_SESSION["analyst_generation"] = 3
+    GAME_SESSION.setdefault("context", {})["_analyst_generation"] = 3
+    job = mark_analyst_busy(generation=3)
+    try:
+        import asyncio
+
+        asyncio.run(play_mod._invalidate_stale_analyst_before_turn())
+        assert GAME_SESSION["analyst_generation"] == 4
+    finally:
+        mark_analyst_idle(job)
+        GAME_SESSION["analyst_generation"] = saved_gen
+
+
+def test_coalesce_launch_while_worker_busy_chains_latest(monkeypatch):
+    import api.play_runtime as pr
+
+    _patch_deferred_llm_stubs(monkeypatch)
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    live_ctx = {
+        "turn_count": 5,
+        "memory_session_id": "coalesce",
+        "characters": [],
+        "scene": "Hall",
+    }
+    GAME_SESSION["context"] = live_ctx
+    GAME_SESSION["session_id"] = "save-coalesce"
+    GAME_SESSION["turn_log"] = [{"turn": 5, "active_draft_index": 0, "diagnostics": {}}]
+    GAME_SESSION["analyst_generation"] = 0
+
+    calls = []
+
+    def _pipeline(message, context, ask_fn, **kwargs):
+        calls.append(int(context.get("turn_count") or 0))
+        return {
+            "extractions": [],
+            "ese_ledger": {"applied_ops": []},
+            "vitals_applied": {},
+        }
+
+    monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _pipeline)
+    monkeypatch.setattr(
+        "engine.ese_apply.apply_ghost_commands_after_analyst",
+        lambda commands, ctx, vitals: ([], vitals),
+    )
+    monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
+    monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
+    monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-coalesce")
+
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+
+    snap5 = dict(live_ctx)
+    pr.launch_deferred_analyst(
+        deferred_payload={"message": "t5", "memory_session_id": "coalesce"},
+        context_snapshot=snap5,
+        turn_no=5,
+    )
+    assert len(threads) == 1
+
+    live_ctx["turn_count"] = 6
+    GAME_SESSION["turn_log"] = [{"turn": 6, "active_draft_index": 0, "diagnostics": {}}]
+    snap6 = dict(live_ctx)
+    pr.launch_deferred_analyst(
+        deferred_payload={"message": "t6", "memory_session_id": "coalesce"},
+        context_snapshot=snap6,
+        turn_no=6,
+    )
+    assert len(threads) == 1
+
+    threads[0]()
+    assert len(threads) == 2
+    threads[1]()
+    assert wait_analyst_idle(timeout=0.05) is True
+    assert calls == [6]
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+    mark_analyst_idle()
+
+
 def test_await_timeout_bumps_generation_and_409s(monkeypatch):
     from api.routers import play as play_mod
 
@@ -115,6 +238,7 @@ def test_deferred_publish_holds_the_mutation_guard(monkeypatch):
     """Merge runs only after acquire_session_mutation; idle stays clear until release."""
     import api.play_runtime as pr
 
+    _patch_deferred_llm_stubs(monkeypatch)
     saved = dict(GAME_SESSION)
     GAME_SESSION.clear()
     mark_analyst_idle()

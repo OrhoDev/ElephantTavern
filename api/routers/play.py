@@ -39,11 +39,13 @@ from api.state import (
     SessionBusyError,
     acquire_session_mutation,
     analyst_pending_for_live,
+    analyst_worker_busy,
     await_idle_analyst,
     bump_analyst_generation,
     current_analyst_generation,
     deepcopy_context,
     recall_completed_request,
+    refresh_pins_frozen_on_context,
     release_session_mutation,
     remember_completed_request,
     set_game_session_context,
@@ -54,6 +56,7 @@ from engine.context import save_session
 from engine.context.runtime import get_active_character
 from engine.narration_panels import validate_patched_panels
 from engine.play_profile import defer_analyst_for_systems, enable_strict_analyst_runtime
+from engine.turn_numbering import sync_turn_count_from_turn_log
 
 router = APIRouter(tags=["play"])
 
@@ -65,6 +68,11 @@ def _play_defer_analyst(ctx: dict) -> bool:
 
 _ANALYST_WAIT_TIMEOUT_DETAIL = (
     "Deferred analyst is still running; retry after it finishes."
+)
+
+REGEN_MUTATION_WAIT_S = 5.0
+_REGEN_LOCK_TIMEOUT_DETAIL = (
+    "World state is still saving for the previous draft. Try regenerate again in a moment."
 )
 
 
@@ -121,6 +129,26 @@ def _restore_active_draft_rows(latest_entry: Dict[str, Any]) -> None:
         turn_no=int(latest_entry.get("turn") or 0),
     )
     write_turn_checkpoint(live)
+
+
+async def _invalidate_stale_analyst_before_turn() -> None:
+    """Invalidate an in-flight deferred worker without blocking the next turn."""
+    if analyst_worker_busy():
+        bump_analyst_generation()
+
+
+async def _acquire_session_mutation_for_regenerate() -> None:
+    """Bump stale deferred work, then wait briefly for the session mutation lock."""
+    await _invalidate_stale_analyst_before_turn()
+    try:
+        await asyncio.to_thread(
+            acquire_session_mutation,
+            "a regenerate",
+            blocking=True,
+            timeout=REGEN_MUTATION_WAIT_S,
+        )
+    except SessionBusyError:
+        raise HTTPException(status_code=409, detail=_REGEN_LOCK_TIMEOUT_DETAIL) from None
 
 
 async def _await_prior_analyst() -> None:
@@ -329,7 +357,7 @@ async def play_turn(req: TurnRequest):
             )
         return cached
 
-    await _await_prior_analyst()
+    await _invalidate_stale_analyst_before_turn()
     try:
         acquire_session_mutation("a turn")
     except SessionBusyError as ex:
@@ -368,6 +396,7 @@ async def _play_turn_locked(req: TurnRequest):
     )
 
     ctx = GAME_SESSION["context"]
+    refresh_pins_frozen_on_context(ctx)
     continuation = bool(req.continuation)
     anchor_narration = capture_pending_narration(ctx) if continuation else ""
     if continuation and not anchor_narration:
@@ -398,6 +427,7 @@ async def _play_turn_locked(req: TurnRequest):
             turn_data,
             pre_turn_context,
             continuation=continuation,
+            continuation_anchor=anchor_narration if continuation else "",
         )
         if "error" in payload:
             _rollback_uncommitted_turn(False, rollback_ctx)
@@ -438,6 +468,7 @@ async def _play_turn_locked(req: TurnRequest):
                         item.get("result") or {},
                         pre_turn_context,
                         continuation=continuation,
+                        continuation_anchor=anchor_narration if continuation else "",
                     )
                     if "error" in payload:
                         yield json.dumps({"type": "error", **payload}, ensure_ascii=False) + "\n"
@@ -459,11 +490,7 @@ async def _play_turn_locked(req: TurnRequest):
 async def regenerate_turn(req: TurnRegenerateRequest):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
-    await _await_prior_analyst()
-    try:
-        acquire_session_mutation("a regenerate")
-    except SessionBusyError as ex:
-        raise HTTPException(status_code=409, detail=str(ex)) from ex
+    await _acquire_session_mutation_for_regenerate()
     release_here = True
     try:
         response = await _regenerate_turn_locked(req)
@@ -532,7 +559,13 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
     if "groq_api_key_override" in GAME_SESSION:
         base_ctx["groq_api_key_override"] = GAME_SESSION.get("groq_api_key_override")
 
+    is_continuation = bool(latest_entry.get("continuation"))
     if req.user_input is not None:
+        if is_continuation:
+            raise HTTPException(
+                status_code=400,
+                detail="Continuation turns cannot be edited; regenerate to retry the scene advance",
+            )
         user_input = str(req.user_input).strip()
         if not user_input:
             raise HTTPException(status_code=400, detail="Edited user message cannot be empty")
@@ -542,7 +575,25 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
         GAME_SESSION["latest_turn_runtime"] = runtime
     else:
         user_input = str(runtime.get("user_input") or latest_entry.get("user_input") or "").strip()
-    if not user_input:
+
+    if is_continuation:
+        from engine.continuation import (
+            CONTINUATION_SENTINEL,
+            begin_continuation_turn,
+            last_narration_from_history,
+        )
+
+        anchor = str(latest_entry.get("continuation_anchor") or "").strip()
+        if not anchor:
+            anchor = last_narration_from_history((seed_context or {}).get("history") or [])
+        if not anchor:
+            raise HTTPException(
+                status_code=400,
+                detail="No narration to continue from for regeneration",
+            )
+        user_input = begin_continuation_turn(base_ctx, anchor)
+        runtime["user_input"] = CONTINUATION_SENTINEL
+    elif not user_input:
         raise HTTPException(status_code=400, detail="Latest turn has no user input to regenerate")
 
     inf = dict(base_ctx.get("inference") or {})
@@ -589,6 +640,7 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
 
     sampling = {
         "regenerate": True,
+        "replay_turn_no": latest_turn_no,
         "seed": regen_seed,
         "regen_attempt": regen_attempt,
         "narration_temperature": nar_temp,
@@ -623,6 +675,10 @@ def _finalize_regenerate(turn_data, *, base_ctx, runtime, latest_entry, regen_at
     GAME_SESSION["turn_log"] = turn_log
 
     draft_contexts = runtime.setdefault("draft_contexts", [])
+    pre_seed = runtime.get("pre_context") if isinstance(runtime.get("pre_context"), dict) else {}
+    pre_scene = str(pre_seed.get("scene") or turn_data.get("scene") or "").strip()
+    if pre_scene:
+        base_ctx["scene"] = pre_scene
     draft_contexts.append(_context_for_runtime_snapshot(base_ctx))
     runtime["degraded"] = False
     runtime["regen_attempt"] = regen_attempt
@@ -634,6 +690,7 @@ def _finalize_regenerate(turn_data, *, base_ctx, runtime, latest_entry, regen_at
     if isinstance(live, dict):
         live["_analyst_generation"] = gen
         live["_regen_nonce"] = str(base_ctx.get("_regen_nonce") or "")
+        sync_turn_count_from_turn_log(live, turn_log)
 
     sid = _autosave_game_session_turn_log()
     payload = _public_turn_payload(latest_entry)

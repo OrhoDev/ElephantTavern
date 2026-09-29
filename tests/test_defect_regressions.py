@@ -311,7 +311,11 @@ def test_checkpoint_is_written_inline_when_nothing_is_deferred(
 ):
     pr = stub_play_session
     calls = []
-    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: calls.append("checkpoint"))
+    monkeypatch.setattr(
+        pr,
+        "write_mechanical_command_checkpoint",
+        lambda ctx: calls.append("checkpoint"),
+    )
     monkeypatch.setattr(pr, "launch_deferred_analyst", lambda **kw: calls.append("analyst"))
 
     pr.persist_turn_from_data("look around", _turn_data(deferred=False), {})
@@ -883,7 +887,7 @@ def test_compile_keeps_the_authors_own_words_alongside_model_terms(monkeypatch):
         "engine.llm_router.ask_sync",
         lambda *a, **k: ('{"triggers": ["soar", "levitate"]}', 0, 0, ""),
     )
-    terms, source = rule_compiler.compile_rule_text("No one may fly")
+    terms, source = rule_compiler.compile_rule_text("No one may fly", use_model=True)
 
     assert source == rule_compiler.COMPILE_SOURCE_MODEL
     assert "soar" in terms

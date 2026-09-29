@@ -9,6 +9,8 @@ import pytest
 from engine.memory_store import ensure_schema
 from engine.memory.schema import _connect
 
+from tests.test_deferred_analyst_wait import _patch_deferred_llm_stubs
+
 
 class _CapturingThread:
     """Stand in for ``threading.Thread`` as either a factory instance or a class."""
@@ -184,6 +186,7 @@ def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkey
     )
 
     threads = []
+    _patch_deferred_llm_stubs(monkeypatch)
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
     monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _analyst_a)
 
@@ -342,6 +345,7 @@ def test_switched_away_worker_fills_slot_not_live_sqlite(isolated_mem, monkeypat
         lambda commands, ctx, vitals: ([], vitals),
     )
     threads = []
+    _patch_deferred_llm_stubs(monkeypatch)
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
     monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _analyst_a)
 
@@ -561,3 +565,111 @@ def test_replace_turn_analyst_ledger_helper(isolated_mem):
         )
     finally:
         conn.close()
+
+
+def test_deferred_analyst_keeps_pipeline_scene_without_location_commit(isolated_mem, monkeypatch):
+    """Regen draft with no location extract must not inherit another draft's scene via merge."""
+    import api.play_runtime as pr
+    from api.state import GAME_SESSION, mark_analyst_idle
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+
+    live = _live_ctx(4)
+    live["scene"] = "Bar"
+    live["state_manager"] = _FakeSM()
+    live["_regen_nonce"] = "nonce-b"
+    snap = copy.deepcopy(live)
+    snap["scene"] = "Practice room"
+    snap["_regen_nonce"] = "nonce-b"
+
+    GAME_SESSION["context"] = live
+    GAME_SESSION["session_id"] = "save-scene-pin"
+    GAME_SESSION["analyst_generation"] = 1
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 4,
+            "active_draft_index": 1,
+            "user_input": "test",
+            "drafts": [
+                {"panels": [], "diagnostics": {}, "scene": "Bar"},
+                {"panels": [], "diagnostics": {}, "scene": "Practice room"},
+            ],
+            "_runtime": {
+                "turn": 4,
+                "user_input": "test",
+                "pre_context": {"scene": "Practice room", "_rehydrate_world": "test"},
+                "draft_contexts": [copy.deepcopy(live), copy.deepcopy(snap)],
+            },
+        }
+    ]
+
+    monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-scene-pin")
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: True)
+    monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "engine.ese_apply.apply_ghost_commands_after_analyst",
+        lambda commands, ctx, vitals: ([], vitals),
+    )
+    monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
+    monkeypatch.setattr("engine.memory_store.ensure_memory_event_id", lambda ctx: 1)
+    monkeypatch.setattr(
+        "engine.location_context.try_narrator_scene_safety_net",
+        lambda *a, **k: None,
+    )
+
+    def _poison_scene(_msg, ctx, *_a, **_k):
+        ctx["scene"] = "Bar"
+        return {
+            "status": "skipped",
+            "extractions": [],
+            "ese_ledger": {"applied_ops": []},
+            "vitals_applied": {},
+        }
+
+    monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _poison_scene)
+
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    pr.launch_deferred_analyst(
+        deferred_payload={
+            "message": "x",
+            "memory_session_id": "regen-iso",
+            "active_draft_index": 1,
+        },
+        context_snapshot=copy.deepcopy(snap),
+        turn_no=4,
+    )
+    assert threads
+    threads[0]()
+
+    assert GAME_SESSION["context"]["scene"] == "Practice room"
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+    mark_analyst_idle()
+
+
+def test_hud_context_prefers_active_draft_runtime_scene():
+    from api.play_runtime import hud_context_for_session_live
+
+    ctx = {"scene": "Bar", "world": "test"}
+    turn_log = [
+        {
+            "turn": 2,
+            "active_draft_index": 1,
+            "_runtime": {
+                "turn": 2,
+                "user_input": "x",
+                "pre_context": {"scene": "Garage", "_rehydrate_world": "test"},
+                "draft_contexts": [
+                    {"scene": "Bar", "_rehydrate_world": "test", "state_manager": _FakeSM()},
+                    {"scene": "Practice room", "_rehydrate_world": "test", "state_manager": _FakeSM()},
+                ],
+            },
+            "drafts": [{}, {}],
+        }
+    ]
+    hud = hud_context_for_session_live(ctx, turn_log)
+    assert hud["scene"] == "Practice room"

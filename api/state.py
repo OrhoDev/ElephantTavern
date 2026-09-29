@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from engine.state_manager import StateManager
 
 from api.validators import default_world_slug as _default_world_slug
+from api.context_validators import context_has_valid_state_manager as _context_has_valid_state_manager
 
 # Global session - fine for single-player local use.
 GAME_SESSION: Dict[str, Any] = {}
@@ -30,7 +31,7 @@ GLOBAL_STATUS: Dict[str, Any] = {"groq": "ACTIVE", "reset_time": ""}
 _MUTATION_GUARD = threading.Lock()
 _ACTIVE_MUTATION: Optional[str] = None
 
-# Deferred analyst idle gate: next /api/turn waits so combat_active is visible.
+# Deferred analyst idle gate: timeline routes may wait; play turns coalesce instead.
 ANALYST_IDLE_TIMEOUT_S = 180.0
 _ANALYST_IDLE = threading.Event()
 _ANALYST_IDLE.set()
@@ -38,6 +39,8 @@ _ANALYST_JOB_LOCK = threading.Lock()
 _ANALYST_JOB_SEQ = 0
 _ANALYST_JOB_DRAFT: Optional[int] = None
 _ANALYST_JOB_GENERATION: Optional[int] = None
+_COALESCED_ANALYST_LOCK = threading.Lock()
+_COALESCED_ANALYST: Optional[Dict[str, Any]] = None
 
 _MAX_REMEMBERED_REQUESTS = 32
 
@@ -80,6 +83,22 @@ def release_session_mutation() -> None:
         _MUTATION_GUARD.release()
 
 
+def session_mutation_active() -> bool:
+    return _MUTATION_GUARD.locked()
+
+
+def refresh_pins_frozen_on_context(ctx: Optional[Dict[str, Any]]) -> None:
+    if not isinstance(ctx, dict):
+        return
+    from engine.session_locks import sync_pins_frozen_flag
+
+    sync_pins_frozen_flag(
+        ctx,
+        analyst_pending=analyst_pending_for_live(),
+        session_busy=session_mutation_active(),
+    )
+
+
 @contextmanager
 def session_mutation(operation: str) -> Iterator[None]:
     acquire_session_mutation(operation)
@@ -104,10 +123,49 @@ def bump_analyst_generation() -> int:
     ctx = GAME_SESSION.get("context")
     if isinstance(ctx, dict):
         ctx["_analyst_generation"] = n
-    # Unstick waiters on rewind/load/regen. The cancelled worker's finally is a
-    # no-op once a newer job id is in flight, so it cannot mark a live worker idle.
-    mark_analyst_idle()
+    clear_coalesced_analyst()
+    # Unstick waiters on rewind/load/regen when no worker holds the gate. A live
+    # worker keeps the gate cleared until its finally drains the coalesce slot.
+    if not analyst_worker_busy():
+        mark_analyst_idle()
     return n
+
+
+def set_coalesced_analyst(
+    deferred_payload: Dict[str, Any],
+    context_snapshot: Dict[str, Any],
+    turn_no: int,
+) -> Optional[int]:
+    """Overwrite the single pending deferred-analyst job. Returns superseded turn_no."""
+    global _COALESCED_ANALYST
+    dropped: Optional[int] = None
+    with _COALESCED_ANALYST_LOCK:
+        if _COALESCED_ANALYST is not None:
+            try:
+                dropped = int(_COALESCED_ANALYST.get("turn_no") or 0)
+            except (TypeError, ValueError):
+                dropped = None
+        _COALESCED_ANALYST = {
+            "deferred_payload": deferred_payload,
+            "context_snapshot": context_snapshot,
+            "turn_no": int(turn_no),
+        }
+    return dropped
+
+
+def take_coalesced_analyst() -> Optional[Dict[str, Any]]:
+    """Pop the pending coalesced job, if any."""
+    global _COALESCED_ANALYST
+    with _COALESCED_ANALYST_LOCK:
+        pending = _COALESCED_ANALYST
+        _COALESCED_ANALYST = None
+    return pending
+
+
+def clear_coalesced_analyst() -> None:
+    global _COALESCED_ANALYST
+    with _COALESCED_ANALYST_LOCK:
+        _COALESCED_ANALYST = None
 
 
 def mark_analyst_busy(
@@ -237,13 +295,6 @@ def sync_ui_prefs_into_context() -> None:
     ctx["inference"] = base
     if "groq_api_key_override" in GAME_SESSION:
         ctx["groq_api_key_override"] = GAME_SESSION["groq_api_key_override"]
-
-
-def _context_has_valid_state_manager(ctx: Dict[str, Any]) -> bool:
-    if not isinstance(ctx, dict):
-        return False
-    sm = ctx.get("state_manager")
-    return sm is not None and hasattr(sm, "config")
 
 
 def _rehydrate_runtime_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
