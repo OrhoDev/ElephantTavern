@@ -38,6 +38,8 @@ scratch/
 test_out*.txt
 hard_results*.txt
 tests/gauntlet*.txt
+.pytest_last.txt
+prompt_dump/
 
 # OS / IDE
 .DS_Store

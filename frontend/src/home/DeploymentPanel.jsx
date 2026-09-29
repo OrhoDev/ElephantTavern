@@ -987,6 +987,36 @@ export default function DeploymentPanel({
                         Encounters
                     </label>
                     ) : null}
+                    {scope === 'world' && systems.encounters ? (
+                        <>
+                            <label className="et-home-deploy-systems__number" title="Cap how many authored locals may arrive per site change">
+                                Max arrivals
+                                <input
+                                    type="number"
+                                    min={0}
+                                    className="et-home-deploy-search"
+                                    value={systems.encounter_max_arrivals ?? 2}
+                                    onChange={(e) => {
+                                        const n = Math.max(0, parseInt(e.target.value, 10) || 0);
+                                        setSystems((prev) => ({ ...prev, encounter_max_arrivals: n }));
+                                    }}
+                                />
+                            </label>
+                            <label className="et-home-deploy-systems__number" title="Turns before the same site can spawn again">
+                                Encounter cooldown
+                                <input
+                                    type="number"
+                                    min={0}
+                                    className="et-home-deploy-search"
+                                    value={systems.encounter_cooldown_turns ?? 8}
+                                    onChange={(e) => {
+                                        const n = Math.max(0, parseInt(e.target.value, 10) || 0);
+                                        setSystems((prev) => ({ ...prev, encounter_cooldown_turns: n }));
+                                    }}
+                                />
+                            </label>
+                        </>
+                    ) : null}
                 <label><input type="checkbox" checked={!!systems.referenced_entities} onChange={() => toggleSystem('referenced_entities')} /> Referenced entities</label>
                         <label>
                             <input

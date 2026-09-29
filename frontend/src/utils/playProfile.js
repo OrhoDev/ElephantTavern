@@ -19,6 +19,8 @@ export const ADAPTIVE_SYSTEMS = {
     analyst_strict: false,
     memory: true,
     encounters: true,
+    encounter_max_arrivals: 2,
+    encounter_cooldown_turns: 8,
     referenced_entities: true,
     referenced_entities_semantic: false,
 };
