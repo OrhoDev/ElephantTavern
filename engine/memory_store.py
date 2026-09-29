@@ -119,7 +119,7 @@ def sync_world_clock_from_chrono(context: Optional[Dict[str, Any]]) -> None:
     """Write SQLite ``world_clock.ticks`` from live HUD chrono (single stamp source)."""
     if not isinstance(context, dict):
         return
-    from engine.context.prompt_blocks import format_clock
+    from engine.chrono import format_clock
     from engine.memory.schema import _connect, ensure_schema
 
     ticks = chrono_absolute_minutes(context)

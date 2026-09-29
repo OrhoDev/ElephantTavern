@@ -142,7 +142,7 @@ def _load_game_unlocked(req: LoadRequest):
             context["session_itinerary"] = ctx_data["session_itinerary"]
         if isinstance(ctx_data.get("chrono"), dict):
             context["chrono"] = ctx_data["chrono"]
-            from engine.context.prompt_blocks import normalize_chrono_pace
+            from engine.chrono.tick import normalize_chrono_pace
 
             normalize_chrono_pace(context["chrono"])
         if isinstance(ctx_data.get("session_prefs"), dict):

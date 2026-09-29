@@ -70,7 +70,7 @@ class SessionPlayPrefsBody(BaseModel):
 
 
 def _play_prefs_from_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
-    from engine.context.prompt_blocks import normalize_chrono_pace
+    from engine.chrono.tick import normalize_chrono_pace
 
     ch = ctx.get("chrono") if isinstance(ctx.get("chrono"), dict) else {}
     if ch:
