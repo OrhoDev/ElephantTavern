@@ -105,7 +105,10 @@ or dwelling (`diner`, `street`, `venue`, `club`, `apartment`, `house`, …), or 
 proper-noun site name. First visit registers on `context["session_locations"]` (same
 idea as session items/techniques unlocking during play). Clauses and atmosphere NPs
 (`a long moment`, idioms like `head in rebellion`) do not become `scene`. `register_session_location`
-must succeed or `commit_scene_move` is a no-op. The same writer serves `/location`.
+must succeed or `commit_scene_move` is a no-op. Player scene commits that should
+run occupancy (`/location`, API `body.scene`, god scene, tier-A, safety net, analyst
+player follow) use `commit_scene_with_side_effects` or `apply_scene_side_effects`
+after `commit_scene_move`.
 Bathrooms, doors, booths, and hallways of the
 current place are **not** transfers (`should_skip_location_transfer`). Habitable
 rooms (kitchen, bedroom, office, living room) **do** update `scene` / the HUD

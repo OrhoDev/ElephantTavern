@@ -160,9 +160,8 @@ Ashfall ships none. Technique retrieval does not emit world-rule documents.
 - Save documents and turn search: `engine/session_store.py` (SQLite owner).
   Context-facing save/load/list and roster location seeding:
   `engine/context/session_persist.py`.
-- Analyst extraction: `engine/analyst.py` is the public barrel over
-  `analyst_types`, `analyst_time_skip`, `analyst_extract`, `analyst_validate`,
-  and `analyst_pipeline`.
+- Analyst extraction: `engine/analyst/` (public barrel `engine.analyst`) over
+  `types`, `time_skip`, `extract`, `validate`, and `pipeline`.
 - Analyst state application: `engine/ese_apply.py`.
 - World/catalog/retrieval owner: `engine/state_manager.py`.
 - Frontend play state: `frontend/src/hooks/useChatState.jsx`.
@@ -397,8 +396,10 @@ condition — and Python decides whether that resolves against authored content:
   (`engine/location/session.py::register_session_location`). Travel language commits
   only catalog/session nodes, allowlisted rooms/venues/dwellings, or a short
   proper-noun site; clauses and atmosphere NPs do not become `scene`.
-  `/location` writes the live scene through `commit_scene_move`, stamping the
-  session player's `location.current` only. Other scene-roster members are not
+  `/location`, API session scene updates, and god-mode scene ops use
+  `engine/presence/boundary.py::commit_scene_with_side_effects` (`commit_scene_move`
+  then `apply_scene_side_effects`). That stamps the session player's
+  `location.current` only. Other scene-roster members are not
   relocated automatically; use analyst `location.current` or `despawn_entity`.
   Rooms, doors, and bathrooms of the current site
   are not transfers. Analyst `location.current` on the session player follows
@@ -411,7 +412,8 @@ condition — and Python decides whether that resolves against authored content:
 ### Occupancy encounters
 
 Pre-narrator travel and occupancy on combat turns use
-`engine/presence/preflight.py::run_travel_occupancy_cycle`. Scene-exit despawn heuristics
+`engine/presence/preflight.py::run_travel_occupancy_cycle` and
+`apply_location_move_to_turn` for post-sync moves. Scene-exit despawn heuristics
 live in `engine/presence/despawn.py`.
 
 `engine/presence/` (barrel: `engine.presence`) decides who is present before the narrator writes anything.
