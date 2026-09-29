@@ -979,14 +979,11 @@ def apply_tier_a_location_move(
     )
     if not info or not isinstance(context, dict):
         return info
-    context["_scene_commit_source"] = "regex_tier_a"
     if run_encounter:
-        from engine.presence import after_scene_commit
+        from engine.presence.boundary import apply_scene_side_effects
 
-        fin = after_scene_commit(
-            context,
-            previous=str(info.get("previous") or ""),
-            source="regex_tier_a",
+        fin = apply_scene_side_effects(
+            context, source="regex_tier_a", move_info=info
         )
         info = dict(info)
         info["finalize"] = fin
@@ -1077,14 +1074,9 @@ def try_narrator_scene_safety_net(
     info = commit_scene_move(context, label)
     if not info:
         return None
-    context["_scene_commit_source"] = "safety_net"
-    from engine.presence import after_scene_commit
+    from engine.presence.boundary import apply_scene_side_effects
 
-    fin = after_scene_commit(
-        context,
-        previous=str(info.get("previous") or previous),
-        source="safety_net",
-    )
+    fin = apply_scene_side_effects(context, source="safety_net", move_info=info)
     return {
         "source": "safety_net",
         "previous": previous,

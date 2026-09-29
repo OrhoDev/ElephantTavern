@@ -119,9 +119,11 @@ occupancy inject** at the departed site (co-travelers on the live roster stay).
 **Tier-A player-input regex** (`apply_tier_a_location_move`) may commit scene pre-narration
 (for `<encounter>`) and as fallback when analyst is skipped; when analyst is deferred it
 also runs once on player+narration after the narrator if pre-turn regex did not fire.
-**Primary:** analyst player `location.current` from the full turn message; `_sync_scene_to_player_location`
-calls `commit_scene_move` then `presence.on_scene_committed` (same as legacy
-`finalize_site_transfer`) once. Post-turn sync does **not**
+**Primary:** analyst player `location.current` from the full turn message;
+`engine/presence/boundary.py::apply_player_location_follow` calls `commit_scene_move`
+then `apply_scene_side_effects` (occupancy via `after_scene_commit`) once.
+Tier-A and safety-net travel use the same `apply_scene_side_effects` helper.
+Post-turn sync does **not**
 run regex travel on narration before analyst. Redundant same-label `location.current`
 on the same turn is dropped (`scene_already_committed`). After inline analyst (or when
 analyst is skipped), **safety net** `try_narrator_scene_safety_net` may infer outdoor/indoor

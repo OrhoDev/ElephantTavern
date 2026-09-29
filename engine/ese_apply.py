@@ -463,43 +463,6 @@ def _known_status_value(raw: Any) -> Optional[str]:
     return ", ".join(known)
 
 
-def _sync_scene_to_player_location(
-    context: Dict[str, Any],
-    entity_name: Any,
-    new_location: str,
-) -> None:
-    """Follow the session player's move with the scene.
-
-    Only the player drags the scene: an NPC walking out must not relocate it.
-    Scene commit stamps the session player's ``location.current`` only;
-    companions on the scene roster need analyst ``location.current`` or despawn.
-    """
-    name = str(entity_name or "").strip()
-    if not name:
-        return
-    from engine.context import get_active_character
-    from engine.context.runtime import is_session_player
-
-    char = get_active_character(context, name)
-    if not char or not is_session_player(char, context):
-        return
-    from engine.location_context import commit_scene_move, same_location_label
-
-    if same_location_label(context.get("scene"), new_location):
-        return
-    info = commit_scene_move(context, new_location)
-    if not info:
-        return
-    context["_scene_commit_source"] = "analyst"
-    from engine.presence import after_scene_commit
-
-    after_scene_commit(
-        context,
-        previous=str(info.get("previous") or ""),
-        source="analyst",
-    )
-
-
 def apply_ese_ops(
     changes: List[Dict[str, Any]],
     context: Dict[str, Any],
@@ -672,7 +635,11 @@ def apply_ese_ops(
                 }
             )
             if attribute == "location.current" and isinstance(new_val, str) and new_val.strip():
-                _sync_scene_to_player_location(context, change.get("entity"), new_val.strip())
+                from engine.presence.boundary import apply_player_location_follow
+
+                apply_player_location_follow(
+                    context, change.get("entity"), new_val.strip()
+                )
             if attribute.lower().startswith("knowledge."):
                 from engine.secrets import record_knowledge_discovery
 
@@ -767,7 +734,7 @@ def apply_ese_ops(
             continue
 
         if op_type == "spawn_entity":
-            from engine.scene_roster import add_entity_to_active_scene
+            from engine.presence import add_entity_to_active_scene
             from engine.witness_utils import witnesses_from_context
 
             entity_ref = str(change.get("entity_id") or "").strip()
@@ -811,7 +778,7 @@ def apply_ese_ops(
             continue
 
         if op_type == "despawn_entity":
-            from engine.scene_roster import remove_entity_from_active_scene
+            from engine.presence import remove_entity_from_active_scene
             from engine.witness_utils import witnesses_from_context
 
             entity_ref = str(change.get("entity_id") or "").strip()
