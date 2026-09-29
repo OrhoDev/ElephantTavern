@@ -328,6 +328,19 @@ def test_go_to_bathroom_is_travel_not_invitation():
     ) is None
 
 
+def test_get_to_the_venue_is_tier_a_travel():
+    ui = "*We finally get to the venue, and I park and prepare for hauling duty.*"
+    assert extract_explicit_location_label(ui, {"scene": "Garage", "session_locations": []}) == "Venue"
+
+
+def test_register_session_location_mints_venue():
+    ctx = {"scene": "Garage", "session_locations": []}
+    node = register_session_location(ctx, "The venue")
+    assert node is not None
+    assert "venue" in str(node.get("name") or "").lower()
+    assert any("venue" in str(r.get("name") or "").lower() for r in ctx.get("session_locations") or [])
+
+
 def test_player_location_extract_requires_this_turn_prose():
     ctx = {"scene": "Burger joint"}
     # Discarded draft's door must not relocate a take that never left the diner.
@@ -353,6 +366,15 @@ def test_player_location_extract_requires_this_turn_prose():
         "Bedroom",
         "*Kim and I head to the bedroom.*",
     ) is True
+
+
+def test_player_location_extract_venue_arrival_without_exact_tier_a_label():
+    ctx = {"scene": "Garage", "session_locations": []}
+    turn = (
+        "*We finally get to the venue, and I park.*\n"
+        "Kim stares at the garage floor."
+    )
+    assert player_location_extract_is_actionable(ctx, "Venue", turn) is True
 
 
 def test_walk_back_to_apartment_is_a_site_move():
@@ -471,6 +493,19 @@ def test_run_to_gatehouse_commits_a_site_change():
     assert ctx["characters"][0]["location"]["current"] == "The Gatehouse"
 
 
+def test_head_in_idiom_does_not_change_scene():
+    context = {
+        "scene": "Jack and Kim's apartment",
+        "characters": [{"name": "Jack", "location": {"current": "Jack and Kim's apartment"}}],
+        "state_manager": SimpleNamespace(locations=[{"name": "Jack and Kim's apartment"}]),
+    }
+    prose = "*shaking my head in rebellion*"
+    assert extract_explicit_location_label(prose) is None
+    assert apply_explicit_location_move(context, user_input=prose, narration="") is None
+    assert context["scene"] == "Jack and Kim's apartment"
+    assert extract_explicit_location_label("She arrived in disbelief.") is None
+
+
 def test_metaphor_and_purpose_clause_are_not_locations():
     context = {
         "scene": "Jack and Kim's apartment",
@@ -547,5 +582,13 @@ def test_sibling_rooms_share_apartment_parent():
     assert scene_display_from_context(context) == "Jack and Kim's apartment, Bedroom"
 
 
-def test_short_proper_noun_site_still_extracts():
+def test_short_proper_noun_site_mints_via_travel_regex():
     assert extract_explicit_location_label("I go to Costco.") == "Costco"
+    assert extract_explicit_location_label("We head to the hardware store.") == "Hardware store"
+
+
+def test_negated_travel_does_not_extract_hardware_store():
+    text = (
+        "Even if we didn't go to the hardware store, today was a good morning."
+    )
+    assert extract_explicit_location_label(text) is None

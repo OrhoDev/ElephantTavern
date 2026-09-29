@@ -293,6 +293,8 @@ _NEW_SITE_HINTS = (
     "diner", "cafe", "café", "restaurant", "burger", "bar", "pub",
     "joint", "shop", "store", "mall", "market", "clinic", "hospital",
     "station", "street", "sidewalk", "alley", "park", "lot", "plaza",
+    "venue", "club", "gig", "stage", "theater", "theatre", "arena",
+    "auditorium", "gallery", "lounge", "warehouse", "garage",
 )
 _DWELLING_HINTS = ("house", "home", "apartment", "flat", "condo")
 _SITE_HINTS = _NEW_SITE_HINTS + _DWELLING_HINTS
@@ -550,7 +552,7 @@ _LOCATION_MOVE_RE = re.compile(
     r"\b(?:"
     r"enter(?:s|ed|ing)?"
     r"|walk(?:s|ed|ing)?\s+(?:back\s+)?(?:in(?:to)?|to)"
-    r"|head(?:s|ed|ing)?\s+(?:back\s+)?(?:in(?:to)?|to|for|out(?:\s+to)?)"
+    r"|head(?:s|ed|ing)?\s+(?:back\s+)?(?:into|to|for|out(?:\s+to)?)"
     r"|go(?:es)?\s+(?:back\s+)?(?:in(?:to)?|to)"
     r"|went\s+(?:back\s+)?(?:in(?:to)?|to)"
     r"|run(?:s|ning)?\s+(?:back\s+)?(?:in(?:to)?|to|for|toward|towards)"
@@ -574,16 +576,23 @@ _LOCATION_MOVE_RE = re.compile(
     r"|slip(?:s|ped|ping)?\s+into"
     r"|step(?:s|ped|ping)?\s+into"
     r"|arrive(?:s|d)?\s+(?:at|in)"
+    r"|get(?:s|ting)?\s+to"
+    r"|got\s+to"
+    r"|make(?:s|it|ing)?\s+it\s+to"
+    r"|made\s+it\s+to"
+    r"|reach(?:es|ed|ing)?\s+(?:at|in|the)?"
+    r"|pull(?:s|ed|ing)?\s+up\s+(?:at|to|in|outside)"
+    r"|park(?:s|ed|ing)?\s+(?:at|in|outside|near|by)"
+    r"|show(?:s|ed|ing)?\s+up\s+(?:at|to|in)"
     r")\s+"
     r"(?:the\s+|a\s+|an\s+)?"
     r"([^\n,.!?]{2,80})"
 )
-_PLACE_NOUN_RE = re.compile(
-    r"(?ix)\b("
-    r"bathrooms?|restrooms?|washrooms?|diners?|cafes?|cafés?|"
-    r"restaurants?|burger\s+joints?|bars?|pubs?|alleys?|sidewalks?|"
-    r"booths?|parking\s+lots?"
-    r")\b"
+_TRAVEL_NEGATION_RE = re.compile(
+    r"(?ix)(?:"
+    r"\b(?:didn'?t|don'?t|doesn'?t|won'?t|never|not)\s+(?:even\s+)?(?:go|head|make|drive|walk|run)\b"
+    r"|\beven\s+if\s+(?:we\s+)?didn'?t\s+go\b"
+    r")"
 )
 _INVITATION_RE = re.compile(
     r"(?ix)\b(?:"
@@ -600,6 +609,12 @@ _GENERIC_PLACE_LABELS = frozenset({
 _ABSTRACT_SITE_NOUNS = frozenset({
     "moment", "silence", "pause", "sound", "efficiency", "beat",
     "time", "breath", "look", "glance", "air", "presence",
+    # Idiom destinations after travel-ish prepositions ("head in X", "arrive in X").
+    "rebellion", "disbelief", "love", "anger", "frustration", "protest",
+    "agreement", "confusion", "panic", "despair", "delight", "horror",
+    "awe", "wonder", "shock", "surprise", "tears", "laughter", "earnest",
+    "earnestness", "character", "secret", "secrets", "trouble", "pain",
+    "sorrow", "grief", "joy", "rage", "fury", "defiance", "denial",
 })
 _DEST_PREPOSITIONS = frozenset({"of", "to", "for", "with", "from"})
 _PLACE_HEAD_WORDS = frozenset(
@@ -619,6 +634,8 @@ _MULTI_PLACE_HEADS = (
     ("burger", "joint"),
     ("parking", "lot"),
     ("coffee", "shop"),
+    ("practice", "room"),
+    ("green", "room"),
 )
 
 
@@ -688,6 +705,10 @@ def extract_explicit_location_label(
     if not blob:
         return None
     for m in _LOCATION_MOVE_RE.finditer(blob):
+        ctx_before = blob[max(0, m.start() - 36): m.start()]
+        local = blob[m.start(): min(len(blob), m.end() + 12)]
+        if _TRAVEL_NEGATION_RE.search(ctx_before + local):
+            continue
         captured = _normalize_travel_label(m.group(1))
         dest = _destination_from_transit_label(captured)
         if dest:
@@ -739,6 +760,66 @@ def same_location_label(a: Any, b: Any) -> bool:
     return bool(ka) and ka == kb
 
 
+_ARRIVAL_CUE_RE = re.compile(
+    r"(?ix)\b(?:"
+    r"get(?:s|ting)?\s+to|got\s+to|make(?:s|it|ing)?\s+it\s+to|made\s+it\s+to|"
+    r"arrive(?:s|d)?\s+(?:at|in)|pull(?:s|ed|ing)?\s+up|park(?:s|ed|ing)?\s+(?:at|in|outside|near)|"
+    r"reach(?:es|ed|ing)?\s+(?:the\s+)?|show(?:s|ed|ing)?\s+up|"
+    r"drive(?:s|ing)?\s+to|drove\s+to|head(?:s|ed|ing)?\s+to|walk(?:s|ed|ing)?\s+to|"
+    r"finally\s+(?:get|made|reach|arrive)"
+    r")\b"
+)
+
+
+def _label_mentioned_in_turn_text(label: str, turn_text: str) -> bool:
+    raw = str(label or "").strip()
+    if not raw:
+        return False
+    hay = str(turn_text or "").lower()
+    if raw.lower() in hay:
+        return True
+    if raw.lower().startswith("the ") and raw[4:].lower() in hay:
+        return True
+    key = loose_location_key(raw)
+    if not key:
+        return False
+    for token in re.findall(r"[a-z0-9']+", hay):
+        if loose_location_key(token) == key:
+            return True
+    return False
+
+
+def turn_supports_analyst_location(
+    context: Optional[dict],
+    new_label: str,
+    turn_text: str,
+) -> bool:
+    """Broader than Tier-A alone: arrival language + mintable place label in this turn."""
+    new = str(new_label or "").strip()
+    if not new:
+        return False
+    from engine.analyst_attributes import is_location_value_sane
+
+    if not is_location_value_sane(new):
+        return False
+    if isinstance(context, dict):
+        scene = str(context.get("scene") or "").strip()
+        if scene and same_location_label(scene, new):
+            return False
+    if should_skip_location_transfer(new, context):
+        return False
+    if not _label_is_acceptable_destination(new, context):
+        return False
+    blob = str(turn_text or "").strip()
+    if not blob or not _ARRIVAL_CUE_RE.search(blob):
+        return False
+    if _label_mentioned_in_turn_text(new, blob):
+        return True
+    if _is_new_site_label(new):
+        return True
+    return _is_short_proper_noun_site(new)
+
+
 def player_location_extract_is_actionable(
     context: Optional[dict],
     new_label: str,
@@ -759,9 +840,9 @@ def player_location_extract_is_actionable(
     if scene and same_location_label(scene, new):
         return False
     established = turn_establishes_place(str(turn_text or ""), context)
-    if not established:
-        return False
-    return same_location_label(established, new)
+    if established and same_location_label(established, new):
+        return True
+    return turn_supports_analyst_location(context, new, str(turn_text or ""))
 
 
 _MEAL_SITE_HINTS = ("diner", "cafe", "café", "restaurant", "burger", "joint")
@@ -805,7 +886,11 @@ def turn_establishes_place(
     text: str,
     context: Optional[dict] = None,
 ) -> Optional[str]:
-    """Travel language or a *new site* — rooms and doors of the current place do not count."""
+    """Explicit travel language only (no bare place-noun scan).
+
+    Bare nouns like ``bar`` in dialogue were moved out — analyst owns scene deltas;
+    Tier-A player travel still uses ``extract_explicit_location_label`` here.
+    """
     ctx = context if isinstance(context, dict) else None
 
     label = extract_explicit_location_label(text, ctx)
@@ -813,29 +898,15 @@ def turn_establishes_place(
         if should_skip_location_transfer(label, ctx):
             return None
         return label
-
-    blob = str(text or "").strip()
-    if not blob or _INVITATION_RE.search(blob):
-        return None
-    for m in _PLACE_NOUN_RE.finditer(blob):
-        raw = _normalize_travel_label(m.group(1))
-        key = loose_location_key(raw)
-        if not key:
-            continue
-        if should_skip_location_transfer(raw, ctx):
-            continue
-        if raw[:1].islower():
-            raw = raw[:1].upper() + raw[1:]
-        return raw
     return None
 
 
 def commit_scene_move(context: Optional[dict], label: str) -> Optional[Dict[str, Any]]:
     """Single scene writer for travel language and ``/location``.
 
-    Registers a session node, sets ``context['scene']``, and stamps every
-    roster ``location.current``. Returns move info or None when the scene
-    already matches. Does not interpret travel verbs — callers pass a label.
+    Registers a session node, sets ``context['scene']``, and stamps the
+    session player's ``location.current`` only. Returns move info or None
+    when the scene already matches. Does not interpret travel verbs.
     """
     if not isinstance(context, dict):
         return None
@@ -850,18 +921,10 @@ def commit_scene_move(context: Optional[dict], label: str) -> Optional[Dict[str,
     if previous and loose_location_key(previous) == loose_location_key(label):
         return None
     context["scene"] = label
-    for char in context.get("characters") or []:
-        if not isinstance(char, dict):
-            continue
-        loc = char.get("location")
-        if isinstance(loc, dict):
-            loc["current"] = label
-        else:
-            char["location"] = {"current": label}
     try:
-        from engine.context.session_persist import seed_session_roster_locations
+        from engine.presence.travel import stamp_player_on_scene_commit
 
-        seed_session_roster_locations(context)
+        stamp_player_on_scene_commit(context, label)
     except Exception:
         pass
     try:
@@ -887,6 +950,10 @@ def apply_explicit_location_move(
     """
     if not isinstance(context, dict):
         return None
+    from engine.session_locks import is_location_locked
+
+    if is_location_locked(context):
+        return None
     label = extract_explicit_location_label(
         f"{user_input or ''}\n{narration or ''}",
         context,
@@ -894,3 +961,132 @@ def apply_explicit_location_move(
     if not label or should_skip_location_transfer(label, context):
         return None
     return commit_scene_move(context, label)
+
+
+def apply_tier_a_location_move(
+    context: Optional[dict],
+    *,
+    user_input: str = "",
+    run_encounter: bool = True,
+) -> Optional[Dict[str, Any]]:
+    """Player-input-only travel regex (no narration). Optionally runs occupancy finalize."""
+    info = apply_explicit_location_move(
+        context,
+        user_input=user_input,
+        narration="",
+    )
+    if not info or not isinstance(context, dict):
+        return info
+    context["_scene_commit_source"] = "regex_tier_a"
+    if run_encounter:
+        from engine.presence.travel import on_scene_committed
+
+        fin = on_scene_committed(
+            context,
+            previous=str(info.get("previous") or ""),
+            source="regex_tier_a",
+        )
+        info = dict(info)
+        info["finalize"] = fin
+    return info
+
+
+_OUTDOOR_SETTING_CUE_RE = re.compile(
+    r"(?ix)"
+    r"\b("
+    r"street|sidewalk|curb|stoop|walk-up|walkup|driveway|parking\s+lot|"
+    r"outdoors|outside|open\s+air|cold\s+air|gray\s+air|grey\s+air|"
+    r"car\s+heater|start(?:s|ed|ing)?\s+the\s+engine|in\s+the\s+car|"
+    r"February\s+in\s+Toronto"
+    r")\b"
+)
+
+
+def infer_scene_label_from_story_prose(
+    *,
+    user_input: str = "",
+    narration: str = "",
+    context: Optional[dict] = None,
+) -> Optional[str]:
+    """Outdoor exit cue only — no narration place-noun or travel inference.
+
+    Scene changes from prose go through analyst extract; this net only handles
+    the narrow indoor→street case when outdoor cues appear in narration.
+    """
+    ctx = context if isinstance(context, dict) else {}
+    narr = str(narration or "").strip()
+    if not narr:
+        return None
+    scene = str(ctx.get("scene") or "").strip()
+    if not scene or not _OUTDOOR_SETTING_CUE_RE.search(narr):
+        return None
+    scene_key = loose_location_key(scene)
+    indoor_site = any(
+        hint in scene_key
+        for hint in (
+            "diner", "apartment", "kitchen", "bedroom", "livingroom",
+            "house", "cafe", "restaurant", "office", "inside",
+        )
+    ) or _is_habitable_room(scene)
+    if not indoor_site:
+        return None
+    for candidate in ("Street", "Outside", "Sidewalk"):
+        node = register_session_location(ctx, candidate)
+        if node:
+            return str(node.get("name") or candidate).strip() or candidate
+    return None
+
+
+def extractions_committed_location(extractions: Any) -> bool:
+    if not isinstance(extractions, list):
+        return False
+    for ext in extractions:
+        if not isinstance(ext, dict) or not ext.get("committed"):
+            continue
+        if str(ext.get("type") or "").strip().lower() != "attribute":
+            continue
+        if str(ext.get("attribute") or "").strip() == "location.current":
+            return True
+    return False
+
+
+def try_narrator_scene_safety_net(
+    context: Optional[dict],
+    *,
+    user_input: str = "",
+    narration: str = "",
+    analyst_committed_location: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """Commit scene from prose inference when analyst did not (locks respected)."""
+    if analyst_committed_location or not isinstance(context, dict):
+        return None
+    from engine.session_locks import is_location_locked
+
+    if is_location_locked(context):
+        return {"skipped": True, "reason": "location_locked", "source": "safety_net"}
+    previous = str(context.get("scene") or "").strip()
+    label = infer_scene_label_from_story_prose(
+        user_input=user_input,
+        narration=narration,
+        context=context,
+    )
+    if not label:
+        return None
+    info = commit_scene_move(context, label)
+    if not info:
+        return None
+    context["_scene_commit_source"] = "safety_net"
+    from engine.presence.travel import on_scene_committed
+
+    fin = on_scene_committed(
+        context,
+        previous=str(info.get("previous") or previous),
+        source="safety_net",
+    )
+    return {
+        "source": "safety_net",
+        "previous": previous,
+        "label": info.get("label") or label,
+        "finalize": fin,
+        **info,
+    }

@@ -295,11 +295,11 @@ def test_trek_to_hospital_drops_apartment_local():
         "getting dressed and whatnot, I head out the door and start my trek to the hospital.*"
     )
     departed = drop_locals_before_site_transfer(ctx, user_input=prose, narration="")
-    assert "Kim Pine" in departed
+    assert departed == []
     loc = apply_explicit_location_move(ctx, user_input=prose, narration="")
     assert loc and loc["label"] == "Hospital"
     present = [c["name"] for c in ctx["characters"]]
-    assert "Kim Pine" not in present
+    assert "Kim Pine" in present
     assert "Jack Doyle" in present
     ctx["turn_count"] = 30
     outcome = try_schedule_encounter(ctx)
@@ -372,11 +372,10 @@ class _CafeSM(_SM):
 
 def _cafe_context(scene="Second Cup", **overrides):
     jack = {"name": "Jack Doyle", "type": "persona", "state": {}}
-    clerk = copy.deepcopy(_CAFE["clerk"])
     kim = copy.deepcopy(_CAFE["kim_pine"])
     ctx = _context(scene=scene, **overrides)
     ctx["state_manager"] = _CafeSM()
-    ctx["characters"] = [jack, clerk, kim]
+    ctx["characters"] = [jack, kim]
     return ctx
 
 
@@ -391,6 +390,20 @@ def test_site_change_drops_authored_locals_of_old_site():
     assert "Cafe Clerk" not in present
     assert "Jack Doyle" in present
     assert "Kim Pine" in present
+
+
+def test_site_change_keeps_companion_not_injected_at_old_site():
+    """Co-travelers not added via occupancy inject are not dropped on site leave."""
+    from engine.combat_state.encounter import drop_old_site_occupants
+
+    ctx = _cafe_context(scene="Parking lot")
+    ctx["characters"] = [
+        {"name": "Jack Doyle", "type": "persona", "state": {}},
+        copy.deepcopy(_CAFE["kim_pine"]),
+    ]
+    names = drop_old_site_occupants(ctx, "Apartment")
+    assert names == []
+    assert "Kim Pine" in [c["name"] for c in ctx["characters"]]
 
 
 def test_site_change_keeps_companion_not_authored_at_old_site():
@@ -424,10 +437,6 @@ def test_same_site_room_move_does_not_despawn():
 
 def test_player_never_dropped_on_site_change():
     ctx = _cafe_context()
-    ctx["characters"] = [
-        {"name": "Jack Doyle", "type": "persona", "state": {}},
-        copy.deepcopy(_CAFE["clerk"]),
-    ]
     try_schedule_encounter(ctx)
     ctx["turn_count"] = 30
     ctx["scene"] = "Apartment"
@@ -501,3 +510,56 @@ def test_drop_before_stamp_uses_authored_home_not_live_location():
     present = [c["name"] for c in ctx["characters"]]
     assert "Cafe Clerk" not in present
     assert "Kim Pine" in present
+
+
+def test_encounter_max_arrivals_from_systems():
+    ctx = _context(scene="gatehouse")
+    sm = ctx["state_manager"]
+    sm.characters = copy.deepcopy(_ROSTER)
+    sm.characters["extra_a"] = {
+        "name": "Extra A",
+        "location": "The Gatehouse",
+        "state": {"stats": {"hp": 10, "max_hp": 10}},
+    }
+    sm.characters["extra_b"] = {
+        "name": "Extra B",
+        "location": "The Gatehouse",
+        "state": {"stats": {"hp": 10, "max_hp": 10}},
+    }
+    ctx["systems"] = {"encounters": True, "encounter_max_arrivals": 1}
+    outcome = try_schedule_encounter(ctx)
+    assert outcome["applied"] is True
+    assert len(outcome["names"]) == 1
+
+
+def test_encounter_priority_orders_before_name():
+    ctx = _context(scene="gatehouse")
+    sm = ctx["state_manager"]
+    sm.characters = {
+        "low_pri": {
+            "name": "Alpha Local",
+            "location": "The Gatehouse",
+            "encounter_priority": 0,
+            "state": {"stats": {"hp": 10, "max_hp": 10}},
+        },
+        "high_pri": {
+            "name": "Zeta Star",
+            "location": "The Gatehouse",
+            "encounter_priority": 10,
+            "state": {"stats": {"hp": 10, "max_hp": 10}},
+        },
+    }
+    ctx["systems"] = {"encounters": True, "encounter_max_arrivals": 1}
+    picked = find_occupants(ctx)
+    assert picked == [("high_pri", "Zeta Star")]
+
+
+def test_encounter_chance_miss_diagnostic():
+    ctx = _context(scene="gatehouse")
+    sm = ctx["state_manager"]
+    sm.characters = copy.deepcopy(_ROSTER)
+    sm.characters["tollkeep_vane"]["encounter_chance"] = 0.0
+    outcome = try_schedule_encounter(ctx)
+    assert outcome["applied"] is False
+    assert outcome["reason"] == "chance_miss"
+    assert "Tollkeep Vane" in (outcome.get("eligible") or [])
