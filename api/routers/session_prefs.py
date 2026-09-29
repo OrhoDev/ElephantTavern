@@ -27,6 +27,8 @@ def _default_session_prefs() -> Dict[str, Any]:
         "temp": "",
         "narration_verbosity": "normal",
         "prose_format": "asterisk",
+        "lock_time": False,
+        "lock_location": False,
     }
 
 
@@ -61,6 +63,9 @@ class SessionPlayPrefsBody(BaseModel):
     prose_format: Optional[str] = None
     hp_color: Optional[str] = None
     energy_color: Optional[str] = None
+    lock_time: Optional[bool] = None
+    lock_location: Optional[bool] = None
+    advance_chrono_phase: Optional[bool] = None
     token_economy_preset: Optional[str] = None  # ignored; kept so old clients do not 422
 
 
@@ -89,6 +94,8 @@ def _play_prefs_from_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
         "response_length": str(ctx.get("response_length") or "medium"),
         "hp_color": str(sp.get("hp_color") or ""),
         "energy_color": str(sp.get("energy_color") or ""),
+        "lock_time": bool(sp.get("lock_time")),
+        "lock_location": bool(sp.get("lock_location")),
     }
 
 
@@ -137,3 +144,30 @@ def _apply_play_prefs_patch(ctx: Dict[str, Any], body: SessionPlayPrefsBody) -> 
         sp["hp_color"] = str(body.hp_color).strip()[:20]
     if body.energy_color is not None:
         sp["energy_color"] = str(body.energy_color).strip()[:20]
+    if body.lock_time is not None:
+        sp["lock_time"] = bool(body.lock_time)
+    if body.lock_location is not None:
+        sp["lock_location"] = bool(body.lock_location)
+    if body.advance_chrono_phase:
+        from engine.chrono_bands import advance_phase, band_for_minutes
+
+        before_label = band_for_minutes(int(ch.get("minutes", 0) or 0))
+        new_day, new_minutes = advance_phase(
+            int(ch.get("day", 1) or 1),
+            int(ch.get("minutes", 0) or 0),
+        )
+        ch["day"] = new_day
+        ch["minutes"] = new_minutes
+        after_label = band_for_minutes(new_minutes)
+        ctx["_last_chrono_phase_advance"] = {
+            "before": before_label,
+            "after": after_label,
+            "day": new_day,
+            "minutes": new_minutes,
+        }
+        try:
+            from engine.memory_store import sync_world_clock_from_chrono
+
+            sync_world_clock_from_chrono(ctx)
+        except Exception:
+            pass

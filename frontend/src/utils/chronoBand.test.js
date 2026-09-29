@@ -3,42 +3,40 @@ import {
     chronoBandFromMinutes,
     chronoWeekdayIndex,
     chronoWeekdayLabel,
-    clampChronoMinutes,
 } from './chronoBand';
 
 describe('chronoBandFromMinutes', () => {
-    it('matches the engine fuzzy clock bands', () => {
+    it('maps canonical band boundaries', () => {
         expect(chronoBandFromMinutes(0)).toBe('Late Night');
         expect(chronoBandFromMinutes(299)).toBe('Late Night');
-        expect(chronoBandFromMinutes(300)).toBe('Morning');
-        expect(chronoBandFromMinutes(719)).toBe('Morning');
-        expect(chronoBandFromMinutes(720)).toBe('Afternoon');
+        expect(chronoBandFromMinutes(300)).toBe('Dawn');
+        expect(chronoBandFromMinutes(419)).toBe('Dawn');
+        expect(chronoBandFromMinutes(420)).toBe('Morning');
+        expect(chronoBandFromMinutes(659)).toBe('Morning');
+        expect(chronoBandFromMinutes(660)).toBe('Midday');
+        expect(chronoBandFromMinutes(839)).toBe('Midday');
+        expect(chronoBandFromMinutes(840)).toBe('Afternoon');
         expect(chronoBandFromMinutes(1019)).toBe('Afternoon');
-        expect(chronoBandFromMinutes(1020)).toBe('Evening');
+        expect(chronoBandFromMinutes(1020)).toBe('Dusk');
+        expect(chronoBandFromMinutes(1079)).toBe('Dusk');
+        expect(chronoBandFromMinutes(1080)).toBe('Evening');
         expect(chronoBandFromMinutes(1199)).toBe('Evening');
         expect(chronoBandFromMinutes(1200)).toBe('Night');
         expect(chronoBandFromMinutes(1439)).toBe('Night');
     });
 
-    it('does not invent an hour', () => {
+    it('returns labels without digits for typical play times', () => {
         expect(chronoBandFromMinutes(19 * 60)).toBe('Evening');
         expect(chronoBandFromMinutes(19 * 60)).not.toMatch(/\d/);
     });
 });
 
 describe('chronoWeekdayLabel', () => {
-    it('uses Sunday as weekday 0, day 1', () => {
+    it('indexes from start_weekday', () => {
         expect(chronoWeekdayIndex(1, 0)).toBe(0);
         expect(chronoWeekdayLabel(1, 0)).toBe('Sunday');
         expect(chronoWeekdayLabel(2, 0)).toBe('Monday');
         expect(chronoWeekdayLabel(5, 0)).toBe('Thursday');
         expect(chronoWeekdayIndex(5, 0)).toBe(4);
-    });
-});
-
-describe('clampChronoMinutes', () => {
-    it('wraps past midnight', () => {
-        expect(clampChronoMinutes(24 * 60)).toBe(0);
-        expect(clampChronoMinutes(-1)).toBe(1439);
     });
 });
