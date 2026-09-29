@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import {
     DEFAULT_PROSE_MARKERS,
-    isDefaultProseMarkers,
+    isSimpleProseMarkers,
     normalizeProseMarkers,
     wrapPair,
 } from '../utils/proseMarkers';
@@ -130,7 +130,8 @@ function tokenizeCustom(src, markers, decorateQuotes) {
 
 export function tokenizeProseRich(src, { decorateQuotes = true, markers } = {}) {
     const table = markers != null ? normalizeProseMarkers(markers) : DEFAULT_PROSE_MARKERS;
-    if (!isDefaultProseMarkers(table)) {
+    const simple = isSimpleProseMarkers(table);
+    if (!simple) {
         return tokenizeCustom(String(src ?? ''), table, decorateQuotes);
     }
     const flat = [];
@@ -148,17 +149,21 @@ export function tokenizeProseRich(src, { decorateQuotes = true, markers } = {}) 
                 flat.push(seg2);
                 continue;
             }
-            const singles = splitSingleQuotes(seg2.text);
-            if (!decorateQuotes) {
-                for (const seg3 of singles) {
-                    if (seg3.type === 'dquote' || seg3.type === 'squote') {
-                        flat.push({ type: 'plain', text: asPlainQuote(seg3) });
-                    } else {
-                        flat.push(seg3);
-                    }
-                }
+            if (simple) {
+                flat.push(seg2);
             } else {
-                flat.push(...singles);
+                const singles = splitSingleQuotes(seg2.text);
+                if (!decorateQuotes) {
+                    for (const seg3 of singles) {
+                        if (seg3.type === 'dquote' || seg3.type === 'squote') {
+                            flat.push({ type: 'plain', text: asPlainQuote(seg3) });
+                        } else {
+                            flat.push(seg3);
+                        }
+                    }
+                } else {
+                    flat.push(...singles);
+                }
             }
         }
     }
@@ -167,13 +172,14 @@ export function tokenizeProseRich(src, { decorateQuotes = true, markers } = {}) 
 
 export default function ProseColored({ text, className = '', decorateQuotes = true, markers }) {
     const resolved = markers || DEFAULT_PROSE_MARKERS;
+    const simple = isSimpleProseMarkers(resolved);
     const segments = useMemo(
         () => tokenizeProseRich(text, { decorateQuotes, markers: resolved }),
         [text, decorateQuotes, resolved],
     );
 
     return (
-        <span className={`prose-colored ${className}`.trim()}>
+        <span className={`prose-colored${simple ? ' prose-colored--simple' : ''} ${className}`.trim()}>
             {segments.map((s, i) => {
                 if (s.type === 'impact') {
                     return (

@@ -7,7 +7,7 @@ import PlayMessagePencil from './play/PlayMessagePencil';
 import TurnTimelineActions from './play/TurnTimelineActions';
 import MessageBubbleActions from './play/MessageBubbleActions';
 import { aiBlocksFromTurn, blocksToEditablePlain } from '../utils/turnEditing';
-import { turnPanelsToMangaRawPanels } from '../utils/narrationBlocks';
+import { getMangaRawPanelsCached } from '../utils/narrationBlocks';
 import { resolveUserDisplayName } from '../utils/userDisplayName';
 
 export default function MangaPage({
@@ -52,7 +52,7 @@ export default function MangaPage({
         : '';
 
     let userActionText = turn.user_input || '';
-    const rawPanels = turnPanelsToMangaRawPanels(turn, characters);
+    const rawPanels = getMangaRawPanelsCached(turn, characters);
     if (turn.panels && turn.panels.length > 0) {
         turn.panels.forEach((p) => {
             if (p.type === 'user_action') userActionText = userActionText || p.text;

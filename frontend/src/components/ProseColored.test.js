@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { tokenizeProseRich } from './ProseColored.jsx';
+import { DEFAULT_PROSE_MARKERS } from '../utils/proseMarkers';
 
-function kinds(src) {
-    return tokenizeProseRich(src).map((s) => ({ type: s.type, text: s.text }));
+const THOUGHT_MARKERS = { ...DEFAULT_PROSE_MARKERS, thought: "'" };
+
+function kinds(src, markers = THOUGHT_MARKERS) {
+    return tokenizeProseRich(src, { markers }).map((s) => ({ type: s.type, text: s.text }));
 }
-
 describe('tokenizeProseRich single-quoted thought', () => {
     it('keeps both thoughts when the first contains a contraction apostrophe', () => {
         const src =
@@ -22,6 +24,12 @@ describe('tokenizeProseRich single-quoted thought', () => {
         const segs = kinds("Kim's office lamp.");
         expect(segs.filter((s) => s.type === 'squote')).toEqual([]);
         expect(segs.map((s) => s.text).join('')).toBe("Kim's office lamp.");
+    });
+
+    it('simple mode leaves single quotes plain in narration', () => {
+        const segs = tokenizeProseRich("'I'll kill him' I thought.", { markers: DEFAULT_PROSE_MARKERS });
+        expect(segs.filter((s) => s.type === 'squote')).toEqual([]);
+        expect(segs.map((s) => s.text).join('')).toBe("'I'll kill him' I thought.");
     });
 
     it('still styles a thought that contains I\'ll', () => {

@@ -30,6 +30,7 @@ import {
     loadShowChatPortraits,
     setCardPortraitOverride,
 } from '../utils/chatCardPortraits';
+import { isWorldCoverAbsent, markWorldCoverAbsent } from '../utils/portraitUrl';
 
 function isContinuationTurn(turn) {
     return Boolean(turn?.continuation);
@@ -215,11 +216,12 @@ function firstAiPortraitSpeaker(blockList) {
 
 function WorldPortrait({ worldPortraitUrl, worldName = '', customUrl = '' }) {
     const url = (customUrl && String(customUrl).trim()) || (worldPortraitUrl && String(worldPortraitUrl).trim()) || '';
+    const worldKey = String(worldName || '').trim();
     const [imgState, setImgState] = useState('idle');
     useEffect(() => {
         setImgState('idle');
     }, [url]);
-    if (url && imgState !== 'error') {
+    if (url && imgState !== 'error' && !isWorldCoverAbsent(worldKey)) {
         return (
             <img
                 key={url}
@@ -228,7 +230,10 @@ function WorldPortrait({ worldPortraitUrl, worldName = '', customUrl = '' }) {
                 className="rt-portrait-img rt-portrait-img--world"
                 decoding="async"
                 onLoad={() => setImgState('loaded')}
-                onError={() => setImgState((prev) => (prev === 'loaded' ? prev : 'error'))}
+                onError={() => {
+                    if (worldKey) markWorldCoverAbsent(worldKey);
+                    setImgState((prev) => (prev === 'loaded' ? prev : 'error'));
+                }}
             />
         );
     }
@@ -919,6 +924,7 @@ export default function RegularTurn({
                                             <GhostButton
                                                 type="button"
                                                 className="et-draft-btn et-draft-btn--icon et-draft-regen"
+                                                onMouseDown={(e) => e.preventDefault()}
                                                 onClick={messageEdit.draftControls.onRegen}
                                                 disabled={messageEdit.busy}
                                                 aria-label="Regenerate response"

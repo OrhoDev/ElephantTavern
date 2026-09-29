@@ -1,25 +1,24 @@
 /**
  * Split player input into narration / action / thought / dialogue segments.
  *
- * Mirrors engine/user_input_segments.py. Default markers:
+ * Mirrors engine/user_input_segments.py. Default (simple) markers:
  * - plain text → narration
  * - "..." → dialogue
- * - *"..."* → thought (SillyTavern)
- * - '...' → thought
- * - *...* → action
+ * - *...* → non-dialogue (action / staging / inner beat)
  * - **...** → emphasized action
+ * Set a thought wrapper in Settings to enable '...' and *"..."* as thought.
  */
 
 import {
     DEFAULT_PROSE_MARKERS,
-    isDefaultProseMarkers,
+    isSimpleProseMarkers,
     normalizeProseMarkers,
     unmarkedProseRole,
     wrapPair,
 } from './proseMarkers';
 
 const USER_TOKEN_RE = new RegExp(
-    String.raw`([\u0022\u201c\u00ab][^\u0022\u201d\u00bb]+[\u0022\u201d\u00bb]|(?<=^|\s)(?:'(?:[^']|'[a-zA-Z])*'|\u2018(?:[^\u2018\u2019]|'[a-zA-Z])*\u2019)|\*[\u0022\u201c][^\u0022\u201d*]+[\u0022\u201d]\*|\*\*[^*]+\*\*|\*[^*]+\*)`,
+    String.raw`([\u0022\u201c\u00ab][^\u0022\u201d\u00bb]+[\u0022\u201d\u00bb]|\*[\u0022\u201c][^\u0022\u201d*]+[\u0022\u201d]\*|\*\*[^*]+\*\*|\*[^*]+\*)`,
     'gi',
 );
 
@@ -28,7 +27,7 @@ const THOUGHT_TOKEN_RE = /^(?:'(?:[^']|'[a-zA-Z])*'|\u2018(?:[^\u2018\u2019]|'[a
 const ASTERISK_THOUGHT_TOKEN_RE = /^\*[\u0022\u201c][^\u0022\u201d*]+[\u0022\u201d]\*$/;
 const ACTION_TOKEN_RE = /^\*[^*]+\*$/;
 const ACTION_EMPHASIS_TOKEN_RE = /^\*\*[^*]+\*\*$/;
-const MARKUP_HINT_RE = /[\u0022\u201c\u00ab\u2018'*]/;
+const MARKUP_HINT_RE = /[\u0022\u201c\u00ab\*]/;
 
 export function userBodyForPlay(raw, userName = '', markers) {
     let t = String(raw || '').trim();
@@ -38,7 +37,7 @@ export function userBodyForPlay(raw, userName = '', markers) {
         const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         t = t.replace(new RegExp(`^${escaped}\\s*:\\s*`, 'i'), '').trim();
     }
-    let starts = "*'\"\u2018\u201c";
+    let starts = '*"\u201c';
     const table = markers != null ? normalizeProseMarkers(markers) : DEFAULT_PROSE_MARKERS;
     for (const role of Object.keys(table)) {
         const { open } = wrapPair(table[role] || '');
@@ -90,13 +89,15 @@ function soleSegmentType(src) {
     return 'narration';
 }
 
-function segmentFromToken(tok) {
+function segmentFromToken(tok, { simple = true } = {}) {
     const t = String(tok || '').trim();
     if (ACTION_EMPHASIS_TOKEN_RE.test(t)) {
         return { type: 'action_emphasis', text: t.slice(2, -2).trim() };
     }
     if (ASTERISK_THOUGHT_TOKEN_RE.test(t)) {
-        return { type: 'thought', text: stripAsteriskThought(t) };
+        const inner = stripAsteriskThought(t);
+        if (simple) return { type: 'action', text: inner };
+        return { type: 'thought', text: inner };
     }
     if (ACTION_TOKEN_RE.test(t)) {
         return { type: 'action', text: t.slice(1, -1).trim() };
@@ -104,10 +105,28 @@ function segmentFromToken(tok) {
     if (DIALOGUE_TOKEN_RE.test(t)) {
         return { type: 'dialogue', text: t.slice(1, -1).trim() };
     }
-    if (THOUGHT_TOKEN_RE.test(t)) {
+    if (!simple && THOUGHT_TOKEN_RE.test(t)) {
         return { type: 'thought', text: stripUserThoughtQuotes(t) };
     }
     return null;
+}
+
+function buildDefaultUserTokenRe(table) {
+    const parts = [
+        '[\\u0022\\u201c\\u00ab][^\\u0022\\u201d\\u00bb]+[\\u0022\\u201d\\u00bb]',
+        '\\*[\\u0022\\u201c][^\\u0022\\u201d*]+[\\u0022\\u201d]\\*',
+        '\\*\\*[^*]+\\*\\*',
+        '\\*[^*]+\\*',
+    ];
+    const { open: tOpen } = wrapPair(table.thought || '');
+    if (tOpen === "'") {
+        parts.splice(
+            1,
+            0,
+            "(?:'(?:[^']|'[a-zA-Z])*'|\\u2018(?:[^\\u2018\\u2019]|'[a-zA-Z])*\\u2019)",
+        );
+    }
+    return new RegExp(`(${parts.join('|')})`, 'gi');
 }
 
 function gapSegment(rawSlice, hasPrior, role = 'narration') {
@@ -155,7 +174,7 @@ function customTokenSpecs(markers) {
     const action = wrapPair(table.action || '');
     const dialogue = wrapPair(table.dialogue || '');
 
-    if (action.open === '*' && dialogue.open === '"') {
+    if (action.open === '*' && dialogue.open === '"' && wrapPair(table.thought || '').open) {
         specs.push({
             kind: 'thought',
             open: '*"',
@@ -276,16 +295,17 @@ function parseCustomSegments(src, markers) {
     return [{ type: gapRole, text: src }];
 }
 
-function parseDefaultSegments(src) {
+function parseDefaultSegments(src, table) {
+    const tokenRe = buildDefaultUserTokenRe(table);
     const out = [];
     let cursor = 0;
     let m;
-    USER_TOKEN_RE.lastIndex = 0;
-    while ((m = USER_TOKEN_RE.exec(src)) !== null) {
+    tokenRe.lastIndex = 0;
+    while ((m = tokenRe.exec(src)) !== null) {
         const beforeSeg = narrationFromGap(src.slice(cursor, m.index), out.length > 0);
         if (beforeSeg) out.push(beforeSeg);
 
-        const seg = segmentFromToken(m[0]);
+        const seg = segmentFromToken(m[0], { simple: true });
         if (seg) out.push(seg);
 
         cursor = m.index + m[0].length;
@@ -299,7 +319,7 @@ function parseDefaultSegments(src) {
     if (kind === 'dialogue') return [{ type: 'dialogue', text: src.slice(1, -1).trim() }];
     if (kind === 'thought') {
         if (ASTERISK_THOUGHT_TOKEN_RE.test(src)) {
-            return [{ type: 'thought', text: stripAsteriskThought(src) }];
+            return [{ type: 'action', text: stripAsteriskThought(src) }];
         }
         return [{ type: 'thought', text: stripUserThoughtQuotes(src) }];
     }
@@ -312,8 +332,8 @@ export function parseUserInputSegments(input, markers) {
     const src = String(input || '').trim();
     if (!src) return [];
     const table = markers != null ? normalizeProseMarkers(markers) : DEFAULT_PROSE_MARKERS;
-    if (!isDefaultProseMarkers(table)) return parseCustomSegments(src, table);
-    return parseDefaultSegments(src);
+    if (!isSimpleProseMarkers(table)) return parseCustomSegments(src, table);
+    return parseDefaultSegments(src, table);
 }
 
 export function segmentsHaveMarkup(segments, body, markers) {
@@ -321,7 +341,7 @@ export function segmentsHaveMarkup(segments, body, markers) {
     const gapRole = unmarkedProseRole(markers);
     if (segments[0] && segments[0].type !== gapRole) return true;
     const table = markers != null ? normalizeProseMarkers(markers) : DEFAULT_PROSE_MARKERS;
-    if (isDefaultProseMarkers(table)) return MARKUP_HINT_RE.test(body);
+    if (isSimpleProseMarkers(table)) return /[\u0022\u201c\u00ab*]/.test(body);
     const hint = [];
     for (const role of Object.keys(table)) {
         const { open, close } = wrapPair(table[role] || '');

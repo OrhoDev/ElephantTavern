@@ -1,5 +1,28 @@
 const PLACEHOLDER_HOST_RE = /via\.placeholder\.com|placehold\.co/i;
 
+/** Worlds with no cover file (204) — skip repeated img probes in Virtuoso rows. */
+const _worldCoverAbsent = new Set();
+
+export function markWorldCoverAbsent(worldId) {
+    const w = String(worldId || '').trim().toLowerCase();
+    if (w) _worldCoverAbsent.add(w);
+}
+
+export function isWorldCoverAbsent(worldId) {
+    const w = String(worldId || '').trim().toLowerCase();
+    return w ? _worldCoverAbsent.has(w) : false;
+}
+
+/** Chat HUD world cover URL (avatar size query param). */
+export function buildWorldCoverChatUrl(apiBase, worldId) {
+    const wid = String(worldId || '').trim();
+    if (!wid || isWorldCoverAbsent(wid)) return '';
+    const base = String(apiBase || '').replace(/\/$/, '');
+    return withChatAvatarSize(
+        `${base}/api/studio/world/cover?world_id=${encodeURIComponent(wid)}`,
+    );
+}
+
 export function isBlockedPortraitUrl(raw) {
     return PLACEHOLDER_HOST_RE.test(String(raw || ''));
 }

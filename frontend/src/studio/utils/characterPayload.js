@@ -104,6 +104,16 @@ export function mergeParsedIntoCharForm(parsed, prev = {}) {
         relationship_triples: relationshipTriplesFromJson(p).length
             ? relationshipTriplesFromJson(p)
             : (prev.relationship_triples || []),
+        home_location: p.home_location != null ? String(p.home_location) : (prev.home_location || ''),
+        location: p.location != null ? String(p.location) : (prev.location || ''),
+        encounter_chance:
+            p.encounter_chance != null && p.encounter_chance !== ''
+                ? Number(p.encounter_chance)
+                : prev.encounter_chance,
+        encounter_priority:
+            p.encounter_priority != null && p.encounter_priority !== ''
+                ? Number(p.encounter_priority)
+                : prev.encounter_priority,
         state: p.state && typeof p.state === 'object' ? { ...p.state } : prev.state,
         _base: prev._base,
     };
@@ -178,6 +188,16 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
                 ? c.world_fields
                 : base.world_fields,
         relationship_triples: serializeRelationshipTriples(c.relationship_triples),
+        home_location: String(c.home_location || '').trim() || undefined,
+        location: String(c.location || '').trim() || undefined,
+        encounter_chance:
+            c.encounter_chance != null && c.encounter_chance !== '' && !Number.isNaN(Number(c.encounter_chance))
+                ? Math.min(1, Math.max(0, Number(c.encounter_chance)))
+                : undefined,
+        encounter_priority:
+            c.encounter_priority != null && c.encounter_priority !== '' && !Number.isNaN(Number(c.encounter_priority))
+                ? Number(c.encounter_priority)
+                : undefined,
         state: {
             ...baseState,
             ...charState,

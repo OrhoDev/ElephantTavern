@@ -6,6 +6,8 @@ import {
     needsSpaceBetweenSegments,
 } from './userInputSegments';
 
+const THOUGHT_MARKERS = { narration: '', action: '*', dialogue: '"', thought: "'" };
+
 describe('userBodyForPlay', () => {
     it('strips character name prefix', () => {
         expect(userBodyForPlay('Jordan Reed: "Hello"', 'Jordan Reed')).toBe('"Hello"');
@@ -22,10 +24,54 @@ describe('stripUserThoughtQuotes', () => {
     });
 });
 
-describe('parseUserInputSegments', () => {
+describe('parseUserInputSegments (simple default)', () => {
+    it('splits narration, action, plain quotes, and dialogue', () => {
+        const segs = parseUserInputSegments(
+            "Jordan tenses. *I stumble back.* 'Don't pass out.' \"Hey—\"",
+        );
+        expect(segs).toEqual([
+            { type: 'narration', text: 'Jordan tenses.' },
+            { type: 'action', text: 'I stumble back.' },
+            { type: 'narration', text: " 'Don't pass out.'" },
+            { type: 'dialogue', text: 'Hey—' },
+        ]);
+    });
+
+    it('treats plain text as narration', () => {
+        expect(parseUserInputSegments('Jordan scans the crowd.')).toEqual([
+            { type: 'narration', text: 'Jordan scans the crowd.' },
+        ]);
+    });
+
+    it('parses asterisk-wrapped non-dialogue as action', () => {
+        expect(parseUserInputSegments('*"He will not last."*')).toEqual([
+            { type: 'action', text: 'He will not last.' },
+        ]);
+    });
+
+    it('splits action spans and dialogue', () => {
+        const segs = parseUserInputSegments(
+            '*Retsu lunges.* *"Too slow."* "You swung at wind."',
+        );
+        expect(segs).toEqual([
+            { type: 'action', text: 'Retsu lunges.' },
+            { type: 'action', text: 'Too slow.' },
+            { type: 'dialogue', text: 'You swung at wind.' },
+        ]);
+    });
+
+    it('parses double asterisks as action emphasis', () => {
+        expect(parseUserInputSegments('**I slam the door.**')).toEqual([
+            { type: 'action_emphasis', text: 'I slam the door.' },
+        ]);
+    });
+});
+
+describe('parseUserInputSegments (custom thought wrapper)', () => {
     it('splits dialogue, single-quoted thought, and dialogue', () => {
         const segs = parseUserInputSegments(
             '"Bastards!" \'I manage to duck under and shove them aside, crashing into Ren\'s stall.\' "Gah..."',
+            THOUGHT_MARKERS,
         );
         expect(segs).toEqual([
             { type: 'dialogue', text: 'Bastards!' },
@@ -42,6 +88,7 @@ describe('parseUserInputSegments', () => {
             `'I take the hit directly to the head, my brain rattling inside my skull. I see stars for a moment, and I'm light on my feet.'
 "Fucking hell...."
 'I stammer out, my eyes blank.'`,
+            THOUGHT_MARKERS,
         );
         expect(segs).toEqual([
             {
@@ -54,44 +101,10 @@ describe('parseUserInputSegments', () => {
         ]);
     });
 
-    it('splits narration, action, thought, and dialogue', () => {
-        const segs = parseUserInputSegments(
-            "Jordan tenses. *I stumble back.* 'Don't pass out.' \"Hey—\"",
-        );
-        expect(segs).toEqual([
-            { type: 'narration', text: 'Jordan tenses.' },
-            { type: 'action', text: 'I stumble back.' },
-            { type: 'thought', text: "Don't pass out." },
-            { type: 'dialogue', text: 'Hey—' },
-        ]);
-    });
-
-    it('parses quotes inside asterisks as thought', () => {
-        expect(parseUserInputSegments('*"He will not last."*')).toEqual([
-            { type: 'thought', text: 'He will not last.' },
-        ]);
-    });
-
-    it('splits action, thought-in-asterisks, and dialogue', () => {
-        const segs = parseUserInputSegments(
-            '*Retsu lunges.* *"Too slow."* "You swung at wind."',
-        );
-        expect(segs).toEqual([
-            { type: 'action', text: 'Retsu lunges.' },
-            { type: 'thought', text: 'Too slow.' },
-            { type: 'dialogue', text: 'You swung at wind.' },
-        ]);
-    });
-
-    it('treats plain text as narration', () => {
-        expect(parseUserInputSegments('Jordan scans the crowd.')).toEqual([
-            { type: 'narration', text: 'Jordan scans the crowd.' },
-        ]);
-    });
-
     it('keeps mid-sentence segments inline-friendly (narration/thought/narration)', () => {
         const segs = parseUserInputSegments(
             "Reed decides to keep yelling, 'I'm being loud', he tells himself.",
+            THOUGHT_MARKERS,
         );
         expect(segs).toEqual([
             { type: 'narration', text: 'Reed decides to keep yelling,' },
@@ -101,7 +114,7 @@ describe('parseUserInputSegments', () => {
     });
 
     it('preserves a space after a thought span before narration', () => {
-        const segs = parseUserInputSegments("'I'll kill him' I thought.");
+        const segs = parseUserInputSegments("'I'll kill him' I thought.", THOUGHT_MARKERS);
         expect(segs).toEqual([
             { type: 'thought', text: "I'll kill him" },
             { type: 'narration', text: ' I thought.' },
@@ -109,7 +122,7 @@ describe('parseUserInputSegments', () => {
     });
 
     it('needsSpaceBetweenSegments when markup runs into the next word', () => {
-        const segs = parseUserInputSegments("'I'll kill him'I thought.");
+        const segs = parseUserInputSegments("'I'll kill him'I thought.", THOUGHT_MARKERS);
         expect(segs).toEqual([
             { type: 'thought', text: "I'll kill him" },
             { type: 'narration', text: 'I thought.' },
@@ -117,9 +130,9 @@ describe('parseUserInputSegments', () => {
         expect(needsSpaceBetweenSegments(segs[0], segs[1])).toBe(true);
     });
 
-    it('parses double asterisks as action emphasis', () => {
-        expect(parseUserInputSegments('**I slam the door.**')).toEqual([
-            { type: 'action_emphasis', text: 'I slam the door.' },
+    it('parses quotes inside asterisks as thought', () => {
+        expect(parseUserInputSegments('*"Too slow."*', THOUGHT_MARKERS)).toEqual([
+            { type: 'thought', text: 'Too slow.' },
         ]);
     });
 

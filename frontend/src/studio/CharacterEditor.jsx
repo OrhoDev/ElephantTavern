@@ -71,6 +71,10 @@ function emptyCharacter() {
         import_warnings: [],
         import_empty_fields: [],
         default_persona: false,
+        home_location: '',
+        location: '',
+        encounter_chance: '',
+        encounter_priority: '',
         _base: null,
         _libraryBase: null,
     };
@@ -1406,6 +1410,65 @@ export default function CharacterEditor({
                         <p className="et-studio-muted">Name required.</p>
                     )}
                 </StudioPanelGroup>
+
+                {!isGlobalContext ? (
+                    <StudioPanelGroup
+                        title="Presence and encounters"
+                        hint="Where this NPC belongs for occupancy inject (world play). Leave blank if they only appear via story."
+                        defaultOpen={false}
+                    >
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">home_location</span>
+                            <input
+                                type="text"
+                                className="et-studio-input"
+                                placeholder="Structured location name"
+                                value={char.home_location || ''}
+                                onChange={(e) => setChar((c) => ({ ...c, home_location: e.target.value }))}
+                            />
+                        </label>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">location (optional, checked first)</span>
+                            <input
+                                type="text"
+                                className="et-studio-input"
+                                value={char.location || ''}
+                                onChange={(e) => setChar((c) => ({ ...c, location: e.target.value }))}
+                            />
+                        </label>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">encounter_chance (0–1, default 1)</span>
+                            <input
+                                type="number"
+                                min={0}
+                                max={1}
+                                step={0.05}
+                                className="et-studio-input"
+                                value={char.encounter_chance === '' || char.encounter_chance == null ? '' : char.encounter_chance}
+                                onChange={(e) =>
+                                    setChar((c) => ({
+                                        ...c,
+                                        encounter_chance: e.target.value === '' ? '' : Number(e.target.value),
+                                    }))
+                                }
+                            />
+                        </label>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">encounter_priority</span>
+                            <input
+                                type="number"
+                                className="et-studio-input"
+                                value={char.encounter_priority === '' || char.encounter_priority == null ? '' : char.encounter_priority}
+                                onChange={(e) =>
+                                    setChar((c) => ({
+                                        ...c,
+                                        encounter_priority: e.target.value === '' ? '' : Number(e.target.value),
+                                    }))
+                                }
+                            />
+                        </label>
+                    </StudioPanelGroup>
+                ) : null}
 
                 {!isGlobalContext ? (
                     <StudioPanelGroup

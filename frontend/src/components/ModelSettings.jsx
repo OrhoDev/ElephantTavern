@@ -834,6 +834,7 @@ function BudgetSection({
             {field('Prompt total cap', 'prompt_total_max_chars', 'int', { min: 4000, max: 80000, unit: 'chars' })}
             {field('Dialogue share', 'waterfall_dialogue_chars', 'int', { min: 0, max: 8000, unit: 'chars' })}
             {field('Recent history share', 'waterfall_tier1_history_chars', 'int', { min: 0, max: 12000, unit: 'chars' })}
+            {field('Episodic snippet cap', 'episodic_snippet_max_chars', 'int', { min: 220, max: 4000, unit: 'chars' })}
             {field('Technique share', 'waterfall_technique_share', 'float', { min: 0, max: 1, step: 0.05 })}
             {field('Lore share', 'waterfall_nce_share', 'float', { min: 0, max: 1, step: 0.05 })}
             {field('Memory share', 'waterfall_memory_share', 'float', { min: 0, max: 1, step: 0.05 })}

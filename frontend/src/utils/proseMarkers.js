@@ -6,6 +6,11 @@ export const DEFAULT_PROSE_MARKERS = {
     narration: '',
     action: '*',
     dialogue: '"',
+    thought: '',
+};
+
+const LEGACY_DEFAULT_PROSE_MARKERS = {
+    ...DEFAULT_PROSE_MARKERS,
     thought: "'",
 };
 
@@ -58,12 +63,30 @@ export function normalizeProseMarkers(raw) {
         if (open) seen.add(`${open}\0${close}`);
         out[role] = canonicalWrapperField(open, close);
     }
+    if (
+        PROSE_MARKER_ROLES.every((role) => out[role] === LEGACY_DEFAULT_PROSE_MARKERS[role])
+        && !Object.prototype.hasOwnProperty.call(src, 'thought')
+    ) {
+        return { ...DEFAULT_PROSE_MARKERS };
+    }
     return out;
 }
 
-export function isDefaultProseMarkers(raw) {
+export function isSimpleProseMarkers(raw) {
     const table = normalizeProseMarkers(raw);
     return PROSE_MARKER_ROLES.every((role) => table[role] === DEFAULT_PROSE_MARKERS[role]);
+}
+
+export function isDefaultProseMarkers(raw) {
+    return isSimpleProseMarkers(raw);
+}
+
+export function migrateStoredProseMarkers(raw) {
+    const table = normalizeProseMarkers(raw);
+    if (PROSE_MARKER_ROLES.every((role) => table[role] === LEGACY_DEFAULT_PROSE_MARKERS[role])) {
+        return { ...DEFAULT_PROSE_MARKERS };
+    }
+    return table;
 }
 
 export function unmarkedProseRole(markers) {
@@ -77,14 +100,18 @@ export function unmarkedProseRole(markers) {
 
 export function proseInputPlaceholder(markers) {
     const table = normalizeProseMarkers(markers);
+    if (isSimpleProseMarkers(table)) {
+        return 'Plain narration, "dialogue", *everything else*';
+    }
     const bits = [];
-    const { open: nOpen } = wrapPair(table.narration || '');
-    bits.push(nOpen ? `${nOpen}narration${wrapPair(table.narration).close}` : 'Plain narration');
+    const { open: nOpen, close: nClose } = wrapPair(table.narration || '');
+    if (nOpen) bits.push(`${nOpen}narration${nClose}`);
+    else bits.push('Plain narration');
     const d = wrapPair(table.dialogue || '');
-    bits.push(d.open ? `${d.open}speech${d.close}` : 'speech');
+    if (d.open) bits.push(`${d.open}speech${d.close}`);
     const t = wrapPair(table.thought || '');
-    bits.push(t.open ? `${t.open}thought${t.close}` : 'thought');
+    if (t.open) bits.push(`${t.open}thought${t.close}`);
     const a = wrapPair(table.action || '');
-    bits.push(a.open ? `${a.open}action${a.close}` : 'action');
+    if (a.open) bits.push(`${a.open}non-dialogue${a.close}`);
     return bits.join(', ');
 }

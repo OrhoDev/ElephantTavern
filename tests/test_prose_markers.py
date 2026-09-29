@@ -34,9 +34,18 @@ def test_parse_default_mixed_line_unchanged():
     assert segs == [
         {"type": "narration", "text": "Jordan tenses."},
         {"type": "action", "text": "I stumble back."},
-        {"type": "thought", "text": "Don't pass out."},
+        {"type": "narration", "text": " 'Don't pass out.'"},
         {"type": "dialogue", "text": "Hey—"},
     ]
+
+
+def test_default_prompt_block_only_configured_wrappers():
+    block = compose_prose_markers_prompt_block(DEFAULT_PROSE_MARKERS)
+    assert '"..."' in block or '"...' in block
+    assert "*...*" in block
+    assert "unmarked / plain prose" not in block
+    assert "thought (internal thought" not in block
+    assert "'...'" not in block
 
 
 def test_parse_custom_tilde_action():

@@ -12,6 +12,7 @@ export const DEFAULT_PROSE_COLORS = {
     thought: '#8b8b96',
     action: '#a9a69c',
     emphasis: '#f4f4f5',
+    aside: '#c8c4bc',
 };
 
 const HEX_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -56,6 +57,7 @@ export function proseColorCssVars(colors) {
         '--prose-thought': table.thought,
         '--prose-action': table.action,
         '--prose-emphasis': table.emphasis,
+        '--prose-aside': table.aside || DEFAULT_PROSE_COLORS.aside,
     };
 }
 

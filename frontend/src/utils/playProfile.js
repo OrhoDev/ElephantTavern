@@ -9,11 +9,13 @@ export const PROFILE_SIMULATION = 'simulation';
 /** Full-engine default — depth on, semantic Lane R off. */
 export const ADAPTIVE_SYSTEMS = {
     inventory: true,
+    inventory_emergent: true,
     techniques: true,
     npc_intent: true,
     rules_validation: true,
     analyst: true,
     analyst_fast_path: false,
+    analyst_durable_gate: false,
     analyst_strict: false,
     memory: true,
     encounters: true,
