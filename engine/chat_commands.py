@@ -546,7 +546,7 @@ def handle_command(cmd_input, context, turn_events=None):
                 if turn_events is not None:
                     turn_events.append({"type": "system", "text": f"Summoned {char['name']}."})
     elif command == "/encounter":
-        from engine.combat_state.encounter import force_encounter
+        from engine.presence import force_encounter
 
         outcome = force_encounter(context, rest.strip().strip('"'))
         if turn_events is not None:

@@ -7,7 +7,7 @@ from engine.analyst import _normalize_change_item, execute_analyst_pipeline
 from engine.chat import handle_command
 from engine.context import create_context
 from engine.ese_apply import apply_ese_ops
-from engine.scene_roster import (
+from engine.presence import (
     add_entity_to_active_scene,
     is_entity_in_active_scene,
     remove_entity_from_active_scene,

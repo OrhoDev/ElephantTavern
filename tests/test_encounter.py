@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 
-from engine.combat_state.encounter import (
+from engine.presence import (
     ENCOUNTER_COOLDOWN_TURNS,
     clear_pending_encounter,
     find_occupants,
@@ -293,7 +293,7 @@ def test_leaving_the_building_is_a_new_site():
 
 
 def test_trek_to_hospital_drops_apartment_local():
-    from engine.combat_state.encounter import drop_locals_before_site_transfer
+    from engine.presence import drop_locals_before_site_transfer
     from engine.location_context import apply_explicit_location_move
 
     ctx = _house_context(scene="Kitchen")
@@ -396,7 +396,7 @@ def _cafe_context(scene="Second Cup", **overrides):
 
 
 def test_site_change_drops_authored_locals_of_old_site():
-    from engine.combat_state.encounter import drop_old_site_occupants
+    from engine.presence import drop_old_site_occupants
 
     ctx = _cafe_context()
     try_schedule_encounter(ctx)
@@ -410,7 +410,7 @@ def test_site_change_drops_authored_locals_of_old_site():
 
 def test_site_change_keeps_companion_not_injected_at_old_site():
     """Co-travelers not added via occupancy inject are not dropped on site leave."""
-    from engine.combat_state.encounter import drop_old_site_occupants
+    from engine.presence import drop_old_site_occupants
 
     ctx = _cafe_context(scene="Parking lot")
     ctx["characters"] = [
@@ -510,7 +510,7 @@ def test_depart_then_arrive_new_site_occupants():
 
 
 def test_drop_before_stamp_uses_authored_home_not_live_location():
-    from engine.combat_state.encounter import drop_locals_before_site_transfer
+    from engine.presence import drop_locals_before_site_transfer
     from engine.location_context import apply_explicit_location_move
 
     ctx = _cafe_context()

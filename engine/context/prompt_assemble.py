@@ -1006,7 +1006,7 @@ user_character={user_cn}
 
     # An occupancy encounter has already put the arrival on the roster; the
     # narrator is told to dramatize a fact, never to choose who shows up.
-    from engine.combat_state.encounter import pending_encounter_directive
+    from engine.presence import pending_encounter_directive
 
     encounter_note = pending_encounter_directive(context)
     encounter_block = f"<encounter>\n{encounter_note}\n</encounter>\n" if encounter_note else ""

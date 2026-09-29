@@ -300,7 +300,7 @@ def _apply_location(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, 
 
 
 def _apply_spawn(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str]:
-    from engine.scene_roster import add_entity_to_active_scene
+    from engine.presence import add_entity_to_active_scene
 
     name = str(op.get("name") or op.get("entity") or "").strip()
     if not name:
@@ -368,7 +368,7 @@ def _apply_stage(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str
 
 
 def _apply_despawn(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str]:
-    from engine.scene_roster import remove_entity_from_active_scene
+    from engine.presence import remove_entity_from_active_scene
 
     name = str(op.get("name") or op.get("entity") or "").strip()
     if not name:

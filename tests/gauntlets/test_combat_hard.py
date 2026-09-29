@@ -11,7 +11,7 @@ import pytest
 from engine.analyst import execute_analyst_pipeline
 from engine.ese_apply import apply_ese_ops
 from engine.memory.identity import ensure_memory_event_id
-from engine.scene_roster import is_entity_in_active_scene, remove_entity_from_active_scene
+from engine.presence import is_entity_in_active_scene, remove_entity_from_active_scene
 from tests.gauntlets.conftest import (
     ASH_LUNG,
     STUNNED,

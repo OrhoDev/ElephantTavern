@@ -233,7 +233,7 @@ def execute_analyst_pipeline(
         }
 
     from engine.context import get_active_character
-    from engine.scene_roster import (
+    from engine.presence import (
         is_entity_in_active_scene,
         resolve_world_entity_key,
     )

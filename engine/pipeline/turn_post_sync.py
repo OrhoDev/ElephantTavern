@@ -57,7 +57,7 @@ class PostSyncStages:
 
     async def _stage_post_turn_sync(self):
         tc = self.tc
-        from engine.combat_state.encounter import clear_pending_encounter
+        from engine.presence import clear_pending_encounter
 
         # The arrival has been narrated; the directive must not repeat next turn.
         clear_pending_encounter(tc.context)

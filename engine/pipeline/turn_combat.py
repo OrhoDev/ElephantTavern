@@ -122,7 +122,7 @@ class CombatStages:
     async def _stage_occupancy_encounter(self):
         """Drop old-site locals, stamp travel, then inject authored occupants."""
         tc = self.tc
-        from engine.combat_state.encounter import (
+        from engine.presence import (
             drop_locals_before_site_transfer,
             try_schedule_encounter,
         )
@@ -158,7 +158,7 @@ class CombatStages:
             tc.diagnostics["explicit_location_move"] = {"error": str(ex)}
 
         try:
-            from engine.combat_state.encounter import try_schedule_encounter
+            from engine.presence import try_schedule_encounter
             from engine.presence.travel import append_occupancy_turn_events
 
             if not (tc.diagnostics.get("explicit_location_move") or {}).get("label"):

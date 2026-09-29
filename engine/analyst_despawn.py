@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional
 
 from engine.analyst_extract import _entity_named_in_text
 from engine.location_context import extract_explicit_location_label
-from engine.scene_roster import resolve_world_entity_key
+from engine.presence import resolve_world_entity_key
 
 # Same-site walk-off language — not macro travel (occupancy / explicit_location_move).
 _EXIT_VERB_RE = re.compile(
