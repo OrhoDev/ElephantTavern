@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 logger = logging.getLogger("engine.presence.preflight")
 
@@ -33,6 +33,31 @@ def apply_tier_a_location_move(
         info = dict(info)
         info["finalize"] = fin
     return info
+
+
+def apply_explicit_move_with_occupancy(
+    context: Optional[dict],
+    *,
+    user_input: str = "",
+    narration: str = "",
+    source: str = "post_sync_explicit",
+) -> Optional[Dict[str, Any]]:
+    """Extract travel from prose/input, commit scene, run occupancy."""
+    from engine.location import apply_explicit_location_move
+    from engine.presence.boundary import apply_scene_side_effects
+
+    info = apply_explicit_location_move(
+        context,
+        user_input=user_input,
+        narration=narration,
+    )
+    if not info or not isinstance(context, dict):
+        return info
+    fin = apply_scene_side_effects(context, source=source, move_info=info)
+    out = dict(info)
+    if fin is not None:
+        out["finalize"] = fin
+    return out
 
 
 def run_travel_occupancy_cycle(
@@ -87,6 +112,40 @@ def run_travel_occupancy_cycle(
     return out
 
 
+def apply_location_move_to_turn(
+    tc: Any,
+    move_info: Dict[str, Any],
+    *,
+    diagnostics_key: Optional[str] = "explicit_location_move",
+    system_location_event: bool = False,
+) -> None:
+    """Apply move_info (+ optional finalize) to turn diagnostics and system events."""
+    from engine.presence.travel import append_occupancy_turn_events
+
+    if not isinstance(move_info, dict):
+        return
+    if move_info.get("skipped") and diagnostics_key:
+        tc.diagnostics[diagnostics_key] = move_info
+        return
+    if not move_info.get("label"):
+        return
+    if diagnostics_key:
+        tc.diagnostics[diagnostics_key] = move_info
+    if system_location_event:
+        tc.turn_events.append(
+            {"type": "system", "text": f"Location: {move_info.get('label')}"}
+        )
+    fin = move_info.get("finalize")
+    if isinstance(fin, dict):
+        departed = fin.get("departed") or []
+        if departed:
+            tc.diagnostics["encounter_departed"] = list(departed)
+        enc = fin.get("encounter")
+        if isinstance(enc, dict):
+            tc.diagnostics["encounter"] = enc or tc.diagnostics.get("encounter")
+        append_occupancy_turn_events(tc.turn_events, fin)
+
+
 def apply_travel_result_to_turn(
     tc: Any,
     result: Dict[str, Any],
@@ -108,22 +167,13 @@ def apply_travel_result_to_turn(
 
     loc_info = result.get("loc_info")
     if isinstance(loc_info, dict) and loc_info.get("label"):
-        tc.diagnostics["explicit_location_move"] = loc_info
-        if system_location_event:
-            tc.turn_events.append(
-                {"type": "system", "text": f"Location: {loc_info.get('label')}"}
-            )
-        fin = loc_info.get("finalize") or result.get("finalize")
-        if isinstance(fin, dict):
-            departed = fin.get("departed") or []
-            if departed:
-                tc.diagnostics["encounter_departed"] = list(departed)
-            enc = fin.get("encounter")
-            if isinstance(enc, dict):
-                tc.diagnostics["encounter"] = enc or tc.diagnostics.get("encounter")
-            append_occupancy_turn_events(tc.turn_events, fin)
-        elif result.get("encounter"):
-            tc.diagnostics["encounter"] = result["encounter"]
+        apply_location_move_to_turn(
+            tc,
+            loc_info,
+            system_location_event=system_location_event,
+        )
+    elif result.get("encounter"):
+        tc.diagnostics["encounter"] = result["encounter"]
 
     if result.get("encounter") and not tc.diagnostics.get("encounter"):
         tc.diagnostics["encounter"] = result["encounter"]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional
 
-from engine.analyst_extract import _entity_named_in_text
+from engine.analyst.extract import _entity_named_in_text
 from engine.location import extract_explicit_location_label
 from engine.presence.roster import resolve_world_entity_key
 

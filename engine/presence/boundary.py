@@ -59,3 +59,22 @@ def apply_player_location_follow(
     if not info:
         return None
     return apply_scene_side_effects(context, source="analyst", move_info=info)
+
+
+def commit_scene_with_side_effects(
+    context: Dict[str, Any],
+    label: str,
+    *,
+    source: str,
+) -> Optional[Dict[str, Any]]:
+    """``commit_scene_move`` plus occupancy finalize; returns move_info with ``finalize``."""
+    from engine.location import commit_scene_move
+
+    info = commit_scene_move(context, label)
+    if not info or not isinstance(context, dict):
+        return info
+    fin = apply_scene_side_effects(context, source=source, move_info=info)
+    out = dict(info)
+    if fin is not None:
+        out["finalize"] = fin
+    return out

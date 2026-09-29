@@ -59,6 +59,22 @@ class TestSlashCommands(unittest.TestCase):
         self.assertEqual(self.maki.get("location", {}).get("current"), "Market square")
         mock_seed.assert_called_once_with(self.context)
 
+    def test_location_commit_runs_occupancy_side_effects(self):
+        self.context["systems"] = {"encounters": True}
+        self.sm.characters["market_vendor"] = {
+            "character_id": "market_vendor",
+            "name": "Market Vendor",
+            "location": "Market square",
+            "state": {"stats": {"hp": 20, "max_hp": 20}},
+        }
+        with patch("engine.presence.boundary.apply_scene_side_effects") as mock_side:
+            mock_side.return_value = {"encounter": {"applied": False, "reason": "test"}}
+            handle_command("/location Market square", self.context, [])
+        mock_side.assert_called_once()
+        call_kw = mock_side.call_args.kwargs
+        self.assertEqual(call_kw.get("source"), "slash_location")
+        self.assertEqual(call_kw.get("move_info", {}).get("label"), "Market square")
+
     def test_encounter_reports_when_nobody_is_placed_here(self):
         events = []
         handle_command("/encounter", self.context, events)

@@ -7,7 +7,7 @@ import json
 import sqlite3
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from engine.analyst_attributes import (
+from engine.analyst.attributes import (
     clamp_mood_transition,
     is_allowed_analyst_attribute,
     is_mood_attribute,
@@ -377,7 +377,7 @@ def _apply_technique_unlock_attribute(
     context: Dict[str, Any],
     turn_events: Optional[List[Dict[str, Any]]],
 ) -> bool:
-    from engine.analyst_attributes import is_technique_unlock_key
+    from engine.analyst.attributes import is_technique_unlock_key
     from engine.context import get_active_character
 
     if not is_technique_unlock_key(attribute):
@@ -558,7 +558,7 @@ def apply_ese_ops(
                     change["committed"] = False
                     change["flag"] = "mood_unchanged"
                     continue
-            from engine.analyst_attributes import is_technique_unlock_key
+            from engine.analyst.attributes import is_technique_unlock_key
 
             if is_technique_unlock_key(attribute):
                 if not _apply_technique_unlock_attribute(change, attribute, context, turn_events):

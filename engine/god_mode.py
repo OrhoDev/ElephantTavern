@@ -9,8 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from engine.analyst_attributes import MOOD_TIER_BY_LABEL, is_mood_attribute
-from engine.location import commit_scene_move
+from engine.analyst.attributes import MOOD_TIER_BY_LABEL, is_mood_attribute
 from engine.memory_store import (
     create_entity,
     ensure_memory_event_id,
@@ -295,7 +294,9 @@ def _apply_location(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, 
                 turn_number=int(context.get("turn_count") or 0),
             )
         return True, label
-    info = commit_scene_move(context, label)
+    from engine.presence.boundary import commit_scene_with_side_effects
+
+    info = commit_scene_with_side_effects(context, label, source="god_mode")
     return True, str((info or {}).get("label") or label)
 
 

@@ -1,7 +1,7 @@
 """Prompt compile, token economy, and narrator/decision prompt assembly."""
 
 from engine.agenda_manager import get_active_agendas  # noqa: F401
-from engine.analyst_attributes import filter_attributes_for_prompt  # noqa: F401
+from engine.analyst.attributes import filter_attributes_for_prompt  # noqa: F401
 from engine.inventory import (  # noqa: F401
     ensure_state_inventory,
     format_carried_items_detail,

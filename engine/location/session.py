@@ -265,7 +265,7 @@ def register_session_location(
     diners, streets, and other venues become their own site. Occupancy still only
     injects catalogued occupants.
     """
-    from engine.analyst_attributes import is_location_value_sane
+    from engine.analyst.attributes import is_location_value_sane
 
     if not isinstance(context, dict):
         return None

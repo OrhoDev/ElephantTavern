@@ -367,7 +367,7 @@ def test_deferred_extract_failure_keeps_post_sync_vitals(mem, monkeypatch):
     def _boom(*_a, **_k):
         raise RuntimeError("analyst provider down")
 
-    monkeypatch.setattr("engine.analyst_pipeline.execute_analyst_pipeline", _boom)
+    monkeypatch.setattr("engine.analyst.pipeline.execute_analyst_pipeline", _boom)
     monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _boom)
 
     def _fail_routing(*_a, **_k):

@@ -34,24 +34,6 @@ from engine.play_profile import enable_strict_analyst_runtime
 logger = logging.getLogger("engine.pipeline.turn")
 
 
-def _merge_location_finalize_into_turn(tc, loc_info: Dict[str, Any]) -> None:
-    """Apply occupancy finalize diagnostics and turn events onto the turn context."""
-    if not isinstance(loc_info, dict):
-        return
-    fin = loc_info.get("finalize")
-    if not isinstance(fin, dict):
-        return
-    from engine.presence.travel import append_occupancy_turn_events
-
-    departed = fin.get("departed") or []
-    if departed:
-        tc.diagnostics["encounter_departed"] = list(departed)
-    enc = fin.get("encounter")
-    if isinstance(enc, dict):
-        tc.diagnostics["encounter"] = enc
-    append_occupancy_turn_events(tc.turn_events, fin)
-
-
 class PostSyncStages:
     """Post-turn synchronization after narration."""
 
@@ -283,7 +265,11 @@ class PostSyncStages:
                     tc.turn_events.append(
                         {"type": "system", "text": f"Location: {sn.get('label')}"}
                     )
-                _merge_location_finalize_into_turn(tc, sn)
+                from engine.presence.preflight import apply_location_move_to_turn
+
+                apply_location_move_to_turn(
+                    tc, sn, diagnostics_key=None, system_location_event=False
+                )
 
         analyst_runnable = (
             execute_analyst_pipeline
@@ -324,19 +310,21 @@ class PostSyncStages:
             tc.diagnostics["vitals_applied"] = {}
             tc.diagnostics["ghost_fallback_applied"] = []
             if not tc.diagnostics.get("explicit_location_move"):
-                from engine.location import apply_explicit_location_move
+                from engine.presence.preflight import (
+                    apply_explicit_move_with_occupancy,
+                    apply_location_move_to_turn,
+                )
 
-                loc_post = apply_explicit_location_move(
+                loc_post = apply_explicit_move_with_occupancy(
                     tc.context,
                     user_input=tc.user_input,
                     narration=tc.final_output,
+                    source="post_sync_explicit",
                 )
                 if loc_post:
-                    tc.diagnostics["explicit_location_move"] = loc_post
-                    tc.turn_events.append(
-                        {"type": "system", "text": f"Location: {loc_post.get('label')}"}
+                    apply_location_move_to_turn(
+                        tc, loc_post, system_location_event=True
                     )
-                    _merge_location_finalize_into_turn(tc, loc_post)
         elif analyst_runnable:
             intent_block = (tc.npc_decisions or "").strip()
             player_label = user_character_label_for_prompt(tc.context)
@@ -490,7 +478,7 @@ class PostSyncStages:
         before_time = dict(tc.context.get("chrono") or {})
         after_time = advance_chrono(tc.context, turns=1)
         try:
-            from engine.analyst_time_skip import finalize_turn_time_pressure
+            from engine.analyst.time_skip import finalize_turn_time_pressure
 
             tc.diagnostics["time_pressure"] = finalize_turn_time_pressure(
                 tc.context,

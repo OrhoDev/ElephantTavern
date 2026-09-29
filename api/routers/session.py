@@ -321,9 +321,11 @@ def post_session_play_prefs(body: SessionPlayPrefsBody):
             raise HTTPException(status_code=409, detail="Wait for world-state update to finish")
         scene_label = body.scene
         if scene_label is not None:
-            from engine.location import commit_scene_move
+            from engine.presence.boundary import commit_scene_with_side_effects
 
-            commit_scene_move(ctx, str(scene_label))
+            commit_scene_with_side_effects(
+                ctx, str(scene_label), source="api_session"
+            )
             body.scene = None
         sim = any(
             v is not None

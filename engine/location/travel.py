@@ -88,7 +88,7 @@ def extract_explicit_location_label(
     context: Optional[dict] = None,
 ) -> Optional[str]:
     """Player/narration travel language → a place label, or None."""
-    from engine.analyst_attributes import is_location_value_sane
+    from engine.analyst.attributes import is_location_value_sane
 
     blob = str(text or "").strip()
     if not blob:
@@ -187,7 +187,7 @@ def turn_supports_analyst_location(
     new = str(new_label or "").strip()
     if not new:
         return False
-    from engine.analyst_attributes import is_location_value_sane
+    from engine.analyst.attributes import is_location_value_sane
 
     if not is_location_value_sane(new):
         return False
@@ -328,6 +328,12 @@ def commit_scene_move(context: Optional[dict], label: str) -> Optional[Dict[str,
         from engine.presence.travel import stamp_player_on_scene_commit
 
         stamp_player_on_scene_commit(context, label)
+    except Exception:
+        pass
+    try:
+        from engine.context.session_persist import seed_session_roster_locations
+
+        seed_session_roster_locations(context)
     except Exception:
         pass
     try:

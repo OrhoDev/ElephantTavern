@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from engine.agenda_manager import get_active_agendas
-from engine.analyst_attributes import filter_attributes_for_prompt, is_mood_attribute
+from engine.analyst.attributes import filter_attributes_for_prompt, is_mood_attribute
 from engine.inventory import format_inventory_for_prompt
 from engine.memory_store import (
     get_active_relations,
