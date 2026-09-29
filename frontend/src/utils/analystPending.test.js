@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+    globalAnalystPendingStrip,
     isDeferredAnalystDiagnostics,
     liveAnalystStillPending,
+    locationAnalystPending,
     nextAnalystPollDelayMs,
 } from './analystPending';
 
@@ -48,5 +50,28 @@ describe('liveAnalystStillPending', () => {
             pending_analyst: false,
             analyst: { status: 'success', pending: false, deferred_state_merged: true },
         })).toBe(false);
+    });
+});
+
+describe('locationAnalystPending', () => {
+    it('is off when the scene pin is on', () => {
+        expect(locationAnalystPending({ analystPending: true, lockLocation: true })).toBe(false);
+        expect(locationAnalystPending({ loading: true, lockLocation: true })).toBe(false);
+        expect(locationAnalystPending({ analystPending: true, lockLocation: false })).toBe(true);
+    });
+});
+
+describe('globalAnalystPendingStrip', () => {
+    it('hides when both pins are on', () => {
+        expect(globalAnalystPendingStrip({
+            analystPending: true,
+            lockTime: true,
+            lockLocation: true,
+        })).toBe(false);
+        expect(globalAnalystPendingStrip({
+            analystPending: true,
+            lockTime: true,
+            lockLocation: false,
+        })).toBe(true);
     });
 });

@@ -2083,6 +2083,12 @@
       font-weight: 400;
   }
 
+  .prose-colored--simple .prose-asterisk {
+      color: var(--prose-aside, #c8c4bc);
+      font-style: normal;
+      font-weight: 450;
+  }
+
   .prose-colored .prose-impact {
       font-family: inherit;
       font-weight: 650;
@@ -2172,6 +2178,10 @@
   }
 
   .regular-turn--play .rt-narration .prose-colored .prose-asterisk {
+      color: var(--prose-aside, #c8c4bc);
+  }
+
+  .regular-turn--play .rt-narration .prose-colored:not(.prose-colored--simple) .prose-asterisk {
       color: var(--prose-action, #a9a69c);
       font-style: italic;
       font-weight: 400;

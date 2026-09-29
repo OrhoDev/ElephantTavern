@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { API_BASE } from '../utils/apiBase';
 import { normalizeTurn } from '../utils/turnDrafts';
+import { EMPTY_TURN_PAGINATION, normalizeTurnPagination } from '../utils/turnPagination';
 
 /**
  * Rewind / delete / branch timeline ops for the active play session.
@@ -20,6 +21,7 @@ export function useTimelineOps({
     setSessionPrefs,
     setGlobalInventory,
     setTurnLog,
+    setTurnPagination,
     setTurns,
     setLastDiagnostics,
     setChatMode,
@@ -56,7 +58,18 @@ export function useTimelineOps({
         if (data.session_prefs) setSessionPrefs(data.session_prefs);
         if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
         const tl = data.turn_log || [];
-        setTurnLog(tl);
+        const indexRows = Array.isArray(data.turn_index) ? data.turn_index : [];
+        setTurnLog(indexRows.length ? indexRows : tl);
+        setTurnPagination(
+            data.turn_log_pagination
+                ? normalizeTurnPagination(data.turn_log_pagination)
+                : {
+                    ...EMPTY_TURN_PAGINATION,
+                    total: tl.length,
+                    firstTurnNo: tl[0]?.turn ?? tl[0]?.turn_count ?? 0,
+                    hasOlder: false,
+                },
+        );
         setTurns(tl.map((entry) => normalizeTurn({ ...entry, user_input: entry.user_input })));
         if (data.diagnostics) setLastDiagnostics(data.diagnostics);
         if (data.metadata?.chat_mode) {
@@ -77,6 +90,7 @@ export function useTimelineOps({
         setSessionPrefs,
         setGlobalInventory,
         setTurnLog,
+        setTurnPagination,
         setTurns,
         setLastDiagnostics,
         setChatMode,

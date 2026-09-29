@@ -9,10 +9,10 @@ import {
 import { usePlayPreferences } from '../../context/PlayPreferencesProvider';
 
 const MARKER_ROWS = [
-    { role: 'narration', label: 'Narration', hint: 'empty' },
-    { role: 'action', label: 'Action', hint: '*' },
+    { role: 'narration', label: 'Narration', hint: 'empty = plain' },
+    { role: 'action', label: 'Non-dialogue', hint: '*' },
     { role: 'dialogue', label: 'Dialogue', hint: '"' },
-    { role: 'thought', label: 'Thought', hint: "'" },
+    { role: 'thought', label: 'Thought', hint: 'empty' },
 ];
 
 const COLOR_ROWS = [

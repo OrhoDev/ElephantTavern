@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { loadDirectStatPref } from '../components/play/AdvancedPanel';
 import { isPlayNarrow, PLAY_NARROW_MQ } from '../utils/playNarrow';
 import { API_BASE } from '../utils/apiBase';
-import { DEFAULT_PROSE_MARKERS, normalizeProseMarkers } from '../utils/proseMarkers';
+import { DEFAULT_PROSE_MARKERS, migrateStoredProseMarkers, normalizeProseMarkers } from '../utils/proseMarkers';
 import {
     loadCustomFont,
     loadFontMode,
@@ -50,7 +50,7 @@ export function PlayPreferencesProvider({ children }) {
         fetch(`${API_BASE}/api/settings/prose_markers`)
             .then((r) => r.json())
             .then((d) => {
-                if (d?.markers) setProseMarkersState(normalizeProseMarkers(d.markers));
+                if (d?.markers) setProseMarkersState(migrateStoredProseMarkers(d.markers));
             })
             .catch(() => {});
     }, []);

@@ -5,6 +5,12 @@ import { extractStreamingNarration } from '../utils/streamNarration';
 import { getStreamNarrationEnabled, consumeTurnNdjsonStream } from '../utils/playStreaming';
 import { buildPlayTurnProof, emptyTurnProof, playRailHintsFromDiagnostics } from '../components/play/PlayTurnStatus';
 import { normalizeTurn, withActiveDraftApplied } from '../utils/turnDrafts';
+import {
+    EMPTY_TURN_PAGINATION,
+    mergeSlicePagination,
+    normalizeTurnPagination,
+    prependNormalizedTurns,
+} from '../utils/turnPagination';
 import { isOocSlashCommand } from '../utils/ooc';
 import { useSavedSessionsApi } from './useSavedSessionsApi';
 import { useTimelineOps } from './useTimelineOps';
@@ -12,10 +18,15 @@ import { useTimelineOps } from './useTimelineOps';
 import { API_BASE } from '../utils/apiBase';
 import { describeApiError, errorFromResponseBody, isUserAbortError, shouldRetryRegenAsJson } from '../utils/apiError';
 import {
+    ANALYST_POLL_MAX_WALL_MS,
     isDeferredAnalystDiagnostics,
     liveAnalystStillPending,
     nextAnalystPollDelayMs,
 } from '../utils/analystPending';
+import {
+    captureScrollAnchor,
+    restoreScrollAnchor,
+} from '../utils/scrollAnchor';
 
 /** AbortSignal helper with timeout + optional parent abort linkage. */
 function initFetchSignal(ms, parentSignal) {
@@ -53,17 +64,29 @@ function applySceneFromPayload(data, setScene, setSceneDisplay) {
     }
 }
 
-export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {}) {
+export function useChatState({
+    musicCallbacks: _musicCallbacks,
+    onNotify,
+    input: controlledInput,
+    setInput: controlledSetInput,
+} = {}) {
     const [turns, setTurns] = useState([]);
     const [characters, setCharacters] = useState([]);
     const [scene, setScene] = useState('');
     const [sceneDisplay, setSceneDisplay] = useState('');
-    const [input, setInput] = useState('');
+    const [internalInput, setInternalInput] = useState('');
+    const input = controlledInput !== undefined ? controlledInput : internalInput;
+    const setInput = controlledSetInput ?? setInternalInput;
+    const inputRef = useRef(input);
+    inputRef.current = input;
     const [loading, setLoading] = useState(false);
     const [generating, setGenerating] = useState(false);
     const [turnCount, setTurnCount] = useState(0);
     const [worldState, setWorldState] = useState('');
     const [turnLog, setTurnLog] = useState([]);
+    const [turnPagination, setTurnPagination] = useState(EMPTY_TURN_PAGINATION);
+    const loadingOlderTurnsRef = useRef(false);
+    const [loadingOlderTurns, setLoadingOlderTurns] = useState(false);
     const [eventLog, setEventLog] = useState([]);
     const [lastDiagnostics, setLastDiagnostics] = useState(null);
     const [playTurnProof, setPlayTurnProof] = useState(emptyTurnProof);
@@ -184,6 +207,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         setAnalystPending(true);
         let attempts = 0;
         const maxAttempts = 90;
+        const pollStartedAt = Date.now();
         const expectedTurn = Number(meta.turnCount);
         const expectedDraft = Number(meta.draftIndex);
         const userInput = String(meta.userInput || '');
@@ -195,7 +219,19 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         };
 
         const schedule = () => {
-            if (!stillMine() || attempts >= maxAttempts) {
+            if (!stillMine()) return;
+            if (Date.now() - pollStartedAt >= ANALYST_POLL_MAX_WALL_MS) {
+                if (typeof onNotify === 'function') {
+                    onNotify(
+                        'World-state update is taking longer than expected; stats may refresh on the next turn.',
+                        'info',
+                        8000,
+                    );
+                }
+                finishPending();
+                return;
+            }
+            if (attempts >= maxAttempts) {
                 finishPending();
                 return;
             }
@@ -407,7 +443,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         const isContinuation = Boolean(continuation);
         const cur = isContinuation
             ? ''
-            : String(userInputOverride != null ? userInputOverride : input).trim();
+            : String(userInputOverride != null ? userInputOverride : inputRef.current).trim();
         if (!isContinuation && !cur) return;
         if (turnAbortRef.current) return;
         const turnReq = beginTurnRequest();
@@ -423,6 +459,9 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             setInput('');
         }
         let streamTurnIndex = null;
+        const lastBeforeSend = turns[turns.length - 1];
+        const reuseLastSlot = Boolean(lastBeforeSend && (lastBeforeSend.isError || lastBeforeSend._pending));
+        const sendScrollSnap = reuseLastSlot ? captureScrollAnchor() : null;
         setTurns((prev) => {
             const last = prev[prev.length - 1];
             const reuseLast = Boolean(last && (last.isError || last._pending));
@@ -442,6 +481,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             }
             return [...prev, nextTurn];
         });
+        if (sendScrollSnap) restoreScrollAnchor(sendScrollSnap);
         const replaceOrAppendTurn = (turn) => {
             setTurns((prev) => {
                 if (streamTurnIndex !== null && streamTurnIndex < prev.length) {
@@ -533,7 +573,21 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             }
             delete normalizedTurn._pending;
             delete normalizedTurn._isStreaming;
-            replaceOrAppendTurn(normalizedTurn);
+            if (isCommand) {
+                setTurns((prev) => {
+                    if (streamTurnIndex !== null && streamTurnIndex < prev.length) {
+                        return prev.filter((_, i) => i !== streamTurnIndex);
+                    }
+                    return prev;
+                });
+                const cmdMsg = (data.panels || [])
+                    .map((p) => (p && typeof p.text === 'string' ? p.text.trim() : ''))
+                    .filter(Boolean)
+                    .join(' ');
+                if (cmdMsg) onNotify?.(cmdMsg, 'info');
+            } else {
+                replaceOrAppendTurn(normalizedTurn);
+            }
             if (data.diagnostics) {
                 setLastDiagnostics(data.diagnostics);
                 setPlayTurnProof(buildPlayTurnProof(data.diagnostics, { userInput: cur }));
@@ -566,17 +620,19 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             if (data.event_log) setEventLog(data.event_log);
             if (typeof data.world_state === 'string') setWorldState(data.world_state);
 
-            setTurnLog((prev) => [
-                ...prev,
-                {
-                    turn: data.turn_count || prev.length,
-                    user_input: isCommand || turnIsContinuation ? null : cur,
-                    continuation: turnIsContinuation,
-                    panels: data.panels || [],
-                    scene: data.scene || scene,
-                    timestamp: new Date().toISOString(),
-                },
-            ]);
+            if (!isCommand) {
+                setTurnLog((prev) => [
+                    ...prev,
+                    {
+                        turn: data.turn_count || prev.length,
+                        user_input: turnIsContinuation ? null : cur,
+                        continuation: turnIsContinuation,
+                        panels: data.panels || [],
+                        scene: data.scene || scene,
+                        timestamp: new Date().toISOString(),
+                    },
+                ]);
+            }
 
             if (isCommand) {
                 setShowCommandHelp?.(false);
@@ -678,14 +734,18 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             turnReq.dispose();
             if (turnReq.isCurrent()) setLoading(false);
         }
-    }, [loading, input, sessionId, scene, turnCount, bumpPlayRailHints, clearAnalystPoll, pollSessionLiveAfterAnalyst, beginTurnRequest]);
+    }, [loading, sessionId, scene, turnCount, turns, bumpPlayRailHints, clearAnalystPoll, pollSessionLiveAfterAnalyst, beginTurnRequest]);
 
     const canContinueScene = useMemo(() => {
         if (loading) return false;
-        const last = turns[turns.length - 1];
-        if (!last || last._pending || last.isError) return false;
-        const panels = last.panels || [];
-        return panels.length > 0 || Boolean(String(last.narration_text || '').trim());
+        for (let i = turns.length - 1; i >= 0; i -= 1) {
+            const last = turns[i];
+            if (last?.diagnostics?.command_mode) continue;
+            if (!last || last._pending || last.isError) return false;
+            const panels = last.panels || [];
+            return panels.length > 0 || Boolean(String(last.narration_text || '').trim());
+        }
+        return false;
     }, [turns, loading]);
 
     const continueScene = useCallback(async (e, ui = {}) => {
@@ -698,7 +758,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             onNotify?.('Start a chat first.', 'info');
             return;
         }
-        const rawDraft = String(input || '');
+        const rawDraft = String(inputRef.current || '');
         const cur = rawDraft.trim();
         const lastFilled = String(lastSuggestionRef.current || '').trim();
         const reroll = Boolean(lastFilled && cur === lastFilled);
@@ -757,7 +817,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             suggestInFlightRef.current = false;
             setSuggesting(false);
         }
-    }, [loading, generating, input, onNotify, sessionId]);
+    }, [loading, generating, onNotify, sessionId]);
 
     const loadSession = useCallback(async (sid, {
         setIsSetup, setNavActiveView, setMusicPlaybackActive, setWorldName, setUserChar, setUserCharLabel,
@@ -790,7 +850,9 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                 );
                 setTurnCount(data.turn_count || 0);
                 setSessionId(sid);
-                setTurnLog(data.turn_log || []);
+                const indexRows = Array.isArray(data.turn_index) ? data.turn_index : [];
+                setTurnLog(indexRows.length ? indexRows : (data.turn_log || []));
+                setTurnPagination(normalizeTurnPagination(data.turn_log_pagination));
                 setWorldState(typeof data.world_state === 'string' ? data.world_state : '');
                 if (Array.isArray(data.event_log)) setEventLog(data.event_log);
                 if (data.chrono) setChronoState(data.chrono);
@@ -828,6 +890,36 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             onNotify?.('Could not load session.', 'error');
         } finally { setLoading(false); }
     }, [onNotify, supersedeTurnRequest]);
+
+    const fetchOlderTurns = useCallback(async () => {
+        if (loadingOlderTurnsRef.current || !turnPagination.hasOlder) return false;
+        const beforeTurn = turnPagination.firstTurnNo;
+        if (!beforeTurn || beforeTurn <= 0) return false;
+        loadingOlderTurnsRef.current = true;
+        setLoadingOlderTurns(true);
+        try {
+            const res = await fetch(`${API_BASE}/api/session/turn_slice`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ before_turn: beforeTurn, limit: 30 }),
+                signal: AbortSignal.timeout(60000),
+            });
+            const data = await res.json();
+            if (!res.ok || data.status !== 'ok') {
+                onNotify?.(data.detail || data.error || 'Could not load older turns.', 'error');
+                return false;
+            }
+            setTurns((prev) => prependNormalizedTurns(prev, data.turns, normalizeTurn));
+            setTurnPagination((prev) => mergeSlicePagination(prev, data.pagination));
+            return true;
+        } catch {
+            onNotify?.('Could not load older turns.', 'error');
+            return false;
+        } finally {
+            loadingOlderTurnsRef.current = false;
+            setLoadingOlderTurns(false);
+        }
+    }, [onNotify, turnPagination.firstTurnNo, turnPagination.hasOlder]);
 
     const performInit = useCallback(async (e, overrides = {}, {
         worldName, userChar, setupScene, npcList, playMode,
@@ -1058,6 +1150,9 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         setScene('');
         setSceneDisplay('');
         setTurnLog([]);
+        setTurnPagination(EMPTY_TURN_PAGINATION);
+        loadingOlderTurnsRef.current = false;
+        setLoadingOlderTurns(false);
         setEventLog([]);
         setPlayTurnProof(emptyTurnProof());
         setPlayRailHints({ diagnostics: false, cast: false });
@@ -1172,6 +1267,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         setPlayTurnProof(emptyTurnProof());
         clearAnalystPoll();
         setAnalystPending(false);
+        const regenScrollSnap = captureScrollAnchor();
         setTurns((prev) => {
             const idx = prev.length - 1;
             if (idx < 0) return prev;
@@ -1199,6 +1295,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
             out[idx] = next;
             return out;
         });
+        restoreScrollAnchor(regenScrollSnap);
         try {
             const wantStream = getStreamNarrationEnabled();
             const runRegen = async (useStream) => {
@@ -1299,7 +1396,10 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
                 return;
             }
             const detail = err?.busy
-                ? describeApiError(err, 'Session is busy. Wait a moment, then regenerate again.')
+                ? describeApiError(
+                      err,
+                      'World state is still saving for the previous draft. Try regenerate again in a moment.',
+                  )
                 : describeApiError(err, 'Regenerate failed.');
             if (turnSnapshot) {
                 setTurns((prev) => {
@@ -1502,6 +1602,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         setSessionPrefs,
         setGlobalInventory,
         setTurnLog,
+        setTurnPagination,
         setTurns,
         setLastDiagnostics,
         setChatMode,
@@ -1522,6 +1623,8 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         turnCount,
         worldState,
         turnLog,
+        turnPagination,
+        loadingOlderTurns,
         eventLog,
         lastDiagnostics,
         playTurnProof,
@@ -1563,6 +1666,7 @@ export function useChatState({ musicCallbacks: _musicCallbacks, onNotify } = {})
         continueScene,
         canContinueScene,
         loadSession,
+        fetchOlderTurns,
         performInit,
         parkPlaySession,
         newSimulation,

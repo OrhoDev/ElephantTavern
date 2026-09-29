@@ -712,6 +712,9 @@ export default function DeploymentPanel({
             if (key === 'analyst_fast_path' && next.analyst_fast_path) {
                 next.analyst_strict = false;
             }
+            if (key === 'inventory' && !next.inventory) {
+                next.inventory_emergent = false;
+            }
             return next;
         });
     };
@@ -803,7 +806,7 @@ export default function DeploymentPanel({
             ) : null}
             {isCustom ? (
                 <input
-                    key={`deploy-custom-loc-${selectedScenarioKey}-${String(value || '')}`}
+                    key={`deploy-custom-loc-${textInputId}`}
                     id={textInputId}
                     type="text"
                     className="et-home-deploy-search et-home-deploy-scene-input et-home-deploy-custom-loc"
@@ -940,6 +943,18 @@ export default function DeploymentPanel({
                 ) : null}
                 <div className="et-home-deploy-systems__grid">
                 <label><input type="checkbox" checked={!!systems.inventory} onChange={() => toggleSystem('inventory')} /> Inventory</label>
+                <label
+                    title="Session-only props when Studio has no matching item (still catalog-first)."
+                >
+                    <input
+                        type="checkbox"
+                        checked={!!systems.inventory_emergent}
+                        onChange={() => toggleSystem('inventory_emergent')}
+                        disabled={!systems.inventory}
+                    />
+                    {' '}
+                    Emergent items
+                </label>
                 <label><input type="checkbox" checked={!!systems.techniques} onChange={() => toggleSystem('techniques')} /> Techniques</label>
                 <label><input type="checkbox" checked={!!systems.npc_intent} onChange={() => toggleSystem('npc_intent')} /> NPC intent</label>
                 <label><input type="checkbox" checked={!!systems.rules_validation} onChange={() => toggleSystem('rules_validation')} /> Rules validation</label>

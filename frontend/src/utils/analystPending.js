@@ -10,6 +10,9 @@ export function isDeferredAnalystDiagnostics(diagnostics) {
     return Boolean(ap.deferred || ap.reason === 'queued_background');
 }
 
+/** Max time to show the deferred-analyst spinner before giving up (ms). */
+export const ANALYST_POLL_MAX_WALL_MS = 240_000;
+
 /** Delay before poll attempt ``attempt`` (0 = first fetch). */
 export function nextAnalystPollDelayMs(attempt) {
     const n = Math.max(0, Number(attempt) || 0);
@@ -19,4 +22,21 @@ export function nextAnalystPollDelayMs(attempt) {
 export function liveAnalystStillPending(data) {
     if (!data || typeof data !== 'object') return false;
     return data.pending_analyst === true;
+}
+
+/** Location HUD spinner — off while the scene pin is on. */
+export function locationAnalystPending({ loading = false, analystPending = false, lockLocation = false } = {}) {
+    return Boolean(loading || analystPending) && !lockLocation;
+}
+
+/** Input-strip “Updating world state” — off when both time and scene are pinned. */
+export function globalAnalystPendingStrip({
+    analystPending = false,
+    loading = false,
+    lockTime = false,
+    lockLocation = false,
+} = {}) {
+    if (loading || !analystPending) return false;
+    if (lockTime && lockLocation) return false;
+    return true;
 }

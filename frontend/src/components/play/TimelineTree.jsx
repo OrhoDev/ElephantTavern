@@ -14,7 +14,7 @@ import { API_BASE } from '../../utils/apiBase';
 import { loadShowChatPortraits } from '../../utils/chatCardPortraits';
 import { usePlayPreferences } from '../../context/PlayPreferencesProvider';
 import { useNarrowLayout } from '../../hooks/useNarrowLayout';
-import { resolvePortraitUrl, withChatAvatarSize } from '../../utils/portraitUrl';
+import { resolvePortraitUrl, withChatAvatarSize, buildWorldCoverChatUrl } from '../../utils/portraitUrl';
 import { isCharacterDmSession } from '../../utils/streamNarration';
 import {
     characterMatchesUserToken,
@@ -174,11 +174,10 @@ export default function TimelineTree({
         return url && String(url).trim() ? withChatAvatarSize(url) : '';
     }, [portraitMap, characters, worldName]);
 
-    const worldPortraitUrl = worldName
-        ? withChatAvatarSize(
-            `${API_BASE}/api/studio/world/cover?world_id=${encodeURIComponent(String(worldName).trim())}`,
-        )
-        : '';
+    const worldPortraitUrl = useMemo(
+        () => buildWorldCoverChatUrl(API_BASE, worldName),
+        [worldName],
+    );
 
     const soleNpcName = useMemo(() => {
         if (!isCharacterDm) return '';

@@ -67,6 +67,33 @@ export function turnPanelsToMangaRawPanels(turn, characters = []) {
     return rawPanels;
 }
 
+const MANGA_PANEL_CACHE = new Map();
+const MANGA_PANEL_CACHE_MAX = 200;
+
+export function getTurnParseKey(turn) {
+    const turnNo = turn?.turn ?? turn?.turn_count ?? '';
+    const draft = turn?.active_draft_index ?? 0;
+    const panelCount = (turn?.panels || []).length;
+    const narrLen = String(turn?.narration_text || turn?.narration || turn?.text || '').length;
+    return `${turnNo}|${draft}|${panelCount}|${narrLen}`;
+}
+
+/** Cached manga panel expansion for virtualized re-renders. */
+export function getMangaRawPanelsCached(turn, characters = []) {
+    const rosterKey = (characters || []).map((c) => String(c?.name || '').trim()).join('\u001f');
+    const cacheKey = `${getTurnParseKey(turn)}::${rosterKey}`;
+    if (MANGA_PANEL_CACHE.has(cacheKey)) {
+        return MANGA_PANEL_CACHE.get(cacheKey);
+    }
+    const value = turnPanelsToMangaRawPanels(turn, characters);
+    if (MANGA_PANEL_CACHE.size >= MANGA_PANEL_CACHE_MAX) {
+        const firstKey = MANGA_PANEL_CACHE.keys().next().value;
+        MANGA_PANEL_CACHE.delete(firstKey);
+    }
+    MANGA_PANEL_CACHE.set(cacheKey, value);
+    return value;
+}
+
 /** True when client-side mixed-prose parsing can change structure beyond plain narration. */
 export function narrationNeedsClientParse(raw) {
     const src = String(raw || '').trim();

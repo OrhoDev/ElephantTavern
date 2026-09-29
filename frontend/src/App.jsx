@@ -1,7 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { BrowserRouter, useLocation, useNavigate } from 'react-router-dom';
 import { BootstrapProvider, useBootstrap } from './context/BootstrapProvider';
-import { usePlay } from './context/PlayProvider';
+import { usePlaySession, playSlashUiRef } from './context/PlayProvider';
 import { SessionProvider, useSession } from './context/SessionProvider';
 import { usePlayPreferences } from './context/PlayPreferencesProvider';
 import AppPlayShell from './components/AppPlayShell';
@@ -13,7 +13,8 @@ import { getChapterName, chapterNumberFromTurn } from './utils/chapterNames';
 import HomeScreen from './home/HomeScreen';
 import PlayChatSpinner from './components/play/PlayChatSpinner';
 import AdvancedPanel from './components/play/AdvancedPanel';
-import { resolvePortraitUrl, withChatAvatarSize } from './utils/portraitUrl';
+import { resolvePortraitUrl, withChatAvatarSize, buildWorldCoverChatUrl } from './utils/portraitUrl';
+import { globalAnalystPendingStrip } from './utils/analystPending';
 import { migrateCardPortraitScope } from './utils/chatCardPortraits';
 import {
     applyPlayPreferences,
@@ -45,7 +46,8 @@ import { Icons } from './components/ui/Icons';
 import { findCharacterByName } from './components/CharacterHoverTip';
 import PairClaimGate from './components/PairClaimGate';
 import { useNotifications } from './context/NotificationContext';
-import PlayInputZone from './components/play/PlayInputZone';
+import PlayInputDock from './components/play/PlayInputDock';
+import ApiStatusPoller from './components/play/ApiStatusPoller';
 import JumpToBottomFab from './components/play/JumpToBottomFab';
 import { API_BASE } from './utils/apiBase';
 import { isHostBrowser } from './utils/pairToken';
@@ -109,7 +111,6 @@ function AppContent() {
         scene, setScene,
         sceneDisplay,
         setSceneDisplay,
-        input,
         loading,
         generating,
         suggesting,
@@ -117,6 +118,9 @@ function AppContent() {
         turnCount,
         worldState,
         turnLog,
+        turnPagination,
+        loadingOlderTurns,
+        fetchOlderTurns,
         eventLog,
         lastDiagnostics,
         playTurnProof,
@@ -155,16 +159,13 @@ function AppContent() {
         rewindToTurn: _hookRewindToTurn,
         deleteTurn: _hookDeleteTurn,
         branchFromTurn: _hookBranchFromTurn,
-        slash,
-    } = usePlay();
+    } = usePlaySession();
 
     const {
         health,
         serverUnreachable,
         bootstrapDone,
         loadHealth,
-        apiStatus: _apiStatus,
-        setApiStatus,
     } = useBootstrap();
     const navigate = useNavigate();
     const location = useLocation();
@@ -258,6 +259,16 @@ function AppContent() {
         isSetup,
         notify,
     ]);
+
+    const analystStripPending = useMemo(
+        () => globalAnalystPendingStrip({
+            analystPending,
+            loading,
+            lockTime: Boolean(sessionPrefs?.lock_time),
+            lockLocation: Boolean(sessionPrefs?.lock_location),
+        }),
+        [analystPending, loading, sessionPrefs?.lock_time, sessionPrefs?.lock_location],
+    );
 
     useEffect(() => {
         if (!bootstrapDone || serverUnreachable || !health?.has_any_backend) return;
@@ -409,8 +420,7 @@ function AppContent() {
         if (engineTurn == null) return;
         const idx = turns.findIndex((t) => (t.turn_count ?? t.turn) === engineTurn);
         if (idx < 0) return;
-        const el = document.getElementById(`et-turn-${idx}`);
-        el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        turnListRef.current?.scrollToTurnIndex(idx, 'smooth');
         setFlashTurnIdx(idx);
         if (flashTurnTimerRef.current) window.clearTimeout(flashTurnTimerRef.current);
         flashTurnTimerRef.current = window.setTimeout(() => setFlashTurnIdx(null), 1200);
@@ -425,6 +435,7 @@ function AppContent() {
 
 
     const scrollRef = useRef(null);
+    const turnListRef = useRef(null);
     const scrollHostEpochRef = useRef(0);
     const [scrollHostEpoch, setScrollHostEpoch] = useState(0);
     const flashTurnTimerRef = useRef(null);
@@ -450,11 +461,14 @@ function AppContent() {
     }, []);
 
     const jumpToBottom = useCallback(() => {
-        const el = scrollRef.current;
-        if (!el) return;
-        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+        turnListRef.current?.scrollToBottom('smooth');
         scrollNearBottomRef.current = true;
         setShowJumpBottom(false);
+    }, []);
+
+    const handleTurnListAtBottom = useCallback((atBottom) => {
+        scrollNearBottomRef.current = atBottom;
+        if (atBottom) setShowJumpBottom(false);
     }, []);
 
     useEffect(() => {
@@ -609,13 +623,15 @@ function AppContent() {
     // (e.g. leaving Settings and returning to Chat) — not only when the session id changes.
     const lastPinnedSessionRef = useRef(null);
     const lastPinnedEpochRef = useRef(0);
+    const prevTurnsLenForPinRef = useRef(0);
     useLayoutEffect(() => {
         if (!isSetup || navActiveView !== 'CHAT') return undefined;
-        const el = scrollRef.current;
-        if (!el) return undefined;
 
         const sessionChanged = sessionId && sessionId !== lastPinnedSessionRef.current;
         const hostRemounted = scrollHostEpoch > 0 && scrollHostEpoch !== lastPinnedEpochRef.current;
+        const turnCountIncreased = turns.length > prevTurnsLenForPinRef.current;
+        prevTurnsLenForPinRef.current = turns.length;
+
         if (sessionChanged) {
             lastPinnedSessionRef.current = sessionId;
             scrollNearBottomRef.current = true;
@@ -625,47 +641,23 @@ function AppContent() {
             scrollNearBottomRef.current = true;
         }
 
-        if (!(scrollNearBottomRef.current || loading || sessionChanged || hostRemounted)) {
+        const shouldPin =
+            sessionChanged
+            || hostRemounted
+            || (scrollNearBottomRef.current && turnCountIncreased);
+
+        if (!shouldPin) {
             return undefined;
         }
 
         const pin = () => {
-            if (!scrollRef.current) return;
-            scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+            turnListRef.current?.scrollToBottom('auto');
             setShowJumpBottom(false);
         };
         pin();
-        const raf = requestAnimationFrame(() => {
-            pin();
-            requestAnimationFrame(pin);
-        });
-        const t1 = window.setTimeout(pin, 60);
-        const t2 = window.setTimeout(pin, 180);
-        return () => {
-            cancelAnimationFrame(raf);
-            window.clearTimeout(t1);
-            window.clearTimeout(t2);
-        };
-    }, [turns, loading, isSetup, sessionId, navActiveView, scrollHostEpoch]);
-
-    useEffect(() => {
-        if (!isSetup || loading) return undefined;
-        const poll = () => {
-            if (document.hidden) return;
-            fetch(`${API_BASE}/api/api_status`)
-                .then(res => res.json())
-                .then(data => setApiStatus(data))
-                .catch(() => setApiStatus({ groq: "OFFLINE", reset_time: "" }));
-        };
-        poll();
-        const id = setInterval(poll, 10000);
-        const onVisible = () => { if (!document.hidden) poll(); };
-        document.addEventListener('visibilitychange', onVisible);
-        return () => {
-            clearInterval(id);
-            document.removeEventListener('visibilitychange', onVisible);
-        };
-    }, [isSetup, loading]);
+        const raf = requestAnimationFrame(pin);
+        return () => cancelAnimationFrame(raf);
+    }, [turns.length, isSetup, sessionId, navActiveView, scrollHostEpoch]);
 
     const _uiSettersForInit = {
         setIsSetup, setNavActiveView, setMusicPlaybackActive,
@@ -693,6 +685,7 @@ function AppContent() {
     };
 
     const submitTurn = useCallback(async (e) => {
+        const slashUi = playSlashUiRef.current;
         await _hookSubmitTurn(e, {
             smartBgm,
             smartBgmAutoplay,
@@ -701,14 +694,15 @@ function AppContent() {
             currentTrack,
             setCurrentTrack,
             setMusicPlaybackActive,
-            setShowCommandHelp: slash.setShowCommandHelp,
-            setFilteredCommands: slash.setFilteredCommands,
-            setShowParamSuggestions: slash.setShowParamSuggestions,
-            setParameterSuggestions: slash.setParameterSuggestions,
+            setShowCommandHelp: slashUi?.setShowCommandHelp,
+            setFilteredCommands: slashUi?.setFilteredCommands,
+            setShowParamSuggestions: slashUi?.setShowParamSuggestions,
+            setParameterSuggestions: slashUi?.setParameterSuggestions,
         });
-    }, [_hookSubmitTurn, smartBgm, smartBgmAutoplay, musicPlaybackActive, musicMeta, currentTrack, slash]);
+    }, [_hookSubmitTurn, smartBgm, smartBgmAutoplay, musicPlaybackActive, musicMeta, currentTrack]);
 
     const continueScene = useCallback(async (e) => {
+        const slashUi = playSlashUiRef.current;
         await _hookContinueScene(e, {
             smartBgm,
             smartBgmAutoplay,
@@ -717,12 +711,12 @@ function AppContent() {
             currentTrack,
             setCurrentTrack,
             setMusicPlaybackActive,
-            setShowCommandHelp: slash.setShowCommandHelp,
-            setFilteredCommands: slash.setFilteredCommands,
-            setShowParamSuggestions: slash.setShowParamSuggestions,
-            setParameterSuggestions: slash.setParameterSuggestions,
+            setShowCommandHelp: slashUi?.setShowCommandHelp,
+            setFilteredCommands: slashUi?.setFilteredCommands,
+            setShowParamSuggestions: slashUi?.setShowParamSuggestions,
+            setParameterSuggestions: slashUi?.setParameterSuggestions,
         });
-    }, [_hookContinueScene, smartBgm, smartBgmAutoplay, musicPlaybackActive, musicMeta, currentTrack, slash]);
+    }, [_hookContinueScene, smartBgm, smartBgmAutoplay, musicPlaybackActive, musicMeta, currentTrack]);
 
     const portraitMap = useMemo(() => {
         const m = {};
@@ -758,11 +752,10 @@ function AppContent() {
         [portraitMap, characters, worldName],
     );
 
-    const worldPortraitUrl = worldName
-        ? withChatAvatarSize(
-            `${API_BASE}/api/studio/world/cover?world_id=${encodeURIComponent(String(worldName).trim())}`,
-        )
-        : '';
+    const worldPortraitUrl = useMemo(
+        () => buildWorldCoverChatUrl(API_BASE, worldName),
+        [worldName],
+    );
 
     useEffect(() => {
         if (!bootstrapDone || serverUnreachable) return;
@@ -1406,6 +1399,7 @@ function AppContent() {
             data-view-mode={viewMode}
             data-play-bg={playBackgroundDataUrl ? 'true' : 'false'}
         >
+            <ApiStatusPoller enabled={isSetup && !loading} />
             {/* Ambient image only on chat; Studio/Settings use their own surfaces */}
             {playBackgroundDataUrl &&
             navActiveView !== 'STUDIO' &&
@@ -1544,6 +1538,7 @@ function AppContent() {
                             setPlayBackgroundDataUrl={setPlayBackgroundDataUrl}
                             analystPending={analystPending}
                             loading={loading}
+                            generating={generating}
                             onHelp={screenHelp.onHelp}
                             helpLabel={screenHelp.helpLabel}
                             narrative={
@@ -1560,6 +1555,7 @@ function AppContent() {
                                             </div>
                                         )}
                                         <PlayTurnList
+                                            ref={turnListRef}
                                             turns={turns}
                                             viewMode={viewMode}
                                             loading={loading}
@@ -1591,22 +1587,26 @@ function AppContent() {
                                             onBranchTurn={handleBranchTurn}
                                             onCopyMessage={handleCopyMessage}
                                             onDeleteTurn={handleDeleteTurn}
+                                            scrollParentRef={scrollRef}
+                                            scrollHostEpoch={scrollHostEpoch}
+                                            turnPagination={turnPagination}
+                                            loadingOlderTurns={loadingOlderTurns}
+                                            fetchOlderTurns={fetchOlderTurns}
+                                            onAtBottomChange={handleTurnListAtBottom}
                                         />
                 </div>
                 <JumpToBottomFab visible={showJumpBottom} onClick={jumpToBottom} />
-                <PlayInputZone
-                    input={input}
+                <PlayInputDock
                     loading={loading}
                     generating={generating}
                     suggesting={suggesting}
                     playTurnProof={playTurnProof}
-                    slash={slash}
                     onSubmit={submitTurn}
                     onStop={stopTurn}
                     onSuggest={suggestReply}
                     onStopSuggest={stopSuggest}
                     analystStrict={Boolean(sessionSystems?.analyst_strict)}
-                    analystPending={analystPending}
+                    analystPending={analystStripPending}
                     godPaused={Boolean(leftWingOpen && leftWingTab === 'god' && directStatEdit)}
                     backendReady={hasAnyBackend}
                     onNeedBackend={openSetup}

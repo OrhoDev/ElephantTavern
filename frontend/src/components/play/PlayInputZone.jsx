@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { MagicWand, PaperPlaneTilt, Square } from '@phosphor-icons/react';
 import GhostButton from '../ui/GhostButton';
 import PrimaryButton from '../ui/PrimaryButton';
@@ -8,7 +8,7 @@ import { useNarrowLayout } from '../../hooks/useNarrowLayout';
 import { proseInputPlaceholder } from '../../utils/proseMarkers';
 
 const MIN_ROWS = 2;
-const MAX_ROWS = 6;
+const MAX_ROWS = 5;
 const MAX_ROWS_NARROW = 4;
 
 export default function PlayInputZone({
@@ -72,6 +72,24 @@ export default function PlayInputZone({
     useEffect(() => {
         syncTextareaHeight();
     }, [input, syncTextareaHeight]);
+
+    useLayoutEffect(() => {
+        const form = textareaRef.current?.closest('.input-form');
+        if (!form) return;
+        const busy = loading || generating;
+        if (busy) {
+            if (!form.dataset.etFrozenMinH) {
+                syncTextareaHeight();
+                const h = form.offsetHeight;
+                form.dataset.etFrozenMinH = String(h);
+                form.style.minHeight = `${h}px`;
+            }
+        } else {
+            delete form.dataset.etFrozenMinH;
+            form.style.minHeight = '';
+            syncTextareaHeight();
+        }
+    }, [loading, generating, input, syncTextareaHeight]);
 
     // Phones must not raise the keyboard just because Chat mounted.
     useEffect(() => {
@@ -224,6 +242,9 @@ export default function PlayInputZone({
                     className={`play-input-send${generating ? ' play-input-send--stop' : ''}`}
                     type={generating ? 'button' : 'submit'}
                     disabled={godPaused || !backendReady || (loading && !generating)}
+                    onMouseDown={(e) => {
+                        if (!generating) e.preventDefault();
+                    }}
                     onClick={generating ? (e) => {
                         e.preventDefault();
                         onStop?.();

@@ -1,6 +1,9 @@
 import './chat.css';
 import {
     Books,
+    Lock,
+    LockOpen,
+    CaretDoubleRight,
     ClockClockwise,
     Crown,
     Gavel,
@@ -44,6 +47,7 @@ import { useNotifications } from '../../context/NotificationContext';
 
 import { API_BASE } from '../../utils/apiBase';
 import AnalystPendingMark from './AnalystPendingMark';
+import { locationAnalystPending } from '../../utils/analystPending';
 
 const RAIL_ICON = 25;
 const DRAWER_WIDTH = 320;
@@ -125,7 +129,10 @@ function ChronoLiveBlock({
     sessionPrefs,
     placement = 'top',
     turnCount = null,
-    analystPending = false,
+    locationPending = false,
+    pinsDisabled = false,
+    onSessionPrefsChange,
+    onChronoChange,
 }) {
     const ch = chronoState || {};
     const timeOn = Boolean(chronoState) && ch.enabled !== false;
@@ -137,15 +144,106 @@ function ChronoLiveBlock({
     const weather = sessionPrefs?.weather?.trim() || '';
     const temp = sessionPrefs?.temp?.trim() || '';
     const showTurn = turnCount != null && Number.isFinite(Number(turnCount));
+    const lockTime = Boolean(sessionPrefs?.lock_time);
+    const lockLocation = Boolean(sessionPrefs?.lock_location);
+    const [pinBusy, setPinBusy] = useState(false);
+
+    const postPlayPrefs = useCallback(
+        (patch) => {
+            if (pinBusy || pinsDisabled || typeof onSessionPrefsChange !== 'function') return;
+            setPinBusy(true);
+            fetch(`${API_BASE}/api/session/play_prefs`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(patch),
+            })
+                .then((r) => r.json())
+                .then((d) => {
+                    if (d.chrono && typeof onChronoChange === 'function') {
+                        onChronoChange(d.chrono);
+                    }
+                    if (d.session_prefs) {
+                        onSessionPrefsChange(d.session_prefs);
+                    } else if (d.prefs) {
+                        onSessionPrefsChange({ ...(sessionPrefs || {}), ...d.prefs });
+                    }
+                })
+                .catch(() => {})
+                .finally(() => setPinBusy(false));
+        },
+        [onChronoChange, onSessionPrefsChange, pinBusy, pinsDisabled, sessionPrefs],
+    );
+
+    const togglePin = useCallback(
+        (patch) => {
+            postPlayPrefs(patch);
+        },
+        [postPlayPrefs],
+    );
+
+    const advancePhase = useCallback(() => {
+        postPlayPrefs({ advance_chrono_phase: true });
+    }, [postPlayPrefs]);
+
+    const renderPin = (locked, patchKey, lockedVal) => {
+        if (typeof onSessionPrefsChange !== 'function') return null;
+        const isTime = patchKey === 'lock_time';
+        const busy = pinBusy || pinsDisabled;
+        const title = busy
+            ? (pinsDisabled ? 'Wait for turn or state update' : (isTime ? 'Lock time' : 'Lock location'))
+            : locked
+                ? (isTime ? 'Unlock time' : 'Unlock location')
+                : (isTime ? 'Lock time' : 'Lock location');
+        return (
+            <button
+                type="button"
+                className={`wing-chrono-pin${locked ? ' is-locked' : ''}`}
+                aria-pressed={locked}
+                disabled={busy}
+                title={title}
+                onClick={() => togglePin({ [patchKey]: !lockedVal })}
+            >
+                {locked ? (
+                    <Lock size={17} weight="fill" aria-hidden />
+                ) : (
+                    <LockOpen size={17} weight="bold" aria-hidden />
+                )}
+            </button>
+        );
+    };
+
+    const locationPinBtn = renderPin(lockLocation, 'lock_location', lockLocation);
+    const timePinBtn = renderPin(lockTime, 'lock_time', lockTime);
+    const phaseAdvanceBtn =
+        typeof onSessionPrefsChange === 'function' ? (
+            <button
+                type="button"
+                className="wing-chrono-phase-advance"
+                disabled={pinBusy || pinsDisabled}
+                title={
+                    pinsDisabled
+                        ? 'Wait for turn or state update'
+                        : 'Advance time of day to the next phase'
+                }
+                aria-label="Advance time of day"
+                onClick={advancePhase}
+            >
+                <CaretDoubleRight size={17} weight="bold" aria-hidden />
+            </button>
+        ) : null;
+
     const facts = (
         <div className="wing-chrono-facts">
             <div className="wing-chrono-cell">
                 <span className="wing-chrono-lbl">Location</span>
-                <span className="wing-chrono-val">
-                    <AnalystPendingMark pending={analystPending} hideValueWhenPending>
-                        {(sceneDisplay || scene)?.trim() ? (sceneDisplay || scene) : '—'}
-                    </AnalystPendingMark>
-                </span>
+                <div className="wing-chrono-val-row">
+                    <span className="wing-chrono-val">
+                        <AnalystPendingMark pending={locationPending} hideValueWhenPending>
+                            {(sceneDisplay || scene)?.trim() ? (sceneDisplay || scene) : '—'}
+                        </AnalystPendingMark>
+                    </span>
+                    {locationPinBtn}
+                </div>
             </div>
             <div className="wing-chrono-cell">
                 <span className="wing-chrono-lbl">Weather</span>
@@ -184,6 +282,10 @@ function ChronoLiveBlock({
                     </div>
                     <p className="wing-chrono-band" role="status" aria-label={`In-world time ${weekday}, ${band}`}>
                         <span className="wing-chrono-band__phase">{band}</span>
+                        <span className="wing-chrono-band__actions">
+                            {phaseAdvanceBtn}
+                            {timePinBtn}
+                        </span>
                     </p>
                     {facts}
                 </>
@@ -267,10 +369,18 @@ function PlayChatChrome({
     setPlayBackgroundDataUrl,
     analystPending = false,
     loading = false,
+    generating = false,
     onHelp = null,
     helpLabel = 'Around Chat',
 }) {
-    const locationPending = loading || analystPending;
+    const lockTime = Boolean(sessionPrefs?.lock_time);
+    const lockLocation = Boolean(sessionPrefs?.lock_location);
+    const locationPending = locationAnalystPending({
+        loading,
+        analystPending,
+        lockLocation,
+    });
+    const pinsDisabled = loading || generating || analystPending;
     const trackSelectOptions = useMemo(() => playTrackSelectOptions(tracks), [tracks]);
     const [timelineOpen, setTimelineOpen] = useState(false);
     const narrowPlay = useNarrowLayout();
@@ -1269,6 +1379,7 @@ function PlayChatChrome({
                                                 isActiveSpeaker={cardIsActiveSpeaker(player)}
                                                 onSelect={(c) => openCharacterDetail(c, 'right')}
                                                 statePending={analystPending}
+                                                locationPending={locationPending}
                                             />
                                         </div>
                                     )}
@@ -1279,7 +1390,10 @@ function PlayChatChrome({
                                         sessionPrefs={sessionPrefs}
                                         placement="top"
                                         turnCount={!chaptersEnabled && showTurnCounter ? turnCount : null}
-                                        analystPending={locationPending}
+                                        locationPending={locationPending}
+                                        pinsDisabled={pinsDisabled}
+                                        onSessionPrefsChange={onSessionPrefsChange}
+                                        onChronoChange={onChronoChange}
                                     />
                                     {chaptersEnabled ? (
                                         <div className="wing-vitals-meta">

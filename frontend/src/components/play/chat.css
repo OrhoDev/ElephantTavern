@@ -990,7 +990,7 @@
       align-items: flex-end;
       border: var(--border-thick);
       background: var(--color-white);
-      --play-composer-rows: 6;
+      --play-composer-rows: 5;
   }
 
   .input-form .input-field {
@@ -1164,6 +1164,22 @@
       padding-bottom: 110px;
       position: relative;
       background: transparent;
+      min-height: 0;
+  }
+
+  .play-turn-list__older-loading,
+  .play-turn-list__older-hint {
+      display: flex;
+      justify-content: center;
+      padding: 0.5rem 0 1rem;
+      color: var(--text-muted, rgba(255, 255, 255, 0.55));
+      font-size: 0.85rem;
+  }
+
+  .play-scroll-anchor {
+      height: 1px;
+      width: 100%;
+      overflow-anchor: auto;
   }
 
   .play-jump-bottom-fab {
@@ -1380,7 +1396,7 @@
       width: 100%;
       margin: 0 auto;
       box-sizing: border-box;
-      align-items: stretch;
+      align-items: flex-end;
       display: flex;
       flex-direction: row;
       border: 1px solid var(--border);

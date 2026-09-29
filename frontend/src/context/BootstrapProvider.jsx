@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE } from '../utils/apiBase';
 import { settleWithTimeout } from '../utils/bootSplash';
 
@@ -70,7 +70,7 @@ export function BootstrapProvider({ children }) {
         loadHealth();
     }, [loadHealth]);
 
-    const value = {
+    const value = useMemo(() => ({
         health,
         setHealth,
         serverUnreachable,
@@ -78,7 +78,7 @@ export function BootstrapProvider({ children }) {
         apiStatus,
         setApiStatus,
         loadHealth,
-    };
+    }), [health, serverUnreachable, bootstrapDone, apiStatus, loadHealth]);
 
     return (
         <BootstrapContext.Provider value={value}>
