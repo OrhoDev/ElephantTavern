@@ -25,6 +25,7 @@ from engine.hard_rules import (
     UNVERIFIED_VERDICT,
     collect_hard_rules,
     compose_validate_prompt,
+    evaluate_triggered_hard_rules,
     format_hard_rules_block,
     parse_referee_verdict,
 )
@@ -106,6 +107,19 @@ class RefereeStages:
             "narrator_injected": bool(tc.context.get("hard_rules_narrator_block")),
         }
 
+        code_violation = evaluate_triggered_hard_rules(
+            tc.context,
+            triggered_rules,
+            user_input=tc.user_input,
+            tech_name=tc.tech_name,
+            is_combat=bool(tc.is_combat),
+            catalog=getattr(tc.state, "techniques_catalog", None),
+        )
+        if code_violation:
+            tc.rule_violation = code_violation
+            tc.verdict = "INVALID_RULE"
+            tc.diagnostics["hard_rule_code_gate"] = dict(code_violation)
+
         tc.tier = _apply_dpr_to_context(tc)["tier"]
         if tc.is_combat:
             tc.context["_combat_technique_turn"] = True
@@ -114,9 +128,12 @@ class RefereeStages:
         tc.diagnostics["referee_skip"] = {"skipped": skip_ref, "reason": ref_reason}
 
         if skip_ref:
-            tc.verdict = "VALID"
-            tc.rule_violation = None
-            raw_verdict = "VALID"
+            if not tc.rule_violation:
+                tc.verdict = "VALID"
+                tc.rule_violation = None
+                raw_verdict = "VALID"
+            else:
+                raw_verdict = "INVALID_RULE"
             val_prompt = ""
             v_p, v_c = 0, 0
             world_rules_str = "{}"

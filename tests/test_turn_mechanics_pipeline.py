@@ -474,15 +474,6 @@ def test_full_turn_hard_rule_block_restores_player_technique_charge():
     ]
 
     async def _blocked_llm(task, *args, **kwargs):
-        if task == "referee":
-            return (
-                "INVALID_RULE\n"
-                "RULE: Named fire techniques are forbidden at Second Cup.\n"
-                "MESSAGE: Ember Lance is not allowed here.",
-                8,
-                6,
-                "ok",
-            )
         if task == "intent":
             return (
                 json.dumps({"environment": "", "actions": []}),
@@ -512,5 +503,5 @@ def test_full_turn_hard_rule_block_restores_player_technique_charge():
     assert int(jack["state"]["stats"]["energy"]) == start_energy
     assert not (jack["state"].get("cooldowns") or {})
     tasks = [c.args[0] for c in mock_ask.await_args_list if c.args]
-    assert "referee" in tasks
+    assert "referee" not in tasks
     assert "narrator" not in tasks

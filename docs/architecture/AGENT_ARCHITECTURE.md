@@ -238,9 +238,11 @@ The authoritative stage order is `TurnPipeline.run` in
 5. Run occupancy (`_stage_occupancy_encounter`): drop authored locals of the old
    site on a real site change, then inject new-site occupants unless `combat_active`
    or `_dpr_mode == combat`. Combat/cooldown paths still drop; they do not stamp last-seen.
-6. Prepare validation context (hard-rule trigger gate, narrator hard-rules block; no referee LLM).
+6. Prepare validation context (hard-rule trigger gate, deterministic code gate for
+   proven violations, narrator hard-rules block; no referee LLM).
 7. Run eligible NPC-intent call when combat multi-NPC; referee LLM removed.
-8. Block an explicit rule violation.
+8. Block an explicit rule violation (`hard_rule_code_gate` / `code_referee`; restore
+   technique charge snapshots).
 9. Build the narrator prompt and request structured narration.
 10. Parse, repair, validate, and splice narration/dialogue panels.
 11. Run post-turn synchronization, including deterministic ticks and analyst setup.

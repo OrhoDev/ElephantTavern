@@ -68,15 +68,6 @@ def _status_lookup(key):
 
 
 async def _dual_charge_invalid(task, *args, **kwargs):
-    if task == "referee":
-        return (
-            "INVALID_RULE\n"
-            "RULE: Named fire techniques are forbidden at Second Cup.\n"
-            "MESSAGE: Ember Lance is not allowed here.",
-            8,
-            6,
-            "ok",
-        )
     if task == "intent":
         payload = {
             "environment": "",
@@ -135,10 +126,6 @@ async def _multi_actor_llm(task, *args, **kwargs):
     return ("", 0, 0, "ok")
 
 
-@pytest.mark.skip(
-    reason="Pre-narration referee LLM removed (dpr._should_skip_referee); "
-    "hard rules are narrator-enforced. Re-scope as post-combat-math code gate test."
-)
 def test_dual_charge_referee_invalid_restores_player_and_npc():
     ctx = ashfall_mini_context(
         characters=_fight_cast(),
@@ -178,8 +165,8 @@ def test_dual_charge_referee_invalid_restores_player_and_npc():
     assert not (rook_char["state"].get("cooldowns") or {})
     mock_ask = extras["mock_ask"]
     tasks = [c.args[0] for c in mock_ask.await_args_list if c.args]
-    assert "referee" in tasks
     assert "intent" in tasks
+    assert "referee" not in tasks
     assert "narrator" not in tasks
     mock_ask.assert_awaited()
 

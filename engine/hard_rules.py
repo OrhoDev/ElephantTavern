@@ -252,3 +252,151 @@ def parse_referee_verdict(raw: str) -> Tuple[str, Optional[Dict[str, Any]]]:
         return t, None
 
     return UNVERIFIED_VERDICT, None
+
+
+_FORBIDDEN_AT_SITE_RE = re.compile(
+    r"(?i)(?:named\s+)?(?P<kind>fire\s+)?techniques?\s+are\s+forbidden\s+at\s+(?P<site>.+?)\s*\.?\s*$"
+)
+
+_FIRE_TECHNIQUE_TOKENS = (
+    "fire",
+    "ember",
+    "flame",
+    "burn",
+    "ignit",
+    "pyro",
+    "ash-rite",
+    "ash rite",
+)
+
+
+def _scene_blob(context: Dict[str, Any]) -> str:
+    parts = [str(context.get("scene") or "")]
+    loc = context.get("location")
+    if isinstance(loc, dict):
+        parts.append(str(loc.get("current") or ""))
+    return " ".join(parts).lower()
+
+
+def _site_in_scene(site: str, context: Dict[str, Any]) -> bool:
+    needle = str(site or "").strip().lower()
+    if not needle:
+        return True
+    return needle in _scene_blob(context)
+
+
+def _named_technique_in_play(
+    *,
+    context: Dict[str, Any],
+    user_input: str,
+    tech_name: Optional[str],
+    is_combat: bool,
+) -> Optional[str]:
+    if tech_name:
+        return str(tech_name).strip()
+    if not is_combat:
+        return None
+    from engine.chat import is_combat_move
+
+    combat, name = is_combat_move(str(user_input or ""), context)
+    if combat and name:
+        return str(name).strip()
+    return None
+
+
+def _technique_matches_fire_kind(tech_name: str, catalog: Any) -> bool:
+    from engine.technique_mechanics import lookup_technique_entry
+
+    entry = lookup_technique_entry(tech_name, catalog) or {}
+    blob = " ".join(
+        [
+            str(tech_name),
+            str(entry.get("name") or ""),
+            str(entry.get("description") or ""),
+            " ".join(str(t) for t in (entry.get("tags") or [])),
+        ]
+    ).lower()
+    return any(token in blob for token in _FIRE_TECHNIQUE_TOKENS)
+
+
+def _violation_for_rule(
+    rule: Dict[str, Any],
+    *,
+    context: Dict[str, Any],
+    user_input: str,
+    tech_name: Optional[str],
+    is_combat: bool,
+    catalog: Any,
+) -> Optional[Dict[str, Any]]:
+    text = str(rule.get("rule_text") or "").strip()
+    if not text:
+        return None
+    m = _FORBIDDEN_AT_SITE_RE.search(text)
+    if not m:
+        return None
+    site = str(m.group("site") or "").strip()
+    if not _site_in_scene(site, context):
+        return None
+    active_tech = _named_technique_in_play(
+        context=context,
+        user_input=user_input,
+        tech_name=tech_name,
+        is_combat=is_combat,
+    )
+    if not active_tech:
+        return None
+    fire_only = bool(m.group("kind"))
+    if fire_only and not _technique_matches_fire_kind(active_tech, catalog):
+        return None
+    tech_label = active_tech
+    from engine.technique_mechanics import lookup_technique_entry
+
+    entry = lookup_technique_entry(active_tech, catalog)
+    if entry and entry.get("name"):
+        tech_label = str(entry["name"])
+    message = (
+        f"{tech_label} is not allowed here."
+        if fire_only
+        else f"Named techniques are not allowed at {site}."
+    )
+    return {
+        "blocked": True,
+        "reason": "rule_violation",
+        "rule": text,
+        "message": message,
+    }
+
+
+def evaluate_triggered_hard_rules(
+    context: Dict[str, Any],
+    triggered_rules: List[Dict[str, Any]],
+    *,
+    user_input: str,
+    tech_name: Optional[str] = None,
+    is_combat: bool = False,
+    catalog: Any = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Deterministic hard-rule enforcement for patterns the code can prove.
+
+    Runs after combat math when trigger vocabulary matched the player's line.
+    Returns a ``rule_violation`` payload shaped like ``parse_referee_verdict``'s
+    INVALID_RULE branch, or None when no coded pattern applies.
+    """
+    systems = (context or {}).get("systems") or {}
+    if systems.get("rules_validation") is False:
+        return None
+    if not triggered_rules:
+        return None
+    for rule in triggered_rules:
+        payload = _violation_for_rule(
+            rule,
+            context=context,
+            user_input=user_input,
+            tech_name=tech_name,
+            is_combat=is_combat,
+            catalog=catalog,
+        )
+        if payload:
+            return payload
+    return None

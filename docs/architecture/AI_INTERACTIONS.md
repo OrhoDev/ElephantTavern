@@ -132,7 +132,10 @@ full turn in the background worker.
 narrator prompt is built. Occupancy fires on a *site* change, not every room change:
 the site is the root of the `locations.json` parent tree (a leaf with no parent is
 its own site; sibling rooms share the parent). Belonging walks that tree, so a
-character in North Corner counts at Ember Market. Matching occupants are moved onto
+character in North Corner counts at Ember Market. Roster anchors use `location`,
+`work_location`, and `home_location` (any may match the destination site; restore
+prefers `location` → `work_location` → `home_location` on drop). Matching occupants
+are moved onto
 the active roster, then `context["pending_encounter"]` is set. Authored locals of
 the previous site are removed first. `build_prompt` renders
 that as an `<encounter>` block plus rule `0b` in the user turn frame (never the
@@ -172,9 +175,13 @@ See `engine/pipeline/dpr.py` (`resolve_dpr`, `_should_skip_referee`, `_should_sk
 
 ### 4. NPC intent (referee LLM removed)
 
-Pre-narration **`task=referee` is not called.** Hard rules still compile triggers,
-gate on player wording, and inject into the **narrator** prompt (`hard_rules_narrator_block`).
-Mechanical blocks use combat math and `code_referee` before narration.
+Pre-narration **`task=referee` is not called.** Hard rules still compile triggers
+and gate on player wording. After combat math, `evaluate_triggered_hard_rules`
+(`engine/hard_rules.py`) blocks proven pattern violations (for example named fire
+techniques forbidden at the current site) with the same `rule_violation` payload as
+the legacy referee; intent may still run, narration does not. The full active set is
+also injected for the narrator (`hard_rules_narrator_block`) for prose that was not
+code-blocked. `code_referee` still runs earlier for cannot-act checks.
 
 Eligible **NPC intent** runs through `_stage_parallel_referee_intent` when combat DPR
 has two or more acting NPCs (`_should_skip_intent`). Social DPR skips intent.
@@ -182,9 +189,8 @@ has two or more acting NPCs (`_should_skip_intent`). Social DPR skips intent.
 Legacy referee prompt fields (world_rules NCE slice for referee-only context) are
 not built on the turn path.
 
-Expected output is `VALID`, `INVALID_RULE`, or `INVALID_MECHANIC`. Hard-rule
-violations block the turn; mechanical invalidity is preserved for downstream
-narration.
+Hard-rule blocks use `INVALID_RULE` and `_build_rule_blocked_turn` (technique charge
+rollback). Mechanical invalidity without a hard-rule payload is still narrator-owned.
 
 The NPC-intent call receives:
 
@@ -872,10 +878,11 @@ Python responsibilities.
 (`_stage_combat_math`). `code_referee.py` blocks characters who cannot act; honours
 `systems.rules_validation`; renders via `_build_rule_blocked_turn`.
 
-**Hard rules, narrator + analyst.** Trigger vocabulary (`rule_compiler.py`) still
-narrows which rules are salient; the full active set is injected for the narrator.
-Violations are not blocked as `INVALID_RULE` before narration — authors rely on narrator
-compliance and post-turn analyst state.
+**Hard rules, code gate + narrator.** Trigger vocabulary (`rule_compiler.py`) narrows
+which rules are salient. When triggers match and `evaluate_triggered_hard_rules` can
+prove a violation (today: site-scoped named-technique forbids), the turn blocks before
+narration with `INVALID_RULE` and charge rollback. Unproven triggered rules still
+inject into the narrator prompt; analyst remains the durable backstop.
 
 Rule compile at authoring defaults to **lexical triggers**; pass `use_model=True` to
 `compile_rule_text` when synonym expansion is desired.
@@ -883,12 +890,17 @@ Rule compile at authoring defaults to **lexical triggers**; pass `use_model=True
 The three rule layers in play today:
 
 - Authored `world.json` prose: narrator baseline, not a retrieval hit.
-- Deterministic Python: technique gates and `code_referee` (cannot-act).
+- Deterministic Python: technique gates, `code_referee` (cannot-act), and coded hard-rule
+  patterns after combat math.
 - Optional hard rules from `hard_rules.json` and Rules API rows: compiled triggers;
-  enforcement via narrator prompt and analyst, not pre-narration `INVALID_RULE`.
+  pre-narration block when the code matcher applies; otherwise narrator + analyst.
 
 Do not make every social turn expensive merely to compensate for an imprecise gate.
 Instead, run cheap deterministic relevance checks on hard-rule triggers.
+
+**Chrono commits.** Band advance and explicit skip commits go through
+`engine/chrono/commit.py::apply_chrono_plan` (wraps `commit_chrono_advance`, including
+pressure reset and SQLite clock sync). Per-turn `advance_chrono` ticks remain separate.
 
 ## Analyst and state quality
 
