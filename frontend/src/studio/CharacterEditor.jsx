@@ -72,6 +72,7 @@ function emptyCharacter() {
         import_empty_fields: [],
         default_persona: false,
         home_location: '',
+        work_location: '',
         location: '',
         encounter_chance: '',
         encounter_priority: '',
@@ -1422,13 +1423,23 @@ export default function CharacterEditor({
                             <input
                                 type="text"
                                 className="et-studio-input"
-                                placeholder="Structured location name"
+                                placeholder="Where they live (structured location name)"
                                 value={char.home_location || ''}
                                 onChange={(e) => setChar((c) => ({ ...c, home_location: e.target.value }))}
                             />
                         </label>
                         <label className="et-studio-field">
-                            <span className="et-studio-field__l">location (optional, checked first)</span>
+                            <span className="et-studio-field__l">work_location</span>
+                            <input
+                                type="text"
+                                className="et-studio-input"
+                                placeholder="Where they work (structured location name)"
+                                value={char.work_location || ''}
+                                onChange={(e) => setChar((c) => ({ ...c, work_location: e.target.value }))}
+                            />
+                        </label>
+                        <label className="et-studio-field">
+                            <span className="et-studio-field__l">location (optional primary anchor)</span>
                             <input
                                 type="text"
                                 className="et-studio-input"

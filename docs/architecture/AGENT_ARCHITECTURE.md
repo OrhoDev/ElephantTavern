@@ -417,10 +417,13 @@ same site, so walking between them is not an arrival. A character whose
 whereabouts is a child room still belongs at the parent, and someone placed on the
 parent still belongs inside a child room.
 
-World roster fields: `location` (checked first), `home_location`, optional
+World roster fields: optional `location` (primary/habitual anchor), `work_location`
+(where they work), `home_location` (where they live). Occupancy belonging matches
+when **any** of those structured names belongs at the current site (priority order
+`location` → `work_location` → `home_location` only for restore on drop). Optional
 `encounter_chance` in `[0,1]` (default `1`), optional `encounter_priority` (higher
 wins when capped). Live `location.current` from analyst/memory overrides authored
-home for eligibility when off the scene roster.
+fields for eligibility when off the scene roster.
 
 On a site change, **occupancy-injected** locals of the *departed* site are removed
 from the active roster (deploy cast and `/spawn` entries stay until despawn; the
@@ -441,7 +444,7 @@ from world Play, not a lighter memory/story mode).
 Relation- or agenda-driven barge-ins ("push" arrivals) are deliberately not
 implemented. Location authoring lives in Studio's World editor (Structured
 locations), including the parent field occupancy uses. Character Studio panel
-**Presence and encounters** sets `home_location` / chance fields. Those editors are always
+**Presence and encounters** sets `home_location`, `work_location`, and chance fields. Those editors are always
 available; empty is valid.
 
 ### Secrets with audiences

@@ -105,6 +105,7 @@ export function mergeParsedIntoCharForm(parsed, prev = {}) {
             ? relationshipTriplesFromJson(p)
             : (prev.relationship_triples || []),
         home_location: p.home_location != null ? String(p.home_location) : (prev.home_location || ''),
+        work_location: p.work_location != null ? String(p.work_location) : (prev.work_location || ''),
         location: p.location != null ? String(p.location) : (prev.location || ''),
         encounter_chance:
             p.encounter_chance != null && p.encounter_chance !== ''
@@ -189,6 +190,7 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
                 : base.world_fields,
         relationship_triples: serializeRelationshipTriples(c.relationship_triples),
         home_location: String(c.home_location || '').trim() || undefined,
+        work_location: String(c.work_location || '').trim() || undefined,
         location: String(c.location || '').trim() || undefined,
         encounter_chance:
             c.encounter_chance != null && c.encounter_chance !== '' && !Number.isNaN(Number(c.encounter_chance))

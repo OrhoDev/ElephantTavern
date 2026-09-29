@@ -198,6 +198,22 @@ def test_hint_filters_candidates_by_name():
     assert find_occupants(ctx, hint="smuggler") == []
 
 
+def test_work_location_only_injects_at_site():
+    sm = _SM()
+    sm.characters["tollkeep_vane"] = {
+        "character_id": "tollkeep_vane",
+        "name": "Tollkeep Vane",
+        "work_location": "The Gatehouse",
+        "state": {"stats": {"hp": 40, "max_hp": 40}},
+    }
+    ctx = _context()
+    ctx["state_manager"] = sm
+    assert find_occupants(ctx, skip_chance=True) == [("tollkeep_vane", "Tollkeep Vane")]
+    outcome = try_schedule_encounter(ctx)
+    assert outcome["applied"] is True
+    assert outcome["names"] == ["Tollkeep Vane"]
+
+
 def test_already_present_character_is_not_added_twice():
     ctx = _context()
     ctx["characters"].append(copy.deepcopy(_ROSTER["tollkeep_vane"]))

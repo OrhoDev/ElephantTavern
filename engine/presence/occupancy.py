@@ -44,12 +44,31 @@ def _location_index(context: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     return location_index_from_context(context)
 
 
+_AUTHORED_LOCATION_KEYS = ("location", "work_location", "home_location")
+
+
 def _authored_whereabouts(record: Dict[str, Any]) -> str:
-    for key in ("location", "home_location"):
+    """Primary authored anchor for restore on drop (first non-empty in priority order)."""
+    for key in _AUTHORED_LOCATION_KEYS:
         val = str((record or {}).get(key) or "").strip()
         if val:
             return val
     return ""
+
+
+def _authored_belongs_at_site(
+    record: Dict[str, Any],
+    scene: str,
+    index: Dict[str, Dict[str, Any]],
+) -> bool:
+    """True when any authored home/work/location field belongs at ``scene``."""
+    if not isinstance(record, dict):
+        return False
+    for key in _AUTHORED_LOCATION_KEYS:
+        val = str(record.get(key) or "").strip()
+        if val and belongs_at_site(val, scene, index):
+            return True
+    return False
 
 
 def _is_available(record: Dict[str, Any]) -> bool:
@@ -93,12 +112,11 @@ def list_eligible_occupants(
             continue
         if is_entity_in_active_scene(key, context):
             continue
-        whereabouts = (
-            live_locations.get(display)
-            or live_locations.get(display.lower())
-            or _authored_whereabouts(record)
-        )
-        if not belongs_at_site(whereabouts, scene, index):
+        live = live_locations.get(display) or live_locations.get(display.lower())
+        if live:
+            if not belongs_at_site(live, scene, index):
+                continue
+        elif not _authored_belongs_at_site(record, scene, index):
             continue
         if needle and needle not in _loose(display) and needle not in _loose(
             " ".join(str(t) for t in (record.get("tags") or []))
@@ -254,14 +272,14 @@ def drop_old_site_occupants(
         record = world_roster.get(key) if key else None
         if not isinstance(record, dict):
             continue
-        whereabouts = _authored_whereabouts(record)
-        if not belongs_at_site(whereabouts, departed_label, index):
+        if not _authored_belongs_at_site(record, departed_label, index):
             continue
+        restore_label = _authored_whereabouts(record)
         ok, shown = remove_entity_from_active_scene(key or name, context)
         if not ok:
             continue
         departed.append(str(shown or name))
-        _restore_leaver_location(context, str(shown or name), whereabouts)
+        _restore_leaver_location(context, str(shown or name), restore_label)
     return departed
 
 
@@ -501,7 +519,7 @@ def finalize_site_transfer(
     previous: str,
     source: str,
 ) -> Dict[str, Any]:
-    """Backward-compatible alias; prefer ``presence.travel.on_scene_committed``."""
-    from engine.presence.travel import on_scene_committed
+    """Backward-compatible alias; prefer ``engine.presence.after_scene_commit``."""
+    from engine.presence.commit import after_scene_commit
 
-    return on_scene_committed(context, previous=previous, source=source)
+    return after_scene_commit(context, previous=previous, source=source)

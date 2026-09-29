@@ -766,8 +766,9 @@ Studio bulk edit is **JSON only** (matches files on disk). No YAML in the author
 
 | Field | Purpose |
 |-------|---------|
-| `home_location` | Structured location name; NPC can auto-arrive when you enter that **site** (if off scene roster) |
-| `location` | Optional; checked before `home_location` for the same belonging rule |
+| `home_location` | Where they live; structured location name — NPC can auto-arrive when you enter that **site** (if off scene roster) |
+| `work_location` | Where they work; same belonging rule as home (any of home/work/location can match) |
+| `location` | Optional primary anchor; same belonging rule (restore on drop uses first non-empty: location → work → home) |
 | `encounter_chance` | Optional 0–1; default 1 (always inject when eligible). Lower values skip some visits |
 | `encounter_priority` | Optional integer; higher priority when `encounter_max_arrivals` caps how many arrive |
 
