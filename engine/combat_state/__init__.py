@@ -1,7 +1,7 @@
 ﻿"""Combat and scene-presence helpers.
 
 Incapacitation / vitals display live in ``incapacitation``. Occupancy encounters
-live in ``encounter``.
+live in ``engine.presence`` (``engine.presence.occupancy``).
 """
 
 from engine.combat_state.incapacitation import (

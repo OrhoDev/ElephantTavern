@@ -129,8 +129,7 @@ on the same turn is dropped (`scene_already_committed`). After inline analyst (o
 analyst is skipped), **safety net** `try_narrator_scene_safety_net` may infer outdoor/indoor
 scene when extract commits no location. Deferred analyst evaluates location/time on the
 full turn in the background worker.
-`engine/presence/occupancy.py::try_schedule_encounter` (shim:
-`engine/combat_state/encounter.py`) then runs after preflight and before any
+`engine/presence/occupancy.py::try_schedule_encounter` then runs after preflight and before any
 narrator prompt is built. Occupancy fires on a *site* change, not every room change:
 the site is the root of the `locations.json` parent tree (a leaf with no parent is
 its own site; sibling rooms share the parent). Belonging walks that tree, so a

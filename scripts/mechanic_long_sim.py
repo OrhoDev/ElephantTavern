@@ -214,7 +214,7 @@ def run_long_sim() -> List[BeatResult]:
 def _run_long_sim_impl() -> List[BeatResult]:
     from engine.chat import handle_command
     from engine.combat_state import is_defeated, sync_incapacitation_from_hp
-    from engine.combat_state.encounter import encounter_blocker, try_schedule_encounter
+    from engine.presence import encounter_blocker, try_schedule_encounter
     from engine.memory_store import ensure_memory_event_id, log_event, resolve_memory_event_id
 
     out: List[BeatResult] = []

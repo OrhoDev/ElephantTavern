@@ -992,7 +992,7 @@ def beat_downtime_to_combat_trace() -> BeatResult:
 
 
 def beat_occupancy_kinetic_no_stamp() -> BeatResult:
-    from engine.combat_state.encounter import encounter_blocker, try_schedule_encounter
+    from engine.presence import encounter_blocker, try_schedule_encounter
 
     ctx = build_play_context()
     ctx["combat_active"] = False
