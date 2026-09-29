@@ -75,7 +75,7 @@ _TASK_USER_CHAR_CEILING = {
     "narrator": _GLOBAL_USER_CHAR_DEFAULT,
     "referee": 4000,
     "intent": 5600,
-    "analyst": 4200,
+    "analyst": 8000,
     "classifier": 2500,
 }
 _TASK_CRITICAL_TAIL = {
@@ -236,9 +236,49 @@ def plan_context_pack(
         completion = int(te.get("narration_max_tokens") or _COMPLETION_RESERVE)
         assumed_sys_tok = 1200 if compact else 2800
     else:
-        history_turns, history_chars, dialogue_chars, mem_k = 10, 2000, 800, 5
+        try:
+            from engine.model_config import load_budget_config
+
+            db = load_budget_config()
+        except Exception:
+            db = None
+        try:
+            history_turns = int(
+                te.get("max_history_turns")
+                or (getattr(db, "history_turns", None) if db else None)
+                or 10
+            )
+        except (TypeError, ValueError):
+            history_turns = 10
+        try:
+            history_chars = int(
+                te.get("waterfall_tier1_history_chars")
+                or (getattr(db, "waterfall_tier1_history_chars", None) if db else None)
+                or 2000
+            )
+        except (TypeError, ValueError):
+            history_chars = 2000
+        try:
+            dialogue_chars = int(
+                te.get("dialogue_bank_max_chars")
+                or (getattr(db, "waterfall_dialogue_chars", None) if db else None)
+                or 800
+            )
+        except (TypeError, ValueError):
+            dialogue_chars = 800
+        try:
+            mem_k = int(te.get("memory_top_k") or 5)
+        except (TypeError, ValueError):
+            mem_k = 5
         completion = int(te.get("narration_max_tokens") or _COMPLETION_RESERVE)
         assumed_sys_tok = 2800
+        try:
+            db_cap = int(getattr(db, "prompt_total_max_chars", 0) or 0) if db else 0
+            te_cap = int(te.get("prompt_total_max_chars") or 0)
+            if db_cap or te_cap:
+                global_char_cap = max(global_char_cap, db_cap, te_cap)
+        except (TypeError, ValueError):
+            pass
     try:
         completion = max(64, int(completion))
     except (TypeError, ValueError):
@@ -341,11 +381,26 @@ def apply_context_window_pack(
             te["decision_max_tokens"] = _smaller_int(te.get("decision_max_tokens"), 384)
             te["world_rules_max_chars"] = _smaller_int(te.get("world_rules_max_chars"), 5000)
             te["technique_text_max_chars"] = _smaller_int(te.get("technique_text_max_chars"), 320)
+        entry_cap = max(2, int(pack.history_turns) * 2)
         try:
-            current_hist = int(context.get("max_his_size") or pack.history_turns)
+            current_hist = int(context.get("max_his_size") or entry_cap)
         except (TypeError, ValueError):
-            current_hist = pack.history_turns
-        context["max_his_size"] = min(current_hist, pack.history_turns)
+            current_hist = entry_cap
+        context["max_his_size"] = min(current_hist, entry_cap)
+    else:
+        try:
+            auth_hist = int(te.get("max_history_turns") or pack.history_turns or 10)
+        except (TypeError, ValueError):
+            auth_hist = int(pack.history_turns or 10)
+        context["max_his_size"] = max(2, auth_hist * 2)
+        if te.get("prompt_total_max_chars") is None:
+            te["prompt_total_max_chars"] = int(pack.prompt_total_max_chars)
+        else:
+            try:
+                cur = int(te.get("prompt_total_max_chars"))
+                te["prompt_total_max_chars"] = max(cur, int(pack.prompt_total_max_chars))
+            except (TypeError, ValueError):
+                te["prompt_total_max_chars"] = int(pack.prompt_total_max_chars)
     te["_context_pack"] = {
         "provider": pack.provider,
         "model": pack.model,

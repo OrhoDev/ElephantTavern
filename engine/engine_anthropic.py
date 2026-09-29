@@ -34,6 +34,45 @@ def _build_system_blocks(system: str) -> list[dict]:
     ]
 
 
+def _build_user_content(
+    prompt: str,
+    *,
+    prompt_stable: str | None = None,
+    prompt_volatile: str | None = None,
+    enable_cache: bool = True,
+):
+    from engine.prompt_prefix_cache import combine_prompt_parts, should_use_prefix_cache
+
+    if (
+        prompt_stable is not None
+        and prompt_volatile is not None
+        and should_use_prefix_cache(
+            enabled=enable_cache,
+            stable=str(prompt_stable),
+            volatile=str(prompt_volatile),
+            few_shot=None,
+        )
+    ):
+        blocks: list[dict] = []
+        stable = str(prompt_stable)
+        volatile = str(prompt_volatile)
+        if stable.strip():
+            blocks.append(
+                {
+                    "type": "text",
+                    "text": stable,
+                    "cache_control": {"type": "ephemeral"},
+                }
+            )
+        if volatile.strip():
+            blocks.append({"type": "text", "text": volatile})
+        if blocks:
+            return blocks
+    if prompt_stable is not None and prompt_volatile is not None:
+        return combine_prompt_parts(str(prompt_stable), str(prompt_volatile))
+    return prompt
+
+
 def ask(
     prompt: str,
     system: str = "",
@@ -68,7 +107,16 @@ def ask(
     if few_shot:
         messages.append({"role": "user", "content": few_shot["input"]})
         messages.append({"role": "assistant", "content": few_shot["output"]})
-    messages.append({"role": "user", "content": prompt})
+    prompt_stable = kwargs.pop("prompt_stable", None)
+    prompt_volatile = kwargs.pop("prompt_volatile", None)
+    enable_prefix_cache = kwargs.pop("enable_prefix_cache", True)
+    user_content = _build_user_content(
+        prompt,
+        prompt_stable=prompt_stable,
+        prompt_volatile=prompt_volatile,
+        enable_cache=enable_cache and bool(enable_prefix_cache),
+    )
+    messages.append({"role": "user", "content": user_content})
 
     # Build system payload - use cached content blocks when supported.
     system_payload: str | list[dict]
@@ -150,7 +198,16 @@ async def ask_stream(
     if few_shot:
         messages.append({"role": "user", "content": few_shot["input"]})
         messages.append({"role": "assistant", "content": few_shot["output"]})
-    messages.append({"role": "user", "content": prompt})
+    prompt_stable = kwargs.pop("prompt_stable", None)
+    prompt_volatile = kwargs.pop("prompt_volatile", None)
+    enable_prefix_cache = kwargs.pop("enable_prefix_cache", True)
+    user_content = _build_user_content(
+        prompt,
+        prompt_stable=prompt_stable,
+        prompt_volatile=prompt_volatile,
+        enable_cache=enable_cache and bool(enable_prefix_cache),
+    )
+    messages.append({"role": "user", "content": user_content})
 
     system_payload: str | list[dict]
     if enable_cache and system:

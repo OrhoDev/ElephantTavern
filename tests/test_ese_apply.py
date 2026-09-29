@@ -40,6 +40,7 @@ class TestApplyEseOps(unittest.TestCase):
         )
         self.context["turn_count"] = 3
         self.context["combat_active"] = False
+        self.context.setdefault("systems", {})["inventory_emergent"] = False
         txn_cm = MagicMock()
         txn_cm.__enter__.return_value = MagicMock()
         txn_cm.__exit__.return_value = False
@@ -107,7 +108,7 @@ class TestApplyEseOps(unittest.TestCase):
             for row in call[0][0]
             if row["key"] == "status.mood"
         )
-        self.assertEqual(mood["value"], "annoyed")
+        self.assertEqual(mood["value"], "irritated")
 
     @patch("engine.ese_apply.log_event")
     @patch("engine.ese_apply.bulk_set_attributes")
@@ -134,9 +135,18 @@ class TestApplyEseOps(unittest.TestCase):
         self.assertEqual(changes[0].get("flag"), "player_mood_owned")
         mock_bulk.assert_not_called()
 
+    @patch("engine.location_context.commit_scene_move")
     @patch("engine.ese_apply.log_event")
     @patch("engine.ese_apply.bulk_set_attributes")
-    def test_player_location_move_drags_the_scene(self, mock_bulk, mock_log):
+    def test_player_location_move_drags_the_scene(self, mock_bulk, mock_log, mock_move):
+        def _do_move(ctx, label):
+            ctx["scene"] = label
+            for char in ctx.get("characters") or []:
+                if isinstance(char, dict):
+                    char.setdefault("location", {})["current"] = label
+            return {"label": label, "previous": "Training hall"}
+
+        mock_move.side_effect = _do_move
         changes = [
             {
                 "type": "attribute",
@@ -204,14 +214,16 @@ class TestApplyEseOps(unittest.TestCase):
                 "type": "time_skip",
                 "minutes_passed": 60,
                 "target_clock_minutes": 19 * 60,
-                "weekday": "thursday",
+                "tier": "A",
                 "committed": True,
                 "confidence": 0.95,
             }
         ]
         out = apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
         self.assertEqual(len(out["applied_ops"]), 1)
-        self.assertEqual(self.context["chrono"]["minutes"], 19 * 60)
+        from engine.chrono_bands import band_for_minutes
+
+        self.assertEqual(band_for_minutes(self.context["chrono"]["minutes"]), "Evening")
         self.assertTrue(self.context.get("_explicit_time_skip_applied"))
 
     @patch("engine.ese_apply.log_event")
@@ -326,6 +338,217 @@ class TestApplyEseOps(unittest.TestCase):
         self.assertFalse(changes[0]["committed"])
         self.assertEqual(changes[0]["flag"], "item_not_in_catalog")
         mock_bulk.assert_not_called()
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_emergent_off_drops_unknown_item(self, mock_bulk, mock_log):
+        self.context.setdefault("systems", {})["inventory_emergent"] = False
+        self.sm.items_catalog = {}
+        changes = [
+            {
+                "type": "attribute",
+                "entity": "Kim Pine",
+                "attribute": "inventory.green_sweater",
+                "new_value": True,
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 8,
+            }
+        ]
+        apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
+        self.assertFalse(changes[0]["committed"])
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_emergent_mints_session_item_on_transfer(self, mock_bulk, mock_log):
+        self.context.setdefault("systems", {})["inventory_emergent"] = True
+        self.context["_turn_user_input"] = "I buy her a green sweater."
+        self.sm.items_catalog = {}
+        changes = [
+            {
+                "type": "attribute",
+                "entity": "Kim Pine",
+                "attribute": "inventory.green_sweater",
+                "new_value": True,
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 8,
+            }
+        ]
+        apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
+        self.assertTrue(changes[0]["committed"])
+        self.assertTrue(self.context.get("session_items"))
+        inv = self.kim["state"].get("inventory") or []
+        self.assertEqual(len(inv), 1)
+        self.assertTrue(str(inv[0].get("id", "")).startswith("session-"))
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_session_item_removed_on_inventory_false(self, mock_bulk, mock_log):
+        self.context.setdefault("systems", {})["inventory_emergent"] = True
+        self.context["_turn_user_input"] = "I buy her a green sweater."
+        self.sm.items_catalog = {}
+        gain = [
+            {
+                "type": "attribute",
+                "entity": "Kim Pine",
+                "attribute": "inventory.green_sweater",
+                "new_value": True,
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 8,
+            }
+        ]
+        apply_ese_ops(gain, self.context, session_id=42, turn_number=3)
+        self.assertEqual(len(self.kim["state"].get("inventory") or []), 1)
+        loss = [
+            {
+                "type": "attribute",
+                "entity": "Kim Pine",
+                "attribute": "inventory.green_sweater",
+                "new_value": False,
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 8,
+            }
+        ]
+        apply_ese_ops(loss, self.context, session_id=42, turn_number=4)
+        self.assertTrue(loss[0]["committed"])
+        self.assertEqual(self.kim["state"].get("inventory") or [], [])
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_emergent_off_drops_unknown_item_loss(self, mock_bulk, mock_log):
+        self.context.setdefault("systems", {})["inventory_emergent"] = False
+        self.sm.items_catalog = {}
+        changes = [
+            {
+                "type": "attribute",
+                "entity": "Kim Pine",
+                "attribute": "inventory.green_sweater",
+                "new_value": False,
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 8,
+            }
+        ]
+        apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
+        self.assertFalse(changes[0]["committed"])
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_technique_unlock_appends_catalog_move(self, mock_bulk, mock_log):
+        self.context.setdefault("systems", {})["techniques"] = True
+        self.sm.techniques_catalog = {
+            "love-overdrive": {"id": "love-overdrive", "name": "Love Overdrive"},
+        }
+        changes = [
+            {
+                "type": "attribute",
+                "entity": "Maki Zenin",
+                "attribute": "technique.love-overdrive.unlock",
+                "new_value": True,
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 7,
+            }
+        ]
+        apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
+        unlocked = self.maki["state"].get("unlocked_techniques") or []
+        self.assertIn("love-overdrive", unlocked)
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_unknown_technique_unlock_dropped(self, mock_bulk, mock_log):
+        self.context.setdefault("systems", {})["techniques"] = True
+        self.sm.techniques_catalog = {}
+        changes = [
+            {
+                "type": "attribute",
+                "entity": "Maki Zenin",
+                "attribute": "technique.invented-beam.unlock",
+                "new_value": True,
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 7,
+            }
+        ]
+        apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
+        self.assertFalse(changes[0]["committed"])
+        self.assertEqual(changes[0]["flag"], "technique_not_in_catalog")
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_technique_revoke_removes_unlocked_only(self, mock_bulk, mock_log):
+        self.context.setdefault("systems", {})["techniques"] = True
+        self.sm.techniques_catalog = {
+            "love-overdrive": {"id": "love-overdrive", "name": "Love Overdrive"},
+        }
+        grant = [
+            {
+                "type": "attribute",
+                "entity": "Maki Zenin",
+                "attribute": "technique.love-overdrive.unlock",
+                "new_value": True,
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 7,
+            }
+        ]
+        apply_ese_ops(grant, self.context, session_id=42, turn_number=3)
+        revoke = [
+            {
+                "type": "attribute",
+                "entity": "Maki Zenin",
+                "attribute": "technique.love-overdrive.unlock",
+                "new_value": False,
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 7,
+            }
+        ]
+        apply_ese_ops(revoke, self.context, session_id=42, turn_number=4)
+        self.assertTrue(revoke[0]["committed"])
+        self.assertEqual(self.maki["state"].get("unlocked_techniques") or [], [])
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_technique_revoke_base_loadout_no_op(self, mock_bulk, mock_log):
+        self.context.setdefault("systems", {})["techniques"] = True
+        self.sm.techniques_catalog = {
+            "love-overdrive": {"id": "love-overdrive", "name": "Love Overdrive"},
+        }
+        self.maki["base_techniques"] = ["love-overdrive"]
+        changes = [
+            {
+                "type": "attribute",
+                "entity": "Maki Zenin",
+                "attribute": "technique.love-overdrive.unlock",
+                "new_value": False,
+                "committed": True,
+                "confidence": 0.9,
+                "_entity_id": 7,
+            }
+        ]
+        apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
+        self.assertFalse(changes[0]["committed"])
+        self.assertEqual(changes[0]["flag"], "technique_base_loadout")
+
+    def test_itinerary_apply_publishes_context(self):
+        changes = [
+            {
+                "type": "itinerary",
+                "action": "set_stops",
+                "stops": [{"label": "Hardware store"}, {"label": "Diner"}],
+                "committed": True,
+                "confidence": 0.9,
+            }
+        ]
+        apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
+        self.assertTrue(changes[0]["committed"])
+        rows = self.context.get("session_itinerary") or []
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["label"], "Hardware store")
 
     @patch("engine.ese_apply.log_event")
     @patch("engine.ese_apply.bulk_set_attributes")

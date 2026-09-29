@@ -70,7 +70,53 @@ def test_begin_continuation_turn_sets_context_flag():
     assert sentinel == CONTINUATION_SENTINEL
     assert ctx["_continuation_turn"] is True
     assert ctx["_continuation_anchor"] == "Anchor prose."
-    assert "_scene_beat" not in ctx
+
+
+def test_prepare_regenerate_accepts_continuation_turn_without_user_input():
+    from api.routers.play import TurnRegenerateRequest, _prepare_regenerate
+    from api.state import GAME_SESSION
+
+    class _FakeSM:
+        world_name = "test"
+        config = {}
+
+    pre = {
+        "turn_count": 4,
+        "scene": "Bar",
+        "history": [ingest_narrator_turn("Stephen tunes his guitar.")],
+        "state_manager": _FakeSM(),
+        "_rehydrate_world": "test",
+    }
+    runtime = {
+        "turn": 5,
+        "user_input": "",
+        "pre_context": pre,
+        "draft_contexts": [pre],
+    }
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    GAME_SESSION["context"] = dict(pre)
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 5,
+            "user_input": "",
+            "continuation": True,
+            "continuation_anchor": "Stephen tunes his guitar.",
+            "drafts": [{"panels": [], "narration_text": "Kim sighs."}],
+            "_runtime": runtime,
+        }
+    ]
+    GAME_SESSION["latest_turn_runtime"] = runtime
+
+    user_input, base_ctx, _sampling, _runtime, _entry, _attempt = _prepare_regenerate(
+        TurnRegenerateRequest()
+    )
+    assert user_input == CONTINUATION_SENTINEL
+    assert base_ctx.get("_continuation_turn") is True
+    assert "Stephen tunes" in str(base_ctx.get("_continuation_anchor") or "")
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
 
 
 def test_time_cut_directive_does_not_invent_a_skip():

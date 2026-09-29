@@ -141,8 +141,8 @@ def _referee_pipeline(user_input: str, **ctx_overrides):
     return TurnPipeline(user_input, context)
 
 
-def test_referee_world_context_built_once_when_referee_runs():
-    """Skip check and referee prompt share one NCE build, never two."""
+def test_referee_llm_removed_nce_not_built():
+    """Pre-narration referee LLM removed; NCE referee context is not built."""
     pipe = _referee_pipeline("Kim swings at the counter.", combat_active=True)
 
     with (
@@ -156,11 +156,12 @@ def test_referee_world_context_built_once_when_referee_runs():
         patch("engine.pipeline.prepend_style_reference", side_effect=lambda a, _b: a),
         patch("engine.pipeline.get_active_character", return_value=None),
     ):
-        skip_ref, _reason = asyncio.run(pipe._prep_validation_context())
+        skip_ref, reason = asyncio.run(pipe._prep_validation_context())
 
-    assert skip_ref is False
-    assert mock_nce.call_count == 1
-    assert pipe.tc.diagnostics.get("_referee_world_rules_str") == '{"physics": "no flying"}'
+    assert skip_ref is True
+    assert reason == "narrator_enforced"
+    mock_nce.assert_not_called()
+    assert pipe.tc.verdict == "VALID"
 
 
 def test_prep_validation_skips_referee_nce_when_referee_skipped():
@@ -192,6 +193,6 @@ def test_prep_validation_skips_referee_nce_when_referee_skipped():
         skip_ref, reason = asyncio.run(pipe._prep_validation_context())
 
     assert skip_ref is True
-    assert reason == "dpr_social_mode"
+    assert reason == "narrator_enforced"
     mock_nce.assert_not_called()
     assert pipe.tc.diagnostics.get("_referee_world_rules_str") is None

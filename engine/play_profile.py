@@ -17,11 +17,13 @@ VALID_PROFILES = frozenset({PROFILE_ADAPTIVE, PROFILE_CASUAL, PROFILE_SIMULATION
 
 _ADAPTIVE_SYSTEMS: Dict[str, bool] = {
     "inventory": True,
+    "inventory_emergent": True,
     "techniques": True,
     "npc_intent": True,
     "rules_validation": True,
     "analyst": True,
     "analyst_fast_path": False,
+    "analyst_durable_gate": False,
     "analyst_strict": False,
     "memory": True,
     "encounters": True,
@@ -73,10 +75,14 @@ def merge_systems(
     out = base_systems_for_profile(profile, character_dm=character_dm)
     if use_inventory is not None and not character_dm:
         out["inventory"] = bool(use_inventory)
+    if not out.get("inventory"):
+        out["inventory_emergent"] = False
     if overrides:
         for key, val in overrides.items():
             if key in out and isinstance(val, bool):
                 out[key] = val
+    if not out.get("inventory"):
+        out["inventory_emergent"] = False
     if not out.get("referenced_entities"):
         out["referenced_entities_semantic"] = False
     apply_analyst_strict_guards(out)
@@ -89,6 +95,7 @@ def apply_analyst_strict_guards(systems: Dict[str, bool]) -> None:
         return
     systems["analyst"] = True
     systems["analyst_fast_path"] = False
+    systems["analyst_durable_gate"] = False
 
 
 def defer_analyst_for_systems(systems: Optional[Dict[str, Any]]) -> bool:

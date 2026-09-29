@@ -13,7 +13,7 @@ DEFAULT_PROSE_MARKERS: Dict[str, str] = {
     "narration": "",
     "action": "*",
     "dialogue": '"',
-    "thought": "'",
+    "thought": "",
 }
 MAX_WRAPPER_LEN = 12
 
@@ -26,12 +26,16 @@ _ROLE_BLURBS = {
 
 USER_TOKEN_RE = re.compile(
     r'([\u0022\u201c\u00ab][^\u0022\u201d\u00bb]+[\u0022\u201d\u00bb]'
-    r"|(?<!\S)(?:'(?:[^']|'[a-zA-Z])*'|\u2018(?:[^\u2018\u2019]|'[a-zA-Z])*\u2019)"
     r"|\*[\u0022\u201c][^\u0022\u201d*]+[\u0022\u201d]\*"
     r"|\*\*[^*]+\*\*"
     r"|\*[^*]+\*)",
     re.IGNORECASE,
 )
+
+_LEGACY_DEFAULT_PROSE_MARKERS: Dict[str, str] = {
+    **DEFAULT_PROSE_MARKERS,
+    "thought": "'",
+}
 
 DIALOGUE_TOKEN_RE = re.compile(r'^[\u0022\u201c\u00ab][^\u0022\u201d\u00bb]+[\u0022\u201d\u00bb]$')
 THOUGHT_TOKEN_RE = re.compile(r"^(?:'(?:[^']|'[a-zA-Z])*'|\u2018(?:[^\u2018\u2019]|'[a-zA-Z])*\u2019)$")
@@ -103,11 +107,17 @@ def normalize_prose_markers(raw: Any) -> Dict[str, str]:
         if open_s:
             seen.add((open_s, close_s))
         out[role] = _canonical_wrapper_field(open_s, close_s)
+    if out == _LEGACY_DEFAULT_PROSE_MARKERS and "thought" not in src:
+        out = dict(DEFAULT_PROSE_MARKERS)
     return out
 
 
-def is_default_prose_markers(raw: Any) -> bool:
+def is_simple_prose_markers(raw: Any) -> bool:
     return normalize_prose_markers(raw) == dict(DEFAULT_PROSE_MARKERS)
+
+
+def is_default_prose_markers(raw: Any) -> bool:
+    return is_simple_prose_markers(raw)
 
 
 def unmarked_prose_role(markers: Optional[Dict[str, str]] = None) -> str:
@@ -130,17 +140,40 @@ def compose_prose_markers_prompt_block(raw: Any = None) -> str:
         "<prose_markers>",
         "Player writing conventions for this app:",
     ]
-    for role in PROSE_MARKER_ROLES:
-        open_s, close_s = wrap_pair(table.get(role) or "")
-        blurb = _ROLE_BLURBS[role]
-        if not open_s:
-            wrapped = "unmarked / plain prose"
-        else:
+    if is_simple_prose_markers(table):
+        lines.append(
+            "- Plain prose (no wrapper) = narration (scene framing / description; not spoken)."
+        )
+        lines.append('- "..." = spoken dialogue (NPCs can hear this).')
+        lines.append(
+            "- *...* = everything the player writes that is not spoken dialogue "
+            "(gesture, beat, staging, inner line—use asterisks, not dialogue quotes)."
+        )
+        lines.append(
+            "- NPCs only hear spoken dialogue (quoted lines). They must not quote, answer, "
+            "or react to the words inside *...* or plain prose unless the player also "
+            "spoke those words in dialogue."
+        )
+    else:
+        n_open, _ = wrap_pair(table.get("narration") or "")
+        if not n_open:
+            lines.append(
+                "- Plain prose (no wrapper) = narration (scene framing / description; not spoken)."
+            )
+        for role in PROSE_MARKER_ROLES:
+            open_s, close_s = wrap_pair(table.get(role) or "")
+            if not open_s:
+                continue
+            blurb = _ROLE_BLURBS[role]
             wrapped = f"{open_s}...{close_s}"
-        lines.append(f"- {wrapped} = {role} ({blurb}).")
-    if wrap_pair(table.get("action") or "")[0] == "*" and wrap_pair(table.get("dialogue") or "")[0] == '"':
-        lines.append('- *"..."* = thought (SillyTavern nested form; not spoken).')
-        lines.append("- **...** = emphasized action (not spoken).")
+            lines.append(f"- {wrapped} = {role} ({blurb}).")
+        t_open, _ = wrap_pair(table.get("thought") or "")
+        a_open, _ = wrap_pair(table.get("action") or "")
+        d_open, _ = wrap_pair(table.get("dialogue") or "")
+        if t_open and a_open == "*" and d_open == '"':
+            lines.append('- *"..."* = thought (nested form; not spoken).')
+        if a_open == "*":
+            lines.append("- **...** = emphasized action (not spoken).")
     lines.append(
         "When <user_action> contains <player_narration>, <player_thought>, "
         "<player_dialogue>, or <player_action> tags, honor those roles over raw punctuation."
@@ -166,7 +199,7 @@ def user_body_for_play(raw: str, user_name: str = "", markers: Optional[Dict[str
     if name:
         escaped = re.escape(name)
         t = re.sub(rf"^{escaped}\s*:\s*", "", t, flags=re.I).strip()
-    starts = "*'\"\u2018\u201c"
+    starts = "*\"\u201c"
     table = normalize_prose_markers(markers) if markers is not None else DEFAULT_PROSE_MARKERS
     for role in PROSE_MARKER_ROLES:
         open_s, _ = wrap_pair(table.get(role) or "")
@@ -230,17 +263,36 @@ def _sole_segment_type(src: str) -> str:
     return "narration"
 
 
-def _segment_from_token(tok: str) -> Optional[Dict[str, str]]:
+def _build_default_user_token_re(table: Dict[str, str]) -> re.Pattern[str]:
+    parts = [
+        r'[\u0022\u201c\u00ab][^\u0022\u201d\u00bb]+[\u0022\u201d\u00bb]',
+        r"\*[\u0022\u201c][^\u0022\u201d*]+[\u0022\u201d]\*",
+        r"\*\*[^*]+\*\*",
+        r"\*[^*]+\*",
+    ]
+    t_open, _ = wrap_pair(table.get("thought") or "")
+    if t_open == "'":
+        parts.insert(
+            1,
+            r"(?<!\S)(?:'(?:[^']|'[a-zA-Z])*'|\u2018(?:[^\u2018\u2019]|'[a-zA-Z])*\u2019)",
+        )
+    return re.compile("(" + "|".join(parts) + ")", re.IGNORECASE)
+
+
+def _segment_from_token(tok: str, *, simple: bool = True) -> Optional[Dict[str, str]]:
     t = str(tok or "").strip()
     if ACTION_EMPHASIS_TOKEN_RE.match(t):
         return {"type": "action_emphasis", "text": t[2:-2].strip()}
     if ASTERISK_THOUGHT_TOKEN_RE.match(t):
-        return {"type": "thought", "text": _strip_asterisk_thought(t)}
+        inner = _strip_asterisk_thought(t)
+        if simple:
+            return {"type": "action", "text": inner}
+        return {"type": "thought", "text": inner}
     if ACTION_TOKEN_RE.match(t):
         return {"type": "action", "text": t[1:-1].strip()}
     if DIALOGUE_TOKEN_RE.match(t):
         return {"type": "dialogue", "text": t[1:-1].strip()}
-    if THOUGHT_TOKEN_RE.match(t):
+    if not simple and THOUGHT_TOKEN_RE.match(t):
         return {"type": "thought", "text": strip_user_thought_quotes(t)}
     return None
 
@@ -266,7 +318,7 @@ def _custom_token_specs(markers: Dict[str, str]) -> List[Dict[str, Any]]:
     a_open, a_close = wrap_pair(table.get("action") or "")
     d_open, _ = wrap_pair(table.get("dialogue") or "")
 
-    if a_open == "*" and d_open == '"':
+    if a_open == "*" and d_open == '"' and wrap_pair(table.get("thought") or "")[0]:
         specs.append(
             {
                 "kind": "thought",
@@ -405,16 +457,18 @@ def parse_user_input_segments(
     if not src:
         return []
     table = normalize_prose_markers(markers) if markers is not None else dict(DEFAULT_PROSE_MARKERS)
-    if not is_default_prose_markers(table):
+    simple = is_simple_prose_markers(table)
+    if not simple:
         return _parse_custom_segments(src, table)
 
+    token_re = _build_default_user_token_re(table)
     out: List[Dict[str, str]] = []
     cursor = 0
-    for m in USER_TOKEN_RE.finditer(src):
+    for m in token_re.finditer(src):
         before_seg = _narration_from_gap(src[cursor : m.start()], len(out) > 0)
         if before_seg:
             out.append(before_seg)
-        seg = _segment_from_token(m.group(0))
+        seg = _segment_from_token(m.group(0), simple=True)
         if seg:
             out.append(seg)
         cursor = m.end()
@@ -431,7 +485,8 @@ def parse_user_input_segments(
         return [{"type": "dialogue", "text": src[1:-1].strip()}]
     if kind == "thought":
         if ASTERISK_THOUGHT_TOKEN_RE.match(src):
-            return [{"type": "thought", "text": _strip_asterisk_thought(src)}]
+            inner = _strip_asterisk_thought(src)
+            return [{"type": "action", "text": inner}]
         return [{"type": "thought", "text": strip_user_thought_quotes(src)}]
     if kind == "action_emphasis":
         return [{"type": "action_emphasis", "text": src[2:-2].strip()}]
@@ -451,8 +506,8 @@ def segments_have_markup(
     if segments and segments[0].get("type") != gap_role:
         return True
     table = normalize_prose_markers(markers) if markers is not None else dict(DEFAULT_PROSE_MARKERS)
-    if is_default_prose_markers(table):
-        return bool(_MARKUP_HINT_RE.search(body))
+    if is_simple_prose_markers(table):
+        return bool(re.search(r'[\u0022\u201c\u00ab\*]', body))
     hint_chars = []
     for role in PROSE_MARKER_ROLES:
         open_s, close_s = wrap_pair(table.get(role) or "")
@@ -492,12 +547,22 @@ _SEGMENT_TAG = {
 }
 
 
-def format_segments_for_prompt(speaker: str, segments: List[Dict[str, str]]) -> str:
+def format_segments_for_prompt(
+    speaker: str,
+    segments: List[Dict[str, str]],
+    *,
+    markers: Optional[Dict[str, str]] = None,
+) -> str:
     who = (speaker or "You").strip() or "You"
+    table = normalize_prose_markers(markers) if markers is not None else dict(DEFAULT_PROSE_MARKERS)
+    simple = is_simple_prose_markers(table)
     lines = [f"{who}:"]
     for seg in segments:
         kind = str(seg.get("type") or "narration")
-        tag = _SEGMENT_TAG.get(kind, "player_narration")
+        if simple and kind in ("action", "action_emphasis"):
+            tag = "player_thought"
+        else:
+            tag = _SEGMENT_TAG.get(kind, "player_narration")
         text = _escape_xml_text(seg.get("text") or "")
         if kind == "action_emphasis":
             lines.append(f'<{tag} emphasis="strong">{text}</{tag}>')

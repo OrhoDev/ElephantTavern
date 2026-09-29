@@ -30,12 +30,25 @@ def _resolve_key(provider: str, api_key: str = "") -> tuple[Optional[object], st
     return spec, ""
 
 
-def _build_messages(prompt: str, system: str, few_shot=None) -> List[Dict[str, str]]:
+def _build_messages(
+    prompt: str,
+    system: str,
+    few_shot=None,
+    *,
+    prompt_stable: str | None = None,
+    prompt_volatile: str | None = None,
+    enable_prefix_cache: bool = True,
+) -> List[Dict[str, str]]:
+    from engine.prompt_prefix_cache import combine_prompt_parts
+
+    user_text = str(prompt or "")
+    if prompt_stable is not None and prompt_volatile is not None:
+        user_text = combine_prompt_parts(str(prompt_stable), str(prompt_volatile))
     messages: List[Dict[str, str]] = [{"role": "system", "content": system or ""}]
     if few_shot:
         messages.append({"role": "user", "content": str(few_shot["input"])})
         messages.append({"role": "assistant", "content": str(few_shot["output"])})
-    messages.append({"role": "user", "content": prompt})
+    messages.append({"role": "user", "content": user_text})
     return messages
 
 
@@ -76,9 +89,19 @@ def ask(
 
     key = (api_key or "").strip() or (get_key(spec.env_key) or "")
     model_id = (model or "").strip() or spec.default_model
+    prompt_stable = kwargs.pop("prompt_stable", None)
+    prompt_volatile = kwargs.pop("prompt_volatile", None)
+    enable_prefix_cache = kwargs.pop("enable_prefix_cache", True)
     params: dict = {
         "model": model_id,
-        "messages": _build_messages(prompt, system, few_shot),
+        "messages": _build_messages(
+            prompt,
+            system,
+            few_shot,
+            prompt_stable=prompt_stable,
+            prompt_volatile=prompt_volatile,
+            enable_prefix_cache=enable_prefix_cache,
+        ),
         "temperature": float(temperature),
         "max_tokens": int(max_tokens),
     }
@@ -104,8 +127,11 @@ def ask(
         usage = response.usage
         p_tok = getattr(usage, "prompt_tokens", 0) or 0
         c_tok = getattr(usage, "completion_tokens", 0) or 0
+        from engine.prompt_prefix_cache import openai_cache_status_json
+
+        status = openai_cache_status_json(usage)
         logger.debug("[%s] %s → %sP / %sC", provider.upper(), model_id, p_tok, c_tok)
-        return content, p_tok, c_tok, ""
+        return content, p_tok, c_tok, status
     except Exception as exc:
         status = getattr(exc, "status_code", None)
         blob = str(exc).lower()
@@ -139,9 +165,19 @@ async def ask_stream(
 
     key = (api_key or "").strip() or (get_key(spec.env_key) or "")
     model_id = (model or "").strip() or spec.default_model
+    prompt_stable = kwargs.pop("prompt_stable", None)
+    prompt_volatile = kwargs.pop("prompt_volatile", None)
+    enable_prefix_cache = kwargs.pop("enable_prefix_cache", True)
     payload: dict = {
         "model": model_id,
-        "messages": _build_messages(prompt, system, few_shot),
+        "messages": _build_messages(
+            prompt,
+            system,
+            few_shot,
+            prompt_stable=prompt_stable,
+            prompt_volatile=prompt_volatile,
+            enable_prefix_cache=enable_prefix_cache,
+        ),
         "temperature": float(temperature),
         "max_tokens": int(max_tokens),
         "stream": True,

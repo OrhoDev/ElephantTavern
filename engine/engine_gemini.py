@@ -51,7 +51,7 @@ def _safety_settings():
     ]
 
 
-def _build_contents(prompt: str, few_shot=None) -> list:
+def _build_contents(prompt: str, few_shot=None, *, volatile_only: bool = False) -> list:
     from google.genai import types
 
     contents = []
@@ -75,6 +75,72 @@ def _build_contents(prompt: str, few_shot=None) -> list:
         )
     )
     return contents
+
+
+def _prepare_gemini_prefix_request(
+    client,
+    *,
+    prompt: str,
+    system: str,
+    model_id: str,
+    few_shot,
+    kwargs: dict,
+) -> tuple[str, dict | None, dict]:
+    """Return (user_prompt, cached_content_name|None, cache_debug)."""
+    prompt_stable = kwargs.pop("prompt_stable", None)
+    prompt_volatile = kwargs.pop("prompt_volatile", None)
+    enable_prefix_cache = kwargs.pop("enable_prefix_cache", True)
+
+    from engine.prompt_prefix_cache import (
+        combine_prompt_parts,
+        gemini_cached_content_name,
+        prefix_cache_fingerprint,
+        should_use_prefix_cache,
+    )
+
+    cache_debug: dict = {}
+    cache_name = None
+    use_cache = should_use_prefix_cache(
+        enabled=bool(enable_prefix_cache),
+        stable=str(prompt_stable or ""),
+        volatile=str(prompt_volatile or ""),
+        few_shot=few_shot,
+    )
+    user_prompt = str(prompt or "")
+    if use_cache and prompt_stable is not None and prompt_volatile is not None:
+        fp = prefix_cache_fingerprint(
+            provider="gemini",
+            model=model_id,
+            system=system,
+            stable_prefix=str(prompt_stable),
+        )
+        cache_name, cache_debug = gemini_cached_content_name(
+            client,
+            model_id=model_id,
+            system=system,
+            stable_prefix=str(prompt_stable),
+            fingerprint=fp,
+        )
+        if cache_name:
+            user_prompt = str(prompt_volatile)
+        else:
+            user_prompt = combine_prompt_parts(str(prompt_stable), str(prompt_volatile))
+    elif prompt_stable is not None and prompt_volatile is not None:
+        user_prompt = combine_prompt_parts(str(prompt_stable), str(prompt_volatile))
+    return user_prompt, cache_name, cache_debug
+
+
+def _gemini_status_json(usage, extra: dict | None = None) -> str:
+    import json
+
+    from engine.prompt_prefix_cache import gemini_usage_cache_fields
+
+    payload = {**gemini_usage_cache_fields(usage)}
+    if extra:
+        payload.update(extra)
+    if not payload:
+        return ""
+    return json.dumps(payload)
 
 
 def _is_thinking_capable_model(model_id: str) -> bool:
@@ -142,6 +208,12 @@ def _build_config(
     if schema:
         config_kw["response_mime_type"] = "application/json"
         config_kw["response_schema"] = coerce_gemini_json_schema(schema)
+    seed = kwargs.pop("seed", None)
+    if seed is not None:
+        try:
+            config_kw["seed"] = int(seed)
+        except (TypeError, ValueError):
+            pass
     return types.GenerateContentConfig(**config_kw)
 
 
@@ -251,8 +323,21 @@ def ask(
     model_id = (model or "").strip() or DEFAULT_MODEL
     temp = TEMPERATURE if temperature is None else float(temperature)
     mt = 1024 if max_tokens is None else int(max_tokens)
-    config = _build_config(system, temp, mt, top_p=top_p, model_id=model_id, **kwargs)
-    contents = _build_contents(prompt, few_shot)
+    kw_copy = dict(kwargs)
+    user_prompt, cache_name, cache_debug = _prepare_gemini_prefix_request(
+        client,
+        prompt=prompt,
+        system=system,
+        model_id=model_id,
+        few_shot=few_shot,
+        kwargs=kw_copy,
+    )
+
+    config = _build_config(system, temp, mt, top_p=top_p, model_id=model_id, **kw_copy)
+    if cache_name:
+        config.cached_content = cache_name
+
+    contents = _build_contents(user_prompt, few_shot)
 
     try:
         with _gemini_part_warning_silence():
@@ -268,8 +353,10 @@ def ask(
                 return f"API Error: Content blocked ({block_reason})", 0, 0, ""
             return "API Error: Empty response from Gemini", 0, 0, ""
         p_tok, c_tok = _usage_counts(response)
+        usage = getattr(response, "usage_metadata", None)
+        status = _gemini_status_json(usage, cache_debug)
         logger.debug(f"[GEMINI] {model_id} → {p_tok}P / {c_tok}C")
-        return content, p_tok, c_tok, ""
+        return content, p_tok, c_tok, status
     except Exception as e:
         logger.error(f"[GEMINI] {type(e).__name__}: {e}")
         return f"API Error: {e}", 0, 0, ""
@@ -300,8 +387,19 @@ async def ask_stream(
     model_id = (model or "").strip() or DEFAULT_MODEL
     temp = TEMPERATURE if temperature is None else float(temperature)
     mt = 1024 if max_tokens is None else int(max_tokens)
-    config = _build_config(system, temp, mt, top_p=top_p, model_id=model_id, **kwargs)
-    contents = _build_contents(prompt, few_shot)
+    kw_copy = dict(kwargs)
+    user_prompt, cache_name, _cache_debug = _prepare_gemini_prefix_request(
+        client,
+        prompt=prompt,
+        system=system,
+        model_id=model_id,
+        few_shot=few_shot,
+        kwargs=kw_copy,
+    )
+    config = _build_config(system, temp, mt, top_p=top_p, model_id=model_id, **kw_copy)
+    if cache_name:
+        config.cached_content = cache_name
+    contents = _build_contents(user_prompt, few_shot)
 
     try:
         from engine.llm_router import set_last_stream_usage

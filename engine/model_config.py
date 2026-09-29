@@ -44,7 +44,6 @@ TASKS = Literal[
     "intent",       # NPC decision making (JSON)
     "narrator",     # main creative narration
     "architect",    # seed-to-character/world extraction
-    "summarizer",   # chronicle and memo generation
     "embedder",     # vector embeddings (Ollama / OpenAI / Gemini via engine.embedding)
 ]
 
@@ -156,13 +155,6 @@ DEFAULT_ROUTING: dict[str, FallbackChain] = {
         ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=800, temperature=0.3),
         ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=800, temperature=0.3),
         ModelAssignment("ollama", "llama3.1:8b", max_tokens=800, temperature=0.3),
-    ]),
-
-    "summarizer": FallbackChain([
-        ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=400, temperature=0.3),
-        ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=400, temperature=0.3),
-        ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=400, temperature=0.3),
-        ModelAssignment("ollama", "llama3.1:8b", max_tokens=400, temperature=0.3),
     ]),
 
     "embedder": FallbackChain([
@@ -288,7 +280,6 @@ def _routing_from_priority(
         "analyst": FallbackChain(structured),
         "narrator": FallbackChain(creative),
         "architect": FallbackChain(memo),
-        "summarizer": FallbackChain(memo),
         "embedder": DEFAULT_ROUTING["embedder"],
     }
 
@@ -379,7 +370,7 @@ def apply_simple_role(role: str, provider: str, model: str) -> list[str]:
     if kind == "story":
         tasks = ("narrator",)
     else:
-        tasks = ("classifier", "referee", "intent", "analyst", "architect", "summarizer")
+        tasks = ("classifier", "referee", "intent", "analyst", "architect")
     stored = get_stored_routing_config()
     updated: list[str] = []
     for task in tasks:
@@ -439,7 +430,6 @@ def build_local_routing() -> dict[str, FallbackChain]:
         "analyst": structured,
         "narrator": narrator,
         "architect": memo,
-        "summarizer": memo,
         "embedder": FallbackChain([
             ModelAssignment("ollama", LOCAL_EMBED_MODEL, max_tokens=0, temperature=0.0),
         ]),
@@ -517,6 +507,7 @@ class TokenBudgetConfig:
     waterfall_technique_share: float = 0.15
     waterfall_nce_share: float = 0.70
     waterfall_memory_share: float = 0.30
+    episodic_snippet_max_chars: int = 1200
 
 
 DEFAULT_BUDGET = TokenBudgetConfig()
@@ -817,6 +808,7 @@ def save_budget_config(budget: TokenBudgetConfig) -> None:
         "waterfall_technique_share": budget.waterfall_technique_share,
         "waterfall_nce_share": budget.waterfall_nce_share,
         "waterfall_memory_share": budget.waterfall_memory_share,
+        "episodic_snippet_max_chars": budget.episodic_snippet_max_chars,
     })
     conn = _get_db()
     try:

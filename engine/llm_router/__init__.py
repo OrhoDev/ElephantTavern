@@ -259,6 +259,21 @@ def _split_stream_chunk(text: str) -> tuple[str, Optional[str]]:
     return raw, None
 
 
+def _prefix_kwargs_for_call(task: str, hop_prompt: str, kwargs: dict) -> dict:
+    from engine.prompt_prefix_cache import narrator_prefix_kwargs_for_hop
+
+    if kwargs.get("enable_prefix_cache") is False:
+        return narrator_prefix_kwargs_for_hop(
+            task, hop_prompt, enable_prefix_cache=False
+        )
+    enable = kwargs.get("enable_prefix_cache")
+    if enable is None:
+        enable = True
+    return narrator_prefix_kwargs_for_hop(
+        task, hop_prompt, enable_prefix_cache=bool(enable)
+    )
+
+
 def _call_provider_sync(
     assignment: ModelAssignment,
     prompt: str,
@@ -396,7 +411,10 @@ def ask_sync(
                 system_text=system,
                 max_tokens=kwargs.get("max_tokens") or assignment.max_tokens,
             )
-            content, p, c, status = _call_provider_sync(assignment, hop_prompt, system, **kwargs)
+            prefix_kw = _prefix_kwargs_for_call(task, hop_prompt, kwargs)
+            content, p, c, status = _call_provider_sync(
+                assignment, hop_prompt, system, **kwargs, **prefix_kw
+            )
             if _is_failed_response(content):
                 err_text = (content or "(empty response)")[:240]
                 _record_provider_failure(assignment.provider, err_text)
@@ -553,7 +571,10 @@ async def ask_stream(
                 system_text=system,
                 max_tokens=kwargs.get("max_tokens") or assignment.max_tokens,
             )
-            stream = await _call_provider_stream(assignment, hop_prompt, system, **kwargs)
+            prefix_kw = _prefix_kwargs_for_call(task, hop_prompt, kwargs)
+            stream = await _call_provider_stream(
+                assignment, hop_prompt, system, **kwargs, **prefix_kw
+            )
             async for chunk in stream:
                 safe, failure = _split_stream_chunk(chunk)
                 if safe and not yielded and _is_failed_response(safe):

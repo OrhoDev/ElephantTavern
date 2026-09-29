@@ -140,7 +140,7 @@ def routing_for_suggest() -> dict:
     providers = {str(a.provider or "").strip().lower() for a in assignments}
     if "groq" not in providers:
         groq_model = str(FREE_TIER_DEFAULT_MODELS.get("groq") or "openai/gpt-oss-20b")
-        for task_name in ("classifier", "summarizer", "intent"):
+        for task_name in ("classifier", "intent"):
             other = live.get(task_name)
             if not other:
                 continue

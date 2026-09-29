@@ -125,7 +125,7 @@ def _merge_character_state(live: dict, source: dict) -> bool:
     src_state = source.get("state") if isinstance(source.get("state"), dict) else {}
     live_state = live.setdefault("state", {})
 
-    for field in ("stats", "conditions", "cooldowns", "status_effects", "inventory"):
+    for field in ("stats", "conditions", "cooldowns", "status_effects", "inventory", "unlocked_techniques"):
         src_val = src_state.get(field)
         if src_val is None:
             continue

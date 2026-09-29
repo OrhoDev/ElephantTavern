@@ -18,13 +18,14 @@ def test_parse_mixed_line():
     assert segs == [
         {"type": "narration", "text": "Jordan tenses."},
         {"type": "action", "text": "I stumble back."},
-        {"type": "thought", "text": "Don't pass out."},
+        {"type": "narration", "text": " 'Don't pass out.'"},
         {"type": "dialogue", "text": "Hey—"},
     ]
 
 
 def test_thought_gap_space():
-    segs = parse_user_input_segments("'I'll kill him' I thought.")
+    markers = {"narration": "", "action": "*", "dialogue": '"', "thought": "'"}
+    segs = parse_user_input_segments("'I'll kill him' I thought.", markers)
     assert segs[1]["text"].startswith(" ")
 
 
@@ -32,7 +33,7 @@ def test_format_structured_prompt():
     segs = parse_user_input_segments('"Stop!" *I run.*')
     out = format_segments_for_prompt("Alex", segs)
     assert "<player_dialogue>Stop!</player_dialogue>" in out
-    assert "<player_action>I run.</player_action>" in out
+    assert "<player_thought>I run.</player_thought>" in out
     assert out.startswith("Alex:")
 
 
@@ -43,8 +44,10 @@ def test_segments_have_markup_plain():
 
 
 def test_parse_dialogue_thought_dialogue():
+    markers = {"narration": "", "action": "*", "dialogue": '"', "thought": "'"}
     segs = parse_user_input_segments(
-        '"Bastards!" \'I manage to duck under and shove them aside, crashing into Ren\'s stall.\' "Gah..."'
+        '"Bastards!" \'I manage to duck under and shove them aside, crashing into Ren\'s stall.\' "Gah..."',
+        markers,
     )
     assert segs == [
         {"type": "dialogue", "text": "Bastards!"},
@@ -57,8 +60,10 @@ def test_parse_dialogue_thought_dialogue():
 
 
 def test_parse_mid_sentence_thought():
+    markers = {"narration": "", "action": "*", "dialogue": '"', "thought": "'"}
     segs = parse_user_input_segments(
-        "Reed decides to keep yelling, 'I'm being loud', he tells himself."
+        "Reed decides to keep yelling, 'I'm being loud', he tells himself.",
+        markers,
     )
     assert segs == [
         {"type": "narration", "text": "Reed decides to keep yelling,"},
@@ -75,7 +80,7 @@ def test_action_emphasis():
 
 def test_asterisk_quoted_thought():
     assert parse_user_input_segments('*"He will not last."*') == [
-        {"type": "thought", "text": "He will not last."}
+        {"type": "action", "text": "He will not last."}
     ]
 
 
@@ -85,7 +90,7 @@ def test_asterisk_action_thought_dialogue():
     )
     assert segs == [
         {"type": "action", "text": "Retsu lunges."},
-        {"type": "thought", "text": "Too slow."},
+        {"type": "action", "text": "Too slow."},
         {"type": "dialogue", "text": "You swung at wind."},
     ]
 

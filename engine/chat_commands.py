@@ -418,6 +418,8 @@ _HELP_LINES = [
     "/location Market square - set the scene location (alias /scene, /loc)",
     "/weather light rain - set weather (empty clears)",
     "/chapter 20 - turns per chapter",
+    "/lock time|location - pin clock or scene against auto updates",
+    "/unlock time|location - release a pin",
 ]
 
 
@@ -505,6 +507,31 @@ def handle_command(cmd_input, context, turn_events=None):
 
                 context.setdefault("characters", []).append(copy.deepcopy(char))
                 spawned = True
+                try:
+                    from engine.memory.policy import is_event_sourced_context
+
+                    if is_event_sourced_context(context) and entity_ref:
+                        from engine.ese_apply import persist_applied_ese_ops
+                        from engine.memory_store import ensure_memory_event_id
+
+                        persist_applied_ese_ops(
+                            {
+                                "applied_ops": [
+                                    {
+                                        "type": "spawn_entity",
+                                        "entity_id": entity_ref,
+                                        "spawned_name": char.get("name"),
+                                        "committed": True,
+                                    }
+                                ]
+                            },
+                            context,
+                            session_id=ensure_memory_event_id(context),
+                            turn_number=int(context.get("turn_count") or 0),
+                            push_character_vitals=True,
+                        )
+                except Exception:
+                    pass
             if spawned:
                 allowed = context.setdefault("_turn_allowed_spawns", [])
                 for token in (
@@ -535,6 +562,16 @@ def handle_command(cmd_input, context, turn_events=None):
                     "text": (
                         f"No authored character is placed at {outcome.get('location')}. "
                         "Nobody is invented."
+                    ),
+                })
+            elif outcome.get("reason") == "chance_miss":
+                eligible = ", ".join(outcome.get("eligible") or []) or "none"
+                rolled = ", ".join(outcome.get("rolled_out") or []) or "none"
+                turn_events.append({
+                    "type": "system",
+                    "text": (
+                        f"Encounter chance miss at {outcome.get('location')}. "
+                        f"Eligible: {eligible}. Rolled out: {rolled}."
                     ),
                 })
             else:
@@ -902,3 +939,59 @@ def handle_command(cmd_input, context, turn_events=None):
             sp["chapter_turns"] = n
             if turn_events is not None:
                 turn_events.append({"type": "system", "text": f"Chapter length set to {n} turns."})
+    elif command == "/lock":
+        from engine.session_locks import (
+            is_location_locked,
+            is_time_locked,
+            pins_frozen,
+            set_location_locked,
+            set_time_locked,
+        )
+
+        if pins_frozen(context):
+            if turn_events is not None:
+                turn_events.append({
+                    "type": "system",
+                    "text": "Wait for world-state update to finish.",
+                })
+            return
+        key = rest.strip().lower()
+        if not key:
+            tl = "on" if is_time_locked(context) else "off"
+            ll = "on" if is_location_locked(context) else "off"
+            if turn_events is not None:
+                turn_events.append({
+                    "type": "system",
+                    "text": f"Time pin: {tl}. Location pin: {ll}. Use /lock time or /lock location.",
+                })
+        elif key in ("time", "clock"):
+            set_time_locked(context, True)
+            if turn_events is not None:
+                turn_events.append({"type": "system", "text": "Time pinned (slash and Look still set the clock)."})
+        elif key in ("location", "scene", "loc"):
+            set_location_locked(context, True)
+            if turn_events is not None:
+                turn_events.append({"type": "system", "text": "Location pinned (slash and Look still set the scene)."})
+        elif turn_events is not None:
+            turn_events.append({"type": "system", "text": "Usage: /lock time  or  /lock location"})
+    elif command == "/unlock":
+        from engine.session_locks import pins_frozen, set_location_locked, set_time_locked
+
+        if pins_frozen(context):
+            if turn_events is not None:
+                turn_events.append({
+                    "type": "system",
+                    "text": "Wait for world-state update to finish.",
+                })
+            return
+        key = rest.strip().lower()
+        if key in ("time", "clock"):
+            set_time_locked(context, False)
+            if turn_events is not None:
+                turn_events.append({"type": "system", "text": "Time pin released."})
+        elif key in ("location", "scene", "loc"):
+            set_location_locked(context, False)
+            if turn_events is not None:
+                turn_events.append({"type": "system", "text": "Location pin released."})
+        elif turn_events is not None:
+            turn_events.append({"type": "system", "text": "Usage: /unlock time  or  /unlock location"})

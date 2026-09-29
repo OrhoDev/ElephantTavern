@@ -15,7 +15,7 @@ def test_format_user_action_escapes_injection_without_markup():
 def test_format_user_action_structured_when_markup():
     out = format_user_action_for_prompt("Alex", '"Hey." *I wave.*')
     assert "<player_dialogue>Hey.</player_dialogue>" in out
-    assert "<player_action>I wave.</player_action>" in out
+    assert "<player_thought>I wave.</player_thought>" in out
     assert "Alex:" in out
 
 

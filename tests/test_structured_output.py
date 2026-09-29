@@ -201,6 +201,7 @@ def test_analyst_extraction_schema_covers_change_types():
     items = ANALYST_EXTRACTION_SCHEMA["properties"]["changes"]["items"]["anyOf"]
     consts = {row["properties"]["type"]["const"] for row in items}
     assert types == consts
+    assert ANALYST_EXTRACTION_SCHEMA["properties"]["changes"]["maxItems"] == 4
     assert ANALYST_EXTRACTION_SCHEMA["required"] == ["changes"]
     assert ANALYST_VALIDATOR_SCHEMA["required"] == ["validations"]
     kw = analyst_structured_kwargs()
@@ -231,6 +232,11 @@ def test_run_extractor_passes_json_schema():
     assert captured.get("json_schema_name") == "analyst_extraction"
     assert captured.get("json_schema_strict") is False
     assert captured["json_schema"]["required"] == ["changes"]
+    social_consts = {
+        row["properties"]["type"]["const"]
+        for row in captured["json_schema"]["properties"]["changes"]["items"]["anyOf"]
+    }
+    assert "vitals_delta" not in social_consts
 
 
 def test_run_bulk_validator_passes_json_schema():

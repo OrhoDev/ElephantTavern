@@ -47,6 +47,24 @@ def is_rate_limit_error(text: str) -> bool:
     return any(marker in low for marker in _QUOTA_MARKERS)
 
 
+def is_transient_capacity_error(text: str) -> bool:
+    """503 / overload — skip provider briefly so fallbacks run immediately."""
+    low = str(text or "").strip().lower()
+    if not low:
+        return False
+    return any(
+        marker in low
+        for marker in (
+            "503",
+            "unavailable",
+            "high demand",
+            "overloaded",
+            "capacity",
+            "temporarily unavailable",
+        )
+    )
+
+
 def _is_billing_lockout(error: str) -> bool:
     low = str(error or "").strip().lower()
     return any(

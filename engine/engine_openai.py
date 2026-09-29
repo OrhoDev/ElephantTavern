@@ -28,11 +28,20 @@ def _build_params(
     presence_penalty: float | None,
     kwargs: dict,
 ) -> dict:
+    from engine.prompt_prefix_cache import combine_prompt_parts
+
+    prompt_stable = kwargs.pop("prompt_stable", None)
+    prompt_volatile = kwargs.pop("prompt_volatile", None)
+    kwargs.pop("enable_prefix_cache", None)
+    user_text = str(prompt or "")
+    if prompt_stable is not None and prompt_volatile is not None:
+        user_text = combine_prompt_parts(str(prompt_stable), str(prompt_volatile))
+
     messages: list[dict] = [{"role": "system", "content": system or ""}]
     if few_shot:
         messages.append({"role": "user", "content": few_shot["input"]})
         messages.append({"role": "assistant", "content": few_shot["output"]})
-    messages.append({"role": "user", "content": prompt})
+    messages.append({"role": "user", "content": user_text})
 
     params: dict = {
         "model": model,
@@ -99,8 +108,11 @@ def ask(
         usage = response.usage
         p_tok = getattr(usage, "prompt_tokens", 0) or 0
         c_tok = getattr(usage, "completion_tokens", 0) or 0
+        from engine.prompt_prefix_cache import openai_cache_status_json
+
+        status = openai_cache_status_json(usage)
         logger.debug(f"[OPENAI] {model} → {p_tok}P / {c_tok}C")
-        return content, p_tok, c_tok, ""
+        return content, p_tok, c_tok, status
     except Exception as e:
         logger.error(f"[OPENAI] {type(e).__name__}: {e}")
         return f"API Error: {e}", 0, 0, ""

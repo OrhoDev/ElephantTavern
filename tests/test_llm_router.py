@@ -219,6 +219,26 @@ def test_rate_limit_response_triggers_cooldown_and_fallback():
     clear_provider_cooldown()
 
 
+def test_gemini_503_triggers_capacity_cooldown():
+    from engine.llm_router.cooldowns import (
+        clear_provider_cooldown,
+        is_transient_capacity_error,
+        note_provider_failure,
+        provider_in_cooldown,
+    )
+
+    clear_provider_cooldown()
+    blob = (
+        "API Error: 503 UNAVAILABLE. {'error': {'code': 503, "
+        "'message': 'This model is currently experiencing high demand.', 'status': 'UNAVAILABLE'}}"
+    )
+    assert is_transient_capacity_error(blob)
+    secs = note_provider_failure("gemini", blob)
+    assert secs is not None and secs >= 30
+    assert provider_in_cooldown("gemini")
+    clear_provider_cooldown()
+
+
 def test_payment_required_402_triggers_cooldown_and_fallback():
     from engine.llm_router.cooldowns import (
         active_cooldowns,

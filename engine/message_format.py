@@ -70,8 +70,21 @@ def format_analyst_turn_message(
     narration: str,
     *,
     intent_plan: str = "",
+    context: Optional[Dict[str, Any]] = None,
+    diagnostics: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Analyst ingest line — player display label, optional intent plan, narrator."""
+    """Analyst ingest — enriched with canonical frame when ``context`` is provided."""
+    if context is not None:
+        from engine.analyst_context import assemble_analyst_turn_message
+
+        return assemble_analyst_turn_message(
+            player_label,
+            user_input,
+            narration,
+            intent_plan=intent_plan,
+            context=context,
+            diagnostics=diagnostics,
+        )
     user = str(user_input or "").strip()
     narr = str(narration or "").strip()
     intent = str(intent_plan or "").strip()
@@ -101,7 +114,12 @@ def load_prose_markers() -> Dict[str, str]:
             conn.close()
         if row:
             data = json.loads(row["config_json"] or "{}")
-            return normalize_prose_markers(data)
+            markers = normalize_prose_markers(data)
+            from engine.user_input_segments import _LEGACY_DEFAULT_PROSE_MARKERS
+
+            if markers == _LEGACY_DEFAULT_PROSE_MARKERS:
+                return dict(DEFAULT_PROSE_MARKERS)
+            return markers
     except Exception as exc:
         logger.warning("[prose_markers] Could not load: %s", exc)
     return dict(DEFAULT_PROSE_MARKERS)
@@ -162,7 +180,7 @@ def format_user_action_for_prompt(
 
     segments = parse_user_input_segments(body, table)
     if segments_have_markup(segments, body, table):
-        return format_segments_for_prompt(who, segments)
+        return format_segments_for_prompt(who, segments, markers=table)
     return f"{who}: {_escape_xml_text(body)}"
 
 

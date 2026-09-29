@@ -65,3 +65,29 @@ def resolve_memory_embeddings_enabled(config: Optional[dict] = None) -> bool:
         return probe_embedder(cfg)
     except Exception:
         return False
+
+
+def refresh_memory_embeddings_flag(
+    context: Optional[Dict[str, Any]],
+    config: Optional[dict] = None,
+) -> bool:
+    """Re-probe embedder once per turn when writes were disabled at session load."""
+    if not isinstance(context, dict):
+        return False
+    if context.get("memory_embeddings_enabled"):
+        return True
+    try:
+        turn = int(context.get("turn_count") or 0)
+    except (TypeError, ValueError):
+        turn = 0
+    if context.get("_embed_probe_turn") == turn:
+        return bool(context.get("memory_embeddings_enabled"))
+    context["_embed_probe_turn"] = turn
+    cfg = config
+    if cfg is None:
+        sm = context.get("state_manager")
+        cfg = getattr(sm, "config", None) if sm is not None else {}
+    if not resolve_memory_embeddings_enabled(cfg):
+        return False
+    context["memory_embeddings_enabled"] = True
+    return True

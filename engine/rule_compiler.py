@@ -119,18 +119,24 @@ def _parse_trigger_response(raw: str) -> List[str]:
     return out[:MAX_TRIGGER_TERMS]
 
 
-def compile_rule_text(rule_text: str, *, routing_config: Optional[dict] = None) -> tuple[List[str], str]:
+def compile_rule_text(
+    rule_text: str,
+    *,
+    routing_config: Optional[dict] = None,
+    use_model: bool = False,
+) -> tuple[List[str], str]:
     """
     Expand one rule into trigger terms. Returns (terms, source).
 
-    Falls back to the rule's own content words when the model is unavailable, so rule
-    authoring never fails just because no provider is reachable.
+    Default is lexical-only. Pass ``use_model=True`` for classifier synonym expansion.
     """
     text = str(rule_text or "").strip()
     if not text:
         return [], COMPILE_SOURCE_LEXICAL
 
     fallback = lexical_triggers(text)
+    if not use_model:
+        return fallback, COMPILE_SOURCE_LEXICAL
     try:
         from engine.llm_router import ask_sync
 

@@ -47,9 +47,26 @@ def test_off_scene_edge_stays_in_relations_block():
 
 
 def test_history_window_turn_numbers_matches_visible_history():
-    ctx = {"turn_count": 12, "max_his_size": 5, "history": [{}] * 5}
+    from engine.turn_history import ingest_narrator_turn, ingest_player_turn
+
+    hist = []
+    for _ in range(5):
+        hist.append(ingest_player_turn("beat"))
+        hist.append(ingest_narrator_turn("reply"))
+    ctx = {"turn_count": 12, "max_his_size": 10, "history": hist}
     assert history_window_turn_numbers(ctx) == [8, 9, 10, 11, 12]
     assert history_window_turn_numbers({"turn_count": 0, "history": []}) == []
+
+
+def test_history_window_does_not_over_exclude_mid_session():
+    from engine.turn_history import ingest_narrator_turn, ingest_player_turn
+
+    hist = []
+    for _ in range(5):
+        hist.append(ingest_player_turn("beat"))
+        hist.append(ingest_narrator_turn("reply"))
+    ctx = {"turn_count": 20, "max_his_size": 10, "history": hist}
+    assert history_window_turn_numbers(ctx) == [16, 17, 18, 19, 20]
 
 
 def test_retrieve_memory_context_excludes_history_window():
