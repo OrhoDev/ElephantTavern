@@ -47,7 +47,7 @@ def test_turn_console_formats_core_fields(monkeypatch):
                     }
                 ],
             },
-            "analyst_skip": {"skipped": True, "reason": "no_material_change"},
+            "analyst_skip": {"skipped": True, "reason": "continuation_turn"},
             "analyst_material": {"hit": False, "reason": "stable_turn"},
             "analyst_pipeline": {"skipped": True},
         },
@@ -60,7 +60,43 @@ def test_turn_console_formats_core_fields(monkeypatch):
     assert "narrator=anthropic/claude-sonnet-4-5" in blob
     assert "Kim nodded" in blob
     assert "hits=1" in blob
-    assert "no_material_change" in blob
+    assert "continuation_turn" in blob
+
+
+def test_deferred_analyst_console_block(monkeypatch):
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    lines = turn_console.format_turn_console_lines(
+        diagnostics={
+            "analyst_skip": {"skipped": False, "reason": "analyst_enabled"},
+            "analyst_pipeline": {
+                "status": "success",
+                "deferred_state_merged": True,
+                "extractions": [
+                    {
+                        "type": "attribute",
+                        "entity": "Kim",
+                        "attribute": "status.mood",
+                        "old_value": "neutral",
+                        "new_value": "annoyed",
+                        "committed": True,
+                    }
+                ],
+            },
+        },
+    )
+    blob = "\n".join(lines)
+    assert "deferred_state_merged=True" in blob
+
+    turn_console.log_deferred_analyst_console(
+        turn_no=3,
+        user_input="hello",
+        diagnostics={
+            "analyst_pipeline": {"status": "success", "deferred_state_merged": True},
+        },
+        merged=True,
+        outcome="complete",
+    )
 
 
 def test_turn_console_shows_few_shot_reprime(monkeypatch):

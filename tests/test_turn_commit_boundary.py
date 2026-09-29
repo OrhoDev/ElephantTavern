@@ -310,7 +310,7 @@ class _RegenPipeline(_NarrationFailPipeline):
             "narration_text": "Draft B prose",
             "characters": self.ctx["characters"],
             "turn_count": self.ctx["turn_count"],
-            "diagnostics": {"analyst_skip": {"skipped": True, "reason": "no_material_change"}},
+            "diagnostics": {"analyst_skip": {"skipped": True, "reason": "continuation_turn"}},
         }
 
 
@@ -354,16 +354,34 @@ def test_deferred_extract_failure_keeps_post_sync_vitals(mem, monkeypatch):
     _install_live(live)
     sid = _sid(live)
     _push_vitals(live, TURN)
-    GAME_SESSION["turn_log"] = [{"turn": TURN, "active_draft_index": 0, "diagnostics": {}}]
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": TURN,
+            "active_draft_index": 0,
+            "drafts": [{"narration_text": "stub"}],
+            "user_input": "hello",
+            "diagnostics": {},
+        }
+    ]
 
     def _boom(*_a, **_k):
         raise RuntimeError("analyst provider down")
 
+    monkeypatch.setattr("engine.analyst_pipeline.execute_analyst_pipeline", _boom)
     monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _boom)
+
+    def _fail_routing(*_a, **_k):
+        raise RuntimeError("analyst provider down")
+
+    monkeypatch.setattr("engine.llm_router.make_analyst_ask_fns", _fail_routing)
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
     pr.launch_deferred_analyst(
-        deferred_payload={"message": "x", "memory_session_id": live["memory_session_id"]},
+        deferred_payload={
+            "message": "x",
+            "memory_session_id": live["memory_session_id"],
+            "active_draft_index": 0,
+        },
         context_snapshot=copy.deepcopy({k: v for k, v in live.items() if k != "state_manager"}),
         turn_no=TURN,
     )

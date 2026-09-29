@@ -5,6 +5,13 @@ timing — distinct from uvicorn access lines.
 
 Enable (default on outside pytest): TURN_CONSOLE=1
 Disable: TURN_CONSOLE=0
+
+After each HTTP turn you get an immediate block (narrator + ``deferred=True`` when
+Analyst is queued). When the background worker finishes, a second
+``ANALYST BACKGROUND`` block lists extractions and whether live/SQLite merged.
+
+Poll the running API: ``python scripts/analyst_live_watch.py`` (``GET /session/live``).
+
 Raw LLM bodies still use LLM_DEBUG=1 (engine.llm_debug).
 """
 
@@ -207,23 +214,43 @@ def _format_analyst(diag: Dict[str, Any]) -> List[str]:
         f"skip={skip.get('skipped')} ({skip.get('reason') or '-'}) "
         f"material={material.get('hit')} ({material.get('reason') or '-'})"
     ]
-    if pipe.get("deferred"):
-        lines.append("    deferred=True (background)")
+    if pipe.get("deferred") and not pipe.get("deferred_state_merged"):
+        lines.append("    deferred=True (background — extract not finished yet)")
+    if pipe.get("deferred_state_merged") or diag.get("deferred_state_merged"):
+        lines.append("    deferred_state_merged=True (live roster + SQLite committed)")
+    status = str(pipe.get("status") or "").strip()
+    reason = str(pipe.get("reason") or "").strip()
+    if status:
+        lines.append(f"    status={status}" + (f" reason={reason}" if reason else ""))
+    coalesced = diag.get("analyst_coalesced")
+    if isinstance(coalesced, dict):
+        lines.append(
+            "    coalesce: "
+            f"dropped_turn={coalesced.get('dropped_turn')} "
+            f"kept_turn={coalesced.get('kept_turn')}"
+        )
     if pipe.get("skipped"):
         lines.append("    pipeline skipped")
     if pipe.get("error"):
         lines.append(f"    error={_clip(pipe.get('error'), 200)}")
     extractions = pipe.get("extractions")
     if isinstance(extractions, list) and extractions:
-        lines.append(f"    changes={len(extractions)}")
+        committed = sum(1 for e in extractions if isinstance(e, dict) and e.get("committed"))
+        lines.append(f"    changes={len(extractions)} committed={committed}")
         for ext in extractions[:8]:
             if not isinstance(ext, dict):
                 continue
             et = str(ext.get("type") or "?")
             if et == "attribute":
+                old_v = ext.get("old_value")
+                new_v = ext.get("new_value")
+                skip = ""
+                if ext.get("committed") is False:
+                    fl = ext.get("flag")
+                    skip = f" [skip: {fl}]" if fl else " [skip]"
                 lines.append(
                     f"    · attr {ext.get('entity')} "
-                    f"{ext.get('attribute')}: {ext.get('old_value')} → {ext.get('new_value')}"
+                    f"{ext.get('attribute')}: {old_v} → {new_v}{skip}"
                 )
             elif et == "relation":
                 lines.append(
@@ -333,6 +360,68 @@ def log_turn_console(
     )
     # Print like [PIPELINE] lines so it always shows next to uvicorn access logs,
     # independent of logger level configuration.
+    text = "\n".join(lines)
+    try:
+        print(text, file=sys.stderr, flush=True)
+    except Exception:
+        logger.info("%s", text)
+
+
+def log_deferred_analyst_console(
+    *,
+    turn_no: int,
+    user_input: str = "",
+    diagnostics: Optional[Dict[str, Any]] = None,
+    merged: bool = False,
+    outcome: str = "complete",
+    elapsed_ms: Optional[int] = None,
+) -> None:
+    """Second-chance turn dump when the background analyst worker finishes.
+
+    The main ``log_turn_console`` run at HTTP response time only shows
+    ``deferred=True``; this block prints extractions and merge outcome.
+    """
+    if not turn_console_enabled():
+        return
+    diag = dict(diagnostics or {})
+    pipe = diag.get("analyst_pipeline") if isinstance(diag.get("analyst_pipeline"), dict) else {}
+    tok = pipe.get("analyst_tokens") if isinstance(pipe.get("analyst_tokens"), dict) else {}
+    timing_bit = ""
+    if elapsed_ms is not None and elapsed_ms >= 0:
+        timing_bit = f"  wall={int(elapsed_ms)}ms"
+    if tok:
+        by_task = tok.get("by_task") if isinstance(tok.get("by_task"), dict) else {}
+        a_row = by_task.get("analyst") if isinstance(by_task.get("analyst"), dict) else {}
+        c_row = by_task.get("classifier") if isinstance(by_task.get("classifier"), dict) else {}
+        timing_bit += (
+            f"  tokens analyst={a_row.get('prompt_tokens', 0)}P/"
+            f"{a_row.get('completion_tokens', 0)}C"
+            f" classifier={c_row.get('prompt_tokens', 0)}P/"
+            f"{c_row.get('completion_tokens', 0)}C"
+        )
+    header = (
+        f"ANALYST BACKGROUND  turn #{int(turn_no)}  "
+        f"outcome={outcome}  merged={'yes' if merged else 'no'}"
+        f"{timing_bit}"
+    )
+    lines = [
+        "",
+        _c("─" * 64, _DIM, _CYAN),
+        _c(f"  {header}", _BOLD, _GREEN if merged else _YELLOW),
+        _c("─" * 64, _DIM, _CYAN),
+    ]
+    if user_input.strip():
+        lines.append(_c("  player (turn):", _GREEN, _BOLD))
+        lines.extend(_indent_block(_clip(user_input, 400)))
+    lines.extend(_format_analyst(diag))
+    ghost = diag.get("ghost_fallback_applied")
+    if ghost:
+        lines.append(f"  ghost_fallback: {ghost}")
+    vitals = diag.get("vitals_applied")
+    if isinstance(vitals, dict) and vitals:
+        lines.append(f"  vitals_applied: {vitals}")
+    lines.append(_c("─" * 64, _DIM, _CYAN))
+    lines.append("")
     text = "\n".join(lines)
     try:
         print(text, file=sys.stderr, flush=True)

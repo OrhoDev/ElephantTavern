@@ -57,14 +57,14 @@ def test_turn_rail_referee_blocked_and_narration_failed():
 def test_turn_rail_inline_world_analyst():
     rail = build_turn_rail(
         {
-            "llm_stages": {"referee": True, "intent": True, "narrator": True, "analyst": True},
-            "referee_skip": {"skipped": False, "reason": "hard_rule_triggered"},
+            "llm_stages": {"intent": True, "narrator": True, "analyst": True},
+            "referee_skip": {"skipped": True, "reason": "narrator_enforced"},
             "intent_skip": {"skipped": False, "reason": "2_active_npcs"},
             "analyst_pipeline": {"status": "success", "persist_changes": True, "extractions": []},
         }
     )
     by_id = {chip["id"]: chip for chip in rail}
-    assert by_id["referee"]["ran"] is True
+    assert by_id["referee"]["ran"] is False
     assert by_id["intent"]["ran"] is True
     assert by_id["analyst"]["reason"] == "world"
 
