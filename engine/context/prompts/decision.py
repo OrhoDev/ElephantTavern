@@ -1,11 +1,11 @@
 """NPC decision / intent prompt helpers."""
 
-from engine.context.prompt_blocks import (
+from engine.context.prompts.blocks import (
     _build_combat_status_block,
     _build_scene_social_map,
     history_window_turn_numbers,
 )
-from engine.context.prompt_system import _clamp_plain_text, get_decision_system_prompt
+from engine.context.prompts.system import _clamp_plain_text, get_decision_system_prompt
 from engine.context.roster_labels import (
     _scene_npcs,
     user_character_label_for_prompt,

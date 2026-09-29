@@ -3,7 +3,7 @@
 import re
 import time
 
-from engine.context.prompt_blocks import (
+from engine.context.prompts.blocks import (
     _build_active_relations_block,
     _build_combat_status_block,
     _build_deterministic_state_block,
@@ -17,7 +17,7 @@ from engine.context.prompt_blocks import (
     narration_length_hint as _narration_length_hint,
     session_atmosphere_block as _session_atmosphere_block,
 )
-from engine.context.prompt_system import (
+from engine.context.prompts.system import (
     ENGINE_USER_PROMPT_FORMAT,
     _baseline_world_rules_text,
     _clamp_plain_text,

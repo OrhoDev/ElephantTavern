@@ -121,7 +121,7 @@ _PROMPT_LIBRARY_CACHE: tuple[Optional[dict], float] = (None, 0.0)
 
 def _load_prompt_library():
     global _PROMPT_LIBRARY_CACHE
-    lib_path = Path(__file__).parent.parent / "prompts" / "library.yaml"
+    lib_path = Path(__file__).resolve().parents[2] / "prompts" / "library.yaml"
     mtime = lib_path.stat().st_mtime
     cached, cached_mtime = _PROMPT_LIBRARY_CACHE
     if cached is not None and cached_mtime == mtime:

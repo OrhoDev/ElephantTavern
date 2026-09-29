@@ -1,0 +1,251 @@
+"""ESE submodule."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+def _possession_target_qty(new_value: Any, current_qty: int) -> int:
+    """Units the character should hold after an ``inventory.<id>`` flag change."""
+    if isinstance(new_value, bool):
+        return max(current_qty, 1) if new_value else 0
+    if isinstance(new_value, (int, float)):
+        return max(0, int(new_value))
+    text = str(new_value or "").strip().lower()
+    if text in ("false", "no", "none", "null", "gone", "lost", "dropped", "0", ""):
+        return 0
+    try:
+        return max(0, int(float(text)))
+    except ValueError:
+        return max(current_qty, 1)
+
+
+def _apply_inventory_attribute(
+    change: Dict[str, Any],
+    attribute: str,
+    context: Dict[str, Any],
+    turn_events: Optional[List[Dict[str, Any]]],
+    *,
+    turn_number: int = 0,
+) -> bool:
+    """Route an analyst ``inventory.<id>`` flag into the live inventory.
+
+    Returns False when no catalog/session item matches and emergent mint is off.
+    """
+    from engine.context import get_active_character
+    from engine.inventory import (
+        add_item,
+        item_qty,
+        remove_item,
+        resolve_catalog_item_key,
+    )
+    from engine.session_items import (
+        effective_items_catalog,
+        inventory_emergent_enabled,
+        item_transfer_material_hint,
+        register_session_item,
+    )
+
+    token = attribute.split(".", 1)[1].strip() if "." in attribute else ""
+    if not token:
+        return False
+
+    catalog = effective_items_catalog(context)
+    item_id = resolve_catalog_item_key(catalog, token)
+
+    target = get_active_character(context, str(change.get("entity") or ""))
+    if target:
+        current = item_qty(target, item_id) if item_id else item_qty(target, token)
+    else:
+        current = 0
+
+    wanted = _possession_target_qty(change.get("new_value"), current if item_id else 0)
+
+    if not item_id:
+        sm = context.get("state_manager")
+        base = getattr(sm, "items_catalog", None) or {}
+        if isinstance(base, dict) and resolve_catalog_item_key(base, token):
+            item_id = resolve_catalog_item_key(base, token)
+        elif wanted <= 0:
+            return False
+        elif not inventory_emergent_enabled(context):
+            return False
+        elif not item_transfer_material_hint(context):
+            change["flag"] = "item_not_material"
+            return False
+        else:
+            row = register_session_item(context, token, turn_number=turn_number)
+            if not row:
+                return False
+            catalog = effective_items_catalog(context)
+            item_id = str(row.get("id") or "")
+            change["item_id"] = item_id
+            change["session_minted"] = True
+            if target:
+                current = item_qty(target, item_id)
+                wanted = _possession_target_qty(change.get("new_value"), current)
+    else:
+        change["item_id"] = item_id
+
+    if not item_id:
+        return False
+
+    if not target:
+        return True
+
+    current = item_qty(target, item_id)
+    wanted = _possession_target_qty(change.get("new_value"), current)
+    if wanted == current:
+        return True
+
+    entry = catalog.get(item_id) if isinstance(catalog, dict) else None
+    label = str((entry or {}).get("name") or item_id)
+    who = str(target.get("name") or change.get("entity") or "Someone")
+
+    if wanted > current:
+        add_item(target, {"id": item_id, "qty": wanted - current}, catalog=catalog)
+        text = f"{who} obtained {label}."
+    else:
+        remove_item(target, item_id, current - wanted)
+        text = f"{who} no longer carries {label}."
+    if turn_events is not None:
+        turn_events.append({"type": "system", "text": text})
+    return True
+
+
+def _resolve_catalog_technique_id(context: Dict[str, Any], token: str) -> Optional[str]:
+    from engine.technique_mechanics import lookup_technique_entry
+
+    sm = context.get("state_manager")
+    catalog = getattr(sm, "techniques_catalog", None) if sm is not None else None
+    entry = lookup_technique_entry(token, catalog if isinstance(catalog, dict) else None)
+    if not entry:
+        return None
+    tid = str(entry.get("id") or token).strip()
+    return tid or None
+
+
+def _character_known_techniques(char: Dict[str, Any]) -> set:
+    known = set()
+    for t in char.get("base_techniques") or []:
+        s = str(t or "").strip()
+        if s:
+            known.add(s.lower())
+    st = char.get("state") or {}
+    for t in st.get("unlocked_techniques") or []:
+        s = str(t or "").strip()
+        if s:
+            known.add(s.lower())
+    return known
+
+
+def _character_base_techniques(char: Dict[str, Any]) -> set:
+    out = set()
+    for t in char.get("base_techniques") or []:
+        s = str(t or "").strip().lower()
+        if s:
+            out.add(s)
+    return out
+
+
+def _technique_unlock_is_revoke(new_value: Any) -> bool:
+    if new_value is None:
+        return False
+    if isinstance(new_value, bool):
+        return not new_value
+    if isinstance(new_value, (int, float)):
+        return int(new_value) <= 0
+    text = str(new_value or "").strip().lower()
+    return text in ("false", "no", "none", "null", "gone", "lost", "dropped", "0", "")
+
+
+def _apply_technique_unlock_attribute(
+    change: Dict[str, Any],
+    attribute: str,
+    context: Dict[str, Any],
+    turn_events: Optional[List[Dict[str, Any]]],
+) -> bool:
+    from engine.analyst.attributes import is_technique_unlock_key
+    from engine.context import get_active_character
+
+    if not is_technique_unlock_key(attribute):
+        return True
+
+    systems = context.get("systems") or {}
+    if not systems.get("techniques", True):
+        change["flag"] = "techniques_disabled"
+        return False
+
+    parts = attribute.split(".")
+    token = parts[1].strip() if len(parts) >= 2 else ""
+    if not token:
+        return False
+
+    revoke = _technique_unlock_is_revoke(change.get("new_value"))
+    if not revoke and not change.get("new_value") and change.get("new_value") is not False:
+        return True
+
+    tech_id = _resolve_catalog_technique_id(context, token)
+    if not tech_id:
+        return False
+
+    target = get_active_character(context, str(change.get("entity") or ""))
+    if not target:
+        change["technique_id"] = tech_id
+        return True
+
+    from engine.catalog_patches import technique_label_for_prompt
+
+    sm = context.get("state_manager")
+    catalog = getattr(sm, "techniques_catalog", None) if sm is not None else None
+    label = technique_label_for_prompt(tech_id, catalog if isinstance(catalog, dict) else None)
+    who = str(target.get("name") or change.get("entity") or "Someone")
+    st = target.setdefault("state", {})
+    unlocked = [str(u).strip() for u in (st.get("unlocked_techniques") or []) if str(u).strip()]
+    tech_low = tech_id.lower()
+    base = _character_base_techniques(target)
+
+    if revoke:
+        in_unlocked = any(u.lower() == tech_low for u in unlocked)
+        if in_unlocked:
+            st["unlocked_techniques"] = [u for u in unlocked if u.lower() != tech_low]
+            change["technique_id"] = tech_id
+            if turn_events is not None:
+                turn_events.append(
+                    {"type": "system", "text": f"{who} no longer has {label} unlocked."}
+                )
+            return True
+        if tech_low in base:
+            change["flag"] = "technique_base_loadout"
+            return True
+        change["flag"] = "technique_not_unlocked"
+        return True
+
+    known = _character_known_techniques(target)
+    if tech_low in known:
+        change["flag"] = "technique_already_known"
+        return True
+
+    unlocked.append(tech_id)
+    st["unlocked_techniques"] = unlocked
+    change["technique_id"] = tech_id
+    if turn_events is not None:
+        turn_events.append({"type": "system", "text": f"{who} learned {label}."})
+    return True
+
+
+def _known_status_value(raw: Any) -> Optional[str]:
+    """Keep catalogued/legacy status tokens; drop invented labels."""
+    from engine.status_mechanics import status_is_known
+
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        return None
+    parts = [p.strip() for p in str(raw).split(",") if str(p).strip()]
+    if not parts:
+        return None
+    known = [p for p in parts if status_is_known(p)]
+    if not known:
+        return None
+    return ", ".join(known)
+

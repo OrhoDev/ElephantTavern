@@ -18,6 +18,8 @@ from engine.relationship_context import (
     format_edge_with_backstory,
     resolve_relationship_backstory,
 )
+from engine.context.prompts.system import _clamp_plain_text
+
 
 def _humanize_schema_field_name(name: str) -> str:
     return str(name or "").replace("_", " ").strip().title() or str(name)
@@ -441,8 +443,6 @@ def _build_scene_social_map(context: dict) -> str:
         return "No established relationships in scene data - infer hostility from psychology, goals, and world lore."
     body = "\n".join(lines)
     if len(body) > _SCENE_SOCIAL_MAP_MAX_CHARS:
-        from engine.context.prompt_system import _clamp_plain_text
-
         body = _clamp_plain_text(body, _SCENE_SOCIAL_MAP_MAX_CHARS)
     return body
 
@@ -676,110 +676,11 @@ def global_inventory_prompt_block(context) -> str:
 """
 
 
-# --- World clock / chrono tracker ---
-
-# Word-boundary hints only. Avoid broad tokens ("later", "open", "today") that
-# false-trigger clock prose on ordinary social turns.
-_TIME_HINT_RE = re.compile(
-    r"(?i)(?<![a-z0-9])("
-    r"what\s+time|clock|o'?clock|noon|midnight|sunrise|sunset|"
-    r"morning|evening|tonight|tomorrow|yesterday|"
-    r"schedule|appointment|deadline|curfew|"
-    r"\d{1,2}:\d{2}"
-    r")(?![a-z0-9])"
+from engine.chrono.display import (  # noqa: F401
+    chrono_prompt_block,
+    format_clock,
+    get_fuzzy_time_string,
+    should_surface_time,
 )
+from engine.chrono.tick import advance_chrono, normalize_chrono_pace  # noqa: F401
 
-_DOW_NAMES = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
-
-
-def format_clock(minutes: int) -> str:
-    m = int(minutes) % (24 * 60)
-    hh = m // 60
-    mm = m % 60
-    ampm = "AM" if hh < 12 else "PM"
-    hh_12 = hh % 12
-    if hh_12 == 0:
-        hh_12 = 12
-    return f"{hh_12:02d}:{mm:02d} {ampm}"
-
-
-def get_fuzzy_time_string(time_minutes: int) -> str:
-    from engine.chrono_bands import band_for_minutes
-
-    return band_for_minutes(time_minutes)
-
-
-def normalize_chrono_pace(ch) -> dict:
-    """Freeze the old 5-minute factory tick unless the player opted into a rate.
-
-    Existing saves stored ``minutes_per_turn: 5`` with no opt-in flag. Time is a
-    player-owned resource; that silent creep is retired.
-    """
-    if not isinstance(ch, dict):
-        return {}
-    if ch.get("tick_opt_in") is True:
-        return ch
-    ch["tick_opt_in"] = False
-    try:
-        rate = int(ch.get("minutes_per_turn") or 0)
-    except (TypeError, ValueError):
-        rate = 0
-    if rate == 5:
-        ch["minutes_per_turn"] = 0
-    return ch
-
-
-def advance_chrono(context, turns: int = 1) -> dict:
-    """
-    Deterministic chrono tick. Called once per completed turn.
-    """
-    ch = context.setdefault("chrono", {})
-    if not ch.get("enabled", False):
-        return ch
-    normalize_chrono_pace(ch)
-    per_turn = int(ch.get("minutes_per_turn", 0) or 0)
-    if per_turn <= 0 or ch.get("tick_opt_in") is not True:
-        return ch
-    add = max(0, int(turns)) * per_turn
-    cur = int(ch.get("minutes", 0)) + add
-    day = int(ch.get("day", 1))
-    while cur >= 24 * 60:
-        cur -= 24 * 60
-        day += 1
-    ch["minutes"] = cur
-    ch["day"] = day
-    return ch
-
-
-def should_surface_time(user_input: str, npc_decisions: str = "", narration: str = "") -> bool:
-    blob = f"{user_input} {npc_decisions} {narration}"
-    return bool(_TIME_HINT_RE.search(blob))
-
-
-def chrono_prompt_block(context, user_input: str, npc_decisions: str) -> str:
-    """In-world clock for the narrator whenever chrono tracking is enabled.
-
-    Chrono only advances when the player skips, uses /time or /pass, or opts into
-    a per-turn rate in session customization. The block is small; always inject it
-    so narration does not invent contradictory times (e.g. \"midnight\" on a Morning sim).
-    """
-    ch = context.get("chrono") or {}
-    if not ch.get("enabled", False):
-        return ""
-    day = max(1, int(ch.get("day", 1)))
-    minutes = max(0, min(24 * 60 - 1, int(ch.get("minutes", 0))))
-    start_weekday = int(ch.get("start_weekday", 0)) % 7
-    dow = _DOW_NAMES[(start_weekday + day - 1) % 7]
-    fuzzy_band = get_fuzzy_time_string(minutes)
-    formatted_time = format_clock(minutes)
-    salient = should_surface_time(user_input, npc_decisions, "")
-    salient_line = (
-        "The player asked about time or scheduling — answer using this clock if relevant.\n"
-        if salient
-        else "Do not contradict this clock; avoid naming specific hours (midnight, noon, o'clock) unless they match this band.\n"
-    )
-    return f"""<world_time>
-Day: {day} ({dow})
-Current Time: {fuzzy_band} (Approximately {formatted_time})
-{salient_line}</world_time>
-"""

@@ -142,13 +142,14 @@ Ashfall ships none. Technique retrieval does not emit world-rule documents.
   `engine.pipeline`). Stage mixins: `turn_combat.py`, `turn_referee_intent.py`,
   `turn_narration_stage.py`, `turn_post_sync.py`. Stations: `dpr.py`,
   `narration.py`, `turn_rail.py`.
-- Prompt construction: `engine/context/prompts.py` (`build_prompt` barrel over
-  `prompt_system.py`, `prompt_decision.py`, `prompt_assemble.py`); roster
-  identity in `engine/context/roster_labels.py`; session create/history in
-  `engine/context/session_lifecycle.py`; block builders in
-  `engine/context/prompt_blocks.py`; session save/load in
+- Prompt construction: `engine/context/prompts/` (package barrel: `system.py`,
+  `decision.py`, `assemble.py`, `blocks.py`; shims `prompt_*.py` at
+  `engine/context/` for legacy imports); roster identity in
+  `engine/context/roster_labels.py`; session create/history in
+  `engine/context/session_lifecycle.py`; session save/load in
   `engine/context/session_persist.py`. `engine.context.runtime` is the
-  compatibility aggregator; the package `engine.context` is the public barrel.
+  compatibility aggregator; `engine.context` re-exports prompts once (no duplicate
+  `prompt_blocks` barrel).
 - Provider routing: `engine/llm_router/`.
 - Deterministic memory/state: `engine/memory_store.py` is the public barrel over
   `engine/memory/` (`schema`, `identity`, `attributes`, `events`, `transfer`).
@@ -162,7 +163,12 @@ Ashfall ships none. Technique retrieval does not emit world-rule documents.
   `engine/context/session_persist.py`.
 - Analyst extraction: `engine/analyst/` (public barrel `engine.analyst`) over
   `types`, `time_skip`, `extract`, `validate`, and `pipeline`.
-- Analyst state application: `engine/ese_apply.py`.
+- Analyst state application: `engine/ese/` (barrel `engine.ese`; shim
+  `engine/ese_apply.py` for tests and patches).
+- In-world time: `engine/chrono/` (bands, plan, commit, tick, display); shims
+  `engine/chrono_commit.py` and `engine/chrono_bands.py`. All live
+  `context["chrono"]` writes go through `engine.chrono.commit` (skips, band
+  plans) or `engine.chrono.tick` (opt-in `minutes_per_turn` only).
 - World/catalog/retrieval owner: `engine/state_manager.py`.
 - Frontend play state: `frontend/src/hooks/useChatState.jsx`.
 
@@ -384,7 +390,7 @@ reports what the prose implies — mood, relations, knowledge, movement, possess
 condition — and Python decides whether that resolves against authored content:
 
 - `inventory.<item_id>` runs through `add_item`/`remove_item` against the session item
-  catalog (`engine/ese_apply.py::_apply_inventory_attribute`). An id that matches no
+  catalog (`engine/ese/attributes.py::_apply_inventory_attribute`). An id that matches no
   authored item is dropped whole, including the SQLite possession flag. An empty
   item catalog also drops the change; invented flags are not kept.
 - `condition_applied` / `condition_removed` run through `apply_status_to_character`

@@ -34,18 +34,10 @@ from engine.session_store import (  # noqa: F401
     recent_bad_feedback_notes,
     recent_good_feedback_excerpts,
 )
-from engine.context.prompt_blocks import (  # noqa: F401
-    _build_active_relations_block,
-    _build_combat_status_block,
-    _build_deterministic_state_block,
-    _build_scene_social_map,
-    _char_to_narrator_block,
+from engine.chrono import (  # noqa: F401
     advance_chrono,
     chrono_prompt_block as _chrono_prompt_block,
     format_clock as _format_clock,
-    global_inventory_prompt_block as _global_inventory_prompt_block,
-    narration_length_hint as _narration_length_hint,
-    session_atmosphere_block as _session_atmosphere_block,
     should_surface_time,
 )
 from engine.context.roster_labels import (  # noqa: F401
@@ -59,9 +51,9 @@ from engine.context.roster_labels import (  # noqa: F401
     is_session_player,
     user_character_label_for_prompt,
 )
-import engine.context.prompt_assemble as _prompt_assemble
-import engine.context.prompt_decision as _prompt_decision
-import engine.context.prompt_system as _prompt_system
+import engine.context.prompts.assemble as _prompt_assemble
+import engine.context.prompts.decision as _prompt_decision
+import engine.context.prompts.system as _prompt_system
 
 
 def _export_module(mod) -> None:
