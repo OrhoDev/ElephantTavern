@@ -525,6 +525,41 @@ def session_turn_previews(
     return out
 
 
+def session_turn_index(session_id: str) -> List[Dict[str, Any]]:
+    """Full turn preview index for one session (History / client turn_log)."""
+    sid = str(session_id or "").strip()
+    if not sid:
+        return []
+    conn = _connect()
+    try:
+        _ensure_schema(conn)
+        rows = conn.execute(
+            """
+            SELECT turn_no, user_input, narration_text
+            FROM session_turns
+            WHERE session_id = ?
+            ORDER BY turn_no
+            """,
+            (sid,),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    finally:
+        conn.close()
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        turn_no = int(row["turn_no"] or 0)
+        out.append(
+            {
+                "turn": turn_no,
+                "turn_count": turn_no,
+                "user_input": str(row["user_input"] or ""),
+                "narration_text": str(row["narration_text"] or ""),
+            }
+        )
+    return out
+
+
 def lineage_root_id(session_id: str) -> str:
     chain = resolve_session_lineage(session_id)
     if not chain:
